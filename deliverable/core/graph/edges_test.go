@@ -157,6 +157,25 @@ func TestNetwork(t *testing.T) {
 			t.Fatalf("link %+v", l)
 		}
 	}
+	// Asked for, the people with no link come too, in their own circle and with no link.
+	all, err := f.g.NetworkWith(f.ctx, 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all.Nodes) != 8 || all.Total != 7 || len(all.Links) != len(res.Links) {
+		t.Fatalf("with unlinked: %d nodes, total %d, %d links", len(all.Nodes), all.Total, len(all.Links))
+	}
+	lone := all.Nodes[len(all.Nodes)-1]
+	if lone.Person.Name != "Loner" || lone.Circle != UnlinkedCircle || lone.Strength != 0 {
+		t.Fatalf("unlinked person %+v", lone)
+	}
+	if c := all.Circles[len(all.Circles)-1]; c.ID != UnlinkedCircle || c.Count != 1 || c.Name != "No links" {
+		t.Fatalf("unlinked circle %+v", all.Circles)
+	}
+	// The plain network is cached apart and still leaves them out.
+	if again, _ := f.g.Network(f.ctx, -1); len(again.Nodes) != 7 {
+		t.Fatalf("plain network has %d", len(again.Nodes))
+	}
 	// A limit keeps the most connected people and only the links among them.
 	small, err := f.g.Network(f.ctx, 3)
 	if err != nil {

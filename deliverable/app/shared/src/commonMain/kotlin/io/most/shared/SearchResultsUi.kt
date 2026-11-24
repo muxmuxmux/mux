@@ -93,20 +93,28 @@ fun HubSearchBar(session: SearchSession, focus: FocusRequester, onExit: () -> Un
     )
 }
 
-/** The type chips: All and one per content type, single-select (views.md "Search and filters"). */
+/**
+ * The one chip row, the same before and while searching (views.md "Search and filters"): a chip per
+ * content and tracking type, then Unread and Moments, all alike and single-select as one row.
+ */
 @Composable
-fun SearchTypeChips(selected: String?, trackingAvailable: List<String> = emptyList(), onPick: (String?) -> Unit) {
+fun SearchChipRow(row: ChipRow, trackingAvailable: List<String>, momentsOn: Boolean, onChange: (ChipRow) -> Unit) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        for ((type, label) in searchChips(trackingAvailable)) {
-            val on = type == selected
+        for ((chip, label) in chipRow(trackingAvailable, momentsOn)) {
+            val on = when (chip) {
+                ChipUnread -> row.unread
+                ChipMoments -> row.moments
+                else -> row.type == chip
+            }
             FilterChip(
                 selected = on,
-                onClick = { onPick(type) },
+                onClick = { onChange(row.tap(chip)) },
                 label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-                leadingIcon = if (on) { { Icon(Glyphs.Check, contentDescription = null, modifier = Modifier.size(16.dp)) } } else null,
+                leadingIcon = { Icon(SearchGlyphs.of(chip), contentDescription = null, modifier = Modifier.size(18.dp)) },
                 shape = RoundedCornerShape(16.dp),
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -195,7 +203,8 @@ private fun LocalRow(api: Api, r: RankedResult, onOpenThread: (Thread) -> Unit, 
         person != null -> PeopleResultRow(api, person.copy(known = r.reason.ifBlank { person.known }), onOpenPerson, onOpenChannel)
         chat != null -> Row(Modifier.fillMaxWidth().clickable { onOpenThread(chat) }.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Avatar(chat.title, chat.networks.firstOrNull() ?: "", chat.avatar, api, size = 40)
+            val networks = badgeNetworks(chat)
+            Avatar(chat.title, networks.firstOrNull().orEmpty(), chat.avatar, api, size = 40, networks = networks)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(chat.title.ifBlank { "Unnamed" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -370,7 +379,7 @@ private fun SearchEmpty(query: String, type: String?, modifier: Modifier = Modif
         Text(if (query.isBlank()) "Nothing here yet" else "No results for “${query.trim()}”",
             style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        Text(if (type != null) "Try All, or another type." else "Check the spelling, or try Search everywhere.",
+        Text(if (type != null) "Try another type, or none." else "Check the spelling, or try another type.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }

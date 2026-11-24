@@ -23,6 +23,8 @@ data class Thread(
     val title: String = "",
     val avatar: String = "",
     val networks: List<String> = emptyList(),
+    /** [networks] by latest activity, most recent first, for the avatar's network cluster. */
+    val recentNetworks: List<String> = emptyList(),
     val accountIds: List<String> = emptyList(),
     val lastActivityTs: Long = 0,
     val unreadCount: Int = 0,
@@ -31,6 +33,8 @@ data class Thread(
     val previewFromMe: Boolean = false,
     val previewSender: String = "",
     val previewNetwork: String = "",
+    /** Set when the preview item is a call: its direction, state, type and duration (views.md "Hub list"). */
+    val previewCall: CallPreview? = null,
     val pinned: Boolean = false,
     val pinPosition: Int = 0,
     val draft: String = "",
@@ -48,6 +52,10 @@ data class Thread(
     /** A tracking chat's type ("deliveries", "flights", …, "trips"), for the rail's Deliveries and Travel groups. */
     val trackingType: String = "",
 )
+
+/** A call item's direction ("incoming" or "outgoing"), state, type and duration, for a hub row's preview. */
+@Serializable
+data class CallPreview(val state: String = "", val direction: String = "incoming", val video: Boolean = false, val durationSec: Int = 0)
 
 @Serializable
 data class ThreadInfo(val threadId: String, val kind: String = "", val personId: Long? = null, val pinned: Boolean = false)

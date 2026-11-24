@@ -339,6 +339,18 @@ func (c *Core) handleTracking(method string, params json.RawMessage) (result any
 		}
 		card, err := c.tracking.Card(c.ctx, p.ConversationID)
 		return card, ok, err
+	case "tracking.split_auto":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.tracking.SplitAuto(c.ctx, p.ConversationID); err != nil {
+			return nil, ok, err
+		}
+		c.trackingChanged()
+		return nil, ok, nil
 	case "tracking.trip_split", "tracking.trip_join", "tracking.trip_candidates":
 		p, err := parse[struct {
 			ConversationID int64 `json:"conversation_id"`

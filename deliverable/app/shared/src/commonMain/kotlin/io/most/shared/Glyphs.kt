@@ -313,6 +313,18 @@ object Glyphs {
         }
     }
 
+    /** Video calls: a video camera, a body with a lens cone beside it. */
+    val Video: ImageVector = glyph("video") {
+        stroked(1.9f) {
+            moveTo(5f, 6.5f); lineTo(13.5f, 6.5f)
+            curveTo(14.6f, 6.5f, 15.5f, 7.4f, 15.5f, 8.5f); lineTo(15.5f, 15.5f)
+            curveTo(15.5f, 16.6f, 14.6f, 17.5f, 13.5f, 17.5f); lineTo(5f, 17.5f)
+            curveTo(3.9f, 17.5f, 3f, 16.6f, 3f, 15.5f); lineTo(3f, 8.5f)
+            curveTo(3f, 7.4f, 3.9f, 6.5f, 5f, 6.5f); close()
+            moveTo(15.5f, 10.5f); lineTo(21f, 7.5f); lineTo(21f, 16.5f); lineTo(15.5f, 13.5f)
+        }
+    }
+
     val Contact: ImageVector = glyph("contact") {
         stroked(1.9f) {
             moveTo(12f, 4f)

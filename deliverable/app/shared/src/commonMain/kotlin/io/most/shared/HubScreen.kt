@@ -37,9 +37,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.animation.Crossfade
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -103,6 +100,8 @@ fun HubScreen(
     onScheduled: () -> Unit = {},
     /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
     onSettings: () -> Unit = {},
+    /** Opens the merge suggestion cards (views.md "Top bar"). */
+    onSuggestions: () -> Unit = {},
     /** Opens Connect (views.md "Connect"): the top bar's Connect button. */
     onConnect: (() -> Unit)? = null,
     chrome: HubChrome = rememberHubChrome(api),
@@ -132,7 +131,6 @@ fun HubScreen(
     val profiles = LocalProfiles.current
     val profileId = profiles?.scopeId
     val profileActions = rememberProfileActions(api)
-    var searchEverywhere by remember { mutableStateOf(false) }
     // The muted block starts collapsed (views.md "Hub list").
     var mutedOpen by remember { mutableStateOf(false) }
     // Tracking's past trips, below the active ones (tracking.md "Past trips").
@@ -254,7 +252,6 @@ fun HubScreen(
     }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val imeShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     // Search always works: it shows the area, focuses the field and shows the keyboard, also
     // while search is already open (views.md "Search and filters").
     fun openSearch() { search.animateTo(scope, true); session.open() }
@@ -269,7 +266,7 @@ fun HubScreen(
     // The tracking chips the user has items for, read when search opens (views.md "Search and filters").
     var trackingChips by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(session.searching) {
-        if (session.searching) trackingChips = try { api.searchTypes() } catch (e: Exception) { e.rethrowCancellation(); trackingChips }
+        trackingChips = try { api.searchTypes() } catch (e: Exception) { e.rethrowCancellation(); trackingChips }
     }
     // Leaving search restores the hub as it was.
     fun exitSearch() {
@@ -319,17 +316,17 @@ fun HubScreen(
     val railShown = railSections(railViews(railViewState), railMembers, railLabels, chrome.railLayout)
     // A selected group follows its members as they change (an account added, another profile).
     LaunchedEffect(railShown) { chrome.refreshSelected(railShown.groups.map { it.entry }) }
-    // Back: edit mode, the keyboard, then search, then a member returns to its group and any other
+    // Back: edit mode, then search (all of it at once), then a member returns to its group and any other
     // rail selection to Inbox (each remembered); on Inbox Back leaves the app. It never opens or
     // closes the rail (views.md "Channel rail").
-    val hubBackAction = hubBack(session.searching, imeShown, searchClosable, channel,
+    val hubBackAction = hubBack(session.searching, searchClosable, channel,
         parent = railParent(channel, railShown.groups), editing = chrome.railEdit.editing)
     PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
         when (hubBackAction) {
             HubBack.ExitEdit -> chrome.railEdit = RailEdit()
             HubBack.ToGroup -> chrome.pick(railParent(channel, railShown.groups))
-            HubBack.HideKeyboard -> if (session.back(imeShown) == SearchBack.HideKeyboard) hideKeyboard() else exitSearch()
-            HubBack.ExitSearch -> { if (session.searching) session.back(false); exitSearch() }
+            // One Back closes search, its keyboard and its area, whether the field has focus or not.
+            HubBack.ExitSearch -> { session.back(); exitSearch() }
             HubBack.ToInbox -> chrome.pick(null)
             HubBack.Exit -> {}
         }
@@ -407,15 +404,15 @@ fun HubScreen(
                         catch (e: Exception) { e.rethrowCancellation(); 0 }
                 }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
-                    IncognitoMenuItem(api) { overflow = false }
-                    if (scheduledCount > 0) {
-                        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
+                    for (entry in hubMenuItems(scheduledCount, suggestionCount)) when (entry) {
+                        HubMenuItem.Search -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
+                        HubMenuItem.Incognito -> IncognitoMenuItem(api) { overflow = false }
+                        HubMenuItem.Scheduled -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
+                        HubMenuItem.MergeSuggestions -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Merge),
+                            text = { Text(mergeSuggestionsLabel(suggestionCount)) }, onClick = { overflow = false; leaveSearchFor(onSuggestions) })
+                        HubMenuItem.Settings -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Settings), text = { Text("Settings") },
+                            onClick = { overflow = false; leaveSearchFor(onSettings) })
                     }
-                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Settings), 
-                        text = { Text(if (suggestionCount > 0) "Settings · $suggestionCount suggestions" else "Settings") },
-                        onClick = { overflow = false; leaveSearchFor(onSettings) },
-                    )
                 }
             }
         })
@@ -430,10 +427,15 @@ fun HubScreen(
             PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                     HubSearchBar(session, focus, onExit = { exitSearch() })
-                    // Search mode shows only the type chips; the hub's own filters show otherwise
+                    // One chip row, the same before and while searching: the types, then the hub
+                    // list's own Unread and Moments. Networks, labels and Muted are in the rail
                     // (views.md "Search and filters").
-                    if (session.searching) SearchTypeChips(session.type, trackingChips) { session.pick(it) }
-                    else HubFilters(filter, accounts.filter { it.kind != "contacts" }.map { it.network }.distinct().sorted(), labels) { filter = it }
+                    SearchChipRow(ChipRow(session.type, filter.unreadOnly, filter.momentsOnly), trackingChips,
+                        momentsOn = LocalGraph.current?.state == "on") { row ->
+                        filter = filter.copy(unreadOnly = row.unread, momentsOnly = row.moments)
+                        // Unread and Moments narrow the hub list, so with nothing typed they show it.
+                        if ((row.unread || row.moments) && session.query.isBlank()) session.exit() else session.chooseType(row.type)
+                    }
                 }
             }) {
             val hideKeyboardOnScroll = remember {
@@ -450,13 +452,12 @@ fun HubScreen(
             val pullable = Modifier.fillMaxSize()
             when {
                 // One ranked list of people, chats, content and live results (SearchResultsUi.kt), in
-                // the active profile unless Search everywhere is on, and in the rail's channel
+                // the active profile (Everything searches everything), and in the rail's channel
                 // (views.md "Hub search"). Scrolling the results hides the keyboard.
                 session.searching -> Crossfade(session.showsResults, label = "search") { results ->
                     if (!results) SearchStart(Modifier.nestedScroll(hideKeyboardOnScroll))
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
-                        ProfileSearchScope(profiles, searchEverywhere) { searchEverywhere = it }
-                        UnifiedSearchResults(api, query, profileId = profileId.takeUnless { searchEverywhere }, type = session.type,
+                        UnifiedSearchResults(api, query, profileId = profileId, type = session.type,
                             rail = railSearchFilter(channel),
                             onOpenThread = { onOpenThread(it, emptyList()) },
                             onOpenPerson = onOpenPerson,
@@ -634,31 +635,6 @@ private fun MutedDivider(count: Int, open: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun HubFilters(filter: HubFilter, networks: List<String>, labels: List<Label> = emptyList(), onChange: (HubFilter) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        // Each chip turns off with a second tap; there is no Clear chip (views.md "Search and filters").
-        FilterChip(selected = filter.unreadOnly, onClick = { onChange(filter.copy(unreadOnly = !filter.unreadOnly)) }, label = { Text("Unread") })
-        FilterChip(selected = filter.mutedOnly, onClick = { onChange(filter.copy(mutedOnly = !filter.mutedOnly)) }, label = { Text("Muted") })
-        MomentsChip(filter.momentsOnly) { onChange(filter.copy(momentsOnly = !filter.momentsOnly)) }
-        if (networks.size > 1) {
-            for (n in networks) {
-                FilterChip(selected = n in filter.networks, label = { Text(networkLabel(n)) }, onClick = {
-                    onChange(filter.copy(networks = if (n in filter.networks) filter.networks - n else filter.networks + n))
-                })
-            }
-        }
-        for (l in labels) {
-            FilterChip(selected = l.id in filter.labelIds, leadingIcon = { LabelDot(l.color) }, label = { Text(l.name) }, onClick = {
-                onChange(filter.copy(labelIds = if (l.id in filter.labelIds) filter.labelIds - l.id else filter.labelIds + l.id))
-            })
-        }
-    }
-}
-
-@Composable
 private fun EmptyHub(onAccounts: () -> Unit) {
     // No account yet: the hub offers to add one (views.md "Hub list").
     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -749,12 +725,12 @@ private fun ThreadRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // One network's badge, or the several-channels badge (views.md "Hub list").
-            val badge = avatarBadgeOf(thread)
+            // One network's badge, or the network cluster (views.md "Hub list", "Avatar badges").
+            val networks = badgeNetworks(thread)
             // Not clipped, so the network badge past the circle's edge stays whole. A ring while the
             // person has a new status or story: a visual cue only (graph.md "Stories and statuses").
             Box(Modifier.storyRing(thread.kind == "person" && hasStory(thread.personId)).clickable(onClick = onToggle)) {
-                Avatar(title, badge.network, thread.avatar, api, channels = badge.channels)
+                Avatar(title, networks.firstOrNull().orEmpty(), thread.avatar, api, networks = networks)
                 if (selected) SelectedMark()
             }
             Spacer(Modifier.width(12.dp))
@@ -792,10 +768,20 @@ private fun ThreadRow(
                         Icon(Glyphs.Clock, contentDescription = "Scheduled message", tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(end = 4.dp).size(14.dp))
                     }
-                    Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f))
+                    // A call shows its mark and its direction, state and length (views.md "Hub list").
+                    val call = thread.previewCall?.takeIf { thread.draft.isBlank() }?.let { callPreviewLine(it) }
+                    if (call != null) {
+                        CallMark(call.arrow, call.video, call.missed)
+                        Spacer(Modifier.width(4.dp))
+                        Text(call.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                            color = if (call.missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                    } else {
+                        Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                    }
                     if (thread.muted) Icon(Glyphs.BellOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 4.dp).size(14.dp))
                     if (thread.unreadCount > 0) {
@@ -833,7 +819,8 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(person.displayName, person.networks.firstOrNull { !it.endsWith("contacts") } ?: person.networks.firstOrNull() ?: "", person.avatar, api, size = 40)
+        val networks = personBadgeNetworks(person.networks)
+        Avatar(person.displayName, networks.firstOrNull().orEmpty(), person.avatar, api, size = 40, networks = networks)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(person.displayName.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -846,3 +833,21 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
         trailing?.invoke()
     }
 }
+
+/** One item of the hub's top-bar "…" menu (views.md "Top bar"). */
+enum class HubMenuItem { Search, Incognito, Scheduled, MergeSuggestions, Settings }
+
+/**
+ * The hub's "…" menu, in order (views.md "Top bar"): Scheduled only while messages are scheduled,
+ * Merge suggestions only while suggestion cards are open.
+ */
+fun hubMenuItems(scheduledCount: Int, suggestionCount: Int): List<HubMenuItem> = buildList {
+    add(HubMenuItem.Search)
+    add(HubMenuItem.Incognito)
+    if (scheduledCount > 0) add(HubMenuItem.Scheduled)
+    if (suggestionCount > 0) add(HubMenuItem.MergeSuggestions)
+    add(HubMenuItem.Settings)
+}
+
+/** "Merge suggestions · 3". */
+fun mergeSuggestionsLabel(count: Int): String = "Merge suggestions · $count"

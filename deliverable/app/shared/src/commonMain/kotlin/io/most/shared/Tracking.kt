@@ -1,5 +1,11 @@
 package io.most.shared
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -127,6 +133,7 @@ data class TrackingStatus(
     val active: Int = 0,
     val deliveries: Int = 0,
     val flights: Int = 0,
+    val rides: Int = 0,
     val other: Int = 0,
     val backfill: TrackingBackfill = TrackingBackfill(),
     val checkinReminder: Boolean = true,
@@ -139,6 +146,10 @@ data class TrackingStatus(
     val lookbackDays: Int = 730,
     val pickupReminder: Boolean = false,
     val returnReminder: Boolean = false,
+    /** Reminds 15 minutes before a scheduled ride; off by default. */
+    val rideReminder: Boolean = false,
+    /** Lists the emails and texts of tracking chats in the inbox too; off folds them in. */
+    val showTrackedSeparately: Boolean = false,
 )
 
 /** A label and value of the card, with Copy when [copy] (tracking numbers, booking codes). */
@@ -167,6 +178,29 @@ data class TrackingSegment(
 /** A boarding pass or ticket barcode: [format] is "qr", "aztec", "pdf417" or "code128". */
 @Serializable
 data class TrackingBarcode(val format: String = "", val data: String = "")
+
+/** The collapsed card's parts, as the core words them (tracking.md "Collapsed and expanded"). */
+@Serializable
+data class TrackingBrief(
+    val lead: String = "",
+    val status: String = "",
+    val `when`: String = "",
+    val extra: String = "",
+    /** A delivery's stage reached, 0 to 1. */
+    val progress: Double = 0.0,
+    val copyValue: String = "",
+    val copyLabel: String = "",
+    val trackUrl: String = "",
+    val trackLabel: String = "",
+    /** Flights: departure and arrival instants (ms, estimated when known), delay, gate change, check-in window. */
+    val departTs: Long = 0,
+    val arriveTs: Long = 0,
+    val delayMin: Int = 0,
+    val gateChanged: Boolean = false,
+    val checkinHours: Int = 0,
+    /** A delivery's stage on the mini stage graph, -1 off it. */
+    val stage: Int = -1,
+)
 
 /** One row of a trip's itinerary: a flight, stay or rental, opening its own chat. */
 @Serializable
@@ -203,6 +237,10 @@ data class TrackingCard(
     val tripConversationId: Long = 0,
     /** A trip card's itinerary: each flight, stay and rental. */
     val legs: List<TripLeg> = emptyList(),
+    /** The collapsed card's one line, in parts. */
+    val brief: TrackingBrief = TrackingBrief(),
+    /** A carrier's notice joined this delivery by weak signals; the card offers Split. */
+    val groupedAutomatically: Boolean = false,
     val canRefresh: Boolean = false,
     val serviceNote: String = "",
 )
@@ -244,7 +282,11 @@ suspend fun Api.trackingSet(
     lookbackDays: Int? = null,
     pickupReminder: Boolean? = null,
     returnReminder: Boolean? = null,
+    showTrackedSeparately: Boolean? = null,
+    rideReminder: Boolean? = null,
 ): TrackingStatus = client.request("tracking.set", buildJsonObject {
+    rideReminder?.let { put("ride_reminder", it) }
+    showTrackedSeparately?.let { put("show_tracked_separately", it) }
     pickupReminder?.let { put("pickup_reminder", it) }
     returnReminder?.let { put("return_reminder", it) }
     lookbackDays?.let { put("lookback_days", it) }
@@ -418,19 +460,26 @@ fun TrackingMenuItems(state: TrackingCardState, conv: Conversation?, dismiss: ()
  * live updates come from. Tapping its head folds it to that one line.
  */
 @Composable
-fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, modifier: Modifier = Modifier) {
+fun TrackingStatusCard(card: TrackingCard, onOpenConversation: (Long) -> Unit, modifier: Modifier = Modifier, embedded: Boolean = false,
+    /** Undoes an automatic grouping (tracking.md "Merging"); null hides Split. */
+    onSplit: (() -> Unit)? = null) {
     var expanded by remember(card.conversationId) { mutableStateOf(true) }
     val tone = trackingTone(card.tone)
-    Surface(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(modifier.fillMaxWidth().padding(horizontal = if (embedded) 0.dp else 8.dp, vertical = if (embedded) 0.dp else 4.dp),
+        shape = RoundedCornerShape(12.dp), color = if (embedded) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
+            if (!embedded) Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
                 Text(card.statusLabel.ifBlank { card.status.ifBlank { "Tracking" } }, color = trackingToneColour(tone),
                     fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 Text(if (expanded) "▾" else "▸", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (!expanded) return@Column
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            if (!expanded && !embedded) return@Column
+            Column(if (embedded) Modifier else Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                if (card.groupedAutomatically && onSplit != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Grouped automatically", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onSplit) { Text("Split") }
+                }
                 if (card.stages.isNotEmpty()) TrackingStageBar(card.stages, card.stage, tone, Modifier.padding(vertical = 8.dp))
                 for (s in card.segments) TrackingSegmentView(s, Modifier.padding(vertical = 6.dp))
                 for (r in card.rows) TrackingRowView(r)
@@ -690,6 +739,14 @@ fun TrackingSettingsSection(api: Api) {
             }
         }
 
+        SubTitle("Inbox")
+        SwitchLine("Show tracked emails separately in the inbox",
+            "Off: the emails and texts of a delivery, flight or trip show as that one row, and stay in search.",
+            s.showTrackedSeparately, ready) { on -> run { api.trackingSet(showTrackedSeparately = on) } }
+
+        SwitchLine("Ride", "15 minutes before a scheduled taxi or ride.", s.rideReminder, ready) { on ->
+            run { api.trackingSet(rideReminder = on) }
+        }
         SwitchLine("Car pick-up", "Two hours before a rental's pick-up.", s.pickupReminder, ready) { on ->
             run { api.trackingSet(pickupReminder = on) }
         }
@@ -810,6 +867,7 @@ fun tripLegIcon(kind: String): String = when (kind) {
     "flight" -> "✈️"
     "lodging" -> "🏨"
     "car" -> "🚗"
+    "ride" -> "🚕"
     "train" -> "🚆"
     "bus" -> "🚌"
     else -> "•"
@@ -825,7 +883,8 @@ fun tripLegLines(leg: TripLeg): Pair<String, String> =
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun TripCard(api: Api, card: TrackingCard, onOpenConversation: (Long) -> Unit, onChanged: () -> Unit, onError: (String?) -> Unit) {
+fun TripCard(api: Api, card: TrackingCard, onOpenConversation: (Long) -> Unit, onChanged: () -> Unit, onError: (String?) -> Unit,
+    embedded: Boolean = false) {
     val scope = rememberCoroutineScope()
     var menuFor by remember { mutableStateOf<TripLeg?>(null) }
     var adding by remember { mutableStateOf<List<TrackingTripLink>?>(null) }
@@ -834,10 +893,11 @@ fun TripCard(api: Api, card: TrackingCard, onOpenConversation: (Long) -> Unit, o
             try { block(); onError(null); onChanged() } catch (e: Exception) { e.rethrowCancellation(); onError(e.message) }
         }
     }
-    Surface(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-            Text(card.statusLabel.ifBlank { "Trip" }, color = trackingToneColour(trackingTone(card.tone)), fontWeight = FontWeight.SemiBold,
+    Surface(Modifier.fillMaxWidth().padding(horizontal = if (embedded) 0.dp else 8.dp, vertical = if (embedded) 0.dp else 4.dp),
+        shape = RoundedCornerShape(12.dp), color = if (embedded) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).then(
+            if (embedded) Modifier else Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()))) {
+            if (!embedded) Text(card.statusLabel.ifBlank { "Trip" }, color = trackingToneColour(trackingTone(card.tone)), fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall)
             for (leg in card.legs) {
                 val (top, bottom) = tripLegLines(leg)
@@ -894,3 +954,208 @@ suspend fun Api.tripJoin(conversationId: Long, tripConversationId: Long) {
 /** The flights, stays and rentals that could be added to a trip. */
 suspend fun Api.tripCandidates(tripConversationId: Long): List<TrackingTripLink> =
     client.request("tracking.trip_candidates", buildJsonObject { put("conversation_id", tripConversationId) })
+
+/** How far the timeline keeps clear under the collapsed card, so its first message shows. */
+val TrackingPillClearance = 64.dp
+
+/**
+ * The one line of a collapsed card (tracking.md "Collapsed and expanded"):
+ * a delivery "store or item · stage · ETA", a flight "flight route · departure · status · gate or
+ * delay", a trip "name · dates · next leg", anything else "name · when · status".
+ */
+fun collapsedLine(card: TrackingCard): String {
+    val b = card.brief
+    val parts = when (card.kind) {
+        "delivery" -> listOf(b.lead, b.status, b.`when`)
+        // The status is the chip on the second line (flightChip).
+        "flight", "train", "bus" -> listOf(b.lead, b.`when`, b.extra)
+        // The next leg is the chip on the second line.
+        "trip" -> listOf(b.lead, b.`when`)
+        "ride" -> listOf(b.lead, b.`when`, b.status, b.extra)
+        else -> listOf(b.lead, b.`when`, b.status)
+    }
+    return parts.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" · ")
+        .ifBlank { card.title.ifBlank { card.statusLabel } }
+}
+
+/** Whether the pinned card is open to its full details; it starts collapsed. */
+class TrackingPillState(expanded: Boolean = false) {
+    var expanded by mutableStateOf(expanded)
+        private set
+
+    fun toggle() { expanded = !expanded }
+
+    /** Collapses; true when it was open, so Back is used up. */
+    fun collapse(): Boolean = expanded.also { expanded = false }
+}
+
+/**
+ * The card pinned over the top of a tracking chat or trip: a slim translucent pill of one line with
+ * Copy and Track beside it, or, once tapped, the full card [full] at most half the screen high,
+ * scrolling inside. Tapping its header, swiping up or Back collapses it.
+ */
+@Composable
+fun TrackingPinnedCard(card: TrackingCard, state: TrackingPillState, modifier: Modifier = Modifier, full: @Composable () -> Unit) {
+    val reduced = rememberReducedMotion()
+    val clipboard = LocalClipboardManager.current
+    val tone = trackingTone(card.tone)
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+        val maxOpen = maxHeight * 0.5f
+        Surface(
+            Modifier.fillMaxWidth().animateContentSize(if (reduced) snap() else spring())
+                .pointerInput(state) {
+                    var dragged = 0f
+                    detectVerticalDragGestures(onDragStart = { dragged = 0f }, onDragEnd = { if (dragged < -24f) state.collapse() }) { _, dy -> dragged += dy }
+                },
+            shape = RoundedCornerShape(if (state.expanded) 16.dp else 24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+            shadowElevation = 6.dp, tonalElevation = 3.dp,
+        ) {
+            Column {
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { state.toggle() }.padding(start = 14.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                        Text(collapsedLine(card), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        PillSecondLine(card, tone)
+                    }
+                    if (card.brief.copyValue.isNotBlank()) IconButton(onClick = { clipboard.setText(AnnotatedString(card.brief.copyValue)) },
+                        modifier = Modifier.size(36.dp)) {
+                        Icon(MenuGlyphs.Copy, contentDescription = "Copy " + card.brief.copyLabel.lowercase(), modifier = Modifier.size(18.dp))
+                    }
+                    if (card.brief.trackUrl.isNotBlank()) IconButton(onClick = { Links.tap(card.brief.trackUrl) }, modifier = Modifier.size(36.dp)) {
+                        Icon(Glyphs.OpenExternal, contentDescription = card.brief.trackLabel.ifBlank { "Track" }, modifier = Modifier.size(18.dp))
+                    }
+                    Text(if (state.expanded) "▴" else "▾", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp))
+                }
+                if (state.expanded) Box(Modifier.heightIn(max = maxOpen).verticalScroll(rememberScrollState())) { full() }
+            }
+        }
+    }
+}
+
+/** Splits a delivery grouped automatically back into the shop's and the carrier's. */
+suspend fun Api.trackingSplitAuto(conversationId: Long) {
+    client.call("tracking.split_auto", buildJsonObject { put("conversation_id", conversationId) })
+}
+
+/** A flight's quick-glance state in the collapsed card. */
+enum class FlightState { Scheduled, CheckinOpen, Boarding, InTheAir, Landed, Delayed, Cancelled, GateChange }
+
+/** The collapsed card's flight chip: its state, words and tone. */
+data class FlightChip(val state: FlightState, val label: String, val tone: TrackingTone)
+
+/**
+ * The flight chip at [now] (tracking.md "Collapsed and expanded"): Cancelled (red), Landed, In the
+ * air between departure and arrival, Boarding, Delayed +N min (amber), Gate change, Check-in open
+ * inside the airline's window, else Scheduled.
+ */
+fun flightChip(card: TrackingCard, now: Long): FlightChip {
+    val b = card.brief
+    val status = card.status
+    val inAir = b.departTs in 1..now && (b.arriveTs == 0L || now < b.arriveTs)
+    return when {
+        status == "cancelled" -> FlightChip(FlightState.Cancelled, "Cancelled", TrackingTone.Bad)
+        status == "landed" || b.arriveTs in 1..now -> FlightChip(FlightState.Landed, "Landed", TrackingTone.Good)
+        status == "departed" || inAir -> FlightChip(FlightState.InTheAir, "In the air", TrackingTone.Good)
+        status == "boarding" -> FlightChip(FlightState.Boarding, "Boarding", TrackingTone.Good)
+        status == "delayed" || b.delayMin >= 15 ->
+            FlightChip(FlightState.Delayed, if (b.delayMin > 0) "Delayed +${b.delayMin} min" else "Delayed", TrackingTone.Warn)
+        b.gateChanged -> FlightChip(FlightState.GateChange, "Gate change", TrackingTone.Warn)
+        b.checkinHours > 0 && b.departTs > now && b.departTs - now <= b.checkinHours * 3_600_000L ->
+            FlightChip(FlightState.CheckinOpen, "Check-in open", TrackingTone.Neutral)
+        else -> FlightChip(FlightState.Scheduled, if (status == "on_time") "On time" else "Scheduled", TrackingTone.Neutral)
+    }
+}
+
+/** How far a flight is along from departure to arrival at [now], 0 to 1; 0 without both times. */
+fun flightProgress(b: TrackingBrief, now: Long): Float = when {
+    b.departTs <= 0L || b.arriveTs <= b.departTs -> 0f
+    now <= b.departTs -> 0f
+    now >= b.arriveTs -> 1f
+    else -> (now - b.departTs).toFloat() / (b.arriveTs - b.departTs)
+}
+
+/** Where stage [i] of [count] sits along the mini stage graph, 0 (first) to 1 (last). */
+fun stageFraction(i: Int, count: Int): Float = if (count <= 1) 0f else i.coerceIn(0, count - 1).toFloat() / (count - 1)
+
+/** The mini stage graph's height: the line and dots, fixed, whatever else the pill holds. */
+val MiniStageGraphHeight = 10.dp
+
+/**
+ * A delivery's stages in miniature for the collapsed card: tiny dots joined by the line, the stages
+ * reached filled, the current one larger in the tone's colour; no labels. Same fixed-row logic as the
+ * full stage bar, so nothing it holds can shift the line.
+ */
+@Composable
+fun MiniStageGraph(count: Int, current: Int, tone: TrackingTone, modifier: Modifier = Modifier) {
+    val accent = trackingToneColour(tone)
+    val done = MaterialTheme.colorScheme.primary
+    val upcoming = MaterialTheme.colorScheme.outlineVariant
+    Row(modifier.fillMaxWidth().height(MiniStageGraphHeight)) {
+        for (i in 0 until count) {
+            val st = stageState(i, current)
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Row(Modifier.fillMaxWidth().height(1.5.dp)) {
+                    Box(Modifier.weight(1f).fillMaxHeight().background(if (i == 0) Color.Transparent else if (st != StageState.Upcoming) done else upcoming))
+                    Box(Modifier.weight(1f).fillMaxHeight().background(if (i == count - 1) Color.Transparent else if (st == StageState.Done) done else upcoming))
+                }
+                val dot = if (st == StageState.Current) 8.dp else 5.dp
+                Box(Modifier.size(dot).clip(CircleShape).then(
+                    when (st) {
+                        StageState.Done -> Modifier.background(done)
+                        StageState.Current -> Modifier.background(accent)
+                        StageState.Upcoming -> Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh).border(1.dp, upcoming, CircleShape)
+                    }))
+            }
+        }
+    }
+}
+
+/** A flight's mini progress line, departure to arrival, with the plane at [fraction] while in the air. */
+@Composable
+fun FlightProgressLine(fromCode: String, toCode: String, fraction: Float, inAir: Boolean, modifier: Modifier = Modifier) {
+    val line = MaterialTheme.colorScheme.outlineVariant
+    val done = MaterialTheme.colorScheme.primary
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (fromCode.isNotBlank()) Text(fromCode, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        BoxWithConstraints(Modifier.weight(1f).height(12.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.fillMaxWidth().height(1.5.dp).background(line))
+            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(1.5.dp).background(done))
+            if (inAir) Text("✈", fontSize = 10.sp, color = done,
+                modifier = Modifier.padding(start = (maxWidth - 10.dp) * fraction.coerceIn(0f, 1f)))
+        }
+        if (toCode.isNotBlank()) Text(toCode, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** A small coloured status chip. */
+@Composable
+fun TrackingChip(label: String, tone: TrackingTone, modifier: Modifier = Modifier) {
+    val colour = trackingToneColour(tone)
+    Text(label, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, color = colour,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier.clip(RoundedCornerShape(6.dp)).background(colour.copy(alpha = 0.14f)).padding(horizontal = 6.dp, vertical = 1.dp))
+}
+
+/** The pill's second line: a delivery's mini stage graph, a flight's chip and progress line, a trip's next leg. */
+@Composable
+private fun PillSecondLine(card: TrackingCard, tone: TrackingTone) {
+    val b = card.brief
+    when (card.kind) {
+        "delivery" -> if (card.stages.isNotEmpty() || b.stage >= 0)
+            MiniStageGraph(card.stages.size.takeIf { it > 0 } ?: 5, b.stage, tone, Modifier.padding(top = 4.dp))
+        "flight", "train", "bus" -> {
+            val now = MinuteClock.now
+            val chip = flightChip(card, now)
+            Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                TrackingChip(chip.label, chip.tone)
+                val seg = card.segments.firstOrNull()
+                FlightProgressLine(seg?.fromCode.orEmpty(), seg?.toCode.orEmpty(), flightProgress(b, now),
+                    inAir = chip.state == FlightState.InTheAir, modifier = Modifier.weight(1f).padding(start = 6.dp))
+            }
+        }
+        "trip" -> if (b.extra.isNotBlank()) TrackingChip(b.extra, TrackingTone.Neutral, Modifier.padding(top = 3.dp))
+        else -> if (card.statusLabel.isNotBlank()) TrackingChip(card.statusLabel, tone, Modifier.padding(top = 3.dp))
+    }
+}

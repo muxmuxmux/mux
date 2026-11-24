@@ -542,6 +542,124 @@ func TestCarRentalMarkup(t *testing.T) {
 	}
 }
 
+func TestBriefPerKind(t *testing.T) {
+	del := Details{Kind: KindDelivery, Status: StageInTransit, Store: "Amazon", Item: "Wool Socks", Parcels: []Parcel{{"ups", upsTest}},
+		ExpectedTS: time.Date(2026, 12, 8, 0, 0, 0, 0, toronto).UnixMilli()}
+	b := BuildCard(1, &del, toronto).Brief
+	if b.Lead != "Amazon: Wool Socks" || b.Status != "In transit" || b.When != "ETA Tue 8 Dec" || b.Progress != 0.6 ||
+		b.CopyValue != upsTest || b.TrackURL == "" || b.TrackLabel != "Track on UPS" {
+		t.Fatalf("delivery: %+v", b)
+	}
+	fl := Details{Kind: KindFlight, Airline: "AC", Number: "856", Status: FlightOnTime, PNR: "QX7K2B",
+		From: Place{Code: "YYZ", Gate: "D41"}, To: Place{Code: "LHR"}, Depart: Times{Local: "2026-12-11T09:40"}}
+	b = BuildCard(2, &fl, toronto).Brief
+	if b.Lead != "AC 856 YYZ→LHR" || b.When != "Fri 09:40" || b.Status != "On time" || b.Extra != "Gate D41" || b.CopyValue != "QX7K2B" || b.TrackURL != "" {
+		t.Fatalf("flight: %+v", b)
+	}
+}
+
+const uberReceipt = `Thanks for riding, Alice
+Total CA$23.45
+
+Trip ID: 4f2a9c1e-7b3d-4e8a
+
+7:41 PM
+100 Example Street, Toronto, ON
+8:02 PM
+Toronto Pearson International Airport (YYZ), Mississauga, ON
+
+You rode with Sam
+Vehicle: Toyota Prius`
+
+func TestUberReceipt(t *testing.T) {
+	fs := Detect(Input{Network: "gmail", TS: time.Date(2026, 12, 11, 20, 5, 0, 0, toronto), From: "noreply@uber.com", FromName: "Uber Receipts",
+		Subject: "Your Friday evening trip with Uber", Text: uberReceipt, Domain: "uber.com", Zone: toronto,
+		HTML: `<a href="https://riders.uber.com/trips/4f2a9c1e-7b3d-4e8a">View receipt</a>`})
+	if len(fs) != 1 {
+		t.Fatalf("findings: %+v", fs)
+	}
+	r := fs[0]
+	if r.Kind != KindRide || r.Company != "Uber" || r.Status != StatusCompleted || r.Fare != "CA$23.45" || r.Driver != "Sam" || r.Name != "Toyota Prius" {
+		t.Fatalf("ride: %+v", r.Details)
+	}
+	if r.Start.Local != "2026-12-11T19:41" || r.End.Local != "2026-12-11T20:02" || r.From.Name != "100 Example Street, Toronto, ON" || r.To.Code != "YYZ" {
+		t.Fatalf("stops: %+v %+v %+v %+v", r.Start, r.End, r.From, r.To)
+	}
+	if r.Confirmation != "4f2a9c1e-7b3d-4e8a" || r.ManageURL == "" {
+		t.Fatalf("trip id and receipt: %+v", r.Details)
+	}
+	if got := Title(&r.Details); got != "🚕 Uber · Fri 11 Dec 19:41 · 100 Example Street → Toronto Pearson" {
+		t.Fatalf("title %q", got)
+	}
+	b := BuildCard(1, &r.Details, toronto).Brief
+	if b.Lead != "Uber · 100 Example Street → Toronto Pearson" || b.When != "Fri 19:41" || b.Extra != "CA$23.45" {
+		t.Fatalf("brief: %+v", b)
+	}
+}
+
+func TestRidesFromTextsMarkupAndNotFood(t *testing.T) {
+	sms := Detect(Input{Network: "gmessages", TS: time.Date(2026, 12, 11, 19, 35, 0, 0, toronto), From: "Lyft", FromName: "Lyft",
+		Text: "Lyft: Your driver Alex is arriving in a white Toyota Camry.", Zone: toronto})
+	if len(sms) != 1 || sms[0].Kind != KindRide || sms[0].Status != RideArriving || sms[0].Driver != "Alex" || sms[0].Start.Local != "2026-12-11T19:35" {
+		t.Fatalf("arriving text: %+v", sms)
+	}
+	eats := Detect(Input{Network: "gmail", TS: msgTime(), From: "noreply@uber.com", Subject: "Your Uber Eats order", Text: "Thanks for your order. Receipt total CA$31.20", Domain: "uber.com"})
+	for _, f := range eats {
+		if f.Kind == KindRide {
+			t.Fatalf("a food order is no ride: %+v", f)
+		}
+	}
+	html := `<script type="application/ld+json">{"@context":"http://schema.org","@type":"TaxiReservation","reservationNumber":"TX-55",
+ "provider":{"@type":"Organization","name":"Beck Taxi"},"pickupLocation":{"@type":"Place","name":"Hotel Example"},"pickupTime":"2026-12-12T05:30:00-05:00"}</script>`
+	mk := Detect(Input{Network: "gmail", TS: msgTime(), From: "book@example.com", HTML: html, Domain: "example.com", Zone: toronto})
+	if len(mk) != 1 || mk[0].Kind != KindRide || mk[0].Company != "Beck Taxi" || mk[0].Status != RideScheduled || mk[0].Start.Local != "2026-12-12T05:30" {
+		t.Fatalf("taxi markup: %+v", mk)
+	}
+}
+
+func TestRideKeysMeetWithinMinutes(t *testing.T) {
+	keys := func(ts time.Time) map[string]bool {
+		d := Details{Kind: KindRide, Company: "Uber", Start: Times{TS: ts.UnixMilli()}}
+		out := map[string]bool{}
+		for _, k := range KeysOf(&d) {
+			out[k.String()] = true
+		}
+		return out
+	}
+	shared := func(a, b map[string]bool) bool {
+		for k := range a {
+			if b[k] {
+				return true
+			}
+		}
+		return false
+	}
+	base := time.Date(2026, 12, 11, 19, 0, 0, 0, time.UTC)
+	for _, pair := range [][2]int{{12, 20}, {29, 31}, {44, 46}, {1, 14}} {
+		if !shared(keys(base.Add(time.Duration(pair[0])*time.Minute)), keys(base.Add(time.Duration(pair[1])*time.Minute))) {
+			t.Errorf("%d and %d minutes should meet", pair[0], pair[1])
+		}
+	}
+	if shared(keys(base), keys(base.Add(2*time.Hour))) {
+		t.Error("two hours apart are two rides")
+	}
+}
+
+func TestFlightBriefForTheChip(t *testing.T) {
+	f1 := Finding{}
+	f1.Kind, f1.Airline, f1.Number, f1.Status = KindFlight, "AC", "856", FlightScheduled
+	f1.From = Place{Code: "YYZ", Gate: "D41"}
+	f1.Depart = Times{Local: "2026-12-11T09:40", TS: 1}
+	f1.Arrive = Times{Local: "2026-12-11T21:40", TS: 2}
+	f2 := f1
+	f2.From = Place{Code: "YYZ", Gate: "C32"}
+	d := Fold([]Evidence{{TS: 1, Finding: f1}, {TS: 2, Finding: f2}})
+	b := BuildCard(1, &d, toronto).Brief
+	if !b.GateChanged || b.Extra != "Gate C32" || b.DepartTS != 1 || b.ArriveTS != 2 || b.CheckinHours != 24 {
+		t.Fatalf("flight brief: %+v", b)
+	}
+}
+
 func TestCandidate(t *testing.T) {
 	if !Candidate("Your order has shipped", "", "a@example.com") || !Candidate("Hi", "", "x@amazon.ca") {
 		t.Error("candidates")

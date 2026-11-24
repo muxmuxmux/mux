@@ -40,7 +40,7 @@ type tripLeg struct {
 func (e *Engine) tripLegs(ctx context.Context) []tripLeg {
 	rows, err := e.st().DB.QueryContext(ctx, `SELECT t.id, t.conversation_id, c.native_id, t.start_ts, t.end_ts, t.archived_ts > 0, t.card
 		FROM most_tracking t JOIN most_conversation c ON c.id = t.conversation_id
-		WHERE t.kind IN ('flight', 'lodging', 'car', 'train', 'bus') ORDER BY t.start_ts, t.id`)
+		WHERE t.kind IN ('flight', 'lodging', 'car', 'train', 'bus', 'ride') ORDER BY t.start_ts, t.id`)
 	if err != nil {
 		return nil
 	}
@@ -166,6 +166,20 @@ func together(a, b *tripLeg, day int64) bool {
 	if bothFlights && a.d.To.Code != "" && a.d.To.Code == b.d.From.Code && b.start >= a.start && b.start-a.end <= day {
 		return true
 	}
+	// A ride during a stay, or within six hours of a flight (an airport transfer).
+	if a.d.Kind == trk.KindRide {
+		switch b.d.Kind {
+		case trk.KindLodging:
+			return a.start > 0 && b.start > 0 && a.start >= b.start-day/4 && a.start <= b.end+day/4
+		case trk.KindFlight, trk.KindTrain:
+			six := day / 4
+			return a.start > 0 && (abs64(a.start-b.start) <= six || b.end > 0 && abs64(a.start-b.end) <= six)
+		}
+		return false
+	}
+	if b.d.Kind == trk.KindRide {
+		return false // looked at from the ride's side
+	}
 	// A rental picked up or returned at a flight's airport around the flight.
 	if a.d.Kind == trk.KindCar && b.d.Kind == trk.KindFlight {
 		for _, code := range []string{a.d.From.Code, a.d.To.Code} {
@@ -264,7 +278,28 @@ func (e *Engine) SyncTrips(ctx context.Context) error {
 		_, _ = st.DB.ExecContext(ctx, `DELETE FROM most_conversation WHERE id = ?`, id)
 	}
 	st.MarkThreadsDirty()
-	return nil
+	return e.syncFolded(ctx)
+}
+
+// syncFolded lists the email threads and text chats whose every message is an authenticated source
+// of a tracking chat: the hub shows the tracking chat in their place, unless the user asked to see
+// them separately (tracking.md "Folded in the hub"). They stay in search and in their own threads.
+func (e *Engine) syncFolded(ctx context.Context) error {
+	db := e.st().DB
+	if _, err := db.ExecContext(ctx, `DELETE FROM most_tracking_folded`); err != nil {
+		return err
+	}
+	if s := e.Settings(ctx); !s.Enabled || s.ShowTrackedSeparately {
+		return nil
+	}
+	_, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO most_tracking_folded (conversation_id)
+		SELECT c.id FROM most_conversation c WHERE c.kind IN ('email_thread', 'dm')
+			AND EXISTS (SELECT 1 FROM most_item it JOIN most_tracking_source s ON s.item_native_id = it.native_id AND s.authenticated = 1
+				WHERE it.conversation_id = c.id)
+			AND NOT EXISTS (SELECT 1 FROM most_item it WHERE it.conversation_id = c.id AND it.relation_type = ''
+				AND it.kind IN ('email', 'message')
+				AND NOT EXISTS (SELECT 1 FROM most_tracking_source s WHERE s.item_native_id = it.native_id AND s.authenticated = 1))`)
+	return err
 }
 
 func placeholders(n int) string {
@@ -341,6 +376,20 @@ func (e *Engine) tripCard(ctx context.Context, convID int64) (*trk.Card, error) 
 			first = l.start
 		}
 		last = max(last, l.end)
+	}
+	c.Brief = trk.Brief{Lead: strings.TrimSpace(strings.TrimPrefix(conv.Title, "🧳 ")), When: tripDates(first, last, e.o.Loc())}
+	if i := strings.LastIndex(c.Brief.Lead, ", "); i > 0 {
+		c.Brief.Lead = c.Brief.Lead[:i] // "Trip to Vienna, Aug 2026": the dates say when
+	}
+	for _, l := range legs {
+		if l.start > now {
+			c.Brief.Extra = "Next: " + strings.TrimSpace(l.leg.What+" "+l.leg.When)
+			c.Brief.CopyValue, c.Brief.CopyLabel = l.leg.Code, "Booking code"
+			break
+		}
+	}
+	if c.Brief.CopyValue == "" {
+		c.Brief.CopyLabel = ""
 	}
 	switch {
 	case last > 0 && last < now:
@@ -571,4 +620,23 @@ func (e *Engine) MarkRead(ctx context.Context, convID int64) {
 	if t := e.tripOf(ctx, convID); t != 0 {
 		_ = e.SyncTrips(ctx)
 	}
+}
+
+// tripDates is a trip's span: "1–15 Aug", "30 Dec – 2 Jan".
+func tripDates(first, last int64, loc *time.Location) string {
+	if first == 0 {
+		return ""
+	}
+	a := time.UnixMilli(first).In(loc).Format("2006-01-02")
+	if last == 0 {
+		return trk.RangeLabel(a, a)
+	}
+	return trk.RangeLabel(a, time.UnixMilli(last).In(loc).Format("2006-01-02"))
+}
+
+func abs64(v int64) int64 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }

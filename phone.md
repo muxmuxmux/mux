@@ -67,8 +67,10 @@ The call history is a network like the others, named **Phone**, with the phone g
 
 ## In the timelines
 
-- A call shows as a compact row instead of a bubble: an icon for its direction, and "Missed call ·
-  2 min ago", "Outgoing call · 4:12" or "Incoming call · 0:35" (see [views.md](views.md#bubbles)).
+- A call shows as a compact row instead of a bubble: its call mark (a direction arrow and a phone
+  or video glyph) and "Missed call · 2 min ago", "Outgoing call · 4:12" or "Incoming call · 0:35"
+  (see [views.md](views.md#bubbles)). The hub row's preview shows the same mark when the call is
+  the latest item.
 - Tapping a phone call row offers **Call back**, which opens the phone's dialer with the number
   filled in (`ACTION_DIAL`). The user places the call in the dialer.
 

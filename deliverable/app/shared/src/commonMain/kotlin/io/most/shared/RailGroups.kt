@@ -33,7 +33,8 @@ private val socialOrder = listOf("instagram", "linkedin", "reddit", "x")
 private val nearbyOrder = listOf(ArrivalsNetwork, "bitchat", "localsend", "kdeconnect", "bonjour")
 
 /** Tracking's travel types, in their order, with their names. */
-val TravelTypes = listOf("flights" to "Flights", "stays" to "Stays", "cars" to "Car rentals", "bookings" to "Bookings", "trips" to "Trips")
+val TravelTypes = listOf("flights" to "Flights", "stays" to "Stays", "cars" to "Car rentals", "rides" to "Rides",
+    "bookings" to "Bookings", "trips" to "Trips")
 
 /** Tracking's delivery type. */
 const val DeliveriesType = "deliveries"

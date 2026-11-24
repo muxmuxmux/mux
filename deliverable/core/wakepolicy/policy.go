@@ -5,6 +5,7 @@ package wakepolicy
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -41,11 +42,17 @@ type Settings struct {
 	MaxMinutes int `json:"max_minutes"`
 	// Night is "HH:MM-HH:MM", or "off".
 	Night string `json:"night"`
+	// NearbyMinutes is how long nearby features stay on after the app leaves the screen: 0 (off),
+	// 1, 3, 5 or 10 (battery.md "Nearby features after leaving the app").
+	NearbyMinutes int `json:"nearby_minutes"`
 }
+
+// NearbyChoices are the values of NearbyMinutes.
+var NearbyChoices = []int{0, 1, 3, 5, 10}
 
 // DefaultSettings are Balanced, a 10-minute cap and nights from 23:00 to 07:00.
 func DefaultSettings() Settings {
-	return Settings{Level: LevelBalanced, MaxMinutes: 10, Night: "23:00-07:00"}
+	return Settings{Level: LevelBalanced, MaxMinutes: 10, Night: "23:00-07:00", NearbyMinutes: 3}
 }
 
 // Normalize fixes out-of-range values to the defaults.
@@ -56,6 +63,9 @@ func (s Settings) Normalize() Settings {
 	}
 	if s.MaxMinutes < 1 || s.MaxMinutes > 10 {
 		s.MaxMinutes = d.MaxMinutes
+	}
+	if !slices.Contains(NearbyChoices, s.NearbyMinutes) {
+		s.NearbyMinutes = d.NearbyMinutes
 	}
 	if s.Night == "" {
 		s.Night = d.Night
@@ -110,6 +120,12 @@ type Inputs struct {
 	QuietHours bool `json:"quiet_hours"`
 	// Accounts are the connections that take a keepalive.
 	Accounts []Account `json:"accounts"`
+	// NearbyOn is the shared nearby signal (the app's visibility with the grace period);
+	// AppHiddenSince is when the app left the screen (zero while it is on screen) and NearbyUntil
+	// when the grace ends (zero when none runs).
+	NearbyOn       bool      `json:"nearby_on"`
+	AppHiddenSince time.Time `json:"app_hidden_since"`
+	NearbyUntil    time.Time `json:"nearby_until"`
 }
 
 // Factor is one signal the policy considered: whether it applies now and what it does.
@@ -154,6 +170,9 @@ type Decision struct {
 	PollEverySec     int64             `json:"poll_every_s"`
 	PollReason       string            `json:"poll_reason"`
 	ExactReason      string            `json:"exact_reason"`
+	// NearbyReason says whether nearby features run, and for how long ("App closed 1 min ago →
+	// nearby features stop in 2 min").
+	NearbyReason string `json:"nearby_reason"`
 	// Factors lists every signal, active ones first in rule order, then the inactive ones.
 	Factors []Factor `json:"factors"`
 	// Summary is one line for the wake history ("Screen off · Night → every 8 min").
@@ -378,6 +397,28 @@ func Decide(s Settings, in Inputs) Decision {
 		d.PollEverySec = int64(PollPassEvery / time.Second)
 	}
 
+	// Nearby features (battery.md "Nearby features after leaving the app"): only reported here; they
+	// never change the connection check.
+	grace := time.Duration(s.NearbyMinutes) * time.Minute
+	switch {
+	case in.NearbyOn && !in.NearbyUntil.IsZero():
+		closed := "App closed " + FormatAgo(in.Now.Sub(in.AppHiddenSince)) + " ago"
+		if !in.ScreenOn {
+			closed = "Screen off " + FormatAgo(in.Now.Sub(in.AppHiddenSince)) + " ago"
+		}
+		d.NearbyReason = closed + " → nearby features stop in " + FormatLeft(in.NearbyUntil.Sub(in.Now))
+		add("nearby", true, closed, "nearby features stop in "+FormatLeft(in.NearbyUntil.Sub(in.Now)), 1)
+	case in.NearbyOn:
+		d.NearbyReason = "App open → nearby features on"
+		add("nearby", false, "Nearby features on", "while the app is open", 1)
+	case grace == 0:
+		d.NearbyReason = "App closed → nearby features off (no grace)"
+		add("nearby", false, "Nearby features off", "stop when the app closes", 1)
+	default:
+		d.NearbyReason = "App closed → nearby features off"
+		add("nearby", false, "Nearby features off", "stay on "+FormatDuration(grace)+" after the app closes", 1)
+	}
+
 	// Under an override nothing stretches: the stretching signals are listed, but not as active.
 	if override != "" {
 		for i, f := range factors {
@@ -468,6 +509,14 @@ func FormatDuration(d time.Duration) string {
 		}
 		return fmt.Sprintf("%d h %d min", h, m)
 	}
+}
+
+// FormatLeft writes a remaining time, rounded up to the minute from a minute: "2 min", "40 s".
+func FormatLeft(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%d s", max(0, int64((d+time.Second-1)/time.Second)))
+	}
+	return fmt.Sprintf("%d min", int64((d+time.Minute-1)/time.Minute))
 }
 
 // FormatAgo writes an elapsed time coarsely: "30 s", "14 min", "2 h", "3 d".

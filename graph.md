@@ -386,11 +386,11 @@ A small interactive graph of the person's links (see [Connections](#connections-
 - **Birthdays.** On the day, at 9:00 (the phone's time), one notification per person whose birthday
   it is: "Nadja's birthday · turns 38", from phone cards, Telegram, network emails or wishes. Tapping
   it opens the person view, with the composer ready. A birthday is not notified after 21:00, nor
-  for the user, `directory`-tier or hidden people. On by default; **Settings → Graph → Notify me of
-  birthdays** turns it off.
+  for the user, `directory`-tier or hidden people. On by default; **Settings → Notifications →
+  Birthdays** turns it off.
 - **In town.** On the day someone is [in town](#in-town-and-trips), at 9:00, "Dave is in
-  Bratislava today", opening the person view. On by default, with its own switch, **Notify me when
-  someone is in town**.
+  Bratislava today", opening the person view. On by default, with its own switch, **Settings →
+  Notifications → Someone in town**.
 - Both use one **Birthdays and visitors** notification channel and are announced once per person and
   day. The core asks the phone to wake it at 9:00 only on a day with a birthday or visitor to
   announce.
@@ -528,9 +528,8 @@ picture, for fun and for seeing one's circles at a glance.
 
 - **What is on it.** Everyone with at least one link, and every link among them; there is no cap
   (the **Max people** slider can narrow it). A person is their picture in a ring of their circle's
-  colour: a radius of 32 at the picture's own scale, up to 42 the more connected they are, and 48
-  when selected; a person with no picture shows their initial. Link length and push are sized so
-  faces don't overlap at rest. Links within a circle take the circle's colour, links across
+  colour, sized by [Sizing](#sizing): the more connected are up to 1.3 times larger, a selected
+  person 1.5 times; a person with no picture shows their initial. Links within a circle take the circle's colour, links across
   circles are faint grey, and a stronger link is thicker. **Names** show under people as the user
   zooms in, the most connected first (from a zoom of 0.45) and everyone's by a zoom of 0.8, on a
   soft halo in the surface colour so they stay legible over links. There is no caption over the
@@ -553,6 +552,28 @@ picture, for fun and for seeing one's circles at a glance.
   them and, through their links, their neighbours along; letting go lets the picture settle again.
   Dragging the background pans, and a pinch zooms around the fingers. With the system's
   reduced-motion setting on, the picture is laid out at once and only moves while dragged.
+- **Sizing.** Faces and forces follow how many people are drawn (n, with g = log10 n), so a few
+  people and a thousand both look right:
+  - a face's radius is 34 − 3.5·g world units, kept between 22 and 32 (about 30 for 10 people,
+    28 for 50, 25 for 400, 23.5 for 1,000);
+  - a link's rest length is 2.8 radii (shorter for stronger links, down to 0.7 of it), and the push
+    between people 0.2 link lengths squared;
+  - everyone is pulled softly to the middle (0.03 + 0.015·g), and each circle as a whole is pulled
+    to the middle by its centre (0.006·g, at most 0.016): the pull moves a circle without squashing
+    it, so in a big picture circles sit close to each other while their insides keep their spacing.
+    It stays small on purpose: from about 0.03 every circle is pulled onto the same spot and they
+    overlap;
+  - **no two faces overlap**: faces closer than their radii plus a padding of 6 are pushed apart on
+    every step, and again until clear when the picture stops;
+  - the view never fits closer than 0.8 dp per world unit, so a handful of people is not blown up
+    to fill the page.
+- **Advanced** (in the filter panel, folded by default and marked experimental): a playground of
+  live sliders over these values: **avatar size**, **link distance**, **repulsion**
+  ("magnetism"), **gravity** (centre pull), **cluster pull**, **collision padding**, **fluidity**
+  (the share of speed kept per step) and **cooling speed**. Each starts at the automatic value for
+  the people drawn and shows its value; a change applies live and wakes the picture gently.
+  **Reset to auto** drops every change. Changes are kept in the app's settings (`graph.physics`)
+  and survive restarts.
 - **Scale.** The push between people is computed with a Barnes–Hut quadtree (θ = 0.9): distant
   groups of people push as one, so a step costs about n·log n and a few thousand people stay smooth.
 - **Selection.** Tapping a person selects them: they and the people they are linked to (first
@@ -583,19 +604,21 @@ picture, for fun and for seeing one's circles at a glance.
   zooms. **Spacing** changes only the link length and push, never who is drawn: the picture
   spreads or tightens in place, gently reheated.
 - **Filters** (the panel), each narrowing who is drawn; links are kept only between people still
-  drawn. Each group of choices (circles, networks, profiles, people, places) is **one row of chips
-  that scrolls sideways** rather than wrapping; a row whose chips go past an edge fades out at that
-  edge, hinting there is more:
-  - **Networks**: people reachable on any of the chosen networks (WhatsApp, Telegram, email, …);
-  - **Circles**: the chosen circles, each with its colour and name;
+  drawn. Each group of choices (circles, networks, profiles, places) is **one row of chips that
+  scrolls sideways** rather than wrapping; a row whose chips go past an edge fades out at that
+  edge, hinting there is more. Within a group, **one chip at most** is chosen: choosing another
+  replaces it, and tapping the chosen chip again clears it, which means everyone (there is no
+  "All" chip). Chips show how many people on the page they have, the largest first:
+  - **Circles**: one circle, with its colour, name and size;
+  - **Networks**: people reachable on that network (WhatsApp 182, Telegram 96, email, …);
   - **Profile**: people in a profile (Personal, Work, …), by the profile's membership;
-  - **People**: everyone, or **only people I chat with** (not those known only from the address
-    book);
-  - **Starred or Keep in touch only**;
-  - **City or country**: one of the places people on the page live in;
-  - sliders: **Max people** (the most connected first), **Minimum link strength** (weaker links
-    hidden, and people left with none) and **Spacing** (link length and push).
-  - **Reset** returns every filter to everyone.
+  - **City or country**: one of the places people on the page live in, with its count;
+  - sliders: **Max people** (the most connected first; 1,000 by default, up to how many there
+    are), **Minimum link strength** (whole steps from 0 up to the strongest link's strength, so its
+    top still shows someone; 1 by default: weaker links are hidden, and people left with none; **0**
+    also shows the people with no link at all, unlinked, drifting at the picture's edge) and
+    **Spacing** (link length and push).
+  - **Reset** returns every filter to its default.
 - The simulation is most's own code (no library): no maintained Compose Multiplatform force-graph
   library exists.
 - **Opening quickly.** The first computation after the app starts is the slow one (on a copy of a

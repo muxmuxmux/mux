@@ -114,12 +114,15 @@ data class TrackingHit(
 /** The tracking chips (views.md "Search and filters"), shown only for kinds the user has. */
 val TrackingSearchTypes = listOf(
     "deliveries" to "Deliveries", "flights" to "Flights", "stays" to "Stays", "cars" to "Car rentals",
-    "bookings" to "Bookings", "trips" to "Trips",
+    "rides" to "Rides", "bookings" to "Bookings", "trips" to "Trips",
 )
 
-/** The single-select chip row: All, the content types, then the tracking types the user has items of. */
-fun searchChips(trackingAvailable: List<String>): List<Pair<String?, String>> =
-    listOf<Pair<String?, String>>(null to "All") + SearchContentTypes + TrackingSearchTypes.filter { it.first in trackingAvailable }
+/**
+ * The single-select chip row (views.md "Search and filters"): the content types, then the tracking
+ * types the user has items of. No chip selected means everything.
+ */
+fun searchChips(trackingAvailable: List<String>): List<Pair<String, String>> =
+    SearchContentTypes + TrackingSearchTypes.filter { it.first in trackingAvailable }
 
 /** The tracking chips the user has items for. */
 suspend fun Api.searchTypes(): List<String> =
@@ -281,7 +284,7 @@ fun PeopleResultRow(api: Api, p: PeopleRow, onOpenPerson: (Long) -> Unit, onOpen
     Column {
         Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Avatar(p.displayName, p.reach.firstOrNull() ?: "", p.avatar, api, size = 40)
+            Avatar(p.displayName, p.reach.firstOrNull() ?: "", p.avatar, api, size = 40, networks = p.reach)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(p.displayName.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)

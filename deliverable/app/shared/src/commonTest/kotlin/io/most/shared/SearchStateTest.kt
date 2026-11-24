@@ -27,10 +27,15 @@ class SearchStateTest {
 
     @Test
     fun trackingChipsShowOnlyForKindsTheUserHas() {
+        // No All chip and no network chips: nothing selected means everything.
         val none = searchChips(emptyList()).map { it.second }
-        assertEquals(listOf("All", "Photos & videos", "Files", "Audio", "Locations", "Links", "Events", "Calls"), none)
+        assertEquals(listOf("Photos & videos", "Files", "Audio", "Locations", "Links", "Events", "Calls"), none)
         val some = searchChips(listOf("flights", "deliveries")).map { it.first }
-        assertEquals(listOf(null, "media", "file", "audio", "location", "link", "event", "call", "deliveries", "flights"), some)
+        assertEquals(listOf("media", "file", "audio", "location", "link", "event", "call", "deliveries", "flights"), some)
+        // Every chip has its own glyph.
+        val all = searchChips(TrackingSearchTypes.map { it.first }).map { it.first }
+        assertEquals(all.size, all.map { SearchGlyphs.of(it) }.toSet().size)
+        assertTrue(all.none { SearchGlyphs.of(it) == Glyphs.Search })
         // Tracking chips are single-select with the rest.
         val s = SearchSession()
         s.pick("file")
@@ -38,6 +43,34 @@ class SearchStateTest {
         assertEquals("flights", s.type)
         s.pick("flights")
         assertNull(s.type)
+    }
+
+    @Test
+    fun theWholeRowIsSingleSelect() {
+        var row = ChipRow()
+        row = row.tap("media")
+        assertEquals(ChipRow(type = "media"), row)
+        row = row.tap(ChipUnread) // Unread clears Photos
+        assertEquals(ChipRow(unread = true), row)
+        row = row.tap(ChipMoments)
+        assertEquals(ChipRow(moments = true), row)
+        row = row.tap("file") // a type clears Moments
+        assertEquals(ChipRow(type = "file"), row)
+        row = row.tap("file") // the selected chip again: nothing
+        assertEquals(ChipRow(), row)
+        assertEquals(ChipRow(), ChipRow(unread = true).tap(ChipUnread))
+    }
+
+    @Test
+    fun oneUniformRowWithoutDividerOrScope() {
+        // One list of chips, all alike: types, then Unread and Moments, with nothing in between.
+        val keys = chipRow(listOf("flights"), momentsOn = true).map { it.first }
+        assertEquals(listOf("media", "file", "audio", "location", "link", "event", "call", "flights", ChipUnread, ChipMoments), keys)
+        assertTrue(keys.all { SearchGlyphs.of(it) != Glyphs.Search })
+        assertEquals(keys.size, keys.map { SearchGlyphs.of(it) }.toSet().size)
+        assertEquals(listOf(ChipUnread), chipRow(emptyList(), momentsOn = false).map { it.first }.filter { it == ChipUnread || it == ChipMoments })
+        // No profile-scope control: no chip offers another scope.
+        assertTrue(chipRow(TrackingSearchTypes.map { it.first }, true).none { it.second.contains("everywhere", ignoreCase = true) })
     }
 
     @Test
@@ -55,7 +88,7 @@ class SearchStateTest {
     fun openCloseAndBack() {
         val s = SearchSession()
         assertFalse(s.searching)
-        assertEquals(SearchBack.None, s.back(keyboardShown = false)) // Back is the app's then
+        assertEquals(SearchBack.None, s.back()) // Back is the hub's then
         s.open()
         assertTrue(s.searching)
         assertEquals(1, s.focusRequests)
@@ -63,13 +96,23 @@ class SearchStateTest {
         assertEquals(2, s.focusRequests)
         s.edit("nadja")
         assertTrue(s.showsResults)
-        // Back hides the keyboard first, then exits search.
-        assertEquals(SearchBack.HideKeyboard, s.back(keyboardShown = true))
-        assertTrue(s.searching)
-        assertEquals("nadja", s.query)
-        assertEquals(SearchBack.Exit, s.back(keyboardShown = false))
+        // Back with the field focused and the keyboard up closes search in one step.
+        assertEquals(SearchBack.Exit, s.back())
         assertFalse(s.searching)
         assertEquals("", s.query)
+        // Back without focus (the system closed the keyboard) closes search too.
+        s.edit("lake")
+        s.pick("media")
+        assertEquals(SearchBack.Exit, s.back())
+        assertFalse(s.searching)
+        assertNull(s.type)
+        // After search is closed, Back goes to Inbox, then leaves the app.
+        assertEquals(SearchBack.None, s.back())
+        val telegram = RailChannel("telegram", "Telegram", "telegram")
+        assertEquals(HubBack.ToInbox, hubBack(s.searching, searchClosable = false, channel = telegram))
+        assertEquals(HubBack.Exit, hubBack(s.searching, searchClosable = false, channel = null))
+        // An open but unfocused, empty search area is closed by Back as well.
+        assertEquals(HubBack.ExitSearch, hubBack(searching = false, searchClosable = true, channel = telegram))
     }
 
     @Test

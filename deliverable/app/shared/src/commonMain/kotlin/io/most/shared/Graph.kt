@@ -250,7 +250,7 @@ fun WhyDialog(title: String, why: List<GraphEvidence>, onDismiss: () -> Unit) {
 /** Settings → Graph (views.md "Today and Graph settings"), generated from the core's source registry. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GraphSettingsScreen(api: Api, onBack: () -> Unit) {
+fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Unit = {}) {
     var st by remember { mutableStateOf<GraphStatus?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var askOff by remember { mutableStateOf(false) }
@@ -320,22 +320,11 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit) {
             HorizontalDivider()
             GraphFeedsSection(api, enabled = s.state == "on")
             HorizontalDivider()
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Notify me of birthdays", style = MaterialTheme.typography.bodyLarge)
-                    Text("At 9:00, one notification per birthday of the day; it opens their chat.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = s.notifyBirthdays, enabled = s.state == "on", onCheckedChange = { on -> run { api.graphNotify(on) } })
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Notify me when someone is in town", style = MaterialTheme.typography.bodyLarge)
-                    Text("At 9:00 on the day a calendar event brings someone who lives elsewhere to your city.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = s.notifyInTown, enabled = s.state == "on", onCheckedChange = { on -> run { api.graphNotify(on, "in_town") } })
-            }
+            // Birthday and in-town notifications are set with every other notification (views.md "Notification settings").
+            SettingsRow("Birthday and in-town notifications",
+                listOf(if (s.notifyBirthdays) "Birthdays on" else "Birthdays off", if (s.notifyInTown) "in town on" else "in town off")
+                    .joinToString(", ") + " · Set in Notifications",
+                onClick = onNotifications, trailingIcon = SettingsGlyphs.Shortcut)
             HorizontalDivider()
             GraphCitySection(api, s.myCity, onChanged = { run { api.graphStatus() } })
             if (s.hidden.isNotEmpty()) {

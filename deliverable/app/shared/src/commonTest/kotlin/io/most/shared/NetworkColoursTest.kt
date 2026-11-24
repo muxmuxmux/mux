@@ -116,36 +116,6 @@ class NetworkColoursTest {
     }
 
     @Test
-    fun oneChannelShowsItsNetwork() {
-        val b = avatarBadgeOf(Thread(id = "p:1", networks = listOf("whatsapp"), conversationIds = listOf(7)))
-        assertEquals(AvatarBadge("whatsapp", 1), b)
-        assertFalse(b.many)
-    }
-
-    @Test
-    fun severalNetworksShowTheManyBadge() {
-        val b = avatarBadgeOf(Thread(id = "p:1", networks = listOf("whatsapp", "telegram", "gmail"),
-            conversationIds = listOf(1, 2, 3), previewNetwork = "telegram"))
-        assertTrue(b.many)
-        assertEquals(3, b.channels)
-        assertEquals("3 channels", channelsLabel(b.channels))
-    }
-
-    @Test
-    fun twoChatsOnOneNetworkAreSeveralChannels() {
-        val b = avatarBadgeOf(Thread(id = "p:1", networks = listOf("whatsapp", "whatsapp"), conversationIds = listOf(1, 2)))
-        assertTrue(b.many)
-        assertEquals(2, b.channels)
-    }
-
-    @Test
-    fun latestItemsNetworkWinsAndEmptyHasNoBadge() {
-        assertEquals("gmail", avatarBadgeOf(Thread(id = "s:1", networks = listOf("gmail"), previewNetwork = "gmail")).network)
-        val empty = avatarBadgeOf(Thread(id = "s:2"))
-        assertEquals(AvatarBadge("", 1), empty)
-    }
-
-    @Test
     fun theSwitchReadsItsPref() {
         assertTrue(NetworkLogos.DEFAULT)
         assertEquals(NetworkLogos.DEFAULT, NetworkLogos.colourFromPref(null))

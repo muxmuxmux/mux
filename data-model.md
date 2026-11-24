@@ -296,7 +296,8 @@ deleting the Tracking account:
   text or service checkpoint that said something about it, with the finding as JSON. The card is
   the fold of the authenticated rows in time order, so it can always be rebuilt.
 
-`tracking_trip(conversation_id, trip_conversation_id)` records which item chats each trip's own
+`tracking_folded(conversation_id)` lists the email threads and text chats folded into tracking
+chats in the hub. `tracking_trip(conversation_id, trip_conversation_id)` records which item chats each trip's own
 conversation gathers; the hub lists the trip in their place, and the trip's preview is its items'
 newest. It is derived and rebuilt after every change.
 
@@ -315,7 +316,7 @@ results, the services' monthly usage and backoff) is in `most_source_state` unde
   `Re:`/`Fwd:`, cut before the first `:`, `@`, `-` separator or digit) or `chat` (a conversation's
   native ID). `label` is what the settings list shows (the chat's title).
 - `otp_detection(id, item_id, conversation_id, network, sender, sender_name, subject, masked, why,
-  score, ts)`: the last 20 codes offered, for Settings → One-time codes. `masked` is the code with
+  score, ts)`: the last 20 codes offered, for Settings → Notifications → One-time codes. `masked` is the code with
   all but its last two characters hidden; the code itself is never stored here. Older rows are
   deleted as new ones arrive.
 

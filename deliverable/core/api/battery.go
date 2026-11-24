@@ -88,6 +88,9 @@ func (c *Core) batterySettings() wakepolicy.Settings {
 		if v := prefs["night"]; v != "" {
 			s.Night = v
 		}
+		if n, err := strconv.Atoi(prefs["nearby_minutes"]); err == nil {
+			s.NearbyMinutes = n
+		}
 	}
 	s = s.Normalize()
 	b.mu.Lock()
@@ -96,7 +99,7 @@ func (c *Core) batterySettings() wakepolicy.Settings {
 	return s
 }
 
-func (c *Core) setBatterySettings(level *string, maxMinutes *int, night *string) error {
+func (c *Core) setBatterySettings(level *string, maxMinutes *int, night *string, nearby *int) error {
 	s := c.batterySettings()
 	if level != nil {
 		s.Level = *level
@@ -107,8 +110,12 @@ func (c *Core) setBatterySettings(level *string, maxMinutes *int, night *string)
 	if night != nil {
 		s.Night = *night
 	}
+	if nearby != nil {
+		s.NearbyMinutes = *nearby
+	}
 	s = s.Normalize()
-	for k, v := range map[string]string{"level": s.Level, "max_minutes": strconv.Itoa(s.MaxMinutes), "night": s.Night} {
+	for k, v := range map[string]string{"level": s.Level, "max_minutes": strconv.Itoa(s.MaxMinutes), "night": s.Night,
+		"nearby_minutes": strconv.Itoa(s.NearbyMinutes)} {
 		if err := c.Store.SetPref(c.ctx, batteryScope, k, v); err != nil {
 			return err
 		}
@@ -116,8 +123,11 @@ func (c *Core) setBatterySettings(level *string, maxMinutes *int, night *string)
 	c.battery.mu.Lock()
 	c.battery.settings = &s
 	c.battery.mu.Unlock()
-	c.log.Info().Str("level", s.Level).Int("max_minutes", s.MaxMinutes).Str("night", s.Night).Msg("Wake-up settings changed")
+	c.log.Info().Str("level", s.Level).Int("max_minutes", s.MaxMinutes).Str("night", s.Night).
+		Int("nearby_minutes", s.NearbyMinutes).Msg("Wake-up settings changed")
 	c.batteryChanged()
+	// A new grace applies to one that is running.
+	c.nearbyUpdate()
 	return nil
 }
 
@@ -228,6 +238,7 @@ func (c *Core) policyInputs(s wakepolicy.Settings) wakepolicy.Inputs {
 	if s.Night != "off" {
 		in.Night = wakepolicy.InNight(s.Night, now.In(loc))
 	}
+	in.NearbyOn, in.AppHiddenSince, in.NearbyUntil = c.nearbyNow()
 	if q, err := c.quiet(c.ctx); err == nil {
 		_, in.QuietHours = q.Ceiling(now, loc)
 	}
@@ -456,7 +467,7 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 		case b.Mode == bitchatModeAlways:
 			f.State, f.Cadence = "Always: Bluetooth runs in the background", "Scans 5 s of every 15 s"
 		default:
-			f.State, f.Cadence = "While most is open", "Bluetooth only while the app is on screen"
+			f.State, f.Cadence = "While most is open", "Bluetooth only while the app is on screen"+c.graceText()
 		}
 		if b.Running {
 			f.State += " · running"
@@ -468,13 +479,13 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 	{
 		ls := c.localsendStatus()
 		f := BatteryFeature{ID: "localsend", Title: "LocalSend", On: ls.Enabled, Link: "accounts"}
-		f.State, f.Cadence = modeText(ls.Enabled, ls.Mode, ls.Running)
+		f.State, f.Cadence = modeText(ls.Enabled, ls.Mode, ls.Running, c.graceText())
 		out = append(out, f)
 	}
 	{
 		k := c.kdeconnectStatus()
 		f := BatteryFeature{ID: "kdeconnect", Title: "KDE Connect", On: k.Enabled, Link: "accounts"}
-		f.State, f.Cadence = modeText(k.Enabled, k.Mode, k.Running)
+		f.State, f.Cadence = modeText(k.Enabled, k.Mode, k.Running, c.graceText())
 		out = append(out, f)
 	}
 	{
@@ -486,7 +497,7 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 		case lan.Always:
 			f.State, f.Cadence = "Held for "+strings.Join(displayNames(lan.Networks), ", "), "Always, also in the background"
 		default:
-			f.State, f.Cadence = "Held for "+strings.Join(displayNames(lan.Networks), ", "), "While most is open"
+			f.State, f.Cadence = "Held for "+strings.Join(displayNames(lan.Networks), ", "), "While most is open"+c.graceText()
 		}
 		out = append(out, f)
 	}
@@ -518,7 +529,7 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 		case kept > 0:
 			f.State, f.Cadence = strconv.Itoa(kept)+" connection(s) open", "PING at each connection check"
 		default:
-			f.State, f.Cadence = "Closed while most is not open", "Opens when the app does"
+			f.State, f.Cadence = "Closed while most is not open", "Opens when the app does; direct connections close"+c.graceText()
 		}
 		out = append(out, f)
 	}
@@ -633,12 +644,20 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 	return out
 }
 
-func modeText(enabled bool, mode string, running bool) (state, cadence string) {
+// graceText names the nearby grace for the feature rows: ", and 3 min after leaving it".
+func (c *Core) graceText() string {
+	if g := c.nearbyGrace(); g > 0 {
+		return ", and " + wakepolicy.FormatDuration(g) + " after leaving it"
+	}
+	return ""
+}
+
+func modeText(enabled bool, mode string, running bool, grace string) (state, cadence string) {
 	if !enabled {
 		return "Off", "Never"
 	}
 	state = "While most is open"
-	cadence = "Multicast lock only while the app is on screen"
+	cadence = "Multicast lock only while the app is on screen" + grace
 	if mode == "always" {
 		state = "Always"
 		cadence = "Multicast lock held in the background"
@@ -677,11 +696,12 @@ func (c *Core) handleBattery(method string, params json.RawMessage) (any, bool, 
 			Level      *string `json:"level"`
 			MaxMinutes *int    `json:"max_minutes"`
 			Night      *string `json:"night"`
+			Nearby     *int    `json:"nearby_minutes"`
 		}](params)
 		if err != nil {
 			return nil, true, err
 		}
-		if err = c.setBatterySettings(p.Level, p.MaxMinutes, p.Night); err != nil {
+		if err = c.setBatterySettings(p.Level, p.MaxMinutes, p.Night, p.Nearby); err != nil {
 			return nil, true, err
 		}
 		st, err := c.batteryStatus()

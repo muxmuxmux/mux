@@ -76,7 +76,8 @@ data class GraphNetworkCircle(val id: Long = 0, val name: String = "", val count
 data class GraphNetwork(val state: String = "off", val nodes: List<GraphNetworkNode> = emptyList(),
     val links: List<GraphNetworkLink> = emptyList(), val total: Int = 0, val circles: List<GraphNetworkCircle> = emptyList())
 
-suspend fun Api.graphNetwork(limit: Int = 0): GraphNetwork = client.request("graph.network", buildJsonObject { put("limit", limit) })
+suspend fun Api.graphNetwork(limit: Int = 0, unlinked: Boolean = false): GraphNetwork =
+    client.request("graph.network", buildJsonObject { put("limit", limit); if (unlinked) put("unlinked", true) })
 
 /**
  * The Graph page's data fetched ahead (graph.md "Graph page"): while the rail shows Graph, the
@@ -139,8 +140,25 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     val controller = remember { ForceGraphController() }
     val shareState = remember { ShareState() }
     val shareLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    // The people with no link, fetched only once the minimum link strength goes to 0.
+    var withUnlinked by remember { mutableStateOf<GraphNetwork?>(null) }
+    // The Advanced sliders' changes, kept in the global prefs.
+    var overrides by remember { mutableStateOf(ForceOverrides()) }
+    var overridesLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (net == null) net = runCatching { api.graphNetwork() }.onFailure { failed = true }.getOrNull()?.also { if (it.state == "on") GraphNetworkPrefetch.put(it) }
+    }
+    LaunchedEffect(Unit) {
+        overrides = ForceOverrides.decode(runCatching { api.prefs(0)[ForceOverrides.PrefKey] }.getOrNull())
+        overridesLoaded = true
+    }
+    LaunchedEffect(overrides) {
+        if (!overridesLoaded) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        try { api.setPref(0, ForceOverrides.PrefKey, overrides.encode()) } catch (e: Exception) { e.rethrowCancellation() }
+    }
+    LaunchedEffect(filters.wantsUnlinked) {
+        if (filters.wantsUnlinked && withUnlinked == null) withUnlinked = runCatching { api.graphNetwork(unlinked = true) }.getOrNull()
     }
     PlatformBackHandler(enabled = panel.open && !searchOpen) { panel.close() }
     PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchText = "" }
@@ -149,7 +167,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
     }) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            val n = net
+            val n = if (filters.wantsUnlinked) withUnlinked ?: net else net
             when {
                 n == null -> Text(if (failed) "Couldn't load the graph." else "Loading…", modifier = Modifier.padding(16.dp))
                 n.state != "on" -> Text("Graph is off.", modifier = Modifier.padding(16.dp))
@@ -165,7 +183,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     val matches = remember(shown, searchOpen, searchText) { if (searchOpen) searchHighlight(shown.nodes, searchText) else null }
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                         ForceGraphView(api, nodes, links, Modifier.fillMaxSize(), highlightId = picked?.id, controller = controller,
-                            spacing = filters.spacing, hideNames = shareState.namesHidden, matchIds = matches,
+                            spacing = filters.spacing, hideNames = shareState.namesHidden, matchIds = matches, overrides = overrides,
                             onBackground = { picked = null }) { picked = it }
                     }
                     if (searchOpen && !shareState.framing) {
@@ -223,7 +241,8 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                             IconButton(onClick = { picked = null }) { Icon(Glyphs.Close, contentDescription = "Close", modifier = Modifier.size(20.dp)) }
                         }
                     }
-                    if (panel.open && !shareState.framing) NetworkFilterPanel(n, filters, panel, onChange = { filters = it })
+                    if (panel.open && !shareState.framing) NetworkFilterPanel(n, filters, panel, onChange = { filters = it },
+                        auto = ForceParams.auto(nodes.size), overrides = overrides, onOverrides = { overrides = it })
                     ShareFraming(shareState, shareLayer, "most graph", onError = { error = it })
                 }
             }
@@ -239,7 +258,9 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
  */
 @Composable
 fun androidx.compose.foundation.layout.BoxScope.NetworkFilterPanel(net: GraphNetwork, f: NetworkFilters, panel: FilterPanelState,
-    onChange: (NetworkFilters) -> Unit) {
+    onChange: (NetworkFilters) -> Unit, auto: ForceParams = ForceParams.auto(net.nodes.size), overrides: ForceOverrides = ForceOverrides(),
+    onOverrides: (ForceOverrides) -> Unit = {}) {
+    var advancedOpen by remember { mutableStateOf(false) }
     val choices = remember(net) { filterChoices(net) }
     val profiles = LocalProfiles.current?.profiles.orEmpty()
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.matchParentSize()) {
@@ -264,59 +285,61 @@ fun androidx.compose.foundation.layout.BoxScope.NetworkFilterPanel(net: GraphNet
             }
             Text("Colours are circles: groups found from how people are linked, not networks.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Each group picks one choice at most; tapping the chosen chip again shows everyone.
             Text("Circles", style = MaterialTheme.typography.labelLarge)
             ChipRow {
-                for (c in net.circles) {
-                    androidx.compose.material3.FilterChip(selected = c.id in f.circles,
-                        onClick = { onChange(f.copy(circles = if (c.id in f.circles) f.circles - c.id else f.circles + c.id)) },
+                for (c in net.circles.sortedByDescending { it.count }) {
+                    androidx.compose.material3.FilterChip(selected = f.circle == c.id, onClick = { onChange(f.copy(circle = exclusiveChoice(f.circle, c.id))) },
                         leadingIcon = { Box(Modifier.size(10.dp).background(forceGroupColour(c.id), androidx.compose.foundation.shape.CircleShape)) },
-                        label = { Text("${c.name} · ${c.count}", maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                        label = { Text("${c.name} ${c.count}", maxLines = 1, overflow = TextOverflow.Ellipsis) })
                 }
             }
             if (choices.networks.isNotEmpty()) {
                 Text("Networks", style = MaterialTheme.typography.labelLarge)
                 ChipRow {
-                    for (nw in choices.networks) {
-                        androidx.compose.material3.FilterChip(selected = nw in f.networks,
-                            onClick = { onChange(f.copy(networks = if (nw in f.networks) f.networks - nw else f.networks + nw)) },
-                            leadingIcon = { NetworkIcon(nw, 16) }, label = { Text(networkLabel(nw)) })
+                    for ((nw, count) in choices.networks) {
+                        androidx.compose.material3.FilterChip(selected = f.network == nw, onClick = { onChange(f.copy(network = exclusiveChoice(f.network, nw))) },
+                            leadingIcon = { NetworkIcon(nw, 16) }, label = { Text("${networkLabel(nw)} $count") })
                     }
                 }
             }
             if (profiles.size > 1) {
                 Text("Profile", style = MaterialTheme.typography.labelLarge)
                 ChipRow {
-                    androidx.compose.material3.FilterChip(selected = f.profile == null, onClick = { onChange(f.copy(profile = null)) }, label = { Text("Any") })
                     for (p in profiles) {
-                        androidx.compose.material3.FilterChip(selected = f.profile == p.id, onClick = { onChange(f.copy(profile = p.id)) }, label = { Text(p.name) })
+                        androidx.compose.material3.FilterChip(selected = f.profile == p.id, onClick = { onChange(f.copy(profile = exclusiveChoice(f.profile, p.id))) },
+                            label = { Text(p.name) })
                     }
                 }
-            }
-            Text("People", style = MaterialTheme.typography.labelLarge)
-            ChipRow {
-                androidx.compose.material3.FilterChip(selected = f.chatOnly, onClick = { onChange(f.copy(chatOnly = !f.chatOnly)) },
-                    label = { Text("Only people I chat with") })
-                androidx.compose.material3.FilterChip(selected = f.keepInTouchOnly, onClick = { onChange(f.copy(keepInTouchOnly = !f.keepInTouchOnly)) },
-                    label = { Text("Starred or Keep in touch") })
             }
             if (choices.places.isNotEmpty()) {
                 Text("Place", style = MaterialTheme.typography.labelLarge)
                 ChipRow {
-                    androidx.compose.material3.FilterChip(selected = f.place == null, onClick = { onChange(f.copy(place = null)) }, label = { Text("Anywhere") })
                     for ((key, label) in choices.places.take(60)) {
-                        androidx.compose.material3.FilterChip(selected = f.place == key, onClick = { onChange(f.copy(place = key)) }, label = { Text(label) })
+                        androidx.compose.material3.FilterChip(selected = f.place == key, onClick = { onChange(f.copy(place = exclusiveChoice(f.place, key))) },
+                            label = { Text(label) })
                     }
                 }
             }
-            val total = net.nodes.size
-            Text("Max people: " + if (f.maxPeople == 0) "everyone ($total)" else "${f.maxPeople}", style = MaterialTheme.typography.labelLarge)
-            androidx.compose.material3.Slider(value = (if (f.maxPeople == 0) total else f.maxPeople).toFloat(), valueRange = 10f..maxOf(11, total).toFloat(),
-                onValueChange = { v -> onChange(f.copy(maxPeople = if (v.toInt() >= total) 0 else v.toInt())) })
-            Text("Minimum link strength: " + if (f.minStrength <= 0.0) "all links" else "%.1f".format(f.minStrength), style = MaterialTheme.typography.labelLarge)
-            androidx.compose.material3.Slider(value = f.minStrength.toFloat(), valueRange = 0f..maxOf(0.1, choices.maxStrength).toFloat(),
-                onValueChange = { onChange(f.copy(minStrength = it.toDouble())) })
+            val total = maxPeopleCap(net.nodes.size)
+            val most = minOf(f.maxPeople, total)
+            Text("Max people: $most" + if (most >= total) " (everyone)" else "", style = MaterialTheme.typography.labelLarge)
+            androidx.compose.material3.Slider(value = most.toFloat(), valueRange = 1f..maxOf(2, total).toFloat(),
+                onValueChange = { v -> onChange(f.copy(maxPeople = v.toInt().coerceIn(1, total))) })
+            val strongest = minStrengthCap(net)
+            Text("Minimum link strength: " + if (f.minStrength <= 0) "0 (also people with no link)" else "${minOf(f.minStrength, strongest)}",
+                style = MaterialTheme.typography.labelLarge)
+            androidx.compose.material3.Slider(value = minOf(f.minStrength, strongest).toFloat(), valueRange = 0f..strongest.toFloat(),
+                steps = (strongest - 1).coerceAtLeast(0), onValueChange = { onChange(f.copy(minStrength = kotlin.math.round(it).toInt())) })
             Text("Spacing", style = MaterialTheme.typography.labelLarge)
             androidx.compose.material3.Slider(value = f.spacing, valueRange = 0.5f..2.5f, onValueChange = { onChange(f.copy(spacing = it)) })
+            // The experimental playground over the automatic sizes and forces, folded by default.
+            Row(Modifier.fillMaxWidth().clickable { advancedOpen = !advancedOpen }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Advanced (experimental)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Text(if (advancedOpen) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+            if (advancedOpen) AdvancedForceSliders(auto, overrides, onOverrides)
             Spacer(Modifier.height(12.dp))
         }
         }

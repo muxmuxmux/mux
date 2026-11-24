@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 // Plain state and functions, so they are tested without a UI.
 
 /** What a system Back did in search. */
-enum class SearchBack { None, HideKeyboard, Exit }
+enum class SearchBack { None, Exit }
 
 /** What a rail tap is while searching: a filter that re-scopes search, or a screen to go to. */
 enum class RailTap { Filter, Destination }
@@ -56,6 +56,12 @@ class SearchSession {
         active = true
     }
 
+    /** Sets the type from the chip row; a type enters search mode. */
+    fun chooseType(t: String?) {
+        type = t
+        if (t != null) active = true
+    }
+
     /** The back arrow: leaves search mode entirely. */
     fun exit() {
         query = ""
@@ -68,12 +74,11 @@ class SearchSession {
         if (query.isNotEmpty()) query = "" else exit()
     }
 
-    /** System Back: the keyboard first, then search mode. None leaves Back to the next handler. */
-    fun back(keyboardShown: Boolean): SearchBack = when {
-        !searching -> SearchBack.None
-        keyboardShown -> SearchBack.HideKeyboard
-        else -> { exit(); SearchBack.Exit }
-    }
+    /**
+     * System Back: dismisses search in one step, focused or not, keyboard shown or not. None
+     * leaves Back to the hub's next step.
+     */
+    fun back(): SearchBack = if (!searching) SearchBack.None else { exit(); SearchBack.Exit }
 
     /** A rail tap while searching: a filter keeps search on (re-scoped), a destination leaves it. */
     fun rail(tap: RailTap) {
@@ -81,7 +86,27 @@ class SearchSession {
     }
 }
 
-/** The type after tapping [tapped] with [current] selected: single-select, tapping it again is All. */
+/**
+ * The chip row's selection (views.md "Search and filters"): one type, or the hub list's Unread or
+ * Moments, or nothing. The whole row is single-select.
+ */
+data class ChipRow(val type: String? = null, val unread: Boolean = false, val moments: Boolean = false) {
+    /** The row after tapping [chip]: it alone is selected, or nothing when it already was. */
+    fun tap(chip: String): ChipRow = when (chip) {
+        ChipUnread -> if (unread) ChipRow() else ChipRow(unread = true)
+        ChipMoments -> if (moments) ChipRow() else ChipRow(moments = true)
+        else -> if (type == chip) ChipRow() else ChipRow(type = chip)
+    }
+}
+
+const val ChipUnread = "unread"
+const val ChipMoments = "moments"
+
+/** Every chip of the one row, in order: the types, then Unread and (while Graph is on) Moments. */
+fun chipRow(trackingAvailable: List<String>, momentsOn: Boolean): List<Pair<String, String>> =
+    searchChips(trackingAvailable) + listOf(ChipUnread to "Unread") + (if (momentsOn) listOf(ChipMoments to "Moments") else emptyList())
+
+/** The type after tapping [tapped] with [current] selected: single-select, tapping it again is none. */
 fun nextType(current: String?, tapped: String?): String? = if (tapped == null || tapped == current) null else tapped
 
 /** The rail's filter search follows (views.md "Search and filters"), or null for Inbox. */

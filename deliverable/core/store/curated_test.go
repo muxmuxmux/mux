@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -297,5 +298,33 @@ func TestUpgradeMakesSnoozesNotify(t *testing.T) {
 	}
 	if next, _ := s.NextReminderDue(ctx); next != 500 {
 		t.Fatalf("next due = %d, want 500", next)
+	}
+}
+
+func TestCallPreviewOnHubRows(t *testing.T) {
+	ctx := context.Background()
+	f := newCuratedFixture(t)
+	pid := PersonThreadID(f.person)
+	if th := f.thread(t, HubFilter{}, pid); th.PreviewCall != nil {
+		t.Fatalf("a message preview has a call: %+v", th.PreviewCall)
+	}
+	call := func(native string, payload string, fromMe bool) {
+		t.Helper()
+		if _, err := f.s.InsertItem(ctx, &Item{AccountID: "whatsapp:1", ConversationID: f.dm, Kind: "call", NativeID: native,
+			TS: time.Now().UnixMilli(), Summary: "call", FromMe: fromMe, Payload: json.RawMessage(payload)}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call("c1", `{"most.call_state":"ended","most.call_direction":"outgoing","most.call_duration":245,
+		"com.beeper.action_message":{"type":"call","call_type":"voice"}}`, true)
+	if got := f.thread(t, HubFilter{}, pid).PreviewCall; got == nil ||
+		*got != (CallPreview{State: "ended", Direction: "outgoing", DurationSec: 245}) {
+		t.Fatalf("outgoing call = %+v", got)
+	}
+	time.Sleep(2 * time.Millisecond)
+	call("c2", `{"most.call_state":"missed","com.beeper.action_message":{"type":"call","call_type":"video"}}`, false)
+	if got := f.thread(t, HubFilter{}, pid).PreviewCall; got == nil ||
+		*got != (CallPreview{State: "missed", Direction: "incoming", Video: true}) {
+		t.Fatalf("missed video call = %+v", got)
 	}
 }

@@ -185,6 +185,7 @@ Findings are matched to chats by keys:
 |---|---|---|
 | Tracking number | yes | `tn:1Z…` |
 | Order number, per store | yes | `order:amazon:123-…` |
+| A shop's order number as a carrier's reference number | yes, shop to carrier only | `oref:10452` ↔ `cref:10452` |
 | Flight number and local departure date | yes | `flight:AC856:2026-12-12` |
 | Booking confirmation number, per kind | yes | `res:lodging:H7Q2…` |
 | Booking code (PNR) | no: only links | `pnr:ABC123` |
@@ -200,6 +201,36 @@ Findings are matched to chats by keys:
   (see [Trips](#trips)).
 - With no match, an authenticated finding creates a chat, unless it is already over (see
   [Backfill](#backfill)). An unauthenticated one creates nothing.
+
+A shop's shipping notice and the carrier's own notices for the same parcel are one delivery, by
+semi-reliable signals only; carriers' sites are never looked up:
+
+- **Strong:** the same tracking number in both, spacing and case aside, anywhere in the message: in
+  its text (also below what the stored text drops as a signature or quoted history), a carrier link
+  or a "Track package" button. Always merged.
+- **Medium:** the carrier's "Reference Number(s)" equals the shop's order number (letters and
+  digits, at least five with a digit). Merged. Two shops' order numbers never match by number alone.
+- **Weak, only together:** the shipper the carrier names is the shop (their names, or the shop's
+  domain label, contain one another), the carrier's notice comes within five days after the shop's
+  last notice, the expected delivery days agree (or one is missing), no tracking number conflicts,
+  and exactly one shop delivery fits. Then the carrier's notice joins the shop's delivery, which is
+  marked **Grouped automatically** with **Split** on its card: Split takes the carrier's messages
+  out into a delivery of their own, and the shop's delivery is never grouped automatically again.
+- **Never:** two deliveries that both know tracking numbers and share none are never merged, by any
+  rule.
+- Grouping runs whenever a new source arrives, so a carrier's later notice joins an existing shop
+  delivery, and the backfill and every re-read apply the same rules (the backfill version is bumped
+  when they change, so existing duplicates merge after an update).
+
+### Folded in the hub
+
+The emails and texts a tracking chat gathers do not also show as their own rows in the hub: the hub
+shows one row, the delivery, flight or trip, the way a merged person folds their chats. An email
+thread or text chat is folded when every message in it is an authenticated source of a tracking
+chat; a thread with anything else in it stays. Folded threads stay in their own conversations, in
+search and in the tracking chat, which shows them inline. **Show tracked emails separately in the
+inbox** in Tracking's settings (off by default) lists them as well. `most_tracking_folded` lists the
+folded conversations, rebuilt after every change (see [data-model.md](data-model.md#tracking)).
 
 ### Titles
 
@@ -238,9 +269,40 @@ tracking chat is a view that gathers them.
 
 ## Status card
 
-The top of a tracking chat shows a status card, built from the authenticated findings in time order
-and the live updates; later facts replace earlier ones, field by field. The channel view reads it
-with `tracking.card`.
+The top of a tracking chat or trip shows a status card, built from the authenticated findings in
+time order and the live updates; later facts replace earlier ones, field by field. The channel view
+reads it with `tracking.card`.
+
+### Collapsed and expanded
+
+The card floats over the timeline, pinned to the top of the chat, on a translucent raised surface;
+the timeline scrolls underneath it, with room at its top so the first message is never hidden.
+
+- **Collapsed** (the default): a slim pill of **one line** that never wraps and ends in "…" when it
+  does not fit (at 360 dp with the rail open too):
+  - **Delivery:** the store or item · the stage · the expected or delivered day ("Amazon: Wool
+    socks · In transit · ETA Tue 9 Dec"), and under it a **mini stage graph**: tiny dots for
+    Ordered, Shipped, In transit, Out for delivery and Delivered joined by the line, the stages
+    reached filled and the current one larger in its colour, no labels. Like the full stage bar, the
+    dots and line sit in one fixed-height row, so nothing can shift the line.
+  - **Flight:** flight and route · departure · gate ("AC 856 YYZ→LHR · Fri 09:40 · Gate C32"), and
+    under it a **status chip** with its colour, and a **mini progress line** from the departure to
+    the arrival airport, with a plane moving along it by elapsed time while in the air. The chip is,
+    first match wins: Cancelled (red); Landed; In the air (between departure and arrival); Boarding;
+    Delayed +45 min (amber, at 15 minutes or more); Gate change (highlighted); Check-in open (inside
+    the airline's window); else On time or Scheduled.
+  - **Other bookings:** name · when, and the status as a chip.
+  - **Trip:** name · dates, and the next leg as a chip ("Next: OS 71 VIE→YYZ Sat 15 Aug 10:30").
+  - On its right, small icon buttons where they fit: **Copy** the tracking number or booking code,
+    and **Track on <carrier>**.
+- **Expanded:** tapping the pill opens the full card below with every detail and action described
+  here, at most half the screen high, scrolling inside. Tapping its header, swiping it up or Back
+  collapses it again. Opening and closing animate, and are instant under the system's reduced
+  motion.
+- The core words the collapsed line's parts (`brief`: `lead`, `status`, `when`, `extra`,
+  `progress`, `stage`, `copy_value`, `copy_label`, `track_url`, `track_label`, and for flights
+  `depart_ts`, `arrive_ts`, `delay_min`, `gate_changed`, `checkin_hours`); the app joins them per
+  kind and picks the flight chip from them at the current time.
 
 ### Delivery
 
@@ -325,6 +387,35 @@ native ID of its earliest item's chat.
 - The trips are recomputed after every change, and `most_tracking_trip` records which item chats
   each trip gathers (see [data-model.md](data-model.md#tracking)).
 
+### Rides
+
+Taxi and ride-hailing trips are their own kind, **rides**, one item per ride. Rides belong to the
+sidebar's **Travel** group with flights, stays and rentals.
+
+- **Sources:** emails from Uber, Lyft, Bolt, FREENOW, Beck Taxi and Curb (by their sender domains):
+  receipts ("Thanks for riding", "Your Tuesday evening trip with Uber"), scheduled-ride
+  confirmations; their texts ("Your Uber is arriving now", "Lyft: Alex is arriving in a white
+  Prius"), read when the sender is the service; and schema.org `TaxiReservation` markup from any
+  authenticated sender. The [authentication gate](#the-authentication-gate) applies as usual.
+- **What a ride holds:** the service; the pick-up and drop-off as the message gives them, with their
+  times; the date; the fare with its currency ("CA$23.45"); the driver's first name and the car when
+  given; the trip ID; and the receipt link from an authenticated email.
+- **Merging:** a ride's confirmation, its "arriving" text and its receipt are one ride: by the
+  service's trip ID when both have it (`res:ride:<id>`), otherwise by the service and the pick-up
+  time within half an hour (`ride:<service>:<half hour>`, the two half hours around it).
+- **Status:** a scheduled ride in the future is **Scheduled** and active; **Arriving** while its
+  driver is on the way; **Completed** once its time has passed or its receipt came, and then it is
+  archived (a past ride, see [Past trips](#past-trips)).
+- **Reminder:** optional, off by default: 15 minutes before a scheduled ride's pick-up, "Ride in 15
+  minutes · <pick-up>". Past rides never remind.
+- **Trips:** a ride during a stay, or within six hours of a flight's departure or arrival (an
+  airport transfer), joins that trip.
+- **Card:** the service, pick-up and drop-off with their times, the fare, the driver and car, the
+  trip ID with Copy, and **Receipt**. Title: "🚕 Uber · Sat 12 Dec 18:12 · Example St → Toronto
+  Pearson". Collapsed: service and route · time · status · fare.
+- **Search:** the **Rides** type chip, and rides are found by service, place and date (see
+  [views.md](views.md#search-and-filters)).
+
 ### Car rentals
 
 Rentals are read from `RentalCarReservation` markup and, without markup, from Enterprise,
@@ -342,7 +433,7 @@ company, the places, the pick-up and return times and the confirmation number.
 
 Off by default. With them off, everything above works from emails and texts alone.
 
-In the Tracking account's settings, the user can choose one service for deliveries and one for
+In Settings → Tracking, the user can choose one service for deliveries and one for
 flights, and paste their own API key for it:
 
 | For | Service | Free use | Key from |
@@ -447,8 +538,8 @@ It is on by default, because it is only local parsing.
   `flight:stale`.
 - Then it applies the remaining findings in time order, silently.
 - It is **idempotent**: each source is linked to a chat once (by its native ID), so running it again
-  adds nothing twice, and a chat it created is found again by its keys. **Scan again** in the
-  account's settings reruns it.
+  adds nothing twice, and a chat it created is found again by its keys. **Scan again** in
+  Settings → Tracking reruns it.
 - It reads emails only after a quick check of the subject, sender and text, so most emails are
   never parsed in full.
 - It sees only what is on the device. An email account's first sync keeps only its newest 200
@@ -456,8 +547,8 @@ It is on by default, because it is only local parsing.
   first fetches the older bookings and orders from the server.
 - Mail that arrives late (the lookback's, or a slow sync's) is read like new mail, but only news
   notifies: an item about a message more than a day old is added silently.
-- Progress and results ("Read 892 emails and 122 texts: 3 deliveries, 2 flights") show in the
-  account's settings while and after it runs.
+- Progress and results ("Read 892 emails and 122 texts: 3 deliveries, 2 flights") show in
+  Settings → Tracking while and after it runs.
 
 ## Past trips
 
@@ -497,7 +588,7 @@ window again with them.
   `newer_than:730d ("itinerary" OR "booking reference" OR "booking confirmation" OR "confirmation
   code" OR "e-ticket" OR "boarding pass" OR "your flight" OR "flight confirmation" OR "check-in" OR
   "reservation" OR "order shipped" OR "has shipped" OR "out for delivery" OR "tracking number" OR
-  "your order")`. `X-GM-RAW` is Google's documented IMAP extension for Gmail search; that the
+  "your order" OR "your trip with" OR "thanks for riding" OR "your ride")`. `X-GM-RAW` is Google's documented IMAP extension for Gmail search; that the
   `newer_than:` operator and quoted phrases behave over IMAP as in the web search is
   **[unverified]**.
 - **Outlook:** a plain `UID SEARCH SINCE <date>` with an OR of `SUBJECT` and `BODY` for the same
@@ -513,23 +604,28 @@ window again with them.
   pass while the phone is awake for something anyway, never in Doze and never offline, and it never
   sets an alarm. A failed search retries after 15 minutes.
 - Its state is kept per account, so it runs once per account, and again for all of them on
-  **Scan again**. The account's settings show how many messages it matched and stored.
+  **Scan again**. Settings → Tracking shows how many messages it matched and stored.
 
 ## What the user sees
 
 - **Rail:** two groups (see [views.md](views.md#channel-rail)): **Deliveries**, the parcels, and
-  **Travel**, with one member per type the user has (Flights, Stays, Car rentals, Bookings, Trips).
+  **Travel**, with one member per type the user has (Flights, Stays, Car rentals, Rides, Bookings, Trips).
   Each shows while it has chats, with the unread count like any channel. Tapping one filters the
   hub to its chats; a Travel member narrows to that type.
 - **Hub:** each tracking chat is a standalone row with its title and its latest item.
-- **Chat:** the status card at the top, the items below it, no composer. The header's menu has
+- **Chat:** the status card floating at the top, collapsed to one line until tapped (see
+  [Collapsed and expanded](#collapsed-and-expanded)), the items below it, no composer. The header's menu has
   **Refresh** (one live poll, when a service is set), **Open source** on each item, and **Archive**.
-- **Accounts:** a **Tracking** card. Its account settings hold:
+- **Accounts:** a **Tracking** card. Its account settings have a **Tracking settings** shortcut to
+  Settings → Tracking (see [views.md](views.md#sections)).
+- **Settings → Tracking** holds:
   - **Track deliveries and flights** (on by default);
   - **How far back** to read and search (6 months, 1 year or 2 years; 2 years by default), with
     **Scan again**, and the last result,
     including what the lookback matched and stored;
-  - **Reminders:** Check-in opens (on), Leave for the airport (off) with its lead time, Car pick-up
+  - **Show tracked emails separately in the inbox** (off);
+  - **Reminders:** Check-in opens (on), Leave for the airport (off) with its lead time, Ride (off),
+    Car pick-up
     (off) and Car return (off);
   - **Live updates for deliveries:** Off, AfterShip or Ship24, the key field, usage and budget;
   - **Live updates for flights:** Off, AviationStack or AeroAPI, the key field, usage and budget;
@@ -574,6 +670,7 @@ See [data-model.md](data-model.md#tracking).
   `legs`.
 - `channel.items` on a tracking chat or trip answers the gathered items, each source with `via`
   (`label`, `authenticated`, its own `conversation_id`).
+- `tracking.split_auto` (`conversation_id`): Split on a delivery grouped automatically.
 - `tracking.trip_split` (`conversation_id`), `tracking.trip_join` (`conversation_id`,
   `into_conversation_id`) and `tracking.trip_candidates` (`conversation_id` of a trip).
 - `tracking.refresh`: `conversation_id` → polls its service now, within the budget.

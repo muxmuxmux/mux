@@ -49,6 +49,9 @@ func Fold(ev []Evidence) Details {
 		over(&d.AirlineName, f.AirlineName)
 		over(&d.Number, f.Number)
 		over(&d.Date, f.Date)
+		if f.From.Gate != "" && d.From.Gate != "" && !strings.EqualFold(f.From.Gate, d.From.Gate) {
+			d.GateChanged = true
+		}
 		overPlace(&d.From, f.From)
 		overPlace(&d.To, f.To)
 		overTimes(&d.Depart, f.Depart)
@@ -67,6 +70,8 @@ func Fold(ev []Evidence) Details {
 		over(&d.Name, f.Name)
 		over(&d.Company, f.Company)
 		over(&d.Address, f.Address)
+		over(&d.Fare, f.Fare)
+		over(&d.Driver, f.Driver)
 		over(&d.Confirmation, f.Confirmation)
 		overTimes(&d.Start, f.Start)
 		overTimes(&d.End, f.End)
@@ -228,6 +233,12 @@ func Title(d *Details) string {
 		return withDay("🎟️ "+firstNonEmpty(cut(d.Name, 50), "Event"), DayLabel(d.Start.Local))
 	case KindRestaurant:
 		return withDay("🍽️ "+firstNonEmpty(d.Name, "Restaurant"), TimeLabel(d.Start.Local))
+	case KindRide:
+		t := withDay("🚕 "+firstNonEmpty(d.Company, "Ride"), TimeLabel(d.Start.Local))
+		if route := RideRoute(d); route != "" {
+			t += " · " + route
+		}
+		return t
 	}
 	return "Booking"
 }
@@ -382,4 +393,26 @@ func TripTitle(legs []Details, loc *time.Location) string {
 		t += ", " + time.UnixMilli(first).In(loc).Format("Jan 2006")
 	}
 	return t
+}
+
+// RideRoute is a ride's pick-up and drop-off, shortened: "Example St → Toronto Pearson".
+func RideRoute(d *Details) string {
+	short := func(p Place) string {
+		if c := AirportName(p.Code); c != "" {
+			return c
+		}
+		n := p.Name
+		if i := strings.Index(n, ","); i > 0 {
+			n = n[:i]
+		}
+		return cut(n, 24)
+	}
+	a, b := short(d.From), short(d.To)
+	switch {
+	case a != "" && b != "":
+		return a + " → " + b
+	case a != "":
+		return a
+	}
+	return b
 }

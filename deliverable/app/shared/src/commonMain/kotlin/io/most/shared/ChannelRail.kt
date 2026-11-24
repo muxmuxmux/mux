@@ -238,17 +238,17 @@ fun hubEmptyText(channel: RailChannel?, filter: HubFilter, query: String, hubEmp
 }
 
 /** What system Back does on the hub (views.md "Channel rail"). It never opens or closes the rail. */
-enum class HubBack { ExitEdit, HideKeyboard, ExitSearch, ToGroup, ToInbox, Exit }
+enum class HubBack { ExitEdit, ExitSearch, ToGroup, ToInbox, Exit }
 
 /**
- * The hub's Back order: the rail's edit mode, the keyboard while searching, then search, then a
- * group's member goes back to its group ([parent]), any other rail selection to Inbox, and on Inbox
- * Back leaves the app.
+ * The hub's Back order (views.md "Channel rail", "Search and filters"): the rail's edit mode, then
+ * one Back dismisses search entirely, focused or not (the query, the type, the keyboard and the
+ * area); then a group's member goes back to its group ([parent]), any other rail selection to Inbox,
+ * and on Inbox Back leaves the app.
  */
-fun hubBack(searching: Boolean, keyboardShown: Boolean, searchClosable: Boolean, channel: RailChannel?,
+fun hubBack(searching: Boolean, searchClosable: Boolean, channel: RailChannel?,
     parent: RailChannel? = null, editing: Boolean = false): HubBack = when {
     editing -> HubBack.ExitEdit
-    searching && keyboardShown -> HubBack.HideKeyboard
     searching || searchClosable -> HubBack.ExitSearch
     channel != null && parent != null -> HubBack.ToGroup
     channel != null -> HubBack.ToInbox

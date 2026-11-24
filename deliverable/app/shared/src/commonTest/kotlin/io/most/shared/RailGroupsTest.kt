@@ -59,15 +59,15 @@ class RailGroupsTest {
         assertEquals(chats.entry, railParent(member, s.groups))
         assertNull(railParent(chats.entry, s.groups))
         // Back: member → group → Inbox → leave.
-        assertEquals(HubBack.ToGroup, hubBack(false, false, false, member, parent = railParent(member, s.groups)))
-        assertEquals(HubBack.ToInbox, hubBack(false, false, false, chats.entry, parent = railParent(chats.entry, s.groups)))
-        assertEquals(HubBack.Exit, hubBack(false, false, false, null))
+        assertEquals(HubBack.ToGroup, hubBack(false, false, member, parent = railParent(member, s.groups)))
+        assertEquals(HubBack.ToInbox, hubBack(false, false, chats.entry, parent = railParent(chats.entry, s.groups)))
+        assertEquals(HubBack.Exit, hubBack(false, false, null))
         // A single-member group's member has no group to go back to.
         val single = sections(listOf(whatsapp, gmail, outlook))
         val wa = single.groups.first { it.group == RailGroup.Chats }.members.single()
         assertNull(railParent(wa, single.groups))
         // Edit mode is left first, before anything else.
-        assertEquals(HubBack.ExitEdit, hubBack(true, true, true, member, parent = chats.entry, editing = true))
+        assertEquals(HubBack.ExitEdit, hubBack(true, true, member, parent = chats.entry, editing = true))
     }
 
     @Test

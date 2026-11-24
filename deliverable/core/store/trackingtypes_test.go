@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"testing"
+
+	trk "most/core/tracking"
 )
 
 // The rail's Deliveries and Travel groups filter the hub by tracking type (views.md "Channel rail").
@@ -26,6 +28,10 @@ func TestHubFiltersByTrackingType(t *testing.T) {
 	travel, err := s.ListThreads(ctx, HubFilter{TrackingTypes: []string{"flights", "stays", "cars", "bookings", "trips"}})
 	if err != nil || len(travel) != 1 || travel[0].ID != PersonThreadID(f.person) {
 		t.Fatalf("travel = %+v, %v", travel, err)
+	}
+	// A ride is a travel type of its own (tracking.md "Rides").
+	if trk.TypeOf(trk.KindRide) != "rides" {
+		t.Fatalf("ride type = %q", trk.TypeOf(trk.KindRide))
 	}
 	// Without the filter every row is listed, each with its type.
 	all, _ := s.ListThreads(ctx, HubFilter{})

@@ -161,12 +161,26 @@ class TrackingTest {
         assertEquals(listOf(RailGroup.Chats, RailGroup.Deliveries, RailGroup.Travel, RailGroup.Travel), rail.map(::railGroupOf))
         // Travel's own entry filters to every travel type, so its past trips of any kind show.
         val travel = railGroupEntry(RailGroup.Travel, rail.filter { railGroupOf(it) == RailGroup.Travel })
-        assertEquals(listOf("flights", "stays", "cars", "bookings", "trips"), travel.apply(HubFilter()).trackingTypes)
+        assertEquals(listOf("flights", "stays", "cars", "rides", "bookings", "trips"), travel.apply(HubFilter()).trackingTypes)
         assertEquals(listOf("b", "c"), threads.filter(travel::matches).map { it.id })
         assertEquals(listOf("a"), threads.filter(DeliveriesChannel::matches).map { it.id })
         // Filtered to them, the hub shows past trips like Tracking did.
         assertEquals(TrackingNetwork, travel.network)
         assertEquals(TrackingNetwork, DeliveriesChannel.network)
+    }
+
+    @Test
+    fun ridesAreATravelMember() {
+        val tracking = Account(id = "tracking:device", kind = "tracking", network = "tracking")
+        val ride = Thread("r", trackingType = "rides")
+        val rail = railChannels(listOf(tracking), listOf(ride, Thread("f", trackingType = "flights")))
+        assertEquals(listOf("trk:flights", "trk:rides"), rail.map { it.key })
+        val rides = rail.first { it.key == "trk:rides" }
+        assertEquals(RailGroup.Travel, railGroupOf(rides))
+        assertEquals("Rides", rides.label)
+        assertEquals(listOf("rides"), rides.apply(HubFilter()).trackingTypes)
+        // The Travel group's filter takes rides in too.
+        assertTrue(railGroupEntry(RailGroup.Travel, rail).matches(ride))
     }
 
     @Test
@@ -256,5 +270,111 @@ class TrackingTest {
         assertEquals(stages.size, narrow.size)
         // The line's row has a fixed height, whatever the labels below.
         assertEquals(16f, StageBarDotRow.value)
+    }
+
+    @Test
+    fun theCollapsedLinePerKind() {
+        val delivery = TrackingCard(kind = "delivery", title = "📦 Amazon: Wool Socks",
+            brief = TrackingBrief(lead = "Amazon: Wool Socks", status = "In transit", `when` = "ETA Tue 8 Dec", progress = 0.6))
+        assertEquals("Amazon: Wool Socks · In transit · ETA Tue 8 Dec", collapsedLine(delivery))
+        val flight = TrackingCard(kind = "flight", brief = TrackingBrief(lead = "AC 856 YYZ→LHR", `when` = "Fri 09:40", status = "On time", extra = "Gate D41"))
+        assertEquals("AC 856 YYZ→LHR · Fri 09:40 · Gate D41", collapsedLine(flight))
+        val delayed = TrackingCard(kind = "flight", brief = TrackingBrief(lead = "AC 856 YYZ→LHR", `when` = "Fri 10:15", status = "Delayed 35 min"))
+        assertEquals("AC 856 YYZ→LHR · Fri 10:15", collapsedLine(delayed))
+        val trip = TrackingCard(kind = "trip", brief = TrackingBrief(lead = "Trip to Vienna", `when` = "1–15 Aug", extra = "Next: OS 71 VIE→YYZ Sat 15 Aug 10:30"))
+        assertEquals("Trip to Vienna · 1–15 Aug", collapsedLine(trip))
+        val hotel = TrackingCard(kind = "lodging", brief = TrackingBrief(lead = "Hotel Example", `when` = "1–15 Aug", status = "Confirmed"))
+        assertEquals("Hotel Example · 1–15 Aug · Confirmed", collapsedLine(hotel))
+        // Empty parts are dropped, never a dangling separator; with nothing, the title.
+        assertEquals("📦 Delivery", collapsedLine(TrackingCard(kind = "delivery", title = "📦 Delivery")))
+        // One line: no line breaks, whatever the width (the text itself ends in … when it does not fit).
+        assertFalse('\n' in collapsedLine(flight))
+    }
+
+    @Test
+    fun thePinnedCardStartsCollapsedAndBackClosesIt() {
+        val state = TrackingPillState()
+        assertFalse(state.expanded)
+        assertFalse(state.collapse(), "Back is not used up while collapsed")
+        state.toggle()
+        assertTrue(state.expanded)
+        assertTrue(state.collapse(), "Back collapses an open card")
+        assertFalse(state.expanded)
+        state.toggle(); state.toggle()
+        assertFalse(state.expanded)
+        assertEquals(64f, TrackingPillClearance.value)
+    }
+
+    @Test
+    fun theBriefDecodes() {
+        val card = MostJson.decodeFromString<TrackingCard>("""{"kind":"delivery","brief":{"lead":"Amazon","status":"Shipped","progress":0.4,
+            "copy_value":"1Z999AA10123456784","copy_label":"Tracking number","track_url":"https://www.ups.com/track?tracknum=1Z999AA10123456784","track_label":"Track on UPS"}}""")
+        assertEquals("1Z999AA10123456784", card.brief.copyValue)
+        assertEquals("Track on UPS", card.brief.trackLabel)
+        assertEquals(0.4, card.brief.progress)
+    }
+
+    @Test
+    fun groupingAndFoldingSettingsDecode() {
+        val card = MostJson.decodeFromString<TrackingCard>("""{"kind":"delivery","grouped_automatically":true}""")
+        assertTrue(card.groupedAutomatically)
+        assertFalse(MostJson.decodeFromString<TrackingCard>("""{"kind":"delivery"}""").groupedAutomatically)
+        val st = MostJson.decodeFromString<TrackingStatus>("""{"enabled":true}""")
+        assertFalse(st.showTrackedSeparately, "tracked emails fold into their chat by default")
+        assertTrue(MostJson.decodeFromString<TrackingStatus>("""{"show_tracked_separately":true}""").showTrackedSeparately)
+    }
+
+    @Test
+    fun ridesAreATrackingKind() {
+        val ride = TrackingCard(kind = "ride", brief = TrackingBrief(lead = "Uber · 100 Example Street → Toronto Pearson", `when` = "Fri 19:41",
+            status = "Completed", extra = "CA$23.45"))
+        assertEquals("Uber · 100 Example Street → Toronto Pearson · Fri 19:41 · Completed · CA$23.45", collapsedLine(ride))
+        assertEquals("🚕", tripLegIcon("ride"))
+        assertTrue(TrackingSearchTypes.any { it.first == "rides" && it.second == "Rides" })
+        assertSame(SearchGlyphs.Taxi, SearchGlyphs.of("rides"))
+        val st = MostJson.decodeFromString<TrackingStatus>("""{"rides":2,"ride_reminder":false}""")
+        assertEquals(2, st.rides)
+        assertFalse(st.rideReminder)
+    }
+
+    @Test
+    fun theFlightChipPerState() {
+        val dep = 1_800_000_000_000L
+        val arr = dep + 7 * 3_600_000L
+        fun chip(status: String, now: Long, delay: Int = 0, gate: Boolean = false) =
+            flightChip(TrackingCard(kind = "flight", status = status,
+                brief = TrackingBrief(departTs = dep, arriveTs = arr, delayMin = delay, gateChanged = gate, checkinHours = 24)), now)
+        assertEquals(FlightState.Scheduled, chip("scheduled", dep - 48 * 3_600_000L).state)
+        assertEquals("On time", chip("on_time", dep - 48 * 3_600_000L).label)
+        assertEquals(FlightState.CheckinOpen, chip("scheduled", dep - 20 * 3_600_000L).state)
+        assertEquals(FlightState.GateChange, chip("scheduled", dep - 3_600_000L, gate = true).state)
+        val delayed = chip("delayed", dep - 3_600_000L, delay = 45)
+        assertEquals(FlightState.Delayed, delayed.state)
+        assertEquals("Delayed +45 min", delayed.label)
+        assertEquals(TrackingTone.Warn, delayed.tone)
+        assertEquals(FlightState.Delayed, chip("on_time", dep - 3_600_000L, delay = 20).state)
+        assertEquals(FlightState.Boarding, chip("boarding", dep - 600_000L).state)
+        assertEquals(FlightState.InTheAir, chip("departed", dep + 3_600_000L).state)
+        assertEquals(FlightState.InTheAir, chip("scheduled", dep + 3_600_000L).state, "between departure and arrival it is in the air")
+        assertEquals(FlightState.Landed, chip("scheduled", arr + 60_000L).state)
+        val cancelled = chip("cancelled", dep - 3_600_000L)
+        assertEquals(FlightState.Cancelled, cancelled.state)
+        assertEquals(TrackingTone.Bad, cancelled.tone)
+        // The plane moves along the line by elapsed time.
+        val b = TrackingBrief(departTs = dep, arriveTs = arr)
+        assertEquals(0f, flightProgress(b, dep - 1))
+        assertEquals(0.5f, flightProgress(b, dep + (arr - dep) / 2))
+        assertEquals(1f, flightProgress(b, arr + 1))
+        assertEquals(0f, flightProgress(TrackingBrief(), dep))
+    }
+
+    @Test
+    fun theMiniStageGraphPositions() {
+        assertEquals(listOf(0f, 0.25f, 0.5f, 0.75f, 1f), (0 until 5).map { stageFraction(it, 5) })
+        assertEquals(1f, stageFraction(9, 5), "clamped to the last stage")
+        assertEquals(0f, stageFraction(0, 1))
+        assertEquals(listOf(StageState.Done, StageState.Done, StageState.Current, StageState.Upcoming, StageState.Upcoming),
+            (0 until 5).map { stageState(it, 2) })
+        assertEquals(10f, MiniStageGraphHeight.value)
     }
 }
