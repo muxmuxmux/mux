@@ -7,7 +7,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Button
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -80,12 +85,101 @@ fun bitchatStateOf(evt: JsonObject): BitchatStatus? {
 /** "3 nearby": how many peers are in range. */
 fun nearbyLabel(n: Int): String = if (n == 0) "No one nearby" else "$n nearby"
 
+/** The privacy and battery costs, said before Bitchat is turned on (bitchat.md "Privacy"). */
+@Composable
+private fun BitchatNotes() {
+    Text(
+        "Chat with people nearby over Bluetooth, without internet, through the Bitchat mesh. Public messages " +
+            "go to everyone in range; private messages are end-to-end encrypted. No account: most creates a " +
+            "new identity just for Bitchat.",
+        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
+    )
+    Text(
+        "Privacy: anyone nearby with a Bluetooth scanner can tell this phone runs Bitchat, and your nickname " +
+            "and a stable ID are sent in the clear, so the phone can be recognised across places. Strangers " +
+            "relay your messages and can see who talks to whom.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp),
+    )
+    Text(
+        "Battery: Bluetooth scanning and advertising cost battery. \"Only while the app is open\" costs the least; " +
+            "\"Always\" keeps listening in the background with duty-cycled scanning.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp),
+    )
+}
+
+private val bitchatModes = listOf("open" to "Only while the app is open", "always" to "Always")
+
+@Composable
+private fun BitchatModeChoice(mode: String, enabled: Boolean, onMode: (String) -> Unit) {
+    for ((id, label) in bitchatModes) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = mode == id, enabled = enabled, onClick = { if (mode != id) onMode(id) })
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
 /**
- * The Bitchat card on Accounts (bitchat.md "What the user sees"): the privacy and battery costs,
- * then the switch, the mode, the nickname, the peers in range and Forget identity.
+ * Bitchat's Add account step (bitchat.md "What the user sees"): the costs, a nickname and the mode,
+ * then Add, which asks for the Bluetooth permissions and turns Bitchat on.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BitchatSetupSheet(api: Api, onDismiss: () -> Unit, onAdded: () -> Unit) {
+    val hook = BitchatHook.requestPermissions
+    var nick by remember { mutableStateOf("") }
+    var mode by remember { mutableStateOf("open") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(api) {
+        // A kept identity keeps its nickname and mode as the starting choice.
+        runCatching { api.bitchatStatus() }.getOrNull()?.let { if (nick.isBlank()) nick = it.nickname; mode = it.mode.ifBlank { "open" } }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                NetworkIcon("bitchat", 24)
+                Spacer(Modifier.width(10.dp))
+                Text("Add Bitchat (nearby mesh)", style = MaterialTheme.typography.titleMedium)
+            }
+            BitchatNotes()
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(nick, { nick = it.take(32) }, label = { Text("Nickname") }, singleLine = true,
+                supportingText = { Text("Shown to everyone nearby. Up to 32 characters.") }, modifier = Modifier.fillMaxWidth())
+            Text("Run", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+            BitchatModeChoice(mode, enabled = !busy) { mode = it }
+            if (hook == null) Text("Bitchat is not available on this device.", style = MaterialTheme.typography.bodySmall)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Button(enabled = !busy && hook != null && nick.isNotBlank(), modifier = Modifier.padding(top = 8.dp), onClick = {
+                busy = true
+                hook?.invoke { granted ->
+                    if (!granted) {
+                        busy = false
+                        error = "Bitchat needs the Bluetooth permissions; it stays off."
+                    } else scope.launch {
+                        try {
+                            api.bitchatConfigure(enabled = true, mode = mode, nickname = nick.trim())
+                            onAdded()
+                        } catch (e: Exception) {
+                            e.rethrowCancellation(); error = e.message
+                        }
+                        busy = false
+                    }
+                }
+            }) { Text(if (busy) "Adding…" else "Add") }
+        }
+    }
+}
+
+/**
+ * Bitchat's own settings, on its account's settings page (bitchat.md "What the user sees"): the
+ * switch, the mode, the nickname, the peers in range, the costs and Forget identity.
  */
 @Composable
-fun BitchatCard(api: Api, modifier: Modifier = Modifier) {
+fun BitchatSettingsSection(api: Api) {
     val hook = BitchatHook.requestPermissions
     var st by remember { mutableStateOf<BitchatStatus?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -113,65 +207,37 @@ fun BitchatCard(api: Api, modifier: Modifier = Modifier) {
         }
     }
     val s = st ?: BitchatStatus()
-    Card(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                NetworkIcon("bitchat", 20)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Bitchat (nearby mesh)", fontWeight = FontWeight.SemiBold)
-                    Text(if (s.enabled) nearbyLabel(s.nearby) else "Off", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (s.enabled) "On" else "Off", fontWeight = FontWeight.Medium)
+                Text(if (s.enabled) nearbyLabel(s.nearby) else "Not listening for people nearby",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = s.enabled, enabled = !busy && hook != null, onCheckedChange = { on ->
+                if (!on) run { api.bitchatConfigure(enabled = false) }
+                else hook?.invoke { granted ->
+                    if (granted) run { api.bitchatConfigure(enabled = true) }
+                    else error = "Bitchat needs the Bluetooth permissions; it stays off."
                 }
-                Switch(checked = s.enabled, enabled = !busy && hook != null, onCheckedChange = { on ->
-                    if (!on) run { api.bitchatConfigure(enabled = false) }
-                    else hook?.invoke { granted ->
-                        if (granted) run { api.bitchatConfigure(enabled = true) }
-                        else error = "Bitchat needs the Bluetooth permissions; it stays off."
-                    }
-                })
-            }
-            Text(
-                "Chat with people nearby over Bluetooth, without internet, through the Bitchat mesh. Public messages " +
-                    "go to everyone in range; private messages are end-to-end encrypted. No account: most creates a " +
-                    "new identity just for Bitchat.",
-                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
-            )
-            Text(
-                "Privacy: anyone nearby with a Bluetooth scanner can tell this phone runs Bitchat, and your nickname " +
-                    "and a stable ID are sent in the clear, so the phone can be recognised across places. Strangers " +
-                    "relay your messages and can see who talks to whom.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-            Text(
-                "Battery: Bluetooth scanning and advertising cost battery. \"Only while the app is open\" costs the least; " +
-                    "\"Always\" keeps listening in the background with duty-cycled scanning.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-            if (hook == null) Text("Bitchat is not available on this device.", style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 6.dp))
-            for ((mode, label) in listOf("open" to "Only while the app is open", "always" to "Always")) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = s.mode == mode, enabled = !busy && st != null, onClick = {
-                        if (s.mode != mode) run { api.bitchatConfigure(mode = mode) }
-                    })
-                    Text(label, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(nick, { nick = it.take(32) }, label = { Text("Nickname") }, singleLine = true,
-                    modifier = Modifier.weight(1f))
-                TextButton(enabled = !busy && nick.isNotBlank() && nick.trim() != s.nickname,
-                    onClick = { run { api.bitchatConfigure(nickname = nick.trim()) } }) { Text("Save") }
-            }
-            if (s.peer_id.isNotBlank()) Text("Your peer ID ${s.peer_id}", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            if (s.peer_id.isNotBlank()) OutlinedButton(enabled = !busy, onClick = { confirmForget = true },
-                modifier = Modifier.padding(top = 6.dp)) { Text("Forget identity") }
+            })
         }
+        if (hook == null) Text("Bitchat is not available on this device.", style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 6.dp))
+        Text("Run", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+        BitchatModeChoice(s.mode, enabled = !busy && st != null) { mode -> run { api.bitchatConfigure(mode = mode) } }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(nick, { nick = it.take(32) }, label = { Text("Nickname") }, singleLine = true,
+                modifier = Modifier.weight(1f))
+            TextButton(enabled = !busy && nick.isNotBlank() && nick.trim() != s.nickname,
+                onClick = { run { api.bitchatConfigure(nickname = nick.trim()) } }) { Text("Save") }
+        }
+        if (s.peer_id.isNotBlank()) Text("Your peer ID ${s.peer_id}", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        BitchatNotes()
+        if (s.peer_id.isNotBlank()) OutlinedButton(enabled = !busy, onClick = { confirmForget = true },
+            modifier = Modifier.padding(top = 6.dp)) { Text("Forget identity") }
     }
     if (confirmForget) AlertDialog(
         onDismissRequest = { confirmForget = false },

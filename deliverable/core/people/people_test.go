@@ -260,12 +260,12 @@ func TestRenameWinsAndClears(t *testing.T) {
 	a := f.ident("whatsapp", "16135550122", "Nadja", "phone:+16135550122")
 	f.recompute()
 	p := f.personOf(a)
-	if _, err := f.e.Rename(f.ctx, p, "Nomi"); err != nil {
+	if _, err := f.e.Rename(f.ctx, p, "Nadi"); err != nil {
 		t.Fatal(err)
 	}
 	f.ident("androidcontacts", "acc/people/1", "Nadja Card", "phone:+16135550122")
 	f.recompute()
-	if got := f.person(f.personOf(a)).DisplayName; got != "Nomi" {
+	if got := f.person(f.personOf(a)).DisplayName; got != "Nadi" {
 		t.Errorf("rename should win over the card: %q", got)
 	}
 	if _, err := f.e.Rename(f.ctx, f.personOf(a), ""); err != nil {
@@ -1018,7 +1018,7 @@ func TestNameWords(t *testing.T) {
 
 func TestSearch(t *testing.T) {
 	f := newFixture(t)
-	a := f.ident("whatsapp", "16135550123", "Nomín", "phone:+16135550123")
+	a := f.ident("whatsapp", "16135550123", "Nadjá", "phone:+16135550123")
 	f.ident("gmail", "eve@example.com", "Eve", "email:eve@example.com")
 	f.recompute()
 	for _, q := range []string{"nadja", "555-0123", "16135550123"} {

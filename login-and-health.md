@@ -137,13 +137,22 @@ Telegram accounts.
 The Accounts page (reached from Settings → Accounts and from the channel rail's **+**) is grouped by
 network.
 
-- Each network that has an account is a card: its glyph and name, then each account with its
-  health badge, its label (the user's name for it, or the network's account name) and how long the
-  state has held in friendly words ("Connected · 2 hours"). The card ends with an **Add account**
-  row, and its title opens the network's settings. Tapping an account opens its settings.
+- Each network that has an account is a card. Its header shows the network's icon and name in a
+  larger size, and opens the network's settings. Then each account with its health badge, its label
+  (the user's name for it, or the network's account name) and how long the state has held in
+  friendly words ("Connected · 2 hours"). The card ends with a small, plain **Add account** row in
+  the text colour, not a coloured button. Tapping an account opens its settings.
 - Networks without an account are listed compactly at the bottom under **Add a network**, one row
   each; tapping a row opens its sign-in methods.
-- The connection doctor card and the Logs action stay at the top.
+- The Logs action stays in the top bar.
+- **Issues are shown inline, only when there is one.** There is no connection doctor entry or page.
+  - An account in trouble (a red badge) shows its error text under its row, with the fix as a small
+    button on the row: **Log in again** when the fix is to sign in again (it opens the sign-in
+    methods), otherwise **Reconnect** where the account can reconnect.
+  - A network that failed to start shows the failure on its card with **View logs**.
+  - The phone's background checks (see [Background checks](#background-checks-android)) that fail
+    each show at the top as a short warning row: what is wrong, one line on why it matters, and the
+    button that opens the setting that fixes it. Nothing shows while every check passes.
 
 ### Sign-in methods
 
@@ -184,7 +193,8 @@ Each network has a settings screen with:
   - LinkedIn: **Conversations to sync**, how many recent conversations a sync fetches.
 - Telegram: how the connection is kept alive (see
   [chat-networks.md](chat-networks.md#telegram-keepalive)) and the app keys setup.
-- The connection doctor's items that concern every network, as a link to the doctor.
+- **Background:** any failing [background check](#background-checks-android), inline as on Accounts;
+  nothing while every check passes.
 
 ### Account settings
 
@@ -204,6 +214,8 @@ Each account has a settings screen with:
   bridges it (see [chat-networks.md](chat-networks.md#discord-p1)). All are off until the user turns
   one on. A change takes effect when the account next connects; after any change the section offers
   **Reconnect now** once. While the account is not connected the section says so instead of a list.
+- **Bitchat** (the Bitchat account only): Bitchat's switch, mode, nickname, peers in range and
+  **Forget identity** (see [bitchat.md](bitchat.md#what-the-user-sees)).
 - **Info:** the login ID, the network, when it was added, its state and since when, and its last
   error.
 - **Actions**, each something the core can do safely:
@@ -252,11 +264,12 @@ from Accounts, so a stuck login or a dropped connection can be diagnosed on the 
   saving, charging and the network type.
 - The log never contains passwords, cookies, tokens or message text.
 
-## Connection doctor (Android)
+## Background checks (Android)
 
-The Android app has a "connection doctor" screen that checks the battery and background settings the
-core needs to stay connected, and links to the settings that fix them. It is reached from Accounts,
-where a card says how many checks need attention.
+The Android app checks the battery and background settings the core needs to stay connected. There is
+no separate screen for them: a check that fails shows inline, as a warning row at the top of Accounts
+(and in each network's settings) with a button to the setting that fixes it. A check that passes
+shows nothing.
 
 On Samsung One UI it checks:
 
@@ -276,13 +289,13 @@ On every Android device, Samsung included, it also checks:
 On other devices the battery check is named after Android's own setting (battery optimization off,
 background activity allowed), and the two One UI sleeping-app checks are left out.
 
-Each check shows whether it passes and a button that opens the setting that fixes it. When the exact
+Each failing check shows a button that opens the setting that fixes it. When the exact
 settings page cannot be opened on this device, the button opens the closest page that can, such as
 the app's battery or info page.
 
-One UI does not let apps read Never sleeping apps or "Put unused apps to sleep". The doctor shows
-those two as "check by hand", and the user marks each one done after checking it. The mark is kept on
-the device and can be undone.
+One UI does not let apps read Never sleeping apps or "Put unused apps to sleep". Those two show as
+"check by hand" warning rows until the user marks each one done after checking it, with **Mark
+done**. The mark is kept on the device; once marked, the row no longer shows.
 
 Each One UI check gives numbered steps, including the path through Settings for when its button
 opens a different page:
@@ -298,4 +311,4 @@ opens a different page:
 Each of these two One UI checks also has a button to the Battery page, one tap from Background usage
 limits.
 
-Anything else One UI is found to need is added to the connection doctor.
+Anything else One UI is found to need is added to the background checks.

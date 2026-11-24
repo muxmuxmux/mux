@@ -259,6 +259,9 @@ object Notifications {
         val delivery = (evt["delivery"] as? JsonPrimitive)?.content.orEmpty()
         val held = delivery == "held"
         if (evt["notify"] != JsonPrimitive(true) && !held) return
+        // A one-time code gets its own notification with Copy, in place of this one (views.md
+        // "One-time codes"); a held or silent delivery shows it silently, at once.
+        if (evt["otp"] != null && CodeNotifications.onItemAdded(context, evt, silent = held || delivery == "silent")) return
         val item = decode<Item>(evt["item"]) ?: return
         // A GitHub thread's title carries why the user is notified, "Review · initech/api#12 …" (github.md).
         val reason = (evt["github_reason"] as? JsonPrimitive)?.content.orEmpty()

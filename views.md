@@ -97,9 +97,14 @@ The hub list is the first screen.
 - An event or meeting enters the hub when it surfaces, one hour before it starts (a daily meeting at
   the midnight of its day), and sorts by that time (see
   [calendar-meetings.md](calendar-meetings.md#surfacing)). There is no agenda view.
-- Each row shows the channels it spans as small network glyphs, a preview of its latest item, and an
-  unread count. While the hub is filtered to a network or account, a row's preview, unread count and
-  time come only from that network's or account's conversations.
+- Each row has two lines: the name (with its label dots, pin and time) and a preview of its latest
+  item with the unread count. There is no line listing the row's networks or accounts. While the hub
+  is filtered to a network or account, a row's preview, unread count and time come only from that
+  network's or account's conversations.
+- The avatar's badge says where the row lives. A row on one channel shows that network's icon. A row
+  that spans more than one channel or network (several conversations) shows one **several channels**
+  badge instead: a stack-of-layers glyph in a neutral circle, described as "N channels" for
+  accessibility. The badge leaves the picture itself free, so a selection checkmark can sit on it.
 - A GitHub row also shows GitHub's reason as a small chip before its time, for example "Review",
   "Mention" or "Assigned" (see [github.md](github.md#sync)).
 - Rows have no divider lines between them, in the hub, the Archived list and search results; spacing
@@ -284,27 +289,45 @@ scrolling page.
 
 ### Network branding
 
-Network identity is shown quietly:
+Network identity is shown by each network's icon:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
-- Every network icon in the app is one style: the network's own mark, in one colour, drawn in the
-  main text colour of the theme, as in the channel rail. WhatsApp, Telegram, Messenger, Instagram,
-  Google Messages, Signal, Discord, Reddit, X, GitHub and Gmail show their real marks, from Simple
-  Icons (see [apps.md](apps.md#network-marks)). LinkedIn and Slack, whose owners had their marks
-  removed from Simple Icons, and Bitchat, which has none there, keep the app's own simple glyph.
-  Things that are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace and
-  generic email, and a neutral generic glyph for other sources. It never uses a brand colour, so it
-  reads the same in light and dark themes. Avatar badges, the rail, bubble source badges, the Send
-  dropdown, profile and edit rows, new conversation, filters and search results all use it.
+- Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
+  Messages, Signal, Discord, Reddit, X, GitHub and Gmail show their real marks, from Simple Icons
+  (see [apps.md](apps.md#network-marks)). LinkedIn and Slack, whose owners had their marks removed
+  from Simple Icons, and Bitchat, which has none there, keep the app's own simple glyph. Things that
+  are not brands keep the app's glyphs: phone, contacts, calendar, Marketplace and generic email,
+  and a neutral generic glyph for other sources. Avatar badges, the rail, bubble source badges, the
+  Send dropdown, Accounts headers, Connect chips, profile and edit rows, new conversation, filters
+  and search results all use it.
+- **Colour network icons** (on by default; Settings → Appearance turns them off). Each icon is the
+  mark in white on a shape filled with the network's brand colour: a circle for avatar badges and
+  inline icons, a rounded square for the rail's tiles. The brand colours are Simple Icons' official
+  colours ("hex") for the marks that come from there: WhatsApp #25D366, Telegram #26A5E4, Messenger
+  #0866FF, Instagram #FF0069 (drawn as its yellow-to-purple gradient), Google Messages #1A73E8,
+  Signal #3B45FD, Discord #5865F2, Reddit #FF4500, X black, GitHub #181717 and Gmail #EA4335. The
+  others: LinkedIn #0A66C2, Slack #4A154B, Bitchat green on black, generic email #EA4335, phone and
+  calls green #34A853, calendar Google blue #4285F4, contacts slate #546E7A and Marketplace #0866FF.
+  The generic glyph has no brand and stays in a neutral circle.
+  - Telegram, Google Messages and GitHub, whose marks are already a filled disc, show the disc in
+    the brand colour on white inside a circle, which is the brand's own logo.
+  - On a dark theme, near-black brands (X, GitHub, Slack, Bitchat) are lightened slightly, so the
+    shape stays visible on the dark surface.
+  - An avatar's badge has a thin ring in the surface colour around it, separating it from the
+    picture.
+  - The selected rail tile keeps its brand colour and gets an accent ring with a thin gap inside it.
+- **One-colour network icons** (colour icons off): each icon is the mark alone, in one colour, drawn
+  in the main text colour of the theme, as in the channel rail, and never in a brand colour, so it
+  reads the same in light and dark themes.
 - Reddit has the app's own glyph too: a chat bubble with an up arrow in it, never Reddit's Snoo logo.
 - Instagram has the app's own glyph too: a photo print (a square frame with a deeper bottom edge)
   holding a heart, never Instagram's camera logo.
-- An avatar's badge is that icon in a small neutral circle. Where an icon sits on a coloured
-  surface, such as the Send button, it sits in the same neutral circle.
+- With one-colour icons, an avatar's badge is that icon in a small neutral circle. Where an icon sits
+  on a coloured surface, such as the Send button, it sits in the same neutral circle.
 - **Several accounts on one network.** When the user has more than one account on a network, the
   account a conversation is on is named next to the network, as a short account label such as
-  "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on hub rows,
-  the channel view's header, the Send dropdown's entries and the channel rail, which then has one
+  "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on the channel
+  view's header, the Send dropdown's entries and the channel rail, which then has one
   entry per account of that network. With a single account per network, nothing extra shows.
 
 ### Long-press menu
@@ -432,7 +455,7 @@ The user sorts chats and people with their own labels, such as "Family" or "Clim
   header menu, shows every label with a check box, and **New label…**. It labels the whole thread,
   so labelling a person thread labels the person on every network. A thread can have several
   labels.
-- A labelled row shows its labels as small coloured dots after its network glyphs.
+- A labelled row shows its labels as small coloured dots after its name.
 - The hub filters by label from the filter panel or the channel rail's Labels section (see
   [Channel rail](#channel-rail)).
 - A label can be a blast's recipient list (see [outbound.md](outbound.md#message-blasts)).
@@ -501,14 +524,7 @@ Membership is decided per conversation:
      **person** is a member of it, or
    - the conversation is a GitHub thread whose **repository** (on that account) is a member of it,
      or whose owner is a member as `owner/*`.
-3. **The most specific scope wins.** An account holds its GitHub organizations, and an organization
-   its repositories. When several profiles claim a conversation through its account, its
-   organization or its repository, only the profiles with the most specific of these claims keep
-   it; the broader claims give way and are not a conflict. A profile that excludes the thread takes
-   no part, so excluding it from the most specific profile hands it to the next most specific claim.
-   A person member is not on this ladder: it claims the person's thread alongside whichever profile
-   the ladder gives it to.
-4. A conversation that no custom profile claims is in **Global**.
+3. A conversation that no custom profile claims is in **Global**.
 
 - **Group chats follow their account**, never their members: a group, a group email thread or a
   merged group is claimed through the accounts of its conversations (or an explicit assignment), not
@@ -516,29 +532,16 @@ Membership is decided per conversation:
   account, except GitHub threads, which also follow their repository.
 - Example: with the work GitHub account's `initech/*` in Work and Matus's own repositories in
   Personal, an issue in `initech/api` is in Work, and one in `matusfaro/most` is in Personal, even
-  when both accounts see them.
-- Example: with the whole GitHub account in Personal and `initech/*` on the same account in Work,
-  every `initech` thread is in Work only and the rest of the account is in Personal. Nothing is
-  ambiguous. Adding `initech/api` to a third profile moves that repository's threads there and leaves
-  the rest of `initech` in Work.
-- The same ladder applies to any account with sub-scopes a profile can hold; today GitHub
-  organizations and repositories are the only ones.
+  when both accounts see them. A repository member and an account member that point at different
+  profiles make the thread ambiguous, like a person member on another profile's account.
 - A thread is listed in each profile that holds at least one of its conversations. In a profile, its
-  row's preview, unread count, time and network glyphs come only from its conversations in that
+  row's preview, unread count, time and avatar badge come only from its conversations in that
   profile, as when the hub is filtered to an account. Example: with the work Gmail in Work, Nadja's
   work emails show in Work, and her WhatsApp chat (on an account no profile claims) shows in Global.
 - A person member covers the person through merges and splits (see
   [people.md](people.md#profiles)).
-- A conversation that two custom profiles still claim after the most specific scope wins is
-  **ambiguous**: it shows in both until the user resolves it (see
-  [Matches and ambiguity](#matches-and-ambiguity)). That happens only when the claims are equally
-  specific, or on different ladders:
-  - both profiles hold the same account, the same organization or the same repository;
-  - one holds the person and the other the account (or organization or repository) of the
-    person's conversation, such as a colleague who is a member of Personal texting on the work
-    WhatsApp that is in Work. A person and an account are different kinds of scope, neither more
-    specific than the other, so the user decides;
-  - both hold the same person.
+- A conversation that two custom profiles claim is **ambiguous**: it shows in both until the user
+  resolves it (see [Matches and ambiguity](#matches-and-ambiguity)).
 
 ### Switching profile
 
@@ -581,17 +584,6 @@ active profile's editor directly (the list under Everything). A custom profile's
   organization member `owner/*`, the default way to claim GitHub threads. An expand arrow on the
   row reveals that organization's repositories, collapsed by default, each with its own switch for
   a single-repository member;
-- under an account, organization or repository row, a **scope note** when another custom profile
-  holds an overlapping scope, so the user sees the outcome before and after flipping the switch:
-  - the same scope: "Also in Personal, so its chats show in both" in the error colour while this
-    profile holds it too, or "In Personal" while it does not;
-  - a narrower scope in another profile: "Org initech is in Work; this profile gets the rest of
-    GitHub" (or "Org initech is in Work" while this profile does not hold the row); several are
-    joined, as "Org acme and org initech are in Work";
-  - a broader scope in another profile, while this profile holds the row: "Personal has the rest of
-    GitHub". The row's chats are this profile's; this is not a conflict.
-  - An account is named by its network alone ("GitHub") while the network has one account, else
-    with the account ("GitHub · matus").
 - **Matches** (below);
 - **Notifications** (see [Profile notifications](#profile-notifications));
 - **Delete profile**, after a confirmation. Deleting never deletes a chat, person or account; what
@@ -606,17 +598,11 @@ The **Matches** section of a profile's editor lists the threads the profile hold
 got there: **account** (with the account's name), **person**, **repository** (with the repository's
 name), **both** (more than one of these), or **assigned**.
 
-- **Ambiguous** threads come first and are highlighted: a thread with a conversation that another
-  custom profile also holds after the most specific scope wins (see
-  [Which profile a conversation is in](#which-profile-a-conversation-is-in)), such as a person
-  member of this profile whose conversation is on an account that belongs to another profile.
-- Each ambiguous thread says why, naming both profiles and what each holds: "In both Work and
-  Personal because both include GitHub org acme" when they hold the same scope, or "In both Work
-  and Personal: Work includes WhatsApp · +1 613…, Personal includes the person" when they hold
-  different kinds of scope.
-- A thread this profile holds through a more specific scope than another profile's says so, in
-  the normal colour: "Through GitHub org initech, ahead of Personal's GitHub". It is not
-  ambiguous. Threads a more specific scope in another profile takes are not listed.
+- **Ambiguous** threads come first and are highlighted:
+  - a thread with a conversation that another custom profile also claims;
+  - in particular, a person member of this profile whose conversation is on an account that belongs
+    to another profile, or a repository member whose account belongs to another profile.
+  Each says which other profile claims it and how ("Also in Personal through WhatsApp · +1 613…").
 - Each ambiguous thread offers one-tap resolutions: **Keep in <this profile>**, **Move to <other
   profile>** (one per other profile), **Move to Global** and **Exclude**. The first three assign the
   thread; Exclude keeps it out of this profile only.
@@ -1217,6 +1203,47 @@ The **Voice and translation** screen, in Settings → Language, holds:
 - a line saying that transcription and translation run on the device and never send message text or
   audio anywhere.
 
+## One-time codes
+
+`most` finds one-time codes (verification, sign-in, 2FA and login codes) in new incoming messages
+from every source: SMS and RCS, email, WhatsApp, Telegram, Signal and the other chats. It offers each
+code where it can be used at once. The research and the options weighed are in
+[plan/one-time-codes.md](plan/one-time-codes.md).
+
+- **Which messages:** an incoming message from someone else that notifies (or is held for a
+  profile's summary) and is less than 15 minutes old. History, the user's own messages and muted
+  chats never offer a code.
+- **Detection** is on the device, in the core. A code is 4–8 digits (also written `123-456`,
+  `123 456` or `G-123456`) or 4–10 uppercase letters and digits. It must be near a code word in
+  one of several languages: "code", "OTP", "PIN", "passcode", "kód", "Bestätigungscode", "código"
+  and others. Amounts, dates, times, phone numbers, card endings, links, and order, tracking,
+  reference and promo codes are not codes. Each code gets a confidence: high or medium.
+- **The issuer** is the service the code is for ("Your Revolut code…", "G-" for Google, an SMS sender
+  name, the email's sender), shown with the source: "Revolut · SMS".
+- **Expiry:** the validity the message states ("valid for 10 minutes", "platný 5 minút"), or 10
+  minutes. After it, the code is no longer offered; the message stays.
+- **The notification:** a code gets its own heads-up notification on the "One-time codes" channel,
+  in place of the message's usual one: the code in large type ("123 456"), the issuer and source,
+  "Expires in 9 min", and a **Copy 123 456** button (see
+  [apps.md](apps.md#android-notifications)). A held or silent delivery shows it silently.
+- **In the app:** while `most` is open, a banner slides in at the top of every screen instead of
+  the notification: the code in large monospace type, "Revolut · SMS · Expires in 9 min",
+  **Copy** and **✕**. Tapping the text opens the chat. It goes away when the code is copied,
+  dismissed or expired, and the same code is never offered twice.
+- **Copying** marks the copy sensitive, so Android's copy preview and the keyboard's clipboard
+  suggestion show dots. Copying changes nothing else: the message is not marked read, no read
+  receipt is sent and email is not marked `\Seen`, whatever the Incognito mode. Opening the chat
+  later follows the receipt policy as always.
+- **Copy codes automatically** (off by default) copies high-confidence codes as they arrive, but
+  only while the phone is unlocked and never Telegram's own login code. The banner and the
+  notification then say "Copied". `most` does not clear the clipboard afterwards: it cannot tell
+  from the background whether the user copied something since. Android clears it on its own.
+- **Privacy:** codes are never logged. The message itself is kept, previewed and searchable like
+  any other message.
+- **Settings:** **One-time codes** (on) and **Copy codes automatically** (off), on Settings →
+  Notifications (see [Sections](#sections)). The channel's sound and lock-screen behaviour are
+  Android's own channel settings.
+
 ## Search
 
 Full-text search uses the FTS5 index over item summaries, stripped bodies, person names, and
@@ -1253,26 +1280,61 @@ action. It is organised into sections.
 
 ### Sections
 
-- **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards, the
-  connection doctor, the calendar and phone sources, and Bitchat.
+- **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards (Bitchat
+  among them), any inline issues, and the phone calendar and call history sources.
 - **Profiles:** the profile list and editor (see [Profile editor](#profile-editor)).
 - **People:** the [People directory](#people-directory), with the merge suggestions (see
   [people.md](people.md#suggestions)) at its top. This is the one place for finding, merging and
   splitting people.
+- **Contacts:** the [contact settings](#contact-settings): **Phone contacts**, the global **Search
+  networks while typing** switch and each account's directory status.
 - **Labels:** the Labels screen (see [Labels](#labels)).
 - **Notifications:** where each kind of notification is set. It has links to each network's and
   account's settings on the Accounts page, the profiles' notification settings and quiet hours, and
-  the event reminders (in the calendar account's settings).
+  the event reminders (in the calendar account's settings). It also holds the
+  [one-time code](#one-time-codes) switches: **One-time codes** and **Copy codes automatically**.
 - **Messaging:** **Scheduled** (see [outbound.md](outbound.md#send-later)), **Blasts** (see
   [outbound.md](outbound.md#message-blasts)) and **Drafts**, which shows how many drafts exist and
   opens the hub on the rail's Drafts entry (see [Drafts](#drafts)).
 - **Language:** the [Voice and translation](#voice-and-translation-settings) screen.
 - **Privacy:** the **Incognito** switch with its note (the same setting as the overflow menu's), and
   a note that remote email images are approved per sender, from the email itself (see
-  [email.md](email.md#rendering)). Bitchat's privacy controls are on its card in Accounts.
+  [email.md](email.md#rendering)). Bitchat's privacy controls are on its account's settings page.
+- **Appearance:** **Colour network icons**, a switch, on by default, between the colour network
+  icons and the one-colour ones (see [Network branding](#network-branding)). The choice is kept
+  across restarts.
 - **Graph:** the Graph settings screen (see [Today and Graph settings](#today-and-graph-settings)).
 - **Storage and diagnostics:** **Logs**, which also holds the debug level.
-- **About:** the app's name and what it is.
+- **About:** the app's name and what it is, and its licences (see [About](#about)).
+
+### About
+
+The About page says what `most` is and meets the AGPL's offer of source. It shows:
+
+- **most**, the one-line description, and the version: the version name, the build number
+  (versionCode) and the git commit the APK was built from, when the build knows it
+  ("0.1.0 (build 1, 802c6d9)").
+- **Licence:** "most is free software under the GNU AGPL-3.0". Tapping it shows the full licence text
+  in the app.
+- **Source code on GitHub:** opens https://github.com/smotanacom/most in the browser.
+- **Report an issue:** opens https://github.com/smotanacom/most/issues in the browser.
+- **Open-source licences:** opens the list of every third-party component bundled in the APK.
+
+The **Open-source licences** screen groups the components by kind: the Go modules compiled into the
+core (the mautrix bridges, mautrix-go, gotd, whatsmeow, signalmeow and the rest), the Android and
+Kotlin libraries, the native libraries (libsignal-ffi, whisper.cpp), and the data, models and
+artwork (the speech and translation models, ML Kit, the GeoNames gazetteer, OpenStreetMap tiles and
+the Simple Icons network marks with their trademark note). Each row shows the component's name,
+version and licence; tapping it shows its link (opened in the browser) and its full licence text.
+A search field filters the list by name or licence.
+
+- The list is generated at build time, never maintained by hand: the Go modules from `go list` over
+  the packages linked into `libmost.so` with each module's own licence files, the Android libraries
+  from their Maven metadata (the AboutLibraries Gradle plugin), and the native, data and model
+  entries from a short checked-in list beside `deliverable/NOTICE`. `deliverable/NOTICE` carries
+  the same attributions in text.
+- The list and the texts ship inside the APK as one compressed file, so both screens work offline.
+  Only the GitHub links need the network.
 
 ### Where the old menu items went
 
@@ -1362,8 +1424,12 @@ Each chat account's settings page has a **Contacts sync** section (see
 - LinkedIn and Messenger accounts offer **Import connections** and **Import friends**: the user
   picks their export file, with the steps to request it from the network.
 
-The Accounts page has a **Contacts** card with the global **Search networks while typing** switch,
-on by default, and one status line per account's directory.
+Settings → **Contacts** holds what concerns contacts across accounts:
+
+- **Phone contacts:** whether the phone's address book is used, with the **Use phone contacts**
+  opt-in while it is not (see [contacts.md](contacts.md#phone-contacts-on-android-p1)).
+- The global **Search networks while typing** switch, on by default.
+- One status line per account's directory.
 
 ## Connect
 

@@ -3,8 +3,7 @@
 GitHub is a native source, not a bridge (P1, at the user's request). Its notifications inbox
 becomes hub threads: each issue, pull request or discussion with activity is one conversation, and
 its comments and reviews are that conversation's items. A repository is a channel of its own, so a
-profile can claim it, or its whole organization, ahead of another profile that holds the whole
-account (see [views.md](views.md#which-profile-a-conversation-is-in)).
+profile can claim it (see [views.md](views.md#profiles)).
 
 ## Why a native source
 

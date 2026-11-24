@@ -6,3 +6,5 @@
 *.apk
 # Claude Code worktrees and local state
 /.claude/
+# Local MCP server config
+/.mcp.json

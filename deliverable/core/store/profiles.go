@@ -15,8 +15,8 @@ import (
 
 // Profiles (views.md "Profiles", data-model.md "Profiles"): Global and the user's custom profiles.
 // A conversation is in the profile its thread is assigned to; otherwise in every custom profile that
-// claims it (through its account, GitHub organization or repository, the most specific of these
-// winning, or its person for a person thread) and does not exclude its thread; otherwise in Global.
+// claims it (through its account, or its person for a person thread) and does not exclude its
+// thread; otherwise in Global.
 
 const (
 	// GlobalProfile is the built-in profile of everything no custom profile claims.
@@ -604,114 +604,64 @@ type Claim struct {
 	ProfileID string `json:"profile_id"`
 	ByAccount bool   `json:"by_account"`
 	ByPerson  bool   `json:"by_person"`
-	// ByRepo is a claim through a GitHub organization or repository member (github.md "Repositories").
+	// ByRepo is a claim through a GitHub repository member (github.md "Repositories").
 	ByRepo bool `json:"by_repo,omitempty"`
-	// Scope is the member key the claim comes through: "acct:<account id>", or
-	// "repo:<account id>/<owner>/<name>" with name "*" for an organization. Empty for a claim
-	// through a person member only.
-	Scope string `json:"scope,omitempty"`
-	level int
 }
 
-// Scope specificity (views.md "Which profile a conversation is in"): an account holds its GitHub
-// organizations, and an organization its repositories. Of the claims on this ladder only the most
-// specific remain; a person member is not on it.
+// The ways a profile claims a conversation.
 const (
-	levelNone = iota
-	levelAccount
-	levelOwner
-	levelRepo
+	byAccount = iota
+	byPerson
+	byRepo
 )
 
-// scopeLevel is how specific a member key is: an account, a GitHub organization or a repository.
-func scopeLevel(key string) int {
-	if strings.HasPrefix(key, "acct:") {
-		return levelAccount
+func (c *Claim) mark(way int) {
+	switch way {
+	case byAccount:
+		c.ByAccount = true
+	case byPerson:
+		c.ByPerson = true
+	case byRepo:
+		c.ByRepo = true
 	}
-	if _, _, name, ok := ParseRepoKey(key); ok {
-		if name == "*" {
-			return levelOwner
-		}
-		return levelRepo
-	}
-	return levelNone
 }
 
-// Claims lists the custom profiles that claim a conversation, ignoring assignments; excluded
-// profiles are left out unless withExcluded is set. Of the account, organization and repository
-// claims only the most specific remain, so an organization member outranks another profile's
-// account member instead of making the conversation ambiguous.
+// Claims lists the custom profiles that claim a conversation through its account or person,
+// ignoring assignments; excluded profiles are left out unless withExcluded is set.
 func (m *Membership) Claims(c *Conversation, withExcluded bool) []Claim {
-	out, _ := m.claims(c, withExcluded)
-	return out
-}
-
-// claims is Claims, plus the profiles whose broader claim a more specific one outranked.
-func (m *Membership) claims(c *Conversation, withExcluded bool) (out []Claim, outranked []string) {
 	tid := ThreadIDOf(c)
-	var all []Claim
-	get := func(id string) *Claim {
-		for i := range all {
-			if all[i].ProfileID == id {
-				return &all[i]
+	var out []Claim
+	add := func(id string, way int) {
+		if !withExcluded && m.excluded[tid][id] {
+			return
+		}
+		for i := range out {
+			if out[i].ProfileID == id {
+				out[i].mark(way)
+				return
 			}
 		}
-		all = append(all, Claim{ProfileID: id})
-		return &all[len(all)-1]
-	}
-	scope := func(id, key string) {
-		cl := get(id)
-		if l := scopeLevel(key); l > cl.level {
-			cl.level, cl.Scope = l, key
-		}
+		cl := Claim{ProfileID: id}
+		cl.mark(way)
+		out = append(out, cl)
 	}
 	for _, id := range m.accounts[c.AccountID] {
-		scope(id, "acct:"+c.AccountID)
-	}
-	// A repository member claims its repository's GitHub threads on its account.
-	for _, key := range repoMatchKeys(c) {
-		for _, id := range m.repos[key] {
-			scope(id, key)
-		}
+		add(id, byAccount)
 	}
 	// A person member claims only the person's own thread; groups follow their account.
 	if c.ThreadKind == "person" && c.ThreadPersonID != nil {
 		for _, id := range m.persons[*c.ThreadPersonID] {
-			get(id).ByPerson = true
+			add(id, byPerson)
 		}
 	}
-	// The most specific scope among the profiles that do not exclude the thread wins, so excluding
-	// it from the most specific profile hands it to the next most specific claim.
-	top := levelNone
-	for _, cl := range all {
-		if !m.excluded[tid][cl.ProfileID] && cl.level > top {
-			top = cl.level
+	// A repository member claims its repository's GitHub threads on its account.
+	for _, key := range repoMatchKeys(c) {
+		for _, id := range m.repos[key] {
+			add(id, byRepo)
 		}
-	}
-	for _, cl := range all {
-		excluded := m.excluded[tid][cl.ProfileID]
-		if excluded && !withExcluded {
-			continue
-		}
-		if cl.level != levelNone && cl.level < top {
-			if !excluded {
-				outranked = append(outranked, cl.ProfileID)
-			}
-			cl.level, cl.Scope = levelNone, ""
-		}
-		switch {
-		case cl.level == levelAccount:
-			cl.ByAccount = true
-		case cl.level > levelAccount:
-			cl.ByRepo = true
-		case !cl.ByPerson:
-			continue
-		}
-		out = append(out, cl)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return m.rank[out[i].ProfileID] < m.rank[out[j].ProfileID] })
-	sort.SliceStable(outranked, func(i, j int) bool { return m.rank[outranked[i]] < m.rank[outranked[j]] })
-	return out, outranked
+	return out
 }
 
 // Assigned returns the profile a thread is assigned to, or "".
@@ -893,8 +843,6 @@ type OtherClaim struct {
 	ByRepo     bool     `json:"by_repo,omitempty"`
 	AccountIDs []string `json:"account_ids"`
 	Repos      []string `json:"repos,omitempty"`
-	// Scopes are the member keys of its claim (see Claim.Scope).
-	Scopes []string `json:"scopes,omitempty"`
 }
 
 // ProfileMatch is one thread a profile holds or would hold (views.md "Matches and ambiguity").
@@ -915,13 +863,6 @@ type ProfileMatch struct {
 	Ambiguous bool         `json:"ambiguous"`
 	Others    []OtherClaim `json:"others"`
 	LastTS    int64        `json:"last_activity_ts"`
-	// Scopes are the member keys that bring the thread into this profile (see Claim.Scope).
-	Scopes []string `json:"scopes,omitempty"`
-	// ByPerson is set when a person member brings the thread into this profile.
-	ByPerson bool `json:"by_person,omitempty"`
-	// Outranks are the custom profiles whose broader account or organization member also covers
-	// the thread; this profile's more specific member wins, so they are not a conflict.
-	Outranks []string `json:"outranks,omitempty"`
 }
 
 // ProfileMatches lists the threads a profile holds, the ones assigned to it and the ones excluded
@@ -944,7 +885,7 @@ func (s *Store) ProfileMatches(ctx context.Context, profileID string) ([]*Profil
 	for _, c := range convs {
 		tid := ThreadIDOf(c)
 		assigned := m.Assigned(tid)
-		claims, outranked := m.claims(c, true)
+		claims := m.Claims(c, true)
 		var mine *Claim
 		for i := range claims {
 			if claims[i].ProfileID == profileID {
@@ -978,15 +919,6 @@ func (s *Store) ProfileMatches(ctx context.Context, profileID string) ([]*Profil
 			if mine.ByRepo {
 				pm.Repos = appendUnique(pm.Repos, GitHubRepoOf(c))
 			}
-			pm.ByPerson = pm.ByPerson || mine.ByPerson
-			if mine.Scope != "" {
-				pm.Scopes = appendUnique(pm.Scopes, mine.Scope)
-				for _, id := range outranked {
-					if id != profileID {
-						pm.Outranks = appendUnique(pm.Outranks, id)
-					}
-				}
-			}
 			switch r := reasonOf(*mine); {
 			case pm.Reason == "":
 				pm.Reason = r
@@ -1011,9 +943,6 @@ func (s *Store) ProfileMatches(ctx context.Context, profileID string) ([]*Profil
 			}
 			if cl.ByRepo {
 				o.Repos = appendUnique(o.Repos, GitHubRepoOf(c))
-			}
-			if cl.Scope != "" {
-				o.Scopes = appendUnique(o.Scopes, cl.Scope)
 			}
 		}
 	}

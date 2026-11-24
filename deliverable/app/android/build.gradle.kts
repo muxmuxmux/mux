@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     kotlin("android")
     kotlin("plugin.compose")
+    id("com.mikepenz.aboutlibraries.plugin")
 }
 
 // libmost.so is built by ../../scripts/build-core-android.sh into deliverable/build/core-android.
@@ -81,3 +82,46 @@ tasks.register("checkCoreLibrary") {
     }
 }
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn("checkCoreLibrary") }
+
+// The open-source licences screen (views.md "About"). AboutLibraries reads the Maven metadata of the
+// release runtime classpath (offline: no GitHub or SPDX lookups); gen-licenses.py merges it with the
+// Go modules linked into libmost.so and the native, data and model entries of deliverable/licenses,
+// into one gzipped JSON that ships as a Java resource of the APK.
+aboutLibraries {
+    offlineMode = true
+    collect {
+        fetchRemoteLicense = false
+        fetchRemoteFunding = false
+        includePlatform = false
+        filterVariants.add("release")
+    }
+    export {
+        outputFile = layout.buildDirectory.file("generated/aboutlibraries/android.json")
+        variant = "release"
+        prettyPrint = false
+        excludeFields.addAll("developers", "funding", "description", "organization")
+    }
+}
+
+val licensesDir = layout.buildDirectory.dir("generated/licenses")
+val deliverableDir = rootProject.file("..")
+val generateLicenses = tasks.register<Exec>("generateLicenses") {
+    dependsOn("exportLibraryDefinitions")
+    val androidJson = layout.buildDirectory.file("generated/aboutlibraries/android.json")
+    inputs.file(androidJson)
+    inputs.files(
+        deliverableDir.resolve("core/go.mod"), deliverableDir.resolve("core/go.sum"),
+        deliverableDir.resolve("deps.lock"), deliverableDir.resolve("scripts/gen-licenses.py"),
+        deliverableDir.resolve("NOTICE"), deliverableDir.resolve("LICENSE"),
+    )
+    inputs.dir(deliverableDir.resolve("licenses"))
+    outputs.dir(licensesDir)
+    commandLine(
+        "python3", deliverableDir.resolve("scripts/gen-licenses.py").absolutePath,
+        "--android", androidJson.get().asFile.absolutePath,
+        "--out", licensesDir.get().file("most-licenses.json.gz").asFile.absolutePath,
+        "--notice", deliverableDir.resolve("NOTICE").absolutePath,
+    )
+}
+android.sourceSets["main"].resources.srcDir(licensesDir)
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(generateLicenses) }
