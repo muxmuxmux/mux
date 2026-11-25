@@ -12,6 +12,8 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import io.most.shared.Api
+import io.most.shared.NetworkLogos
 import io.most.shared.type
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +71,19 @@ class MostService : Service() {
                         }
                         "core.ready", "account.removed" -> {
                             LocalNetwork.refresh()
-                            if (evt.type() == "core.ready") launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
+                            if (evt.type() == "core.ready") {
+                                launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
+                                launch(Dispatchers.IO) { NetworkLogos.load(Api(AndroidCore)) }
+                            }
+                        }
+                        // The network icon setting, changed in Settings here or on start: notification
+                        // badges follow it (apps.md "Android notifications", Avatars).
+                        "prefs.changed" -> {
+                            val key = (evt["key"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                            val convId = (evt["conversation_id"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+                            if (key == NetworkLogos.PREF && convId == 0L) {
+                                NetworkLogos.colour = NetworkLogos.colourFromPref((evt["value"] as? kotlinx.serialization.json.JsonPrimitive)?.content)
+                            }
                         }
                         // Live Updates follow Tracking's changes and its live ticks (tracking.md "How it updates").
                         "tracking.live" -> launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
@@ -97,6 +111,9 @@ class MostService : Service() {
                     }
                 }
             }
+            // Notifications posted before the app is ever opened (after a boot) follow the network
+            // icon setting too (apps.md "Android notifications", Avatars).
+            scope.launch(Dispatchers.IO) { NetworkLogos.load(Api(AndroidCore)) }
             scope.launch { Alarms.refresh(this@MostService) }
             scope.launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
             scope.launch(Dispatchers.IO) { LocalSendAndroid.sync(this@MostService) }

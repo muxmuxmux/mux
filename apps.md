@@ -49,8 +49,8 @@ disclaimer.
 - The app asks for a battery-optimization exemption during onboarding and shows any failing
   background check inline on Accounts (see
   [login-and-health.md](login-and-health.md#background-checks-android)).
-- Notifications use MessagingStyle, one notification per conversation (see Android notifications
-  below).
+- Notifications use MessagingStyle, one notification per conversation, except email threads, which
+  use an email layout (see Android notifications below).
 - The app is sideloaded for personal use; Play Store policy does not apply.
 - The APK ships `libc++_shared.so` in `jniLibs/arm64-v8a`.
 - The launcher icon is `most`'s existing logo in `plan/logo/` ("most" is Slovak for "bridge"): a
@@ -98,6 +98,16 @@ disclaimer.
 
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
   messages with each sender's name and picture. A group shows its title and picture.
+- **Email** threads use an email layout in place of MessagingStyle, like Gmail's own (see
+  [email.md](email.md#notifications)). Everything else stays as for a chat: one notification per
+  thread, the network's small icon, the profile header, Reply and Mark read, the lock-screen version
+  and the grouping.
+  - One new email: collapsed, the title is the sender's display name (or the address when there is
+    none) and the text is the subject. Expanded, the sender stays the title, then the subject in bold,
+    then the email's body as plain text.
+  - Several new emails in one thread: the title names the senders, newest first, and the text is the
+    newest email's subject. Expanded, each email is one line, "Sender — Subject", newest last.
+  - The sender's picture (or letter avatar) with its network badge is the large icon.
 - Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, LINE, Google Chat, each email source) has its own
   notification channel, so its sound and importance are set in Android's settings per source. A
   network with several accounts has one channel per account (see
@@ -142,7 +152,13 @@ disclaimer.
   email, the WhatsApp bubble for WhatsApp). The header keeps the app name. The icons are vector
   drawables generated from the app's glyph set by `deliverable/scripts/gen-network-icons.py`.
 - **Avatars:** the sender's picture (or, without one, a letter avatar) and a group's picture carry
-  the network's glyph in a small chip at the lower right, like the hub's avatars.
+  the network's icon as a badge at the lower right, like the hub's avatars, following the network
+  icon setting (see [views.md](views.md#network-branding)). With colour icons on, the badge is the
+  colour icon: the brand's mark on its brand colour, gradient or white, as in the app. With
+  one-colour icons, or for the generic glyph, it is the dark glyph in a light grey circle. The badge
+  has a thin transparent ring separating it from the picture. The service reads the setting when it
+  starts, so notifications posted after a boot follow it before the app is opened, and follows a
+  change at once; a notification already shown keeps its badge until it is posted again.
 - **Profiles** (see [views.md](views.md#profiles)): the profile that owns a notification (see
   [chat-networks.md](chat-networks.md#profiles-and-notifications)) decides how it is shown.
   - Each custom profile has its own notification **channel group**, named after the profile, with one
