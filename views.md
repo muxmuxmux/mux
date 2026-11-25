@@ -2267,6 +2267,8 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
   opt-in while it is not (see [contacts.md](contacts.md#phone-contacts-on-android-p1)).
 - The global **Search networks while typing** switch, on by default.
 - One status line per account's directory.
+- **Photos with <name>** on the contact profile, and a person's inferred city with **Accept** and
+  **Not right** (see [google-photos.md](google-photos.md#photos-with-a-person)).
 - **Google Photos**: a Google Photos export email's thread shows an export chip in the hub and an
   import bar pinned at the top of its conversation (see
   [google-photos.md](google-photos.md#in-the-emails-conversation)).

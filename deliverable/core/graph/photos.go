@@ -33,6 +33,56 @@ func init() {
 		Class: "green", Handling: "ingest", Hosts: []string{}, Needs: "A Google Photos export imported", DefaultOn: true})
 }
 
+// Thresholds for "Probably lives in": enough photo days, a large enough share of them, spread over
+// months or seasons so one trip does not count.
+const (
+	minHomeDays    = 3
+	minHomeShare   = 0.4
+	minHomeMonths  = 3
+	minHomeSeasons = 2
+)
+
+func photoHomeKey(gphotosKey string) string { return "photo_home/" + gphotosKey }
+
+func (g *Graph) photoHomeDecision(ctx context.Context, gphotosKey string) (string, error) {
+	db, err := g.conn(false)
+	if err != nil {
+		return "", err
+	}
+	return metaGet(ctx, db, photoHomeKey(gphotosKey))
+}
+
+// SetPhotoHome records the user's Accept or Not right on a person's inferred city. It names the
+// person by their Google Photos identity, so it follows them through merges.
+func (g *Graph) SetPhotoHome(ctx context.Context, personID int64, city string, accept bool) error {
+	db, err := g.conn(true)
+	if err != nil {
+		return err
+	}
+	ps, err := g.loadPeople(ctx, []int64{personID}, nil)
+	if err != nil {
+		return err
+	}
+	p := ps.byID[personID]
+	if p == nil {
+		return errUnknown("person", fmt.Sprint(personID))
+	}
+	for _, a := range p.anchors {
+		if k, ok := strings.CutPrefix(a, SourceGPhotos+"/"); ok {
+			v := "dismissed:" + city
+			if accept {
+				v = "accepted:" + city
+			}
+			if err = metaSet(ctx, db, photoHomeKey(k), v); err != nil {
+				return err
+			}
+			g.gen.Add(1)
+			return nil
+		}
+	}
+	return errUnknown("Google Photos person", fmt.Sprint(personID))
+}
+
 // MainChanged tells Graph that the main store's data it reads changed (an import of Google Photos),
 // so its cached edges and moments are recomputed.
 func (g *Graph) MainChanged() { g.gen.Add(1) }
@@ -124,7 +174,11 @@ func (g *Graph) photoFacts(ctx context.Context, p *Person) ([]Fact, error) {
 		name        string
 		count       int
 		first, last int64
+		days        map[string]bool
+		months      map[string]bool
+		seasons     map[int]bool
 	}
+	allDays := map[string]bool{}
 	var count int
 	var first, last int64
 	byCity := map[string]*cityStat{}
@@ -150,6 +204,16 @@ func (g *Graph) photoFacts(ctx context.Context, p *Person) ([]Fact, error) {
 		c.count++
 		c.first = min(c.first, ts)
 		c.last = max(c.last, ts)
+		// Days, not photos: a burst of photos on one day counts once.
+		t := time.UnixMilli(ts).In(g.loc())
+		day := t.Format("2006-01-02")
+		if c.days == nil {
+			c.days, c.months, c.seasons = map[string]bool{}, map[string]bool{}, map[int]bool{}
+		}
+		c.days[day] = true
+		c.months[t.Format("2006-01")] = true
+		c.seasons[(int(t.Month())%12)/3] = true
+		allDays[day] = true
 	}
 	if err = rows.Err(); err != nil || count == 0 {
 		return nil, err
@@ -181,11 +245,39 @@ func (g *Graph) photoFacts(ctx context.Context, p *Person) ([]Fact, error) {
 	})
 	home := map[string]bool{}
 	if g.SourceOn(ctx, SourceContacts) {
-		if claims, err := g.activeClaims(ctx, []string{PredLivesAt}, p.anchors); err == nil {
+		if claims, err := g.activeClaims(ctx, []string{PredLivesAt, PredLivesIn}, p.anchors); err == nil {
 			for _, c := range claims {
+				home["\x00any"] = true // any address of their own, even without a city
 				if city := c.str("city"); city != "" {
 					home[geo.Fold(city)] = true
 				}
+			}
+		}
+	}
+	// Where they probably live (google-photos.md "Where they probably live"): only for a person with
+	// no address of their own, and never against the user's decision.
+	if len(home) == 0 {
+		decision, _ := g.photoHomeDecision(ctx, keys[0].(string))
+		if city, ok := strings.CutPrefix(decision, "accepted:"); ok {
+			out = append(out, Fact{Predicate: PredLivesIn, Label: "Lives in", Text: city,
+				Sources: []Evidence{{Source: "user", Label: "You accepted it, from your Google Photos"}}})
+		} else {
+			for _, c := range cities {
+				share := float64(len(c.days)) / float64(max(1, len(allDays)))
+				if len(c.days) < minHomeDays || share < minHomeShare || (len(c.months) < minHomeMonths && len(c.seasons) < minHomeSeasons) {
+					continue
+				}
+				if decision == "dismissed:"+c.name {
+					break
+				}
+				n := "1 photo"
+				if c.count > 1 {
+					n = fmt.Sprintf("%d photos", c.count)
+				}
+				out = append(out, Fact{Predicate: "photo_home", Label: "Probably lives in", Text: c.name,
+					Sources: []Evidence{{Source: SourceGPhotos, Label: fmt.Sprintf("Inferred: in %s on %d days across %d months, from your Google Photos",
+						n, len(c.days), len(c.months))}}})
+				break
 			}
 		}
 	}
