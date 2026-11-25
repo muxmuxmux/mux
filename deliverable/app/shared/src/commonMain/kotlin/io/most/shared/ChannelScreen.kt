@@ -297,7 +297,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         if (system != null) SystemLine(system)
                         else if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r },
                             LocalUnsubscribeChip provides unsubscribe?.sender?.takeIf { it.offered && it.unsubscribed == null }?.let { s -> s.itemId to { unsubscribe.ask() } }) {
-                            EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack, images = emailImages)
+                            val emailThread = conv?.takeIf { it.id == item.conversationId && it.kind == "email_thread" }
+                            EmailBubble(api, item, reveal, emailThread?.title.orEmpty(),
+                                showSender = emailThread == null || emailThread.threadKind == "group",
+                                onLeave = onBack, images = emailImages)
                         }
                         else if (item.kind == "event") CalendarEventCard(api, item)
                         else if (item.kind == "call") CallRow(item, conv?.network.orEmpty())

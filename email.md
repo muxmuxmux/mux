@@ -354,29 +354,17 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   bracketed links are cleaned once when the core starts.
 - **Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an
   email_reply_parser port (`Teamwork/mailstrip`). URLs in the text are links.
-- **HTML emails** render inline where they are read, in the thread's bubble, through the platform's
-  web engine: an Android WebView per email (on macOS, WKWebView). The view is as tall as its
-  content, never scrolls inside, and is created only when the bubble comes on screen. Views are
-  reused as the list scrolls, so a long thread scrolls smoothly.
-- **Stable heights:** a bubble takes its final height before its web view has measured, so the
-  thread does not jump while emails load:
-  - its height is the one measured the last time it was shown at about the same width, which the
-    app reports to the core and the core keeps in the email item; otherwise a 180 dp placeholder;
-  - the page's measurements are coalesced: the bubble changes size once, animated, after the page
-    and its images have settled (about a second), and afterwards it only grows;
-  - an email whose remembered height still fits does not change size at all, so a reopened thread
-    lays out exactly, including where it opens at "New messages";
-  - remembered heights carry a measurement version; heights measured by an older version are
-    ignored and measured again.
-- **Measuring:** the height is the content's own, measured only after the fit to width, while the
-  web view is no taller than what it measured, so the view's size never feeds back into the page.
-  Styles that tie a page's height to the view are neutralized first: `vh` and percentage heights and
-  minimum heights (`100vh` wrappers, `height="100%"` tables) become automatic, so a newsletter is
-  as tall as its content, not as tall as the screen.
-- **Maximum height:** an inline HTML email is at most 60% of the screen height, and never more than
-  480 dp. A longer one fades out at the bottom with **Show more**, which opens the full-screen viewer
-  (pinch zoom, pan, selectable text). An email that fits shows in full, with no button.
-- **Quoted history** stays collapsed behind "Show quoted text". The core splits the HTML at the
+- **HTML emails** render in the same bubble as the subject, through the platform's web engine.
+  The view is mounted when its bubble comes on screen. The list reuses views as it scrolls.
+- **Stable preview height:** an inline HTML body reserves 60% of the screen height, capped at
+  480 dp, from the moment the bubble appears. Loading, fitting to width, and image arrival leave
+  that height fixed. A cached-text fallback uses the same space. Body content that exceeds the
+  preview fades out with **Show more**, which opens the full-screen viewer.
+- **Measuring:** the web view measures the fitted content to tell whether it exceeds the fixed preview.
+  Viewport-relative and percentage heights and minimum heights, such as `100vh` wrappers and
+  `height="100%"` tables, become automatic so the preview frame does not stretch the email.
+- **Quoted history** stays collapsed behind **Show quoted text**. For HTML previews this action is
+  in the message menu. The core splits the HTML at the
   quote markers mail clients use: Gmail's `div.gmail_quote`, `blockquote type="cite"` (Apple Mail,
   Thunderbird), `div.moz-cite-prefix`, Yahoo's `div.yahoo_quoted` and Outlook's `div#divRplyFwdMsg`
   with everything after it.
@@ -416,8 +404,8 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   shows the link sheet with its full real address (see [links.md](links.md)). The core compares each
   link's text in the email's HTML with its address, and a link in an email that failed DMARC always
   warns (see [links.md](links.md#suspicious-links)). Plain-text emails' links behave the same.
-- **Width:** an HTML email's bubble uses the full width of the timeline, not the narrower width of
-  text bubbles, and the email fills the bubble edge to edge.
+- **Width:** an HTML email's bubble uses the timeline's full width. The HTML body runs edge to edge
+  within the bubble.
 - **Fit to width:** an inline email never scrolls sideways. It lays out at the bubble's width, with
   images limited to that width and long words and URLs wrapping. When its content is still wider (a
   fixed 600 px newsletter table), the core of the page is scaled down with CSS `zoom` so it fits
@@ -425,7 +413,8 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   height so the email opens at once at its fitted size next time.
 - **Gestures:** the inline web view takes no gestures of its own, so one-finger drags always scroll
   the timeline. A tap reaches the email (links, see below). A two-finger pinch opens the full-screen
-  viewer, which zooms and pans natively with sharp text; "Full screen" opens it too. Zooming in place
+  viewer, which zooms and pans natively with sharp text. **Open email** in the message actions also
+  opens the viewer. Long-press the body to open message actions, or a link to open link actions. Zooming in place
   inside the timeline was rejected: a zoomed web view has to own drags to pan, which takes scrolling
   away from the list, and scaling its picture blurs the text.
 - **Attachments** show under the email's body, one card each: a file-type icon, the file name and
@@ -440,7 +429,7 @@ handled in the order above; the snackbar says how many were unsubscribed and how
     progress and any error.
   - **Long-press or "⋯"** offers Save to Downloads, Share and Open with.
   - Saved attachment files are a cache, removed with the app's other caches.
-- **Dark mode:** HTML emails render on a light card in both themes. Inverting colours breaks many
+- **Dark mode:** the HTML body has a light background in both themes. Inverting colours breaks many
   designed emails and their images, so `most` does not transform them.
 
 ## Message segmentation

@@ -94,7 +94,7 @@ own keep their words.
   "Back" text button. The same goes for full-screen views: the media viewer, album grid, PDF viewer,
   full-screen email and story viewer close with an ✕ icon ("Close").
 - Small dismiss and overflow controls are icons too: the ✕ on the one-time code banner and on the
-  composer's reply or edit bar, and the "⋯" menus of email bubbles, email attachments and Graph's
+  composer's reply or edit bar, and the "⋯" menus of email attachments and Graph's
   moment lines (described as "More actions").
 - Dialog buttons stay text, as Android draws them (Close, Done, Cancel, a dialog's own Back step), and
   so do labelled actions such as Share, Save, Copy, Change or Clear.
@@ -1265,12 +1265,13 @@ that places it. `most` never places a call itself and never dials on its own.
   one network and account (not under a single-network filter), never above the oldest loaded
   message, and only at a change: a long run on one network gets one divider. Emails, events and
   calls neither get one nor break a run, since they look distinct already.
-- Emails render as described in [email.md](email.md#rendering): an HTML email inline on a light card
-  as tall as its content and as wide as the timeline, fitted to that width with no sideways
-  scrolling and at most 60% of the screen (480 dp) tall with **Show more** beyond, a plain-text email
-  as a text bubble, both with their quoted history collapsed. A pinch
-  on an HTML email opens it full screen with zoom and pan. Attachments show under the body as
-  cards that open on tap (see [email.md](email.md#rendering)).
+- Email messages use one bubble for the subject, body and attachments. The subject is shown when
+  present, even when it matches the channel title. The sender appears above the bubble when it
+  distinguishes multiple senders. Swipe left for the time, network and account. The long-press menu
+  offers message actions and **Info** with the sender and recipients.
+- HTML mail fills the timeline width with a fixed-height preview of 60% of the screen, up to 480 dp.
+  Pinching, tapping **Show more** on an overflowing email, or choosing **Open email** opens the
+  full-screen reader. Plain-text email uses a text bubble. See [email.md](email.md#rendering).
 - A call (a chat network's or the phone's) is a compact row, not a bubble: its **call mark** (a ↗
   arrow for an outgoing call or ↙ for an incoming or missed one, then a phone glyph, or a video
   glyph for a video call, in the error colour when missed, declined or blocked) and its state with
@@ -1349,7 +1350,7 @@ The composer sends on one of the person's channels. The **Send** button carries 
 - When emails in the view have blocked remote images, one banner at the top of the timeline offers
   **Load once** and **Always for this contact** for all of them (see [email.md](email.md#rendering));
   email bubbles carry no image buttons of their own.
-- An email bubble's **Reply** and **Reply all** (in its "⋯" menu and on long-press) put the composer
+- An email bubble's **Reply** and **Reply all** in the long-press menu put the composer
   in reply mode for that message: a context bar reads "Replying to: <subject>" with a close button,
   the Subject field is hidden, and the reply goes out with its threading headers. Closing the bar
   returns to the dropdown's channel.
@@ -1644,12 +1645,12 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   label.
 - An email thread's header has a menu with the thread actions of [email.md](email.md#actions):
   archive or move to Inbox, delete, mark read or unread, star or unstar, label, move to label and
-  report spam. Each email bubble has the same actions for its one message behind a "⋯" control, and
-  shows a star when the message is starred.
+  report spam. Long-press an email bubble for these actions on its individual message. A starred
+  message displays a star.
 - When the latest email from the thread's sender offers it and passed the authentication gate (see
   [email.md](email.md#unsubscribe)), the thread's "⋯" has **Unsubscribe…** (**Unsubscribe again…**
-  once unsubscribed), and the sender line of that sender's latest email in the thread carries a
-  small **Unsubscribe** chip, as Gmail shows it, until the sender is unsubscribed. Both open the
+  once unsubscribed), and that sender's latest email in the thread carries a small
+  **Unsubscribe** chip until the sender is unsubscribed. Both open the
   same confirmation. Once the sender is
   unsubscribed, a line at the top of the thread says "Unsubscribed on <date>", or "Still receiving
   after unsubscribing on <date>" with **Mute** and **Report spam**, and the "⋯" offers **Mute
