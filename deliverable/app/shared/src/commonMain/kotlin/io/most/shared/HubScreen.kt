@@ -122,6 +122,21 @@ fun HubScreen(
     var accounts by remember { mutableStateOf<List<Account>>(snapshot?.accounts.orEmpty()) }
     var answered by remember { mutableStateOf(false) }
     var suggestionCount by remember { mutableStateOf(0) }
+    // Google Photos waiting for a new sign-in counts as a failing account (views.md "Failing accounts").
+    var gphotosSignIn by remember { mutableStateOf(false) }
+    val hasGPhotos = accounts.any { it.network == GPhotosNetwork }
+    LaunchedEffect(api, hasGPhotos) {
+        if (!hasGPhotos) { gphotosSignIn = false; return@LaunchedEffect }
+        val changed = Channel<Unit>(CONFLATED).apply { trySend(Unit) }
+        launch { api.client.events.collect { if (it.type() == "gphotos.changed") changed.trySend(Unit) } }
+        // Progress events arrive often while a part is read: look at most every 30 seconds.
+        for (u in changed) {
+            gphotosSignIn = try { gphotosNeedsSignIn(api.gphotosStatus()) } catch (e: Exception) { e.rethrowCancellation(); gphotosSignIn }
+            delay(30_000)
+        }
+    }
+    val seenStates = remember(accounts) { AccountStateWatch.observe(accounts, nowMillis()) }
+    val failingCount = failingAccountCount(accounts, seenStates, MinuteClock.now, gphotosSignIn)
     var error by remember { mutableStateOf<String?>(null) }
     // The query, filters and channel live in [chrome], so they survive opening a thread (views.md).
     var filter by chrome::filter
@@ -430,9 +445,13 @@ fun HubScreen(
                 IconButton(onClick = { overflow = true }) {
                     Box {
                         Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(22.dp))
-                        if (suggestionCount > 0) {
-                            Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                        // Red for failing accounts wins over the merge suggestions' accent dot (views.md "Top bar").
+                        val dot = when (overflowDot(failingCount, suggestionCount)) {
+                            OverflowDot.Failing -> MaterialTheme.colorScheme.error
+                            OverflowDot.Suggestions -> MaterialTheme.colorScheme.primary
+                            OverflowDot.None -> null
                         }
+                        if (dot != null) Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(dot))
                     }
                 }
                 // Only quick, frequent actions; everything else is in Settings (views.md "Top bar").
@@ -447,7 +466,11 @@ fun HubScreen(
                         HubMenuItem.Incognito -> IncognitoMenuItem(api) { overflow = false }
                         HubMenuItem.Scheduled -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
                         HubMenuItem.MergeSuggestions -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Merge),
-                            text = { Text(mergeSuggestionsLabel(suggestionCount)) }, onClick = { overflow = false; leaveSearchFor(onSuggestions) })
+                            text = { Text("Merge suggestions") }, trailingIcon = menuBadge(entry, failingCount, suggestionCount),
+                            onClick = { overflow = false; leaveSearchFor(onSuggestions) })
+                        HubMenuItem.Accounts -> DropdownMenuItem(leadingIcon = menuIcon(SettingsGlyphs.Accounts),
+                            text = { Text("Accounts") }, trailingIcon = menuBadge(entry, failingCount, suggestionCount),
+                            onClick = { overflow = false; leaveSearchFor(onAccounts) })
                         HubMenuItem.Settings -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Settings), text = { Text("Settings") },
                             onClick = { overflow = false; leaveSearchFor(onSettings) })
                     }
@@ -888,19 +911,43 @@ fun PersonRow(person: PersonSummary, api: Api, onClick: () -> Unit, trailing: @C
 }
 
 /** One item of the hub's top-bar "…" menu (views.md "Top bar"). */
-enum class HubMenuItem { Search, Incognito, Scheduled, MergeSuggestions, Settings }
+enum class HubMenuItem { Search, Incognito, Scheduled, MergeSuggestions, Accounts, Settings }
 
 /**
  * The hub's "…" menu, in order (views.md "Top bar"): Scheduled only while messages are scheduled,
- * Merge suggestions only while suggestion cards are open.
+ * Merge suggestions only while suggestion cards are open, Accounts always.
  */
 fun hubMenuItems(scheduledCount: Int, suggestionCount: Int): List<HubMenuItem> = buildList {
     add(HubMenuItem.Search)
     add(HubMenuItem.Incognito)
     if (scheduledCount > 0) add(HubMenuItem.Scheduled)
     if (suggestionCount > 0) add(HubMenuItem.MergeSuggestions)
+    add(HubMenuItem.Accounts)
     add(HubMenuItem.Settings)
 }
 
-/** "Merge suggestions · 3". */
-fun mergeSuggestionsLabel(count: Int): String = "Merge suggestions · $count"
+/** A menu entry's count badge: red for the error colour, green for the app's accent. */
+data class MenuBadge(val count: Int, val failing: Boolean)
+
+/**
+ * The badge an entry of the "…" menu shows (views.md "Top bar"): Accounts a red count of failing
+ * accounts, Merge suggestions a green count of open suggestions, each only while it is above zero.
+ */
+fun hubMenuBadge(entry: HubMenuItem, failingAccounts: Int, suggestionCount: Int): MenuBadge? = when (entry) {
+    HubMenuItem.Accounts -> MenuBadge(failingAccounts, failing = true).takeIf { failingAccounts > 0 }
+    HubMenuItem.MergeSuggestions -> MenuBadge(suggestionCount, failing = false).takeIf { suggestionCount > 0 }
+    else -> null
+}
+
+private fun menuBadge(entry: HubMenuItem, failingAccounts: Int, suggestionCount: Int): (@Composable () -> Unit)? =
+    hubMenuBadge(entry, failingAccounts, suggestionCount)?.let { b -> { CountBadge(b) } }
+
+/** A count in a small pill, in the same colour as the "…" button's dot for it. */
+@Composable
+private fun CountBadge(b: MenuBadge) {
+    val (bg, fg) = if (b.failing) MaterialTheme.colorScheme.error to MaterialTheme.colorScheme.onError
+        else MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
+    Box(Modifier.clip(CircleShape).background(bg).padding(horizontal = 6.dp, vertical = 1.dp), contentAlignment = Alignment.Center) {
+        Text("${b.count}", color = fg, style = MaterialTheme.typography.labelSmall)
+    }
+}
