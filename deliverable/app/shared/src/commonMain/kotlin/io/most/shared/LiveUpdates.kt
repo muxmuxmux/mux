@@ -96,6 +96,21 @@ data class LiveClock(val now: Long, val today: String, val endOfToday: Long)
 /** The progress bar's tracker icon. */
 enum class LiveTracker { Truck, Plane, Car }
 
+/** What a Live Update's colour says: on track, delayed, or a problem (an exception, a cancellation). */
+enum class LiveTone { Normal, Delay, Problem }
+
+/**
+ * The bar's colour for [tone], ARGB (tracking.md "What it shows", the bar's look): one mid tone per
+ * bar with at least 3:1 contrast against both light and dark notification backgrounds, so Android's
+ * own contrast check leaves it as it is in either theme. Without one, One UI draws the bar in its
+ * neutral near-black or near-white.
+ */
+fun liveColor(tone: LiveTone): Int = when (tone) {
+    LiveTone.Normal -> 0xFF2E8A78.toInt()
+    LiveTone.Delay -> 0xFFB86E00.toInt()
+    LiveTone.Problem -> 0xFFD9473E.toInt()
+}
+
 /**
  * What one Live Update shows. [ongoing] is false for an end state, which Android withdraws at
  * [endsAt]. [chip] is the status-bar chip's text (null: Android's own, from the time); [countdownTo]
@@ -109,7 +124,6 @@ data class LiveSpec(
     val chip: String?,
     val progress: Int,
     val segments: List<Int>,
-    val points: List<Int>,
     val tracker: LiveTracker,
     val ongoing: Boolean,
     val endsAt: Long,
@@ -123,6 +137,8 @@ data class LiveSpec(
     val publicTitle: String = "",
     /** The chat's picture (the product pictures, the store's logo), the large icon; "" for none. */
     val avatar: String = "",
+    /** The bar's colour, see [liveColor]. */
+    val tone: LiveTone = LiveTone.Normal,
 )
 
 /** The progress bar's length (Android's ProgressStyle takes the sum of its segments). */
@@ -149,11 +165,11 @@ const val LIVE_OUT_FOR_DELIVERY_MS = 18 * 3_600_000L
 /** The delivery stages the bar runs through: Ordered, Shipped, In transit, Out for delivery, Delivered. */
 const val DELIVERY_STAGES = 5
 
-/** The delivery bar: four equal segments between the five stages. */
+/**
+ * The delivery bar: four equal segments between the five stages. The gaps between them mark the
+ * stages; there are no points, which Android draws as squares too heavy for the bar.
+ */
 fun deliverySegments(): List<Int> = List(DELIVERY_STAGES - 1) { LIVE_MAX / (DELIVERY_STAGES - 1) }
-
-/** A point at each inner stage: Shipped, In transit and Out for delivery. */
-fun deliveryPoints(): List<Int> = (1 until DELIVERY_STAGES - 1).map { it * LIVE_MAX / (DELIVERY_STAGES - 1) }
 
 /** Where the truck sits for stage [stage] (0 Ordered to 4 Delivered); 0 off the bar. */
 fun deliveryProgress(stage: Int): Int =
@@ -220,7 +236,7 @@ fun liveUpdateFor(e: LiveEntry, clock: LiveClock, switches: LiveSwitches, showin
 
 private fun deliveryUpdate(e: LiveEntry, clock: LiveClock, showing: Boolean): LiveSpec? {
     val base = LiveSpec(e.conversationId, e.kind, e.lead.ifBlank { e.title }, "", null, deliveryProgress(e.stage),
-        deliverySegments(), deliveryPoints(), LiveTracker.Truck, ongoing = true, endsAt = 0,
+        deliverySegments(), LiveTracker.Truck, ongoing = true, endsAt = 0,
         copyValue = e.copyValue, copyLabel = e.copyLabel, trackUrl = e.trackUrl, publicTitle = "Delivery today", avatar = e.avatar)
     if (e.status in DELIVERY_END_STATES) {
         if (!showing) return null
@@ -231,7 +247,8 @@ private fun deliveryUpdate(e: LiveEntry, clock: LiveClock, showing: Boolean): Li
         }
         return base.copy(text = listOf(text, e.carrier).filter { it.isNotBlank() }.joinToString(" · "),
             chip = null, progress = if (e.status == "delivered") LIVE_MAX else base.progress,
-            ongoing = false, endsAt = clock.now + LIVE_END_STATE_MS, trackUrl = if (e.status == "delivered") "" else e.trackUrl)
+            ongoing = false, endsAt = clock.now + LIVE_END_STATE_MS, trackUrl = if (e.status == "delivered") "" else e.trackUrl,
+            tone = if (e.status == "delivered") LiveTone.Normal else LiveTone.Problem)
     }
     if (!deliveryOnItsDay(e, clock)) return null
     val out = e.status == "out_for_delivery"
@@ -242,11 +259,11 @@ private fun deliveryUpdate(e: LiveEntry, clock: LiveClock, showing: Boolean): Li
 }
 
 private fun flightUpdate(e: LiveEntry, clock: LiveClock, showing: Boolean): LiveSpec? {
-    val base = LiveSpec(e.conversationId, e.kind, e.lead.ifBlank { e.title }, "", null, 0, listOf(LIVE_MAX), emptyList(),
+    val base = LiveSpec(e.conversationId, e.kind, e.lead.ifBlank { e.title }, "", null, 0, listOf(LIVE_MAX),
         LiveTracker.Plane, ongoing = true, endsAt = 0, copyValue = e.copyValue, copyLabel = e.copyLabel, publicTitle = "Flight", avatar = e.avatar)
     if (e.status == "cancelled") {
         if (!showing) return null
-        return base.copy(text = "Cancelled", chip = null, ongoing = false, endsAt = clock.now + LIVE_END_STATE_MS)
+        return base.copy(text = "Cancelled", chip = null, ongoing = false, endsAt = clock.now + LIVE_END_STATE_MS, tone = LiveTone.Problem)
     }
     val (start, end) = flightWindow(e) ?: return null
     if (clock.now < start || clock.now >= end) return null
@@ -284,7 +301,8 @@ private fun flightUpdate(e: LiveEntry, clock: LiveClock, showing: Boolean): Live
                 e.gate.isNotBlank() -> e.gate
                 else -> null
             }
-            base.copy(text = parts.joinToString(" · "), chip = chip, endsAt = end, whenTs = e.departTs)
+            base.copy(text = parts.joinToString(" · "), chip = chip, endsAt = end, whenTs = e.departTs,
+                tone = if (e.delayMin >= 15 || e.status == "delayed") LiveTone.Delay else LiveTone.Normal)
         }
     }
 }
@@ -295,7 +313,7 @@ private fun rideUpdate(e: LiveEntry, clock: LiveClock): LiveSpec? {
     val at = clockOf(e.pickupLocal)
     val text = listOf(e.service, if (at.isNotBlank()) "pick-up $at" else "pick-up soon", e.pickup).filter { it.isNotBlank() }.joinToString(" · ")
     val progress = ((clock.now - start).toFloat() / (end - start) * LIVE_MAX).roundToInt().coerceIn(0, LIVE_MAX)
-    return LiveSpec(e.conversationId, e.kind, e.lead.ifBlank { e.title }, text, null, progress, listOf(LIVE_MAX), emptyList(),
+    return LiveSpec(e.conversationId, e.kind, e.lead.ifBlank { e.title }, text, null, progress, listOf(LIVE_MAX),
         LiveTracker.Car, ongoing = true, endsAt = end, countdownTo = e.pickupTs, whenTs = e.pickupTs,
         copyValue = e.copyValue, copyLabel = e.copyLabel, publicTitle = "Ride", avatar = e.avatar)
 }
@@ -348,17 +366,3 @@ fun livePromotionText(p: LivePromotion): Pair<String, String> = when (p) {
 
 /** The first Android release with ProgressStyle and promoted notifications (Android 16). */
 const val LIVE_PROMOTION_SDK = 36
-
-/** Where a Live Update shows its chat's picture (tracking.md "What it shows"). */
-enum class LivePicturePlace { None, ProgressStart, LargeIcon }
-
-/**
- * Where [spec]'s picture goes: the progress bar's start icon while the notification is promoted
- * (Android 16 and later, ongoing, the user's Live Updates switch on), else the large icon; none
- * without a picture. [sdk] is Build.VERSION.SDK_INT, [promotionAllowed] the user's switch.
- */
-fun livePicturePlace(spec: LiveSpec, sdk: Int, promotionAllowed: Boolean): LivePicturePlace = when {
-    spec.avatar.isBlank() -> LivePicturePlace.None
-    sdk >= LIVE_PROMOTION_SDK && spec.ongoing && promotionAllowed -> LivePicturePlace.ProgressStart
-    else -> LivePicturePlace.LargeIcon
-}

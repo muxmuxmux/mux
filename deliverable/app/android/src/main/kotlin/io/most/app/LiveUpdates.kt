@@ -9,6 +9,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
@@ -18,10 +22,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import io.most.shared.LiveActive
 import io.most.shared.LiveClock
-import io.most.shared.LivePicturePlace
 import io.most.shared.LIVE_PROMOTION_SDK
 import io.most.shared.liveLogLine
-import io.most.shared.livePicturePlace
+import io.most.shared.liveColor
 import io.most.shared.liveShowingFrom
 import io.most.shared.LiveSpec
 import io.most.shared.LiveTracker
@@ -105,7 +108,7 @@ object LiveUpdates {
         val up = HashSet<Long>()
         for (s in specs) {
             try {
-                nm.notify(notificationId(s.conversationId), build(context, s, now, promotion))
+                nm.notify(notificationId(s.conversationId), build(context, s, now))
             } catch (e: SecurityException) {
                 continue
             }
@@ -131,7 +134,29 @@ object LiveUpdates {
         LiveTracker.Car -> R.drawable.ic_live_car
     }
 
-    private fun build(context: Context, s: LiveSpec, now: Long, promotion: Boolean): Notification {
+    /**
+     * The tracker icon: a filled circle in the bar's [color] with the white glyph inside, at the
+     * tracker slot's 20 dp height (tracking.md "What it shows", the bar's look). Android draws the
+     * tracker untinted, so a bare white glyph would vanish on a light background.
+     */
+    private fun trackerBadge(context: Context, t: LiveTracker, color: Int): Icon? = runCatching {
+        val px = (TRACKER_DP * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawCircle(px / 2f, px / 2f, px / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+        val glyph = ContextCompat.getDrawable(context, trackerIcon(t))!!.mutate()
+        val inset = (px * GLYPH_INSET).toInt()
+        glyph.setTint(Color.WHITE)
+        glyph.setBounds(inset, inset, px - inset, px - inset)
+        glyph.draw(canvas)
+        Icon.createWithBitmap(bitmap)
+    }.getOrNull()
+
+    /** The tracker slot's height (notification_progress_tracker_height) and the glyph's inset in the circle. */
+    private const val TRACKER_DP = 20f
+    private const val GLYPH_INSET = 0.17f
+
+    private fun build(context: Context, s: LiveSpec, now: Long): Notification {
         val id = notificationId(s.conversationId)
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         // Tapping opens the tracking chat (tracking.md "What it shows").
@@ -153,22 +178,22 @@ object LiveUpdates {
         val public = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(icon).setContentTitle(s.publicTitle.ifBlank { "most" }).build()
         val timeout = if (s.endsAt > now) s.endsAt - now else 0L
         // The chat's picture, as its hub row shows it (the product pictures or the store's logo), cropped
-        // round: the progress bar's start icon while promoted, else the large icon. One UI's Now Bar and
-        // the status-bar chip read neither; they show the app icon and the monochrome small icon.
-        val place = livePicturePlace(s, Build.VERSION.SDK_INT, promotion)
-        val picture = if (place == LivePicturePlace.None) null else Notifications.avatarIcon(context, s.avatar)?.toIcon(context)
-        val large = picture.takeIf { place == LivePicturePlace.LargeIcon }
+        // round, is the large icon, promoted or not: the bar's 20 dp start icon is too small for a photo.
+        // One UI's Now Bar and the status-bar chip read neither; they show the app icon and the small icon.
+        val large = if (s.avatar.isBlank()) null else Notifications.avatarIcon(context, s.avatar)?.toIcon(context)
+        // One colour per bar, set on every segment and as the notification's colour (never colorized,
+        // which would block promotion); the part ahead of the tracker is the same colour, faded.
+        val color = liveColor(s.tone)
 
         if (Build.VERSION.SDK_INT >= LIVE_PROMOTION_SDK) {
             val style = Notification.ProgressStyle()
-                .setProgressSegments(s.segments.map { Notification.ProgressStyle.Segment(it) })
-                .setProgressPoints(s.points.map { Notification.ProgressStyle.Point(it) })
+                .setProgressSegments(s.segments.map { Notification.ProgressStyle.Segment(it).setColor(color) })
                 .setProgress(s.progress)
-                .setProgressTrackerIcon(Icon.createWithResource(context, icon))
+                .setProgressTrackerIcon(trackerBadge(context, s.tracker, color) ?: Icon.createWithResource(context, icon))
                 .setStyledByProgress(true)
-            if (place == LivePicturePlace.ProgressStart && picture != null) style.setProgressStartIcon(picture)
             val b = Notification.Builder(context, CHANNEL)
                 .setSmallIcon(icon)
+                .setColor(color)
                 .setContentTitle(s.title)
                 .setContentText(s.text)
                 .setStyle(style)
@@ -199,6 +224,7 @@ object LiveUpdates {
         // Android 10 to 15: an ordinary ongoing notification with a plain progress bar.
         val b = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(icon)
+            .setColor(color)
             .setContentTitle(s.title)
             .setContentText(s.text)
             .setProgress(io.most.shared.LIVE_MAX, s.progress, false)
