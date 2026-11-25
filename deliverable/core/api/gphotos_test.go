@@ -74,6 +74,18 @@ func TestGPhotosAPI(t *testing.T) {
 	if len(read) != 1 || read[0] != "content://x/2" {
 		t.Errorf("folder: %v", read)
 	}
+	// A part whose read failed is not read again on every look, only on Import now.
+	if _, err = core.Store.DB.Exec(`INSERT INTO most_gphotos_part (name, size, origin, state, error, updated_ts)
+		VALUES ('takeout-20261124T000000Z-002.zip', 10, 'folder', 'failed', 'Couldn''t read the archive', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if read = call(listing)["read"].([]any); len(read) != 0 {
+		t.Errorf("a failed part read again: %v", read)
+	}
+	forced := strings.Replace(listing, `"files":[`, `"force":true,"files":[`, 1)
+	if read = call(forced)["read"].([]any); len(read) != 1 || read[0] != "content://x/2" {
+		t.Errorf("Import now: %v", read)
+	}
 	if res := call(`{"method":"gphotos.set_settings","params":{"wifi_only":false}}`); res["wifi_only"] != false {
 		t.Errorf("settings %v", res)
 	}

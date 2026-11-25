@@ -282,6 +282,8 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 				Name string `json:"name"`
 				Size int64  `json:"size"`
 			} `json:"files"`
+			// Force is Import now: parts whose last read failed are read again too.
+			Force bool `json:"force"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
@@ -292,7 +294,8 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		}
 		done := map[string]bool{}
 		for _, pt := range parts {
-			if pt.State == gphotos.StateDone {
+			// A failed part is not read again on every look, only on Import now or once it changes.
+			if pt.State == gphotos.StateDone || (pt.State == gphotos.StateFailed && !p.Force) {
 				done[strings.ToLower(pt.Name)+"|"+fmt.Sprint(pt.Size)] = true
 			}
 		}

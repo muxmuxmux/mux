@@ -168,21 +168,38 @@ object GooglePhotos {
         runCatching { c.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
 
-    /** Import now, and every look at the folder. */
-    fun scanNow() {
+    /** The files that failed to open, by name, size and change time: not tried again until they change or Import now. */
+    private const val PREF_FAILED = "gphotos_failed"
+
+    private fun failedKeys(c: Context): Set<String> = prefs(c).getStringSet(PREF_FAILED, emptySet()).orEmpty()
+
+    /**
+     * Every look at the folder; [force] is Import now, which also tries again the files that failed.
+     * A file that failed is otherwise tried again only once its size or change time differs.
+     */
+    fun scanNow(force: Boolean = false) {
         val c = app ?: return
+        if (force) prefs(c).edit().remove(PREF_FAILED).apply()
         if (!queued.compareAndSet(false, true)) return
         worker.execute {
             queued.set(false)
             try {
                 val t = tree(c) ?: return@execute
-                val files = list(c, t)
+                val failed = failedKeys(c)
+                val files = list(c, t, force).filter { it.second["key"]?.let { k -> (k as JsonPrimitive).content } !in failed }
                 AndroidCore.ensureStarted(c)
-                val res = AndroidCore.callBlocking("gphotos.folder", buildJsonObject { put("files", JsonArray(files.map { it.second })) }) as? JsonObject
+                val res = AndroidCore.callBlocking("gphotos.folder", buildJsonObject {
+                    put("files", JsonArray(files.map { it.second }))
+                    put("force", force)
+                }) as? JsonObject
                 val read = (res?.get("read") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
                 for (uri in read) {
-                    val name = files.firstOrNull { it.first == uri }?.second?.get("name")?.let { (it as JsonPrimitive).content } ?: continue
-                    importDocument(c, Uri.parse(uri), name, "folder")
+                    val f = files.firstOrNull { it.first == uri }?.second ?: continue
+                    val name = (f["name"] as? JsonPrimitive)?.content ?: continue
+                    if (!importDocument(c, Uri.parse(uri), name, "folder")) {
+                        val key = (f["key"] as JsonPrimitive).content
+                        prefs(c).edit().putStringSet(PREF_FAILED, failedKeys(c) + key).apply()
+                    }
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Google Photos folder scan failed: ${e.javaClass.simpleName}")
@@ -191,10 +208,11 @@ object GooglePhotos {
     }
 
     /** The folder's takeout parts, skipping files whose size changed since the last look. */
-    private fun list(c: Context, tree: Uri): List<Pair<String, JsonObject>> {
+    private fun list(c: Context, tree: Uri, force: Boolean = false): List<Pair<String, JsonObject>> {
         val cols = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         )
         val out = ArrayList<Pair<String, JsonObject>>()
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
@@ -205,9 +223,12 @@ object GooglePhotos {
                 if (cur.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR || !NAME.matches(name) || PARTIAL.containsMatchIn(name)) continue
                 val size = if (cur.isNull(3)) 0 else cur.getLong(3)
                 val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id).toString()
+                val modified = if (cur.isNull(4)) 0 else cur.getLong(4)
                 val before = lastSizes.put(uri, size)
-                if (before == null || before != size) continue // seen for the first time, or still growing
-                out += uri to buildJsonObject { put("uri", uri); put("name", name); put("size", size) }
+                // Seen for the first time, or still growing; Import now reads a file whose size is known.
+                if (!force && (before == null || before != size)) continue
+                if (size <= 0) continue
+                out += uri to buildJsonObject { put("uri", uri); put("name", name); put("size", size); put("key", "$name|$size|$modified") }
             }
         }
         if (lastSizes.isNotEmpty() && out.isEmpty()) schedule(60_000)
@@ -220,13 +241,13 @@ object GooglePhotos {
      * path /proc/self/fd/<n> is not used: reopening it goes back to the file's path in shared
      * storage, which MediaProvider refuses to an app that holds only a document grant.
      */
-    private fun importDocument(c: Context, uri: Uri, name: String, origin: String) {
+    private fun importDocument(c: Context, uri: Uri, name: String, origin: String): Boolean {
         var pfd: ParcelFileDescriptor? = null
         try {
             pfd = c.contentResolver.openFileDescriptor(uri, "r")
             if (pfd == null) {
                 GPhotosHook.note.value = "The file couldn't be read: Android gave most nothing to read."
-                return
+                return false
             }
             AndroidCore.ensureStarted(c)
             AndroidCore.callBlocking("gphotos.import", buildJsonObject {
@@ -236,6 +257,7 @@ object GooglePhotos {
                 if (origin == "folder") put("uri", uri.toString())
             })
             GPhotosHook.note.value = ""
+            return true
         } catch (e: SecurityException) {
             Log.w(TAG, "Google Photos import: no access to the document")
             GPhotosHook.note.value = if (origin == "folder") "Android didn't give most access to this folder — pick it again."
@@ -253,6 +275,7 @@ object GooglePhotos {
         } finally {
             runCatching { pfd?.close() }
         }
+        return false
     }
 
     /** The file picker's answer: one archive part, read in place. */
