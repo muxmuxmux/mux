@@ -131,8 +131,11 @@ func TestMapTiers(t *testing.T) {
 	if tiers[alice] != "certain/city" || tiers[dave] != "guess/region" {
 		t.Fatalf("tiers %v", tiers)
 	}
-	if len(m.Bands[BandRegion]) != 2 || !m.GuessesOn {
+	if len(m.Bands[BandRegion]) != 2 || m.GuessesOn {
 		t.Fatalf("regions %+v guesses %v", m.Bands[BandRegion], m.GuessesOn)
+	}
+	if err = f.g.SetMapGuessesOn(f.ctx, true); err != nil || !f.g.MapGuessesOn(f.ctx) {
+		t.Fatal("guesses switch on")
 	}
 	if err = f.g.SetMapGuessesOn(f.ctx, false); err != nil || f.g.MapGuessesOn(f.ctx) {
 		t.Fatal("guesses switch")
