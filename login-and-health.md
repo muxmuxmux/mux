@@ -236,6 +236,7 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Reddit | Browser | The only method; sign in on Reddit's own page |
 | Matrix | Password, with a username, Matrix ID or email; Single sign-on is listed second | Works on most servers; no username needed when the server accepts email |
 | Signal | Link as a device (QR code), the only method | Your number stays on your phone |
+| Google Messages | Google account, the only method | The only method Google accepts; you confirm with an emoji on your phone |
 | Discord | QR code; Browser is listed second and Token (advanced) last | No password typed here; you approve it in the Discord app |
 | X | Browser, the only method, then the X Chat passcode | Signs in on x.com itself; nothing to copy |
 | LINE | QR code; Email and password is listed second | No password typed here; you approve it in the LINE app |

@@ -116,7 +116,6 @@ come from the core with the conversation (see [requests.md](requests.md#open-in-
 
 Found by the audit and not yet fixed:
 
-- **Google Messages has no recommended login flow.**
 - **Calls on other networks** (Discord, Matrix, Instagram, LinkedIn…): no documented link opens the
   chat with its call button, so they have no Call option.
 - `chat.capabilities` reports only the first logged-in account per network.
