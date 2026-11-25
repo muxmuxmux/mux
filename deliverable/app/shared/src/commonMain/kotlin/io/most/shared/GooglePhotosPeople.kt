@@ -166,7 +166,7 @@ fun PhotoInfoRow(api: Api, photo: GPhotosPersonPhoto) {
         for (person in photo.people) {
             Row(Modifier.clickable {
                 MediaViewerState.close()
-                AppNavigation.request(NavRequest.Person(person.id))
+                AppNavigation.request(NavRequest.Profile(person.id))
             }, verticalAlignment = Alignment.CenterVertically) {
                 Avatar(person.name, "", person.avatar, api, size = 24)
                 Text(" " + person.name.substringBefore(' '), color = androidx.compose.ui.graphics.Color.White,

@@ -21,6 +21,9 @@ sealed interface NavRequest {
     /** Open a person's view (a birthday notification's tap, graph.md "Notifications"). */
     data class Person(val personId: Long) : NavRequest
 
+    /** Open a person's contact profile (a person chip in the photo viewer, google-photos.md). */
+    data class Profile(val personId: Long) : NavRequest
+
     /** Back to the hub on the Requests filter (a new request's notification, requests.md "Notifications"). */
     data object Requests : NavRequest
 
@@ -65,6 +68,7 @@ fun applyNavRequest(stack: BackStack, r: NavRequest) {
         }
         is NavRequest.Hub -> stack.popToRoot()
         is NavRequest.Person -> if (stack.top.screen != Screen.Person(r.personId)) stack.push(Screen.Person(r.personId))
+        is NavRequest.Profile -> if (stack.top.screen != Screen.Profile(r.personId)) stack.push(Screen.Profile(r.personId))
         NavRequest.Requests -> stack.popToRoot()
         is NavRequest.CodeSource -> {
             val top = stack.top.screen

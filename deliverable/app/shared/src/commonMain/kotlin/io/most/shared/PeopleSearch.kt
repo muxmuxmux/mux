@@ -330,6 +330,11 @@ fun PeopleResultRow(api: Api, p: PeopleRow, onOpenPerson: (Long) -> Unit, onOpen
                             }) { Text(if (busy) "Starting…" else "Message") }
                         }
                     }
+                    if (d.channels.isEmpty() && d.newChats.isEmpty()) {
+                        // Known only from Google Photos, say: nothing to open, the profile instead.
+                        Text(noChatsLine(d.displayName), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     TextButton(onClick = { onOpenPerson(p.id) }) { Text("View contact") }
                 }
             }
