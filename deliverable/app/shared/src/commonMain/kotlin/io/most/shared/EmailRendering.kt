@@ -68,10 +68,11 @@ expect fun sanitizeEmailHtml(html: String): String
 
 /**
  * One email in the platform web view. [inline] views fit their content to their width (scaling it by
- * [zoom], and reporting a better fit through [onZoom]), are as tall as their content (reported through
- * [onHeight] in pixels), take no gestures but taps, and call [onPinch] on a two-finger pinch; the
+ * [zoom], and reporting a better fit through [onZoom]), report fitted content height through
+ * [onHeight] in pixels, take no gestures but taps, and call [onPinch] on a two-finger pinch. The
  * full-screen view scrolls and pinch-zooms. Links are never followed in the view: a tap goes to [onLink]
- * and a long-press on a link to [onLinkLongPress].
+ * and a long-press on a link to [onLinkLongPress]. A long-press elsewhere in an inline view calls
+ * [onBodyLongPress].
  */
 @Composable
 expect fun EmailWebView(
@@ -86,6 +87,7 @@ expect fun EmailWebView(
     onZoom: (Float) -> Unit = {},
     onPinch: () -> Unit = {},
     onLinkLongPress: (String) -> Unit = {},
+    onBodyLongPress: () -> Unit = {},
 )
 
 /**

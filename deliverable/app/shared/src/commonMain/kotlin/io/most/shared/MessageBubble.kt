@@ -280,7 +280,7 @@ private fun ReplyQuote(reply: ReplyPreview, mine: Boolean, onTap: () -> Unit) {
 /** The bubble's foot: "edited" and, for the user's own messages, the status ticks.
  * No time: swiping left shows it (views.md "Times"). */
 @Composable
-private fun BubbleMeta(item: Item) {
+internal fun BubbleMeta(item: Item) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val edited = item.edited && !item.redacted
     if (!edited && !item.fromMe) return

@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,7 +78,7 @@ fun emailMenuEntries(offered: List<String>, thread: Boolean, starred: Boolean, a
 }
 
 /**
- * The "⋯" menu of email actions for a thread ([itemId] 0) or one message. Deleting or reporting a
+ * The email actions menu opened from a thread header ([itemId] 0) or a message long-press. Deleting or reporting a
  * whole thread, and marking unread, leave the thread so opening it does not mark it read again.
  */
 @Composable
@@ -88,14 +89,15 @@ fun EmailActionsMenu(
     onReply: ((Boolean) -> Unit)? = null,
     /** Lets the caller open the menu, for example on long-press. */
     openState: androidx.compose.runtime.MutableState<Boolean>? = null,
-    /** More items at the end, such as Open in Gmail on a thread (views.md "Open in app"). */
+    modifier: Modifier = Modifier,
+    /** More items for the message or thread (views.md "Message actions" and "Open in app"). */
     extra: @Composable ((dismiss: () -> Unit) -> Unit)? = null,
 ) {
     val ownOpen = remember { mutableStateOf(false) }
     var open by (openState ?: ownOpen)
     var picking by remember { mutableStateOf<String?>(null) } // "label", "unlabel" or "move"
-    var labels by remember { mutableStateOf<List<String>>(emptyList()) }
-    var offered by remember { mutableStateOf<List<String>>(emptyList()) }
+    var labels by remember(conversationId) { mutableStateOf<List<String>>(emptyList()) }
+    var offered by remember(conversationId) { mutableStateOf<List<String>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val thread = itemId == 0L
@@ -113,21 +115,22 @@ fun EmailActionsMenu(
         }
     }
 
-    Box {
-        MoreIconButton({
-            open = true
-            scope.launch {
-                val got = runCatching { api.emailLabels(conversationId) }.getOrNull()
-                labels = got?.labels.orEmpty()
-                offered = got?.actions.orEmpty()
-            }
-        })
+    LaunchedEffect(open, conversationId) {
+        if (open) {
+            val got = try { api.emailLabels(conversationId) } catch (e: Exception) { e.rethrowCancellation(); null }
+            labels = got?.labels.orEmpty()
+            offered = got?.actions.orEmpty()
+        }
+    }
+    Box(modifier) {
+        if (thread) MoreIconButton({ open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val what = if (thread) "thread" else "message"
             if (onReply != null) {
                 DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply") }, onClick = { open = false; onReply(false) })
                 DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ReplyAll), text = { Text("Reply all") }, onClick = { open = false; onReply(true) })
             }
+            if (!thread) extra?.invoke { open = false }
             val hasUserLabels = labelsOfTarget.any { !it.startsWith("\\") }
             for (entry in emailMenuEntries(offered, thread, starred, archived, hasUserLabels)) {
                 when (entry) {
@@ -144,7 +147,7 @@ fun EmailActionsMenu(
                     "spam" -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Flag), text = { Text("Report spam") }, onClick = { run("spam") })
                 }
             }
-            extra?.invoke { open = false }
+            if (thread) extra?.invoke { open = false }
         }
     }
     picking?.let { mode ->

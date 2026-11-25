@@ -366,7 +366,7 @@ fun PersonScreen(
                         } else if (item.kind == "email") {
                             // Reply and Reply all put the composer in email reply mode (views.md).
                             CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
-                                EmailBubble(api, item, channel?.title.orEmpty(), images = emailImages)
+                                EmailBubble(api, item, reveal, channel?.title.orEmpty(), images = emailImages)
                             }
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)

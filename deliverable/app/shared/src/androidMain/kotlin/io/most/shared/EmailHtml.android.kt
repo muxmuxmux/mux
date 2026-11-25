@@ -33,7 +33,7 @@ import kotlin.math.ceil
 /** What a pooled WebView currently shows and whom it reports to. */
 private class EmailViewState {
     var document: String? = null
-    var allowRemote = false
+    @Volatile var allowRemote = false
     var zoom = 1f
     var fitPasses = 0
     var scale = 1f
@@ -46,7 +46,95 @@ private class EmailViewState {
 
 /** A WebView that tells how wide its content is, to fit it to the view (email.md, Fit to width). */
 private class FitWebView(context: Context) : WebView(context) {
-    fun contentWidthPx(): Int = computeHorizontalScrollRange()
+    val email = EmailViewState()
+    private var loadId = 0L
+    private var page: String? = null
+    var visiblePage: String? = null
+        private set
+    private var waitingForFrame = false
+    private var reportedHeight = 0
+
+    private val readSize = Runnable {
+        if (visiblePage != null && email.inline) fitAndMeasure()
+    }
+
+    fun showEmail(document: String, allowRemote: Boolean, zoom: Float) {
+        stopLoading()
+        email.document = document
+        email.allowRemote = allowRemote
+        email.zoom = zoom
+        email.fitPasses = 0
+        settings.blockNetworkLoads = !allowRemote
+        alpha = 0f
+        loadEmail()
+    }
+
+    private fun loadEmail() {
+        val document = email.document ?: return
+        visiblePage = null
+        waitingForFrame = false
+        reportedHeight = 0
+        removeCallbacks(readSize)
+        // A local URL distinguishes callbacks even when a recycled view has another load in flight.
+        val url = "about:blank#most-email-${++loadId}"
+        page = url
+        val html = if (email.inline) withZoom(document, email.zoom) else document
+        loadDataWithBaseURL(url, html, "text/html", "utf-8", null)
+    }
+
+    fun forgetEmail() {
+        page = null
+        visiblePage = null
+        removeCallbacks(readSize)
+        email.document = null
+        email.allowRemote = false
+        settings.blockNetworkLoads = true
+        alpha = 0f
+        stopLoading()
+    }
+
+    fun pageCommitted(url: String) {
+        if (url != page) return
+        visiblePage = url
+        alpha = 1f
+        if (!email.inline) return
+        readAfterFrame()
+        // Embedded or approved remote images can change the layout after the first frame.
+        postDelayed(readSize, 300)
+        postDelayed(readSize, 1200)
+    }
+
+    fun pageFinished(url: String?) {
+        if (url != null && url == visiblePage && email.inline) readAfterFrame()
+    }
+
+    private fun readAfterFrame() {
+        if (waitingForFrame) return
+        waitingForFrame = true
+        postVisualStateCallback(loadId, object : VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                if (requestId != loadId || visiblePage == null) return
+                waitingForFrame = false
+                readSize.run()
+            }
+        })
+    }
+
+    private fun fitAndMeasure() {
+        val contentWidth = computeHorizontalScrollRange()
+        if (width > 0 && contentWidth > width + 1 && email.fitPasses < 2) {
+            email.fitPasses++
+            email.zoom = (email.zoom * width / contentWidth).coerceIn(0.2f, 1f)
+            email.onZoom(email.zoom)
+            loadEmail()
+            return
+        }
+        val measuredHeight = ceil(contentHeight * email.scale).toInt()
+        if (measuredHeight > 0 && measuredHeight != reportedHeight) {
+            reportedHeight = measuredHeight
+            email.onHeight(measuredHeight)
+        }
+    }
 
     // Inline views never scroll: the page is fitted, and the timeline owns all drags.
     var noScroll = true
@@ -83,20 +171,22 @@ actual fun EmailWebView(
     onZoom: (Float) -> Unit,
     onPinch: () -> Unit,
     onLinkLongPress: (String) -> Unit,
+    onBodyLongPress: () -> Unit,
 ) {
     val heightCb = rememberUpdatedState(onHeight)
     val linkCb = rememberUpdatedState(onLink)
     val longLinkCb = rememberUpdatedState(onLinkLongPress)
     val zoomCb = rememberUpdatedState(onZoom)
     val pinchCb = rememberUpdatedState(onPinch)
+    val bodyLongCb = rememberUpdatedState(onBodyLongPress)
     var view by remember { mutableStateOf<FitWebView?>(null) }
     Box(modifier) {
         AndroidView(
             modifier = Modifier.matchParentSize(),
             factory = { ctx ->
-                val state = EmailViewState().also { it.inline = inline }
                 FitWebView(ctx).apply {
-                    tag = state
+                    val state = email
+                    state.inline = inline
                     noScroll = inline
                     setBackgroundColor(Color.WHITE)
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -113,6 +203,7 @@ actual fun EmailWebView(
                         allowFileAccess = false
                         allowContentAccess = false
                         domStorageEnabled = false
+                        blockNetworkLoads = true
                         setGeolocationEnabled(false)
                         textZoom = 100
                         if (inline) {
@@ -131,10 +222,13 @@ actual fun EmailWebView(
                     }
                     state.scale = resources.displayMetrics.density
                     // The full-screen view takes touches itself: a long-press on a link shows the link sheet.
-                    if (!inline) setOnLongClickListener { v -> linkUnderTouch(v as WebView) { state.onLinkLongPress(it) } }
+                    if (!inline) setOnLongClickListener {
+                        val current = visiblePage ?: return@setOnLongClickListener false
+                        linkUnderTouch(this) { if (visiblePage == current) state.onLinkLongPress(it) }
+                    }
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                            state.onLink(request.url.toString())
+                            if (visiblePage != null) state.onLink(request.url.toString())
                             return true
                         }
 
@@ -149,17 +243,9 @@ actual fun EmailWebView(
                             }
                         }
 
-                        override fun onPageFinished(view: WebView, url: String?) {
-                            val v = view as FitWebView
-                            v.postDelayed({
-                                if (!state.inline || fit(v, state)) {
-                                    measure(v, state)
-                                    // Images and fonts settle after the page: measure again shortly.
-                                    v.postDelayed({ measure(v, state) }, 300)
-                                    v.postDelayed({ measure(v, state) }, 1200)
-                                }
-                            }, 60)
-                        }
+                        override fun onPageCommitVisible(view: WebView, url: String) = pageCommitted(url)
+
+                        override fun onPageFinished(view: WebView, url: String?) = pageFinished(url)
 
                         override fun onScaleChanged(view: WebView, oldScale: Float, newScale: Float) {
                             // Remember the scale only: a measure here could run before the fit to width
@@ -169,27 +255,20 @@ actual fun EmailWebView(
                     }
                 }
             },
-            onReset = { v ->
-                // Reused by the list for another email: forget the old one.
-                val state = v.tag as EmailViewState
-                state.document = null
-                v.stopLoading()
+            onReset = { v -> v.forgetEmail() },
+            onRelease = { v ->
+                v.forgetEmail()
+                v.destroy()
             },
-            onRelease = { v -> v.destroy() },
             update = { v ->
                 view = v
-                val state = v.tag as EmailViewState
+                val state = v.email
                 state.onHeight = { heightCb.value(it) }
                 state.onLink = { linkCb.value(it) }
                 state.onLinkLongPress = { longLinkCb.value(it) }
                 state.onZoom = { zoomCb.value(it) }
                 if (state.document != document || state.allowRemote != allowRemote || (inline && state.zoom != zoom)) {
-                    state.document = document
-                    state.allowRemote = allowRemote
-                    state.zoom = zoom
-                    state.fitPasses = 0
-                    v.settings.blockNetworkLoads = !allowRemote
-                    v.loadDataWithBaseURL(null, if (inline) withZoom(document, zoom) else document, "text/html", "utf-8", null)
+                    v.showEmail(document, allowRemote, zoom)
                 }
             },
         )
@@ -200,8 +279,12 @@ actual fun EmailWebView(
                 Modifier.matchParentSize()
                     .pointerInput(Unit) {
                         detectTapGestures(
-                            onTap = { at -> view?.let { tap(it, at.x, at.y) } },
-                            onLongPress = { at -> view?.let { v -> longPress(v, at.x, at.y) { longLinkCb.value(it) } } },
+                            onTap = { at -> view?.takeIf { it.visiblePage != null }?.let { tap(it, at.x, at.y) } },
+                            onLongPress = { at ->
+                                val v = view
+                                if (v == null) bodyLongCb.value()
+                                else longPress(v, at.x, at.y, { longLinkCb.value(it) }, { bodyLongCb.value() })
+                            },
                         )
                     }
                     .pointerInput(Unit) {
@@ -242,17 +325,20 @@ private fun tap(v: WebView, x: Float, y: Float) {
  * A long-press on the inline view: a touch is put down where the finger is, so the page reports the
  * link under it, then cancelled, so nothing opens.
  */
-private fun longPress(v: WebView, x: Float, y: Float, onLink: (String) -> Unit) {
+private fun longPress(v: FitWebView, x: Float, y: Float, onLink: (String) -> Unit, onBody: () -> Unit) {
+    val current = v.visiblePage ?: return onBody()
     val t = SystemClock.uptimeMillis()
     val down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)
     v.dispatchTouchEvent(down)
     down.recycle()
     v.postDelayed({
-        linkUnderTouch(v, onLink)
+        if (v.visiblePage != current) return@postDelayed
+        val hitLink = linkUnderTouch(v) { if (v.visiblePage == current) onLink(it) }
         val now = SystemClock.uptimeMillis()
         val cancel = MotionEvent.obtain(t, now, MotionEvent.ACTION_CANCEL, x, y, 0)
         v.dispatchTouchEvent(cancel)
         cancel.recycle()
+        if (!hitLink) onBody()
     }, 120)
 }
 
@@ -275,26 +361,4 @@ private fun linkUnderTouch(v: WebView, onLink: (String) -> Unit): Boolean {
         }
         else -> false
     }
-}
-
-/**
- * Fits the page to the view's width: when the content is wider, the page reloads scaled by CSS zoom
- * (at most twice, the second pass correcting rounding). Returns true when it fits.
- */
-private fun fit(v: FitWebView, state: EmailViewState): Boolean {
-    val doc = state.document ?: return true
-    val width = v.width
-    val content = v.contentWidthPx()
-    if (width <= 0 || content <= width + 1 || state.fitPasses >= 2) return true
-    state.fitPasses++
-    state.zoom = (state.zoom * width / content).coerceIn(0.2f, 1f)
-    state.onZoom(state.zoom)
-    v.loadDataWithBaseURL(null, withZoom(doc, state.zoom), "text/html", "utf-8", null)
-    return false
-}
-
-private fun measure(view: WebView, state: EmailViewState) {
-    val h = view.contentHeight
-    if (h <= 0) return
-    state.onHeight(ceil(h * state.scale).toInt())
 }
