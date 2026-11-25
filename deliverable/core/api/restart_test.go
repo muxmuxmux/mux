@@ -329,6 +329,52 @@ func TestSendLaterAcrossRestart(t *testing.T) {
 	}
 }
 
+// TestReplyBankBuildsOnce: the reply bank's backfill runs at the first start, not at the next one,
+// and once more only after a model update (suggested-replies.md "Backfill and Rebuild").
+func TestReplyBankBuildsOnce(t *testing.T) {
+	dir := t.TempDir()
+	clock := newTestClock(time.Now())
+	built := func(c *Core) (string, string) {
+		prefs, err := c.Store.Prefs(c.ctx, repliesScope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return prefs["built_ts"], prefs["model_version"]
+	}
+	rebuilt := func(e map[string]any) bool { return e["type"] == "replies.progress" && e["running"] == false }
+
+	c1 := openCore(t, dir, clock, nil)
+	c1.waitFor(t, "replies.progress", rebuilt)
+	ts1, v1 := built(c1.Core)
+	if ts1 == "" || v1 != fmt.Sprint(replyModelVersion) {
+		t.Fatalf("first start built %q, version %q", ts1, v1)
+	}
+	c1.Shutdown()
+
+	clock.Advance(time.Hour)
+	c2 := openCore(t, dir, clock, nil)
+	c2.waitFor(t, "scheduled.changed", startScheduledDone)
+	c2.replies.mu.Lock()
+	running := c2.replies.running
+	c2.replies.mu.Unlock()
+	if ts, _ := built(c2.Core); running || ts != ts1 || c2.count(rebuilt) != 0 {
+		t.Fatalf("a second start rebuilt the bank (running %v, built %s, was %s)", running, ts, ts1)
+	}
+	// An older model's bank is rebuilt at the next start.
+	if err := c2.Store.SetPref(c2.ctx, repliesScope, "model_version", fmt.Sprint(replyModelVersion-1)); err != nil {
+		t.Fatal(err)
+	}
+	c2.Shutdown()
+
+	clock.Advance(time.Hour)
+	c3 := openCore(t, dir, clock, nil)
+	defer c3.Shutdown()
+	c3.waitFor(t, "replies.progress", rebuilt)
+	if ts, v := built(c3.Core); ts == ts1 || v != fmt.Sprint(replyModelVersion) {
+		t.Fatalf("after a model update built %q, version %q", ts, v)
+	}
+}
+
 // TestEventReminderAcrossRestart: an event reminder that came due while the core was off fires once
 // at the next start while its event has not ended (calendar-meetings.md "Event reminders"); a
 // further start does not repeat it.
