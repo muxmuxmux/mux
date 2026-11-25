@@ -59,10 +59,16 @@ fun importProgress(parts: List<GPhotosPart>, total: Int = 0): ImportProgress {
     val sizesKnown = n > 0 && parts.size >= n && parts.all { it.size > 0 }
     val size = parts.sumOf { it.size }
     val photos = parts.sumOf { it.sidecars.toLong() }
+    // Parts read side by side (Parts at once): how many, and how many of the export are done.
+    val reading = running.filter { it.state == "reading" }
     val pieces = buildList {
-        if (n > 1) add("Part $k of $n")
+        if (reading.size > 1) add("${reading.size} parts at once · $done of $n done")
+        else if (n > 1) add("Part $k of $n")
         if (sizesKnown) add(bytesOf(read, size)) else if (read > 0) add(bytesRead(read))
         if (photos > 0) add(if (photos == 1L) "1 photo" else "${groupThousands(photos)} photos")
+        // Precision mode fetches only the sidecars: what was actually fetched shows the saving.
+        val precise = parts.filter { it.mode == "ranges" }
+        if (precise.isNotEmpty()) add("${bytesRead(precise.sumOf { it.fetched })} fetched")
     }
     val fraction = when {
         sizesKnown && size > 0 -> (read.toDouble() / size).coerceIn(0.0, 1.0).toFloat()
@@ -84,7 +90,8 @@ fun partDetailLine(p: GPhotosPart): String {
         else -> p.state
     }
     val photos = if (p.sidecars > 0) " · ${groupThousands(p.sidecars.toLong())} photos" else ""
-    return "Part ${p.index + 1} · $state$photos"
+    val fetched = if (p.mode == "ranges") " · ${bytesRead(p.fetched)} fetched" else ""
+    return "Part ${p.index + 1} · $state$photos$fetched"
 }
 
 // ---- the Takeout browser's guide panel ----

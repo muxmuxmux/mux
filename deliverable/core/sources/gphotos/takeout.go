@@ -69,14 +69,24 @@ func Takeouts(ctx context.Context, st *store.Store) ([]Takeout, error) {
 	return out, rows.Err()
 }
 
-// DeleteTakeout forgets an export's hand-over and its parts' resume offsets.
+// DeleteTakeout forgets an export's hand-over. Its parts' resume offsets stay (they hold no
+// secret), so a part stopped half-way and handed over again after a new sign-in carries on from
+// where it stopped; a part read to its end has none.
 func DeleteTakeout(ctx context.Context, st *store.Store, exportID string) error {
-	if _, err := st.DB.ExecContext(ctx, `DELETE FROM most_gphotos_resume WHERE part_id IN
-		(SELECT id FROM most_gphotos_part WHERE export_id = ?)`, exportID); err != nil {
-		return err
-	}
 	_, err := st.DB.ExecContext(ctx, `DELETE FROM most_gphotos_takeout WHERE export_id = ?`, exportID)
 	return err
+}
+
+// HandOverResume is where a part handed over again carries on: its stored resume offset when the
+// same part (name and size) stopped half-way, else 0.
+func HandOverResume(ctx context.Context, st *store.Store, req Request) int64 {
+	var off int64
+	if err := st.DB.QueryRowContext(ctx, `SELECT r.resume_offset FROM most_gphotos_resume r JOIN most_gphotos_part p ON p.id = r.part_id
+		WHERE p.name = ? AND (p.size = ? OR ? <= 0) AND p.state <> ? ORDER BY p.size DESC LIMIT 1`,
+		partName(req), req.Size, req.Size, StateDone).Scan(&off); err != nil {
+		return 0
+	}
+	return off
 }
 
 // QueuePart records a handed-over part as queued, so a restart knows it is still to be read. A part
@@ -139,6 +149,15 @@ func partName(req Request) string {
 		return req.Name
 	}
 	return fmt.Sprintf("takeout-%s-%03d", req.ExportID, req.Index+1)
+}
+
+// PauseForSignIn marks an export's downloaded parts still to be read as waiting for a new sign-in,
+// as the part Google refused is: one refusal pauses the whole export.
+func PauseForSignIn(ctx context.Context, st *store.Store, exportID string, now time.Time) error {
+	_, err := st.DB.ExecContext(ctx, `UPDATE most_gphotos_part SET state = ?, error = ?, updated_ts = ?
+		WHERE export_id = ? AND origin = ? AND state IN (?, ?, ?)`, StateSignIn, ErrSignIn.Error(), now.UnixMilli(),
+		exportID, OriginDownload, StateQueued, StateReading, StateWaiting)
+	return err
 }
 
 // StopQueued marks the downloaded parts still waiting their turn as stopped (Stop): they wait until

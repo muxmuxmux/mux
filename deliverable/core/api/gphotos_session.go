@@ -120,6 +120,7 @@ func (c *Core) gphotosStatusExtras() map[string]any {
 	if v, err := strconv.ParseInt(prefs[gphotosScheduleEnded], 10, 64); err == nil {
 		out["schedule_ended"] = v
 	}
+	out["tgz_tip"] = prefs[gphotos.TgzTipKey] == "show"
 	return out
 }
 
