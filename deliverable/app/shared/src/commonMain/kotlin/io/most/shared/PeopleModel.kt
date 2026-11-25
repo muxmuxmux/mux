@@ -240,7 +240,13 @@ data class NetworkChatCaps(
     val groupMaxMembers: Int = 0,
     val groupNameRequired: Boolean = false,
     val groupNameMaxLen: Int = 0,
+    /** What each logged-in account can do; the network can when any of them can. */
+    val accounts: List<AccountChatCaps> = emptyList(),
 )
+
+/** What one logged-in account can do for new conversations. */
+@Serializable
+data class AccountChatCaps(val accountId: String, val startChat: Boolean = false, val createGroup: Boolean = false)
 
 /** A person-view row: an item of the person thread, or a group the person is in (views.md). */
 @Serializable
@@ -304,7 +310,7 @@ data class HubFilter(
     val trackingTypes: List<String> = emptyList(),
 )
 
-private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
+internal fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
 private fun strings(values: List<String>) = JsonArray(values.map { JsonPrimitive(it) })
 
 suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List<Thread> =

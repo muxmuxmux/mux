@@ -50,6 +50,9 @@ It also offers the actions the hub, person view and merge screens need:
   suggestions and their clusters, accept or dismiss a suggestion, merge chosen members of a
   cluster (dismissing them against the rest), dismiss a set of persons against each other, merge,
   split and rename
+- the user's own identities (see [people.md](people.md#marking-yourself)): mark a person or an
+  identity as the user's own, remove a mark, list My addresses with the "Is this you?" candidates,
+  and answer a candidate
 - hub pins (see [views.md](views.md#pinning)): pin, unpin and reorder
 - sender logos (see [sender-logos.md](sender-logos.md)): get and set the two switches
   (`logos.settings`, `logos.set_settings`), and a person's logo options for the photo picker
@@ -105,7 +108,8 @@ It also offers the actions the hub, person view and merge screens need:
   `gphotos.avatars` (a person's solo photos on the phone), and `gphotos.forget`; the event
   `gphotos.changed` when progress or the index changes
 - new conversations (see [views.md](views.md#new-conversation)): the start-chat and group-creation
-  capabilities of each network, starting a 1:1 with an identity, and creating a group from
+  capabilities of each network, merged across its logged-in accounts and listed per account,
+  starting a 1:1 with an identity through a chosen account, and creating a group from
   identities on one network
 - networks (see [networks.md](networks.md#capabilities)): `networks.list` gives each network its
   login flows and state, and for each bridge network its `capabilities`: broadcasts, requests, wake

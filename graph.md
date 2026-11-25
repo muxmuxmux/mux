@@ -312,8 +312,10 @@ through a connection it holds, and the profile plays them.
 ## On the profile
 
 Graph has no feed of its own. What it knows about a person shows on their contact profile (see
-[views.md](views.md#contact-profile)), under the header, in this order, while Graph is on. With
-Graph off or paused, or the person hidden from Graph, none of it is there.
+[views.md](views.md#sections)) while Graph is on: the stories strip under the header; About, Life
+events and Keep in touch in the profile's About section; the places together in Places; and the
+connections graph in Connections. With Graph off or paused, or the person hidden from Graph, none of
+it is there.
 
 - People in the `directory` tier (see [people.md](people.md#tiers-and-directory-identities)) and
   the user's own person get no Graph sections, except About on the user's own profile.
@@ -352,7 +354,10 @@ copied into `graph.db`:
 - **Places together**: one row per city, most photos first, at most 5: "Vienna · 14 photos · Aug
   2026"; the first place together is marked "first".
 
-Each row's source is "Your Google Photos export". A city row also says when it matches the
+Each row's source is "Your Google Photos export". Under them, **Photos with <name>** shows the
+photos themselves (see [google-photos.md](google-photos.md#photos-with-a-person)), and a person with
+no address may show **Probably lives in <city>**, inferred from their photo days, with **Accept** and
+**Not right** (see [google-photos.md](google-photos.md#where-they-probably-live)). A city row also says when it matches the
 person's city from a contact card ("also where they live"), which confirms it.
 
 ### Life events
@@ -694,7 +699,9 @@ is sent anywhere.
 | `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 1 |
 
 - Only persons in the `engaged` or `card` tier count, never the user, people hidden from Graph, or
-  group chats the user archived. A pair's weight is the sum over its kinds.
+  group chats the user archived. A pair's weight is the sum over its kinds. "The user" includes
+  every self person, so an address the user marked as their own (see
+  [people.md](people.md#marking-yourself)) is never a node, and its links are the user's own.
 - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
   the event's title, the org's name, the photos' cities), so **how they know each other** can be
   said in words. A `photo` link says how many photos and the month of the last: "12 photos

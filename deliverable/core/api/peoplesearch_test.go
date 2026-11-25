@@ -148,6 +148,50 @@ func TestBridgeTargetEntries(t *testing.T) {
 	}
 }
 
+// fakeSignal resolves phone numbers only, as Signal's contact discovery does: a registered number
+// answers its account, any other none.
+type fakeSignal struct {
+	bridgev2.NetworkAPI
+	registered map[string]networkid.UserID
+	asked      []string
+}
+
+func (f *fakeSignal) IsThisUser(context.Context, networkid.UserID) bool { return false }
+func (f *fakeSignal) ResolveIdentifier(_ context.Context, number string, _ bool) (*bridgev2.ResolveIdentifierResponse, error) {
+	f.asked = append(f.asked, number)
+	if id, ok := f.registered[number]; ok {
+		return &bridgev2.ResolveIdentifierResponse{UserID: id, UserInfo: &bridgev2.UserInfo{Name: name("Alice")}}, nil
+	}
+	return nil, nil
+}
+
+// TestSignalPhoneLookup: a Signal account resolves only complete phone numbers, one lookup each,
+// and has no directory or search (directory.md "Signal contact discovery").
+func TestSignalPhoneLookup(t *testing.T) {
+	fs := &fakeSignal{registered: map[string]networkid.UserID{"+16135550101": "aci-alice"}}
+	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "1"}, Client: fs}
+	sg := &bridgeTarget{network: "signal", accountID: "signal:1", bridgeID: "signal", login: login}
+	if sg.CanList() || sg.CanSearch() {
+		t.Error("Signal has no directory and no search")
+	}
+	if !sg.CanResolve("+1 613 555 0101") || sg.CanResolve("@alice") || sg.CanResolve("alice@example.com") {
+		t.Error("Signal resolves phone numbers only")
+	}
+	e, err := sg.Resolve(context.Background(), "+1 613 555 0101")
+	if err != nil || e == nil || e.NativeID != "aci-alice" {
+		t.Fatalf("registered number: %+v %v", e, err)
+	}
+	if e, err = sg.Resolve(context.Background(), "+1 613 555 0199"); err != nil || e != nil {
+		t.Errorf("a number not on Signal: %+v %v", e, err)
+	}
+	if len(fs.asked) != 2 || fs.asked[0] != "+16135550101" {
+		t.Errorf("one lookup per number, in E.164: %v", fs.asked)
+	}
+	if p := directory.PolicyOf("signal"); p.LookupDay == 0 || p.LookupGap == 0 || p.DirectoryDay != 0 || p.SearchDay != 0 {
+		t.Errorf("Signal lookups must be metered and nothing else allowed: %+v", p)
+	}
+}
+
 // TestPeopleDirectory: the People directory lists people the user talks to, everyone on request,
 // and filters by how people are known.
 func TestPeopleDirectory(t *testing.T) {

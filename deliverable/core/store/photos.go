@@ -205,3 +205,19 @@ func PhotoIdentity(ref string) (network, nativeID string, ok bool) {
 	network, nativeID, ok = strings.Cut(ref, "/")
 	return network, nativeID, ok && network != "" && nativeID != ""
 }
+
+// ChatPicture is a conversation's picture as the hub shows it: the photo the user chose for the
+// chat, else its own picture (a tracking chat's product pictures or store logo).
+func (s *Store) ChatPicture(ctx context.Context, c *Conversation) string {
+	if c == nil {
+		return ""
+	}
+	photos, err := s.PhotoChoices(ctx)
+	if err != nil {
+		return c.Avatar
+	}
+	if pp, ok := photos["conv:"+c.NativeID]; ok {
+		return GroupAvatar(&pp.Choice, []*Conversation{c}, c.Avatar)
+	}
+	return c.Avatar
+}

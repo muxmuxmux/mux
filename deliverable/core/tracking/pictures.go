@@ -257,7 +257,7 @@ func cleanImage(src, domain, store string, recipients []string) (ImageRef, bool)
 		return ImageRef{}, false
 	}
 	host := strings.ToLower(u.Hostname())
-	own := domain != "" && RegistrableDomain(host) == RegistrableDomain(domain)
+	own := ownDomain(host, domain)
 	if !own && !imageHostOf(host, domain, store) {
 		return ImageRef{}, false
 	}
@@ -275,14 +275,82 @@ func cleanImage(src, domain, store string, recipients []string) (ImageRef, bool)
 		// CDN names its files that way.
 		return ImageRef{}, false
 	}
-	u.RawQuery, u.Fragment, u.RawFragment, u.ForceQuery = "", "", "", false
+	query := ""
+	if store != "" || shopOfDomain(domain) != nil {
+		query = imageParams(u.Query(), recipients)
+	}
+	u.RawQuery, u.Fragment, u.RawFragment, u.ForceQuery = query, "", "", false
 	return ImageRef{URL: u.String()}, true
+}
+
+// imageParamNames are the size and format parameters an image CDN may need to serve a picture.
+var imageParamNames = map[string]bool{"w": true, "h": true, "width": true, "height": true, "wid": true, "hei": true,
+	"size": true, "fmt": true, "format": true, "auto": true, "fit": true, "q": true, "quality": true, "qlt": true,
+	"dpr": true, "crop": true, "resize": true, "canvas": true}
+
+var imageParamValueRe = regexp.MustCompile(`^[A-Za-z0-9.,:_x-]{1,16}$`)
+
+// imageParams keeps, of a known store's picture address, only its size and format parameters with
+// short plain values: never one naming a recipient, and never a token.
+func imageParams(q url.Values, recipients []string) string {
+	keep := url.Values{}
+	for k, vs := range q {
+		if !imageParamNames[strings.ToLower(k)] || len(vs) != 1 {
+			continue
+		}
+		v := vs[0]
+		if !imageParamValueRe.MatchString(v) || len(v) >= 12 && hexish(v) {
+			continue
+		}
+		named := false
+		for _, r := range recipients {
+			local, _, _ := strings.Cut(strings.ToLower(r), "@")
+			if len(local) >= 3 && strings.Contains(strings.ToLower(v), local) {
+				named = true
+			}
+		}
+		if !named {
+			keep.Set(k, v)
+		}
+	}
+	return keep.Encode()
+}
+
+// hexish reports whether a value is mostly hex digits, as a token is.
+func hexish(v string) bool {
+	n := 0
+	for _, r := range strings.ToLower(v) {
+		if r >= '0' && r <= '9' || r >= 'a' && r <= 'f' {
+			n++
+		}
+	}
+	return n*10 >= len(v)*9
+}
+
+// ownDomain reports whether a host is the sender's own: its registrable domain, or, for a known
+// store, any of the store's domains (a costco.ca email shows pictures from costco.com).
+func ownDomain(host, domain string) bool {
+	if domain == "" {
+		return false
+	}
+	rh := RegistrableDomain(host)
+	if rh == RegistrableDomain(domain) {
+		return true
+	}
+	if s := shopOfDomain(domain); s != nil {
+		for _, d := range s.Domains {
+			if rh == d {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // imageHostOf reports whether a host is the email's own: the sender's domain, or its store's
 // image hosts.
 func imageHostOf(host, domain, store string) bool {
-	if domain != "" && RegistrableDomain(host) == RegistrableDomain(domain) {
+	if ownDomain(host, domain) {
 		return true
 	}
 	hosts := imageHosts[store]
@@ -295,6 +363,40 @@ func imageHostOf(host, domain, store string) bool {
 		}
 	}
 	return false
+}
+
+// SniffImage names a picture's format by its first bytes, whatever its content type says: png,
+// jpeg, gif, webp, avif, heic, svg, or "" for none of them.
+func SniffImage(d []byte) string {
+	switch {
+	case len(d) >= 8 && string(d[:8]) == "\x89PNG\r\n\x1a\n":
+		return "png"
+	case len(d) >= 3 && d[0] == 0xFF && d[1] == 0xD8 && d[2] == 0xFF:
+		return "jpeg"
+	case len(d) >= 6 && (string(d[:6]) == "GIF87a" || string(d[:6]) == "GIF89a"):
+		return "gif"
+	case len(d) >= 12 && string(d[:4]) == "RIFF" && string(d[8:12]) == "WEBP":
+		return "webp"
+	case len(d) >= 12 && string(d[4:8]) == "ftyp":
+		switch brand := string(d[8:12]); brand {
+		case "avif", "avis":
+			return "avif"
+		case "heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1":
+			return "heic"
+		}
+	}
+	head := strings.TrimSpace(strings.ToLower(string(d[:min(len(d), 256)])))
+	if strings.HasPrefix(head, "<svg") || strings.HasPrefix(head, "<?xml") && strings.Contains(head, "<svg") {
+		return "svg"
+	}
+	return ""
+}
+
+// PlatformOnly reports whether a picture is one the core cannot read but the phone can: AVIF
+// (Android 12 and later) and HEIC (Android 9 and later). It is kept as it is and shown alone.
+func PlatformOnly(d []byte) bool {
+	f := SniffImage(d)
+	return f == "avif" || f == "heic"
 }
 
 // ErrNoPicture is a picture that could not be read.

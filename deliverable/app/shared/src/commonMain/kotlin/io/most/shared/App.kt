@@ -283,14 +283,14 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
 
 @Composable
 fun MostTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val accent = Color(0xFF2E6B5E)
-    val scheme = if (dark) {
-        darkColorScheme(primary = Color(0xFF7FC8B6), secondary = Color(0xFF9CCFC2))
-    } else {
-        lightColorScheme(primary = accent, secondary = Color(0xFF4A7A70))
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
+    MaterialTheme(colorScheme = mostColorScheme(isSystemInDarkTheme()), content = content)
+}
+
+/** The app's colours, light or [dark]; notifications draw their letter avatars from it too. */
+fun mostColorScheme(dark: Boolean) = if (dark) {
+    darkColorScheme(primary = Color(0xFF7FC8B6), secondary = Color(0xFF9CCFC2))
+} else {
+    lightColorScheme(primary = Color(0xFF2E6B5E), secondary = Color(0xFF4A7A70))
 }
 
 /** A network's accent colour (NetworkSpecs.kt), grey for a source that is not a network. */

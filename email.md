@@ -32,7 +32,12 @@ into Matrix events.
   parses it (`sources/gmail/authresults.go`); headers lower in the message are never used.
 - **Participants:** every address in `From`, `To` and `Cc` is a `gmail` identity whose native ID is
   the lowercased address and whose `email` key is that address. The account's own address is the
-  account's login, so it belongs to the self person.
+  account's login, so it belongs to the self person. An address the user marked as their own (see
+  [people.md](people.md#marking-yourself)) belongs to the self person too.
+- **Direction:** an email counts as sent by the user when its sender is the account's address, it
+  is in the sent folder, or its sender is an address the user marked as their own. Marking and
+  unmarking an address updates the stored email from it, so reply learning, "you replied" markers
+  and thread direction follow the mark.
 - **Sending:** a message typed in an email thread is a reply-all over SMTP, with the threading
   headers (`In-Reply-To`, `References`) that keep it in its thread and a `Re:` subject. It is sent
   only when the user taps Send.
@@ -361,11 +366,11 @@ Outlook's IMAP server has none of Gmail's extensions: no thread IDs, no labels a
 
 ## Notifications
 
-On Android an email thread's notification has an email layout, like Gmail's own, in place of the
-chat layout (see [apps.md](apps.md#android-notifications)). It applies to every email source
-(Gmail, Outlook, generic email). The rest is as for a chat: one notification per thread, the
-network's small icon, the profile header, Reply and Mark read, the lock-screen version that names
-only the network and the count, and the grouping under the profile's summary.
+On Android an email thread's notification is a conversation with its senders, laid out like Gmail's
+(see [apps.md](apps.md#android-notifications)). It applies to every email source (Gmail, Outlook,
+generic email). The rest is as for a chat: one notification per thread, the network's small icon,
+the profile header, Reply and Mark read, the lock-screen version that names only the network and
+the count, and the grouping under the profile's summary.
 
 - **Sender:** the From display name, or the address when it has none, or else the item's sender
   name.
@@ -374,13 +379,18 @@ only the network and the count, and the grouping under the profile's summary.
   [Rendering](#rendering)), whitespace runs within a line collapsed and blank-line runs kept to one,
   cut at a word boundary to at most 600 characters with an ellipsis. An email without stored text
   uses its summary.
-- **One new email:** collapsed, the title is the sender and the text the subject. Expanded, the
-  title stays the sender, then the subject in bold, then the body.
-- **Several new emails in the thread:** the title lists the distinct senders, newest first, joined
-  with commas; the text is the newest email's subject. Expanded, each email is one line,
-  "Sender — Subject", oldest first, up to the last 7.
-- A reply sent from the notification ("You: …"), or why it failed, is the collapsed text and the
-  last part of the expanded view until the next email arrives.
+- **Picture:** the sender's, exactly as the app shows them: the contact's or network photo, else the
+  sender logo (BIMI or website icon, following the sender-logo settings, see
+  [sender-logos.md](sender-logos.md#picture-priority)), else the app's letter avatar, with the
+  network badge (see [apps.md](apps.md#android-notifications), Avatars). It is the conversation's
+  picture, so Android shows it in the notification's icon slot, never the app's icon.
+- **One new email:** a one-to-one conversation with the sender: the title is the sender, the message
+  the subject in bold, then the body.
+- **Several new emails in the thread:** each email is a message from its sender, the subject in bold;
+  the newest also shows its body. With more than one sender, the conversation's title lists the
+  distinct senders, newest first, joined with commas, and its picture is the newest sender's.
+  Up to the last 7 emails show.
+- A reply sent from the notification, or why it failed, shows as the user's own message.
 
 ## Generic IMAP and POP3 (P2)
 

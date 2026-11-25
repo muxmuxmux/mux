@@ -1,5 +1,6 @@
 package io.most.app
 
+import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -9,6 +10,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import android.os.Build
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -49,7 +51,12 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
                 NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> report("dnd", wake = false)
                 NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED,
                 NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED -> report("channels", wake = false)
-                Intent.ACTION_TIMEZONE_CHANGED -> sendTimezone()
+                Intent.ACTION_TIMEZONE_CHANGED -> {
+                    sendTimezone()
+                    rearmAlarm()
+                }
+                // The clock was set, or Android allowed exact alarms again (apps.md "Reminders and alarms").
+                Intent.ACTION_TIME_CHANGED, AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> rearmAlarm()
             }
         }
     }
@@ -77,6 +84,8 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            if (Build.VERSION.SDK_INT >= 31) addAction(AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_BATTERY_LOW)
             addAction(Intent.ACTION_BATTERY_OKAY)
@@ -102,6 +111,14 @@ class DeviceWatcher(private val context: Context, private val scope: CoroutineSc
      * Tells the core the phone's time zone, which profile schedules and quiet hours are read in
      * (chat-networks.md "Profiles and notifications"). Go's local zone is UTC on Android.
      */
+    /** Fires what the new clock makes due and sets the alarm again. Runs after the time zone reaches the core. */
+    private fun rearmAlarm() {
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            delay(500)
+            Alarms.rearm(context)
+        }
+    }
+
     private fun sendTimezone() {
         val zone = java.util.TimeZone.getDefault().id
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {

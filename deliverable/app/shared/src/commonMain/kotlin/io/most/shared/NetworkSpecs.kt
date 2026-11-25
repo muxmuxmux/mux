@@ -19,7 +19,7 @@ sealed interface Feature {
 val Feature.supported: Boolean get() = this is Feature.Yes
 
 /** What kind of source a network is, for the checklist in networks.md. */
-enum class NetworkKind { Chat, Email, Code, Nearby, Phone }
+enum class NetworkKind { Chat, Email, Code, Nearby, Phone, Photos }
 
 /**
  * One network's row. Every field is required, so adding a network means deciding every one of
@@ -52,7 +52,8 @@ data class NetworkSpec(
 )
 
 private const val FollowsMode = "Follows the mode."
-private val NoCallLink = Feature.No("no documented link opens the person's chat with its call button (views.md \"Call\")")
+/** A Call option that opens the chat, whose header calls in one tap: "Open chat in app to call" (views.md "Call"). */
+private fun viaChat(link: String) = Feature.Yes("opens the chat to call from: $link")
 private val NotAChat = Feature.No("not a chat network")
 private val NoLive = Feature.No("no live location reaches most")
 private fun startOnly(app: String) = Feature.No("only the start is bridged: the card says to follow it in $app")
@@ -72,7 +73,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         liveLocation = startOnly("Messenger"), receiptNote = "Marks end-to-end encrypted chats read when you send in them."),
     NetworkSpec("instagram", "Instagram", NetworkKind.Chat, Color(0xFFD62976), RailGroup.Social,
         connectCode = Feature.Yes("https://www.instagram.com/<username>"), connectScan = Feature.Yes("instagram.com/<username>"),
-        callApp = NoCallLink,
+        callApp = viaChat("https://ig.me/m/<username>"),
         liveLocation = startOnly("Instagram"), receiptNote = "Marks the chat read whenever you send anything in it."),
     NetworkSpec("telegram", "Telegram", NetworkKind.Chat, Color(0xFF2AABEE), RailGroup.Chats,
         connectCode = Feature.Yes("https://t.me/<username>, https://t.me/+<number>"), connectScan = Feature.Yes("t.me, tg://resolve"),
@@ -90,26 +91,26 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         liveLocation = NoLive, receiptNote = "Marks the chat read whenever you send anything in it."),
     NetworkSpec("linkedin", "LinkedIn", NetworkKind.Chat, Color(0xFF0A66C2), RailGroup.Social,
         connectCode = Feature.Yes("https://www.linkedin.com/in/<slug>?fromQR=1"), connectScan = Feature.Yes("linkedin.com/in/<slug>"),
-        callApp = NoCallLink, liveLocation = NoLive, receiptNote = FollowsMode),
+        callApp = Feature.No("LinkedIn messaging has no calls"), liveLocation = NoLive, receiptNote = FollowsMode),
     NetworkSpec("slack", "Slack", NetworkKind.Chat, Color(0xFF611F69), RailGroup.Chats,
         connectCode = Feature.No("Slack has no profile link that works outside a workspace (views.md \"Connect\")"),
         connectScan = Feature.No("no profile link outside a workspace"),
-        callApp = NoCallLink, liveLocation = NoLive, receiptNote = FollowsMode),
+        callApp = viaChat("slack://user?team=<team>&id=<user>, the DM with its huddle button"), liveLocation = NoLive, receiptNote = FollowsMode),
     NetworkSpec("reddit", "Reddit", NetworkKind.Chat, Color(0xFFFF4500), RailGroup.Social,
         connectCode = Feature.Yes("https://www.reddit.com/user/<username>"), connectScan = Feature.Yes("reddit.com/user/, reddit.com/u/"),
         callApp = Feature.No("Reddit chat has no calls"),
         liveLocation = NoLive, receiptNote = FollowsMode),
     NetworkSpec("matrix", "Matrix", NetworkKind.Chat, Color(0xFF000000), RailGroup.Chats,
         connectCode = Feature.Yes("https://matrix.to/#/<Matrix ID>"), connectScan = Feature.Yes("matrix.to/#/@…, matrix:u/…"),
-        callApp = NoCallLink,
+        callApp = viaChat("https://matrix.to/#/<Matrix ID>"),
         liveLocation = NoLive, receiptNote = "Reads go only through receipts, so every mode covers it."),
     NetworkSpec("discord", "Discord", NetworkKind.Chat, Color(0xFF5865F2), RailGroup.Chats,
         connectCode = Feature.Yes("https://discord.com/users/<id>"), connectScan = Feature.Yes("discord.com/users/<id>, discord.gg invites"),
-        callApp = NoCallLink, liveLocation = NoLive, receiptNote = FollowsMode),
+        callApp = viaChat("the 1:1 chat's Open in app link, discord.com/channels/@me/<id>"), liveLocation = NoLive, receiptNote = FollowsMode),
     NetworkSpec("x", "X", NetworkKind.Chat, Color(0xFF14171A), RailGroup.Social,
         connectCode = Feature.Yes("https://x.com/<username>, https://x.com/intent/user?user_id=<id>"),
         connectScan = Feature.Yes("x.com, twitter.com, x.com/intent/user"),
-        callApp = NoCallLink, liveLocation = NoLive, receiptNote = FollowsMode),
+        callApp = viaChat("the 1:1 chat's Open in app link, x.com/messages/<id>"), liveLocation = NoLive, receiptNote = FollowsMode),
     NetworkSpec("irc", "IRC", NetworkKind.Chat, Color(0xFF00897B), RailGroup.Chats,
         connectCode = Feature.No("a nick belongs to one server and anyone can take it once it is free (irc.md)"),
         connectScan = Feature.No("no profile links"),
@@ -117,11 +118,11 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("line", "LINE", NetworkKind.Chat, Color(0xFF00C300), RailGroup.Chats,
         connectCode = Feature.No("LINE's add-friend link needs the LINE ID, which the connector doesn't know (chat-networks.md \"LINE\")"),
         connectScan = Feature.No("line.me links name a LINE ID, which no identity carries"),
-        callApp = NoCallLink, liveLocation = NoLive, receiptNote = FollowsMode),
+        callApp = Feature.No("LINE's link to a friend needs the LINE ID, which the connector doesn't know"), liveLocation = NoLive, receiptNote = FollowsMode),
     NetworkSpec("googlechat", "Google Chat", NetworkKind.Chat, Color(0xFF34A853), RailGroup.Chats,
         connectCode = Feature.No("Google Chat has no link to a person; its people are found by email, and the email chip is the code"),
         connectScan = Feature.No("no profile links"),
-        callApp = NoCallLink,
+        callApp = Feature.No("no link to a person's chat: Google Chat's needs the space ID of a DM that may not exist"),
         liveLocation = NoLive, receiptNote = "May show you active while most is connected, and may mark a chat read when you post in it."),
     NetworkSpec("xmpp", "XMPP", NetworkKind.Chat, Color(0xFF002B5C), RailGroup.Chats,
         connectCode = Feature.Yes("xmpp:<bare JID>"),
@@ -144,6 +145,11 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         callApp = Feature.No("no calls"), liveLocation = NoLive, receiptNote = FollowsMode),
     NetworkSpec(ArrivalsNetwork, "Quick Share", NetworkKind.Nearby, Color(0xFF1E88E5), RailGroup.Nearby,
         connectCode = Feature.No("arrivals only; most sends nothing by Quick Share (nearby-share.md)"),
+        connectScan = Feature.No("no links"),
+        callApp = Feature.No("no calls"), liveLocation = NoLive, receiptNote = FollowsMode),
+    // Google Photos Takeout exports: no chats, no sign-in kept, only the photo index (google-photos.md).
+    NetworkSpec("gphotos", "Google Photos", NetworkKind.Photos, Color(0xFFFBBC04), RailGroup.Chats,
+        connectCode = Feature.No("names from photos, no account to connect to"),
         connectScan = Feature.No("no links"),
         callApp = Feature.No("no calls"), liveLocation = NoLive, receiptNote = FollowsMode),
     NetworkSpec("gmail", "Gmail", NetworkKind.Email, Color(0xFFD93025), RailGroup.Email,

@@ -273,8 +273,8 @@ object Notifications {
         val conv = decode<Conversation>(evt["conversation"])?.let { if (reason.isNotEmpty()) it.copy(title = "$reason · ${it.title}") else it } ?: return
         if (item.fromMe) return
         if (appResumed && UiState.visibleConversationId == conv.id) return
-        val senderAvatar = (evt["sender_avatar"] as? JsonPrimitive)?.content.orEmpty()
-            .ifBlank { if (conv.kind == "dm") conv.avatar else "" }
+        val senderAvatar = io.most.shared.notificationAvatar((evt["sender_avatar"] as? JsonPrimitive)?.content.orEmpty(),
+            item.senderName, conv.kind, conv.avatar, conv.title).uri
         val senderKey = (evt["item"] as? JsonObject)?.get("sender_identity_id")?.let { (it as? JsonPrimitive)?.content }
         // Photos, stickers, GIFs and video frames show inline; voice notes and files keep their label.
         val picture = NotificationMedia.pictureFor(context, item)
@@ -645,48 +645,53 @@ object Notifications {
         val isGroup = conv.kind != "dm"
         val convIcon = avatarIcon(context, conv.avatar, conv.network, conv.title)
 
+        // An email thread is a conversation with its senders (email.md "Notifications"): each email
+        // is a message from its sender's person, with the sender's picture as the app shows it, the
+        // subject in bold and, on the newest, the body. As a conversation, Android shows the sender's
+        // picture in the notification's icon slot, not the app's icon.
+        val emailLines = lines.filter { it.email != null }
+        val emailText = io.most.shared.emailNotificationText(emailLines.mapNotNull { it.email })
+        val emailGroup = emailLines.mapNotNull { it.email?.sender }.distinct().size > 1
+        val groupStyle = if (emailText != null) emailGroup else isGroup
         val me = Person.Builder().setName("You").setKey("me").build()
         val messaging = NotificationCompat.MessagingStyle(me)
-            .setConversationTitle(if (isGroup) conv.title else null)
-            .setGroupConversation(isGroup)
+            .setConversationTitle(if (emailText != null) (if (emailGroup) emailText.title else null) else if (isGroup) conv.title else null)
+            .setGroupConversation(groupStyle)
         val people = HashMap<String, Person>()
         for (l in lines) {
-            val sender = l.sender?.let { name ->
+            val email = l.email
+            val sender = (email?.sender?.ifBlank { null } ?: l.sender)?.let { name ->
                 val key = l.senderKey ?: name
                 people.getOrPut(key) {
                     Person.Builder().setName(name).setKey(key).setIcon(avatarIcon(context, l.avatar, conv.network, name)).build()
                 }
             }
-            val message = NotificationCompat.MessagingStyle.Message(l.text, l.ts, sender)
+            val text: CharSequence = if (email == null) l.text else android.text.SpannableStringBuilder().apply {
+                append(email.subject, android.text.style.StyleSpan(android.graphics.Typeface.BOLD), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (l === emailLines.last() && email.body.isNotBlank()) append("\n").append(email.body)
+            }
+            val message = NotificationCompat.MessagingStyle.Message(text, l.ts, sender)
             l.picture?.let { message.setData(it.mime, it.uri) }
             messaging.addMessage(message)
         }
-        // An email thread has the email layout in place of the chat one (email.md "Notifications"):
-        // the sender and subject collapsed, the bold subject and the body (or a line per email) expanded.
-        val emailLines = lines.filter { it.email != null }
-        val status = lines.last().takeIf { it.email == null && it.sender == null }?.text
-            ?.let { if (it.startsWith("Reply not sent")) it else "You: $it" }
-        val emailText = io.most.shared.emailNotificationText(emailLines.mapNotNull { it.email }, status)
-        val style: NotificationCompat.Style = when {
-            emailText == null -> messaging
-            emailText.lines.isNotEmpty() -> NotificationCompat.InboxStyle().setBigContentTitle(emailText.title)
-                .also { inbox -> emailText.lines.forEach { inbox.addLine(it) } }
-            else -> NotificationCompat.BigTextStyle().setBigContentTitle(emailText.title).bigText(
-                android.text.SpannableStringBuilder().apply {
-                    append(emailText.subject.orEmpty(), android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
-                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    if (!emailText.body.isNullOrBlank()) append("\n").append(emailText.body)
-                })
-        }
-        val emailIcon = emailLines.lastOrNull()?.let { l -> avatarIcon(context, l.avatar, conv.network, l.email?.sender.orEmpty()) }
+        val style: NotificationCompat.Style = messaging
+        val latestEmail = emailLines.lastOrNull()
+        val emailPerson = latestEmail?.let { l -> people[l.senderKey ?: l.email?.sender.orEmpty()] }
+        val emailIcon = latestEmail?.let { l -> avatarIcon(context, l.avatar, conv.network, l.email?.sender.orEmpty()) }
+        // The conversation's picture: the sender's for an email, the chat's otherwise; the app's own
+        // icon only when no picture or letter could be drawn at all.
+        val shortcutIcon = (if (emailText != null) emailIcon else convIcon) ?: convIcon
 
         // A long-lived shortcut puts the notification in Android's Conversations section.
         val shortcut = ShortcutInfoCompat.Builder(context, shortcutId(conv.id))
-            .setShortLabel(conv.title.ifBlank { networkLabel(conv.network) })
+            .setShortLabel((emailText?.title ?: conv.title).ifBlank { networkLabel(conv.network) })
             .setLongLived(true)
             .setIntent(conversationIntent(context, conv.id, conv.title, tap = TAP_SHORTCUT))
-            .setIcon(convIcon ?: IconCompat.createWithResource(context, R.drawable.ic_launcher))
-            .apply { if (!isGroup) people.values.firstOrNull()?.let { setPerson(it) } }
+            .setIcon(shortcutIcon ?: IconCompat.createWithResource(context, R.drawable.ic_launcher))
+            .apply {
+                if (emailText != null) { if (!emailGroup) emailPerson?.let { setPerson(it) } }
+                else if (!isGroup) people.values.firstOrNull()?.let { setPerson(it) }
+            }
             .build()
         runCatching { ShortcutManagerCompat.pushDynamicShortcut(context, shortcut) }
 
@@ -745,7 +750,8 @@ object Notifications {
             // Delivered silently: listed, but no sound, vibration or heads-up (apps.md).
             .setSilent(silent)
             .apply { profileColor(profile)?.let { setColor(it) } }
-            .setCategory(if (emailText != null) NotificationCompat.CATEGORY_EMAIL else NotificationCompat.CATEGORY_MESSAGE)
+            // An email thread stays a conversation, so its sender's picture takes the icon slot.
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAllowSystemGeneratedContextualActions(spec.allowGenerated)
             .setSubText(header)
             .setShortcutId(shortcut.id)
@@ -753,7 +759,7 @@ object Notifications {
             .setWhen(lines.last().ts)
             .setNumber(lines.size)
             .apply {
-                // An email shows its sender's picture; a chat group its own.
+                // An email shows its newest sender's picture; a chat group its own.
                 if (emailText != null) emailIcon?.let { setLargeIcon(it.toIcon(context)) }
                 else if (isGroup && convIcon != null) setLargeIcon(convIcon.toIcon(context))
             }
@@ -826,9 +832,10 @@ object Notifications {
         val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         val mode = io.most.shared.notificationBadgeMode(io.most.shared.NetworkLogos.colour, night)
-        val key = io.most.shared.notificationBadgeKey(network, uri, if (picture == null) name else "", mode)
+        // A letter avatar takes the theme's colours, so it is kept per theme.
+        val key = io.most.shared.notificationBadgeKey(network, uri, if (picture == null) "$name|${if (night) "dark" else "light"}" else "", mode)
         val badged = synchronized(avatars) { avatars[key] } ?: runCatching {
-            NotificationIcons.badged(context, picture ?: NotificationIcons.letterAvatar(name, AVATAR_PX), network, mode)
+            NotificationIcons.badged(context, picture ?: NotificationIcons.letterAvatar(name, AVATAR_PX, night), network, mode)
         }.getOrNull()?.also { synchronized(avatars) { avatars[key] = it } }
         return (badged ?: picture)?.let { IconCompat.createWithBitmap(it) }
     }

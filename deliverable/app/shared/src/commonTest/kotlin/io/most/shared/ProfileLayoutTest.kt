@@ -1,0 +1,146 @@
+package io.most.shared
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class ProfileLayoutTest {
+    private val everything = ProfileContent(
+        recent = 3, identityRows = 2, reachable = 1, graphOn = true, aboutFacts = 4, places = 2,
+        googlePhotos = true, groups = 3, trips = 1, channels = 2,
+    )
+
+    @Test
+    fun sectionsComeInTheirFixedOrder() {
+        assertEquals(
+            listOf(ProfileSection.Recent, ProfileSection.Channels, ProfileSection.About, ProfileSection.Photos,
+                ProfileSection.Places, ProfileSection.Connections, ProfileSection.Trips, ProfileSection.Preferences),
+            profileSections(everything),
+        )
+    }
+
+    @Test
+    fun emptySectionsAreLeftOut() {
+        assertEquals(emptyList(), profileSections(ProfileContent()))
+        // A person known only on WhatsApp, with Graph off: their chat, their identity and preferences.
+        assertEquals(listOf(ProfileSection.Recent, ProfileSection.Channels, ProfileSection.Preferences),
+            profileSections(ProfileContent(recent = 1, identityRows = 1, channels = 1)))
+        // Shared groups alone keep Connections; reachable networks alone keep Channels.
+        assertEquals(listOf(ProfileSection.Channels, ProfileSection.Connections),
+            profileSections(ProfileContent(reachable = 1, groups = 2)))
+        assertFalse(ProfileSection.Trips in profileSections(everything.copy(trips = 0)))
+        assertFalse(ProfileSection.Places in profileSections(everything.copy(places = 0)))
+        assertFalse(ProfileSection.Photos in profileSections(everything.copy(googlePhotos = false)))
+    }
+
+    @Test
+    fun theUsersOwnProfileGetsNoGraphSectionsButAbout() {
+        val self = everything.copy(isSelf = true, groups = 0)
+        val shown = profileSections(self)
+        assertTrue(ProfileSection.About in shown)
+        assertFalse(ProfileSection.Photos in shown)
+        assertFalse(ProfileSection.Connections in shown)
+        assertFalse(ProfileSection.About in profileSections(self.copy(aboutFacts = 0)))
+    }
+
+    @Test
+    fun onlyPreferencesStartCollapsed() {
+        assertEquals(listOf(ProfileSection.Preferences), ProfileSection.entries.filter { it.collapsedAtFirst })
+    }
+
+    @Test
+    fun menuGroupsForAnOrdinaryPerson() {
+        val menu = profileMenu(ProfileMenuState(chats = 2, identityRows = 1, canShare = true))
+        assertEquals(
+            listOf(
+                listOf(ProfileAction.Pin, ProfileAction.AllActivity),
+                listOf(ProfileAction.Rename, ProfileAction.Merge),
+                listOf(ProfileAction.Mute, ProfileAction.Snooze, ProfileAction.Archive),
+                listOf(ProfileAction.Labels),
+                listOf(ProfileAction.ThisIsMe),
+                listOf(ProfileAction.Share, ProfileAction.Copy),
+            ),
+            menu,
+        )
+    }
+
+    @Test
+    fun menuFollowsThePersonsState() {
+        val items = profileMenu(ProfileMenuState(pinned = true, chats = 1, muted = true, archived = true,
+            reminder = ReminderInfo(dueTs = 100), identityRows = 3)).flatten()
+        assertTrue(ProfileAction.Unpin in items && ProfileAction.Pin !in items)
+        assertTrue(ProfileAction.Unmute in items && ProfileAction.Mute !in items)
+        assertTrue(ProfileAction.Unarchive in items && ProfileAction.Archive !in items)
+        assertTrue(ProfileAction.Unsnooze in items && ProfileAction.ClearSnooze !in items)
+        assertTrue(ProfileAction.Split in items)
+        assertFalse(ProfileAction.Share in items)
+
+        val due = profileMenu(ProfileMenuState(reminder = ReminderInfo(dueTs = 100, firedTs = 120))).flatten()
+        assertTrue(ProfileAction.ClearSnooze in due && ProfileAction.Unsnooze !in due)
+    }
+
+    @Test
+    fun anEmailOnlyPersonHasNoMute() {
+        val items = profileMenu(ProfileMenuState(chats = 0)).flatten()
+        assertFalse(ProfileAction.Mute in items || ProfileAction.Unmute in items)
+        assertTrue(ProfileAction.Archive in items)
+    }
+
+    @Test
+    fun theUsersOwnProfileHasNoThreadActions() {
+        assertEquals(
+            listOf(listOf(ProfileAction.AllActivity), listOf(ProfileAction.Rename), listOf(ProfileAction.Copy)),
+            profileMenu(ProfileMenuState(isSelf = true, hasThread = false, chats = 2, identityRows = 1)),
+        )
+    }
+
+    @Test
+    fun everyMenuItemHasAnIcon() {
+        for (a in ProfileAction.entries) profileActionIcon(a)
+    }
+
+    @Test
+    fun summaryJoinsWhatIsKnown() {
+        val facts = listOf(
+            GraphFact(predicate = "born_on", label = "Birthday", text = "4 July 1990 (36)"),
+            GraphFact(predicate = "known_since", label = "Known since", text = "Mar 2015 (photos)"),
+            GraphFact(predicate = "photos", label = "In your photos", text = "34 photos · last Aug 2026"),
+            GraphFact(predicate = "photo_home", label = "Probably lives in", text = "Vienna"),
+            GraphFact(predicate = "photo_place", label = "Places together", text = "Vienna · 14 photos · Aug 2026"),
+        )
+        assertEquals("Known since Mar 2015 · 34 photos · Vienna", profileSummary(facts, listOf("WhatsApp")))
+    }
+
+    @Test
+    fun summaryPrefersTheirOwnCityAndLeavesOutWhatIsUnknown() {
+        val facts = listOf(
+            GraphFact(predicate = "photo_home", text = "Graz"),
+            GraphFact(predicate = "lives_in", text = "Vienna"),
+        )
+        assertEquals("Vienna", profileSummary(facts, emptyList()))
+        assertEquals("1 photo", profileSummary(listOf(GraphFact(predicate = "photos", text = "1 photo · last Jan 2020")), emptyList()))
+    }
+
+    @Test
+    fun summaryFallsBackToNetworks() {
+        assertEquals("WhatsApp · Telegram · Email", profileSummary(emptyList(), listOf("WhatsApp", "Telegram", "WhatsApp", "Email", "Signal")))
+        assertEquals("", profileSummary(emptyList(), emptyList()))
+    }
+
+    @Test
+    fun copyDetailsListsNameAndHandles() {
+        val rows = identityRows(listOf(
+            IdentityInfo(1, network = "whatsapp", nativeId = "16135550101", phones = listOf("+16135550101")),
+            IdentityInfo(2, network = "gmail", nativeId = "alice@example.com", emails = listOf("alice@example.com")),
+        ))
+        assertEquals("Alice\n+16135550101\nalice@example.com", profileCopyText("Alice", rows))
+    }
+
+    @Test
+    fun recentLineMarksTheUsersOwn() {
+        assertEquals("You: See you at 6", recentLine(Item(1, fromMe = true, summary = "See you at 6\nBring the map")))
+        assertEquals("Lunch?", recentLine(Item(2, summary = "Lunch?")))
+        assertEquals("Call", recentLine(Item(3, kind = "call")))
+    }
+}

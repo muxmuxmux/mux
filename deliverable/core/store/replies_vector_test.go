@@ -22,7 +22,7 @@ func TestReplyVectorsRoundTrip(t *testing.T) {
 	if err := s.ReplaceReplyBank(ctx, b); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.LoadReplyBank(ctx, hl)
+	got, err := s.LoadReplyBank(ctx, hl, nil)
 	if err != nil || got.Similar.Len() != 2 || len(got.NewExamples) != 0 {
 		t.Fatalf("loaded %v, %v", got, err)
 	}

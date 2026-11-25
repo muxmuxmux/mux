@@ -83,6 +83,9 @@ again"), and polling stops until the user signs in again. An expired classic tok
   device waking from Doze, and the app coming on screen, poll once at once, still within
   `X-Poll-Interval`; a keepalive pass does not. **Refresh** in a thread's menu
   fetches that thread at once.
+- **Across restarts:** the time of the last poll and `X-Poll-Interval` are kept with the inbox
+  cursor, so the cadence continues from the last poll. A start polls at once only when a poll came
+  due while `most` was off; otherwise it waits as above.
 - **App on screen:** the Android app tells the core when its activity resumes and pauses; until it
   says so, the core assumes the background cadence.
 - **Threads:** every notification whose subject is an Issue, PullRequest or Discussion is one

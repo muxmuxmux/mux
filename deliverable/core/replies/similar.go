@@ -1,6 +1,7 @@
 package replies
 
 import (
+	"fmt"
 	"hash/fnv"
 	"math"
 	"sort"
@@ -21,7 +22,44 @@ type Vector []float32
 // Embedder turns a message's text into a vector; nil when it has nothing to embed.
 type Embedder interface {
 	Name() string
+	Dim() int
 	Embed(text string) Vector
+}
+
+// Mix joins two embedders: its vector is both vectors side by side, scaled so that the
+// similarity of two texts is Weight times the first one's plus (1 − Weight) times the second's.
+// A text only one of them can embed keeps that one's part.
+type Mix struct {
+	A, B   Embedder
+	Weight float64
+}
+
+func (x Mix) Name() string {
+	return fmt.Sprintf("%s*%.2f+%s", x.A.Name(), x.Weight, x.B.Name())
+}
+
+func (x Mix) Embed(text string) Vector {
+	a, b := x.A.Embed(text), x.B.Embed(text)
+	if a == nil && b == nil {
+		return nil
+	}
+	return mixVectors(a, b, x.Weight, x.A.Dim(), x.B.Dim())
+}
+
+func (x Mix) Dim() int { return x.A.Dim() + x.B.Dim() }
+
+func (Lexical) Dim() int { return LexDim }
+
+func mixVectors(a, b Vector, w float64, da, db int) Vector {
+	out := make(Vector, da+db)
+	wa, wb := float32(math.Sqrt(w)), float32(math.Sqrt(1-w))
+	for i := 0; i < len(a) && i < da; i++ {
+		out[i] = a[i] * wa
+	}
+	for i := 0; i < len(b) && i < db; i++ {
+		out[da+i] = b[i] * wb
+	}
+	return out
 }
 
 // LexDim is the lexical vector's dimension.
@@ -102,13 +140,20 @@ type Example struct {
 
 // Similar holds the answered messages and the online regression.
 type Similar struct {
+	// Embedder makes every vector it holds and compares; changing it needs a rebuild.
+	Embedder Embedder
 	Examples []Example
 	seen     map[string]bool
 	reg      *softmax
 }
 
 // NewSimilar answers an empty model.
-func NewSimilar() *Similar { return &Similar{reg: newSoftmax(), seen: map[string]bool{}} }
+func NewSimilar() *Similar { return NewSimilarWith(Lexical{}) }
+
+// NewSimilarWith answers an empty model whose vectors come from emb.
+func NewSimilarWith(emb Embedder) *Similar {
+	return &Similar{Embedder: emb, reg: newSoftmax(), seen: map[string]bool{}}
+}
 
 // Add learns one answered message, once per native ID; it answers whether it was new. Add them
 // oldest first: the regression learns in that order.
@@ -196,27 +241,33 @@ func normaliseDist(d map[string]float64) map[string]float64 {
 // softmax is a multinomial logistic regression over the vector and the hashed features, trained
 // by one SGD step per answered message, with L2 decay. Classes appear as groups are first used.
 type softmax struct {
-	w   map[string][]float64
-	lr  float64
-	l2  float64
-	dim int
+	w  map[string][]float64
+	lr float64
+	l2 float64
+	// vdim is the vectors' size, set by the first one learned; dim adds the features and a bias.
+	vdim, dim int
 }
 
 const featBuckets = 128
 
 func newSoftmax() *softmax {
-	return &softmax{w: map[string][]float64{"": make([]float64, LexDim+featBuckets+1)}, lr: 0.5, l2: 1e-3, dim: LexDim + featBuckets + 1}
+	return &softmax{w: map[string][]float64{}, lr: 0.5, l2: 1e-3}
 }
 
 func (m *softmax) input(v Vector, feats []string) []float64 {
+	if m.dim == 0 {
+		m.vdim = len(v)
+		m.dim = m.vdim + featBuckets + 1
+		m.w[""] = make([]float64, m.dim)
+	}
 	x := make([]float64, m.dim)
-	for i := 0; i < len(v) && i < LexDim; i++ {
+	for i := 0; i < len(v) && i < m.vdim; i++ {
 		x[i] = float64(v[i])
 	}
 	for _, f := range feats {
 		h := fnv.New32a()
 		_, _ = h.Write([]byte(f))
-		x[LexDim+int(h.Sum32()%featBuckets)] += 0.3
+		x[m.vdim+int(h.Sum32()%featBuckets)] += 0.3
 	}
 	x[m.dim-1] = 1
 	return x
@@ -250,10 +301,10 @@ func (m *softmax) scores(x []float64, labels []string) []float64 {
 }
 
 func (m *softmax) learn(e Example) {
+	x := m.input(e.Vec, e.Features)
 	if m.w[e.Label] == nil {
 		m.w[e.Label] = make([]float64, m.dim)
 	}
-	x := m.input(e.Vec, e.Features)
 	labels := make([]string, 0, len(m.w))
 	for l := range m.w {
 		labels = append(labels, l)

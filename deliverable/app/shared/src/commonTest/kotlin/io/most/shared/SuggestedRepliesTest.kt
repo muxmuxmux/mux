@@ -21,6 +21,17 @@ class SuggestedRepliesTest {
     private val mine = theirs + Item(id = 3, summary = "Yes", fromMe = true)
 
     @Test
+    fun languageModelLineFollowsItsState() {
+        assertEquals(null, languageModelLine(LanguageModelStatus()))
+        assertEquals("Waiting for Wi-Fi", languageModelLine(LanguageModelStatus(state = "waiting_wifi")))
+        assertEquals("Downloading… 45%", languageModelLine(LanguageModelStatus(state = "downloading", done = 45, total = 100)))
+        assertEquals("Preparing…", languageModelLine(LanguageModelStatus(state = "preparing")))
+        assertEquals("Ready · 31 MB", languageModelLine(LanguageModelStatus(state = "ready", size = 30_755_145)))
+        assertEquals("Download failed: no network", languageModelLine(LanguageModelStatus(state = "failed", error = "no network")))
+        assertFalse(ReplySettings().languageModel, "off by default")
+    }
+
+    @Test
     fun diagnosticSaysWhatItLearnedFromAndHowOftenItShowed() {
         val st = ReplyStatus(settings = ReplySettings(minConfidence = 25), learnedFrom = 160,
             learnedByNetwork = listOf(ReplyNetworkUses("whatsapp", 120), ReplyNetworkUses("telegram", 40)), shownWeek = 7)

@@ -103,6 +103,10 @@ Groups are not persons. A group conversation lists its participant identities in
 - The manual grouping log is `merge_op(op_id, ts, kind, args)`; [people.md](people.md) defines its
   kinds and arguments.
 - The person holding the user's own identities is marked `is_self` (see [people.md](people.md)).
+  The identities the user marked as their own, and the candidates they dismissed, are user-curated
+  state in `self_identity(network, native_id, state, ts)` (see
+  [people.md](people.md#marking-yourself)). The email items whose direction comes only from such a
+  mark are listed in `self_mail(item_native_id)`, so unmarking restores exactly those.
 - Each person stores its `tier` (`engaged`, `card` or `directory`, see
   [people.md](people.md#tiers-and-directory-identities)), recomputed with the grouping.
 
@@ -419,11 +423,13 @@ and no foreign key to conversations or accounts, so deleting a chat or account l
   dropped. No text. It feeds "Shown N times this week" on the Settings page.
 - `reply_vector(item_native_id, label, contact, features, model, vec, ts)`: one row per message
   the user answered, keyed by the native ID of his reply: the vector of the message he answered
-  (`vec`, little-endian float32; `model` names how it was made, `lex1` for the built-in lexical
-  vectors), the group norm he answered it with (`label`, "" for something else), the
+  (`vec`, little-endian float32; `model` names how it was made: `lex1` for the built-in lexical
+  vectors, `lex1*0.70+blink64m-1` for them joined with the language model's), the group norm he answered it with (`label`, "" for something else), the
   conversation key, the message's features (a JSON list) and the time. No text. It feeds the
   similar messages (see [suggested-replies.md](suggested-replies.md#similar-messages)); Rebuild
-  rewrites it.
+  rewrites it, and only the rows of the embedder in use are read. The language model itself is a
+  file beside the database, `models/blink-multilingual-64M.most`, not a table (see
+  [suggested-replies.md](suggested-replies.md#language-model)).
 - Clear all learned data deletes every row of the seven tables. The settings stay in `pref`.
 
 ## Profiles
