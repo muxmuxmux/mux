@@ -27,15 +27,22 @@ const (
 	// logosPerPass bounds the lookups of one pass; the rest follow at the next, soon after.
 	logosPerPass = 20
 	logosSoon    = 2 * time.Minute
-	// logoBackfillMeta marks the one-time read of the cached messages' verdicts.
+	// logoBackfillMeta marks the one-time read of the cached messages' verdicts and bulk markers;
+	// logoBackfillDone is its value once done. A database read before bulk markers were kept is read
+	// again.
 	logoBackfillMeta = "logos.backfill"
+	logoBackfillDone = "2"
+	// logosOnDelay is how soon a pass runs after a source is turned on.
+	logosOnDelay = 5 * time.Second
 )
 
 type logosRuntime struct {
 	mu      sync.Mutex
 	running bool
-	next    time.Time
-	last    time.Time
+	// again asks for another pass right after the running one: a source was turned on meanwhile.
+	again bool
+	next  time.Time
+	last  time.Time
 	// fetcher is replaced in tests by one with fake DNS and HTTP.
 	fetcher *logos.Fetcher
 	// inflight holds the lookups running now, by kind and domain, so the picker and the poll never
@@ -84,6 +91,10 @@ func (c *Core) runLogos() {
 		r.last = c.now()
 		if more {
 			r.next = c.now().Add(logosSoon)
+		}
+		if r.again {
+			r.again = false
+			r.next = c.now().Add(logosOnDelay)
 		}
 		r.mu.Unlock()
 		c.publishNextTimer()
@@ -234,7 +245,7 @@ func (c *Core) recomputeForLogos(ctx context.Context) {
 // backfillSenderAuth reads, once per database, Gmail's verdicts of the messages whose raw MIME is
 // cached (sender-logos.md "Authenticated senders"). It reports whether it ran.
 func (c *Core) backfillSenderAuth(ctx context.Context) bool {
-	if done, err := c.Store.Meta(ctx, logoBackfillMeta); err != nil || done != "" || c.blobs == nil {
+	if done, err := c.Store.Meta(ctx, logoBackfillMeta); err != nil || done == logoBackfillDone || c.blobs == nil {
 		return false
 	}
 	n := 0
@@ -259,7 +270,7 @@ func (c *Core) backfillSenderAuth(ctx context.Context) bool {
 		c.log.Warn().Err(err).Msg("Failed to read cached senders' authentication results")
 		return false
 	}
-	_ = c.Store.SetMeta(ctx, logoBackfillMeta, "1")
+	_ = c.Store.SetMeta(ctx, logoBackfillMeta, logoBackfillDone)
 	c.log.Info().Int("messages", n).Msg("Read cached senders' authentication results")
 	return true
 }
@@ -361,10 +372,13 @@ func (c *Core) handleLogos(method string, params json.RawMessage) (result any, o
 		}
 		c.recomputeForLogos(ctx)
 		if (p.BIMI != nil && *p.BIMI) || (p.Favicon != nil && *p.Favicon) {
-			// Turning a source on looks up what is due at the next poll, soon.
+			// Turning a source on looks up what is due within seconds, not at the next hourly poll;
+			// a pass running now is followed by another.
 			c.logos.mu.Lock()
-			if !c.logos.running {
-				c.logos.next = c.now().Add(5 * time.Second)
+			if c.logos.running {
+				c.logos.again = true
+			} else {
+				c.logos.next = c.now().Add(logosOnDelay)
 			}
 			c.logos.mu.Unlock()
 			select {

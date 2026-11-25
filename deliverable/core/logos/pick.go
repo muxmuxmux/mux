@@ -48,6 +48,62 @@ type PersonLogos struct {
 	Authenticated []string
 }
 
+// automatedPieces are the local-part pieces that mark an automated sender, besides the no-reply
+// family (sender-logos.md "Automated senders").
+var automatedPieces = map[string]bool{
+	"notification": true, "notifications": true, "notify": true, "alert": true, "alerts": true,
+	"postmaster": true,
+}
+
+// NoReplyLocal reports whether an address's local part is no-reply style (sender-logos.md
+// "Automated senders").
+func NoReplyLocal(addr string) bool {
+	local, _, ok := strings.Cut(strings.ToLower(addr), "@")
+	if !ok || local == "" {
+		return false
+	}
+	joined := strings.NewReplacer(".", "", "-", "", "_", "", "+", "").Replace(local)
+	if strings.Contains(joined, "noreply") || strings.Contains(joined, "donotreply") {
+		return true
+	}
+	pieces := strings.FieldsFunc(local, func(r rune) bool { return r == '.' || r == '-' || r == '_' || r == '+' })
+	for i, p := range pieces {
+		if automatedPieces[p] || (p == "mailer" && i+1 < len(pieces) && pieces[i+1] == "daemon") {
+			return true
+		}
+	}
+	return false
+}
+
+// Automated reports whether a sender address is automated: a no-reply style local part, or its
+// latest verdict-bearing message was bulk mail.
+func (s *State) Automated(addr string) bool {
+	addr = strings.ToLower(addr)
+	return NoReplyLocal(addr) || (s.Auth != nil && s.Auth.Bulk[addr])
+}
+
+// brandSender reports whether every one of a person's addresses on an organisational domain is
+// automated (sender-logos.md "The domain heuristic"); false when the person has none on it.
+func (s *State) brandSender(addrs []string, domain string) bool {
+	found := false
+	for _, a := range addrs {
+		if OrgDomain(DomainOf(a)) != domain {
+			continue
+		}
+		if !s.Automated(a) {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+// candidate reports whether a domain is a candidate for the person: the only person on it, or a
+// brand sender on it.
+func (s *State) candidate(addrs []string, domain string) bool {
+	return s.DomainPersons[domain] == 1 || s.brandSender(addrs, domain)
+}
+
 // EmailDomains returns the distinct organisational domains of email addresses.
 func EmailDomains(addrs []string) []string {
 	seen := map[string]bool{}
@@ -112,7 +168,7 @@ func (s *State) ForPerson(addrs []string) PersonLogos {
 		if pl.BIMI == nil {
 			pl.BIMI = l
 		}
-		if pl.AutoBIMI == nil && s.DomainPersons[d] == 1 {
+		if pl.AutoBIMI == nil && s.candidate(addrs, d) {
 			pl.AutoBIMI = l
 		}
 	}
@@ -122,7 +178,7 @@ func (s *State) ForPerson(addrs []string) PersonLogos {
 		pl.FaviconStatus = FaviconNoDomain
 	case len(domains) > 1:
 		pl.FaviconStatus = FaviconConflict
-	case s.DomainPersons[domains[0]] > 1:
+	case !s.candidate(addrs, domains[0]):
 		pl.Domain, pl.FaviconStatus = domains[0], FaviconShared
 	case authTS[domains[0]] == 0:
 		pl.Domain, pl.FaviconStatus = domains[0], FaviconUnauthenticated
@@ -175,7 +231,7 @@ func Pick(pinned, pinnedAvatar, auto string, pl PersonLogos, set store.LogoSetti
 }
 
 // Targets are the domains due a lookup: BIMI for every authenticated, not blocked domain, and
-// website icons for the candidate domains of authenticated senders.
+// website icons for the domains that are a candidate for some authenticated sender.
 type Targets struct {
 	BIMI    []string
 	Favicon []string

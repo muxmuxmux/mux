@@ -2,6 +2,7 @@ package people
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -74,7 +75,9 @@ func (e *Engine) LogoTargets() logos.Targets {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	t := logos.Targets{BIMI: append([]string(nil), e.logoTargets.BIMI...), Favicon: append([]string(nil), e.logoTargets.Favicon...)}
+	// Several brand senders of one domain each make it a target; it is looked up once.
 	sort.Strings(t.Favicon)
+	t.Favicon = slices.Compact(t.Favicon)
 	return t
 }
 
