@@ -3,6 +3,7 @@ package gphotos
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"math"
 	"path"
 	"sort"
@@ -31,6 +32,11 @@ type Counts struct {
 	Unchanged int `json:"unchanged"`
 	People    int `json:"people"`
 	WithGeo   int `json:"with_geo"`
+	// Unnamed counts people entries with no name, UnnamedIDs those kept as unnamed identities.
+	Unnamed    int `json:"unnamed"`
+	UnnamedIDs int `json:"unnamed_ids"`
+	// UnknownKeys counts sidecar key names the parser does not know.
+	UnknownKeys map[string]int `json:"unknown_keys,omitempty"`
 }
 
 func (c *Counts) add(o Counts) {
@@ -41,6 +47,14 @@ func (c *Counts) add(o Counts) {
 	c.Unchanged += o.Unchanged
 	c.People += o.People
 	c.WithGeo += o.WithGeo
+	c.Unnamed += o.Unnamed
+	c.UnnamedIDs += o.UnnamedIDs
+	for k, n := range o.UnknownKeys {
+		if c.UnknownKeys == nil {
+			c.UnknownKeys = map[string]int{}
+		}
+		c.UnknownKeys[k] += n
+	}
 }
 
 // place is a photo's city and coarse location.
@@ -83,6 +97,8 @@ type Writer struct {
 	placer placer
 	// names are the identities already written in this run, by name key.
 	names map[string]bool
+	// unnamed counts unnamed identities created in this run and not yet written.
+	unnamed int
 }
 
 // NewWriter returns a writer over the main store.
@@ -128,7 +144,31 @@ func (w *Writer) Apply(ctx context.Context, sidecars []Sidecar, medias []media) 
 			pl = w.placer.at(s.Lat, s.Lon)
 			c.WithGeo++
 		}
+		c.Unnamed += s.Unnamed
+		for _, k := range s.UnknownKeys {
+			if c.UnknownKeys == nil {
+				c.UnknownKeys = map[string]int{}
+			}
+			c.UnknownKeys[k]++
+		}
 		var tags []string
+		// An unnamed face group with a stable identifier is an identity of its own, "Unnamed
+		// person #N", linked to a contact only by hand (google-photos.md "People without a name").
+		for _, id := range s.UnnamedIDs {
+			tags = append(tags, id)
+			if w.names[id] {
+				continue
+			}
+			w.names[id] = true
+			var exists, n int
+			_ = w.st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity WHERE network = ? AND native_id = ?`, Network, id).Scan(&exists)
+			if exists == 0 {
+				_ = w.st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity WHERE network = ? AND native_id LIKE 'unnamed/%'`, Network).Scan(&n)
+				w.unnamed++
+				entries = append(entries, store.DirectoryEntry{Network: Network, NativeID: id, Name: fmt.Sprintf("Unnamed person #%d", n+w.unnamed), Relation: Relation})
+				c.UnnamedIDs++
+			}
+		}
 		for _, n := range s.People {
 			k := NameKey(n)
 			tags = append(tags, k)
@@ -188,12 +228,13 @@ func (w *Writer) Apply(ctx context.Context, sidecars []Sidecar, medias []media) 
 	if err = tx.Commit(); err != nil {
 		return c, err
 	}
-	c.People = len(entries)
+	c.People = len(entries) - c.UnnamedIDs
 	if len(entries) > 0 {
 		if _, err = w.st.ImportIdentities(ctx, AccountID, store.OriginDirectory, 0, entries); err != nil {
 			return c, err
 		}
 	}
+	w.unnamed = 0
 	return c, nil
 }
 

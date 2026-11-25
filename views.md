@@ -128,7 +128,12 @@ returns to it.
   that takes another's place (New conversation opening a chat) slides in the same way.
 - On Android 14 and later the system back gesture drives that motion (predictive back): the top
   screen follows the finger to the right, uncovering the screen below, and letting go either
-  completes Back or settles the screen back in place.
+  completes Back or settles the screen back in place. A back gesture that starts while a screen is
+  still sliding leaves that slide alone.
+- **A slide always comes to rest.** However it is interrupted (a second Back during the slide, a
+  gesture Android never reports as finished), the screens never stay part-way: anything still
+  part-way after about a second with no gesture moving it snaps to its end, and so does a gesture
+  that has reported no movement for a few seconds.
 - With animations turned off (reduced motion), screens cross-fade without sliding, which Android
   shows as an instant switch.
 - Dialogs, bottom sheets, menus and the full-screen viewers open over the current screen, outside

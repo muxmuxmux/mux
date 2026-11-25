@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -126,6 +127,13 @@ func (c *Core) gphotosWorker() {
 			ev = ev.Int64("part", p.ID).Str("origin", p.Origin).Int("index", p.Index).Str("state", p.State).
 				Int64("bytes", p.Bytes).Int64("size", p.Size).Int("attempts", p.Attempts)
 		}
+		// Key names only, never values: what the export carries that the parser does not read.
+		var unknown []string
+		for k, n := range counts.UnknownKeys {
+			unknown = append(unknown, fmt.Sprintf("%s:%d", k, n))
+		}
+		sort.Strings(unknown)
+		ev = ev.Int("unnamed_people", counts.Unnamed).Int("unnamed_kept", counts.UnnamedIDs).Str("unknown_keys", strings.Join(unknown, ","))
 		ev.Int("sidecars", counts.Sidecars).Int("new", counts.New).Int("updated", counts.Updated).Int("unchanged", counts.Unchanged).
 			Int("skipped", counts.Skipped).Int("people", counts.People).Int("with_geo", counts.WithGeo).
 			Dur("took", time.Since(start)).Msg("Read a Google Photos part")
