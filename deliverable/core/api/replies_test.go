@@ -166,7 +166,7 @@ func TestRepliesBackfillRebuildAndCuration(t *testing.T) {
 	// On by default, and the backfill ran at start, in the background (on an empty store here).
 	waitReplies(t, c)
 	if s := c.replySettings(c.ctx); !s.Learned || !s.System || !s.Notifications || s.Candidates != 20 || s.Show != 5 ||
-		s.HalfLifeDays != 60 || s.MinConfidence != 40 || s.ModelVersion != replyModelVersion {
+		s.HalfLifeDays != 60 || s.MinConfidence != 10 || s.ModelVersion != replyModelVersion {
 		t.Fatalf("defaults: %+v", s)
 	}
 	alice, _ := seedReplyHistory(t, c)
@@ -256,6 +256,25 @@ func TestRepliesBackfillRebuildAndCuration(t *testing.T) {
 	if evt["system_replies"] != true || evt["reply_note"] != "" || !contains(evt["replies"].([]string), "Yes!") {
 		t.Fatalf("notification fields: %v", evt)
 	}
+	// Settings shows what it learned from, by network, and counts the message as shown once,
+	// however often it is ranked again.
+	c.notificationReplies(ctx, conv, map[string]any{})
+	suggestTexts(t, c, map[string]any{"conversation_id": alice})
+	var diag struct {
+		LearnedFrom int `json:"learned_from"`
+		ByNetwork   []struct {
+			Network string `json:"network"`
+			Uses    int    `json:"uses"`
+		} `json:"learned_by_network"`
+		ShownWeek int `json:"shown_week"`
+	}
+	if err := json.Unmarshal(call(t, c, "replies.status", nil), &diag); err != nil {
+		t.Fatal(err)
+	}
+	if diag.ShownWeek != 1 || diag.LearnedFrom == 0 || len(diag.ByNetwork) != 1 || diag.ByNetwork[0].Network != "whatsapp" ||
+		diag.ByNetwork[0].Uses != diag.LearnedFrom {
+		t.Fatalf("diagnostic: %+v", diag)
+	}
 	call(t, c, "replies.set", map[string]any{"notifications": false, "system": false})
 	evt = map[string]any{}
 	c.notificationReplies(ctx, conv, evt)
@@ -282,7 +301,7 @@ func TestRepliesBackfillRebuildAndCuration(t *testing.T) {
 	// Clear deletes everything learned.
 	call(t, c, "replies.clear", nil)
 	var n int
-	for _, tbl := range []string{"most_reply_group", "most_reply_variant", "most_reply_stat", "most_reply_use"} {
+	for _, tbl := range []string{"most_reply_group", "most_reply_variant", "most_reply_stat", "most_reply_use", "most_reply_shown"} {
 		_ = c.Store.DB.QueryRow(`SELECT COUNT(*) FROM ` + tbl).Scan(&n)
 		if n != 0 {
 			t.Fatalf("%s keeps %d rows", tbl, n)

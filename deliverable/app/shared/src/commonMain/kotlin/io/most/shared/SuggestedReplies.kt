@@ -59,7 +59,7 @@ data class ReplySettings(
     val candidates: Int = 20,
     val halfLifeDays: Int = 60,
     /** The threshold in percent: a suggestion shows only when at least this sure. */
-    val minConfidence: Int = 40,
+    val minConfidence: Int = 10,
     val builtTs: Long = 0,
 )
 
@@ -92,7 +92,27 @@ data class ReplyStatus(
     val candidates: Int = 0,
     val pinned: Int = 0,
     val deleted: Int = 0,
+    /** How many of the user's messages the bank counted, and by network, largest first. */
+    val learnedFrom: Int = 0,
+    val learnedByNetwork: List<ReplyNetworkUses> = emptyList(),
+    /** The incoming messages learned suggestions showed for in the last 7 days. */
+    val shownWeek: Int = 0,
 )
+
+@Serializable
+data class ReplyNetworkUses(val network: String = "", val uses: Int = 0)
+
+/**
+ * What the Settings page shows to prove the model works (suggested-replies.md "Settings"): what it
+ * learned from, how often it showed this week, and the threshold.
+ */
+fun replyDiagnosticLines(s: ReplyStatus): List<String> = buildList {
+    val nets = s.learnedByNetwork.filter { it.uses > 0 }.joinToString(", ") { "${networkLabel(it.network)} ${it.uses}" }
+    val replies = if (s.learnedFrom == 1) "1 of your replies" else "${s.learnedFrom} of your replies"
+    add(if (nets.isEmpty()) "Learned from $replies" else "Learned from $replies across: $nets")
+    add(if (s.shownWeek == 1) "Shown 1 time this week" else "Shown ${s.shownWeek} times this week")
+    add("Showing suggestions at least ${s.settings.minConfidence}% sure")
+}
 
 @Serializable
 data class ReplySuggestion(
@@ -465,6 +485,7 @@ fun SuggestedRepliesPage(api: Api) {
         Text("Everything here is learned and kept on this device. It never leaves it.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        if (s.learned && st != null) replyDiagnosticLines(st).forEach { Small(it) }
         SwitchRow("System suggestions in notifications",
             "Your phone's own smart replies and actions on message notifications, where the phone offers them", s.system) { set(system = it) }
         SwitchRow("Learned suggestions", "Short replies learned from what you send, in chats and notifications", s.learned) { set(learned = it) }

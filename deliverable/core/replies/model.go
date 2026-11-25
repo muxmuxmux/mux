@@ -67,6 +67,8 @@ type Model struct {
 	// its features: the baseline the ranker compares each group against.
 	Turns   int
 	Context map[string]int
+	// Similar is the similar-message model, or nil (suggested-replies.md "Similar messages").
+	Similar *Similar
 }
 
 // NewModel computes the totals of a bank. turns and context are the answered messages' counts.
