@@ -54,10 +54,10 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.style.TextOverflow
 
 /**
- * The Accounts page (login-and-health.md "Accounts page"): the accounts that need attention pinned
- * at the top with their fix, then one tight row per account in its network group, each group a
- * folding section, and "Add an account" folded at the bottom. Sign-in methods open in a sheet,
- * recommended one first.
+ * The Accounts page (login-and-health.md "Accounts page"): one folding row per network with
+ * accounts, its accounts under it with their fix inline, and "Add an account" folded at the bottom.
+ * A network with a red or amber account opens when the page loads. Sign-in methods open in a
+ * sheet, recommended one first.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,15 +119,19 @@ fun AccountsScreen(
         }
     }
 
-    // Which groups the user opened or closed, remembered (login-and-health.md "Accounts page").
-    var choices by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    // Which networks the user opened or closed: saved for the next visit, and this visit's taps,
+    // which also fold a network with a problem (login-and-health.md "Accounts page").
+    var saved by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var session by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     LaunchedEffect(api) {
-        choices = try { decodeAccountSections(api.prefs()[AccountSectionsPref]) } catch (e: Exception) { e.rethrowCancellation(); emptyMap() }
+        saved = try { decodeAccountSections(api.prefs()[AccountSectionsPref]) } catch (e: Exception) { e.rethrowCancellation(); emptyMap() }
     }
-    fun toggle(section: AccountSection) {
-        choices = choices + (section.group.key to !section.expanded)
-        val saved = encodeAccountSections(choices)
-        scope.launch { try { api.setPref(0, AccountSectionsPref, saved) } catch (e: Exception) { e.rethrowCancellation() } }
+    fun toggle(section: NetworkSection) {
+        val open = !section.expanded
+        session = session + (section.network to open)
+        saved = saved + (section.network to open)
+        val value = encodeAccountSections(saved)
+        scope.launch { try { api.setPref(0, AccountSectionsPref, value) } catch (e: Exception) { e.rethrowCancellation() } }
     }
     var query by remember { mutableStateOf("") }
     var addOpen by remember { mutableStateOf(false) }
@@ -138,15 +142,19 @@ fun AccountsScreen(
         else onAccount(acc.id)
     }
 
+    val listState = rememberLazyListState()
     Scaffold(topBar = {
         TopAppBar(title = { Text("Accounts") }, navigationIcon = { BackIconButton(onBack) },
             actions = {
-                IconButton(onClick = { addOpen = true }) { Icon(Glyphs.Add, contentDescription = "Add an account", modifier = Modifier.size(22.dp)) }
+                IconButton(onClick = {
+                    addOpen = true
+                    // The Add an account section is the list's last but one item.
+                    scope.launch { listState.animateScrollToItem((listState.layoutInfo.totalItemsCount - 2).coerceAtLeast(0)) }
+                }) { Icon(Glyphs.Add, contentDescription = "Add an account", modifier = Modifier.size(22.dp)) }
                 TextButton(onClick = onLogs) { Text("Logs") }
             })
     }) { padding ->
-        val layout = accountsLayout(accounts, choices, query)
-        val listState = rememberLazyListState()
+        val layout = accountsLayout(accounts, saved, query, session)
         LazyColumn(Modifier.padding(padding).fillMaxSize(), state = listState) {
             // The phone's background checks, only those that fail (login-and-health.md "Background checks").
             item(key = "background") { BackgroundIssues() }
@@ -162,28 +170,27 @@ fun AccountsScreen(
                 IssueRow("${net.displayName.ifBlank { networkLabel(net.id) }} failed to start: ${net.startError}",
                     AccountFix("View logs") { onNetworkLogs(net.id) })
             }
-            layout.attentionTitle?.let { title ->
-                item(key = "attention") { SectionHeader(title, dot = Health(HealthLevel.Bad, "").color, expanded = null, onClick = null) }
-                items(layout.attention, key = { "attention:${it.id}" }) { acc ->
-                    AccountListRow(acc, fixFor(acc, netById[acc.network]), onClick = { open(acc) })
+            for (section in layout) {
+                item(key = "net:${section.network}") { NetworkRow(section, onClick = { toggle(section) }) }
+                if (section.expanded) {
+                    items(section.accounts, key = { "acct:${it.id}" }) { acc ->
+                        AccountListRow(acc, fixFor(acc, netById[acc.network]), onClick = { open(acc) })
+                    }
+                    // Networks one signs in to can hold another account; the one-account sources cannot.
+                    netById[section.network]?.takeIf { it.id != TrackingNetwork }?.let { net ->
+                        item(key = "more:${net.id}") { AddAnotherRow(addAnotherLabel(net.id), onClick = { add(net) }) }
+                    }
                 }
             }
-            for (section in layout.sections) {
-                item(key = "group:${section.group.key}") {
-                    SectionHeader(section.title, dot = sectionDot(section), expanded = section.expanded, onClick = { toggle(section) })
-                }
-                if (section.expanded) items(section.accounts, key = { "acct:${it.id}" }) { acc ->
-                    AccountListRow(acc, fix = null, onClick = { open(acc) })
-                }
-            }
-            if (query.isNotBlank() && layout.sections.isEmpty()) item(key = "nomatch") {
+            if (query.isNotBlank() && layout.isEmpty()) item(key = "nomatch") {
                 Text("No account matches", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // Networks that can be added, and the phone's own sources to opt in to, collapsed at the bottom.
             item(key = "add") { SectionHeader("Add an account", dot = null, expanded = addOpen, onClick = { addOpen = !addOpen }) }
             if (addOpen) item(key = "add:list") {
                 Column {
-                    val addable = nets.filter { it.id != TrackingNetwork }
+                    // Only networks without an account; another account is added under its network.
+                    val addable = nets.filter { n -> n.id != TrackingNetwork && accounts.none { it.network == n.id } }
                     for (net in addable) AddNetworkRow(net, onClick = { add(net) })
                     if (BitchatHook.requestPermissions != null && accounts.none { it.network == "bitchat" }) AddNetworkRow(
                         NetworkInfo(id = "bitchat", displayName = "Bitchat (nearby mesh)", running = true),
@@ -236,14 +243,33 @@ fun AccountsScreen(
 /** The inline fix for an account's problem: a short label and what it does. */
 private class AccountFix(val label: String, val run: () -> Unit)
 
-/** A group's summary dot: red while one of its accounts needs attention, else amber while one connects, else green. */
-private fun sectionDot(s: AccountSection): Color {
-    val levels = s.accounts.map { accountHealth(it).level }
-    return when {
-        s.failing > 0 -> Health(HealthLevel.Bad, "").color
-        HealthLevel.Busy in levels -> Health(HealthLevel.Busy, "").color
-        levels.all { it == HealthLevel.Unknown } -> Health(HealthLevel.Unknown, "").color
-        else -> Health(HealthLevel.Good, "").color
+/** An indicator's colour: red or amber. */
+private fun indicatorColor(level: HealthLevel): Color = Health(level, "").color
+
+/** One network with accounts, folding: its logo, "Gmail · 3", the worst red or amber among them, and a chevron. */
+@Composable
+private fun NetworkRow(section: NetworkSection, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        NetworkIcon(section.network, 28)
+        Spacer(Modifier.width(14.dp))
+        Text(section.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        section.indicator?.let { Spacer(Modifier.padding(end = 10.dp).size(10.dp).clip(CircleShape).background(indicatorColor(it))) }
+        Icon(SettingsGlyphs.Chevron, contentDescription = if (section.expanded) "Collapse" else "Expand",
+            modifier = Modifier.size(20.dp).rotate(if (section.expanded) 90f else 0f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** The last row of an open network: "+ Add another Gmail account". */
+@Composable
+private fun AddAnotherRow(label: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(start = 32.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(Glyphs.Add, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(14.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -260,7 +286,7 @@ private fun SectionHeader(title: String, dot: Color?, expanded: Boolean?, onClic
     }
 }
 
-/** One account in one 56 dp row: its network's logo, its name, its status in a few words, and a chevron or its fix. */
+/** One account in one 56 dp row: its network's logo, its name, its status in a few words (a dot only for red or amber), and a chevron or its fix. */
 @Composable
 private fun AccountListRow(acc: Account, fix: AccountFix?, onClick: () -> Unit) {
     val health = accountHealth(acc)
@@ -275,15 +301,17 @@ private fun AccountListRow(acc: Account, fix: AccountFix?, onClick: () -> Unit) 
         acc.network == GPhotosNetwork -> "Google Photos"
         else -> accountDisplayName(acc)
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(start = 32.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        NetworkIcon(acc.network, 24)
+        NetworkIcon(acc.network, 20)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.size(8.dp).clip(CircleShape).background(health.color))
-                Spacer(Modifier.width(6.dp))
+                accountIndicator(acc)?.let {
+                    Spacer(Modifier.size(8.dp).clip(CircleShape).background(indicatorColor(it)))
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(status, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = if (health.level == HealthLevel.Bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
