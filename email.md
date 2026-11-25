@@ -345,7 +345,9 @@ handled in the order above; the snackbar says how many were unsubscribed and how
 - **Summary:** every email has a one-line plain-text summary, "Subject — first lines", which
   notifications, hub previews and search use. It comes from the plain-text part, or from the HTML
   when that is all the email has (or when its text part is really HTML): tags, style and script
-  blocks, comments, hidden preheader text and zero-width padding are dropped, entities decoded,
+  blocks, comments, hidden preheader text and zero-width padding are dropped (a zero font size
+  hides text only when nothing inside sets a size again: on a row of inline-block columns it only
+  closes the gaps, and the columns' text stays), entities decoded,
   whitespace collapsed, quoted history and signatures removed, and the result truncated. Only real
   HTML tags count as markup: plain text keeps its angle brackets, and `<https://…>` links and
   `<name@host>` addresses lose only their brackets. Stored summaries that still hold markup or

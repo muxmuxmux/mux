@@ -359,6 +359,9 @@ var (
 	bracketedRe = regexp.MustCompile(`<+((?:https?://|mailto:)[^\s<>]*|[^\s<>@]+@[^\s<>]+)>*`)
 	htmlLikeRe  = regexp.MustCompile(`(?i)<(html|body|div|table|p|br|span|td|a)\b[^>]*>`)
 	hiddenStyle = regexp.MustCompile(`(?i)(display\s*:\s*none|visibility\s*:\s*hidden|max-height\s*:\s*0|font-size\s*:\s*0|opacity\s*:\s*0|mso-hide\s*:\s*all)`)
+	// zeroFontStyle is font-size:0, which hides text only where nothing inside sets a size again.
+	zeroFontStyle = regexp.MustCompile(`(?i)font-size\s*:\s*0`)
+	sizedStyle    = regexp.MustCompile(`(?i)font-size\s*:\s*0*\.?0*[1-9]`)
 )
 
 // looksLikeHTML reports text that is really HTML markup.
@@ -373,12 +376,34 @@ func isHidden(n *html.Node) bool {
 			return true
 		case "style":
 			if hiddenStyle.MatchString(a.Val) {
-				return true
+				// A zero font size on a row of inline-block columns only closes the gaps between
+				// them: the columns set their own size and are shown.
+				if hiddenStyle.MatchString(zeroFontStyle.ReplaceAllString(a.Val, "")) || !resized(n) {
+					return true
+				}
 			}
 		case "aria-hidden":
 			if strings.EqualFold(a.Val, "true") {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// resized reports whether an element inside n sets a non-zero font size again.
+func resized(n *html.Node) bool {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type != html.ElementNode {
+			continue
+		}
+		for _, a := range c.Attr {
+			if strings.EqualFold(a.Key, "style") && sizedStyle.MatchString(a.Val) {
+				return true
+			}
+		}
+		if resized(c) {
+			return true
 		}
 	}
 	return false

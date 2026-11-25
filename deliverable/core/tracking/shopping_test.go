@@ -120,6 +120,22 @@ func TestBareOrderNumbers(t *testing.T) {
 	}
 }
 
+// A shop's tracking page carries the order in its path: with no tracking number in the text, the
+// order number is still never a parcel, even though the email names UPS (tracking.md "Track
+// buttons").
+func TestTheOrderInAShopsTrackingLinkIsNoParcel(t *testing.T) {
+	link := "https://shipmenttracking.costco.ca/ca/odn/1180012345?l=en"
+	html := `<p>Your shipment is out for delivery with UPS.</p><p>Order Number 1180012345</p><p><a href="` + link + `">Track My Package</a></p>`
+	for _, f := range only(shopEmail("costco@logistics.costco.ca", "Costco.ca", "Your Costco.ca Order Number 1180012345 is out for Delivery!",
+		"Your shipment is out for delivery with UPS.\nOrder Number 1180012345", html), KindDelivery) {
+		for _, p := range f.Parcels {
+			if p.Number == "1180012345" {
+				t.Fatalf("the order number became a parcel: %+v", f.Parcels)
+			}
+		}
+	}
+}
+
 func TestShopifyTemplate(t *testing.T) {
 	html := `<img src="https://cdn.shopify.com/s/files/1/0000/0001/files/logo.png"><a href="https://shop.example.com/12345/orders/0123456789abcdef0123456789abcdef">View your order</a>`
 	text := "Thank you for your purchase!\nOrder #1001\nGround Coffee × 2\nTravel Mug × 1\nTotal $46.00 CAD"
