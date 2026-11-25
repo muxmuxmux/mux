@@ -96,12 +96,13 @@ func TestGoogleChatLoginFlow(t *testing.T) {
 		} `json:"cookies"`
 	}
 	var start struct {
-		LoginID string                 `json:"login_id"`
-		Step    step                   `json:"step"`
-		Desktop *networks.DesktopPages `json:"desktop"`
+		LoginID string                  `json:"login_id"`
+		Step    step                    `json:"step"`
+		Desktop *networks.DesktopPages  `json:"desktop"`
+		Picker  *networks.AccountPicker `json:"account_picker"`
 	}
 	for _, flow := range []string{networks.GoogleChatBrowserFlowID, networks.GoogleChatPasteFlowID} {
-		start.LoginID, start.Step, start.Desktop = "", step{}, nil
+		start.LoginID, start.Step, start.Desktop, start.Picker = "", step{}, nil, nil
 		if resp := call(`{"method":"login.start","params":{"network":"googlechat","flow_id":"`+flow+`"}}`, &start); !resp.OK {
 			t.Fatalf("login.start %s: %s", flow, resp.Error)
 		}
@@ -116,6 +117,9 @@ func TestGoogleChatLoginFlow(t *testing.T) {
 			}
 			if start.Desktop == nil || start.Desktop.URL != "https://chat.google.com/" || start.Desktop.UserAgent == "" {
 				t.Errorf("desktop pages = %+v", start.Desktop)
+			}
+			if start.Picker == nil || start.Picker.UsableIndex != "0" || !start.Picker.Isolated || start.Picker.Probe == "" {
+				t.Errorf("account picker = %+v", start.Picker)
 			}
 		case networks.GoogleChatPasteFlowID:
 			if st.Type != "user_input" || len(st.UserInput.Fields) != 2 || st.UserInput.Fields[0].Type != "password" {

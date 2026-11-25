@@ -205,7 +205,7 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                                 OutlinedButton(enabled = !goingBack, onClick = { goBack(resp.loginId, step.stepId) }) { Text("Back") }
                             }
                         }
-                        "cookies" -> CookieLoginView((step.cookies ?: CookiesParams()).copy(desktop = resp.desktop), submitting = busy,
+                        "cookies" -> CookieLoginView((step.cookies ?: CookiesParams()).copy(desktop = resp.desktop, accountPicker = resp.accountPicker, networkId = network, networkLabel = networkLabel(network)), submitting = busy,
                             onCookies = { cookies -> submit(resp.loginId, step.stepId, cookies) }, onCancel = { cancelAndLeave() })
                         else -> Text("This login step (${step.type}) is not supported in this app yet.")
                     }

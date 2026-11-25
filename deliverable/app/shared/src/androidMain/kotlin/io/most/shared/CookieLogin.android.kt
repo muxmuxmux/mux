@@ -9,7 +9,21 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.webkit.ProfileStore
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +32,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,54 +66,137 @@ actual fun CookieLoginView(params: CookiesParams, submitting: Boolean, onCookies
     // A new step (for example a reCAPTCHA after the password) gets a fresh web view and collector.
     key(params) {
         val collector = remember { CookieCollector(params) }
-        Column(Modifier.fillMaxSize()) {
-            Text(
-                if (params.hidden) "Finishing the login…" else "Log in below. most reads only the login values the network's bridge needs.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            collector.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            if (collector.appPage) {
-                Text("The site offered its phone app, so most opened its web version as a desktop site.",
-                    style = MaterialTheme.typography.bodySmall)
+        DisposableEffect(collector) { onDispose { collector.dispose() } }
+        // A failed submit leaves the step on screen; the values can be confirmed again.
+        LaunchedEffect(submitting) { if (!submitting) collector.submitEnded() }
+        if (params.hidden) {
+            // A hidden step finishes a login in the background; it still asks before submitting.
+            Column {
+                Text("Finishing the login…", style = MaterialTheme.typography.bodySmall)
+                CircularProgressIndicator(Modifier.padding(8.dp))
+                AndroidView(modifier = Modifier.fillMaxWidth().height(1.dp), factory = { ctx -> collector.createWebView(ctx, onCookies) })
             }
-            if (collector.googleBlocked) {
-                Text(CookieCollector.GOOGLE_BLOCKED_HINT, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-            if (!params.hidden) {
-                // The page's address, Reload and the site switch, so a blank page is not a dead end
-                // (login-and-health.md).
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(collector.currentUrl.ifBlank { "Loading…" }, style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { collector.reload() }) { Text("Reload") }
-                    if (params.userAgent.isNotBlank()) {
-                        TextButton(onClick = { collector.switchSite() }) { Text(if (collector.desktop) "Phone site" else "Desktop site") }
+            if (collector.asking) ConfirmAccountDialog(collector, params, onCookies)
+        } else {
+            CookieLoginWindow(collector, params, submitting, onCookies, onCancel)
+        }
+    }
+}
+
+@Composable
+private fun CookieLoginWindow(collector: CookieCollector, params: CookiesParams, submitting: Boolean,
+    onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit) {
+    run {
+        // The page gets the whole screen in its own window (login-and-health.md "The login browser"):
+        // full width, edge to edge inside the system bars and the keyboard, no scrolling parent, and
+        // it keeps its page across rotation because the activity handles configuration changes.
+        Dialog(
+            onDismissRequest = onCancel,
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+                dismissOnBackPress = false, dismissOnClickOutside = false),
+        ) {
+            BackHandler { if (!collector.goBack()) onCancel() }
+            Surface(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        TextButton(onClick = onCancel) { Text("Cancel") }
+                        Text(collector.currentUrl.ifBlank { "Loading…" }, style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { collector.reload() }) { Text("Reload") }
+                        if (params.userAgent.isNotBlank()) {
+                            TextButton(onClick = { collector.switchSite() }) { Text(if (collector.desktop) "Phone site" else "Desktop site") }
+                        }
+                    }
+                    Column(Modifier.padding(horizontal = 12.dp)) {
+                        Text("Log in below. most reads only the login values the network's bridge needs, and asks you before it uses them.",
+                            style = MaterialTheme.typography.bodySmall)
+                        loginStepWarning(params.networkId, "cookies")?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        collector.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                        if (collector.appPage) {
+                            Text("The site offered its phone app, so most opened its web version as a desktop site.",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (collector.googleBlocked) {
+                            Text(CookieCollector.GOOGLE_BLOCKED_HINT, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { ctx -> collector.createWebView(ctx, onCookies) })
+                    val required = params.fields.filter { it.required }
+                    val have = required.count { !collector.values[it.id].isNullOrEmpty() }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            if (required.isNotEmpty()) Text("Found $have of ${required.size} required login values.", style = MaterialTheme.typography.bodySmall)
+                            // A network's phone site may never send some values (LinkedIn's sign-in
+                            // headers come from its desktop web app), so Continue would stay off.
+                            if (params.userAgent.isNotBlank() && !collector.desktop && have < required.size) {
+                                Text("The phone site may not give every login value. If Continue stays off after you sign in, switch to the desktop site.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        // By hand it can be confirmed again, for example after the network rejected a first try.
+                        Button(enabled = collector.complete() && !submitting && !collector.asking, onClick = { collector.ask(byHand = true) }) {
+                            Text("Continue")
+                        }
                     }
                 }
             }
-            val webModifier = if (params.hidden) Modifier.fillMaxWidth().height(1.dp) else Modifier.fillMaxWidth().weight(1f)
-            if (params.hidden) CircularProgressIndicator(Modifier.padding(8.dp))
-            AndroidView(modifier = webModifier, factory = { ctx -> collector.createWebView(ctx, onCookies) })
-            val required = params.fields.filter { it.required }
-            val have = required.count { !collector.values[it.id].isNullOrEmpty() }
-            Row(Modifier.padding(top = 8.dp)) {
-                OutlinedButton(onClick = onCancel, modifier = Modifier.padding(end = 8.dp)) { Text("Cancel") }
-                // By hand it can be sent again, for example after the network rejected a first try.
-                Button(enabled = collector.complete() && !submitting, onClick = { collector.submit(onCookies, byHand = true) }) {
-                    Text("Continue")
-                }
-            }
-            if (required.isNotEmpty() && !params.hidden) {
-                Text("Found $have of ${required.size} required login values.", style = MaterialTheme.typography.bodySmall)
-                // A network's phone site may never send some values (LinkedIn's sign-in headers come
-                // from its desktop web app), so Continue would stay off (login-and-health.md).
-                if (params.userAgent.isNotBlank() && !collector.desktop && have < required.size) {
-                    Text("The phone site may not give every login value. If Continue stays off after you sign in, switch to the desktop site.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
-            }
+            if (collector.asking) ConfirmAccountDialog(collector, params, onCookies)
         }
     }
+}
+
+/**
+ * The confirmation every cookie step ends with (login-and-health.md "Confirming the account"): which
+ * account was found, a choice when several are signed in, and Confirm or Cancel. Nothing is
+ * submitted without Confirm. The accounts are shown here only, never logged or sent to the core.
+ */
+@Composable
+private fun ConfirmAccountDialog(collector: CookieCollector, params: CookiesParams, onCookies: (Map<String, String>) -> Unit) {
+    val found = collector.accounts
+    var chosen by remember(found) { mutableStateOf(found?.let { preselectedAccount(it, params.accountPicker) }) }
+    val network = params.networkLabel.ifBlank { "this network" }
+    AlertDialog(
+        onDismissRequest = { collector.decline() },
+        title = { Text("Use this $network account?") },
+        text = {
+            Column {
+                when {
+                    collector.probing -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(18.dp).padding(end = 8.dp))
+                        Text("Checking which account is signed in…")
+                    }
+                    found != null && found.accounts.size > 1 -> {
+                        Text("Several accounts are signed in here. Pick the one most should use.")
+                        for (acct in found.accounts) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { chosen = acct }) {
+                                RadioButton(selected = chosen == acct, onClick = { chosen = acct })
+                                Text(acct.label)
+                            }
+                        }
+                    }
+                    found != null && found.accounts.size == 1 -> Text("Signed in as ${found.accounts[0].label}.")
+                    else -> Text("most couldn't tell which account this is. Check that the page shows the account you mean.")
+                }
+                val choice = accountChoice(params.accountPicker, chosen)
+                if (choice is AccountChoice.SwitchTo) {
+                    Text("$network in most can use only the first account signed in here. Confirm signs this login browser out, " +
+                        "and you sign in again to only ${chosen?.label ?: "that account"}.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !collector.probing, onClick = {
+                when (val choice = accountChoice(params.accountPicker, chosen)) {
+                    AccountChoice.Submit -> collector.confirm(onCookies)
+                    is AccountChoice.SwitchTo -> collector.switchAccount(choice.url)
+                }
+            }) { Text("Confirm") }
+        },
+        dismissButton = { TextButton(onClick = { collector.decline() }) { Text("Cancel") } },
+    )
 }
 
 private class CookieCollector(val params: CookiesParams) {
@@ -110,6 +206,20 @@ private class CookieCollector(val params: CookiesParams) {
     /** Set when Google refuses to sign in inside the web view ("disallowed_useragent"). */
     var googleBlocked by mutableStateOf(false)
     var submitted by mutableStateOf(false)
+    /** The confirmation sheet is open. */
+    var asking by mutableStateOf(false)
+        private set
+    /** The account probe is running. */
+    var probing by mutableStateOf(false)
+        private set
+    /** What the probe found, or null before it ran or when the network has none. */
+    var accounts by mutableStateOf<DetectedAccounts?>(null)
+        private set
+    private val gate = CookieConfirmGate()
+    private var probeRun = 0
+    /** The step's cookie store: its own web view profile when the network asks for one. */
+    private var cookieStore: CookieManager = CookieManager.getInstance()
+    private var isolated = false
     /** The page's address, shown above the web view. Set on the main thread. */
     var currentUrl by mutableStateOf("")
         private set
@@ -177,10 +287,86 @@ private class CookieCollector(val params: CookiesParams) {
 
     fun complete() = params.fields.filter { it.required }.all { !values[it.id].isNullOrEmpty() }
 
-    fun submit(onCookies: (Map<String, String>) -> Unit, byHand: Boolean = false) {
-        if ((submitted && !byHand) || !complete()) return
+    /**
+     * Opens the confirmation sheet and, where the network has one, runs its account probe. A cookie
+     * step never submits without the user's Confirm (login-and-health.md "Confirming the account").
+     */
+    fun ask(byHand: Boolean = false) {
+        if (!complete() || asking) return
+        if (byHand) gate.reopen() else if (!gate.shouldAsk(values.toMap(), true, true)) return
+        asking = true
+        accounts = null
+        val probe = params.accountPicker?.probe.orEmpty()
+        val view = webView
+        if (probe.isBlank() || view == null) return
+        probing = true
+        val run = ++probeRun
+        view.evaluateJavascript(
+            "(function(){try{Promise.resolve(($probe)).then(function(r){window.$BRIDGE.onAccounts(JSON.stringify(r||{}));}," +
+                "function(){window.$BRIDGE.onAccounts('{}');});}catch(e){window.$BRIDGE.onAccounts('{}');}})()", null)
+        view.postDelayed({ if (run == probeRun && probing) probing = false }, 10_000)
+    }
+
+    /** What the account probe reported. */
+    fun probed(json: String) {
+        accounts = runCatching { MostJson.decodeFromString(DetectedAccounts.serializer(), json) }.getOrNull() ?: DetectedAccounts()
+        probing = false
+    }
+
+    /** Confirm: the values go to the network, once. */
+    fun confirm(onCookies: (Map<String, String>) -> Unit) {
+        if (!complete()) return
+        gate.confirm()
+        asking = false
         submitted = true
         onCookies(values.toMap())
+    }
+
+    /** Cancel: the sheet closes, the page stays; these same values are not asked about again. */
+    fun decline() {
+        gate.decline(values.toMap())
+        asking = false
+        probing = false
+        probeRun++
+    }
+
+    /** The submit finished without leaving the step: the values may be confirmed again. */
+    fun submitEnded() {
+        if (submitted) {
+            submitted = false
+            gate.reopen()
+        }
+    }
+
+    /** Signs the login browser in to only the account the user picked (AccountChoice.SwitchTo). */
+    fun switchAccount(url: String) {
+        asking = false
+        probing = false
+        probeRun++
+        values.clear()
+        captured.clear()
+        cookieHeaderUrls.clear()
+        gate.reopen()
+        val view = webView ?: return
+        desktopPage = false
+        applyUserAgent(view)
+        view.loadUrl(url)
+    }
+
+    /** The web view's Back: true when it went back a page. */
+    fun goBack(): Boolean {
+        val view = webView ?: return false
+        if (!view.canGoBack()) return false
+        view.goBack()
+        return true
+    }
+
+    /** An isolated step leaves no session behind in its profile. */
+    fun dispose() {
+        if (isolated) {
+            cookieStore.removeAllCookies(null)
+            cookieStore.flush()
+        }
     }
 
     private fun accept(field: CookieField, value: String?): Boolean {
@@ -191,7 +377,19 @@ private class CookieCollector(val params: CookiesParams) {
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     fun createWebView(ctx: android.content.Context, onCookies: (Map<String, String>) -> Unit): WebView {
-        val cookies = CookieManager.getInstance()
+        val view = WebView(ctx)
+        // A network that asks for it gets its own web view profile, so the sign-ins of other steps
+        // and of the user's other in-app browsers are not in this one (login-and-health.md).
+        if (params.accountPicker?.isolated == true && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            val name = "most-login-" + params.networkId.ifBlank { "isolated" }
+            val profile = ProfileStore.getInstance().getOrCreateProfile(name)
+            WebViewCompat.setProfile(view, name)
+            cookieStore = profile.cookieManager
+            isolated = true
+            // Every attempt starts signed out.
+            cookieStore.removeAllCookies(null)
+        }
+        val cookies = cookieStore
         cookies.setAcceptCookie(true)
         for (c in params.initialCookies) {
             val domain = c.domain.ifBlank { Uri.parse(params.url).host.orEmpty() }
@@ -206,7 +404,7 @@ private class CookieCollector(val params: CookiesParams) {
             cookies.setCookie("https://" + domain.trimStart('.') + path, attrs)
         }
         cookies.flush()
-        return WebView(ctx).apply {
+        return view.apply {
             // AndroidView leaves a view's layout params at wrap-content, and a wrap-content WebView
             // lays pages out with a zero viewport height: 100vh and 100dvh become 0, and a page
             // whose shell is sized by them, such as LinkedIn's sign-in page, shows nothing but its
@@ -355,7 +553,7 @@ private class CookieCollector(val params: CookiesParams) {
                 when (src.type) {
                     "cookie" -> {
                         val domain = src.cookieDomain.ifBlank { Uri.parse(params.url).host.orEmpty() }.trimStart('.')
-                        val all = CookieManager.getInstance().getCookie("https://$domain/") ?: continue
+                        val all = cookieStore.getCookie("https://$domain/") ?: continue
                         val v = all.split(';').map { it.trim() }.firstOrNull { it.startsWith(src.name + "=") }
                             ?.let { Uri.decode(it.substringAfter('=')) }
                         if (accept(field, v)) found[field.id] = v!!
@@ -363,7 +561,7 @@ private class CookieCollector(val params: CookiesParams) {
                     "local_storage" -> pendingStorage += field to src.name
                     "request_header" -> if (isCookieHeader(src)) {
                         val url = cookieHeaderUrls[field.id] ?: continue
-                        val v = CookieManager.getInstance().getCookie(url)
+                        val v = cookieStore.getCookie(url)
                         if (accept(field, v)) found[field.id] = v!!
                     } else if (src.name.equals("User-Agent", ignoreCase = true)) {
                         // The web view may not show its requests' User-Agent header; it is the user
@@ -378,7 +576,7 @@ private class CookieCollector(val params: CookiesParams) {
         fun finish() {
             for ((k, v) in found) values[k] = v
             val urlOk = params.waitForUrlPattern.isBlank() || urlMatches(params.waitForUrlPattern, currentUrl)
-            if (urlOk) submit(onCookies)
+            if (gate.shouldAsk(values.toMap(), complete(), urlOk)) ask()
         }
         val storage = pendingStorage.filterNot { found.containsKey(it.first.id) }
         if (storage.isEmpty()) {
@@ -430,6 +628,11 @@ private class CookieCollector(val params: CookiesParams) {
                 }
             }
             if (found) view.post { refresh(view, onCookies) }
+        }
+
+        @JavascriptInterface
+        fun onAccounts(json: String) {
+            view.post { probed(json) }
         }
 
         @JavascriptInterface
