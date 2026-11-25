@@ -51,6 +51,11 @@ type Request struct {
 	// Cookies are Cookie header values by the URL or host they were read for.
 	Cookies   map[string]string `json:"cookies"`
 	UserAgent string            `json:"user_agent"`
+	// AuthUser is the Google account index the user confirmed (-1 or absent when unknown).
+	AuthUser *int `json:"authuser,omitempty"`
+	// Resume is the stream offset to resume from after a restart: the start of a zip entry, asked
+	// for with a Range request. 0 reads the part from the start.
+	Resume int64 `json:"-"`
 }
 
 // NetState is whether the phone is on a metered network, as the app reports it.
@@ -193,10 +198,7 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 	defer jar.drop()
 	req.Cookies = nil
 	db := d.Store.DB
-	name := req.Name
-	if name == "" {
-		name = fmt.Sprintf("takeout-%s-%03d", req.ExportID, req.Index+1)
-	}
+	name := partName(req)
 	p, err := ensurePart(ctx, db, name, req.Size, OriginDownload, req.ExportID, req.Index, d.now().UnixMilli())
 	if err != nil {
 		return nil, Counts{}, err
@@ -210,8 +212,10 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 		transport = &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: time.Minute, TLSHandshakeTimeout: 30 * time.Second}
 	}
 	client := &http.Client{Jar: jar, Transport: transport}
+	// The part's state is written even once the download is cancelled, so Stop leaves it "Stopped".
+	saveCtx := context.WithoutCancel(ctx)
 	save := func() {
-		_ = setPart(ctx, db, p, d.now().UnixMilli())
+		_ = setPart(saveCtx, db, p, d.now().UnixMilli())
 		if d.Progress != nil {
 			d.Progress(p)
 		}
@@ -219,18 +223,37 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 	p.Attempts, p.Error = 0, ""
 	fails := 0
 	var counts Counts
+	// After a restart a zip resumes from the start of the first entry whose photos were not yet
+	// written; the counts so far carry on.
+	start := req.Resume
+	if start < 0 || (p.Size > 0 && start >= p.Size) {
+		start = 0
+	}
+	baseSidecars, basePhotos := 0, 0
+	if start > 0 {
+		baseSidecars, basePhotos = p.Sidecars, p.Photos
+	}
 	for {
-		p.State, p.Bytes, p.Sidecars = StateReading, 0, 0
+		if start == 0 {
+			baseSidecars, basePhotos = 0, 0
+		}
+		p.State, p.Bytes, p.Sidecars, p.Photos = StateReading, start, baseSidecars, basePhotos
 		save()
 		pr, pw := io.Pipe()
 		r := &reader{w: NewWriter(d.Store, d.Now), ctx: ctx}
+		// The resume point is the zip entry being read when a batch was written: everything before
+		// it is in the index. Both callbacks run on the reading goroutine.
+		base, boundary := start, start
 		r.onBatch = func(c Counts) {
-			p.Sidecars, p.Photos = c.Sidecars, c.New+c.Updated
+			p.Sidecars, p.Photos = baseSidecars+c.Sidecars, basePhotos+c.New+c.Updated
+			setResume(saveCtx, db, p.ID, boundary)
 			save()
 		}
+		visitor := r.visitor()
+		visitor.Boundary = func(off int64) { boundary = base + off }
 		parsed := make(chan error, 1)
 		go func() {
-			err := ReadStream(pr, r.visitor())
+			err := ReadStream(pr, visitor)
 			if err == nil {
 				err = r.flush()
 			} else {
@@ -239,7 +262,7 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 			pr.CloseWithError(errStop)
 			parsed <- err
 		}()
-		var offset int64
+		offset := start
 		rangeOK := false
 		var fetchErr error
 		for {
@@ -274,7 +297,7 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 				}
 				continue
 			}
-			if (errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired)) && offset == 0 && req.SourceURL != "" && req.SourceURL != req.URL {
+			if (errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired)) && offset == start && req.SourceURL != "" && req.SourceURL != req.URL {
 				// The captured address no longer works: the part's own link, with the same cookies.
 				req.URL, req.SourceURL = req.SourceURL, ""
 				continue
@@ -312,6 +335,8 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 		counts.add(r.counts)
 		if errors.Is(fetchErr, errRestart) {
 			// Reading again from the start is safe: the index is idempotent.
+			start = 0
+			setResume(saveCtx, db, p.ID, 0)
 			p.State, p.Error = StateWaiting, "Connection lost; starting the part again"
 			save()
 			if fails > 0 && fails <= len(backoff) && !sleep(ctx, backoff[fails-1]) {
@@ -329,8 +354,12 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 			err = r.w.PairCut(ctx)
 		}
 		finish(p, r.counts, err, d.now().UnixMilli())
+		p.Sidecars, p.Photos = baseSidecars+p.Sidecars, basePhotos+p.Photos
 		if errors.Is(err, ErrSignIn) {
 			p.State = StateSignIn
+		}
+		if p.State == StateDone || p.State == StateFailed || p.State == StateSignIn {
+			setResume(saveCtx, db, p.ID, 0)
 		}
 		save()
 		return p, counts, err
@@ -377,6 +406,8 @@ func (d *Downloader) fetch(ctx context.Context, client *http.Client, req Request
 		if !strings.HasPrefix(resp.Header.Get("Content-Range"), "bytes "+strconv.FormatInt(offset, 10)+"-") {
 			return errNoRange
 		}
+		// A part resumed after a restart learns here that the server serves ranges.
+		*rangeOK = true
 	} else {
 		*rangeOK = resp.Header.Get("Accept-Ranges") == "bytes"
 		if sized != nil && resp.ContentLength > 0 {
