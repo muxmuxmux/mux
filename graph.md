@@ -533,9 +533,10 @@ A world map of where people live.
   people stays smooth.
 - **Tapping a cluster zooms into it.** Tapping a country, region or city blob moves the map so all
   its people fit on screen, at least the next whole level closer than now (never past 19), with the same
-  glide. From zoom 11, where faces are people, tapping a face opens that person's profile. A
+  glide. From zoom 11, where faces are people, tapping a face opens that person's card (see
+  [Directions](#directions)). A
   blob tapped while the map is already at its closest zoom (19) lists its people in a sheet
-  (name, city, the address's source), and a person there opens their profile. A blob that carries
+  (name, city, the address's source, and **Directions**), and a person there opens their profile. A blob that carries
   photos opens its sheet instead (see [Layers](#layers)).
 - **Floating controls.** Over the map's bottom right corner, a vertical stack of round buttons on a
   translucent surface that follows the light or dark theme, top to bottom:
@@ -575,6 +576,16 @@ context, so the layers merge instead of piling up.
   and tinted while on. The choice is remembered for the next time the Map opens. Opening the Map
   from a profile's places, or from a photo's Show on map, shows Photos for that visit without
   changing the remembered choice.
+- **Loading photos.** Turning Photos on, or changing its person filter or time range, shows its
+  progress at once: a progress ring around the Photos button and a thin progress line along the
+  top of the map, until the first photos are drawn. If they cannot be read, a short "Couldn't
+  load photos" shows for a few seconds, and the next move of the map tries again.
+- **Only what is on screen.** The core counts the photos per cell of a grid that follows the zoom
+  (a quarter of a map tile, never finer than a hundredth of a degree) and returns only the cells in
+  the view and half a screen around it, each with its count, its mean point and its newest photo as
+  the cover; panning within those cells asks for nothing new. The counts per zoom are kept until
+  the photo index changes. Thumbnails load only for the groups on screen. A tapped group reads its
+  photos from the core then (see [google-photos.md](google-photos.md#photos-on-the-map)).
 - **Photo chips.** Only while Photos is on, chips over the map's top left: the person filter
   (**Photos with Alice ✕**, while the Map was opened for a person; tapping it clears the filter)
   and the time range (**All time**, **Last 12 months**, **Last 5 years**).
@@ -652,6 +663,28 @@ is off until the user turns it on.
   person stays at their city as before.
 - **Turning it off** deletes every point found and every lookup result; **Forget what was learned
   from it** does the same. **Delete Graph's data** deletes them with the rest of `graph.db`.
+
+### Directions
+
+Places open in the device's maps app, which the user chooses; `most` hands over the place as an
+intent and sends nothing anywhere itself.
+
+- **A person's card.** Tapping a face on the Map, or a live ring, opens a small card: the picture,
+  the name, the address (or "Probably lives in Vienna", or "Live · updated 2 min ago"), and
+  **Directions**, **Open in maps** and **Profile**. The people sheets of a cluster and of a
+  combined cluster have **Directions** on each row.
+- **The profile.** The address row (and a city row), the inferred home and each Places row in About
+  have **Directions** beside **On the map**.
+- **Where to.** The card's address as written when there is one (the exact address when it was
+  found), else the point; a live location goes to its current point. An inferred home ("Probably
+  lives in") goes to its city and says "Approximate: city only".
+- **Open in maps** sends `geo:0,0?q=<address>`, or `geo:0,0?q=<lat>,<lng>(<name>)` when there is
+  no address, so any maps app can show it.
+- **Directions** opens Google Maps' navigation (`google.navigation:q=…`) when Google Maps is
+  installed, else the `geo:` intent for any maps app, else Google Maps on the web
+  (`https://www.google.com/maps/dir/?api=1&destination=…`). On macOS it is Apple Maps
+  (`maps://?daddr=…`).
+- With no maps app at all, a short note says so.
 
 ### The gazetteer
 

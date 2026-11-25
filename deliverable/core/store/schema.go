@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 29
+const schemaVersion = 30
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -708,6 +708,12 @@ CREATE TABLE IF NOT EXISTS most_unsubscribe (
 	ts         INTEGER NOT NULL,
 	muted      INTEGER NOT NULL DEFAULT 0
 );
+`,
+	// v30: the Map's Photos layer checks, per phone photo, whether it is also a Google Photos photo
+	// (google-photos.md "Photos on the Map"); without this index each check scanned every Google
+	// Photos photo. An index only, IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE INDEX IF NOT EXISTS most_gphotos_photo_local_uri_idx ON most_gphotos_photo(local_uri);
 `,
 }
 

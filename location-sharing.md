@@ -55,7 +55,8 @@ pin, and one status line under it.
 
 While a live location that most follows is active, the Map ([graph.md](graph.md#map)) shows the
 person's picture at its newest point with a pulsing **live ring** (a still ring with reduced
-motion). Tapping it opens the person's profile.
+motion). Tapping it opens the person's card with **Directions** to the current point (see
+[graph.md](graph.md#directions)), and **Profile**.
 
 - Only live locations from others show, one per person, the newest.
 - They follow the profile in use: only live locations from the profile's conversations appear.

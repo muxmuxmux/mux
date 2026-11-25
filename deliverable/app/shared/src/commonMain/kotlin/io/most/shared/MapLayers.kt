@@ -1,5 +1,8 @@
 package io.most.shared
 
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 // How the Map's layers merge (graph.md "Layers"): photos under people, photos on a people blob
@@ -23,6 +26,43 @@ enum class PhotoChip { Person, Range }
 fun mapPhotoChips(photosOn: Boolean, personFilter: Long): List<PhotoChip> =
     if (!photosOn) emptyList() else listOfNotNull(PhotoChip.Person.takeIf { personFilter != 0L }, PhotoChip.Range)
 
+/** The core's grid cell in degrees at a zoom: a quarter tile, never finer than 0.01° (gphotos.MapCellDeg). */
+fun mapCellDeg(zoom: Int): Double = maxOf(360.0 / 2.0.pow(zoom.coerceAtLeast(0)) / 4, 0.01)
+
+/** One request for the Photos layer's cells: whose, from when, the zoom and the viewport. */
+data class PhotoCellQuery(val personId: Long, val since: Long, val zoom: Int, val south: Double, val west: Double,
+    val north: Double, val east: Double) {
+    /** What a fresh load is: the layer's filter and range, not where the map is. */
+    val base: Pair<Long, Long> get() = personId to since
+}
+
+/**
+ * The cells to ask for at [camera]: the screen ([width] by [height] pixels, [tilePx] a tile) plus
+ * half a screen on every side, snapped outward to the zoom's cell grid so small pans reuse the
+ * same request. [back] is how far back the time range reaches (0: all time); the start is rounded
+ * down to the hour, as the core does, so the request stays the same while the map is open.
+ */
+fun photoCellQuery(camera: GeoCamera, tilePx: Double, width: Double, height: Double, personId: Long, back: Long, now: Long): PhotoCellQuery {
+    val proj = MapProjection(camera, tilePx, width, height)
+    val zoom = camera.capped().level
+    val size = mapCellDeg(zoom)
+    val x0 = (proj.left - width / 2) / proj.world
+    val x1 = (proj.left + width * 1.5) / proj.world
+    val y0 = ((proj.top - height / 2) / proj.world).coerceIn(0.0, 1.0)
+    val y1 = ((proj.top + height * 1.5) / proj.world).coerceIn(0.0, 1.0)
+    var west = x0 * 360 - 180
+    var east = x1 * 360 - 180
+    if (east - west >= 360) { west = -180.0; east = 180.0 }
+    else {
+        west = floor((west + 180) / size) * size - 180
+        east = ceil((east + 180) / size) * size - 180
+    }
+    val north = minOf(85.06, ceil((MapProjection.latOf(y0) + 90) / size) * size - 90)
+    val south = maxOf(-85.06, floor((MapProjection.latOf(y1) + 90) / size) * size - 90)
+    val since = if (back <= 0) 0L else (now - back).let { it - it % 3_600_000 }
+    return PhotoCellQuery(personId, since, zoom, south, west, north, east)
+}
+
 /** The order the Map draws its layers in. */
 val MapLayerOrder: List<MapLayer> = listOf(MapLayer.Tiles, MapLayer.Photos, MapLayer.People, MapLayer.Live)
 
@@ -30,7 +70,7 @@ val MapLayerOrder: List<MapLayer> = listOf(MapLayer.Tiles, MapLayer.Photos, MapL
 data class ScreenBlob(val x: Float, val y: Float, val r: Float)
 
 /** Photos drawn on their own: a thumbnail at (x, y) for [members] (indices, newest first). */
-data class PhotoGroup(val x: Float, val y: Float, val members: List<Int>)
+data class PhotoGroup(val x: Float, val y: Float, val members: List<Int>, val count: Int = members.size)
 
 /** The photos after merging: those joined to each blob (by blob index), and the groups on their own. */
 class MergedPhotos(val attached: List<List<Int>>, val groups: List<PhotoGroup>) {
@@ -59,10 +99,13 @@ fun photoAlpha(zoom: Double): Float {
 /**
  * Merges the photos at ([px], [py]) with the people [blobs]: a photo within a blob's radius plus
  * half a thumbnail ([thumb]) joins the nearest such blob; the rest are grouped by a square grid of
- * [cell] pixels. With [spread], a group of at most [PhotoSpreadMax] opens into single thumbnails
+ * [cell] pixels. Each point stands for [counts] photos (one each when null): the core's cells.
+ * With [spread], a group of at most [PhotoSpreadMax] single photos opens into single thumbnails
  * fanned around its spot so none covers another.
  */
-fun mergePhotos(blobs: List<ScreenBlob>, px: FloatArray, py: FloatArray, thumb: Float, cell: Float, spread: Boolean): MergedPhotos {
+fun mergePhotos(blobs: List<ScreenBlob>, px: FloatArray, py: FloatArray, thumb: Float, cell: Float, spread: Boolean,
+    counts: IntArray? = null): MergedPhotos {
+    fun countOf(i: Int) = counts?.getOrNull(i) ?: 1
     val attached = List(blobs.size) { ArrayList<Int>() }
     val free = ArrayList<Int>()
     for (i in px.indices) {
@@ -82,10 +125,11 @@ fun mergePhotos(blobs: List<ScreenBlob>, px: FloatArray, py: FloatArray, thumb: 
         val members = c.map { free[it] }
         val x = members.map { px[it] }.average().toFloat()
         val y = members.map { py[it] }.average().toFloat()
-        if (spread && members.size in 2..PhotoSpreadMax) {
+        val count = members.sumOf { countOf(it) }
+        if (spread && members.size in 2..PhotoSpreadMax && count == members.size) {
             val layout = blobLayout(members.size, thumb * 1.15f)
             for ((k, m) in members.withIndex()) groups.add(PhotoGroup(x + layout.x[k], y + layout.y[k], listOf(m)))
-        } else groups.add(PhotoGroup(x, y, members))
+        } else groups.add(PhotoGroup(x, y, members, count))
     }
     return MergedPhotos(attached, groups)
 }
