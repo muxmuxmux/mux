@@ -1,6 +1,7 @@
 package io.most.shared
 
 import kotlinx.serialization.decodeFromString
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -43,7 +44,6 @@ class LiveUpdatesTest {
     fun stagesMapToFourSegmentsWithATruck() {
         assertEquals(listOf(25, 25, 25, 25), deliverySegments())
         assertEquals(LIVE_MAX, deliverySegments().sum())
-        assertEquals(listOf(25, 50, 75), deliveryPoints())
         assertEquals(listOf(0, 25, 50, 75, 100), (0..4).map { deliveryProgress(it) })
         assertEquals(0, deliveryProgress(-1))
         val spec = assertNotNull(liveUpdateFor(parcel, clock(), on, showing = false))
@@ -222,20 +222,57 @@ class LiveUpdatesTest {
     }
 
     @Test
-    fun thePictureIsTheStartIconWhenPromotedElseTheLargeIcon() {
-        val pic = "mxc://most.local/mosaic1"
-        val ongoing = liveUpdateFor(parcel.copy(avatar = pic), clock(), on, false)!!
-        assertEquals(LivePicturePlace.ProgressStart, livePicturePlace(ongoing, 36, true), "Android 16, promoted")
-        assertEquals(LivePicturePlace.ProgressStart, livePicturePlace(ongoing, 37, true))
-        assertEquals(LivePicturePlace.LargeIcon, livePicturePlace(ongoing, 36, false), "the user's Live Updates switch off")
-        assertEquals(LivePicturePlace.LargeIcon, livePicturePlace(ongoing, 35, true), "Android 15: no ProgressStyle")
-        assertEquals(LivePicturePlace.LargeIcon, livePicturePlace(ongoing, 29, false))
-        val ended = liveUpdateFor(parcel.copy(avatar = pic, status = "delivered", stage = 4), clock(), on, true)!!
-        assertFalse(ended.ongoing)
-        assertEquals(LivePicturePlace.LargeIcon, livePicturePlace(ended, 36, true), "an end state is not promoted")
-        val none = liveUpdateFor(parcel, clock(), on, false)!!
-        assertEquals(LivePicturePlace.None, livePicturePlace(none, 36, true), "no picture: neither icon")
-        assertEquals(LivePicturePlace.None, livePicturePlace(none, 33, false))
+    fun barsAreFewEvenSegmentsWithoutPoints() {
+        val delivery = liveUpdateFor(parcel, clock(), on, false)!!
+        assertEquals(4, delivery.segments.size)
+        assertEquals(1, delivery.segments.toSet().size, "evenly weighted")
+        val air = liveUpdateFor(flight, clock(nine + 10 * hour), on, false)!!
+        assertEquals(listOf(LIVE_MAX), air.segments)
+        val ride = LiveEntry(conversationId = 9, kind = "ride", status = "scheduled", service = "Uber", pickupTs = nine + 30 * min)
+        assertEquals(listOf(LIVE_MAX), liveUpdateFor(ride, clock(), LiveSwitches(rides = true), false)!!.segments)
+    }
+
+    @Test
+    fun theBarsToneFollowsTheState() {
+        assertEquals(LiveTone.Normal, liveUpdateFor(parcel, clock(), on, false)!!.tone)
+        assertEquals(LiveTone.Normal, liveUpdateFor(parcel.copy(status = "delivered", stage = 4), clock(), on, true)!!.tone,
+            "delivered is good news")
+        assertEquals(LiveTone.Problem, liveUpdateFor(parcel.copy(status = "exception", line = "Delivery attempt failed"), clock(), on, true)!!.tone)
+        assertEquals(LiveTone.Problem, liveUpdateFor(parcel.copy(status = "cancelled"), clock(), on, true)!!.tone)
+        assertEquals(LiveTone.Normal, liveUpdateFor(flight, clock(nine + 2 * hour), on, false)!!.tone)
+        assertEquals(LiveTone.Delay, liveUpdateFor(flight.copy(delayMin = 45), clock(nine + 2 * hour), on, false)!!.tone)
+        assertEquals(LiveTone.Delay, liveUpdateFor(flight.copy(status = "delayed"), clock(nine + 2 * hour), on, false)!!.tone)
+        assertEquals(LiveTone.Normal, liveUpdateFor(flight.copy(delayMin = 10), clock(nine + 2 * hour), on, false)!!.tone,
+            "under 15 minutes is not a delay")
+        assertEquals(LiveTone.Problem, liveUpdateFor(flight.copy(status = "cancelled"), clock(nine + 2 * hour), on, true)!!.tone)
+        assertEquals(LiveTone.Normal, liveUpdateFor(flight, clock(nine + 10 * hour), on, false)!!.tone, "in the air")
+    }
+
+    /** WCAG relative luminance of an ARGB colour. */
+    private fun luminance(argb: Int): Double {
+        fun ch(v: Int): Double { val c = v / 255.0; return if (c <= 0.03928) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4) }
+        return 0.2126 * ch((argb shr 16) and 0xff) + 0.7152 * ch((argb shr 8) and 0xff) + 0.0722 * ch(argb and 0xff)
+    }
+
+    private fun contrast(a: Int, b: Int): Double {
+        val la = luminance(a)
+        val lb = luminance(b)
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
+
+    @Test
+    fun everyBarColourReadsInLightAndDarkMode() {
+        // Notification backgrounds: white, Material 3's surface container high (light and dark), a
+        // light and a dark grey and black. Android shifts a progress colour below 3:1 on its own.
+        val light = listOf(0xFFFFFFFF, 0xFFECE6F0, 0xFFF0F0F0).map { it.toInt() }
+        val dark = listOf(0xFF000000, 0xFF1D1B20, 0xFF2B2930, 0xFF303030).map { it.toInt() }
+        for (tone in LiveTone.entries) {
+            val c = liveColor(tone)
+            assertEquals(0xFF, (c shr 24) and 0xff, "$tone is opaque")
+            for (bg in light + dark) assertTrue(contrast(c, bg) >= 3.0, "$tone on ${bg.toUInt().toString(16)}: ${contrast(c, bg)}")
+            assertTrue(contrast(c, 0xFFFFFFFF.toInt()) >= 3.0, "the tracker's white glyph reads on $tone")
+        }
+        assertEquals(3, LiveTone.entries.map { liveColor(it) }.toSet().size, "each tone its own colour")
     }
 
     @Test
