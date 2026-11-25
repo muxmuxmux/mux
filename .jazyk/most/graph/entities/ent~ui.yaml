@@ -7,3 +7,7 @@ aliases:
 - Shared UI
 definition: The single Kotlin Compose Multiplatform UI codebase shared by Android and macOS.
 parent: ent:most
+mentions:
+- doc: apps.md
+  section: /apps/shared-ui
+  quote: 'Every screen is built once:'

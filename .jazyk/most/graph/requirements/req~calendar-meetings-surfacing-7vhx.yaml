@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-surfacing-7vhx
+statement: Recurring event series other than daily surface like single events, one hour before each instance.
+entities:
+- ent:item
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/surfacing
+  quote: Other recurring series surface like single events, one hour before each instance.

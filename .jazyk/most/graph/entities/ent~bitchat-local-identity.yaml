@@ -1,0 +1,7 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:bitchat-local-identity
+name: Bitchat Local Identity
+definition: 'The user''s own Bitchat key pair: a Curve25519 Noise static key and an Ed25519 signing key.'
+parent: ent:bitchat
+reasoning: The user's own cryptographic keys, not a handle on a network like Identity.

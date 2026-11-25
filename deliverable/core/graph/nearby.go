@@ -117,6 +117,8 @@ type home struct {
 	place   geo.Place
 	address string
 	why     []Evidence
+	// query is the street address to geocode, "" when the card holds only a city.
+	query string
 }
 
 // homes geocodes every shown person's card addresses.
@@ -150,7 +152,7 @@ func (g *Graph) homes(ctx context.Context, hidden map[string]bool) ([]home, *peo
 		if !ok {
 			continue
 		}
-		out = append(out, home{person: p, place: pl, address: claimText(c, today), why: c.evidence})
+		out = append(out, home{person: p, place: pl, address: claimText(c, today), why: c.evidence, query: geocodeQuery(c)})
 	}
 	return out, ps, nil
 }

@@ -378,7 +378,17 @@ fun PersonScreen(
                     }
                 }
                 if (entries.isEmpty() && p != null) {
-                    item { Text("No messages with ${p.displayName.ifBlank { "this person" }} yet.", modifier = Modifier.padding(16.dp)) }
+                    if (canMessage(p, emails)) {
+                        item { Text("No messages with ${p.displayName.ifBlank { "this person" }} yet.", modifier = Modifier.padding(16.dp)) }
+                    } else item(key = "no-chats") {
+                        // No way to write (a person known only from Google Photos): no composer, the
+                        // profile one tap away (views.md "Person view").
+                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(noChatsLine(p.displayName), modifier = Modifier.weight(1f, fill = false))
+                            Text(" · ", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = { onOpenProfile(p.id) }) { Text("View profile") }
+                        }
+                    }
                 }
             } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }

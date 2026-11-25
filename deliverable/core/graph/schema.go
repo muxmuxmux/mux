@@ -90,6 +90,17 @@ CREATE TABLE g_signal (
 	updated_ts INTEGER NOT NULL
 );
 `,
+	// v2: exact addresses (graph.md "Exact addresses"): one lookup result per distinct address,
+	// keyed by the SHA-256 of its normalised text.
+	`
+CREATE TABLE g_geocode (
+	key   TEXT PRIMARY KEY,
+	found INTEGER NOT NULL,
+	lat   REAL NOT NULL DEFAULT 0,
+	lon   REAL NOT NULL DEFAULT 0,
+	ts    INTEGER NOT NULL
+);
+`,
 }
 
 func upgrade(ctx context.Context, db *sql.DB) error {

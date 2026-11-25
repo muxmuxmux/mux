@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-what-the-user-sees-hq4c
+statement: The Bitchat account's settings page holds the on/off switch, the mode, the nickname, the number of peers in range, the peer ID and Forget identity, with the same privacy and battery notes, and these can be changed there at any time.
+entities:
+- ent:bitchat
+- ent:account
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/what-the-user-sees
+  quote: |-
+    - The Bitchat account's settings page holds Bitchat's own settings: the on/off switch, the mode, the
+      nickname, how many peers are in range, the peer ID and **Forget identity**, with the same privacy
+      and battery notes. They can be changed there at any time.

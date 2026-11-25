@@ -203,7 +203,7 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     si("gphotos-wifi", "Wi-Fi only", SettingsSection.GooglePhotos, keywords = "metered, mobile data, takeout download"),
     si("gphotos-forget", "Forget Google Photos data", SettingsSection.GooglePhotos, keywords = "delete, takeout"),
     // Graph's own screen.
-    si("graph-sources", "What Graph reads", SettingsSection.Graph, keywords = "sources, forget, permissions"),
+    si("graph-sources", "What Graph reads", SettingsSection.Graph, keywords = "sources, forget, permissions, find exact addresses on the map, geocode"),
     si("your-city", "Your city", SettingsSection.Graph, keywords = "location, home, map"),
     si("calendar-feeds", "Calendar feeds", SettingsSection.Graph, keywords = "ics, ical, subscribe"),
     si("graph-hidden", "Hidden from Graph", SettingsSection.Graph, keywords = "show again, hide"),

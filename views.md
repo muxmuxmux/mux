@@ -318,7 +318,8 @@ list) is narrowed to the space beside it.
      opens the Graph page, a live picture of everyone and their links. It is absent while Graph is
      off or paused.
   - **Google Photos**, while any Google Photos person exists: opens the list of Google Photos
-     people, each opening their photo timeline (see
+     people, each opening their [contact profile](#contact-profile), whose Photos card's **See
+     all** opens their photo timeline (see
      [google-photos.md](google-photos.md#photos-with-a-person)).
   5. **Send later**, while messages are scheduled, with the number of pending ones: opens the
      Scheduled screen (see [outbound.md](outbound.md#send-later)).
@@ -752,8 +753,11 @@ does it.
   [Search](#search). With an empty query, the screen lists the user's contacts by recent activity,
   then their groups, and a **Browse all people** row opens the [People directory](#people-directory).
 - Tapping a group opens its channel view. Tapping a message opens its conversation.
-- Tapping a contact shows the networks the contact can be reached on, one row per network with the
-  contact's handle there:
+- Tapping a contact with no way to write to them (no chat, no email address and no network a chat
+  can be started on, such as a person known only from Google Photos) opens their
+  [contact profile](#contact-profile) instead (see [Opening a person](#opening-a-person)).
+- Tapping any other contact shows the networks the contact can be reached on, one row per network
+  with the contact's handle there:
   - a network that already has a 1:1 chat with the contact offers **Open**, which opens it;
   - a network where the contact has an identity, the user has a logged-in account, and the connector
     can start chats offers **Start chat**, labelled "no conversation yet" with how the identity is
@@ -1123,6 +1127,24 @@ into one chat.
 - It never shows group chats, group email threads or group events. Those are in the contact
   profile's shared groups and in [All activity](#all-activity).
 
+### Opening a person
+
+A person can be written to when they have a 1:1 chat or email thread, an email address, or a
+network where a 1:1 can be started. A person with none of these, such as one known only from
+Google Photos (a name the user gave a face, with no chat channel), never lands on an empty chat or
+a composer:
+
+- Every place that opens a person opens the person view only when the person can be written to,
+  and their [contact profile](#contact-profile) otherwise: the rail's Google Photos list, hub
+  search's people and live results, the [Merge suggestions page](#merge-suggestions-page), a merge
+  or **Add to…** that finishes, the Graph page and the Map, the photo viewer's and the photo
+  timeline's people, and [New conversation](#new-conversation).
+- If the person view is opened anyway (a notification, or the person's last channel went away),
+  it shows its header and, in place of the conversation, "No chats with Alice yet · **View
+  profile**", with no composer.
+- In search results and New conversation, a person with nothing to open says "No chats with Alice
+  yet" above **View contact**.
+
 ### Header
 
 The header shows the person's picture and name, a **Call** button (see [Call](#call)) and a "…"
@@ -1406,7 +1428,10 @@ and a short, fixed list of titled sections.
 - **Actions**: round tonal icon buttons with a word under each, only the ones used most:
   - **Message** opens the person view. When the person has more than one channel, a small ▾ beside
     it opens a picker of their channels (network glyph, network and account), and picking one opens
-    that channel view. The user's own profile has no Message.
+    that channel view. A person with no chat yet but a network where one can be started gets
+    Message too: the person view's composer starts the chat on that network on Send. The user's own
+    profile, and a person who cannot be written to at all (see [Opening a person](#opening-a-person)),
+    have no Message.
   - **Call** (see [Call](#call)), when there is a way to call them.
 - The stories strip, when there are stories, sits right under the actions.
 
@@ -1760,8 +1785,13 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
 
 - A black screen with the picture fitted to it. Pinch zooms up to 5×; while zoomed, dragging pans,
   and a double tap zooms in or back out.
-- It shows the picture already in the bubble at once, then the full-resolution file when it has
-  loaded.
+- It shows the picture already in the bubble (or the strip's or grid's thumbnail) at once, then
+  crossfades to the picture decoded from the file or the phone's photo at the screen's size, upright
+  as its EXIF orientation says. Zoomed in past that size, the visible part is decoded again at full
+  detail once the gesture settles. A decoded copy never holds more than about 12 MP, so a 50 MP
+  photo cannot run the phone out of memory. The pictures beside the shown one are decoded ahead,
+  at screen size only, and a picture's copies are let go once it is swiped away. Videos play
+  inline. This holds for chat pictures, email attachments, search results and phone photos alike.
 - GIFs and stickers move, as they do in the network's app.
 - Swiping left and right goes through the conversation's pictures, oldest first, newest last; from
   an album, through the album's photos and videos.
@@ -2349,7 +2379,8 @@ all people** opens the People directory.
 
 ## Graph settings
 
-- **Map** opens from the rail's top section (see [graph.md](graph.md#in-the-channel-rail));
+- **Map** opens from the rail's top section (see [graph.md](graph.md#in-the-channel-rail)); how
+  its people, photos and live layers merge is in [graph.md](graph.md#layers);
   Graph's people facts are also found by hub search (see [Hub search](#hub-search)); everything
   else Graph shows is on the contact profile, the person view and the hub (see
   [graph.md](graph.md#on-the-profile)).
@@ -2359,6 +2390,10 @@ all people** opens the People directory.
     Graph's data**;
   - one row per registered source, grouped, with what it reads, "Contacts nothing" or the hosts it
     contacts, what it needs, its switch, and **Forget** (what was learned from it);
+    **Find exact addresses on the map** (Location) is the one source that is off until the user
+    agrees, and its row says that each contact's address text goes to the phone's geocoding
+    service (Google, through Google Play services); the Map asks about it once (see
+    [graph.md](graph.md#exact-addresses));
   - **Your city**, typed or from **Use my location** (see [graph.md](graph.md#in-town-and-trips));
   - the people hidden from Graph, each with **Show again**;
   - **Calendar feeds**: the ICS links the user added, each with its host and last fetch, **Add** and

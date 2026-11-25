@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-the-go-core-3ayx
+statement: A bridge connector with no release that suits the release set, such as Discord's bridgev2 port, X's mautrix-twitter, Beeper's LINE connector or the community Google Chat connector, is pinned to one commit of its branch instead, recorded in `deps.lock` with its branch.
+entities:
+- ent:bridge-connectors
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core
+  quote: A connector with no release that suits the set, such as Discord's bridgev2 port, X's mautrix-twitter (whose last release lags its X Chat fixes), Beeper's LINE connector (which has no Go module tags) or the community Google Chat connector, is pinned to one commit of its branch instead (a branch-commit pin, recorded in `deps.lock` with its branch).

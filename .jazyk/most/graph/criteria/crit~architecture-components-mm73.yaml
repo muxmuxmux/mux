@@ -9,3 +9,4 @@ provenance:
     from:
     - req:architecture-components-08ze
     reasoning: Structural evidence.
+stale: true

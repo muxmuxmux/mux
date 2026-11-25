@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:data-model-identity-7xen~req:people-person-header-f7w9
-verdict: consistent
-statements:
-  req:data-model-identity-7xen: 06e1b37b42e9c305
-  req:people-person-header-f7w9: 20d1305aa08acbeb

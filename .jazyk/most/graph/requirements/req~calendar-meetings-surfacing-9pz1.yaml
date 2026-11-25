@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-surfacing-9pz1
+statement: The core's shared timer wakes at the next event surface time and re-sorts the hub.
+entities:
+- ent:core
+- ent:hub-list
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/surfacing
+  quote: |-
+    The core's shared timer wakes at the
+      next surface time and re-sorts the hub.

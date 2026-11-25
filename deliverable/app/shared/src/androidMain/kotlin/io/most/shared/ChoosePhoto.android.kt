@@ -61,8 +61,10 @@ actual fun writeSquareCrop(path: String, left: Float, top: Float, width: Float, 
  * (google-photos.md "Avatars"). Detection only: no landmarks, no classification, no embedding, and
  * nothing is kept.
  */
-actual suspend fun findFace(path: String): FaceBox? = withContext(Dispatchers.Default) {
-    val bmp = uprightBitmap(path, 1024) ?: return@withContext null
+actual suspend fun findFace(path: String): FaceBox? = findFaces(path).firstOrNull()
+
+actual suspend fun findFaces(path: String): List<FaceBox> = withContext(Dispatchers.Default) {
+    val bmp = uprightBitmap(path, 1024) ?: return@withContext emptyList()
     val detector = FaceDetection.getClient(FaceDetectorOptions.Builder()
         .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
         .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
@@ -71,11 +73,12 @@ actual suspend fun findFace(path: String): FaceBox? = withContext(Dispatchers.De
         .build())
     try {
         val faces = Tasks.await(detector.process(InputImage.fromBitmap(bmp, 0)))
-        val f = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() } ?: return@withContext null
-        val b = f.boundingBox
-        FaceBox(b.exactCenterX() / bmp.width, b.exactCenterY() / bmp.height, b.width().toFloat() / minOf(bmp.width, bmp.height))
+        faces.sortedByDescending { it.boundingBox.width() * it.boundingBox.height() }.map { f ->
+            val b = f.boundingBox
+            FaceBox(b.exactCenterX() / bmp.width, b.exactCenterY() / bmp.height, b.width().toFloat() / minOf(bmp.width, bmp.height))
+        }
     } catch (e: Exception) {
-        null
+        emptyList()
     } finally {
         detector.close()
         bmp.recycle()

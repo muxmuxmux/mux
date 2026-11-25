@@ -78,8 +78,24 @@ expect fun writeSquareCrop(path: String, left: Float, top: Float, width: Float, 
  */
 data class FaceBox(val cx: Float, val cy: Float, val size: Float)
 
+/**
+ * The face a phone photo gives a Google Photos person as their picture (google-photos.md "Every
+ * Google Photos name is a person"), from the [faces] detection found, largest first, and how many
+ * people are [tagged] in it: alone, the largest face; in a group photo only a single face found
+ * (the others out of the frame), never a guess among several faces.
+ */
+fun faceForPicture(tagged: Int, faces: List<FaceBox>): FaceBox? = when {
+    faces.isEmpty() -> null
+    tagged <= 1 -> faces.first()
+    faces.size == 1 -> faces.single()
+    else -> null
+}
+
 /** The largest face in the upright image at [path], or null when none is found or detection is unavailable. */
 expect suspend fun findFace(path: String): FaceBox?
+
+/** Every face in the upright image at [path], largest first; empty when none is found or detection is unavailable. */
+expect suspend fun findFaces(path: String): List<FaceBox>
 
 /** Copies a picture the app may read by its content URI into the app's cache for cropping; null when it cannot. */
 expect fun copyContentPhoto(uri: String): String?

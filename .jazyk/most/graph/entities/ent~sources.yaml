@@ -15,3 +15,7 @@ not_about:
 definition: The core package holding the native, non-bridge sources.
 stereotype: component
 parent: ent:core
+mentions:
+- doc: architecture.md
+  section: /architecture/the-go-core/components
+  quote: '`sources/` holds the native sources: `gmail` (which also runs Outlook accounts, with `outlook`'

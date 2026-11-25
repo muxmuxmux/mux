@@ -49,6 +49,11 @@ those accounts.
   creates a Reddit app or uses Reddit's Data API, accepts or declines a chat request only on the
   user's tap in Requests, never starts chats, never leaves rooms, blocks or reports anyone, and never signs out other Reddit sessions. It talks
   only to Reddit's chat homeserver and the chat page, as the web client does.
+- Contacts' street addresses leave the phone only while the user has turned on **Find exact
+  addresses on the map** (asked once, off until they agree): each address's text, never a name, is
+  sent once to the phone's own geocoder (Google, through Google Play services), only on Wi-Fi and
+  at most one every 1.5 seconds. Addresses and the points found are never logged, and turning the
+  setting off deletes the points (see [graph.md](graph.md#exact-addresses)).
 - Google Takeout downloads (see [google-photos.md](google-photos.md)) use the Google sign-in the
   user makes in the in-app browser on Google's own page. `most` reads that browser's cookies only to
   fetch the export's parts and never logs them or sends them anywhere but Google's download host.

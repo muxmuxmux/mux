@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-nm8w
+statement: most is a native peer on the Bitchat Bluetooth Low Energy mesh.
+entities:
+- ent:most
+- ent:bitchat
+edges:
+- a: ent:most
+  b: ent:bitchat
+  type: association
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh
+  quote: |-
+    `most` is a native peer on the [Bitchat](https://github.com/permissionlesstech/bitchat) Bluetooth
+    Low Energy mesh.

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-phone-calendar-p3d8
+statement: By default `most` reads every visible phone calendar the user owns or can edit.
+entities:
+- ent:most
+- ent:android-calendar-source
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1
+  quote: '**Which calendars.** By default `most` reads every visible calendar the user owns or can edit.'

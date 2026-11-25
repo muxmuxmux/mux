@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-background-connection-nsnd
+statement: Each dropped connection is logged at info level with what the phone was doing.
+entities:
+- ent:core
+sources:
+- doc: apps.md
+  section: /apps/android-app/background-connection-android
+  quote: '- Each dropped connection is logged at info with what the phone was doing.'

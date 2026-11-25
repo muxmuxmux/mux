@@ -528,11 +528,23 @@ sections:
       [core-api.md](core-api.md)).
     hash: 2733b102a619fead
 coverage:
+  /apps/android-app/background-connection-android:
+    state: covered
+    note: 'Every bullet yields requirements: service start triggers; keepalive on phone-state changes; Matrix long-poll interrupt; wake lock; 15 s unanswered-keepalive rule; no racing with network reconnect; per-account serialized reconnect; own-socket vs fresh-client reconnect; UNKNOWN_ERROR backoff schedule; sign-in errors wait for login; wake-policy inputs reported; phone state logged on change; dropped connections logged at info.'
+    claimedBy: g105
   /apps/macos-app:
     state: covered
     note: 'One requirement per bullet: login-item helper, Swift helper, native menus, notifications.'
     claimedBy: g6
+  /apps/network-marks:
+    state: covered
+    note: 'Each sentence carries one requirement on most: marks shown per network; one-colour marks from Simple Icons; colour marks from official brand files; Instagram/Telegram gradients; LinkedIn/Slack own glyph; Outlook own glyph both styles; trademark disclaimer; app icon bridge logo; NOTICE records sources.'
+    claimedBy: g105
   /apps/push-fallback:
     state: covered
     note: Both sentences in "If Android background execution fails the Phase 0 exit criteria...".
     claimedBy: g7
+  /apps/shared-ui:
+    state: covered
+    note: req:apps-shared-ui-7p78 (Compose Multiplatform codebase), req:apps-shared-ui-v89t (screens built once, re-anchored to the list including the added line "- the hub list" with the Agenda strip dropped), req:apps-shared-ui-pyyw (renders core output over the C ABI).
+    claimedBy: g105

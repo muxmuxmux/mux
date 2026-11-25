@@ -12,3 +12,6 @@ mentions:
 - doc: README.md
   section: /most/goals
   quote: 'A person-centric view: one person''s WhatsApp, Messenger, SMS/RCS, Telegram, emails, iMessages,'
+- doc: apps.md
+  section: /apps/shared-ui
+  quote: 'Every screen is built once:'

@@ -39,7 +39,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 // The Map's Photos layer (google-photos.md "Photos on the Map"): photos with a place, clustered by
-// where they fall on screen, each cluster a thumbnail with a count; tapping one lists its photos.
+// where they fall on screen. WorldPeopleMap draws them under the people (graph.md "Layers").
 
 /** The photos with a place, newest first: everyone's, or [personId]'s, taken from [since] on. */
 suspend fun Api.gphotosMapPhotos(personId: Long = 0, since: Long = 0): GPhotosPersonPhotos =
@@ -60,45 +60,6 @@ fun clusterScreen(xs: DoubleArray, ys: DoubleArray, cell: Double): List<List<Int
 
 /** The time ranges the layer offers, with how far back each reaches in milliseconds (0: all). */
 val PhotoRanges = listOf("All time" to 0L, "Last 12 months" to 365L * 86_400_000, "Last 5 years" to 5 * 365L * 86_400_000)
-
-/** The layer over the map: one thumbnail per cluster, with its count; [onCluster] gets its photos. */
-@Composable
-fun PhotosMapLayer(api: Api, photos: List<GPhotosPersonPhoto>, camera: GeoCamera, modifier: Modifier = Modifier,
-    onCluster: (List<GPhotosPersonPhoto>) -> Unit) {
-    if (photos.isEmpty()) return
-    val density = LocalDensity.current
-    val tilePx = with(density) { 256.dp.toPx().toDouble() }
-    val thumb = 48.dp
-    val thumbPx = with(density) { thumb.toPx() }
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val w = with(density) { maxWidth.toPx().toDouble() }
-        val h = with(density) { maxHeight.toPx().toDouble() }
-        val proj = MapProjection(camera, tilePx, w, h)
-        val pts = photos.map { proj.point(it.lat, it.lon) }
-        val clusters = clusterScreen(pts.map { it.first }.toDoubleArray(), pts.map { it.second }.toDoubleArray(), thumbPx * 1.3)
-        for (c in clusters) {
-            val x = c.sumOf { pts[it].first } / c.size
-            val y = c.sumOf { pts[it].second } / c.size
-            if (x < -thumbPx || y < -thumbPx || x > w + thumbPx || y > h + thumbPx) continue
-            val members = c.map { photos[it] }
-            val cover = members.firstOrNull { it.uri.isNotBlank() }
-            androidx.compose.runtime.key(members.first().uri + members.first().taken) {
-                Box(Modifier.offset { IntOffset((x - thumbPx / 2).roundToInt(), (y - thumbPx / 2).roundToInt()) }.size(thumb)
-                    .clip(RoundedCornerShape(8.dp)).border(2.dp, Color.White, RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.secondaryContainer).clickable { onCluster(members) }) {
-                    if (cover != null) {
-                        val img by produceState<ImageBitmap?>(null, cover.uri) { value = avatarBitmap(api, "mxc://most.local/" + cover.uri, 144) }
-                        img?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-                    }
-                    if (members.size > 1) {
-                        Text("${members.size}", color = Color.White, fontSize = 10.sp, modifier = Modifier.align(Alignment.BottomEnd)
-                            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(topStart = 6.dp)).padding(horizontal = 4.dp))
-                    }
-                }
-            }
-        }
-    }
-}
 
 /** A cluster's or a place's photos as a grid: thumbnails open the in-app viewer; others are dated cards. */
 @Composable

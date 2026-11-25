@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:calendar-meetings-events-in-z86n~req:data-model-identity-dv2s
+verdict: consistent
+statements:
+  req:calendar-meetings-events-in-z86n: 23cd9e373ccd9300
+  req:data-model-identity-dv2s: 29a6efc6513dbf6b
