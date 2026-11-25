@@ -437,9 +437,10 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
                             } else {
                                 drawCircle(forceGroupColour(id).copy(alpha = a), face / 2, p)
                                 if (face >= 10f) {
-                                    val letter = data.people[id.toString()]?.name?.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+                                    val letter = avatarLetter(data.people[id.toString()]?.name.orEmpty())
                                     val t = initials.getOrPut("$letter/${face.roundToInt()}") {
-                                        measurer.measure(letter, TextStyle(color = Color.White, fontSize = (face * 0.45f / density.density / density.fontScale).sp,
+                                        val em = if (letter.length > 1) 0.26f else 0.45f
+                                        measurer.measure(letter, TextStyle(color = Color.White, fontSize = (face * em / density.density / density.fontScale).sp,
                                             fontWeight = FontWeight.Bold))
                                     }
                                     drawText(t, topLeft = Offset(p.x - t.size.width / 2f, p.y - t.size.height / 2f), alpha = a)

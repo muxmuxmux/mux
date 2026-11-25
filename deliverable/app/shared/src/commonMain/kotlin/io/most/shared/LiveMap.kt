@@ -122,8 +122,9 @@ private fun LiveFace(api: Api, p: LivePosition, size: androidx.compose.ui.unit.D
         Image(bmp, contentDescription = p.name, modifier = Modifier.size(size).clip(CircleShape))
     } else {
         Box(Modifier.size(size).clip(CircleShape).background(forceGroupColour(p.personId)), contentAlignment = Alignment.Center) {
-            Text(p.name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", color = Color.White, fontSize = 14.sp,
-                fontWeight = FontWeight.Bold)
+            val letter = avatarLetter(p.name)
+            Text(letter, color = Color.White, fontSize = if (letter.length > 1) 8.sp else 14.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
     }
 }

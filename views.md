@@ -195,11 +195,18 @@ The hub list is the first screen.
   - with several, a **mosaic** of up to four of them, newest sender first, in the layout of the
     product mosaics of [shopping.md](shopping.md#chat-pictures) (one fills the square, two split
     it, three are a half and two quarters, four a 2×2 grid). A sender without a readable picture
-    is a tile with their initial on a pale colour that stays the same for that sender. The mosaic
-    is made once and kept, and made again when the thread's senders or one of their pictures
-    change.
+    is a tile with their initial (a phone number's last 3 digits, as below) on a pale colour that
+    stays the same for that sender. The mosaic is made once and kept, and made again when the
+    thread's senders or one of their pictures change.
 
   The chat view's header shows the same picture.
+- An avatar without a picture is a **letter avatar**: the title's first letter or digit, upper-cased,
+  in bold. When the title is a phone number (only digits, spaces, `+`, `-`, `(`, `)` and `.`, with at
+  least 7 digits, such as "+1 613-555-0123"), it shows the number's **last 3 digits** ("123")
+  instead, in a smaller font so the three fit inside the circle at every size. A short code such as
+  "69877" has fewer than 7 digits and keeps its first character. Every letter avatar follows this
+  rule: hub rows, pins, chat and person headers, map faces, Android notification avatars (see
+  [apps.md](apps.md#android-notifications)) and the initial tiles of an email thread's mosaic.
 - Person names show in full (see [people.md](people.md#person-name-and-picture)) on hub rows, in the
   person view's and channel view's headers and in the contact profile, ellipsized only when the
   space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
