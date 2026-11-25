@@ -69,6 +69,9 @@ the step is forgotten.
 | Account settings and network settings sections | `AccountSettings.kt`, `login-and-health.md` "Network settings" | review |
 | Own identifiers for Connect (`connect.self`), an `OwnHandle` when the connector lacks the handle | `api/connect.go`, `Network.OwnHandle` | `TestConnectSelfIdentifiers` |
 | Requests: accept and decline calls, Open in app link | `api/requests.go`, `api/requestlinks.go`, `Network.Requests` | `requests_test.go` |
+| Requests that are room invitations the user answers by joining or leaving (Google Chat spaces) | `Network.InvitesAsRequests`, and `BridgeMatrixLeave` in its `AdjustBridge` | `localmx` `TestInvitedRoomIsARequest`, `TestGoogleChatInvitesAreRequests` |
+| Call option: a link that opens the chat to call from | `CallOptions.kt` (`chatCallApps`, `chatLinkCallApps`), `views.md` "Call" | `NetworkSpecsTest.callOptionsFollowTheSpecs`, `CallOptionsTest` |
+| Starting chats with several accounts | `api/newchat.go` (`chatCaps`, `startAccounts`) | `TestChatCapsAcrossAccounts` |
 | Directory: listing, search, identifier lookup | `api/directorytargets.go` (`resolvable`, `noSearch`), `directory/policy.go` | `directory_test.go` |
 | Edits: an age limit the connector doesn't report | `api/messages.go` `editPolicy` | `editcaps_test.go` |
 | Secrets in logs: the network's cookie and token names (Meta, Google, LinkedIn, X, Slack, Reddit and GitHub are covered) | `api/redact.go` | `redact_test.go` `TestRedactNetworkSecrets` |
@@ -85,19 +88,19 @@ deliberately not supported with the reason in `NetworkSpecs`, `Capabilities` or 
 |---|---|---|---|---|---|---|---|---|
 | WhatsApp | Y | Y | Y | Y (Not in contacts) | Y | Y | Y | Y |
 | Messenger | Y | Y | Y | Y | Y | Y | Y | Y (search) |
-| Instagram | Y | Y | Y | Y | N | Y | N | Y (search) |
+| Instagram | Y | Y | Y | Y | Y (opens chat) | Y | N | Y (search) |
 | Telegram | Y | Y | Y | Y (Not in contacts) | Y | Y | Y | Y |
 | Google Messages | Y | N (phone chip) | N (phone) | N | N (phone) | Y | N | Y |
 | Signal | Y | Y | Y | Y | Y | Y | Y | Y (phone lookup) |
 | LinkedIn | Y | Y | Y | Y | N | Y | N | Y (search) |
-| Slack | Y | N | N | N | N | Y | N | Y |
+| Slack | Y | N | N | N | Y (opens chat) | Y | N | Y |
 | Reddit | Y | Y | Y | Y | N | Y | N | N |
-| Matrix | Y | Y | Y | N | N | Y | Y | N |
-| Discord | Y | Y | Y | Y | N | N | N | N |
-| X | Y | Y | Y | Y | N | N | N | Y (lookup) |
+| Matrix | Y | Y | Y | N | Y (opens chat) | Y | Y | N |
+| Discord | Y | Y | Y | Y | Y (opens chat) | N | N | N |
+| X | Y | Y | Y | Y | Y (opens chat) | N | N | Y (lookup) |
 | IRC | Y | N | N | N | N | N | Y | N |
 | LINE | Y | N | N | Y | N | N | N | N |
-| Google Chat | Y | N (email chip) | N | N (unverified) | N | N | N | N |
+| Google Chat | Y | N (email chip) | N | Y (space invitations) | N | N | N | N |
 | XMPP | Y | Y | Y | N | N | Y | N | N |
 | Bonjour | Y | N | N | N | N | N | N | N |
 | Bitchat | Y | Y (verify code) | Y | – | N | N | – | – |
@@ -116,6 +119,8 @@ come from the core with the conversation (see [requests.md](requests.md#open-in-
 
 Found by the audit and not yet fixed:
 
-- **Calls on other networks** (Discord, Matrix, Instagram, LinkedIn…): no documented link opens the
-  chat with its call button, so they have no Call option.
-- `chat.capabilities` reports only the first logged-in account per network.
+- **No network documents a link that starts a call.** Every app Call option opens the chat, whose
+  header calls in one tap; Google Chat and LINE have no chat link `most` can build, and LinkedIn,
+  Reddit, IRC, XMPP and Bonjour have no calls (see [views.md](views.md#call)).
+- **A new group** is created through the first account that can create groups; only 1:1 chats let
+  the user pick the account.
