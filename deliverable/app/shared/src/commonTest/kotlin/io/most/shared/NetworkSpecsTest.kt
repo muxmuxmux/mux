@@ -19,7 +19,7 @@ class NetworkSpecsTest {
     fun idsAreUniqueAndReasonsAreGiven() {
         assertEquals(NetworkSpecs.size, NetworkSpecsById.size, "a network is listed twice")
         for (s in NetworkSpecs) {
-            for ((name, f) in listOf("connectCode" to s.connectCode, "connectScan" to s.connectScan, "callApp" to s.callApp)) {
+            for ((name, f) in listOf("connectCode" to s.connectCode, "connectScan" to s.connectScan, "callApp" to s.callApp, "liveLocation" to s.liveLocation)) {
                 when (f) {
                     is Feature.Yes -> assertTrue(f.how.isNotBlank(), "${s.id}.$name says Yes without how")
                     is Feature.No -> assertTrue(f.reason.isNotBlank(), "${s.id}.$name says No without a reason")

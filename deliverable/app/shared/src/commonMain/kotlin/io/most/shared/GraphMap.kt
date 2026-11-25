@@ -398,6 +398,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     PlatformBackHandler(enabled = !searchOpen) { close() }
     // Share (graph.md "Sharing a picture"): the map as it is now, with the most branding.
     val shareState = remember { ShareState() }
+    val live = rememberLivePositions(api)
     val shareLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     Scaffold(topBar = {
         TopAppBar(title = { Text("Map") },
@@ -422,6 +423,8 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                         }
                     }
                     }
+                    // Live positions, never inside a shared picture (location-sharing.md "On the Map").
+                    if (!shareState.framing) LiveRingsOverlay(api, live, cam, onPerson = { onOpenProfile(it) })
                     if (d.bands["country"].isNullOrEmpty()) {
                         Text("Nobody on the map yet: people appear here from the addresses on your phone contacts.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface,

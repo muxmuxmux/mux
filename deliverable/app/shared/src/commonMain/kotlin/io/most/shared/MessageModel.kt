@@ -81,7 +81,12 @@ data class MediaKind(
 }
 
 @Serializable
-data class MediaFeatures(val kinds: Map<String, MediaKind> = emptyMap(), val location: Boolean = false) {
+data class MediaFeatures(
+    val kinds: Map<String, MediaKind> = emptyMap(),
+    val location: Boolean = false,
+    /** Share live location is offered (location-sharing.md "Sending"). */
+    val liveLocation: Boolean = false,
+) {
     /** Whether the list has anything the composer can offer. */
     val offersAny: Boolean get() = kinds.isNotEmpty() || location
 }

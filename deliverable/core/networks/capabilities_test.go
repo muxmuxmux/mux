@@ -30,6 +30,9 @@ func TestEveryNetworkDeclaresEveryCapability(t *testing.T) {
 		if (n.Requests != nil || n.AcceptMessageRequest != nil) && !n.Caps.Requests.Supported {
 			t.Errorf("%s registers a requests hook but Caps.Requests says No", id)
 		}
+		if (n.LiveLocation != nil) != n.Caps.LiveLocationSend.Supported {
+			t.Errorf("%s: LiveLocation hook set = %v, but Caps.LiveLocationSend.Supported = %v", id, n.LiveLocation != nil, n.Caps.LiveLocationSend.Supported)
+		}
 		if n.Directory != nil && !n.Caps.Directory.Supported {
 			t.Errorf("%s registers a Directory hook but Caps.Directory says No", id)
 		}
@@ -78,5 +81,30 @@ func TestBroadcastRefusal(t *testing.T) {
 	}
 	if BroadcastRefusal("whatsapp") != "" || BroadcastRefusal("gmail") != "" {
 		t.Error("WhatsApp and email take broadcasts")
+	}
+}
+
+// The app's liveLocation column says Yes exactly where the core follows live locations
+// (live_location_receive), so the card never promises updates most does not receive.
+func TestAppLiveLocationFollowsTheCore(t *testing.T) {
+	raw, err := os.ReadFile("../../app/shared/src/commonMain/kotlin/io/most/shared/NetworkSpecs.kt")
+	if err != nil {
+		t.Skipf("no app sources beside the core: %v", err)
+	}
+	rows := regexp.MustCompile(`NetworkSpec\("([a-z]+)"`).FindAllStringSubmatchIndex(string(raw), -1)
+	for i, m := range rows {
+		end := len(raw)
+		if i+1 < len(rows) {
+			end = rows[i+1][0]
+		}
+		id, row := string(raw[m[2]:m[3]]), string(raw[m[0]:end])
+		n, ok := registry[id]
+		if !ok {
+			continue
+		}
+		app := regexp.MustCompile(`liveLocation = Feature\.Yes`).MatchString(row)
+		if app != n.Caps.LiveLocationReceive.Supported {
+			t.Errorf("%s: NetworkSpecs liveLocation Yes = %v, core live_location_receive = %v", id, app, n.Caps.LiveLocationReceive.Supported)
+		}
 	}
 }

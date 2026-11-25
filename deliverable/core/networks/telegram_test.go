@@ -19,7 +19,7 @@ func TestTelegramKeepalive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := conn.(*telegram.TelegramConnector).Config
+	cfg := conn.(*tgConnector).Config
 	if cfg.Ping.IntervalSeconds < 365*24*60*60 {
 		t.Fatalf("gotd pings every %d s; it must effectively never send ping_delay_disconnect", cfg.Ping.IntervalSeconds)
 	}

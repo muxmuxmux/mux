@@ -10,7 +10,9 @@ those accounts.
 - `most` never automates sends. Every message is sent by a human action, except throttled broadcasts and
   scheduled sends the user created (see [outbound.md](outbound.md)). A suggested reply is sent only
   by the user's tap on it in a notification or long-press on its chip; `most` never sends one by
-  itself (see [suggested-replies.md](suggested-replies.md)).
+  itself (see [suggested-replies.md](suggested-replies.md)). A live location's updates are part of
+  the share the user started with Share, end at its chosen time or on Stop, and never start by
+  themselves; location data is never logged (see [location-sharing.md](location-sharing.md#privacy-and-safety)).
 - The learned reply bank is on by default. It is built on the device, in the background, from the
   user's own short sent messages and never leaves it: no upload, no sync, no logging of its phrases.
   It only suggests; a suggestion shows only when the model is confident, and nothing is sent until

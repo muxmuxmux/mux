@@ -155,6 +155,9 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 
 - Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.
   One that the network rejected keeps `send_status = failed` and is not applied.
+- A live location's newest point is one row of relation type `live` per live location (native ID
+  `most.live:<target>`), replaced by each update, so earlier points are not kept (see
+  [location-sharing.md](location-sharing.md#telegram-updates)).
 - A reply keeps its target in the Matrix content (`m.relates_to.m.in_reply_to`); the channel view
   reads the target's sender and summary from the store when it lists the reply.
 - The user's own messages carry a `send_status`: `pending`, `retrying`, `failed`, `sent`,

@@ -716,6 +716,8 @@ type Item struct {
 	// Via marks an item shown in a view that gathers it from its own conversation, such as a
 	// tracking chat or a trip (tracking.md "What is in a chat").
 	Via *ItemVia `json:"via,omitempty"`
+	// Live is set on a live location's start, with its newest point (location-sharing.md).
+	Live *LiveLocation `json:"live,omitempty"`
 }
 
 // ItemVia says where a gathered item comes from.
@@ -881,6 +883,9 @@ func scanItem(row interface{ Scan(...any) error }) (*Item, error) {
 		it.SenderIdentityID = &sender.Int64
 	}
 	it.Payload = json.RawMessage(payload)
+	if it.RelationType == "" {
+		it.Live = LiveOf(it.Payload, it.TS)
+	}
 	return &it, err
 }
 
@@ -1135,7 +1140,8 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 			EXISTS (SELECT 1 FROM most_item x WHERE x.relates_to = r.native_id AND x.relation_type = 'redaction'
 				AND x.send_status <> 'failed'),
 			r.relation_type = 'edit' AND json_valid(CAST(r.payload AS TEXT))
-				AND COALESCE(json_extract(CAST(r.payload AS TEXT), '$."com.beeper.dont_render_edited"'), 0) = 1
+				AND COALESCE(json_extract(CAST(r.payload AS TEXT), '$."com.beeper.dont_render_edited"'), 0) = 1,
+			CASE WHEN r.relation_type = 'live' THEN CAST(r.payload AS TEXT) ELSE '' END
 		FROM most_item r WHERE r.relates_to IN (`+placeholders+`) AND r.send_status <> 'failed' ORDER BY r.ts, r.id`, args...)
 	if err != nil {
 		return err
@@ -1145,7 +1151,8 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 	for rows.Next() {
 		var target, relType, summary, nativeID string
 		var fromMe, redacted, quiet bool
-		if err = rows.Scan(&target, &relType, &summary, &fromMe, &nativeID, &redacted, &quiet); err != nil {
+		var livePayload string
+		if err = rows.Scan(&target, &relType, &summary, &fromMe, &nativeID, &redacted, &quiet, &livePayload); err != nil {
 			return err
 		}
 		it := byNative[target]
@@ -1153,6 +1160,11 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 			continue
 		}
 		switch relType {
+		case RelationLive:
+			var u LiveLocation
+			if it.Live != nil && json.Unmarshal([]byte(livePayload), &u) == nil {
+				it.Live.mergeLive(&u)
+			}
 		case "edit":
 			// An edit marked com.beeper.dont_render_edited replaces the content without showing
 			// "edited" (chat-networks.md "Message features").

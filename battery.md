@@ -189,6 +189,21 @@ the core:
 - The policy's decision carries the grace as `nearby_reason`, such as "App closed 1 min ago → nearby
   features stop in 2 min", and as the `nearby` factor.
 
+## Live location
+
+Sharing a live location ([location-sharing.md](location-sharing.md#sending)) is the one feature
+that reads the phone's position repeatedly, and only while the user has a share running:
+
+- A foreground service of type `location` holds it, with its notification and **Stop**; it ends at
+  the share's end time at the latest.
+- It asks the platform's fused location provider for balanced power (network and Wi-Fi first,
+  GPS only when those are not enough), with a minimum distance of 25 m and a minimum interval of
+  30 s, so a phone lying still asks for nothing.
+- The core sends an update only after moving at least 25 m and at most once every 30 seconds, and
+  a heartbeat every 5 minutes while still, so the chat does not show the share as stale.
+- Receiving live locations costs nothing extra: Telegram's updates arrive on the connection that is
+  already open, and the Map and chat cards redraw only while on screen.
+
 ## Settings → Battery & background
 
 The page (see [views.md](views.md#settings)) has four parts, top to bottom. While it is open it

@@ -143,6 +143,9 @@ type Network struct {
 	// AppVisible, when set, tells the network's connector whether the app is on screen
 	// (core-api.md "app.visible"), for connections kept only while the app is open (irc.md).
 	AppVisible func(br *bridgev2.Bridge, visible bool)
+	// LiveLocation, when set, sends live locations (location-sharing.md "Sending"); only on the
+	// user's Share tap.
+	LiveLocation *LiveSender
 	// Caps is the network's row in the capabilities table (capabilities.go, networks.md),
 	// attached by register.
 	Caps Capabilities

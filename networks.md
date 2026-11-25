@@ -12,7 +12,8 @@ quietly lack a feature the others have.
 - **`NetworkSpecs`** (`deliverable/app/shared/.../NetworkSpecs.kt`) is the app's table: one row
   per network with its ID, name, kind, accent colour, channel rail group, and every optional UI
   feature as `Feature.Yes(how)` or `Feature.No(reason)`: the Connect code, reading its scanned
-  links, the Call option, and the Incognito page's note. Every field is required, so a new row
+  links, the Call option, the Incognito page's note, and what a live location card says where
+  most cannot follow one (`liveCard`). Every field is required, so a new row
   decides each one. The name (`networkLabel`), colour (`networkColor`), the Incognito note and the
   order of a person's identities on their profile are read from it. `NetworkSpecsTest` checks
   every row against the tables that stay in their own files: the glyph, the icon colours, the rail
@@ -43,6 +44,8 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 | `requests` | The network's pending requests reach the Requests view (see [requests.md](requests.md)). |
 | `wake` | The core checks the connection after the phone wakes, or the reason it needs none (see [battery.md](battery.md)). |
 | `directory` | The account's contacts or a user search feed the directory (see [directory.md](directory.md#directory-sources)). |
+| `live_location_receive` | A received live location keeps moving in the chat and on the Map (see [location-sharing.md](location-sharing.md#what-each-connector-does)). |
+| `live_location_send` | **Share live location** is offered: a start, updates and a stop (see [location-sharing.md](location-sharing.md#sending)). Where it is not, chats that take locations offer **Send current location**. |
 
 ## Adding a network
 
@@ -53,8 +56,8 @@ the step is forgotten.
 |---|---|---|
 | Docs: the network's own section or doc, linked from [README.md](README.md) and listed here | `chat-networks.md` or `<network>.md` | review |
 | Core registration, login flows, recommended flow | `deliverable/core/networks/<network>.go` (`register`) | `api_test.go` `networks.list` |
-| Core capabilities: broadcasts, requests, wake, directory | `networks/capabilities.go` `declared` | `TestEveryNetworkDeclaresEveryCapability` |
-| App row: name, kind, colour, rail group, Connect code and scan, Call option, Incognito note | `NetworkSpecs.kt` | `TestAppNetworkSpecsListEveryNetwork`, `NetworkSpecsTest` |
+| Core capabilities: broadcasts, requests, wake, directory, live location | `networks/capabilities.go` `declared` | `TestEveryNetworkDeclaresEveryCapability` |
+| App row: name, kind, colour, rail group, Connect code and scan, Call option, Incognito note, live card note | `NetworkSpecs.kt` | `TestAppNetworkSpecsListEveryNetwork`, `NetworkSpecsTest` |
 | Mark: the Simple Icons mark, or the app's own glyph | `BrandMarks.kt`, `Glyphs.kt` `networkGlyph` | `NetworkSpecsTest.everyNetworkHasItsNameColourMarkAndRailGroup` |
 | Icon colours: brand colour, backdrop, official mark | `NetworkColours.kt` `networkColours` | same |
 | Rail group (Chats, Social, Nearby…) | `RailGroups.kt` | same |
