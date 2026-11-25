@@ -516,6 +516,127 @@ off, doubling from 5 minutes to 2 hours.
   [chat-networks.md](chat-networks.md#notifications)) on the Tracking account's channel.
 - Nothing notifies during [Backfill](#backfill).
 
+## Android Live Updates
+
+On Android, a delivery on its day, a flight around its departure and, optionally, a scheduled ride
+get an ongoing notification that Android 16 and later can promote to a **Live Update**: pinned at
+the top of the shade and on the lock screen, always expanded, with a small **chip** in the status
+bar. On a Samsung phone with One UI 8 or later, the same promoted notification also shows in the
+**Now Bar** on the lock screen. These are not the [live updates from a tracking
+service](#live-updates) above, which only feed the card; a Live Update shows the card's state.
+
+### What gets one
+
+| Kind | Default | Starts | Ends |
+|---|---|---|---|
+| Delivery | on | the delivery is **Out for delivery**, or its expected day is today (the last day of a range) | **Delivered**, an **exception** or a cancellation, or the end of its day |
+| Flight | on | **check-in opens**: departure minus the airline's check-in window (see [Reminders](#reminders-and-notifications)); 4 hours before departure when the airline is not in `most`'s table and no check-in link is known | **30 minutes after landing** (the actual, else the estimated, else the scheduled arrival), or a cancellation |
+| Ride | off | **60 minutes before a scheduled ride's pick-up** | the pick-up time, the driver on the way (**Arriving**), Completed or a cancellation |
+
+- Only active, unarchived chats count, and only when the times are known: a flight needs its
+  departure instant, a ride its pick-up time.
+- An Out for delivery more than 18 hours old no longer counts, so a parcel stuck at that stage does
+  not keep a notification for days.
+- **Trips** get no Live Update of their own: the flight's covers the trip. Stays, rentals, trains,
+  buses, events and orders get none.
+- **Rides:** only rides booked ahead (Scheduled), never an on-demand ride. Once the driver is on
+  the way, Uber, Lyft and the other ride apps post their own Live Update; `most` ends its
+  countdown at that point (the Arriving status, or the pick-up time when no text says so), so the
+  two never show at once. It is off by default because the ride app's own notification usually
+  covers it.
+- **End states:** when a delivery is delivered, hits an exception or is cancelled, or a flight is
+  cancelled, while its Live Update shows, the notification turns into a normal, dismissible one for
+  **10 minutes**: "Delivered · UPS", the exception's latest line ("Delivery attempt failed · UPS"),
+  or "Cancelled". Android withdraws it at the end (`setTimeoutAfter`). An item that reaches its end state
+  without a Live Update showing gets none. Every other end withdraws the notification at once.
+- Android's guidance is that Live Updates are for imminent, user-started activities and that a
+  parcel is usually not one; `most` keeps deliveries to their day and makes each kind its own
+  switch for that reason.
+
+### What it shows
+
+- **Delivery:** the title is the card's lead ("Amazon: Wool socks"); the text is the stage and the
+  carrier ("Out for delivery · UPS", or "Arriving today · In transit · Canada Post"). Its
+  **progress** is a `ProgressStyle` bar of four equal segments between Ordered, Shipped, In
+  transit, Out for delivery and Delivered, with a point at each inner stage and a **truck**
+  tracker icon at the current stage. The **chip** reads the expected time when the expected window
+  is today with a time ("18:00", its end), else "Today".
+- **Flight before departure:** the title is the flight and route ("AC 856 YYZ→LHR"); the text is
+  the status, terminal, gate and boarding time ("On time · Terminal 1 · Gate D41 · Boards 09:10").
+  A delay of 15 minutes or more is the status with the new time ("Delayed 45 min · departs 10:25 ·
+  …"), and after a gate change the gate reads "Gate changed to D41". The **chip** shows the gate and the boarding time ("D41 9:10"), or the boarding
+  time alone without a gate. The **boarding time** is estimated as 30 minutes before the
+  (estimated, else scheduled) departure, local to the departure airport.
+- **Flight in the air:** "In the air · YYZ→LHR · lands 14:05", the plane tracker icon moving
+  along one bar from the departure to the arrival airport. The plane's place is **estimated on the phone** from the departure and arrival
+  instants: the elapsed share of the flight, from the actual or estimated times when known, else
+  the scheduled ones. No position is ever looked up. The chip shows the arrival time ("14:05").
+- **Flight landed:** "Landed · 14:12", the plane at the end, until 30 minutes after landing.
+- **Ride:** "Uber · pick-up 18:12 · Example St", a countdown to the pick-up as the chip (Android's
+  chronometer counting down) and a bar filling over the 60 minutes, with a car tracker icon.
+- Times are local to the airport or place, as on the card.
+- **Tapping** it opens that tracking chat. **Actions:** **Copy** the tracking number or booking
+  code (the card's copy value, through the same no-UI copy activity as one-time codes, marked
+  sensitive), and **Track** for a delivery with a carrier tracking page.
+- It is **silent**: its own channel, "Live updates", at default importance with no sound or
+  vibration (a minimum-importance channel cannot be promoted), and every update only alerts
+  once.
+- On a secure lock screen its public version names only the kind ("Delivery today", "Flight").
+
+### How it updates
+
+- The core lists the candidates with `tracking.live` and announces a `tracking.live` event
+  whenever Tracking changes (a new email or text, a service poll's result) and at each **live
+  tick**. The app then works out, at the current time, which items get a Live Update and what it
+  shows, and posts each one under the same notification ID (one per tracking chat), so an update
+  replaces it in place.
+- **Live ticks** move what changes with time alone: the plane, the countdown, the start and end of
+  a window. They are a **poll** under the wake policy (see [battery.md](battery.md#polls)), never
+  an exact alarm: due every **3 minutes** while an item is in or near its window (a flight
+  departing within 37 hours or landed within the hour, a delivery expected from yesterday to
+  tomorrow or out for delivery, a ride within two hours), so while the screen is on they run every
+  3 minutes, and while it is off at most at the 30-minute poll passes the phone makes anyway (only
+  on wake under Battery saver). With nothing in or near a window, or with Live Updates off, no tick
+  is due.
+- Android withdraws an ended notification on its own too: each one carries a timeout at its end
+  (`setTimeoutAfter`), so a flight's update leaves 30 minutes after landing even when no tick runs
+  then. **[unverified]** that Android honours the timeout for a promoted ongoing notification.
+- A Live Update the user **dismisses** (Android 14 and later let the user swipe ongoing
+  notifications away) is not posted again for that item until its window ends.
+
+### Rules it follows
+
+- **Profiles:** the tracking chat's profile decides as for a message (see
+  [views.md](views.md#profile-notifications)). When its profile is Off, muted or muted outside its
+  schedule at the time, there is no Live Update; Silent and Summarised still show one.
+- **Quiet hours:** Live Updates keep updating; they are silent anyway.
+- **Incognito** has no effect: a Live Update sends nothing and marks nothing read.
+- Nothing during [Backfill](#backfill) starts one by itself: it is the current state that counts,
+  so a flight found by the backfill that departs tomorrow starts at its check-in time.
+- Logs carry counts only ("Live updates: 1 delivery, 1 flight"), never titles, numbers or codes
+  (see [safety.md](safety.md)).
+
+### Android versions
+
+- **Android 16 and later:** the notification is a `Notification.ProgressStyle` with
+  `setShortCriticalText` for the chip and requests promotion with the `android.requestPromotedOngoing`
+  extra (`Notification.EXTRA_REQUEST_PROMOTED_ONGOING`, whose builder method
+  `setRequestPromotedOngoing` arrived only in Android 16 QPR2, API 36.1). The app holds
+  `android.permission.POST_PROMOTED_NOTIFICATIONS` (a normal permission, granted at install,
+  required from API 36.1). Promotion also needs: ongoing, a content title, no custom view, not a
+  group summary, not colorized, and a channel above minimum importance; the notification meets all
+  of them.
+- **The user's switch:** Android lets the user turn Live Updates off per app.
+  `NotificationManager.canPostPromotedNotifications()` reads it, and
+  `Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS` (with `EXTRA_APP_PACKAGE`) opens it. With it
+  off, the same notification is posted as an ordinary ongoing one.
+- **Android 10 to 15:** an ordinary ongoing notification with the same title, text, actions and a
+  plain progress bar (and the chronometer for a ride), without the chip, the tracker icon or
+  promotion.
+- **One UI:** One UI 8 and later bring promoted notifications into the Now Bar and the status-bar
+  chip, with no Samsung-specific API. Which `ProgressStyle` parts One UI draws, and whether Samsung
+  adds criteria of its own (Android lets makers do so), is **[unverified]** on the test phone.
+
 ## Archiving
 
 - A delivery is archived 2 days after it is delivered, a flight 1 day after it lands (or, without
@@ -633,6 +754,8 @@ window again with them.
   - **Reminders:** Check-in opens (on), Leave for the airport (off) with its lead time, Ride (off),
     Car pick-up
     (off) and Car return (off);
+  - **Android Live Updates** (see [Android Live Updates](#android-live-updates)) are set in
+    Settings → Notifications (see [views.md](views.md#notification-settings)), not here;
   - **Live updates for deliveries:** Off, AfterShip or Ship24, the key field, usage and budget;
   - **Live updates for flights:** Off, AviationStack or AeroAPI, the key field, usage and budget;
   - how to get each key, as in [Live updates](#live-updates).
@@ -669,7 +792,15 @@ See [data-model.md](data-model.md#tracking).
   month's usage, the budget and the last error.
 - `tracking.set`: `enabled`, `delivery_service` (`off`, `aftership`, `ship24`), `flight_service`
   (`off`, `aviationstack`, `aeroapi`), `checkin_reminder`, `leave_reminder`,
-  `leave_minutes`, `budgets` (by service). Answers `tracking.status`.
+  `leave_minutes`, `budgets` (by service), and the [Android Live Updates](#android-live-updates)
+  switches `live_updates` (on by default), `live_deliveries` (on), `live_flights` (on) and
+  `live_rides` (off), kept in the `tracking` preference scope. Answers `tracking.status`, which
+  carries them too.
+- `tracking.live`: the Live Update candidates (see [How it updates](#how-it-updates)), each with
+  its chat, kind, title, status and stage, the times its window and progress need (expected day,
+  departure and arrival instants and local times, pick-up), the gate, terminal, delay, copy value
+  and track link, the latest update's line, and `muted` when its profile is off; and the four
+  switches. Only kinds whose switch is on; empty while Tracking or Live Updates are off.
 - `tracking.set_key`: `service` and `key`; an empty key deletes it.
 - `tracking.rescan`: runs the backfill again.
 - `tracking.card`: `conversation_id` → the status card, or for a trip the trip card with its
@@ -680,7 +811,8 @@ See [data-model.md](data-model.md#tracking).
 - `tracking.trip_split` (`conversation_id`), `tracking.trip_join` (`conversation_id`,
   `into_conversation_id`) and `tracking.trip_candidates` (`conversation_id` of a trip).
 - `tracking.refresh`: `conversation_id` → polls its service now, within the budget.
-- Events: `tracking.changed` when a card, the active count or the status changes.
+- Events: `tracking.changed` when a card, the active count or the status changes;
+  `tracking.live` after such a change and at each live tick.
 
 ## Privacy and logging
 

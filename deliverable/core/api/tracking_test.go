@@ -92,4 +92,26 @@ func TestTrackingThroughTheAPI(t *testing.T) {
 	if v, _ := c.secrets.Get("tracking/ship24/key"); v != "k-123" {
 		t.Fatal("the key lives in the secret store")
 	}
+
+	// Android Live Updates (tracking.md "Android Live Updates"): the parcel delivered a moment ago is
+	// a candidate, for its short Delivered state; the switches come with it and turn it off.
+	var live TrackingLive
+	_ = json.Unmarshal(call(t, c, "tracking.live", nil), &live)
+	if !live.LiveUpdates || !live.LiveDeliveries || !live.LiveFlights || live.LiveRides {
+		t.Fatalf("live switches: %+v", live.LiveSettings)
+	}
+	if len(live.Entries) != 1 || live.Entries[0].ConversationID != convID || live.Entries[0].Status != "delivered" || live.Entries[0].Muted {
+		t.Fatalf("live entries: %+v", live.Entries)
+	}
+	if !st.LiveUpdates || st.LiveRides {
+		t.Fatalf("tracking.status carries the switches: %+v", st.Settings.LiveSettings)
+	}
+	_ = json.Unmarshal(call(t, c, "tracking.set", map[string]any{"live_updates": false}), &st)
+	_ = json.Unmarshal(call(t, c, "tracking.live", nil), &live)
+	if st.LiveUpdates || len(live.Entries) != 0 {
+		t.Fatalf("live updates off: %+v %+v", st.Settings.LiveSettings, live.Entries)
+	}
+	if c.nextLiveTick() != 0 {
+		t.Fatal("no live tick while Live Updates are off")
+	}
 }
