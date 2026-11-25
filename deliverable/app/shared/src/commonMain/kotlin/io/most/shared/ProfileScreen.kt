@@ -21,6 +21,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -28,6 +29,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -99,8 +102,8 @@ fun recentLine(item: Item): String {
 }
 
 /**
- * The contact profile (views.md "Contact profile"): a compact header with Message and Call, the ⋮
- * menu with everything secondary, and the sections in their fixed order, each a collapsible card.
+ * The contact profile (views.md "Contact profile"): header actions, the ⋮ menu, and the sections
+ * in their fixed order, each a collapsible card.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,10 +128,16 @@ fun ProfileScreen(
     onOpenPhotos: (personId: Long, name: String) -> Unit = { _, _ -> },
 ) {
     var person by remember { mutableStateOf<PersonDetail?>(null) }
-    var groups by remember { mutableStateOf<List<Conversation>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var translating by remember { mutableStateOf(false) }
+    var showingRemoteImages by remember { mutableStateOf(false) }
+    var loadsRemoteImages by remember(personId) { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val graphOn = LocalGraph.current?.state == "on"
+    var keep by remember(personId, graphOn) { mutableStateOf<GraphKeep?>(null) }
+    var changingKeep by remember(personId, graphOn) { mutableStateOf(false) }
     // The person's email addresses, for the default send channel's Change menu.
     var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
     // The hub thread's state and whether every chat is muted, for the ⋮ menu.
@@ -143,7 +152,6 @@ fun ProfileScreen(
     suspend fun load() {
         val p = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
         person = p
-        groups = try { api.personGroups(personId) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
         emails = try { api.emailAddresses(personId) } catch (e: Exception) { e.rethrowCancellation(); emails }
         thread = if (p.isSelf || p.threadId.isBlank()) null
         else try { api.threadState(p.threadId) } catch (e: Exception) { e.rethrowCancellation(); thread }
@@ -175,9 +183,40 @@ fun ProfileScreen(
         return
     }
     val p = person
+    LaunchedEffect(api, p?.id) {
+        if (p != null) {
+            loadsRemoteImages = try { api.emailRemoteImagesPerson(p.id).alwaysRemote } catch (e: Exception) {
+                e.rethrowCancellation()
+                false
+            }
+        }
+    }
+    LaunchedEffect(api, p?.id, graphOn) {
+        if (p != null && !p.isSelf && graphOn) {
+            keep = try { api.graphKeep(p.id) } catch (e: Exception) {
+                e.rethrowCancellation()
+                null
+            }
+        }
+    }
+    fun changeKeep(change: suspend () -> GraphKeep) {
+        if (changingKeep) return
+        changingKeep = true
+        scope.launch {
+            try {
+                keep = change()
+                error = null
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = e.message
+            } finally {
+                changingKeep = false
+            }
+        }
+    }
     val rows = remember(p?.identities) { identityRows(p?.identities.orEmpty()) }
     val clipboard = LocalClipboardManager.current
-    Scaffold(topBar = {
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         TopAppBar(
             title = { Text("Contact") },
             navigationIcon = { BackIconButton(onBack) },
@@ -188,6 +227,8 @@ fun ProfileScreen(
                         chats = p.channels.count { it.network !in EmailNetworks }, muted = muted,
                         archived = thread?.archived == true, reminder = thread?.reminder,
                         identityRows = rows.size, canShare = onShare != null,
+                        canTranslate = p.channels.isNotEmpty() && LanguageTools.translation.available,
+                        loadsRemoteImages = loadsRemoteImages,
                         selfMarked = p.selfMarked.size, selfFromAccounts = p.isSelf && p.identities.any { it.id !in p.selfMarked },
                     ))
                     ProfileMenuButton(menu) { a ->
@@ -203,9 +244,14 @@ fun ProfileScreen(
                             ProfileAction.Unmute -> act { api.muteChats(chatIds, false) }
                             ProfileAction.Snooze -> threadActions.dialog = p.threadId to (0L to ThreadDialog.Snooze)
                             ProfileAction.Unsnooze, ProfileAction.ClearSnooze -> act { api.clearReminder(p.threadId) }
-                            ProfileAction.Archive -> act { api.archive(p.threadId) }
-                            ProfileAction.Unarchive -> act { api.unarchive(p.threadId) }
+                            ProfileAction.Archive -> act {
+                                thread = api.archive(p.threadId)
+                                scope.launch { snackbar.showSnackbar("Conversation moved to Archived in the hub.") }
+                            }
+                            ProfileAction.Unarchive -> act { thread = api.unarchive(p.threadId) }
                             ProfileAction.Labels -> threadActions.dialog = p.threadId to (0L to ThreadDialog.Labels)
+                            ProfileAction.Translation -> translating = true
+                            ProfileAction.RemoteImages -> showingRemoteImages = true
                             // This is me (people.md "Marking yourself"): the person's identities become the user's own.
                             ProfileAction.ThisIsMe -> act { api.markSelf(personId = p.id) }
                             // This isn't me removes the user's own marks; marks from accounts stay.
@@ -229,25 +275,28 @@ fun ProfileScreen(
         storyAt?.let { i -> StoryViewer(api, p.displayName, stories, i, onDismiss = { storyAt = null }) }
         val content = ProfileContent(
             isSelf = p.isSelf, recent = recent.size, identityRows = rows.size,
-            reachable = p.newChats.count { it.available }, graphOn = LocalGraph.current?.state == "on",
+            reachable = p.newChats.count { it.available }, graphOn = graphOn,
             aboutFacts = facts.count { it.predicate != "photo_place" }, places = facts.count { it.predicate == "photo_place" },
-            googlePhotos = p.identities.any { it.network == "gphotos" }, groups = groups.size,
-            channels = p.channels.size + emails.size,
+            googlePhotos = p.identities.any { it.network == "gphotos" },
         )
+        val sections = profileSections(content)
         val summary = if (p.isSelf) "You · Settings › People & contacts › My addresses"
         else profileSummary(facts, p.networks.map { networkLabel(it) })
         // One column, edge to edge on a phone and at most 720 dp wide, centred, on a wide window.
         LazyColumn(Modifier.padding(padding).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             item(key = "header") {
                 Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
-                    ProfileHeader(api, p, emails, summary, stories, onStory = { storyAt = it }, onReload = { scope.launch { load() } },
-                        onMessage = { onMessage(p.id) }, onOpenConversation = onOpenConversation)
-                    GraphStoriesStrip(api, stories) { storyAt = it }
+                    ProfileHeader(
+                        api, p, emails, summary, stories, onStory = { storyAt = it }, onReload = { scope.launch { load() } },
+                        onMessage = { onMessage(p.id) }, starred = keep?.starred, starEnabled = !changingKeep,
+                        onStar = { on -> changeKeep { api.graphStar(p.id, on) } },
+                    )
+                    if (ProfileSection.Connections !in sections) GraphStoriesStrip(api, stories) { storyAt = it }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
                     Spacer(Modifier.height(8.dp))
                 }
             }
-            for (section in profileSections(content)) {
+            for (section in sections) {
                 item(key = section.name) {
                     Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
                         when (section) {
@@ -264,7 +313,14 @@ fun ProfileScreen(
                                     onPickOnMap = onPickLocation)
                                 GraphGitHub(api, p.id)
                                 GraphLifeEvents(api, p.id, onOpenConversation)
-                                GraphKeepRow(api, p.id)
+                                keep?.let { current ->
+                                    GraphKeepRow(current, enabled = !changingKeep, onAction = { action, lastTs ->
+                                        changeKeep {
+                                            api.graphAct(current.key, action, lastTs)
+                                            api.graphKeep(p.id)
+                                        }
+                                    }, onCadence = { days -> changeKeep { api.graphCadence(p.id, days) } })
+                                }
                             }
                             // Photos with <name> (google-photos.md "Photos with a person").
                             ProfileSection.Photos -> ProfileCard(section, action = {
@@ -278,14 +334,11 @@ fun ProfileScreen(
                                 GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate == "photo_place" },
                                     onPhotoMap = { city -> onOpenPhotoMap(city, p.id, p.displayName) })
                             }
-                            ProfileSection.Connections -> ProfileCard(section) {
-                                GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile)
-                                SharedGroups(api, groups, onOpenConversation)
-                            }
-                            ProfileSection.Trips -> {}
-                            ProfileSection.Preferences -> ProfileCard(section) {
-                                RemoteImagesProfileRow(api, p.id)
-                                TranslationSettingsSection(api, p.channels.map { it.id })
+                            ProfileSection.Connections -> Column {
+                                ProfileCard(section) {
+                                    GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile)
+                                }
+                                GraphStoriesStrip(api, stories) { storyAt = it }
                             }
                         }
                     }
@@ -295,6 +348,27 @@ fun ProfileScreen(
         }
     }
     threadActions.Dialogs()
+
+    if (p != null && translating && p.channels.isNotEmpty()) {
+        ContactTranslationDialog(api, p.channels.map { it.id }, onDismiss = { translating = false })
+    }
+    if (p != null && showingRemoteImages) {
+        AlertDialog(
+            onDismissRequest = { showingRemoteImages = false },
+            title = { Text("Remote images") },
+            text = { Text("Remote images: always load") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showingRemoteImages = false
+                    act {
+                        loadsRemoteImages = api.emailRemoteImagesPerson(p.id, revoke = true).alwaysRemote
+                        EmailRenderCache.clearPrepared()
+                    }
+                }) { Text("Revoke") }
+            },
+            dismissButton = { TextButton(onClick = { showingRemoteImages = false }) { Text("Cancel") } },
+        )
+    }
 
     if (renaming && p != null) {
         var name by remember { mutableStateOf(p.displayName) }
@@ -328,7 +402,7 @@ private fun ProfileMenuButton(groups: List<List<ProfileAction>>, onAction: (Prof
     }
 }
 
-/** The header (views.md "Header"): picture, name, summary line, then Message and Call. */
+/** The header (views.md "Header"): picture, name, summary line, then actions. */
 @Composable
 private fun ProfileHeader(
     api: Api,
@@ -339,7 +413,9 @@ private fun ProfileHeader(
     onStory: (Int) -> Unit,
     onReload: () -> Unit,
     onMessage: () -> Unit,
-    onOpenConversation: (Long, String) -> Unit,
+    starred: Boolean?,
+    starEnabled: Boolean,
+    onStar: (Boolean) -> Unit,
 ) {
     var choosingPhoto by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -365,7 +441,14 @@ private fun ProfileHeader(
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.Top) {
             // No Message without a way to write: a person known only from Google Photos has none.
-            if (canMessage(p, emails)) MessageAction(p, onMessage, onOpenConversation)
+            if (canMessage(p, emails)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    FilledTonalIconButton(onClick = onMessage, modifier = Modifier.size(48.dp)) {
+                        Icon(Glyphs.Chat, contentDescription = "Message", modifier = Modifier.size(22.dp))
+                    }
+                    ProfileActionLabel("Message")
+                }
+            }
             val options = remember(p.identities) { callOptions(p.identities) }
             val dial = rememberDialer()
             if (options.any { it.link.isNotBlank() || (it.dial.isNotBlank() && dial != null) }) {
@@ -380,36 +463,17 @@ private fun ProfileHeader(
                     ProfileActionLabel("Call")
                 }
             }
-        }
-    }
-}
-
-/** Message: opens the person view; with several 1:1 channels, ▾ picks one network's channel. */
-@Composable
-private fun MessageAction(p: PersonDetail, onMessage: () -> Unit, onOpenConversation: (Long, String) -> Unit) {
-    var picking by remember { mutableStateOf(false) }
-    val accounts = LocalAccounts.current
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalIconButton(onClick = onMessage, modifier = Modifier.size(48.dp)) {
-                Icon(Glyphs.Chat, contentDescription = "Message", modifier = Modifier.size(22.dp))
-            }
-            if (p.channels.size > 1) Box {
-                IconButton(onClick = { picking = true }, modifier = Modifier.size(28.dp)) {
-                    Icon(Glyphs.ArrowDown, contentDescription = "Choose a network", modifier = Modifier.size(16.dp))
-                }
-                DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
-                    for (c in p.channels) {
-                        val name = networkWithAccount(accounts, c.network, c.accountId) +
-                            if (p.channels.count { it.network == c.network && it.accountId == c.accountId } > 1 && c.title.isNotBlank()) " · ${c.title}" else ""
-                        DropdownMenuItem(leadingIcon = { NetworkIcon(c.network, 18) },
-                            text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            onClick = { picking = false; onOpenConversation(c.id, p.displayName) })
+            if (starred != null) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    FilledTonalIconToggleButton(checked = starred, onCheckedChange = onStar, enabled = starEnabled,
+                        modifier = Modifier.size(48.dp)) {
+                        Icon(ProfileIcons.Star, contentDescription = if (starred) "Unstar" else "Star",
+                            modifier = Modifier.size(22.dp))
                     }
+                    ProfileActionLabel(if (starred) "Starred" else "Star")
                 }
             }
         }
-        ProfileActionLabel("Message")
     }
 }
 
@@ -554,32 +618,5 @@ private fun DefaultChannelRow(api: Api, p: PersonDetail, emails: List<EmailAddre
             }
         }
         if (d != null) TextButton(onClick = { act { api.setDefaultChannel(p.id, null) } }) { Text("Clear default") }
-    }
-}
-
-/** Shared groups (views.md "Sections"): the five newest, with See all. */
-@Composable
-private fun SharedGroups(api: Api, groups: List<Conversation>, onOpenConversation: (Long, String) -> Unit) {
-    if (groups.isEmpty()) return
-    var all by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth()) {
-        ProfileSubheading("Shared groups")
-        for (g in if (all) groups else groups.take(5)) {
-            Row(
-                Modifier.fillMaxWidth().clickable { onOpenConversation(g.id, g.title) }.padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Avatar(g.title, g.network, g.avatar, api, size = 32)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(g.title.ifBlank { "Unnamed group" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(networkLabel(g.network), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                FriendlyTime(g.lastActivityTs, style = MaterialTheme.typography.labelSmall)
-            }
-        }
-        if (groups.size > 5) TextButton(onClick = { all = !all }, modifier = Modifier.padding(start = 4.dp)) {
-            Text(if (all) "Show fewer" else "See all ${groups.size}")
-        }
     }
 }

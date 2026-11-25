@@ -324,10 +324,10 @@ through a connection it holds, and the profile plays them.
 ## On the profile
 
 Graph has no feed of its own. What it knows about a person shows on their contact profile (see
-[views.md](views.md#sections)) while Graph is on: the stories strip under the header; About, Life
-events and Keep in touch in the profile's About section; the places together in Places; and the
-connections graph in Connections. With Graph off or paused, or the person hidden from Graph, none of
-it is there.
+[views.md](views.md#sections)) while Graph is on. The connections graph follows the header actions,
+then the stories strip. The profile's About section shows facts, Life events and Keep in touch.
+Places shows the places together. With Graph off or paused, or the person hidden from Graph, these
+sections are hidden.
 
 - People in the `directory` tier (see [people.md](people.md#tiers-and-directory-identities)) and
   the user's own person get no Graph sections, except About on the user's own profile. A person
@@ -408,10 +408,10 @@ with **See all**.
 
 ### Keep in touch
 
-- **Star** (or **Unstar**) and **Keep in touch**: Automatic, every week, 2 weeks, month, 3 months,
-  6 months, year, or Never. Both are the user's ops, kept by identity, so they follow the person
-  through merges.
-- Under them, the person's rhythm in words: "You usually talk every 2 weeks; last 4 months ago",
+- The profile header's **Star** button toggles the person's star. **Keep in touch** sets the
+  cadence to Automatic, every week, 2 weeks, month, 3 months, 6 months, year, or Never. Both are the
+  user's ops, kept by identity, so they follow the person through merges.
+- Keep in touch shows the person's rhythm in words: "You usually talk every 2 weeks; last 4 months ago",
   and, when they are **fading** or **due**, a line saying so with **Snooze a month** and **Fine as
   it is**.
 - **Rhythm and fading.** A person's messages, calls and emails in their person thread are grouped

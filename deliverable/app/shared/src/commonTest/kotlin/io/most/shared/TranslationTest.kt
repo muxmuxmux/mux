@@ -91,6 +91,33 @@ class TranslationTest {
     }
 
     @Test
+    fun theContactLanguagePairAppliesInBothDirectionsWithIndependentSwitches() = runTest {
+        val (core, st, _) = setup()
+        val settings = ContactTranslationSettings("en", "sk", alwaysIncoming = false, alwaysOutgoing = true)
+        val conversations = listOf(7L, 8L)
+        for (id in conversations) st.saveConversationPrefs(id, settings.preferences("mn"))
+        for (id in conversations) {
+            val prefs = core.prefs.getValue(id)
+            assertEquals("en", prefs[TranslatePrefs.INCOMING_TO])
+            assertEquals("en", prefs[TranslatePrefs.SEND_FROM])
+            assertEquals("sk", prefs[TranslatePrefs.INCOMING_FROM])
+            assertEquals("sk", prefs[TranslatePrefs.SEND])
+            assertNull(prefs[TranslatePrefs.INCOMING])
+            assertEquals(settings, ContactTranslationSettings.from(prefs))
+        }
+
+        val detected = settings.copy(theirLanguage = null, alwaysIncoming = true, alwaysOutgoing = false)
+        st.saveConversationPrefs(7, detected.preferences("mn"))
+        val prefs = core.prefs.getValue(7)
+        assertNull(prefs[TranslatePrefs.INCOMING_FROM])
+        assertNull(prefs[TranslatePrefs.SEND_LAST])
+        assertNull(prefs[TranslatePrefs.SEND])
+        assertEquals("1", prefs[TranslatePrefs.INCOMING])
+        assertEquals(detected, ContactTranslationSettings.from(prefs))
+        assertEquals(settings, ContactTranslationSettings.from(core.prefs.getValue(8)))
+    }
+
+    @Test
     fun alwaysTranslateIncomingSkipsOwnMessagesAndRunsOnce() = runTest {
         val (core, st, tr) = setup()
         tr.installed += listOf("en", "sk")
