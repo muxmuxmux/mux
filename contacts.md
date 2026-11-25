@@ -84,3 +84,9 @@ Each chat account's own contact list (WhatsApp's synced address book, Telegram c
 Messages' phone contacts, Slack workspace members) and the user's own LinkedIn and Facebook exports
 are imported as described in [directory.md](directory.md). An export is stored as contact cards, on
 the contacts networks `linkedinexport` and `fbexport`.
+
+## Google Photos names
+
+The names the user gave face groups in Google Photos arrive from Takeout exports as identities on
+the `gphotos` network, not as contact cards: they carry no phone or email, and a name alone never
+merges, so they are only suggested (see [google-photos.md](google-photos.md)).

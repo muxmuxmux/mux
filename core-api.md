@@ -96,6 +96,15 @@ It also offers the actions the hub, person view and merge screens need:
 - contact directories (see [directory.md](directory.md)): the People directory list (filtered by
   network, account, origin and tier, paged), each account's directory status and mode, setting the
   mode, a profile refresh, removing an account's synced contacts, and importing an export file
+- Google Photos (see [google-photos.md](google-photos.md)): `gphotos.status` (the import status,
+  each part's progress, the settings and the export emails waiting with their part links and
+  expiry), `gphotos.download` (one part's URL with the in-app browser's cookies and user agent,
+  held in memory only), `gphotos.import` (an archive at a path, such as `/proc/self/fd/<n>` for a
+  picked or watched file, opened before the call returns), `gphotos.folder` (the watched folder's
+  listing; answers which parts to read), `gphotos.network` (metered or not), `gphotos.retry`,
+  `gphotos.cancel`, `gphotos.set_settings`, `gphotos.match_local` (MediaStore images to match),
+  `gphotos.avatars` (a person's solo photos on the phone), and `gphotos.forget`; the event
+  `gphotos.changed` when progress or the index changes
 - new conversations (see [views.md](views.md#new-conversation)): the start-chat and group-creation
   capabilities of each network, starting a 1:1 with an identity, and creating a group from
   identities on one network

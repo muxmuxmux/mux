@@ -47,6 +47,13 @@ those accounts.
   creates a Reddit app or uses Reddit's Data API, accepts or declines a chat request only on the
   user's tap in Requests, never starts chats, never leaves rooms, blocks or reports anyone, and never signs out other Reddit sessions. It talks
   only to Reddit's chat homeserver and the chat page, as the web client does.
+- Google Takeout downloads (see [google-photos.md](google-photos.md)) use the Google sign-in the
+  user makes in the in-app browser on Google's own page. `most` reads that browser's cookies only to
+  fetch the export's parts, keeps them in memory for that download only, and never stores, logs or
+  sends them anywhere but Google's download host. They are a full sign-in to the user's Google
+  account, and the sign-in step says so. `most` never asks Takeout for an export, never changes the
+  schedule, and never touches Google Photos itself. It keeps no photo: only the index of when,
+  which city and the names the user gave, and it never computes face embeddings.
 - Signal is linked only by the user, as a linked device (Signal > Settings > Linked devices), the
   way Signal Desktop is. `most` never registers as the primary device, which would move the user's
   number off their phone, and never offers or starts such a flow. It never unlinks devices.

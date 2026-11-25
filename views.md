@@ -1342,6 +1342,9 @@ and from the picture on a group's profile for that group.
   pinched to zoom, with **Use photo** and **Cancel**. The square crop is stored on the device as a
   local media file and never uploaded.
 - **Take photo** takes one with the camera, then the same crop screen.
+- **From Google Photos**: the person's photos on the phone in which they are the only person tagged
+  in Google Photos, newest first (see [google-photos.md](google-photos.md#avatars)). Picking one
+  opens the same crop screen, framed on the face that on-device face detection finds.
 - Tapping a candidate, or Use photo, applies at once and closes the screen.
 
 ### All activity
@@ -2209,6 +2212,10 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
   opt-in while it is not (see [contacts.md](contacts.md#phone-contacts-on-android-p1)).
 - The global **Search networks while typing** switch, on by default.
 - One status line per account's directory.
+- **Google Photos**: opens the Google Photos screen (see
+  [google-photos.md](google-photos.md#settings)): the export card when an export is ready, the
+  import status, Wi-Fi only, the watched folder, Import now, Import an export file…, Delete after
+  reading, the phone-photo and avatar switches, Forget Google Photos data and the privacy note.
 
 ## Connect
 
