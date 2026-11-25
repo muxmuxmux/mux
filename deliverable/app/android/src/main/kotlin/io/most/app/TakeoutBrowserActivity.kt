@@ -117,11 +117,13 @@ class TakeoutBrowserActivity : ComponentActivity() {
         // the navigation bar and the keyboard pad the rest, so the password field stays above the
         // keyboard in any orientation. The keyboard being up collapses the panel to a slim bar.
         root.setOnApplyWindowInsetsListener { v, insets ->
-            val i = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout() or
-                android.view.WindowInsets.Type.ime())
+            val c = androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(insets, v)
+            val i = c.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout() or
+                androidx.core.view.WindowInsetsCompat.Type.ime())
             v.setPadding(i.left, 0, i.right, i.bottom)
             state.topInsetPx = i.top
-            state.update { it.copy(typing = insets.isVisible(android.view.WindowInsets.Type.ime())) }
+            val typing = c.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
+            if (typing != state.input.typing) state.update { it.copy(typing = typing) }
             insets
         }
         setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
