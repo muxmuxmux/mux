@@ -137,13 +137,14 @@ func parts(ctx context.Context, db *sql.DB, where string, args ...any) ([]*Part,
 
 // RecoverParts settles parts left reading, waiting or queued by an app that stopped: a downloaded
 // part waits for the user to sign in again (its cookies were only in memory), any other part is
-// queued to be read again. It reports how many it changed.
+// queued to be read again. A downloaded part the user stopped stays stopped: it asks for nothing
+// until it is handed over again. It reports how many it changed.
 func RecoverParts(ctx context.Context, st *store.Store, now time.Time) (int, error) {
 	res, err := st.DB.ExecContext(ctx, `UPDATE most_gphotos_part SET
 		state = CASE WHEN origin = ? THEN ? ELSE ? END,
 		error = CASE WHEN origin = ? THEN 'Stopped when the app closed; open the export in most again to continue' ELSE 'Stopped when the app closed' END,
-		updated_ts = ? WHERE state IN (?, ?, ?)`,
-		OriginDownload, StateSignIn, StateQueued, OriginDownload, now.UnixMilli(), StateReading, StateWaiting, StateQueued)
+		updated_ts = ? WHERE state IN (?, ?, ?) AND NOT (origin = ? AND error = 'Stopped')`,
+		OriginDownload, StateSignIn, StateQueued, OriginDownload, now.UnixMilli(), StateReading, StateWaiting, StateQueued, OriginDownload)
 	if err != nil {
 		return 0, err
 	}

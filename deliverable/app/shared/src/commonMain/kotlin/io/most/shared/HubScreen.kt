@@ -122,21 +122,19 @@ fun HubScreen(
     var accounts by remember { mutableStateOf<List<Account>>(snapshot?.accounts.orEmpty()) }
     var answered by remember { mutableStateOf(false) }
     var suggestionCount by remember { mutableStateOf(0) }
-    // Google Photos waiting for a new sign-in counts as a failing account (views.md "Failing accounts").
-    var gphotosSignIn by remember { mutableStateOf(false) }
-    val hasGPhotos = accounts.any { it.network == GPhotosNetwork }
-    LaunchedEffect(api, hasGPhotos) {
-        if (!hasGPhotos) { gphotosSignIn = false; return@LaunchedEffect }
-        val changed = Channel<Unit>(CONFLATED).apply { trySend(Unit) }
-        launch { api.client.events.collect { if (it.type() == "gphotos.changed") changed.trySend(Unit) } }
-        // Progress events arrive often while a part is read: look at most every 30 seconds.
-        for (u in changed) {
-            gphotosSignIn = try { gphotosNeedsSignIn(api.gphotosStatus()) } catch (e: Exception) { e.rethrowCancellation(); gphotosSignIn }
-            delay(30_000)
+    // Accounts that need attention, as the core decides them (views.md "Failing accounts"): read
+    // again on every account or Google Photos change, every five minutes for a connection that stays
+    // down, and each time the hub shows again, such as back from Accounts.
+    LaunchedEffect(api) {
+        val again = Channel<Unit>(CONFLATED).apply { trySend(Unit) }
+        launch { api.client.events.collect { if (it.type() in AccountListEvents) again.trySend(Unit) } }
+        launch { while (true) { delay(5 * 60_000L); again.trySend(Unit) } }
+        for (u in again) {
+            try { accounts = api.accounts() } catch (e: Exception) { e.rethrowCancellation() }
+            delay(2_000) // Google Photos progress arrives often while a part is read
         }
     }
-    val seenStates = remember(accounts) { AccountStateWatch.observe(accounts, nowMillis()) }
-    val failingCount = failingAccountCount(accounts, seenStates, MinuteClock.now, gphotosSignIn)
+    val failingCount = failingAccountCount(accounts)
     var error by remember { mutableStateOf<String?>(null) }
     // The query, filters and channel live in [chrome], so they survive opening a thread (views.md).
     var filter by chrome::filter

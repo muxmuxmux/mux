@@ -200,39 +200,53 @@ Telegram accounts.
 
 ## Accounts page
 
-The Accounts page (reached from Settings → Accounts and from the channel rail's **+**) is grouped by
-network.
+The Accounts page (reached from Settings → Accounts, the hub's "…" menu and the channel rail's **+**)
+is a short list that scans at a glance: one tight row per account, grouped like the channel rail.
 
-- Each network that has an account is a card. Its header shows the network's icon and name in a
-  larger size, and opens the network's settings. Then each account with its health badge, its label
-  (the user's name for it, or the network's account name) and how long the state has held in
-  friendly words ("Connected · 2 hours"). The card ends with a small, plain **Add account** row in
-  the text colour, not a coloured button. Tapping an account opens its settings.
-- Networks without an account are listed compactly at the bottom under **Add a network**, one row
-  each; tapping a row opens its sign-in methods.
-- **Google Photos** is a card of its own once its account exists, and **Google Photos (Takeout
-  exports)** under **Add a network** before that, which starts the Setup wizard instead of a sign-in; its
-  account's line is the photo index in numbers, and tapping it opens the Google Photos page (see
-  [google-photos.md](google-photos.md#on-the-accounts-page)). When a new export waits because Google
-  wants a new sign-in (the stored session expired, or Google asks for the password again), the
-  account is in the usual red "needs sign-in" state with **Sign in again**, which opens the Takeout
-  browser at Google's sign-in for that account with its address prefilled; once signed in, the
-  stored session is replaced and the export resumes by itself (see
+- **One row per account**, about 56 dp, with no card around it: the network's logo, the account's
+  name (the user's label, else the network's account name or handle), a short status (a green,
+  amber, red or grey dot and a few words, such as "Connected", "Reconnecting" or "Logged out by the
+  network"), and a chevron. Tapping the row opens the account's settings, which also link to the
+  network's settings; Google Photos opens its own page (see
+  [google-photos.md](google-photos.md#on-the-accounts-page)).
+- **Groups** follow the rail's network groups, in its order: Phone (call history, phone contacts,
+  scanned codes and calendars), Chats, Social, Email, GitHub, Nearby, then Photos and Tracking. Each
+  is a section header with its count ("Chats · 7") and a summary dot: red while one of its accounts
+  [needs attention](#needs-attention), amber while one is connecting, otherwise green (grey when
+  every account in it is). Tapping the header folds or unfolds the group. A group with an account
+  that needs attention starts unfolded, the others folded; the user's choice for each group is
+  remembered.
+- **Needs attention** is pinned above every group while any account needs it: "Needs attention ·
+  2", then each of those accounts' rows with its one-tap fix in place of the chevron (**Log in
+  again**, **Reconnect**, **Use phone contacts**, **Sign in again**). Those accounts also stay in
+  their group, red. The count is the same as the hub's **Accounts** badge.
+- **Add an account** is a folded section at the bottom, also opened by the **+** in the top bar. It
+  lists every network one signs in to (one with an account already adds another), then Bitchat,
+  LocalSend, KDE Connect, Google Photos (Takeout exports) and Tracking while they have no account,
+  and the phone's own sources to opt in to (call history, Quick Share arrivals, phone calendar).
+  Tapping a network opens its sign-in methods; Google Photos starts the guided export setup.
+  Networks without an account never mix with the real accounts.
+- **Search**: once there are more than 8 accounts, a small field above the list filters them by
+  name, label or network, and unfolds every group with a match.
+- **Google Photos sign-in.** When a new export waits because Google wants a new sign-in (the stored
+  session expired, or Google asks for the password again), the Google Photos account is in the usual
+  red "needs sign-in" state with **Sign in again**, which opens the Takeout browser at Google's
+  sign-in for that account with its address prefilled; once signed in, the stored session is
+  replaced and the export resumes by itself (see
   [google-photos.md](google-photos.md#the-stored-google-session)). There is no separate
   notification or reminder for it.
 - The Logs action stays in the top bar.
 - **Issues are shown inline, only when there is one.** There is no connection doctor entry or page.
-  - An account in trouble (a red badge) shows its error text under its row, with the fix as a small
-    button on the row: **Log in again** when the fix is to sign in again (it opens the sign-in
-    methods), otherwise **Reconnect** where the account can reconnect.
-  - A network that failed to start shows the failure on its card with **View logs**.
+  - A network that failed to start shows a warning row at the top with **View logs**.
   - The phone's background checks (see [Background checks](#background-checks-android)) that fail
     each show at the top as a short warning row: what is wrong, one line on why it matters, and the
     button that opens the setting that fixes it. Nothing shows while every check passes.
+- The page uses the theme's colours in light and dark, and fits a 360 dp wide phone without
+  horizontal scrolling: long names end in an ellipsis.
 
 ### Sign-in methods
 
-**Add account** never shows the methods inline. It opens a sheet listing the network's methods with
+Adding an account never shows the methods inline. It opens a sheet listing the network's methods with
 the recommended one first, marked **Recommended**, with a one-line reason. The recommendation comes
 from the core's network list (each flow has `recommended` and `reason`):
 
@@ -343,9 +357,8 @@ Each account has a settings screen with:
   the account is logged out or in error. It names the state in words and says since when it holds.
 - A red badge also shows the network's error message, and says when the fix is to log in again.
 - A network that failed to start shows the failure on its Accounts card.
-- An account whose badge is red, or amber for more than 30 minutes, counts as failing: the hub's
-  "…" button shows a red dot and its **Accounts** entry the number of failing accounts (see
-  [views.md](views.md#failing-accounts)).
+- The badge is red exactly while the account [needs attention](#needs-attention), with its reason
+  in a few words; a red state the rule does not count (a network installed with no login) is grey.
 - A Google Messages account is titled "Google Messages (SMS/RCS)", with "paired via" and the
   Google account as its subtitle, so it does not read as an email account.
 - A Slack account is named by its workspace, for example "Slack · Acme", without the user's email
@@ -364,6 +377,29 @@ Each account has a settings screen with:
 - An IRC account is named "<nick> on <network>". While its connection is closed because `most` is
   not open (see [irc.md](irc.md#battery-and-connection)), it is grey with "Paused while most is
   closed"; a refused password or certificate is red with "log in again".
+
+## Needs attention
+
+An account **needs attention** when the user has to act for it to work again. The core decides it,
+one rule for every screen, and sends it with the account: a reason in a few words and the one fix
+the row offers. The hub's "…" dot and its **Accounts** count (see
+[views.md](views.md#failing-accounts)) and the Accounts page's red rows all show the same accounts.
+
+- **Logged out** or **logged out by the network**: fix **Log in again**.
+- **Error**: fix **Reconnect**, where the account can reconnect.
+- **Contacts access off**: fix **Use phone contacts**. **Access off** has no button.
+- **Not connected for 2 h**: connecting, reconnecting or waiting for the network for more than 30
+  minutes, timed from when the core first saw that state since it started; fix **Reconnect**. A
+  rate limit is not counted: it ends by itself at the time it names.
+- **Google Photos · Sign in to continue the export**: a downloaded part waits for a new sign-in, in
+  an export whose links have not expired, and the user did not stop it; fix **Sign in again**,
+  which opens the Takeout browser on that export (see
+  [google-photos.md](google-photos.md#surviving-a-restart)).
+
+Only an account the user added counts. A network with no account, such as a bridge installed but
+never logged in that reports itself not set up, never needs attention. A short reconnect, a green
+badge and a grey one (IRC paused) do not either. Each time the set changes, the log lists the
+accounts that need attention by account ID, network and reason code.
 
 ## Diagnostic log
 

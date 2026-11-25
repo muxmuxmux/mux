@@ -247,12 +247,12 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onTelegramSetup = { push(Screen.TelegramSetup) },
                     onLogs = { push(Screen.Logs) },
                     onNetworkLogs = { push(Screen.LogsFor(it)) },
-                    onAccount = { push(Screen.AccountSettings(it)) },
-                    onNetworkSettings = { push(Screen.NetworkSettings(it)) })
+                    onAccount = { push(Screen.AccountSettings(it)) })
                 is Screen.AccountSettings -> AccountSettingsScreen(api, s.accountId, onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
                     onLogs = { push(Screen.LogsFor(it)) },
-                    onTrackingSettings = { push(settingsRouteScreen("tracking")) })
+                    onTrackingSettings = { push(settingsRouteScreen("tracking")) },
+                    onNetworkSettings = { push(Screen.NetworkSettings(it)) })
                 is Screen.NetworkSettings -> NetworkSettingsScreen(api, s.network, onBack = { pop() },
                     onTelegramSetup = { push(Screen.TelegramSetup) })
                 is Screen.LogsFor -> LogsScreen(api, onBack = { pop() }, initialFilter = s.network)

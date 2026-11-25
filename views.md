@@ -274,20 +274,11 @@ Everything the hub shows is stored on the device, so opening the app never waits
 
 #### Failing accounts
 
-An account is **failing** when the user has to act for it to work again, following the health
-badges of [login-and-health.md](login-and-health.md#account-health):
-
-- its badge is red: logged out, logged out by the network ("log in again" or "sign in again"), in
-  error, or its access off;
-- its badge has been amber (connecting, reconnecting or waiting for the network) for more than 30
-  minutes without a change, so a connection that stays down is not hidden;
-- it is Google Photos and an export that has not expired has a part waiting for the user to sign in
-  again (see [google-photos.md](google-photos.md#surviving-a-restart)).
-
-Only an account the user added counts. A network with no account, such as a bridge that is
-installed but never logged in and reports itself not set up, is not failing. A short connecting or
-reconnecting spell, as when the network changes, is not failing, and neither is a green or grey
-badge (IRC paused while most is closed).
+An account is **failing** while it [needs attention](login-and-health.md#needs-attention). The core
+decides it with one rule and sends it with each account, so the hub's count and the Accounts page
+always agree: every account counted here is red on the Accounts page, with its reason and its fix.
+The hub reads the accounts again whenever one changes, whenever Google Photos changes, every five
+minutes, and each time the hub shows again, such as back from Accounts.
 - **Incognito** switches between the user's chosen receipt mode (Incognito or Manual) and Normal
   (see [Incognito](#incognito)). It is the word "Incognito" alone, after the app's incognito icon, a
   figure's hat and glasses, with a check mark at the end while it is on. What the chosen mode does is
@@ -2261,9 +2252,9 @@ action. It is a list of twelve groups, each with an icon, under a search field.
 
 The groups, in order, and what each page holds:
 
-- **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards (Bitchat,
-  LocalSend and KDE Connect among them), any inline issues, the phone calendar and call history
-  sources, and each account's and network's settings.
+- **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the accounts that need
+  attention, every account as one row in its network group, any inline issues, **Add an account**
+  (with the phone calendar and call history sources), and each account's and network's settings.
 - **Notifications:** the [notification settings](#notification-settings) page: everything that
   decides what notifies, on one page.
 - **Messaging:**

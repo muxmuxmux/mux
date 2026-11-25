@@ -102,6 +102,8 @@ fun AccountSettingsScreen(
     onLogin: (String, LoginFlow) -> Unit,
     onLogs: (String) -> Unit,
     onTrackingSettings: () -> Unit = {},
+    /** Opens the account's network's settings (login-and-health.md "Accounts page"). */
+    onNetworkSettings: (String) -> Unit = {},
 ) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var net by remember { mutableStateOf<NetworkInfo?>(null) }
@@ -139,7 +141,8 @@ fun AccountSettingsScreen(
 
     Scaffold(topBar = {
         TopAppBar(title = { Text(acc?.let { accountDisplayName(it) } ?: "Account") },
-            navigationIcon = { BackIconButton(onBack) })
+            navigationIcon = { BackIconButton(onBack) },
+            actions = { net?.let { n -> TextButton(onClick = { onNetworkSettings(n.id) }) { Text("${n.displayName.ifBlank { networkLabel(n.id) }} settings") } } })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -148,7 +151,7 @@ fun AccountSettingsScreen(
                 Text(if (accounts.isEmpty()) "Loading…" else "This account is no longer on this device.")
                 return@Column
             }
-            val health = healthOf(acc.state)
+            val health = accountHealth(acc)
 
             Section("Label")
             val label = labelDraft ?: acc.prefs.label
