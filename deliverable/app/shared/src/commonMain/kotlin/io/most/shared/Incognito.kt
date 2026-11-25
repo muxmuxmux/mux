@@ -264,14 +264,7 @@ fun ChatReceiptsMenuItem(api: Api, conversationId: Long, features: ChatFeatures,
 }
 
 /** What a network reveals whatever the mode (chat-networks.md "Incognito"). */
-fun networkReceiptNote(network: String): String = when (network) {
-    "whatsapp", "signal", "instagram" -> "Marks the chat read whenever you send anything in it."
-    "messenger" -> "Marks end-to-end encrypted chats read when you send in them."
-    "telegram" -> "Shows you online and your last seen while most is connected."
-    "gmessages", "matrix" -> "Reads go only through receipts, so every mode covers it."
-    "googlechat" -> "May show you active while most is connected, and may mark a chat read when you post in it."
-    else -> "Follows the mode."
-}
+fun networkReceiptNote(network: String): String = networkSpec(network)?.receiptNote ?: "Follows the mode."
 
 /**
  * The Incognito page (views.md "Incognito") for Settings' Privacy section: the receipt mode, the
