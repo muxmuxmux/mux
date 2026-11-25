@@ -325,10 +325,12 @@ fun HubScreen(
     // rail selection to Inbox (each remembered); on Inbox Back leaves the app. It never opens or
     // closes the rail (views.md "Channel rail").
     val hubBackAction = hubBack(session.searching, searchClosable, channel,
-        parent = railParent(channel, railShown.groups), editing = chrome.railEdit.editing)
+        parent = railParent(channel, railShown.groups), editing = chrome.railEdit.editing,
+        drawer = chrome.railLabels.open && (wide || rail.open))
     PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
         when (hubBackAction) {
             HubBack.ExitEdit -> chrome.railEdit = RailEdit()
+            HubBack.CloseDrawer -> chrome.closeRail(scope, wide)
             // The group stays expanded under its own selection (views.md "Channel rail").
             HubBack.ToGroup -> railParent(channel, railShown.groups)?.let { g ->
                 chrome.saveRailExpanded(chrome.railExpanded + g.key)
@@ -360,8 +362,9 @@ fun HubScreen(
             expanded = chrome.railExpanded,
             onExpanded = { chrome.saveRailExpanded(it) },
             onNewLabel = { leaveSearchFor(onLabels) },
+            labelFraction = chrome.railLabels.fraction,
         )
-    }, profileSwipe = profileSwipe) {
+    }, profileSwipe = profileSwipe, labels = chrome.railLabels, labelsWidth = RailLabelsWidth) {
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         if (selection.active) SelectionBar(selectedRows, allSelected = selectedRows.size == shownRows.size,
             hasCustomProfile = profiles?.custom?.isNotEmpty() == true,
@@ -384,7 +387,7 @@ fun HubScreen(
             ))
         else TopAppBar(title = {
             val c = channel?.let { withSpaceName(it, allThreads) }
-            val toggleRail = Modifier.clickable(enabled = !wide) { rail.animateTo(scope, !rail.open) }
+            val toggleRail = Modifier.clickable(enabled = !wide) { if (rail.open) chrome.closeRail(scope, wide) else rail.animateTo(scope, true) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f, fill = false)) {
                     if (c != null) Box(toggleRail) { RailTitle(c) }
