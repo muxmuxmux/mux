@@ -61,6 +61,31 @@ type MapResult struct {
 	MyCity   *City       `json:"my_city,omitempty"`
 	// Geocode is the exact addresses switch and progress, for the Map's one question.
 	Geocode GeocodeStatus `json:"geocode"`
+	// PhotosOn is the Photos button's remembered state (graph.md "Layers"); off until turned on.
+	PhotosOn bool `json:"photos_on"`
+}
+
+// MapPhotosOn reports whether the Map's Photos layer was last left on.
+func (g *Graph) MapPhotosOn(ctx context.Context) bool {
+	db, err := g.conn(true)
+	if err != nil {
+		return false
+	}
+	v, _ := metaGet(ctx, db, "map/photos")
+	return v == "on"
+}
+
+// SetMapPhotosOn remembers the Map's Photos button.
+func (g *Graph) SetMapPhotosOn(ctx context.Context, on bool) error {
+	db, err := g.conn(true)
+	if err != nil {
+		return err
+	}
+	v := "off"
+	if on {
+		v = "on"
+	}
+	return metaSet(ctx, db, "map/photos", v)
 }
 
 type mapCache struct {
@@ -81,6 +106,7 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 	if c := g.mapC; c != nil && c.gen == gen && g.now().Sub(c.at) < 10*time.Minute {
 		out := *c.res
 		out.MyCity = g.MyCity(ctx)
+		out.PhotosOn = g.MapPhotosOn(ctx)
 		return &out, nil
 	}
 	hidden, err := g.hiddenAnchors(ctx)
@@ -206,6 +232,7 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 	g.mapC = &mapCache{at: g.now(), gen: gen, res: res}
 	out := *res
 	out.MyCity = g.MyCity(ctx)
+	out.PhotosOn = g.MapPhotosOn(ctx)
 	return &out, nil
 }
 

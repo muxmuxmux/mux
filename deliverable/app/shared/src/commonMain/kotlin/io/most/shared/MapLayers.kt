@@ -9,6 +9,20 @@ import kotlin.math.sqrt
 /** The Map's layers, bottom to top. People are the subject, so they are always above photos. */
 enum class MapLayer { Tiles, Photos, People, Live }
 
+/**
+ * Whether the Photos layer shows: the Map screen's own choice when it has one (a tap on the Photos
+ * button, or opened with Photos on from a profile's places), else the remembered one. People and
+ * live locations have no switch: they always show.
+ */
+fun mapPhotosOn(screenChoice: Boolean?, remembered: Boolean): Boolean = screenChoice ?: remembered
+
+/** The chips over the map's top left; they exist only while Photos is on. */
+enum class PhotoChip { Person, Range }
+
+/** The chips that show: the person filter ("Photos with Alice ✕") while set, and the time range. */
+fun mapPhotoChips(photosOn: Boolean, personFilter: Long): List<PhotoChip> =
+    if (!photosOn) emptyList() else listOfNotNull(PhotoChip.Person.takeIf { personFilter != 0L }, PhotoChip.Range)
+
 /** The order the Map draws its layers in. */
 val MapLayerOrder: List<MapLayer> = listOf(MapLayer.Tiles, MapLayer.Photos, MapLayer.People, MapLayer.Live)
 

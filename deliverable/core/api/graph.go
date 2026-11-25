@@ -414,6 +414,19 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		m, err := c.graph.Map(ctx)
 		return m, ok, err
 
+	case "graph.map.photos":
+		// The Map's Photos button, remembered (graph.md "Layers").
+		p, err := parse[struct {
+			On bool `json:"on"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.graph.SetMapPhotosOn(ctx, p.On); err != nil {
+			return nil, ok, err
+		}
+		return map[string]bool{"photos_on": c.graph.MapPhotosOn(ctx)}, ok, nil
+
 	case "graph.geocode.pending":
 		// Exact addresses (graph.md "Exact addresses"): the next addresses for the phone's
 		// geocoder. Neither the addresses nor the points are ever logged.

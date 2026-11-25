@@ -80,8 +80,8 @@ class MapProjection(camera: GeoCamera, val tilePx: Double, val width: Double, va
         return GeoCamera(latOf(cy), lngOf(((cx % 1.0) + 1.0) % 1.0), nz)
     }
 
-    /** The camera after zooming in one level centred on a screen point (a double tap). */
-    fun zoomedInAt(sx: Double, sy: Double): GeoCamera = zoomedAround(sx, sy, 1.0)
+    /** The camera after zooming in to the next whole level around a screen point (a double tap). */
+    fun zoomedInAt(sx: Double, sy: Double): GeoCamera = zoomedAround(sx, sy, zoomStep(zoom, 1) - zoom)
 
     companion object {
         fun worldX(lng: Double) = (lng + 180.0) / 360.0
@@ -120,7 +120,7 @@ fun clusterTap(personIds: List<Long>, points: List<Pair<Double, Double>>, camera
     if (personIds.size == 1) return ClusterTap.Person(personIds[0])
     val zoom = camera.zoom.coerceIn(WorldMinZoom.toDouble(), MaxZoom.toDouble())
     if (zoom >= MaxZoom - 1e-6) return ClusterTap.Sheet
-    if (points.isEmpty()) return ClusterTap.Zoom(camera.copy(zoom = (zoom + 1).coerceAtMost(MaxZoom.toDouble())))
+    if (points.isEmpty()) return ClusterTap.Zoom(camera.copy(zoom = zoomStep(zoom, 1)))
     val xs = points.map { MapProjection.worldX(it.second) }
     val ys = points.map { MapProjection.worldY(it.first) }
     val spanX = xs.max() - xs.min()
@@ -130,10 +130,31 @@ fun clusterTap(personIds: List<Long>, points: List<Pair<Double, Double>>, camera
     if (fit == WorldMinZoom) {
         while (fit < MaxZoom && spanX * (1 shl (fit + 1)) * tilePx <= width * 0.8 && spanY * (1 shl (fit + 1)) * tilePx <= height * 0.8) fit++
     }
-    val target = maxOf(zoom + 1, fit.toDouble()).coerceAtMost(MaxZoom.toDouble())
+    val target = maxOf(zoomStep(zoom, 1), fit.toDouble()).coerceAtMost(MaxZoom.toDouble())
     val cx = (xs.max() + xs.min()) / 2
     val cy = (ys.max() + ys.min()) / 2
     return ClusterTap.Zoom(GeoCamera(MapProjection.latOf(cy), MapProjection.lngOf(cx), target))
+}
+
+/**
+ * The zoom one step in ([dir] > 0) or out from [zoom]: the next whole level that way, within the
+ * map's range. From a whole level it is one level; from a fractional zoom (after a pinch or during
+ * a glide) it is the next whole level, so a step always moves (graph.md "Floating controls").
+ */
+fun zoomStep(zoom: Double, dir: Int, minZoom: Int = WorldMinZoom): Double {
+    val z = zoom.coerceIn(minZoom.toDouble(), MaxZoom.toDouble())
+    val next = if (dir > 0) floor(z + 1e-3) + 1 else kotlin.math.ceil(z - 1e-3) - 1
+    return next.coerceIn(minZoom.toDouble(), MaxZoom.toDouble())
+}
+
+/**
+ * Where a Zoom in or Zoom out tap moves the map: one step from where the map is heading ([pending],
+ * a glide still running) or else from where it is ([current]), so quick taps add up and a tap never
+ * glides back to where the map already is.
+ */
+fun zoomTarget(current: GeoCamera, pending: GeoCamera?, dir: Int): GeoCamera {
+    val base = pending ?: current
+    return base.copy(zoom = zoomStep(base.zoom, dir))
 }
 
 /** The floating zoom buttons' states: + off at the closest zoom, − off at the widest. */
