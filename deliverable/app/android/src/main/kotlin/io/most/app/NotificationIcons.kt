@@ -81,16 +81,20 @@ object NotificationIcons {
         else -> R.drawable.ic_net_generic
     }
 
-    /** A round letter avatar, for a sender without a picture, so it can carry the network chip. */
-    fun letterAvatar(name: String, size: Int): Bitmap {
+    /**
+     * A round letter avatar for a sender without a picture, drawn as the app's Avatar draws it: the
+     * first letter in bold, at the same size, in the theme's colours ([dark] or light).
+     */
+    fun letterAvatar(name: String, size: Int, dark: Boolean): Bitmap {
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val hues = intArrayOf(0xFF5C6BC0.toInt(), 0xFF26A69A.toInt(), 0xFFEF6C00.toInt(), 0xFF8D6E63.toInt(), 0xFF7E57C2.toInt(), 0xFF43A047.toInt())
-        canvas.drawCircle(size / 2f, size / 2f, size / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = hues[(name.hashCode() and 0x7fffffff) % hues.size] })
-        val letter = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+        val (fill, ink) = io.most.shared.letterAvatarColours(dark)
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill })
+        val letter = io.most.shared.avatarLetter(name)
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = size * 0.45f
+            color = ink
+            // Avatar's letter is size / 2.4 sp on a size dp circle.
+            textSize = size / 2.4f
             typeface = Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.CENTER
         }

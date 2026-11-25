@@ -49,8 +49,8 @@ disclaimer.
 - The app asks for a battery-optimization exemption during onboarding and shows any failing
   background check inline on Accounts (see
   [login-and-health.md](login-and-health.md#background-checks-android)).
-- Notifications use MessagingStyle, one notification per conversation, except email threads, which
-  use an email layout (see Android notifications below).
+- Notifications use MessagingStyle, one notification per conversation (see Android notifications
+  below).
 - The app is sideloaded for personal use; Play Store policy does not apply.
 - The APK ships `libc++_shared.so` in `jniLibs/arm64-v8a`.
 - The launcher icon is `most`'s existing logo in `plan/logo/` ("most" is Slovak for "bridge"): a
@@ -99,16 +99,10 @@ disclaimer.
 
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
   messages with each sender's name and picture. A group shows its title and picture.
-- **Email** threads use an email layout in place of MessagingStyle, like Gmail's own (see
-  [email.md](email.md#notifications)). Everything else stays as for a chat: one notification per
-  thread, the network's small icon, the profile header, Reply and Mark read, the lock-screen version
-  and the grouping.
-  - One new email: collapsed, the title is the sender's display name (or the address when there is
-    none) and the text is the subject. Expanded, the sender stays the title, then the subject in bold,
-    then the email's body as plain text.
-  - Several new emails in one thread: the title names the senders, newest first, and the text is the
-    newest email's subject. Expanded, each email is one line, "Sender — Subject", newest last.
-  - The sender's picture (or letter avatar) with its network badge is the large icon.
+- **Email** threads are MessagingStyle conversations with their senders, laid out like Gmail's (see
+  [email.md](email.md#notifications)): each email is a message from its sender, the subject in bold
+  and, on the newest, the body. As conversations, they show the sender's picture in the icon slot,
+  never the app's icon. Everything else stays as for a chat.
 - Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, LINE, Google Chat, each email source) has its own
   notification channel, so its sound and importance are set in Android's settings per source. A
   network with several accounts has one channel per account (see
@@ -152,7 +146,12 @@ disclaimer.
   header, is the network's monochrome glyph, the same mark the app uses everywhere (envelope for
   email, the WhatsApp bubble for WhatsApp). The header keeps the app name. The icons are vector
   drawables generated from the app's glyph set by `deliverable/scripts/gen-network-icons.py`.
-- **Avatars:** the sender's picture (or, without one, a letter avatar) and a group's picture carry
+- **Avatars:** the sender's picture is the one the app shows for them: their chosen, contact or
+  network photo, else their sender logo (see [sender-logos.md](sender-logos.md#picture-priority)),
+  else the app's letter avatar: the first letter in bold on the theme's secondary container colour,
+  as the in-app avatar draws it, in the phone's light or dark theme. In a one-to-one chat the chat's
+  picture is the sender's. A one-time code's notification shows its sender's picture too.
+- The sender's picture and a group's picture carry
   the network's icon as a badge at the lower right, like the hub's avatars, following the network
   icon setting (see [views.md](views.md#network-branding)). With colour icons on, the badge is the
   colour icon: the brand's mark on its brand colour, gradient or white, as in the app. With
