@@ -280,10 +280,16 @@ No caption, no description, no photo URL, no media bytes and no thumbnail are ke
 - Takeout does not seem to export unnamed face groups at all: no cluster ID, no face box, no
   `people` entry without a name, no People album folders **[unverified until the user's own export
   confirms it]**. The first real export is checked for each of these, reporting counts only.
-- **If it does carry them** (any stable ID for an unnamed group), each becomes an identity on
-  `gphotos` named "Unnamed person #N" (native ID `unnamed/<group ID>`), with its photos, places and
-  co-tags. It is never suggested by name; the contact profile offers **Link to contact**, a manual
-  merge, and **Name this person**, a rename.
+- **Counting, every part.** The reader counts `people` entries with an empty or missing name, and
+  the key names it does not know (top-level keys, and `people.<key>` inside an entry), and logs both
+  with the part's line: counts and key names only, never values.
+- **If an unnamed entry carries anything else** (any other key with a value, which could be a
+  stable group ID), it becomes an identity on `gphotos` named "Unnamed person #N" (native ID
+  `unnamed/<hash of that key and value>`, so the same group is one identity across photos and
+  exports), with its photos, places and co-tags. It is never suggested; it joins a contact only by
+  a manual merge (**Link to contact**) and can be renamed. An unnamed entry with nothing else is
+  counted only. The profile's **Name this person** and **Link to contact** buttons are not built
+  yet; the Edit screen's merge and the rename do the same.
 - **If it does not**, unnamed people come in by naming them in Google Photos itself (Google Photos →
   Collections → People, tap a face, **Add a name**): the next monthly "new and updated" export
   carries the name in every photo of that group, and the person arrives as above.
