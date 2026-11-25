@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-the-go-core-8yw0
+statement: A branch-commit-pinned connector builds unmodified against the release set's shared libraries.
+entities:
+- ent:bridge-connectors
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core
+  quote: It must build unmodified against the release set's shared libraries.

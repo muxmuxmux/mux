@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-events-in-6efv
+statement: An event with no other attendee, or an attendee set no group has, is a standalone row titled after the event.
+entities:
+- ent:thread
+- ent:conversation
+- ent:hub-list
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/events-in-threads
+  quote: |-
+    anything else (no other attendee, or a set no group has): a standalone row titled after the
+        event ("Dentist", "Offsite planning").

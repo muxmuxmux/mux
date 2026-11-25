@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:bitchat-what-the-user-sees-n4f0~req:chat-networks-localmx-exs5
+verdict: consistent
+statements:
+  req:bitchat-what-the-user-sees-n4f0: 4c84612c8184ea5e
+  req:chat-networks-localmx-exs5: 9a438765a773bb88

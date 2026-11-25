@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:bitchat-what-the-user-sees-97zb~req:safety-rules-sm1x
+verdict: consistent
+statements:
+  req:bitchat-what-the-user-sees-97zb: 4f81a1fca41bad64
+  req:safety-rules-sm1x: 0dc2f40effb79770

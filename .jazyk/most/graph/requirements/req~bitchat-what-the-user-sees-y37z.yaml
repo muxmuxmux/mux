@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-what-the-user-sees-y37z
+statement: In the default mode "Only while the app is open", the Bitchat radio runs while most is on screen and for the grace period after it leaves the screen (3 minutes by default).
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/what-the-user-sees
+  quote: |-
+    - **Only while the app is open** (the default): the radio runs while `most` is on screen, and for
+        the grace period after it leaves the screen (3 minutes by default; see [battery.md](battery.md#nearby-features-after-leaving-the-app)).

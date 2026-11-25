@@ -269,10 +269,35 @@ sections:
         do not propagate.
     hash: 6d4953ff41f9214d
 coverage:
+  /architecture:
+    state: covered
+    note: |-
+      Prose carried by req:architecture-gq3m, req:architecture-0e99 and req:architecture-fsgd. The overview diagram only illustrates components whose obligations other sections own, so these added lines state nothing new here:
+      "│ hub list · person timeline · channel view · login/merge           │" lists the UI screens specified in apps.md and views.md.
+      "│                       discord · instagram · linkedin · slack · …  │" lists bridge connectors, which networks.md and chat-networks.md specify.
+      "│  sources/    gmail · imap · pop3 · gcal · zoom ·                  │" and "│              github                                               │" list native sources, which req:architecture-components-08ze carries in the Components section.
+    claimedBy: g109
   /architecture/platform-helpers:
     state: covered
     note: One requirement per bullet (macOS Swift helper, Android Kotlin code).
     claimedBy: g9
+  /architecture/the-go-core:
+    state: covered
+    note: |-
+      Existing bullets carried by req:architecture-the-go-core-b9r2, -xmre, -5vqm, -t0ad, -gw2h and -9dce. The added branch-commit-pin bullet is carried by req:architecture-the-go-core-3ayx (pin to one branch commit, recorded in deps.lock), -8yw0 (builds unmodified against the shared libraries) and -xvmr (the bump script keeps or moves the commit, then rebuilds and tests it). Sentence boundaries split these wrapped lines, so each is carried by two of those quotes:
+      "commit of its branch instead (a branch-commit pin, recorded in `deps.lock` with its branch). It must" is split across -3ayx and -8yw0.
+      "build unmodified against the release set's shared libraries. The bump script keeps that commit, or" is split across -8yw0 and -xvmr.
+    claimedBy: g109
+  /architecture/the-go-core/components:
+    state: covered
+    note: |-
+      The lead-in is carried by req:architecture-components-rsjj (now including graph/). The other bullets are carried by -vq16, -mm12, -070t, -1ghb, -r7de and -mqjg. The added graph/ bullet is carried by -0952 (Graph is the optional people-facts layer), -f48y (sole reader and writer of graph.db), -4t73 (reads the store, never the reverse) and -1hfr (the API asks for Today only when the UI does). The sources/ bullet is carried by -08ze (re-anchored to the new list), -60fb (bitchat), -dknt (localsend) and -5ewg (kdeconnect). Sentence boundaries split these wrapped lines, so each is carried by two of those quotes:
+      "- `graph/` is Graph (see [graph.md](graph.md)), the optional layer of facts about people. It is" is split across -0952 and -f48y.
+      "the only reader and writer of its own database, `graph.db`. It reads the main store, never the" is split across -f48y and -4t73.
+      "other way round: no other component imports `graph` or reads `graph.db` to decide anything, and" is split across -4t73 and -1hfr.
+      "phone's address book) and `devicecalendar` (the phone's calendar). `bitchat` is the Bluetooth" is split across -08ze and -60fb.
+      "only carries its frames. `localsend` is the LocalSend peer on the local network (see" is split across -60fb and -dknt.
+    claimedBy: g109
   /architecture/two-ingestion-paths-into-one-store:
     state: covered
     note: Lead-in, both numbered paths (two sentences each), and the closing paragraph each carried by a requirement.

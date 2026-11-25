@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-events-in-hzyd
+statement: An event with exactly one other person as attendee goes in that person's thread, the same merged thread as their chats and emails.
+entities:
+- ent:thread
+- ent:person
+- ent:conversation
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/events-in-threads
+  quote: |-
+    exactly one other person: that person's thread, the same merged thread as their chats and
+        emails (the common case: a 1:1 with Dave appears in Dave's thread, between his emails and Slack
+        messages);

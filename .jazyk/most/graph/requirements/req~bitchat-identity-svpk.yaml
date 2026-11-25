@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-identity-svpk
+statement: Removing the Bitchat account deletes its conversations; the identity keys are deleted only when the user chooses "Forget identity" in the account's settings.
+entities:
+- ent:bitchat
+- ent:account
+- ent:conversation
+- ent:bitchat-local-identity
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/identity
+  quote: |-
+    Removing the account deletes the
+      conversations; the identity keys go only when the user chooses "Forget identity" in the account's settings.

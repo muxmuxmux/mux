@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-phone-calendar-kbsh
+statement: The `READ_CALENDAR` permission is requested only after the user taps **Use phone calendar** on the Accounts screen, or is used when it was already granted for the attachment event picker.
+entities:
+- ent:most
+- ent:android-calendar-source
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1
+  quote: |-
+    The permission is
+      asked for only after the user taps **Use phone calendar** on the Accounts screen, or was already
+      granted for the attachment event picker.

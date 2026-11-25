@@ -8,4 +8,7 @@ mentions:
 - doc: apps.md
   section: /apps/shared-ui
   quote: '- the channel view'
+- doc: apps.md
+  section: /apps/shared-ui
+  quote: 'Every screen is built once:'
 reasoning: A single-conversation view, distinct from the Person View which spans all of one person's conversations.

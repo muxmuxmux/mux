@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-components-0952
+statement: 'The core includes `graph/`, the Graph package: the optional layer of facts about people.'
+entities:
+- ent:graph
+- ent:core
+edges:
+- a: ent:core
+  b: ent:graph
+  type: composition
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/components
+  quote: '`graph/` is Graph (see [graph.md](graph.md)), the optional layer of facts about people.'

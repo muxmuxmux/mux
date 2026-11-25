@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-phone-calendar-5pth
+statement: A phone calendar account's settings (Accounts, then the account) list its calendars, each with a **Show** switch, and a change syncs at once.
+entities:
+- ent:account
+- ent:android-calendar-source
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1
+  quote: |-
+    A calendar account's settings (Accounts, then the account) list its calendars,
+      each with a **Show** switch; a change syncs at once.

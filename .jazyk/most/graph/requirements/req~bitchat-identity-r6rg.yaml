@@ -1,0 +1,18 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-identity-r6rg
+statement: Turning Bitchat on the first time creates a new local identity consisting of a Curve25519 static key for Noise and an Ed25519 signing key.
+entities:
+- ent:bitchat
+- ent:bitchat-local-identity
+edges:
+- a: ent:bitchat
+  b: ent:bitchat-local-identity
+  type: composition
+  cardinality: '1'
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/identity
+  quote: |-
+    Turning Bitchat on the first time creates a new local identity: a Curve25519 static key for
+      Noise and an Ed25519 signing key.

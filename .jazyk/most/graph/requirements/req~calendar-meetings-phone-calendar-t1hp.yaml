@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-phone-calendar-t1hp
+statement: '`most` reads the phone calendar only once `READ_CALENDAR` is granted.'
+entities:
+- ent:most
+- ent:android-calendar-source
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1
+  quote: '**Access.** `most` reads the calendar only once `READ_CALENDAR` is granted.'

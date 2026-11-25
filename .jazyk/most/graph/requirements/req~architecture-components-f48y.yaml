@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-components-f48y
+statement: Graph is the only reader and writer of its own database, `graph.db`.
+entities:
+- ent:graph
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/components
+  quote: It is the only reader and writer of its own database, `graph.db`.

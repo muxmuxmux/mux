@@ -1,0 +1,11 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:bitchat-peer
+name: Bitchat Peer
+definition: Another device in range on the Bitchat mesh, identified by its Noise static key fingerprint.
+parent: ent:bitchat
+mentions:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/what-the-user-sees
+  quote: A peer's nickname is a claim, not a verified name.
+reasoning: A remote device on the mesh, distinct from the generic network Identity it is represented as.

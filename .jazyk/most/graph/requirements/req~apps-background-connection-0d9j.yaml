@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-background-connection-0d9j
+statement: For the wake policy, the Android app reports the last unlock (`ACTION_USER_PRESENT`), Do Not Disturb changes, the battery level, whether the network is metered and which message notification channels are off.
+entities:
+- ent:android-app
+- ent:core
+sources:
+- doc: apps.md
+  section: /apps/android-app/background-connection-android
+  quote: |-
+    - The app also reports the last unlock (`ACTION_USER_PRESENT`), Do Not Disturb changes, the
+      battery level, whether the network is metered and which message notification channels are off,
+      for the wake policy (see [battery.md](battery.md#inputs)).

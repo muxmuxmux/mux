@@ -196,3 +196,16 @@ sections:
       - Sent private messages show sent, delivered and read, from Bitchat's delivery and read receipts.
         Opening a DM sends read receipts unless Incognito is on.
     hash: 190ffcdf4ccc8b05
+coverage:
+  /bitchat-nearby-mesh:
+    state: covered
+    note: 'All five sentences extracted: native peer; nearby exchange without internet; P1 beside MVP; opt-in off by default; radio untouched until turned on in Accounts.'
+    claimedBy: g108
+  /bitchat-nearby-mesh/identity:
+    state: covered
+    note: 'Every sentence extracted: new local identity keys (r6rg), secret store only (bhmc), unrelated to other accounts (9gdy), peer ID derivation and stability (93yn), nickname limit and clear text (1hwv), off keeps identity and conversations (mfrw), removal deletes conversations, keys only on Forget identity (svpk).'
+    claimedBy: g108
+  /bitchat-nearby-mesh/what-the-user-sees:
+    state: covered
+    note: 'Each bullet extracted: Accounts row/setup (f1dp), Add permissions (97zb), at most one account (9b71), settings page (hq4c), Modes lead-in via its two items: only while open (y37z) and Always (rj71), one account named after nickname (a9st), public mesh chat (mhpg), private DMs/peer identity (n4f0), nickname claim/fingerprint (awge), Nearby indicator (ebjr), notification channel (svpn), receipts (hny8).'
+    claimedBy: g108

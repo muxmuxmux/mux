@@ -1,0 +1,16 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-components-1hfr
+statement: The API asks Graph for Today only when the UI does.
+entities:
+- ent:api
+- ent:graph
+- ent:ui
+edges:
+- a: ent:api
+  b: ent:graph
+  type: dependency
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/components
+  quote: the API asks it for Today only when the UI does.

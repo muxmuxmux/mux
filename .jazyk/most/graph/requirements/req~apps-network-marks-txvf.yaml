@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-network-marks-txvf
+statement: '`most` uses network trademarks only to identify the networks and is not affiliated with or endorsed by their owners.'
+entities:
+- ent:most
+sources:
+- doc: apps.md
+  section: /apps/network-marks
+  quote: |-
+    The trademarks belong to their owners; `most` is not
+    affiliated with or endorsed by them, and uses the marks only to identify the networks.

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-network-marks-tpx6
+statement: The app shows each network's mark to say which network a message or chat is on.
+entities:
+- ent:most
+sources:
+- doc: apps.md
+  section: /apps/network-marks
+  quote: |-
+    The app shows each network's mark to say which network a message or chat is on, the way unified
+    inboxes do.

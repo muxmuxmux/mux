@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-phone-calendar-5ymy
+statement: Profiles take phone calendar accounts as members like any other account, so a work Google account's events can belong to the Work profile.
+entities:
+- ent:account
+- ent:most
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1
+  quote: |-
+    Profiles take calendar accounts as
+      members like any other account (see [views.md](views.md#profiles)), so a work Google account's
+      events can belong to Work.

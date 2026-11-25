@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-components-4t73
+statement: 'Graph reads the main store, never the other way round: no other component imports `graph` or reads `graph.db` to decide anything.'
+entities:
+- ent:graph
+- ent:store
+edges:
+- a: ent:graph
+  b: ent:store
+  type: dependency
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/components
+  quote: 'It reads the main store, never the other way round: no other component imports `graph` or reads `graph.db` to decide anything'

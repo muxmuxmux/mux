@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-components-dknt
+statement: '`sources/` holds `localsend`, the LocalSend peer on the local network, whose discovery, HTTPS server and client all run in Go; the platform only holds Android''s multicast lock while it runs.'
+entities:
+- ent:sources
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/components
+  quote: '`localsend` is the LocalSend peer on the local network (see [localsend.md](localsend.md)): discovery, the HTTPS server and the client all run in Go; the platform only holds Android''s multicast lock while it runs.'
