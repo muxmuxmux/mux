@@ -42,6 +42,8 @@ type AccountView struct {
 	// CanRemove and CanReconnect say which actions this account offers.
 	CanRemove    bool `json:"can_remove"`
 	CanReconnect bool `json:"can_reconnect"`
+	// Attention is set while the account needs the user (login-and-health.md "Needs attention").
+	Attention *Attention `json:"attention,omitempty"`
 }
 
 func accountPrefsKey(id string) string { return "account_prefs:" + id }
@@ -65,7 +67,9 @@ func (c *Core) accountMuted(ctx context.Context, id string) bool {
 }
 
 func (c *Core) accountView(ctx context.Context, a *store.Account) *AccountView {
-	return accountViewIn(ctx, c.Store, a)
+	v := accountViewIn(ctx, c.Store, a)
+	c.attend(ctx, c.Store, []*AccountView{v}, false)
+	return v
 }
 
 func accountViewIn(ctx context.Context, from *store.Store, a *store.Account) *AccountView {
@@ -94,6 +98,7 @@ func (c *Core) listAccountViews(ctx context.Context) ([]*AccountView, error) {
 	for _, a := range accounts {
 		out = append(out, accountViewIn(ctx, c.reads, a))
 	}
+	c.attend(ctx, c.reads, out, true)
 	return out, nil
 }
 

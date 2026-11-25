@@ -308,8 +308,9 @@ func TestTakeoutStopDeletesSignIn(t *testing.T) {
 	c2 := e.core()
 	defer c2.Shutdown()
 	time.Sleep(300 * time.Millisecond)
-	if n := scalar(t, c2, `SELECT COUNT(*) FROM most_gphotos_part WHERE state = 'sign_in'`); n != 1 {
-		t.Errorf("after a restart the stopped part should wait for a sign-in, got %d", n)
+	// A part the user stopped stays stopped: it does not ask for a sign-in (google-photos.md).
+	if n := scalar(t, c2, `SELECT COUNT(*) FROM most_gphotos_part WHERE state = 'queued' AND error = 'Stopped'`); n != 1 {
+		t.Errorf("after a restart the stopped part should stay stopped, got %d", n)
 	}
 	if got := len(e.fake.rangeHeaders()); got != 0 {
 		t.Errorf("a stopped part was resumed: %d range requests", got)

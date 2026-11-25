@@ -141,10 +141,10 @@ func partName(req Request) string {
 	return fmt.Sprintf("takeout-%s-%03d", req.ExportID, req.Index+1)
 }
 
-// StopQueued marks the downloaded parts still waiting their turn as stopped (Stop): they wait until
-// they are handed over again.
+// StopQueued marks the downloaded parts still waiting their turn, or waiting for a new sign-in, as
+// stopped (Stop): they wait until they are handed over again, and ask for nothing.
 func StopQueued(ctx context.Context, st *store.Store, now time.Time) error {
-	_, err := st.DB.ExecContext(ctx, `UPDATE most_gphotos_part SET error = 'Stopped', updated_ts = ?
-		WHERE origin = ? AND state = ? AND error = ''`, now.UnixMilli(), OriginDownload, StateQueued)
+	_, err := st.DB.ExecContext(ctx, `UPDATE most_gphotos_part SET state = ?, error = 'Stopped', updated_ts = ?
+		WHERE origin = ? AND ((state = ? AND error = '') OR state = ?)`, StateQueued, now.UnixMilli(), OriginDownload, StateQueued, StateSignIn)
 	return err
 }

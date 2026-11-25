@@ -290,7 +290,10 @@ own (see [Surviving a restart](#surviving-a-restart)).
 
 **Stop, and the app stopping.** **Stop** (in the bar, Settings and the notification) and **Stop
 all** (in the browser) stop every part: the part being read and those waiting. They wait as
-"Stopped" until they are handed over again, and the stored sign-in is deleted. When the app stops
+"Stopped" until they are handed over again, and the stored sign-in is deleted. A part waiting for
+a new sign-in is stopped too. A stopped part stays "Stopped" after the app restarts, asks for no
+sign-in and does not make the account [need attention](login-and-health.md#needs-attention);
+**Download in most** on the export resumes it. When the app stops
 mid-part, the next start resumes the downloaded parts (see
 [Surviving a restart](#surviving-a-restart)); a part with no stored sign-in is marked "Stopped when
 the app closed; open the export in most again to continue", and a folder part is read again at the

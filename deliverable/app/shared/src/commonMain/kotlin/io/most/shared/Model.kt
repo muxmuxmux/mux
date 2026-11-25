@@ -92,6 +92,8 @@ data class Account(
     val prefs: AccountPrefs = AccountPrefs(),
     val canRemove: Boolean = false,
     val canReconnect: Boolean = false,
+    /** Set while the account needs the user (login-and-health.md "Needs attention"). */
+    val attention: AccountAttention? = null,
 )
 
 /** The user's settings for one account (login-and-health.md "Account settings"). */

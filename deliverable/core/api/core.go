@@ -98,6 +98,8 @@ type bridgeHandle struct {
 
 // Core is one running instance of the most core.
 type Core struct {
+	// watch is when each account's state was first seen, for the attention rule (attention.go).
+	watch stateWatch
 	// live holds the user's running live location shares (location-sharing.md).
 	liveLoc   liveLocState
 	cfg       Config

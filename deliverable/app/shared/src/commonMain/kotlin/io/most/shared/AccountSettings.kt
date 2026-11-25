@@ -148,7 +148,7 @@ fun AccountSettingsScreen(
                 Text(if (accounts.isEmpty()) "Loading…" else "This account is no longer on this device.")
                 return@Column
             }
-            val health = healthOf(acc.state)
+            val health = accountHealth(acc)
 
             Section("Label")
             val label = labelDraft ?: acc.prefs.label

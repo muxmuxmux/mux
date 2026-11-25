@@ -88,7 +88,7 @@ fun AccountsScreen(
         }
         load()
         api.client.events.collect { evt ->
-            if (evt.type() in setOf("account.changed", "account.removed", "network.changed", "core.ready", TrackingChangedEvent)) load()
+            if (evt.type() in AccountListEvents || evt.type() in setOf("network.changed", TrackingChangedEvent)) load()
         }
     }
 
@@ -100,15 +100,17 @@ fun AccountsScreen(
             try { api.reconnectAccount(acc.id); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
         }
     }
-    // The fix an account's problem offers inline, if any.
+    // The fix an account's problem offers inline, if any: the one the core names with its attention.
     fun fixFor(acc: Account, net: NetworkInfo?): AccountFix? {
-        val health = healthOf(acc.state)
-        if (health.level != HealthLevel.Bad) return null
-        return when {
-            acc.state == "CONTACTS_OFF" && PhoneContactsHook.request != null ->
-                AccountFix("Use phone contacts") { PhoneContactsHook.request?.invoke() }
-            health.relogin && net != null && net.flows.isNotEmpty() -> AccountFix("Log in again") { adding = net }
-            acc.canReconnect -> AccountFix("Reconnect") { reconnect(acc) }
+        val fix = acc.attention?.fix ?: return null
+        val label = attentionFixLabel(fix) ?: return null
+        return when (fix) {
+            "contacts" -> PhoneContactsHook.request?.let { r -> AccountFix(label) { r() } }
+            "relogin" -> if (net != null && net.flows.isNotEmpty()) AccountFix(label) { adding = net } else null
+            "reconnect" -> AccountFix(label) { reconnect(acc) }
+            "gphotos_sign_in" -> AccountFix(label) {
+                scope.launch { try { api.gphotosSignInAgain() } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
+            }
             else -> null
         }
     }
@@ -306,7 +308,7 @@ fun accountDisplayName(acc: Account): String =
 
 @Composable
 private fun AccountRow(acc: Account, fix: AccountFix?, onClick: () -> Unit) {
-    val health = healthOf(acc.state)
+    val health = accountHealth(acc)
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.size(12.dp).clip(CircleShape).background(health.color))

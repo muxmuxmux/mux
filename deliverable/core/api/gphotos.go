@@ -370,6 +370,8 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 			return nil, ok, err
 		}
 		c.publish(map[string]any{"type": "gphotos.changed"})
+		// A stopped export no longer needs a sign-in (login-and-health.md "Needs attention").
+		c.publishAccount(gphotos.AccountID)
 		return map[string]bool{"ok": true}, ok, nil
 
 	case "gphotos.set_settings":

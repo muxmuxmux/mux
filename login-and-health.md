@@ -337,9 +337,8 @@ Each account has a settings screen with:
   the account is logged out or in error. It names the state in words and says since when it holds.
 - A red badge also shows the network's error message, and says when the fix is to log in again.
 - A network that failed to start shows the failure on its Accounts card.
-- An account whose badge is red, or amber for more than 30 minutes, counts as failing: the hub's
-  "…" button shows a red dot and its **Accounts** entry the number of failing accounts (see
-  [views.md](views.md#failing-accounts)).
+- The badge is red exactly while the account [needs attention](#needs-attention), with its reason
+  in a few words; a red state the rule does not count (a network installed with no login) is grey.
 - A Google Messages account is titled "Google Messages (SMS/RCS)", with "paired via" and the
   Google account as its subtitle, so it does not read as an email account.
 - A Slack account is named by its workspace, for example "Slack · Acme", without the user's email
@@ -358,6 +357,29 @@ Each account has a settings screen with:
 - An IRC account is named "<nick> on <network>". While its connection is closed because `most` is
   not open (see [irc.md](irc.md#battery-and-connection)), it is grey with "Paused while most is
   closed"; a refused password or certificate is red with "log in again".
+
+## Needs attention
+
+An account **needs attention** when the user has to act for it to work again. The core decides it,
+one rule for every screen, and sends it with the account: a reason in a few words and the one fix
+the row offers. The hub's "…" dot and its **Accounts** count (see
+[views.md](views.md#failing-accounts)) and the Accounts page's red rows all show the same accounts.
+
+- **Logged out** or **logged out by the network**: fix **Log in again**.
+- **Error**: fix **Reconnect**, where the account can reconnect.
+- **Contacts access off**: fix **Use phone contacts**. **Access off** has no button.
+- **Not connected for 2 h**: connecting, reconnecting or waiting for the network for more than 30
+  minutes, timed from when the core first saw that state since it started; fix **Reconnect**. A
+  rate limit is not counted: it ends by itself at the time it names.
+- **Google Photos · Sign in to continue the export**: a downloaded part waits for a new sign-in, in
+  an export whose links have not expired, and the user did not stop it; fix **Sign in again**,
+  which opens the Takeout browser on that export (see
+  [google-photos.md](google-photos.md#surviving-a-restart)).
+
+Only an account the user added counts. A network with no account, such as a bridge installed but
+never logged in that reports itself not set up, never needs attention. A short reconnect, a green
+badge and a grey one (IRC paused) do not either. Each time the set changes, the log lists the
+accounts that need attention by account ID, network and reason code.
 
 ## Diagnostic log
 
