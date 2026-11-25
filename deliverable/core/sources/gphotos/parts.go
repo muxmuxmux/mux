@@ -26,8 +26,11 @@ const (
 	StateWaiting = "waiting" // for Wi-Fi, or to retry
 	StateDone    = "done"
 	StateFailed  = "failed"
-	StateSignIn  = "sign_in" // the cookies are gone; the user signs in again
+	StateSignIn  = "sign_in" // a new sign-in or browser handover is needed
 )
+
+// RestartHandoverError is recorded when a part loses its links or sign-in during a restart.
+const RestartHandoverError = "Stopped when the app closed; open the export in most again to continue"
 
 // Part origins.
 const (
@@ -61,7 +64,8 @@ type Part struct {
 	Mode    string `json:"mode,omitempty"`
 	// SidecarsTotal is how many sidecars a part read in precision mode holds, from its central
 	// directory: the part's progress is its sidecars read of these.
-	SidecarsTotal int `json:"sidecars_total,omitempty"`
+	SidecarsTotal   int  `json:"sidecars_total,omitempty"`
+	ResumeInBrowser bool `json:"resume_in_browser,omitempty"`
 }
 
 // Download modes: only the sidecars by Range (precision), or the whole part as a stream.
@@ -129,6 +133,7 @@ func parts(ctx context.Context, db *sql.DB, where string, args ...any) ([]*Part,
 			&p.Error, &p.Attempts, &p.UpdatedTS, &p.DoneTS, &fetched); err != nil {
 			return nil, err
 		}
+		p.ResumeInBrowser = p.State == StateSignIn && p.Error == RestartHandoverError
 		if mode, rest, ok := strings.Cut(fetched, ":"); ok {
 			n, total, _ := strings.Cut(rest, ":")
 			p.Mode = mode
@@ -141,15 +146,15 @@ func parts(ctx context.Context, db *sql.DB, where string, args ...any) ([]*Part,
 }
 
 // RecoverParts settles parts left reading, waiting or queued by an app that stopped: a downloaded
-// part waits for the user to sign in again (its cookies were only in memory), any other part is
+// part waits for a new browser handover, any other part is
 // queued to be read again. A downloaded part the user stopped stays stopped: it asks for nothing
 // until it is handed over again. It reports how many it changed.
 func RecoverParts(ctx context.Context, st *store.Store, now time.Time) (int, error) {
 	res, err := st.DB.ExecContext(ctx, `UPDATE most_gphotos_part SET
 		state = CASE WHEN origin = ? THEN ? ELSE ? END,
-		error = CASE WHEN origin = ? THEN 'Stopped when the app closed; open the export in most again to continue' ELSE 'Stopped when the app closed' END,
+		error = CASE WHEN origin = ? THEN ? ELSE 'Stopped when the app closed' END,
 		updated_ts = ? WHERE state IN (?, ?, ?) AND NOT (origin = ? AND error = 'Stopped')`,
-		OriginDownload, StateSignIn, StateQueued, OriginDownload, now.UnixMilli(), StateReading, StateWaiting, StateQueued, OriginDownload)
+		OriginDownload, StateSignIn, StateQueued, OriginDownload, RestartHandoverError, now.UnixMilli(), StateReading, StateWaiting, StateQueued, OriginDownload)
 	if err != nil {
 		return 0, err
 	}

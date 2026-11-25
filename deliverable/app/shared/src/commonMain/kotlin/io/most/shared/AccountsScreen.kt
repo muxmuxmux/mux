@@ -114,7 +114,12 @@ fun AccountsScreen(
             "relogin" -> if (net != null && net.flows.isNotEmpty()) AccountFix(label) { adding = net } else null
             "reconnect" -> AccountFix(label) { reconnect(acc) }
             // Google Photos: the browser at Google's sign-in for the stored account (google-photos.md).
-            "gphotos_sign_in" -> if (GPhotosHook.openExport != null) AccountFix(label) { gphotosSignInAgain() } else null
+            "gphotos_sign_in" -> if (GPhotosHook.openExport != null) AccountFix(label) {
+                scope.launch {
+                    try { api.gphotosSignInAgain(); error = null }
+                    catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                }
+            } else null
             else -> null
         }
     }
