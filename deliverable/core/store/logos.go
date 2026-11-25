@@ -60,6 +60,21 @@ func (s *Store) RecordSenderAuth(ctx context.Context, address, domain, orgDomain
 	return err
 }
 
+// RecordSenderBulk keeps whether a verdict-bearing message was bulk mail as the latest for its
+// sender address, unless a later message's marker is already kept (sender-logos.md "Automated
+// senders").
+func (s *Store) RecordSenderBulk(ctx context.Context, address string, bulk bool, ts int64) error {
+	address = strings.ToLower(address)
+	if address == "" {
+		return nil
+	}
+	_, err := s.DB.ExecContext(ctx, `
+		INSERT INTO most_sender_bulk (address, bulk, ts) VALUES (?, ?, ?)
+		ON CONFLICT (address) DO UPDATE SET bulk = excluded.bulk, ts = excluded.ts
+		WHERE excluded.ts >= most_sender_bulk.ts`, address, bulk, ts)
+	return err
+}
+
 // SenderAuth is a sender address's latest verdict.
 type SenderAuth struct {
 	Address, OrgDomain, Result string
@@ -84,11 +99,13 @@ type AuthState struct {
 	Senders map[string]SenderAuth
 	// Domains are the latest verdicts by organisational domain.
 	Domains map[string]DomainAuth
+	// Bulk holds the lowercased sender addresses whose latest verdict-bearing message was bulk mail.
+	Bulk map[string]bool
 }
 
 // LoadAuthState reads every kept verdict.
 func (s *Store) LoadAuthState(ctx context.Context) (*AuthState, error) {
-	st := &AuthState{Senders: map[string]SenderAuth{}, Domains: map[string]DomainAuth{}}
+	st := &AuthState{Senders: map[string]SenderAuth{}, Domains: map[string]DomainAuth{}, Bulk: map[string]bool{}}
 	rows, err := s.DB.QueryContext(ctx, `SELECT address, org_domain, result, ts FROM most_sender_auth`)
 	if err != nil {
 		return nil, err
@@ -117,6 +134,22 @@ func (s *Store) LoadAuthState(ctx context.Context) (*AuthState, error) {
 			return nil, err
 		}
 		st.Domains[org] = d
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	rows, err = s.DB.QueryContext(ctx, `SELECT address FROM most_sender_bulk WHERE bulk = 1`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a string
+		if err = rows.Scan(&a); err != nil {
+			return nil, err
+		}
+		st.Bulk[a] = true
 	}
 	return st, rows.Err()
 }

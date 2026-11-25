@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 26
+const schemaVersion = 27
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -669,6 +669,16 @@ CREATE TABLE IF NOT EXISTS most_device_photo_person (
 	`
 CREATE TABLE IF NOT EXISTS most_device_photo_geo_read (
 	photo_id INTEGER PRIMARY KEY REFERENCES most_device_photo(id) ON DELETE CASCADE
+);
+`,
+	// v27: whether each sender address's latest verdict-bearing message was bulk mail
+	// (sender-logos.md "Automated senders"). A new table only, IF NOT EXISTS, so it may be
+	// renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_sender_bulk (
+	address TEXT PRIMARY KEY,
+	bulk    INTEGER NOT NULL,
+	ts      INTEGER NOT NULL
 );
 `,
 }

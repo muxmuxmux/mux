@@ -22,7 +22,30 @@ func RecordSenderAuth(ctx context.Context, st *store.Store, raw []byte, fromAddr
 		return nil
 	}
 	domain := logos.DomainOf(addr)
-	return st.RecordSenderAuth(ctx, addr, domain, logos.OrgDomain(domain), outcome, tsMS)
+	if err := st.RecordSenderAuth(ctx, addr, domain, logos.OrgDomain(domain), outcome, tsMS); err != nil {
+		return err
+	}
+	return st.RecordSenderBulk(ctx, addr, IsBulk(raw), tsMS)
+}
+
+// IsBulk reports whether a raw message is bulk mail (sender-logos.md "Automated senders"): it
+// carries List-Unsubscribe without List-Post, or Precedence bulk or junk. A discussion-list post,
+// which a person writes, carries List-Post and is not bulk mail.
+func IsBulk(raw []byte) bool {
+	unsub, post := false, false
+	for _, f := range headerFields(raw) {
+		switch strings.ToLower(f.name) {
+		case "list-unsubscribe":
+			unsub = true
+		case "list-post":
+			post = true
+		case "precedence":
+			if v := strings.ToLower(strings.TrimSpace(f.value)); v == "bulk" || v == "junk" {
+				return true
+			}
+		}
+	}
+	return unsub && !post
 }
 
 // SenderOf is the first From address of a raw message ("" when it has none).
