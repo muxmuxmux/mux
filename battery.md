@@ -235,6 +235,8 @@ reads `battery.status` every 3 seconds, so it updates live.
    - GitHub, message requests and the contact directory (polls);
    - Sender logos (a poll at most hourly, looking up each due domain at most once a day, see
      [sender-logos.md](sender-logos.md#lookups-and-caching));
+   - Email signatures (a poll every 30 minutes, brought forward to about 30 seconds after new email;
+     older email only while charging or not in use, see [email.md](email.md#reading-signatures));
    - Tracking: reading new emails and texts (when they arrive), the one-time server lookback (a
      poll, never in Doze), live updates (polls at the cadence in
      [tracking.md](tracking.md#live-updates), shown only while a service is set), Android Live

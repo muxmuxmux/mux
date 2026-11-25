@@ -227,6 +227,53 @@ and cards, and keeps the user's choice of place by identity, so it follows the p
 merges and splits like a pin. Graph places the people with a conversation or a card, Google Photos
 names, and GitHub co-contributors and teammates; other `directory` people are never placed.
 
+## Email signatures
+
+Contact details in people's email signatures (see [email.md](email.md#signatures)) feed the people
+grouping, for every email provider. Settings → People & contacts → **Email signatures** turns it on
+and off (on by default).
+
+- **Whose.** A signature belongs to the sender of the email it closes: only the email's new text is
+  read, never its quoted or forwarded blocks, which are other people's. Details are kept per sender
+  address.
+- **Suggestions.** Each field of a sender's signatures is a suggestion on the person who holds that
+  address, with its evidence: "From their email signature, seen in 7 emails". Its confidence is the
+  field's own (see [email.md](email.md#signature-fields)), weighed by the sender's signature
+  confidence (× (0.6 + 0.4 × signature confidence)) and raised by the number of the sender's emails
+  that ended with its line. Suggestions under 0.5 are not shown, the name is never shown (the person
+  has one), and the rest show in the contact profile's **From email signatures** (see
+  [views.md](views.md#sections)): title, company, phones, other emails, website, LinkedIn, X, GitHub
+  and location, one title, company, website and location per address, best first.
+- **Strong identifiers become identities, conservatively.** A phone number or another email
+  address becomes a key only when all of these hold:
+  - it is a mobile number (labelled mobile, or a number libphonenumber knows as mobile; a North
+    American number, which libphonenumber cannot tell apart, needs the mobile label; never a fax)
+    or an email address that is not a role or machine address;
+  - it was in the signatures of at least 3 of the sender's emails;
+  - the sender's signature confidence is at least 0.8 and the field's at least 0.85;
+  - no other sender's signature holds it (a shared switchboard or office address never links);
+  - it is not a key of the user's own person;
+  - the user has written to the sender.
+
+  Such keys, and those the user links by hand, are kept on one identity per sender address on the
+  `emailsig` network (native ID: the address), whose keys are the address and those identifiers.
+  The grouping then links it by the usual rules: the address joins it to the sender's email
+  identities, and a phone to the WhatsApp, Signal or contact card with that number ("Linked
+  automatically (same phone number)"). An `emailsig` identity takes part in no conversation, never
+  makes a person "known" on its own (it counts as email), and shows on the profile as "Email
+  signature". Manual splits win over it as over any key.
+- **Link and Not right.** A phone or email suggestion offers **Link**, which makes it a key at
+  once whatever the bar, and **Not right**, which removes it as a suggestion and as a key for good.
+  Other fields offer **Correct** and **Not right**. The decisions are user-curated state (see
+  [data-model.md](data-model.md#email-signatures)) and survive turning the setting off.
+- **Location.** A sender's best place (a street address or a city) goes to Graph's location
+  framework (see [graph.md](graph.md#where-people-live)) as a `located_in` claim about their email
+  identity, from the **Email signatures** Graph source: certainty 0.45 for a city and 0.6 for a
+  street address in one email, each further email taking a third of the remaining doubt, at most
+  0.84, so a signature alone is never certain. Its evidence reads "In the signature of 5 of their
+  emails · 2 Dec". Forgetting that source in Graph removes the places; Not right on the location
+  removes it from Graph too.
+
 ## Person name and picture
 
 - A rename always wins.

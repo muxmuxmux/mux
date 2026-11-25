@@ -443,6 +443,142 @@ handled in the order above; the snackbar says how many were unsubscribed and how
 - **Dark mode:** HTML emails render on a light card in both themes. Inverting colours breaks many
   designed emails and their images, so `most` does not transform them.
 
+## Message segmentation
+
+Signature extraction (see [Signatures](#signatures)) reads only what the sender wrote in that
+message, so the core first splits each email into its parts. One shared reader does it for every
+email provider, current and future (`mailtext.Segment`), on the HTML body when there is one and on
+the plain text otherwise.
+
+- **Parts.** Every line is one of: the author's **new text**, their **signature** container, their
+  **mobile signature** container, a **quoted reply** (with its depth: a quote inside a quote is
+  depth 2) or a **forwarded message**. Quoted and forwarded lines are grouped into blocks, each with
+  the line that introduces it ("On 2 Mar, Bob wrote:") when there is one.
+- **By client, in HTML:**
+  - Gmail: `div.gmail_quote` (and `gmail_quote_container`) is a quote, or a forward when it starts
+    with "Forwarded message"; `div.gmail_signature` is the signature.
+  - Outlook on the web, new Outlook and Outlook mobile: `div#divRplyFwdMsg` and `div#appendonsend`
+    start the history, which runs to the end of the message; `div#Signature` is the signature and
+    `div#ms-outlook-mobile-signature` the mobile signature.
+  - Outlook desktop: the top-bordered `div` that holds the From:, Sent:, To:, Subject: block starts
+    the history.
+  - Apple Mail: `blockquote type="cite"`; `div#AppleMailSignature` is the signature (often only
+    "Sent from my iPhone").
+  - Thunderbird: `div.moz-cite-prefix` and everything after it, `div.moz-forward-container`, and
+    `div.moz-signature`.
+  - Yahoo: `div.yahoo_quoted`; `ymail_android_signature` is the mobile signature.
+  - Any other `blockquote` is a quote.
+- **In any text** (plain text, and HTML lines no marker claimed):
+  - `>` quoting, line by line, with its depth. Text between quoted lines is new (inline replies), as
+    is a "Bob wrote:" line's text after its quote.
+  - The "On … wrote:" line, also wrapped over up to three lines, in English, German ("Am … schrieb
+    …:"), Slovak ("… napísal(a):", "Dňa … napísal(a):"), Czech ("… napsal(a):", "Dne …"), French,
+    Spanish, Italian, Dutch, Portuguese, Polish and the Scandinavian languages. Gmail's Slovak and
+    Czech form starts with the date ("po 2. 3. 2026 o 9:00 Bob <bob@…> napísal(a):"). Everything
+    after it is history, unless `>` lines follow it.
+  - Outlook's header block: a From: line followed within a few lines by Sent: or Date: and To: or
+    Subject:, in the same languages (Von:/Gesendet:/An:/Betreff:, Od:/Odoslané:/Komu:/Predmet:,
+    Od:/Odesláno:/Komu:/Předmět: …), with the underscore line above it. Everything from it on is
+    history.
+  - `-----Original Message-----` and its translations, and the forward separators ("----------
+    Forwarded message ---------", "Begin forwarded message:", "Weitergeleitete Nachricht",
+    "Preposlaná správa", "Přeposlaná zpráva", "Anfang der weitergeleiteten Nachricht:").
+- **First email or reply.** A message is a **forward** when it carries a forwarded block or its
+  subject starts with a forward prefix (Fwd:, FW:, WG:, TR: …), a **reply** when it quotes a message,
+  has `In-Reply-To` or `References`, or its subject starts with a reply prefix (Re:, AW:, Odp: …),
+  and otherwise a **first email**.
+- Segmentation is used only to read signatures; rendering keeps its own quote split (see
+  [Rendering](#rendering)).
+
+## Signatures
+
+Within an email's new text (see [Message segmentation](#message-segmentation)), `most` finds the
+sender's signature and how sure it is of it (`mailtext.Detect`). Signatures inside quoted or
+forwarded blocks belong to other people and are never read as the sender's.
+
+- **What is taken off first.** From the end of the new text: mobile clients' stock lines ("Sent from
+  my iPhone", "Get Outlook for Android", "Sent from Yahoo Mail", "Odoslané z iPhonu", "Odesláno z
+  iPhonu", "Von meinem iPhone gesendet" and the like, and the mobile signature containers), and legal
+  disclaimers: a last paragraph of at least 100 characters with the words disclaimers use
+  (confidential, intended recipient, privileged, received this in error, consider the environment,
+  vertraulich, dôverné, důvěrné …). Neither is ever part of a signature.
+- **Where it starts,** looked for in the last 20 lines, from the bottom up:
+  1. a mail client's signature container (Gmail's `gmail_signature`, Outlook's `#Signature`,
+     Thunderbird's `moz-signature`, Apple Mail's `AppleMailSignature`);
+  2. the `-- ` delimiter line (RFC 3676), or `__`;
+  3. a closing line, alone or with a first name ("Best regards,", "Thanks,", "Cheers", "Mit
+     freundlichen Grüßen", "Viele Grüße", "S pozdravom", "S pozdravem", "Ďakujem", "Děkuji",
+     "Cordialement", "Saludos", "Met vriendelijke groet", "Pozdrawiam" and others); the signature is
+     what follows it, and "Thanks!" as the last line has none;
+  4. a trailing block of two to eight short lines after a blank line, holding a phone number, an
+     address, a link or the sender's name;
+  5. **repetition**, the strongest signal: the run of last lines that also ended the sender's
+     earlier emails (one changed line may sit between them). It finds a signature with no delimiter
+     at all, and it extends one the structure found.
+
+  Body text is never part of it: the block starts after its last line longer than 90 characters
+  and after its last closing line. A block of more than 12 lines (16 under a container or a
+  delimiter) is not a signature, and neither is a block with a mailing footer's words
+  (unsubscribe, privacy policy, "you are receiving this email", "do not reply", a tracking or order
+  number, ©).
+- **Confidence.** Structure gives a base: 0.55 for a container or a delimiter, 0.35 for a closing
+  line, 0.2 for a short-line block or repetition alone, plus 0.1 when it holds contact details and
+  0.1 when a line names the sender (the words of their display name or address); more than 12
+  lines costs 0.15 and a lone name without details 0.1. Each earlier email that ended with the same
+  lines (the median over its lines) then halves the remaining doubt: confidence = 1 − (1 − base) ×
+  0.5^repeats, at most 0.99.
+- **Fingerprint.** Lines are compared folded (case, accents, punctuation and spacing ignored) and
+  kept only as short hashes. A signature's fingerprint is the hash of its sorted line hashes, so
+  the same signature in any email has the same fingerprint.
+- **Whose.** Signature details are kept only for people: not for bulk mail (see
+  [sender-logos.md](sender-logos.md#automated-senders)), not for role and machine addresses
+  (`noreply@`, `notifications@`, `info@`, `support@`, `sales@` and the like, and GitHub's system
+  addresses), and only when the user has written to the sender or the signature names the sender.
+  The user's own emails are not read.
+
+## Signature fields
+
+From each signature `most` reads the sender's contact details (`mailtext.Extract`). Every field
+carries a confidence for that one signature; the same field in the signatures of several of the
+sender's emails raises it (see [people.md](people.md#email-signatures)).
+
+| Field | How it is read | Confidence |
+|---|---|---|
+| **Name** | The line near the top that names the sender (the words of their display name or address), the fullest one; when the sender's display name further down is their organisation's, the first line's person name | 0.85; 0.55–0.6 for a first-line name |
+| **Title** | A line, or the part of the name line after `|`, with a role word (CEO, Founder, Manager, Engineer, Counsel, konateľ, ředitel, Geschäftsführer …); "VP, Product" stays one title | 0.7–0.75 |
+| **Company** | A line with a legal form (Inc., LLC, Ltd, GmbH, s.r.o., a.s. …) or an organisation word, "<title> at <company>", "<title> \| <company>", or the sender's organisation display name | 0.6–0.75 |
+| **Phone** | Every number of 7 to 15 digits, with its label before or after it: mobile (M, Mobile, Cell, Handy, mobil), work (T, Tel, Phone, Office, W), direct (D, Direct) or fax (F, Fax); an unlabelled number is mobile when libphonenumber says so. Lines with company or bank IDs (IČO, DIČ, VAT, IBAN, registration numbers) and dates give no number. A number with its country code is kept when valid; one without is read with the shared phone normalisation (see [people.md](people.md#keys)) and kept only when it is a valid number in a hinted region: the signature's own country, the sender's country-code domain, then the user's default region (North American numbers are tried in both the US and Canada) | 0.8 labelled, 0.6 unlabelled, 0.1 less without a country code |
+| **Other email** | Any address in the signature except the sender's own and role or machine addresses | 0.8 |
+| **Website** | A link that is not a profile, a mail or calendar service, a shortener or an image | 0.7; 0.55 for a bare domain |
+| **LinkedIn, X, GitHub** | `linkedin.com/in/<name>`, `x.com/<handle>` or `twitter.com/<handle>`, `github.com/<login>` | 0.8–0.85 |
+| **Location** | A line with a postal code and a city the on-device gazetteer knows, joined with a street line (and a suite line) above and a country line below, or a "City, Country" or "City, ST" line; "Address:" labels are dropped | 0.7 for a street address, 0.6 for a postal code and city, 0.55 for a city |
+
+- **Repetition.** A field seen in the signatures of n of the sender's emails has confidence
+  1 − (1 − c) × 0.5^(n − 1), where c is its confidence in one signature.
+- Signature fields are kept per sender, never the emails' text (see
+  [data-model.md](data-model.md#email-signatures)).
+
+## Reading signatures
+
+- **The setting.** Settings → People & contacts → **Email signatures**, "Read contact details from
+  email signatures, on this device", is one global switch for every email provider, current and
+  future (Gmail, Outlook, generic email). It is on by default. Turning it off deletes everything read
+  from signatures and the identities it made (see [people.md](people.md#email-signatures)); the
+  user's Link and Not right decisions stay. Turning it on reads everything again.
+- **New mail** is read soon after it arrives (about 30 seconds after a new email from someone else),
+  and every 30 minutes as a poll (see [battery.md](battery.md#polls)), up to 200 emails a pass.
+- **Older mail** is read in the background from the newest down, 200 emails a pass, only while the
+  phone is charging or not in use (screen off, battery saver off, not in Doze); on the Mac at any
+  time. It resumes where it stopped.
+- **What it reads.** The cached raw message when there is one, else the stored text and its quoted
+  part (an older email whose raw message is not on the device). Bulk mail and the user's own email
+  are skipped.
+- **What it keeps,** per sender address only (see [data-model.md](data-model.md#email-signatures)):
+  the hashes of the last lines of their emails, how many emails ended with each, their signatures'
+  fingerprints and confidences, and the fields read; never an email's text. Each email is read once.
+- When the reader changes in a way that reads differently, it reads everything again.
+- The log says only how many emails were read, never an address or a field.
+
 ## Notifications
 
 On Android an email thread's notification is a conversation with its senders, laid out like Gmail's

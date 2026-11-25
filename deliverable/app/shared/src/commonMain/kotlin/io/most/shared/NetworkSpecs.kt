@@ -179,6 +179,8 @@ fun sourceLabel(source: String): String? = when (source) {
     "gphotos" -> "Google Photos"
     "fbexport" -> "Facebook"
     "linkedinexport" -> "LinkedIn"
+    // The details read from a sender's email signatures (people.md "Email signatures").
+    "emailsig" -> "Email signature"
     TrackingNetwork -> "Tracking"
     "androidcalendar", "maccalendar", "gcal" -> "Calendar"
     else -> null

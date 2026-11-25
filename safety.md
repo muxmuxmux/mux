@@ -49,6 +49,12 @@ those accounts.
   creates a Reddit app or uses Reddit's Data API, accepts or declines a chat request only on the
   user's tap in Requests, never starts chats, never leaves rooms, blocks or reports anyone, and never signs out other Reddit sessions. It talks
   only to Reddit's chat homeserver and the chat page, as the web client does.
+- Email signatures are read on the device only, from the email already stored, with no network
+  call. Only derived data is kept per sender (line hashes, fingerprints and the fields read), never
+  an email's text again; the log holds only counts, never an address, a number or a field. Turning
+  **Email signatures** off deletes it (see [email.md](email.md#reading-signatures)). Measuring it on
+  the user's real mail happens on a private copy that is deleted afterwards; only counts and
+  precision figures are reported, never content.
 - Contacts' street addresses leave the phone only while the user has turned on **Find exact
   addresses on the map** (asked once, off until they agree): each address's text, never a name, is
   sent once to the phone's own geocoder (Google, through Google Play services), only on Wi-Fi and

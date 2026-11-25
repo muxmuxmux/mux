@@ -85,6 +85,15 @@ Messages' phone contacts, Slack workspace members) and the user's own LinkedIn a
 are imported as described in [directory.md](directory.md). Each export supplies directory people
 with provenance from the import, and leaves the user's address book alone. See [Data exports](data-exports.md).
 
+## Email signatures
+
+People's email signatures (see [email.md](email.md#signatures)) are a contact source of their own,
+read on the device from the email `most` already holds, with no permission and no network. They give
+suggestions on the sender's person and, for a phone or email seen in many of their signatures, an
+`emailsig` identity that links like a contact card's keys (see
+[people.md](people.md#email-signatures)). Settings → People & contacts → **Email signatures** turns
+it off.
+
 ## Google Photos names
 
 The names the user gave face groups in Google Photos arrive from Takeout exports as identities on

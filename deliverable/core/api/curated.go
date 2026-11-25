@@ -393,6 +393,8 @@ func (c *Core) timerDues() ([]timerDue, error) {
 		{"requests", c.nextRequestsDue(), false},
 		// Sender-logo lookups (sender-logos.md "Lookups and caching").
 		{"logos", c.nextLogosDue(), false},
+		// Email signatures (email.md "Signatures").
+		{"signatures", c.nextSigsDue(), false},
 		// Tracking's live-update polls (tracking.md "Polling").
 		{"tracking", c.nextTrackingPoll(), false},
 		{"tracking_lookback", c.nextTrackingLookback(), false},
@@ -549,6 +551,7 @@ func (c *Core) runDue(reason string) []string {
 		c.runGitHub(reason)
 		c.pollRequests()
 		c.runLogos()
+		c.runSignatures()
 		c.pollTracking()
 		c.runTrackingLookback()
 		c.runLiveTick()

@@ -357,6 +357,8 @@ private fun PeopleAndContactsPage(api: Api, nav: SettingsNav) {
     SettingsHeader("Contacts")
     PhoneContactsCard()
     Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { ContactDirectoriesCard(api) }
+    // Email signatures, for every email provider (email.md "Signatures").
+    EmailSignaturesSwitch(api)
     SettingsLinkRow("gphotos", nav, "Takeout exports: the names you gave people, when and where")
     Text("Each account's contacts sync is in that account's settings, on Accounts.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

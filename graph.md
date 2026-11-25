@@ -191,6 +191,7 @@ only while exact addresses are on, the phone's geocoder.
 | **Places from phone numbers** (`location.phones`) | Location | The phone numbers `most` already holds for people: their country code and, for North American numbers, the area code and prefix, looked up in libphonenumber's offline data | Guesses of the country, region or city people live in (see [Where people live](#where-people-live)) | Nothing | On |
 | **Shared locations** (`location.shared`) | Location | The live and static locations people sent the user in chats in the last 2 years | Cities people are often in | Nothing | On |
 | **Places on profiles** (`location.profiles`) | Location | The location a LinkedIn identity carries, when a connector or import holds one (GitHub's location belongs to GitHub people) | Cities people live in | Nothing | On |
+| **Email signatures** (`mail.signatures`) | Your messages and mail | The city or street address in the signatures of emails people send you, as read on the device by Email signatures (see [email.md](email.md#signatures)) | Where people live or work (see [Where people live](#where-people-live)) | Email signatures on | On |
 | **Conversation rhythm** (`history`) | Your messages and mail | When the user and each person talked, and who wrote last. It reads times and directions only, never message text | Fading and reconnect | Nothing | On |
 
 - Each source has its own switch under the main one. A source that is switched off is not read and
