@@ -349,7 +349,7 @@ private fun InlineEmailView(
         }
         if (document != null && measuredPx > heightPx + 2) {
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(72.dp)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.White))))
+                .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0f), Color.White))))
             TextButton(onClick = onOpen, modifier = Modifier.align(Alignment.BottomCenter)) { Text("Show more") }
         }
     }

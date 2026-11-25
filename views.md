@@ -73,9 +73,9 @@ are about a listing, not about a person, so they are a thread kind of their own:
 
 ## Times
 
-Every time the app shows is in one friendly format, the same everywhere: hub rows, email bubbles,
-All activity, call items, search results, send-later and broadcast status, reminders and snoozes,
-and notification text. The timeline's swipe-left reveal shows the clock time instead ("14:05", with
+Hub rows, All activity, call items, search results, send-later and broadcast status, reminders,
+snoozes and notifications use the same friendly time format. The timeline's swipe-left reveal
+shows the clock time ("14:05", with
 the date above it when it isn't today: "Mon 23 Nov", plus the year in another year; see
 [Message bubbles](#message-bubbles)). Only a message's **Info** shows the exact time to the second.
 
