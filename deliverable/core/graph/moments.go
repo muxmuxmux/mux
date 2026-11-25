@@ -448,29 +448,37 @@ type BirthdayNotice struct {
 // DueBirthdays returns today's birthdays to announce once it is notification time, and marks the
 // day done; nil otherwise.
 func (g *Graph) DueBirthdays(ctx context.Context) ([]BirthdayNotice, error) {
+	out, day, err := g.PendingBirthdays(ctx)
+	if err != nil || day == "" {
+		return nil, err
+	}
+	return out, g.MarkBirthdaysDone(ctx, day)
+}
+
+// PendingBirthdays returns today's birthdays to announce once it is notification time and the day
+// (its date) they are for; "" when nothing is due. The caller announces them and then marks the day
+// with MarkBirthdaysDone, so a stop in between announces them again rather than never.
+func (g *Graph) PendingBirthdays(ctx context.Context) ([]BirthdayNotice, string, error) {
 	birthdays, inTown := g.NotifyBirthdays(ctx), g.NotifyInTown(ctx)
 	if g.State() != StateOn || (!birthdays && !inTown) {
-		return nil, nil
+		return nil, "", nil
 	}
 	db, err := g.conn(true)
 	if err != nil {
-		return nil, nil
+		return nil, "", nil
 	}
 	loc := g.loc()
 	now := g.now().In(loc)
 	today := now.Format(time.DateOnly)
 	if now.Hour() < notifyHour || now.Hour() >= notifyLast {
-		return nil, nil
+		return nil, "", nil
 	}
 	if done, _ := metaGet(ctx, db, "notify/day"); done == today {
-		return nil, nil
-	}
-	if err = metaSet(ctx, db, "notify/day", today); err != nil {
-		return nil, err
+		return nil, "", nil
 	}
 	moments, err := g.AllMoments(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var out []BirthdayNotice
 	ps := map[string]bool{}
@@ -492,5 +500,14 @@ func (g *Graph) DueBirthdays(ctx context.Context) ([]BirthdayNotice, error) {
 		}
 		out = append(out, BirthdayNotice{Key: m.Key, Kind: m.Kind, PersonID: p.ID, Name: p.Name, Avatar: p.Avatar, Text: text})
 	}
-	return out, nil
+	return out, today, nil
+}
+
+// MarkBirthdaysDone records that day's birthdays as announced.
+func (g *Graph) MarkBirthdaysDone(ctx context.Context, day string) error {
+	db, err := g.conn(true)
+	if err != nil {
+		return err
+	}
+	return metaSet(ctx, db, "notify/day", day)
 }
