@@ -46,6 +46,7 @@ func TestPhoneCopy(t *testing.T) {
 	// Price watches are kept only when on; on here, to count them.
 	_ = st.SetPref(ctx, prefScope, "price_watch", "1")
 	blobs := os.Getenv("TRACKING_BLOBS")
+	pics := map[string][]byte{}
 	loc, _ := time.LoadLocation("America/Toronto")
 	e := New(Options{Store: st, Secrets: memSecrets{}, Loc: func() *time.Location { return loc },
 		Blobs: func(ref string) ([]byte, error) {
@@ -53,6 +54,18 @@ func TestPhoneCopy(t *testing.T) {
 				return nil, fmt.Errorf("no blob")
 			}
 			return os.ReadFile(filepath.Join(blobs, ref[:2], ref))
+		},
+		// Pictures stay in memory: nothing is written next to the copy, nothing is fetched.
+		PutBlob: func(data []byte) (string, error) {
+			uri := fmt.Sprintf("mem://%d", len(pics))
+			pics[uri] = data
+			return uri, nil
+		},
+		ReadBlob: func(uri string) ([]byte, error) {
+			if d, ok := pics[uri]; ok {
+				return d, nil
+			}
+			return nil, fmt.Errorf("no picture")
 		}})
 	started := time.Now()
 	res, err := e.Backfill(ctx)
@@ -141,6 +154,30 @@ func TestPhoneCopy(t *testing.T) {
 		for _, o := range orders {
 			if len(e.orderParcels(ctx, o.id)) > 0 {
 				shop["orders with parcels"]++
+			}
+			// Chat pictures: an embedded one now, remote ones that would be fetched once allowed.
+			p := e.picturesOf(ctx, o.id)
+			embedded, remote := 0, 0
+			for _, x := range p.Pics {
+				if x.Blob != "" {
+					embedded++
+				} else if x.URL != "" && !x.Failed {
+					remote++
+				}
+			}
+			switch {
+			case embedded > 0:
+				shop["picture: embedded"]++
+			case remote > 0:
+				shop["picture: remote only"]++
+			default:
+				shop["picture: none"]++
+			}
+			if embedded+remote > 1 {
+				shop["picture: several items"]++
+			}
+			if rel := e.relatedRows(ctx, o.id); embedded+remote == 0 && len(rel) > 0 && len(e.picturesOf(ctx, rel[0]).Pics) > 0 {
+				shop["picture: from its parcel"]++
 			}
 		}
 		fmt.Printf("shopping: %s\norders by store: %s\n", counts(shop), counts(byStore))

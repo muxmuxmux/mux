@@ -357,6 +357,26 @@ private fun PeopleAndContactsPage(api: Api, nav: SettingsNav) {
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 }
 
+/**
+ * The Email section's product-pictures switch (shopping.md "Chat pictures"): order and parcel chats
+ * may show the remote product pictures of authenticated shop emails. Off by default.
+ */
+@Composable
+private fun ProductPicturesSwitch(api: Api) {
+    var on by remember { mutableStateOf<Boolean?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(api) { on = try { api.trackingStatus().productPictures } catch (e: Exception) { e.rethrowCancellation(); null } }
+    SettingsSwitchRow(settingsItem("product-pictures").label, PRODUCT_PICTURES_NOTE, on == true, enabled = on != null) { want ->
+        scope.launch {
+            try { on = api.trackingSet(productPictures = want).productPictures } catch (e: Exception) { e.rethrowCancellation() }
+        }
+    }
+}
+
+/** What the product-pictures switch does. */
+const val PRODUCT_PICTURES_NOTE = "Order and parcel chats show the item pictures of shop emails that passed DMARC. " +
+    "Fetched once from the shop's own image servers, without cookies. Off: only pictures inside the email"
+
 /** Privacy & security: Incognito, links, email images and logos, and shortcuts to the privacy of codes and nearby networks. */
 @Composable
 private fun PrivacyPage(api: Api, nav: SettingsNav) {
@@ -377,6 +397,7 @@ private fun PrivacyPage(api: Api, nav: SettingsNav) {
     HorizontalDivider()
     SettingsHeader("Email")
     SettingsRow(settingsItem("remote-images").label, "Blocked in emails until you allow them for a sender, from the email itself")
+    ProductPicturesSwitch(api)
     // Sender logos (sender-logos.md "Settings").
     SenderLogosSettings(api)
     HorizontalDivider()

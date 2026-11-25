@@ -329,7 +329,9 @@ list) is narrowed to the space beside it.
   9. **Shopping**: **Orders**, **Returns** (orders with an open return), **Price watch** and
      **Marketplace** (Facebook Marketplace's chats, see [Marketplace threads](#marketplace-threads),
      and the Kijiji and Craigslist listing chats), one member per type the user has (see
-     [shopping.md](shopping.md#sidebar-and-search)).
+     [shopping.md](shopping.md#sidebar-and-search)). Order, parcel and listing chats show their
+     product pictures, one or a mosaic, else the store's logo (see
+     [shopping.md](shopping.md#chat-pictures)).
 
   Within Chats and Social, the known networks come first (WhatsApp, Messenger, Telegram, Signal,
   Google Messages; Instagram), then any other in alphabetical order. A network with several
@@ -2010,7 +2012,9 @@ The groups, in order, and what each page holds:
     with Google Safe Browsing**, off by default, with its key and privacy note; and **Unwrap
     tracking redirects when showing the link**, on by default.
   - *Email:* **Remote images**, a note that remote email images are approved per sender, from the
-    email itself (see [email.md](email.md#rendering)), and the **Sender logos** section (see
+    email itself (see [email.md](email.md#rendering)); **Product pictures from shop emails**, off
+    by default, which lets order and parcel chats fetch their item pictures (see
+    [shopping.md](shopping.md#chat-pictures)); and the **Sender logos** section (see
     [sender-logos.md](sender-logos.md#settings)): **Brand logos (BIMI)**, on by default; **Use
     website icons for senders**, off by default, with its risk note; and a line saying logos are
     looked up only for senders Gmail authenticated, at most once a day per domain.
