@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	gchat "github.com/Deniel9204/mautrix-googlechat/pkg/connector"
+	"github.com/Deniel9204/mautrix-googlechat/pkg/gchatmeow"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
 
@@ -49,9 +50,35 @@ const GoogleChatAccountWarning = "Signing in gives most the session of your whol
 	"account. If you have a secondary Google account, use that one."
 
 // GoogleChatBrowserInstructions replace the connector's developer-tools text on the cookie step.
-const GoogleChatBrowserInstructions = "Sign in to Google Chat below. When chat.google.com opens, most reads the " +
-	"five session cookies the connector needs (COMPASS, SSID, SID, OSID and HSID). If Google says this browser " +
-	"or app may not be secure, go back and choose Paste from a desktop browser.\n\n" + GoogleChatAccountWarning
+const GoogleChatBrowserInstructions = "Sign in to your Google account below. most then opens chat.google.com as a " +
+	"desktop site, because Google shows phones an app download page there, and reads the five session cookies " +
+	"the connector needs (COMPASS, SSID, SID, OSID and HSID). If Google says this browser or app may not be " +
+	"secure, go back and choose Paste from a desktop browser.\n\n" + GoogleChatAccountWarning
+
+// GoogleChatSignInURL is where the browser step starts: Google's own sign-in page, which runs with the
+// web view's own phone user agent and returns to Chat (chat-networks.md "Google Chat").
+const GoogleChatSignInURL = "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fchat.google.com%2F"
+
+// GoogleChatSignedInPattern matches the pages after sign-in, on chat.google.com or mail.google.com.
+// The step is submitted on one of them as soon as every required cookie is there, whether or not
+// Chat's web client renders.
+const GoogleChatSignedInPattern = `^https://(chat|mail)\.google\.com/`
+
+// googleChatExtraCookies are Google's other .google.com session cookies, read when present so the
+// connector's cookie jar starts like the browser's; none is required.
+var googleChatExtraCookies = []string{"APISID", "SAPISID", "__Secure-1PSID", "__Secure-3PSID", "__Secure-1PAPISID", "__Secure-3PAPISID"}
+
+// GoogleChatDesktop makes the web view load chat.google.com, and only it, as a desktop site: with
+// the phone's user agent Google serves a page offering the Google Chat app instead of the web
+// client, so COMPASS, the cookie chat.google.com sets, would never come. Sign-in on
+// accounts.google.com keeps the web view's own user agent. The user agent is the connector's own
+// default, the browser its requests then present as.
+var GoogleChatDesktop = &DesktopPages{
+	URLPattern:     `^https://chat\.google\.com/`,
+	UserAgent:      gchatmeow.DefaultUserAgent(),
+	URL:            "https://chat.google.com/",
+	AppPagePattern: `(?i)standalone app|install the google chat|get the google chat app|play\.google\.com/store/apps/details\?id=com\.google\.android\.apps\.dynamite`,
+}
 
 // GoogleChatPasteInstructions explain the paste flow.
 const GoogleChatPasteInstructions = "On a computer:\n" +
@@ -78,12 +105,29 @@ func init() {
 		RecommendReason: "Nothing to copy; you sign in on Google's own page",
 		AdjustLoginStep: adjustGoogleChatStep,
 		AdjustBridge:    adjustGoogleChatBridge,
+		CookieDesktop:   GoogleChatDesktop,
 	})
 }
 
 func adjustGoogleChatStep(step *bridgev2.LoginStep) {
-	if step.StepID == googleChatCookieStep && step.Type == bridgev2.LoginStepTypeCookies {
-		step.Instructions = GoogleChatBrowserInstructions
+	if step.StepID != googleChatCookieStep || step.Type != bridgev2.LoginStepTypeCookies || step.CookiesParams == nil {
+		return
+	}
+	step.Instructions = GoogleChatBrowserInstructions
+	p := step.CookiesParams
+	p.URL = GoogleChatSignInURL
+	p.WaitForURLPattern = GoogleChatSignedInPattern
+	have := map[string]bool{}
+	for _, f := range p.Fields {
+		have[f.ID] = true
+	}
+	for _, name := range googleChatExtraCookies {
+		if have[name] {
+			continue
+		}
+		p.Fields = append(p.Fields, bridgev2.LoginCookieField{ID: name, Sources: []bridgev2.LoginCookieFieldSource{
+			{Type: bridgev2.LoginCookieTypeCookie, Name: name, CookieDomain: ".google.com"},
+		}})
 	}
 }
 

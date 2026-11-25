@@ -65,3 +65,24 @@ func TestRedactWriterNonJSON(t *testing.T) {
 		t.Errorf("non-JSON line not masked: %s", out.String())
 	}
 }
+
+// Every bridge network's session cookies and tokens are masked inside free text (networks.md).
+func TestRedactNetworkSecrets(t *testing.T) {
+	for _, s := range []string{
+		"li_at=AQEDAexample; JSESSIONID=ajax:123456",
+		"auth_token=0123456789abcdef; ct0=abcdef0123456789",
+		"d=xoxd-example0123456789; token xoxc-0123456789-example",
+		"reddit_session=example0123; token_v2=eyJexample",
+		"ghp_0123456789abcdefghijABCDEFGHIJ",
+	} {
+		out := redactString(s)
+		for _, secret := range []string{"AQEDAexample", "ajax:123456", "0123456789abcdef", "abcdef0123456789", "xoxd-example", "xoxc-0123", "example0123", "eyJexample", "ghp_0123"} {
+			if strings.Contains(out, secret) {
+				t.Errorf("%q kept %q: %q", s, secret, out)
+			}
+		}
+	}
+	if got := redactString("chat id=42 ok"); got != "chat id=42 ok" {
+		t.Errorf("an ordinary id was redacted: %q", got)
+	}
+}

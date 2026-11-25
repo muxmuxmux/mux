@@ -797,8 +797,13 @@ links through cgo.
   phone sends an encrypted backup once, and each conversation backfills from it within the shared
   human-like limits. If the user declines, messages start at linking. Contacts and groups arrive
   from the phone's sync after linking.
-- **Health:** signalmeow keeps its websockets alive and reconnects with backoff, so it has no wake
-  check. When the keepalive goes unanswered, the core makes it reconnect its websockets. If the user
+- **Health:** signalmeow keeps its websockets alive with a ping every 30 seconds and reconnects with
+  backoff, but its ping doesn't run while the phone sleeps. So Signal has a wake check: after a
+  wake-up the core sends one keepalive request (`GET /v1/keepalive`, the request Signal's own
+  clients send on the websocket) and waits up to 8 seconds. The check runs when the phone's network
+  changes, when it leaves Doze, when the screen turns on, and beside other networks' scheduled
+  keepalives; Signal schedules none of its own, so it adds no wake-ups. When the keepalive goes
+  unanswered, the core makes it reconnect its websockets. If the user
   removes the device in Signal > Linked devices, or the phone stays offline long enough for Signal to
   unlink it, the account turns red with "log in again".
 - **Build:** `libsignal-ffi` is built from source at exactly the libsignal version the pinned
@@ -950,7 +955,9 @@ terms (see [safety.md](safety.md)).
   request, which the user can accept. A chat with oneself is a `dm` too.
 - **Identities** are X users, keyed by their numeric user ID, named by their display name without a
   network suffix, else by their @handle. The connector reports each user's handle as a
-  `twitter:<handle>` identifier, which people search shows as the identity's handle. X exposes no
+  `twitter:<handle>` identifier, which `localmx` stores as the identity's handle, whether the user
+  came from a chat or the directory: people search shows it, and a scanned `x.com/<handle>` code
+  matches the identity by it (see [views.md](views.md#connect)). X exposes no
   phones or emails of other users, so X identities carry no keys and join persons only by a name
   suggestion or a manual merge (see [people.md](people.md#merge-rules)). X has no directory sync and
   no name search; typing an @handle in people search looks that one user up on X, on the strict
@@ -1012,17 +1019,35 @@ store, and it needs nothing `localmx` lacked.
 ### Login
 
 - **Flows**, in this order:
-  - **Browser** (recommended): the connector's cookie step on `chat.google.com` in the webview. The
-    user signs in on Google's own page; when `chat.google.com` opens, the step reads the five
-    session cookies the connector needs (`COMPASS` and `OSID` from `chat.google.com`, `SID`, `HSID`
-    and `SSID` from `.google.com`) and submits. The step sets no user agent, so the webview keeps
-    its own: the connector's author found that a forced desktop user agent on a webview is the
-    fingerprint mismatch that trips Google's "This browser or app may not be secure" block, and
-    mautrix-gmessages leaves its Google step the same way. The webview passes its own user agent as
-    the connector's optional `user_agent` field, so the connector replays the session under the
-    browser that created it (it rewrites the Chrome version to a current one). `most` does nothing
-    else to hide that it is a webview beyond what every cookie step does (no `X-Requested-With`
-    header).
+  - **Browser** (recommended): the connector's cookie step in the webview, in two parts.
+    - **Sign-in** starts on Google's own page,
+      `accounts.google.com/ServiceLogin?continue=https://chat.google.com/`, with the webview's own
+      phone user agent: the connector's author found that a forced desktop user agent during
+      sign-in is the fingerprint mismatch that trips Google's "This browser or app may not be
+      secure" block, and mautrix-gmessages leaves its Google step the same way.
+    - **The chat page** is loaded as a desktop site. With a phone's user agent `chat.google.com`
+      shows "Install the Google Chat standalone app" with a Play Store link instead of its web
+      client (seen on a Samsung phone with Android 17), so the cookie it sets itself, `COMPASS`,
+      never comes. The webview therefore loads `chat.google.com` pages, and only those, with the
+      connector's own desktop Chrome user agent and matching desktop client hints, in the wide
+      viewport every cookie step uses. Every other page, sign-in included, keeps the webview's own
+      user agent. This user-agent switch is the only thing `most` changes; it does nothing else to
+      hide that it is a webview beyond what every cookie step does (no `X-Requested-With` header).
+    - **The app page** is recognised by its text ("standalone app", "Install the Google Chat") or
+      its link to Google Chat's Play Store page (`com.google.android.apps.dynamite`). A tap on that
+      link, or the page itself, makes the webview load `https://chat.google.com/` as a desktop site
+      instead, once; if the desktop site still offers the app, the step says so and suggests the
+      paste flow.
+    - **Cookies:** the connector needs `chat.google.com`'s `/mole/world` page and five cookies:
+      `COMPASS` and `OSID` from `chat.google.com`, `SID`, `HSID` and `SSID` from `.google.com`. The
+      step also reads `APISID`, `SAPISID` and the `__Secure-` `PSID` and `PAPISID` cookies when
+      present, so the connector's cookie jar starts like the browser's; none of them is required. The
+      step submits as soon as every required cookie is there on a signed-in page (`chat.google.com`
+      or `mail.google.com`), whether or not Chat's web client renders. `mail.google.com/chat` alone
+      is not enough: `COMPASS` belongs to `chat.google.com`.
+    - The webview passes the user agent of the page that collected the cookies, the desktop one, as
+      the connector's optional `user_agent` field, so the connector's requests present the same
+      browser as the page that last used the session.
   - **Paste from a desktop browser**: `most`'s own step, for when Google refuses the webview. On a
     computer, the user opens a private window, signs in at `chat.google.com`, copies any request to
     it from the developer tools with **Copy as cURL (bash)**, and closes the window without signing
@@ -1036,9 +1061,10 @@ store, and it needs nothing `localmx` lacked.
   embedded browsers it detects, and Android's webview names itself in its user agent. When Google
   shows its "This browser or app may not be secure" page (`/signin/rejected`) or
   `disallowed_useragent`, the step says so above the page and suggests going back to the paste
-  flow. Whether `chat.google.com` serves its web client to a phone's user agent, rather than a page
-  pointing to the app, is also **[unverified]**; when every cookie is present but the page never
-  reaches `chat.google.com`, Continue submits by hand.
+  flow. Whether `chat.google.com` sets `COMPASS` and `OSID` for the desktop site after a phone
+  sign-in, as it does for a desktop browser, is **[unverified]** until the first login on the
+  phone; when every cookie is present but the page never reaches a signed-in page, Continue submits
+  by hand.
 - **The warning:** the sign-in sheet and both steps say that signing in gives `most` the session of
   the whole Google account, that whoever holds these cookies can use Gmail, Drive and everything
   else, that `most` keeps them only on this device in its secret store, that Google may sign the

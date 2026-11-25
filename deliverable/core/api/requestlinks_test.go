@@ -24,6 +24,9 @@ func TestRequestLinks(t *testing.T) {
 		{"linkedin", "urn:li:other", store.Peer{NativeID: "ACoAApeer"}, "https://www.linkedin.com/in/ACoAApeer/"},
 		{"x", "1000-2000", store.Peer{}, "https://x.com/messages/1000-2000"},
 		{"discord", "1200000000000000000", store.Peer{}, "https://discord.com/channels/@me/1200000000000000000"},
+		// A Reddit chat keeps the link its request had once it is accepted.
+		{"reddit", "!room1:reddit.com", store.Peer{NativeID: "t2_peer"}, "https://chat.reddit.com/room/%21room1:reddit.com"},
+		{"reddit", "not-a-room", store.Peer{}, ""},
 		{"signal", "00000000-0000-0000-0000-000000000001", store.Peer{NativeID: "00000000-0000-0000-0000-000000000001"}, ""},
 		{"whatsapp", "15550001111@s.whatsapp.net", store.Peer{NativeID: "15550001111"}, "https://wa.me/15550001111"},
 		{"whatsapp", "1@lid", store.Peer{NativeID: "lid-1", Phone: "+15550002222"}, "https://wa.me/15550002222"},

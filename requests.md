@@ -50,7 +50,7 @@ for which app claims it; "docs" means the network documents the form.
 | X | `https://x.com/messages/<conversation id>` | The portal ID | The web client's thread URL; **[unverified]** |
 | Discord | `https://discord.com/channels/@me/<channel id>`; a friend request `https://discord.com/users/<user id>` | The portal ID; the user ID | docs (Discord's own link forms); the Discord app claims both |
 | Signal | none | Signal links need a phone number or username, which a request's sender has not shared | **Accept** and **Delete** are in `most` |
-| Reddit | `https://chat.reddit.com/room/<room id>` | The invited room's ID | **[unverified]** |
+| Reddit | `https://chat.reddit.com/room/<room id>` | The invited room's ID; the same link stays the chat's Open in app link once the request is accepted, for 1:1 chats and groups | **[unverified]** |
 | WhatsApp | `https://wa.me/<phone number>` | The sender's phone number | docs (WhatsApp's click to chat) |
 | Telegram | `https://t.me/<username>`, else `tg://user?id=<user id>` | The handle, else the user ID | docs (Telegram's deep links) |
 | GitHub | The invitation's `html_url`, an organization's `https://github.com/orgs/<org>/invitation` | GitHub's answer | docs |

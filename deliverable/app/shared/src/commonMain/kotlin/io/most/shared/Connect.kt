@@ -109,6 +109,16 @@ fun xIdLink(id: String) = "https://x.com/intent/user?user_id=$id"
 fun discordLink(id: String) = "https://discord.com/users/$id"
 /** An XMPP address as an RFC 5122 URI, which XMPP apps open as a chat. */
 fun xmppLink(jid: String) = "xmpp:" + jid.trim().removePrefix("xmpp:")
+/** A Matrix user's matrix.to link, which Matrix clients open as the user (matrix.md "Connect"). */
+fun matrixLink(mxid: String) = "https://matrix.to/#/" + mxid.trim()
+
+/** A full Matrix ID ("@alice:example.org") from a Matrix ID or username with or without its "@", or "". */
+fun matrixId(v: String): String {
+    val t = v.trim().let { if (it.startsWith("@")) it else "@$it" }
+    val local = t.drop(1).substringBefore(':')
+    val server = t.substringAfter(':', "")
+    return if (local.isNotEmpty() && server.isNotEmpty() && ' ' !in t && '/' !in t) t else ""
+}
 
 fun redditLink(username: String) = "https://www.reddit.com/user/" + username.removePrefix("u/")
 fun githubLink(login: String) = "https://github.com/$login"
@@ -163,12 +173,15 @@ fun profileLink(network: String, phone: String, username: String, nativeId: Stri
         "github" -> (user.ifBlank { id }).takeIf { it.isNotEmpty() }?.let { githubLink(it) }
         // A bare JID; a group's anonymous occupant ("occ:…") has no address of its own.
         "xmpp" -> (user.ifBlank { id }).takeIf { it.contains('@') && !it.startsWith("occ:") }?.let { xmppLink(it) }
+        // The login and ghost IDs are the full Matrix ID; a username may have lost its "@".
+        "matrix" -> matrixId(id).ifBlank { matrixId(user) }.takeIf { it.isNotEmpty() }?.let { matrixLink(it) }
         else -> null // Slack has no profile link outside a workspace; email and phone get their own chips.
     }
 }
 
 private fun handleOf(network: String, phone: String, username: String, nativeId: String, fallback: String): String {
     val user = username.trim().removePrefix("@")
+    if (network == "matrix") matrixId(nativeId).ifBlank { matrixId(user) }.takeIf { it.isNotEmpty() }?.let { return it }
     return when {
         user.isNotEmpty() && network != "github" && network != "reddit" && network != "xmpp" -> "@$user"
         user.isNotEmpty() -> user
@@ -279,7 +292,7 @@ data class Scanned(
     /** The name or handle the card shows. */
     val title: String get() = when {
         name.isNotBlank() -> name
-        username.isNotBlank() -> if (network == "github" || network == "reddit" || network == "linkedin") username else "@$username"
+        username.isNotBlank() -> if (network == "github" || network == "reddit" || network == "linkedin" || network == "xmpp") username else "@$username"
         phones.isNotEmpty() -> phones.first()
         emails.isNotEmpty() -> emails.first()
         nativeId.isNotBlank() -> nativeId
@@ -340,7 +353,7 @@ private fun parseWebLink(raw: String): Scanned? {
     val t = raw.trim()
     val withScheme = when {
         t.startsWith("https://", true) || t.startsWith("http://", true) -> t
-        Regex("^(www\\.)?(wa\\.me|t\\.me|telegram\\.me|signal\\.me|discord\\.gg|m\\.me)/", RegexOption.IGNORE_CASE).containsMatchIn(t) -> "https://$t"
+        Regex("^(www\\.)?(wa\\.me|t\\.me|telegram\\.me|signal\\.me|discord\\.gg|m\\.me|matrix\\.to)/", RegexOption.IGNORE_CASE).containsMatchIn(t) -> "https://$t"
         else -> return null
     }
     val afterScheme = withScheme.substringAfter("://")
@@ -399,10 +412,18 @@ private fun parseWebLink(raw: String): Scanned? {
         "m.me" -> if (segs.size == 1) profileByIdOrName(raw, "messenger", first, link) else link(network = "messenger")
         "github.com" -> if (segs.size == 1 && first.lowercase() !in githubReserved) profile(raw, "github", username = first, link = link)
             else link(network = "github")
+        "matrix.to" -> matrixTo(raw, urlDecode(fragment.removePrefix("/").substringBefore('?')), link)
         "reddit.com", "old.reddit.com", "new.reddit.com" -> if ((first == "user" || first == "u") && segs.size >= 2) profile(raw, "reddit", username = segs[1], link = link)
             else link(network = "reddit")
         else -> link()
     }
+}
+
+/** A matrix.to target: a user ("@alice:example.org") is a profile, a room or alias ("#…", "!…") an invite. */
+private fun matrixTo(raw: String, target: String, link: String): Scanned = when {
+    target.startsWith("@") && matrixId(target).isNotEmpty() -> profile(raw, "matrix", nativeId = matrixId(target), link = link)
+    target.startsWith("#") || target.startsWith("!") -> Scanned(raw, ScanKind.Invite, "matrix", link = link)
+    else -> Scanned(raw, ScanKind.Link, "matrix", link = link)
 }
 
 private fun profileByIdOrName(raw: String, network: String, v: String, link: String) =
@@ -514,6 +535,21 @@ fun parseScan(raw: String): Scanned {
                 !q["phone"].isNullOrBlank() -> profile(t, "telegram", phone = "+" + digitsOf(q["phone"]!!), link = t)
                 else -> Scanned(t, ScanKind.Link, "telegram", link = t)
             }
+        }
+        // The Matrix URI scheme (Matrix spec "Matrix URI scheme"): matrix:u/<user>, matrix:r/<alias>, matrix:roomid/<id>.
+        lower.startsWith("matrix:") -> {
+            val path = urlDecode(t.substring(7).substringBefore('?').substringBefore('#'))
+            val user = if (path.startsWith("u/")) matrixId(path.removePrefix("u/")) else ""
+            when {
+                user.isNotEmpty() -> profile(t, "matrix", nativeId = user, link = t)
+                path.startsWith("r/") || path.startsWith("roomid/") -> Scanned(t, ScanKind.Invite, "matrix", link = t)
+                else -> Scanned(t, ScanKind.Text)
+            }
+        }
+        // An XMPP address (RFC 5122), the code most shows for XMPP: xmpp:<bare JID>[?query].
+        lower.startsWith("xmpp:") -> {
+            val jid = urlDecode(t.substring(5).removePrefix("//").substringBefore('?').substringBefore('#').substringBefore('/'))
+            if (jid.contains('@') && ' ' !in jid) profile(t, "xmpp", username = jid.lowercase(), nativeId = jid.lowercase(), link = t) else Scanned(t, ScanKind.Text)
         }
         lower.startsWith("mailto:") -> {
             val addrs = urlDecode(t.substring(7).substringBefore('?')).split(',').map { it.trim().lowercase() }.filter { emailRegex.matches(it) }

@@ -80,6 +80,13 @@ Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends
   sends from an unofficial client could get the account locked (see [safety.md](safety.md)). A
   recipient reachable only on Google Chat is shown as not eligible: "Google Chat chats never get
   broadcasts".
+- A broadcast never sends on the nearby exchanges: Bitchat (see [bitchat.md](bitchat.md)),
+  LocalSend (see [localsend.md](localsend.md)), KDE Connect (see [kdeconnect.md](kdeconnect.md))
+  and Bonjour chat (see [xmpp.md](xmpp.md#bonjour-chat)). A broadcast is a throttled queue that
+  sends over minutes or hours, and these reach only devices in Bluetooth range or on the same Wi-Fi
+  at the moment of sending, so a queued send would fail or go to whoever is nearby later. A
+  recipient reachable only there is shown as not eligible: "Bitchat chats never get broadcasts",
+  and the same for LocalSend, KDE Connect and Bonjour.
 
 ## Incognito mode
 

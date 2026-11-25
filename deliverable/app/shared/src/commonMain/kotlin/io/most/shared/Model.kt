@@ -163,6 +163,8 @@ data class CookiesParams(
     val waitForUrlPattern: String = "",
     val hidden: Boolean = false,
     val jsRequired: Boolean = false,
+    /** Set by the login screen from the step's response, not by the connector. */
+    val desktop: DesktopPages? = null,
 )
 
 @Serializable
@@ -186,7 +188,31 @@ data class LoginStepResponse(
     val repeated: Boolean = false,
     /** What the network said about it, if anything. */
     val error: String = "",
+    /** A cookie step's pages loaded as a desktop site (login-and-health.md), or null. */
+    val desktop: DesktopPages? = null,
 )
+
+/**
+ * The pages of a cookie step the web view loads as a desktop site with [userAgent]: those whose URL
+ * matches [urlPattern]. A page whose text matches [appPagePattern] offers the network's phone app
+ * instead of its web client; the web view then loads [url] as a desktop site.
+ */
+@Serializable
+data class DesktopPages(
+    val urlPattern: String = "",
+    val userAgent: String = "",
+    val url: String = "",
+    val appPagePattern: String = "",
+) {
+    private val urlRx by lazy { runCatching { Regex(urlPattern) }.getOrNull() }
+    private val appRx by lazy { runCatching { Regex(appPagePattern) }.getOrNull() }
+
+    /** Whether the page at [pageUrl] loads as a desktop site. */
+    fun wants(pageUrl: String): Boolean = urlPattern.isNotBlank() && userAgent.isNotBlank() && urlRx?.containsMatchIn(pageUrl) == true
+
+    /** Whether a page's text or markup is the network's offer of its phone app. */
+    fun isAppPage(text: String): Boolean = appPagePattern.isNotBlank() && appRx?.containsMatchIn(text) == true
+}
 
 @Serializable
 data class SearchHit(val kind: String, val ref: Long, val text: String = "", val snippet: String = "", val item: Item? = null)
@@ -197,36 +223,6 @@ val EmailNetworks = setOf("gmail", "outlook")
 /** The email network of an account ID ("outlook:…" or "gmail:…"), Gmail when it names neither. */
 fun emailNetworkOf(accountId: String): String = accountId.substringBefore(':').takeIf { it in EmailNetworks } ?: "gmail"
 
-fun networkLabel(network: String): String = when (network) {
-    "whatsapp" -> "WhatsApp"
-    "telegram" -> "Telegram"
-    "messenger" -> "Messenger"
-    "gmessages" -> "Messages"
-    "linkedin" -> "LinkedIn"
-    "slack" -> "Slack"
-    "reddit" -> "Reddit"
-    "matrix" -> "Matrix"
-    "instagram" -> "Instagram"
-    "signal" -> "Signal"
-    "discord" -> "Discord"
-    "x" -> "X"
-    "line" -> "LINE"
-    "googlechat" -> "Google Chat"
-    "bitchat" -> "Bitchat"
-    "localsend" -> "LocalSend"
-    "kdeconnect" -> "KDE Connect"
-    "irc" -> "IRC"
-    "xmpp" -> "XMPP"
-    "bonjour" -> "Bonjour"
-    "androidcontacts", "maccontacts", "qrcontacts" -> "Contacts"
-    "androidcalllog" -> "Phone"
-    "quickshare" -> "Quick Share"
-    "gphotos" -> "Google Photos"
-    TrackingNetwork -> "Tracking"
-    "androidcalendar", "maccalendar", "gcal" -> "Calendar"
-    "gmail" -> "Gmail"
-    "outlook" -> "Outlook"
-    "github" -> "GitHub"
-    "discord" -> "Discord"
-    else -> network.replaceFirstChar { it.uppercase() }
-}
+/** The name the UI shows for a network or source (NetworkSpecs.kt). */
+fun networkLabel(network: String): String =
+    networkSpec(network)?.label ?: sourceLabel(network) ?: network.replaceFirstChar { it.uppercase() }

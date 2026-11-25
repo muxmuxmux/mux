@@ -92,7 +92,7 @@ fun <M> arrangeCards(
 /** "Tesla · 4 possible matches" (people.md "Suggestions"). */
 fun cardHeader(title: String, members: Int): String = "${title.ifBlank { "Unknown" }} · $members possible matches"
 
-private val emailNetworks = setOf("gmail", "email", "imap", "pop3")
+private val emailNetworks = EmailNetworks + setOf("email", "imap", "pop3")
 private val phoneNetworks = setOf("gmessages", "whatsapp", "signal", "androidcalllog", "sms", "phone")
 private val handleNetworks = setOf("telegram", "instagram", "x", "reddit", "github", "discord", "bitchat")
 

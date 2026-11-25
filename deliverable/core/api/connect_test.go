@@ -56,6 +56,10 @@ func TestConnectSelfIdentifiers(t *testing.T) {
 		{ID: "reddit:t2_x", Kind: "chat", Network: "reddit", LoginID: "t2_x", RemoteName: "u/matusf"},
 		{ID: "androidcontacts:device", Kind: "contacts", Network: "androidcontacts", LoginID: "x"},
 		{ID: "discord:9", Kind: "chat", Network: "discord", LoginID: "9", State: "LOGGED_OUT"},
+		{ID: "matrix:@alice:example.org", Kind: "chat", Network: "matrix", LoginID: "@alice:example.org", State: "CONNECTED"},
+		// The device's own sources are not accounts the user is reached at.
+		{ID: "androidcalllog:device", Kind: "calls", Network: "androidcalllog", LoginID: "device"},
+		{ID: "quickshare:device", Kind: "files", Network: "quickshare", LoginID: "device"},
 	}
 	profiles := map[string]remoteProfile{
 		"telegram:42": {username: "@matusf", phone: "+421 900 123 456", name: "Matus Faro"},
@@ -69,8 +73,11 @@ func TestConnectSelfIdentifiers(t *testing.T) {
 	for _, a := range res.Accounts {
 		by[a.Network] = a
 	}
-	if len(res.Accounts) != 6 || by["androidcontacts"] != nil || by["discord"] != nil {
+	if len(res.Accounts) != 7 || by["androidcontacts"] != nil || by["discord"] != nil || by["androidcalllog"] != nil || by["quickshare"] != nil {
 		t.Fatalf("accounts: %+v", res.Accounts)
+	}
+	if by["matrix"] == nil || by["matrix"].NativeID != "@alice:example.org" {
+		t.Errorf("matrix: %+v", by["matrix"])
 	}
 	if by["whatsapp"].Phone != "+15145550100" || by["whatsapp"].NativeID != "15145550100" {
 		t.Errorf("whatsapp: %+v", by["whatsapp"])

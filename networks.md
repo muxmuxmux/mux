@@ -1,0 +1,123 @@
+# Networks
+
+`most` reaches people on many networks: bridge networks run through mautrix bridgev2 connectors
+(see [chat-networks.md](chat-networks.md)), and sources the core runs itself (email, GitHub, the
+phone's call history, the nearby exchanges). Every network appears on many surfaces, and each
+surface either supports it or says why not. This document lists those surfaces, the one place each
+is declared, and the test that fails when a network is missing from it, so a new network can't
+quietly lack a feature the others have.
+
+## The two tables
+
+- **`NetworkSpecs`** (`deliverable/app/shared/.../NetworkSpecs.kt`) is the app's table: one row
+  per network with its ID, name, kind, accent colour, channel rail group, and every optional UI
+  feature as `Feature.Yes(how)` or `Feature.No(reason)`: the Connect code, reading its scanned
+  links, the Call option, and the Incognito page's note. Every field is required, so a new row
+  decides each one. The name (`networkLabel`), colour (`networkColor`), the Incognito note and the
+  order of a person's identities on their profile are read from it. `NetworkSpecsTest` checks
+  every row against the tables that stay in their own files: the glyph, the icon colours, the rail
+  group, the Connect code and scan, and the Call options.
+- **`Capabilities`** (`deliverable/core/networks/capabilities.go`) is the core's table: one row
+  per bridge network with every per-network feature the core decides, each `Yes(how)` or
+  `No(reason)`. `networks.list` passes each row to the app as `capabilities`. Broadcast refusals
+  are read from it, and for the nearby sources that are not bridge networks (Bitchat, LocalSend,
+  KDE Connect) from `sourceBroadcasts` beside it (see [outbound.md](outbound.md#ban-safety)).
+  `TestEveryNetworkDeclaresEveryCapability` fails on a network without a row, a capability
+  without a reason, a row that disagrees with the hooks the network registers (a `Wake`,
+  `Requests` or `Directory` hook), or a `Reset` without a `Wake`, which the core would never call. `TestAppNetworkSpecsListEveryNetwork` fails when the core runs
+  a network or source that `NetworkSpecs` has no row for.
+
+A per-network feature that is behaviour (what the core sends or refuses) belongs in
+`Capabilities`; one that is presentation (how the app draws or links it) belongs in
+`NetworkSpecs`. A feature read from the connector at run time (message actions, media, starting
+chats and groups) needs neither: the core passes it with the conversation (`channel.features`) or
+per network (`chat.capabilities`), see [core-api.md](core-api.md).
+
+## Capabilities
+
+The core's capabilities, per network (`networks.list` → `capabilities`):
+
+| Capability | Meaning |
+|---|---|
+| `broadcasts` | A broadcast may send on the network; a refusal's reason is what the review shows (see [outbound.md](outbound.md#ban-safety)). |
+| `requests` | The network's pending requests reach the Requests view (see [requests.md](requests.md)). |
+| `wake` | The core checks the connection after the phone wakes, or the reason it needs none (see [battery.md](battery.md)). |
+| `directory` | The account's contacts or a user search feed the directory (see [directory.md](directory.md#directory-sources)). |
+
+## Adding a network
+
+Do each step, or record why the network has no such feature. The test named in each row fails when
+the step is forgotten.
+
+| Surface | Where | Guarded by |
+|---|---|---|
+| Docs: the network's own section or doc, linked from [README.md](README.md) and listed here | `chat-networks.md` or `<network>.md` | review |
+| Core registration, login flows, recommended flow | `deliverable/core/networks/<network>.go` (`register`) | `api_test.go` `networks.list` |
+| Core capabilities: broadcasts, requests, wake, directory | `networks/capabilities.go` `declared` | `TestEveryNetworkDeclaresEveryCapability` |
+| App row: name, kind, colour, rail group, Connect code and scan, Call option, Incognito note | `NetworkSpecs.kt` | `TestAppNetworkSpecsListEveryNetwork`, `NetworkSpecsTest` |
+| Mark: the Simple Icons mark, or the app's own glyph | `BrandMarks.kt`, `Glyphs.kt` `networkGlyph` | `NetworkSpecsTest.everyNetworkHasItsNameColourMarkAndRailGroup` |
+| Icon colours: brand colour, backdrop, official mark | `NetworkColours.kt` `networkColours` | same |
+| Rail group (Chats, Social, Nearby…) | `RailGroups.kt` | same |
+| Connect code: the profile link built from a phone, username or ID | `Connect.kt` `profileLink`, `views.md` "Connect" | `NetworkSpecsTest.connectCodesFollowTheSpecs` |
+| Connect scan: the network's profile links and invites | `Connect.kt` `parseWebLink`, `parseScan` | `NetworkSpecsTest.scannedLinksFollowTheSpecs` |
+| Message on <network> from a scan | `Connect.kt` `messageTargets`, core `connect.message` | `ConnectTest` |
+| Call option | `CallOptions.kt` `callApps` | `NetworkSpecsTest.callOptionsFollowTheSpecs` |
+| Notification channel and small icon | Android `Notifications.kt` (from `NetworkSpecs`), `NotificationIcons.kt` | review |
+| Account settings and network settings sections | `AccountSettings.kt`, `login-and-health.md` "Network settings" | review |
+| Own identifiers for Connect (`connect.self`), an `OwnHandle` when the connector lacks the handle | `api/connect.go`, `Network.OwnHandle` | `TestConnectSelfIdentifiers` |
+| Requests: accept and decline calls, Open in app link | `api/requests.go`, `api/requestlinks.go`, `Network.Requests` | `requests_test.go` |
+| Directory: listing, search, identifier lookup | `api/directorytargets.go` (`resolvable`, `noSearch`), `directory/policy.go` | `directory_test.go` |
+| Edits: an age limit the connector doesn't report | `api/messages.go` `editPolicy` | `editcaps_test.go` |
+| Secrets in logs: the network's cookie and token names (Meta, Google, LinkedIn, X, Slack, Reddit and GitHub are covered) | `api/redact.go` | `redact_test.go` `TestRedactNetworkSecrets` |
+| Backfill limits | the connector's config in `networks/<network>.go` | review |
+| Name in core errors for sources that are not bridge networks | `api/newchat.go` `networkDisplayName` | review |
+
+## Audit
+
+The state of every surface per network, read from the code. **Y** is implemented, **N** is
+deliberately not supported with the reason in `NetworkSpecs`, `Capabilities` or the network's doc,
+**gap** is listed under [Known gaps](#known-gaps), and **–** does not apply.
+
+| Network | Mark, colour, rail | Connect code | Scan | Requests | Call option | Broadcasts | Wake check | Directory |
+|---|---|---|---|---|---|---|---|---|
+| WhatsApp | Y | Y | Y | Y (Not in contacts) | Y | Y | Y | Y |
+| Messenger | Y | Y | Y | Y | Y | Y | Y | Y (search) |
+| Instagram | Y | Y | Y | Y | N | Y | N | Y (search) |
+| Telegram | Y | Y | Y | Y (Not in contacts) | Y | Y | Y | Y |
+| Google Messages | Y | N (phone chip) | N (phone) | N | N (phone) | Y | N | Y |
+| Signal | Y | Y | Y | Y | Y | Y | Y | N |
+| LinkedIn | Y | Y | Y | Y | N | Y | N | Y (search) |
+| Slack | Y | N | N | N | N | Y | N | Y |
+| Reddit | Y | Y | Y | Y | N | Y | N | N |
+| Matrix | Y | Y | Y | N | N | Y | Y | N |
+| Discord | Y | Y | Y | Y | N | N | N | N |
+| X | Y | Y | Y | Y | N | N | N | Y (lookup) |
+| IRC | Y | N | N | N | N | N | Y | N |
+| LINE | Y | N | N | Y | N | N | N | N |
+| Google Chat | Y | N (email chip) | N | N (unverified) | N | N | N | N |
+| XMPP | Y | Y | Y | N | N | Y | N | N |
+| Bonjour | Y | N | N | N | N | N | N | N |
+| Bitchat | Y | Y (verify code) | Y | – | N | N | – | – |
+| LocalSend, KDE Connect | Y | N | N | – | N | N | – | – |
+| Quick Share | Y | N | N | – | N | – | – | – |
+| Gmail, Outlook | Y | N (email chip) | N (mailto) | – | – | Y | Y | Y (correspondents) |
+| GitHub | Y | Y | Y | Y | – | – | – | – |
+| Phone (call history) | Y | N (phone chip) | N (tel) | – | N (dialer) | – | – | – |
+
+Message actions (replies, reactions, edits, deletes, typing, receipts, attachments, voice notes)
+come from each connector's room features at run time (see
+[chat-networks.md](chat-networks.md#message-features)), so they need no table; the Open in app links
+come from the core with the conversation (see [requests.md](requests.md#open-in-app)).
+
+## Known gaps
+
+Found by the audit and not yet fixed:
+
+- **Message on Signal for a scanned phone number fails.** [views.md](views.md#connect) offers it,
+  but the core's identifier lookup (`resolvable`) has no Signal entry, and
+  [directory.md](directory.md#people-search) does not list Signal among the networks looked up by
+  phone. Which is intended needs a decision, since each lookup is a Signal contact discovery request.
+- **Google Messages has no recommended login flow.**
+- **Calls on other networks** (Discord, Matrix, Instagram, LinkedIn…): no documented link opens the
+  chat with its call button, so they have no Call option.
+- `chat.capabilities` reports only the first logged-in account per network.

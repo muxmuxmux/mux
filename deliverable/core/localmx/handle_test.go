@@ -62,4 +62,24 @@ func TestNetworkIdentifierHandle(t *testing.T) {
 	if keys, _ := st.IdentityKeys(ctx, ident.ID); len(keys) != 1 || keys[0] != [2]string{"phone", "+421900000001"} {
 		t.Errorf("keys = %v", keys)
 	}
+
+	// X's connector names handles "twitter:<handle>": it is the X identity's handle, so a scanned
+	// x.com/<handle> code matches the bridged contact (views.md "Connect").
+	x := New("x", "x", st, blobs, &recordingSink{}, zerolog.Nop())
+	bob := x.GhostIntent("12345")
+	if err = bob.SetDisplayName(ctx, "Bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err = bob.SetExtraProfileMeta(ctx, map[string]any{"com.beeper.bridge.identifiers": []string{"twitter:bob_example"}}); err != nil {
+		t.Fatal(err)
+	}
+	xi, err := st.IdentityByMXID(ctx, string(bob.GetMXID()))
+	if err != nil || xi == nil {
+		t.Fatalf("X identity = %+v, %v", xi, err)
+	}
+	handle = ""
+	_ = db.QueryRow(`SELECT COALESCE(json_extract(extra, '$.handle'), '') FROM most_identity WHERE id = ?`, xi.ID).Scan(&handle)
+	if handle != "bob_example" {
+		t.Errorf("X handle = %q", handle)
+	}
 }

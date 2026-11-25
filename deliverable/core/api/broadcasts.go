@@ -12,6 +12,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/networks"
 	"most/core/outbound"
 	"most/core/store"
 )
@@ -148,18 +149,16 @@ func (c *Core) previewBroadcast(p broadcastPreviewParams) (*broadcastPreview, er
 	return out, nil
 }
 
-// noBroadcastNetworks never get broadcasts, each with the reason shown (outbound.md "Ban safety"): Discord
-// treats bulk messages from a user account as self-bot use, X suspends accounts for bulk or
-// automated DMs, LINE's terms forbid operating the service with bots (safety.md), on IRC
-// repeated text gets the user banned (irc.md "Safety"), and Google Chat runs on the session of the
-// whole Google account, which bulk sends could get locked (safety.md "Google Chat").
-var noBroadcastNetworks = map[string]string{
-	"discord": "Discord chats never get broadcasts",
-	"x":       "X chats never get broadcasts",
-	"irc":     "IRC chats never get broadcasts",
-	"line":    "LINE chats never get broadcasts",
-	// Google Chat: an unofficial client on the main Google session.
-	"googlechat": "Google Chat chats never get broadcasts",
+// broadcastRefusal returns why a network's chats never get broadcasts, the reason shown, from the
+// network's Caps.Broadcasts (outbound.md "Ban safety"): Discord treats bulk messages from a user
+// account as self-bot use, X suspends accounts for bulk or automated DMs, LINE's terms forbid
+// operating the service with bots (safety.md), on IRC repeated text gets the user banned (irc.md
+// "Safety"), Google Chat runs on the session of the whole Google account, which bulk sends could
+// get locked (safety.md "Google Chat"), and the nearby exchanges (Bitchat, LocalSend, KDE Connect,
+// Bonjour) reach only the devices in range at the moment of sending.
+func broadcastRefusal(network string) (string, bool) {
+	r := networks.BroadcastRefusal(network)
+	return r, r != ""
 }
 
 func networkOf(cv *store.Conversation) string {
@@ -238,7 +237,7 @@ func (c *Core) broadcastRecipient(ctx context.Context, tid string, t *store.Thre
 	for _, cv := range convs {
 		r.Channels = append(r.Channels, broadcastChannel{ConversationID: cv.ID, Network: cv.Network, AccountID: cv.AccountID,
 			Kind: cv.Kind, Title: cv.Title, LastActivityTS: cv.LastActivityTS, LastSentTS: lastSent[cv.ID]})
-		if reason, ok := noBroadcastNetworks[cv.Network]; ok {
+		if reason, ok := broadcastRefusal(cv.Network); ok {
 			if noBroadcast == "" {
 				noBroadcast = reason
 			}
@@ -261,7 +260,7 @@ func (c *Core) broadcastRecipient(ctx context.Context, tid string, t *store.Thre
 			return r, nil
 		}
 	}
-	if reason, ok := noBroadcastNetworks[networkOf(pick)]; ok && pick != nil {
+	if reason, ok := broadcastRefusal(networkOf(pick)); ok && pick != nil {
 		r.Reason = reason
 		return r, nil
 	} else if pick == nil && noBroadcast != "" {

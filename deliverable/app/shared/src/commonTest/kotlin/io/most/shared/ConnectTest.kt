@@ -199,6 +199,37 @@ class ConnectTest {
     }
 
     @Test
+    fun matrixCodesAndScans() {
+        val own = selfQrCodes(SelfCodes(accounts = listOf(
+            SelfAccount("matrix", "matrix:@alice:example.org", nativeId = "@alice:example.org", username = "alice:example.org"),
+        )))
+        assertEquals(listOf("https://matrix.to/#/@alice:example.org"), own.map { it.content })
+        assertEquals("@alice:example.org", own.single().handle)
+        assertEquals("Matrix", own.single().label)
+        assertNull(profileLink("matrix", "", "", "not a matrix id"))
+        scan("https://matrix.to/#/@bob:example.org").let {
+            assertEquals(ScanKind.Profile, it.kind); assertEquals("matrix", it.network); assertEquals("@bob:example.org", it.nativeId)
+            assertEquals("@bob:example.org", it.title); assertTrue(it.savable)
+        }
+        scan("matrix.to/#/%40bob%3Aexample.org").let { assertEquals("@bob:example.org", it.nativeId) }
+        scan("matrix:u/bob:example.org?action=chat").let { assertEquals("matrix", it.network); assertEquals("@bob:example.org", it.nativeId) }
+        scan("https://matrix.to/#/#lounge:example.org").let { assertEquals(ScanKind.Invite, it.kind); assertEquals("Matrix invite", it.networkName) }
+        scan("matrix:r/lounge:example.org").let { assertEquals(ScanKind.Invite, it.kind) }
+        // Matrix starts no chats from most (matrix.md "Conversations"), so a Matrix code offers no Message on.
+        val caps = listOf(NetworkChatCaps("matrix", accountId = "matrix:1", startChat = false))
+        assertTrue(messageTargets(scan("https://matrix.to/#/@bob:example.org"), caps).isEmpty())
+    }
+
+    @Test
+    fun xmppCodesScanBack() {
+        scan("xmpp:Alice@Example.org?message").let {
+            assertEquals(ScanKind.Profile, it.kind); assertEquals("xmpp", it.network)
+            assertEquals("alice@example.org", it.nativeId); assertEquals("alice@example.org", it.title); assertTrue(it.savable)
+        }
+        assertEquals(ScanKind.Text, scan("xmpp:not-an-address").kind)
+    }
+
+    @Test
     fun mailTelSms() {
         scan("mailto:Nadja@Example.com?subject=hi").let { assertEquals("email", it.network); assertEquals(listOf("nadja@example.com"), it.emails) }
         scan("tel:+1-514-555-0199").let { assertEquals("phone", it.network); assertEquals(listOf("+15145550199"), it.phones) }
