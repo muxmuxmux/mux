@@ -2040,6 +2040,8 @@ The groups, in order, and what each page holds:
     page (see [people.md](people.md#suggestions)). This is the one place for merging and splitting
     people.
   - **Search everyone** opens the [People directory](#people-directory).
+  - **My addresses** lists the user's own identities and the "Is this you?" candidates (see
+    [people.md](people.md#marking-yourself)).
   - Under **Contacts**, the [contact settings](#contact-settings): **Phone contacts**, the global
     **Search networks while typing** switch and each account's directory status. Each account's
     own contacts sync is in that account's settings.
@@ -2106,7 +2108,9 @@ Settings → **Notifications** holds every setting that decides what notifies:
 - **This phone:** **Android notification settings**, Allowed or Blocked, which opens Android's
   notification settings for `most` (sound, vibration and the lock screen are per channel there);
   on Android 14 and later, **Full-screen calls**, Allowed or Off, which opens Android's full-screen
-  permission. Both are read again on return.
+  permission; and, only while Android does not allow `most` exact alarms, **Exact alarms**, Off
+  ("Snoozes, send later and reminders may come late"), which opens Android's alarms permission
+  (see [apps.md](apps.md#reminders-and-alarms-android)). All are read again on return.
 - **Live updates** (Android; see [tracking.md](tracking.md#android-live-updates)): ongoing
   notifications for a delivery on its day, a flight around its departure and a scheduled ride.
   - **Live updates**, the master switch, on by default.

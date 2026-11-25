@@ -160,4 +160,5 @@ fun settingsIcon(s: SettingsSection): ImageVector = when (s) {
     SettingsSection.Codes -> SettingsGlyphs.Key
     SettingsSection.Replies -> SettingsGlyphs.Chat
     SettingsSection.GooglePhotos -> Glyphs.Group
+    SettingsSection.MyAddresses -> Glyphs.Group
 }

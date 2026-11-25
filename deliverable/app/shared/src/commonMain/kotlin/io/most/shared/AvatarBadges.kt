@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -17,7 +18,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
@@ -133,6 +137,17 @@ private fun MoreBadge(more: Int, size: Dp) {
     // Sized to the badge, not the font scale, so it always fits its circle.
     val fontSize = with(LocalDensity.current) { (size * if (more > 9) 0.4f else 0.5f).toSp() }
     Box(Modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-        Text("+$more", color = fg, fontSize = fontSize, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        // Line height equal to the font size, trimmed both ends and centred, so the glyphs sit in the
+        // circle's optical centre instead of riding on the font's ascent and descent padding; unbounded
+        // width keeps a wide "+12" centred rather than pinned to the left edge.
+        Text(
+            "+$more", color = fg, fontSize = fontSize, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+            textAlign = TextAlign.Center,
+            style = TextStyle(
+                lineHeight = fontSize,
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+            ),
+            modifier = Modifier.wrapContentSize(Alignment.Center, unbounded = true),
+        )
     }
 }

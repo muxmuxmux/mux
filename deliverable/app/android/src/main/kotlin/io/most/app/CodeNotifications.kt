@@ -16,6 +16,8 @@ import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import kotlinx.serialization.json.JsonPrimitive
 import io.most.shared.OneTimeCode
 import io.most.shared.OneTimeCodeState
 import io.most.shared.expiresInText
@@ -71,13 +73,26 @@ object CodeNotifications {
         OneTimeCodeState.offer(withCopied)
         // While `most` is open, the banner shows the code; no notification on top of it.
         if (Notifications.appResumed) return true
-        post(context, withCopied, silent)
+        post(context, withCopied, silent, senderIcon(context, evt, code.network))
         return true
     }
 
     private fun locked(context: Context) = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: true
 
-    private fun post(context: Context, code: OneTimeCode, silent: Boolean) {
+    /**
+     * The code's sender as the app shows them (apps.md "Android notifications", Avatars): their
+     * picture or sender logo, else the letter avatar, with the network badge.
+     */
+    private fun senderIcon(context: Context, evt: JsonObject, network: String): IconCompat? = runCatching {
+        val item = evt["item"] as? JsonObject
+        val conv = evt["conversation"] as? JsonObject
+        fun str(o: JsonObject?, key: String) = (o?.get(key) as? JsonPrimitive)?.content.orEmpty()
+        val who = io.most.shared.notificationAvatar(str(evt, "sender_avatar"), str(item, "sender_name"),
+            str(conv, "kind"), str(conv, "avatar"), str(conv, "title"))
+        Notifications.avatarIcon(context, who.uri, network, who.letterName)
+    }.getOrNull()
+
+    private fun post(context: Context, code: OneTimeCode, silent: Boolean, icon: IconCompat? = null) {
         val id = notificationId(code.itemId)
         val label = code.issuer.ifBlank { "One-time code" }
         val now = System.currentTimeMillis()
@@ -100,6 +115,7 @@ object CodeNotifications {
             .setSmallIcon(NotificationIcons.smallIcon(code.network))
             .setContentTitle(code.display)
             .setContentText(code.source)
+            .apply { icon?.let { setLargeIcon(it.toIcon(context)) } }
             .setSubText(status.ifBlank { null })
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

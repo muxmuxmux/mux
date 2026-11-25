@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"sync"
@@ -50,6 +51,10 @@ type replySettings struct {
 	ModelVersion int `json:"-"`
 	// BuiltTS is when the backfill or the last Rebuild finished (ms), 0 for never.
 	BuiltTS int64 `json:"built_ts"`
+	// LanguageModel asks for the language model (suggested-replies.md "Language model"), off by
+	// default; VectorModel names the embedder the stored vectors came from.
+	LanguageModel bool   `json:"language_model"`
+	VectorModel   string `json:"-"`
 }
 
 func (s replySettings) halfLife() time.Duration {
@@ -67,17 +72,28 @@ func (s replySettings) options(all bool) replies.Options {
 		MinSupport: replies.DefaultMinSupport, All: all, Blend: replies.DefaultBlend}
 }
 
-// replyBankStale reports whether the bank needs a backfill: never built, or built by an older model.
+// replyBankStale reports whether the bank needs a backfill: never built, built by an older model,
+// or its vectors made by another embedder than the one in use.
 func (c *Core) replyBankStale(s replySettings) bool {
-	return s.BuiltTS == 0 || s.ModelVersion < replyModelVersion
+	return s.BuiltTS == 0 || s.ModelVersion < replyModelVersion || s.VectorModel != c.replyEmbedder().Name()
 }
 
 // maybeBackfillReplies runs the backfill at start when learned suggestions are on and the bank is
 // missing or old (suggested-replies.md "Backfill and Rebuild"). The scan runs on its own goroutine.
 func (c *Core) maybeBackfillReplies() {
+	// A language model downloaded before is loaded first, so the check below sees the embedder
+	// the stored vectors came from.
+	if s := c.replySettings(c.ctx); s.Learned && s.LanguageModel {
+		if path := filepath.Join(c.lmDir(), replyLM.file); fileExists(path) {
+			if err := c.loadLM(path); err != nil {
+				c.log.Warn().Err(err).Msg("Reply language model: loading failed")
+			}
+		}
+	}
 	if s := c.replySettings(c.ctx); s.Learned && c.replyBankStale(s) {
 		c.startReplyRebuild()
 	}
+	c.syncLanguageModel()
 }
 
 func (c *Core) replySettings(ctx context.Context) replySettings {
@@ -103,6 +119,12 @@ func (c *Core) replySettings(ctx context.Context) replySettings {
 	}
 	s.BuiltTS, _ = strconv.ParseInt(prefs["built_ts"], 10, 64)
 	s.ModelVersion, _ = strconv.Atoi(prefs["model_version"])
+	s.LanguageModel = prefs["language_model"] == "1"
+	s.VectorModel = prefs["vector_model"]
+	if s.VectorModel == "" && s.ModelVersion >= 3 {
+		// Built before the name was kept: the lexical vectors.
+		s.VectorModel = replies.Lexical{}.Name()
+	}
 	return s
 }
 
@@ -114,6 +136,7 @@ type replySetParams struct {
 	Candidates    *int  `json:"candidates"`
 	HalfLifeDays  *int  `json:"half_life_days"`
 	MinConfidence *int  `json:"min_confidence"`
+	LanguageModel *bool `json:"language_model"`
 }
 
 func onOff(b bool) string {
@@ -137,6 +160,9 @@ func (c *Core) setReplySettings(ctx context.Context, p replySetParams) (replySet
 	}
 	if p.Notifications != nil {
 		set["notifications"] = onOff(*p.Notifications)
+	}
+	if p.LanguageModel != nil {
+		set["language_model"] = onOff(*p.LanguageModel)
 	}
 	if p.Candidates != nil {
 		if n := *p.Candidates; n != 10 && n != 20 && n != 30 {
@@ -179,13 +205,16 @@ func (c *Core) setReplySettings(ctx context.Context, p replySetParams) (replySet
 	if after.Learned && !before.Learned && c.replyBankStale(after) {
 		c.startReplyRebuild()
 	}
+	if after.Learned != before.Learned || after.LanguageModel != before.LanguageModel {
+		c.syncLanguageModel()
+	}
 	return after, nil
 }
 
 // bankLocked answers the bank, loading it on first use. The caller holds c.replies.mu.
 func (c *Core) bankLocked(ctx context.Context, s replySettings) (*replies.Bank, error) {
 	if c.replies.bank == nil {
-		b, err := c.Store.LoadReplyBank(ctx, s.halfLife())
+		b, err := c.Store.LoadReplyBank(ctx, s.halfLife(), c.replyEmbedder())
 		if err != nil {
 			return nil, err
 		}
@@ -307,6 +336,10 @@ func (c *Core) startReplyRebuild() bool {
 		}
 		scanned, total := c.replies.scanned, c.replies.total
 		c.replies.mu.Unlock()
+		// The embedder changed while it ran (the language model became ready, say): once more.
+		if s := c.replySettings(c.ctx); err == nil && s.Learned && c.replyBankStale(s) {
+			defer c.startReplyRebuild()
+		}
 		evt := map[string]any{"type": "replies.progress", "running": false, "scanned": scanned, "total": total}
 		if err != nil {
 			evt["error"] = err.Error()
@@ -361,8 +394,11 @@ func (c *Core) rebuildReplies(ctx context.Context) (int, int, error) {
 	c.replies.mu.Lock()
 	old, err := c.bankLocked(ctx, s)
 	var fresh *replies.Bank
+	// The vectors come from the embedder in use now (suggested-replies.md "Language model").
+	emb := c.replyEmbedder()
 	if err == nil {
 		fresh = old.Curated()
+		fresh.Similar = replies.NewSimilarWith(emb)
 	}
 	c.replies.mu.Unlock()
 	if err != nil {
@@ -401,6 +437,9 @@ func (c *Core) rebuildReplies(ctx context.Context) (int, int, error) {
 	}
 	c.replies.bank, c.replies.model = fresh, nil
 	c.replies.scanned = n
+	if err = c.Store.SetPref(ctx, repliesScope, "vector_model", emb.Name()); err != nil {
+		return n, len(fresh.Groups), err
+	}
 	if err = c.Store.SetPref(ctx, repliesScope, "model_version", strconv.Itoa(replyModelVersion)); err != nil {
 		return n, len(fresh.Groups), err
 	}
@@ -588,6 +627,7 @@ func (c *Core) replyStatus(ctx context.Context) map[string]any {
 	if by, err := c.Store.ReplyUsesByNetwork(ctx); err == nil {
 		out["learned_by_network"] = by
 	}
+	out["language_model"] = c.lmStatus()
 	if n, err := c.Store.ReplyShownSince(ctx, c.now().Add(-7*24*time.Hour)); err == nil {
 		out["shown_week"] = n
 	}
