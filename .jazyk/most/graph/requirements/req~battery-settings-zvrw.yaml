@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-zvrw
+statement: The Longest interval setting ranges from 1 to 10 minutes (default 10) and caps the interval for Balanced and Battery saver.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/settings
+  quote: '- **Longest interval:** 1 to 10 minutes (default 10), the cap for Balanced and Battery saver.'

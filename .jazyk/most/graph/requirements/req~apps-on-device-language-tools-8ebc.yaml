@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-on-device-language-tools-8ebc
+statement: For transcription and translation, message text and audio never leave the device; the only network traffic is the one-time model downloads the user taps.
+entities:
+- ent:most
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools
+  quote: Message text and audio never leave it for these features; the only network traffic is the one-time model downloads the user taps.

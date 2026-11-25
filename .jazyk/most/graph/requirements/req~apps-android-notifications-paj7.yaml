@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-paj7
+statement: A conversation's launcher shortcut opens the conversation the same way a notification tap does.
+entities:
+- ent:android-app
+- ent:conversation
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: The conversation's launcher shortcut opens it the same way.

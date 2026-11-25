@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-rr7s
+statement: At start, each old `messages_…` channel is replaced once by a `msg2_…` channel (and `reminders` by `reminders2`) with the same name and group, keeping the user's importance and sound with vibration on, and the old channel is then deleted.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: 'Android keeps a channel''s settings once it exists, so channels made before vibration was on are replaced once, at start: each old `messages_…` channel becomes a `msg2_…` channel (and `reminders` becomes `reminders2`) with the same name and group, keeping the importance and sound the user chose, with vibration on; the old channel is then deleted.'

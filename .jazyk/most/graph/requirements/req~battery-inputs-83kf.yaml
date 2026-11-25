@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-83kf
+statement: The wake policy input "Night" is the Settings → Battery & background Night hours (default 23:00–07:00) in the phone's time zone, on both Android and macOS.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: '| Night | Settings → Battery & background **Night** hours (default 23:00–07:00) in the phone''s time zone | Same |'

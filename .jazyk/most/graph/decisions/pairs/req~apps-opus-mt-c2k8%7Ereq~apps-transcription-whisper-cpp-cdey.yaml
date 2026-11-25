@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:apps-opus-mt-c2k8~req:apps-transcription-whisper-cpp-cdey
+verdict: consistent
+statements:
+  req:apps-opus-mt-c2k8: 9a70711529eb854e
+  req:apps-transcription-whisper-cpp-cdey: fca01a40a421d024

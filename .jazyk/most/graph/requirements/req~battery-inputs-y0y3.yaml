@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-y0y3
+statement: The wake policy input "Last unlock" comes from `ACTION_USER_PRESENT` (reported with reason `unlock`) on Android and from the session unlock notification on macOS.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: '| Last unlock | `ACTION_USER_PRESENT` (reported with reason `unlock`) | Session unlock notification |'

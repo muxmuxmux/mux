@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-app-0a30
+statement: While KDE Connect runs, the Android app holds a Wi-Fi multicast lock.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app
+  quote: While KDE Connect runs, the app holds a Wi-Fi multicast lock

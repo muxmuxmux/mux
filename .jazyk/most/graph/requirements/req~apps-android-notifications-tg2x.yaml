@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-tg2x
+statement: Deliveries, flights and scheduled rides post on the silent "Live updates" channel, one ongoing notification per tracking chat, promoted on Android 16 and later when Android allows it.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: deliveries, flights and scheduled rides post on the silent "Live updates" channel, one ongoing notification per tracking chat, promoted on Android 16 and later when Android allows it.

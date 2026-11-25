@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-reminders-and-alarms-jvm1
+statement: When the core marks the wake-up not exact (a stretched connection check), the Android app sets an inexact `setAndAllowWhileIdle` alarm instead.
+entities:
+- ent:android-app
+- ent:core
+sources:
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: When the core marks the wake-up not exact (a stretched connection check; see [battery.md](battery.md#alarms-on-android)), the app sets an inexact `setAndAllowWhileIdle` alarm instead.

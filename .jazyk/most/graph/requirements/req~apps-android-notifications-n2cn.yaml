@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-n2cn
+statement: The Android app tells the core the phone's time zone at start and when it changes, for schedules.
+entities:
+- ent:android-app
+- ent:core
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: The app tells the core the phone's time zone at start and when it changes, for schedules.

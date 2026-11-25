@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-the-ui-s-reads-4q1q
+statement: The reads the hub's first screen waits on (hub list, accounts, profiles, labels and prefs) use their own small read-only SQLite pool on the same database file, not the shared writer pool.
+entities:
+- ent:store
+- ent:hub-list
+- ent:core
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/the-ui-s-reads
+  quote: |-
+    The reads the hub's first screen waits on are the hub list, accounts, profiles, labels and
+      prefs. They use their own small read-only pool on the same file instead.

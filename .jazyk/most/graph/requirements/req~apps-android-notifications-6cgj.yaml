@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-6cgj
+statement: In a one-to-one chat notification the chat's picture is the sender's, and a one-time code's notification shows its sender's picture too.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: In a one-to-one chat the chat's picture is the sender's. A one-time code's notification shows its sender's picture too.

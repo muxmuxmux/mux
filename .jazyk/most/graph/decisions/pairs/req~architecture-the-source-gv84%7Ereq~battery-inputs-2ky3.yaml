@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-the-source-gv84~req:battery-inputs-2ky3
+verdict: consistent
+statements:
+  req:architecture-the-source-gv84: 664d982cdb458b99
+  req:battery-inputs-2ky3: e2b60e39b0924bdb

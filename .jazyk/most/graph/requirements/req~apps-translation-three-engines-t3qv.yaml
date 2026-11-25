@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-translation-three-engines-t3qv
+statement: The app checks Gemini Nano availability at run time.
+entities:
+- ent:translation
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
+  quote: The app checks it at run time.

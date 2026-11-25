@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-c61v
+statement: The Battery saver wake-ups stop behaves like Balanced but starts from 3 minutes, and runs polls only when the phone wakes for the user.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/settings
+  quote: |-
+    - **Battery saver**: like Balanced but starting from 3 minutes, and polls only when the phone
+        wakes for the user.

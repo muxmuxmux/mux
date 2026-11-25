@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-wg5a
+statement: Tapping a summary notification opens the hub in the summary's profile.
+entities:
+- ent:android-app
+- ent:hub-list
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: A summary opens the hub in the summary's profile.

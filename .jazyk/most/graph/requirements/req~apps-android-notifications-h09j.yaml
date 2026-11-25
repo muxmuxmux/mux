@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-h09j
+statement: While a Google Photos export is downloaded or read, one ongoing progress notification posts on its own "Google Photos import" channel (low importance, silent, alerting once), e.g. "Importing Google Photos", "Part 2 of 6 · 1.4 of 50 GB · 1,240 photos", with a Stop action.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: 'while an export is downloaded or read, one ongoing progress notification on its own "Google Photos import" channel (low importance, silent, alerting once): "Importing Google Photos", "Part 2 of 6 · 1.4 of 50 GB · 1,240 photos", with **Stop**.'

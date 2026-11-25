@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-macos-0x2r
+statement: The macOS app uses the same whisper.cpp build and models as the Android app for on-device transcription.
+entities:
+- ent:macos-app
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/macos
+  quote: The macOS app uses the same whisper.cpp build and models.

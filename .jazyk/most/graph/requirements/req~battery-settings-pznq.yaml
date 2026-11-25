@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-pznq
+statement: 'The Wake-ups setting is a slider with three stops: Instant, Balanced and Battery saver.'
+entities:
+- ent:most
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/settings
+  quote: '- **Wake-ups:** a slider with three stops.'

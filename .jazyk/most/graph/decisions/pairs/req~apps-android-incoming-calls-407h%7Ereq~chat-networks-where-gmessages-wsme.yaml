@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:apps-android-incoming-calls-407h~req:chat-networks-where-gmessages-wsme
+verdict: consistent
+statements:
+  req:apps-android-incoming-calls-407h: 4e3bb8ff3ebec34e
+  req:chat-networks-where-gmessages-wsme: 5bb1cbbc0632a7cb

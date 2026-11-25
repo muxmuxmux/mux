@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:chat-networks-google-messages-ew0w~req:chat-networks-where-gmessages-wsme
-verdict: consistent
-statements:
-  req:chat-networks-google-messages-ew0w: 9c65cc482d17faf3
-  req:chat-networks-where-gmessages-wsme: 5bb1cbbc0632a7cb

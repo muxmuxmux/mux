@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-no-phone-home-from-the-rc2j
+statement: ONNX Runtime's telemetry provider is removed from the app's merged manifest.
+entities:
+- ent:translation
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/no-phone-home-from-the-libraries
+  quote: ONNX Runtime's telemetry provider is removed (see OPUS-MT below).

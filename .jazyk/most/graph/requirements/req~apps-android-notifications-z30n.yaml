@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-z30n
+statement: Every message channel (per source, per account, per profile, Global) and the Reminders channel alert with high importance, the default sound and the default vibration.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: 'Every message channel (per source, per account, per profile, Global) and the Reminders channel alert: high importance, the default sound and the default vibration, so a message is noticed with the phone on vibrate.'

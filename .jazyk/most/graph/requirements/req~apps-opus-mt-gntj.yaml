@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-opus-mt-gntj
+statement: The OPUS-MT translation models are the int8-quantized ONNX exports of `opus-mt-mul-en` and `opus-mt-en-mul` published as `Xenova/opus-mt-mul-en` and `Xenova/opus-mt-en-mul` on Hugging Face, each direction an encoder, a decoder, the source SentencePiece model and the vocabulary, about 114 MB per direction.
+entities:
+- ent:translation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/opus-mt
+  quote: |-
+    The models are the int8-quantized ONNX exports of `opus-mt-mul-en` and `opus-mt-en-mul` published
+      as `Xenova/opus-mt-mul-en` and `Xenova/opus-mt-en-mul` on Hugging Face: an encoder, a decoder,
+      the source SentencePiece model and the vocabulary, about 114 MB per direction.

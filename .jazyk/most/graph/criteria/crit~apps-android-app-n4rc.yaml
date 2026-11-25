@@ -9,3 +9,4 @@ provenance:
     from:
     - req:apps-android-app-n5qs
     reasoning: A packaging constraint is observed in the build artifact.
+stale: true

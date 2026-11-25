@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-app-78aa
+statement: On Android, Quick Share arrivals optionally read Quick Share's own notifications through a `NotificationListenerService` that ignores every other app's notifications.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app
+  quote: and optionally Quick Share's own notifications through a `NotificationListenerService` that ignores every other app's notifications.

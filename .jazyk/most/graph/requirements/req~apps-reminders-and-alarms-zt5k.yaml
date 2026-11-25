@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-reminders-and-alarms-zt5k
+statement: 'A snooze that comes due posts a notification on the "Reminders" channel naming the chat ("Snoozed: <chat>"), and tapping it opens the chat.'
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: 'A snooze that comes due posts a notification on the "Reminders" channel, naming the chat ("Snoozed: <chat>"). Tapping it opens the chat.'

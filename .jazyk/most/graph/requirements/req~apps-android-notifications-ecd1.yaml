@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-ecd1
+statement: A summary the core announces is posted as one notification in the profile's stack ("Work · 12 messages in 5 chats") with a line per chat, and tapping it opens the hub with that profile active.
+entities:
+- ent:android-app
+- ent:core
+- ent:hub-list
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: 'A **summary** the core announces is posted as one notification in the profile''s stack: "Work · 12 messages in 5 chats", with a line per chat. Tapping it opens the hub with that profile active.'

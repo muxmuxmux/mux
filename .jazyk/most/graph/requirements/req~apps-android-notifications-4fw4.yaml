@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-4fw4
+statement: A message with a one-time code posts on the "One-time codes" channel (high importance, vibration) instead of its conversation's notification, titled with the grouped code, with the issuer and source as text, expiry as subtext, and `setTimeoutAfter` withdrawing it at expiry.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: A message with a code posts on the "One-time codes" channel (high importance, vibration) instead of its conversation's notification. The title is the grouped code, the text is the issuer and source, the subtext says when it expires, and `setTimeoutAfter` withdraws it at expiry.

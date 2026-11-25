@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-g7vq
+statement: The battery settings are kept in the `battery` preference scope with keys `level`, `max_minutes`, `night` and `nearby_minutes`.
+entities:
+- ent:most
+sources:
+- doc: battery.md
+  section: /battery/settings
+  quote: |-
+    They are kept in the `battery` preference scope (keys `level`, `max_minutes`, `night` and
+    `nearby_minutes`).

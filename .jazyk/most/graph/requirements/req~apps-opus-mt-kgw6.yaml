@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-opus-mt-kgw6
+statement: Each OPUS-MT direction is downloaded only on the user's tap with its size shown, from a pinned revision, checked file by file against its SHA-256 in `deps.lock`, and kept in the app's private files.
+entities:
+- ent:translation
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/opus-mt
+  quote: |-
+    Each direction is
+      downloaded only on the user's tap with its size shown, from a pinned revision, checked file by file
+      against its SHA-256 (`deps.lock`), and kept in the app's private files.

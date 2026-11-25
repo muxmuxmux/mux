@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-34g8
+statement: Each custom profile has its own notification channel group named after the profile, with one channel "<Profile> messages" where its notifications post; renaming the profile renames them, deleting it deletes them, and Global keeps the per-source channels.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: Each custom profile has its own notification **channel group**, named after the profile, with one channel, "<Profile> messages". Its notifications post there, so Android's settings can turn a whole profile off or give it its own sound. Renaming a profile renames them; deleting it deletes them. Global keeps the per-source channels above.

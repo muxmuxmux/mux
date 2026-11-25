@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-timers-and-wake-ups-t79k
+statement: On Android, an exact alarm wakes a sleeping phone for a core timer, and only due work sets the exact alarm.
+entities:
+- ent:core
+- ent:android-app
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: |-
+    Each wake-up costs battery, so only due work sets
+    the exact alarm:

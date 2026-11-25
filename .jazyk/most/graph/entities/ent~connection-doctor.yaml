@@ -4,3 +4,7 @@ id: ent:connection-doctor
 name: Connection Doctor
 definition: The Android screen that checks the battery and background settings the core needs.
 parent: ent:android-app
+mentions:
+- doc: apps.md
+  section: /apps/android-app
+  quote: The app asks for a battery-optimization exemption during onboarding and shows any failing

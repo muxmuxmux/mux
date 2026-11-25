@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-coverage-b3r2
+statement: 'Translation coverage by engine: ML Kit Translation (59 languages) covers English and Slovak but not Mongolian; OPUS-MT (`mul-en`, `en-mul`) covers English, Slovak through English, and Mongolian at low quality; Gemini Nano covers English, Slovak and Mongolian where available [unverified]; ML Kit Language ID (over 100 languages) identifies English, Slovak and Mongolian (Cyrillic).'
+entities:
+- ent:translation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/coverage
+  quote: '| | English | Slovak | Mongolian |'

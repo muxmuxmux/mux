@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-transcription-whisper-cpp-h5qe
+statement: Transcribing uses several CPU cores for a few seconds per minute of audio with the base model, and longer with small.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/transcription-whisper-cpp
+  quote: Transcribing uses several CPU cores for a few seconds per minute of audio with the base model, and longer with small.

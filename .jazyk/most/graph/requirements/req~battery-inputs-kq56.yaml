@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-kq56
+statement: The wake policy treats a network as muted when the account is muted, every one of its chats is muted, or its notification channel is off; on macOS the same applies without channels.
+entities:
+- ent:wake-policy
+- ent:account
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: '| Network muted | The account is muted, every one of its chats is muted, or its notification channel is off | Same, without channels |'

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-bs21
+statement: When no learned suggestion qualifies, the Reply action has no choices, so the system's own smart replies can show instead; contextual actions may show either way.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: When there are none, it has no choices, so the system's own smart replies can show instead (System UI shows an app's choices in place of generated ones, not both); contextual actions may show either way.

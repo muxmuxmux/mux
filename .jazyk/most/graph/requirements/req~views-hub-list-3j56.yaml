@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: views.md
   section: /views/hub-list
-  quote: '- For events and meetings, the sort key is the start time once it is in the past.'
+  quote: An event or meeting enters the hub when it surfaces, one hour before it starts

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-reminders-and-alarms-v3jt
+statement: If exact alarms are not allowed, the Android app falls back to an inexact alarm still allowed in Doze, and Settings → Notifications shows an Exact alarms row warning that snoozes, send later and reminders may come late.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: If exact alarms are not allowed, it falls back to an inexact alarm that is still allowed in Doze, and Settings → Notifications shows an **Exact alarms** row warning that snoozes, send later and reminders may come late

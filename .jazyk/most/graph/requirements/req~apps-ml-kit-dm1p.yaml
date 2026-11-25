@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-ml-kit-dm1p
+statement: ML Kit processes translation input fully on the device and does not send the input or its output to Google.
+entities:
+- ent:translation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/ml-kit
+  quote: |-
+    ML Kit's terms state that input data is processed fully on the device and that ML Kit does not
+      send the input or its output to Google.

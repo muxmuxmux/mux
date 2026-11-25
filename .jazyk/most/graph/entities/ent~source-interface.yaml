@@ -6,7 +6,6 @@ aliases:
 - Source
 - '`Source` interface'
 not_about:
-- req:apps-android-app-jhg3
 - req:calendar-meetings-google-fcfd
 - req:calendar-meetings-zoom-y65v
 - req:contacts-google-contacts-p1-0yq6

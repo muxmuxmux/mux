@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:calendar-meetings-surfacing-cc54~req:views-hub-list-kstx
+verdict: consistent
+statements:
+  req:calendar-meetings-surfacing-cc54: 4d93660265dc48bf
+  req:views-hub-list-kstx: 4b7cee0b2506990e

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-4df1
+statement: After copying a code, most adds no toast on Android 13 and later, and shows a short "Code copied" toast on Android 10–12.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: Android 13 and later confirm the copy themselves, so `most` adds no toast there. Android 10–12 get a short "Code copied" toast.

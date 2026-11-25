@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:battery-settings-c61v~req:battery-zt84
+verdict: consistent
+statements:
+  req:battery-settings-c61v: f58e60cecd2aacb9
+  req:battery-zt84: 5d3757713d9a2443

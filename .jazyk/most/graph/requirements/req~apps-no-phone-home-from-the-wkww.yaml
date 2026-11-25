@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-no-phone-home-from-the-wkww
+statement: After a dependency upgrade, the merged manifest is checked again for new providers, services or receivers that send data.
+entities:
+- ent:android-app
+- ent:translation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/no-phone-home-from-the-libraries
+  quote: |-
+    After a dependency upgrade, the merged manifest is checked again for new providers, services or
+    receivers that send data.

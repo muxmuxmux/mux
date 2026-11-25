@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-2j3g
+statement: The platform reports the phone's state to the core with `device.state`, and the core adds the state it knows itself.
+entities:
+- ent:wake-policy
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: |-
+    The platform reports the phone's state with `device.state` (see [core-api.md](core-api.md)); the core
+    adds what it knows itself.

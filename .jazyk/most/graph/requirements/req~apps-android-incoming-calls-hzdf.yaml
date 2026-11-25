@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-incoming-calls-hzdf
+statement: On Android 14 and later the sideloaded Android app relies on keeping `USE_FULL_SCREEN_INTENT` unless the user turns it off, since it is granted by default only to calling and alarm apps installed from Google Play [unverified on One UI].
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-incoming-calls
+  quote: On Android 14 and later, `USE_FULL_SCREEN_INTENT` is granted by default only to calling and alarm apps installed from Google Play; a sideloaded app keeps it unless the user turns it off **[unverified on One UI]**.

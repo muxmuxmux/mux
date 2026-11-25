@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-ml-kit-9cr2
+statement: '`most` removes the Google data-transport library''s upload service from the app''s manifest, so ML Kit''s usage metrics (language pair, input size, errors) are not sent to Google.'
+entities:
+- ent:most
+- ent:android-app
+- ent:translation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/ml-kit
+  quote: |-
+    ML Kit otherwise sends usage metrics (language pair, input size, errors) to Google through the
+      Google data-transport library. `most` removes that library's upload service from the app's
+      manifest, so these metrics are not sent.

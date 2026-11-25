@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-frhk
+statement: Each conversation with unread messages has one MessagingStyle notification listing its recent messages with each sender's name and picture.
+entities:
+- ent:android-app
+- ent:conversation
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: Each conversation with unread messages has one MessagingStyle notification, which lists its recent messages with each sender's name and picture.

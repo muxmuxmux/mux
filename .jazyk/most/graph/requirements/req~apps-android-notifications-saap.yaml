@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-saap
+statement: With Copy codes automatically on, the foreground service copies a high-confidence code as it arrives if the keyguard is not locked; the core leaves out codes below the threshold and those a user rule rules out, so neither is copied.
+entities:
+- ent:foreground-service
+- ent:core
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: With **Copy codes automatically** on, the service copies a high-confidence code as it arrives if the keyguard is not locked. The core leaves out codes below the threshold and those a user rule rules out, so neither is ever copied.

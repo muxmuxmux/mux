@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-the-ui-s-reads-rw2h
+statement: In WAL mode the read-only pool's readers never wait for a writer, so the hub is answered as soon as the store is open, while networks start and catch up.
+entities:
+- ent:store
+- ent:hub-list
+- ent:core
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/the-ui-s-reads
+  quote: |-
+    In WAL mode these
+      readers never wait for a writer, so the hub is answered as soon as the store is open, while
+      networks start and catch up

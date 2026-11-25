@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-vfcq
+statement: The profile that owns a notification decides how it is shown.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: the profile that owns a notification (see [chat-networks.md](chat-networks.md#profiles-and-notifications)) decides how it is shown.

@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-opus-mt-26tm
+statement: 'Because ML Kit Language ID does not recognize romanised Mongolian, transliteration applies whenever the source is Mongolian (set for the conversation, or picked in the bubble or the composer): Latin-letter words are converted and Cyrillic ones are kept.'
+entities:
+- ent:translation
+- ent:conversation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/opus-mt
+  quote: |-
+    ML Kit Language ID does not recognize
+      romanised Mongolian, so this applies whenever the source is Mongolian (set for the conversation,
+      picked in the bubble or the composer): Latin-letter words are converted, Cyrillic ones are kept.

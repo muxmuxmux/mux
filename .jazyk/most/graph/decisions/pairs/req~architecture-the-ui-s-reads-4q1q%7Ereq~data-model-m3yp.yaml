@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-the-ui-s-reads-4q1q~req:data-model-m3yp
+verdict: consistent
+statements:
+  req:architecture-the-ui-s-reads-4q1q: 9e6804af68ffecb1
+  req:data-model-m3yp: 11308b166437dd37

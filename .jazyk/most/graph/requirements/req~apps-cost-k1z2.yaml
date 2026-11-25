@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-cost-k1z2
+statement: ONNX Runtime adds about 36 MB to the APK (`libonnxruntime.so`, arm64 only), and the GenAI Prompt API about 1 MB of code.
+entities:
+- ent:translation
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/cost
+  quote: |-
+    ONNX Runtime adds about 36 MB to the APK (`libonnxruntime.so`, arm64 only), and the GenAI Prompt
+      API about 1 MB of code.

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-timers-and-wake-ups-8fz5
+statement: The core keeps every on-device schedule (snoozes, send later, connection keepalives, polls) and runs them from one timer loop.
+entities:
+- ent:core
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: |-
+    The core keeps every on-device schedule (snoozes, send later, connection keepalives, polls) and has
+    one timer loop for them.

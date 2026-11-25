@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-the-ui-s-reads-rw2h~req:data-model-storage-layout-3r5h
+verdict: consistent
+statements:
+  req:architecture-the-ui-s-reads-rw2h: 103dc49a7b1fe101
+  req:data-model-storage-layout-3r5h: a847423b0f93ef94

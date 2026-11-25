@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-8kn1
+statement: The wake policy input "Doze" comes from `PowerManager.isDeviceIdleMode` on Android and does not apply on macOS.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: '| Doze | `PowerManager.isDeviceIdleMode` | Not applicable |'

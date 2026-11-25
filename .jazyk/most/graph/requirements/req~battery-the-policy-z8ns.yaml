@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-the-policy-z8ns
+statement: The wake policy is evaluated whenever an input or setting changes and at each timer pass.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy
+  quote: The policy is evaluated whenever an input or setting changes and at each timer pass.

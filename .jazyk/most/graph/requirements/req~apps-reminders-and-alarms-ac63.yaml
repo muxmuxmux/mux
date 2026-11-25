@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-reminders-and-alarms-ac63
+statement: 'The core tells the Android app its next exact due time: the earliest snooze, send-later message, connection keepalive (every 60 s to 10 min while a connection needs one, as the wake policy sets) or other due work.'
+entities:
+- ent:core
+- ent:android-app
+- ent:scheduled-send
+- ent:wake-policy
+sources:
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: 'The core tells the app its next exact due time: the earliest snooze, send-later message, connection keepalive (every 60 s to 10 min while a connection needs one, as the wake policy sets; see [battery.md](battery.md) and [chat-networks.md](chat-networks.md#telegram-keepalive)) or other due work.'

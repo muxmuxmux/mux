@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-cjtf
+statement: The sender's and a group's notification picture carry the network's icon as a badge at the lower right, following the network icon setting.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: The sender's picture and a group's picture carry the network's icon as a badge at the lower right, like the hub's avatars, following the network icon setting (see [views.md](views.md#network-branding)).

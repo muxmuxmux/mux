@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-incoming-calls-xpfx
+statement: The CallStyle notification's own buttons are Android's fixed **Decline**, which only stops `most`'s ring, and **Answer**, which opens the chat.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-incoming-calls
+  quote: The notification's own buttons are Android's fixed CallStyle **Decline**, which only stops `most`'s ring, and **Answer**, which opens the chat.

@@ -6,7 +6,5 @@ entities:
 - ent:hub-list
 sources:
 - doc: views.md
-  section: /views/hub-list
-  quote: |-
-    - The hub can be filtered by source network, account, Gmail label, unread only, and thread kind
-      (people, groups or standalone).
+  section: /views/hub-list/channel-rail
+  quote: 'Tapping an entry filters the hub to it: a group to all its members, a network to that network, an account to that account, a label to that label.'

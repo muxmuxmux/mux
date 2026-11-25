@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-translation-three-engines-cnkx
+statement: 'A pair that no single engine covers, such as Slovak → Mongolian, pivots through English: ML Kit translates Slovak → English, then OPUS-MT translates English → Mongolian.'
+entities:
+- ent:translation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
+  quote: |-
+    A
+       pair such as Slovak → Mongolian pivots through English: ML Kit for Slovak → English, then
+       OPUS-MT.

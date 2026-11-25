@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-ya1z
+statement: The Night setting is a start and end time (default 23:00–07:00), or off.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/settings
+  quote: '- **Night:** a start and end time (default 23:00–07:00), or off.'

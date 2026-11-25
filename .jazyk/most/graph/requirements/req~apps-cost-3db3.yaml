@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-cost-3db3
+statement: 'ML Kit Translation and Language ID add about 22 MB to the APK: the translation engine''s native library (`libtranslate_jni.so`, about 16 MB), Language ID''s library and model (about 1.3 MB), and their Java code with Google Play services'' base libraries.'
+entities:
+- ent:translation
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/cost
+  quote: |-
+    ML Kit Translation and Language ID add about 22 MB to the APK: the translation engine's native
+      library (`libtranslate_jni.so`, about 16 MB), Language ID's library and model (about 1.3 MB), and
+      their Java code with Google Play services' base libraries.

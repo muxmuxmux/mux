@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-0e99~req:architecture-timers-and-wake-ups-8bj5
+verdict: consistent
+statements:
+  req:architecture-0e99: fdba0875fb6bac99
+  req:architecture-timers-and-wake-ups-8bj5: 99d105af7ed23dee

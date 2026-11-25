@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-x79x
+statement: The wake policy input "Battery Saver" comes from `PowerManager.isPowerSaveMode` on Android and from Low Power Mode on macOS.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: '| Battery Saver | `PowerManager.isPowerSaveMode` | Low Power Mode |'

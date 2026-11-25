@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-6p4c
+statement: The wake policy input "Do Not Disturb" comes from `NotificationManager.getCurrentInterruptionFilter` and whether a message channel of `most` may bypass it on Android, and from the Focus state, when readable, on macOS.
+entities:
+- ent:wake-policy
+- ent:most
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: '| Do Not Disturb | `NotificationManager.getCurrentInterruptionFilter`, and whether a message channel of `most` may bypass it | Focus state, when readable |'

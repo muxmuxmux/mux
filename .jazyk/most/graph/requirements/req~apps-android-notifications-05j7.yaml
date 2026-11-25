@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-05j7
+statement: The Google Photos import notification's waiting, sign-in and error states and the final "Imported · …" are dismissible, and it is a standard progress notification, not a promoted Live Update.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: Its waiting, sign-in and error states and the final "Imported · …" are dismissible. It is a standard progress notification, not a promoted Live Update.

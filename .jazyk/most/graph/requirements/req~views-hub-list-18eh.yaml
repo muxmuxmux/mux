@@ -8,6 +8,4 @@ entities:
 sources:
 - doc: views.md
   section: /views/hub-list
-  quote: |-
-    - Each row shows the icons of the channels it spans, a preview of its latest item, and an unread
-      count.
+  quote: 'Each row has two lines: the name (with its label dots, pin and time) and a preview of its latest item with the unread count.'

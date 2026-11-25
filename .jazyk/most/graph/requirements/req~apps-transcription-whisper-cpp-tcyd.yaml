@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-transcription-whisper-cpp-tcyd
+statement: Transcription uses a multilingual Whisper model, `ggml-base-q5_1` (about 60 MB) or `ggml-small-q5_1` (about 190 MB).
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/transcription-whisper-cpp
+  quote: 'The engine is **whisper.cpp** (pinned in `deps.lock`), built from source into the app as a JNI library, `libmost_whisper.so`, with a **multilingual** Whisper model: `ggml-base-q5_1` (about 60 MB) or `ggml-small-q5_1` (about 190 MB), downloaded on the user''s tap from the whisper.cpp model repository on Hugging Face, checked against its pinned SHA-256 and stored in the app''s private files.'

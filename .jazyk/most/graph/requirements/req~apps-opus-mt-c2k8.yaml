@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-opus-mt-c2k8
+statement: The OPUS-MT models run on ONNX Runtime for Android (`com.microsoft.onnxruntime:onnxruntime-android`) with greedy decoding, one sentence at a time.
+entities:
+- ent:translation
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/opus-mt
+  quote: |-
+    They run on **ONNX Runtime** for Android (`com.microsoft.onnxruntime:onnxruntime-android`) with
+      greedy decoding, one sentence at a time.

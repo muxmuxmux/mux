@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-ttrk
+statement: At the Instant wake-ups stop, every connection check runs every 60 s, always, and polls run whenever due.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/settings
+  quote: '- **Instant**: every connection check every 60 s, always; polls run whenever due.'

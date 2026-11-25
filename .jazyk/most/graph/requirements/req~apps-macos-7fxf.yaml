@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-macos-7fxf
+statement: Translation on macOS uses Apple's on-device Translation framework, because ML Kit is Android only.
+entities:
+- ent:translation
+- ent:macos-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/macos
+  quote: |-
+    Translation on macOS uses Apple's
+      on-device Translation framework, because ML Kit is Android only.

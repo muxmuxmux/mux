@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-vjz7
+statement: 'Balanced is the default wake-ups stop: 60 s while the phone is in use or charging, stretched by the policy rules while it is not.'
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/settings
+  quote: |-
+    - **Balanced** (default): 60 s while the phone is in use or charging, stretched by the rules
+        below while it is not.

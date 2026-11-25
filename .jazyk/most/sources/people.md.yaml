@@ -498,12 +498,13 @@ sections:
         an apostrophe is part of its word ("Dave's" is one word, not "Dave" and "s").
       - The person's picture is the best available identity picture: a contact card photo first, then
         WhatsApp, Telegram, Messenger, Google Messages and the rest. With no identity picture, an email
-        sender on a domain no other person uses, or an automated sender such as `noreply@` on its
-        brand's domain, can show a **sender logo**: its domain's BIMI logo, or,
+        sender on a domain no other person uses, an automated sender such as `noreply@` on its brand's
+        domain, or a sender on a domain where the user knows nobody can show a **sender logo**: its domain's BIMI logo, or,
         when the user allows it, its website icon (see [sender-logos.md](sender-logos.md#picture-priority)); otherwise initials. This
         is the **Automatic** choice.
       - **A chosen photo wins.** On the contact profile the user can pick the photo of one of the
-        person's identities, a photo of their own, the person's BIMI logo or website icon, or initials
+        person's identities, a photo of their own (from the gallery, the camera or a Google Photos photo
+        the person is tagged in), the person's BIMI logo or website icon, or initials
         (see [views.md](views.md#choose-photo)). A chosen
         identity photo follows that identity's picture as it changes, but no other identity's picture
         replaces it; a photo of the user's own never changes. If the chosen identity leaves the person
@@ -521,7 +522,7 @@ sections:
         a merge or split changes which domains are shared.
       - Groups work the same way: a group thread's picture can be chosen from the pictures of its
         conversations or a photo of the user's own, or left Automatic (the newest conversation's picture).
-    hash: 5f2623ba72123d2b
+    hash: 34d15bedf25dab84
   /people/profiles:
     title: Profiles
     kind: heading

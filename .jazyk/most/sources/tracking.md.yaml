@@ -442,7 +442,30 @@ sections:
       Texts from carriers, stores and airlines ("UPS: Your package 1Z… is out for delivery", "Air Canada:
       AC 856 now departs from gate D41") go through the same rules. A text from an airline is read only
       when the airline is named in it or is the sender's name.
-    hash: df423e795e490721
+
+      - **Carrier senders:** a text from a carrier's own short code names that carrier even when its text
+        does not: UPS `69877` (UPS's SMS terms list it for the US and Canada); FedEx `463339` and Amazon
+        `262966` **[unverified]**.
+      - **Links in a text** are read like an email's: a carrier link gives its number and carrier, and a
+        link to a known store's site (`shipmenttracking.example.com/…/odn/<order>?…`) names that store.
+        Every run of 5 to 34 letters and digits with a digit in a link's path or query is a **link
+        token**.
+      - **A text without a tracking number** that states a delivery stage (Shipped, In transit, Out for
+        delivery, Delivered, Exception, Ready for pickup), as many stores and carriers send them ("Today's
+        the day! Your shipment is out for delivery with UPS. https://…"), links into **the one delivery it
+        fits**, first match wins:
+        1. **By link token:** a token equal to a delivery's tracking number, or, with the store known from
+           the link, to that store's order number on a delivery. When the token names an order shipped in
+           several parcels, the parcels by the named carrier that are not yet delivered or cancelled must
+           narrow it to one.
+        2. **By carrier and day:** with the carrier named in the text or by the sender and no token
+           matching, the delivery by that carrier (and that store, when a link names one) whose expected
+           day, or delivered day, is the text's own day.
+        More than one fit, or none, links nothing: the text stays where it is. Such a text never creates
+        a chat, never merges chats and adds no keys; when authenticated it moves the stage forward and
+        is folded like any source. One that is not authenticated links only by a link token, as **Not
+        verified**.
+    hash: 61ad12740fd82fd1
   /tracking-deliveries-and-flights/in-search:
     title: In search
     kind: heading
@@ -1054,8 +1077,11 @@ sections:
         authenticated.
       - The result is stored with the email when it is fetched (its payload's `auth`: the DMARC result
         and domain), and for older emails read from the cached raw MIME when Tracking reads them.
-      - **Text:** a text from a short code (3 to 6 digits) or from an alphanumeric or business sender ID
-        is authenticated; a text from a regular phone number is not. A Google Messages sender with no
+      - **Text:** a text from a short code (3 to 6 digits), from a North American toll-free number (`+1`
+        and area code 800, 833, 844, 855, 866, 877 or 888), or from an alphanumeric or business sender ID
+        is authenticated; a text from any other phone number is not. Stores and carriers send their
+        delivery texts from toll-free numbers as well as short codes; US and Canadian carriers carry
+        business texts from a toll-free number only once its sender is verified **[unverified]**. A Google Messages sender with no
         phone number whose name is a short code or a business name counts as such a sender (how
         mautrix-gmessages presents verified RCS business senders is **[unverified]**).
 
@@ -1067,7 +1093,7 @@ sections:
       carrier and number, never taken from an email. An email's check-in or manage-booking link is used
       only from an authenticated email, and only when its host is the email's authenticated domain, the
       airline's own domain, or a subdomain of either.
-    hash: 6937d8d9b199bd7e
+    hash: 7ff7555603e150b1
   /tracking-deliveries-and-flights/what-it-reads:
     title: What it reads
     kind: heading
