@@ -97,9 +97,13 @@ data class RailChannel(val key: String, val label: String, val network: String, 
     /** The Requests entry: pending requests in place of the threads (requests.md "Requests view"). */
     val requests: Boolean get() = filter == RailFilter.Requests
 
+    /** The Photos browser takes the hub's content area while the rail remains available. */
+    val photos: Boolean get() = key == PhotosChannel.key
+
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
-        if (filter != null) filter.apply(f)
+        if (photos) f
+        else if (filter != null) filter.apply(f)
         else if (trackingTypes.isNotEmpty()) f.copy(trackingTypes = trackingTypes, networks = emptyList(), accountIds = emptyList())
         else if (kind != null && group != null) f.copy(kinds = listOf(kind), networks = emptyList(), accountIds = emptyList())
         else if (group != null) f.copy(networks = networks, accountIds = emptyList())
@@ -111,6 +115,7 @@ data class RailChannel(val key: String, val label: String, val network: String, 
         else f.copy(networks = listOf(network), accountIds = emptyList())
 
     fun matches(t: Thread): Boolean = when {
+        photos -> false
         filter != null -> filter.matches(t)
         trackingTypes.isNotEmpty() -> t.trackingType in trackingTypes || t.kind == "marketplace" && MarketplaceType in trackingTypes
         kind != null && group != null -> t.kind == kind
@@ -190,12 +195,12 @@ fun hasPhoneCalls(t: Thread): Boolean = PhoneNetwork in t.networks
 
 /**
  * The entries of the rail's top section, in their order (views.md "Channel rail"). Those with a
- * [filter] narrow the hub in place; Map, Send later and Requests open their screens.
+ * [filter] narrow the hub in place. Photos fills the same content area with its own rows.
  */
 enum class RailView(val label: String, val filter: RailFilter? = null) {
     Inbox("Inbox"), Drafts("Drafts", RailFilter.Drafts), Map("Map"), Network("Graph"),
-    /** The Google Photos people (google-photos.md "Photos with a person"), while there are any. */
-    Photos("Google Photos"), SendLater("Send later"),
+    /** The photo browser (google-photos.md "Photos with a person"), while there are people. */
+    Photos("Photos"), SendLater("Send later"),
     Snoozed("Snoozed", RailFilter.Snoozed), Archived("Archived", RailFilter.Archived), Muted("Muted", RailFilter.Muted),
     /** Requests (requests.md): shown while there is something in it. */
     Requests("Requests", RailFilter.Requests),
@@ -235,8 +240,10 @@ fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
     }
 }
 
-/** The filter a top entry applies, for the entries that are filters; null for Inbox and destinations. */
-fun RailView.channel(): RailChannel? = filter?.channel
+val PhotosChannel = RailChannel(RailView.Photos.layoutKey, RailView.Photos.label, network = "")
+
+/** The hub selection for a top entry, where it switches the content in place. */
+fun RailView.channel(): RailChannel? = if (this == RailView.Photos) PhotosChannel else filter?.channel
 
 /** A snooze that has not come due yet (views.md "Reminders and snooze"). */
 fun snoozePending(t: Thread): Boolean = t.reminder?.let { it.dueTs > 0 && it.firedTs == 0L } == true
@@ -329,7 +336,7 @@ private fun RailDivider() {
 
 /**
  * The channel rail (views.md "Channel rail"): a compact left column of the hub with its top section
- * (Inbox, Drafts, Map, Graph, Send later, Snoozed, Archived, Muted, Requests), then the groups of
+ * (Inbox, Drafts, Map, Graph, Photos, Send later, Snoozed, Archived, Muted, Requests), then the groups of
  * channels, each a tile that expands to its members, then each label, then the Edit button; the
  * profile switcher stays fixed at the very bottom. In edit mode the tiles wiggle and can be dragged
  * and hidden, hidden ones gather in a Hidden section, and a + adds an account or a label.
@@ -596,7 +603,7 @@ fun railViewIcon(v: RailView): ImageVector = when (v) {
     RailView.Drafts -> Glyphs.Compose
     RailView.Map -> MapGlyph
     RailView.Network -> NetworkGlyph
-    RailView.Photos -> Glyphs.Contact
+    RailView.Photos -> Glyphs.Gallery
     RailView.SendLater -> Glyphs.Clock
     RailView.Snoozed -> Glyphs.Snooze
     RailView.Archived -> Glyphs.Archive
@@ -729,7 +736,7 @@ fun railCountText(count: Int): String = if (count > 99) "99+" else "$count"
 @Composable
 fun RailTitle(channel: RailChannel) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        val view = channel.filter?.let { f -> RailView.entries.firstOrNull { it.filter == f } }
+        val view = if (channel.photos) RailView.Photos else channel.filter?.let { f -> RailView.entries.firstOrNull { it.filter == f } }
         if (view != null) Icon(railViewIcon(view), contentDescription = null, modifier = Modifier.size(22.dp))
         else if (channel.color != null) LabelDot(channel.color, 14)
         else NetworkIcon(channel.network, 22)

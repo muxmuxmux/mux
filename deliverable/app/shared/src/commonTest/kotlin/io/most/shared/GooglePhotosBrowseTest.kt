@@ -2,6 +2,7 @@ package io.most.shared
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class GooglePhotosBrowseTest {
@@ -40,5 +41,18 @@ class GooglePhotosBrowseTest {
     fun railEntryFollowsThePeople() {
         assertTrue(RailView.Photos !in railViews(RailViewState()))
         assertTrue(RailView.Photos in railViews(RailViewState(photos = true)))
+    }
+
+    @Test
+    fun photosSelectsTheHubWithAGalleryIconAndNoChatFilter() {
+        val view = RailView.Photos
+        assertEquals("Photos", view.label)
+        assertEquals(Glyphs.Gallery, railViewIcon(view))
+        assertEquals(PhotosChannel, view.channel())
+        assertEquals(view.layoutKey, PhotosChannel.key)
+        val filter = HubFilter(unreadOnly = true)
+        assertEquals(filter, PhotosChannel.apply(filter))
+        assertNull(railSearchFilter(PhotosChannel))
+        assertEquals(HubBack.ToInbox, hubBack(false, false, PhotosChannel))
     }
 }

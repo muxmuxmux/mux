@@ -63,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -114,6 +115,7 @@ fun HubScreen(
     onRailView: (RailView) -> Unit = {},
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
+    onOpenPhotoProfile: (Long) -> Unit = onOpenPerson,
 ) {
     // Until the core's first answer, the hub shows the last list it showed (views.md "Opening the app").
     // Read without observing: the snapshot only seeds the hub, and is rewritten on every refresh.
@@ -143,6 +145,8 @@ fun HubScreen(
     val query = session.query
     // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
     val channel = chrome.channel
+    val photos = channel?.photos == true
+    val photoHubState = rememberSaveableStateHolder()
     // The active profile scopes the hub, the rail and search (views.md "Profiles").
     val profiles = LocalProfiles.current
     val profileId = profiles?.scopeId
@@ -182,7 +186,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(railFilterChannels + railRestorable(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
+                if (chrome.resolvePending(railFilterChannels + PhotosChannel + railRestorable(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -232,7 +236,7 @@ fun HubScreen(
     val snackbar = remember { SnackbarHostState() }
     // A rail filter such as Archived keeps search inside it: the query narrows its rows (views.md "Channel rail").
     val shownRows: List<Thread> = threads.orEmpty().let { l ->
-        if (channel?.requests == true) emptyList()
+        if (channel?.requests == true || photos) emptyList()
         else if (session.showsResults) emptyList()
         else if (filter.mutedOnly || channel?.filter != null) l
         else l.partition { it.muted && !it.pinned }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
@@ -311,7 +315,7 @@ fun HubScreen(
     // A wide window shows the rail permanently (views.md "Channel rail").
     val wide = maxWidth >= 600.dp
     // Back leaves search first (the keyboard, then search mode), then closes the rail (views.md).
-    val searchClosable = session.searching || (search.open && !searchPinned)
+    val searchClosable = session.searching || (!photos && search.open && !searchPinned)
     // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
     // Inbox (views.md "Drafts").
     val emailDrafts by rememberEmailDrafts(api) // new-email drafts with no thread (email.md, Drafts)
@@ -330,10 +334,14 @@ fun HubScreen(
     val graphOn = LocalGraph.current?.state == "on"
     // The Map entry's live dot: people sharing a live location now (views.md "Channel rail").
     val liveCount = rememberLiveSharingCount(api, enabled = graphOn)
+    val photoStats = GPhotosState.status.collectAsState().value?.stats
+    LaunchedEffect(photos, photoStats?.people) {
+        if (photos && photoStats?.people == 0) chrome.pick(null)
+    }
     val railViewState = RailViewState(drafts = draftCount, graphOn = graphOn, live = liveCount,
         scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
         requests = railCounts.requestsShown, requestCount = railCounts.requests,
-        photos = (GPhotosState.status.collectAsState().value?.stats?.people ?: 0) > 0)
+        photos = (photoStats?.people ?: 0) > 0)
     val railShown = railSections(railViews(railViewState), railMembers, railLabels, chrome.railLayout)
     // A selected group follows its members as they change (an account added, another profile).
     LaunchedEffect(railShown) { chrome.refreshSelected(railShown.groups.map { it.entry }) }
@@ -365,7 +373,9 @@ fun HubScreen(
             channels = railMembers,
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
-            onPick = { chrome.pick(it) },
+            onPick = { picked ->
+                if (picked?.photos == true) leaveSearchFor { chrome.pick(picked) } else chrome.pick(picked)
+            },
             onAddAccount = { leaveSearchFor(onAccounts) },
             labels = railLabels,
             bottomContent = railBottomContent,
@@ -474,14 +484,16 @@ fun HubScreen(
             }
         })
     }, floatingActionButton = {
-        if (!selection.active) FloatingActionButton(onClick = onNewConversation) {
+        if (!selection.active && !photos) FloatingActionButton(onClick = onNewConversation) {
             Icon(Glyphs.Compose, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
         }
     }) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             BackgroundHealthCard()
-            PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
+            if (photos && !session.searching) photoHubState.SaveableStateProvider(PhotosChannel.key) {
+                PhotosHubContent(api, photoStats, onOpenPhotoProfile)
+            } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                     HubSearchBar(session, focus, onExit = { exitSearch() })
                     // One chip row, the same before and while searching: the types, then the hub
