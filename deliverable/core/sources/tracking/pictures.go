@@ -22,8 +22,20 @@ type picture struct {
 	// Source is the email it came from, Sender its address, for the remote-pictures permission.
 	Source string `json:"source"`
 	Sender string `json:"sender,omitempty"`
-	// Failed is set when a fetch failed or the picture could not be read: never tried again.
-	Failed bool `json:"failed,omitempty"`
+	// Failed is set when a fetch failed or the picture could not be read; FailedAt is the fetch
+	// version it failed under. A failure under an older version is tried once more.
+	Failed   bool `json:"failed,omitempty"`
+	FailedAt int  `json:"failed_at,omitempty"`
+}
+
+// fetchVersion is the picture fetch's version: a picture that failed under an older one is tried
+// once more (version 2 logs why a fetch fails and keeps the size and format parameters of known
+// image hosts).
+const fetchVersion = 2
+
+// due reports whether a remote picture is to be fetched.
+func (x *picture) due() bool {
+	return x.URL != "" && x.Blob == "" && (!x.Failed || x.FailedAt < fetchVersion)
 }
 
 type pictures struct {
@@ -63,6 +75,14 @@ func (e *Engine) notePictures(ctx context.Context, id int64, s *source) {
 		have[x.URL] = x.URL != ""
 	}
 	for _, ref := range s.pics {
+		if ref.URL != "" && !have[ref.URL] {
+			// The same picture kept before with fewer parameters: its address now, read afresh.
+			if i := samePicture(p.Pics, ref.URL); i >= 0 && p.Pics[i].Blob == "" {
+				p.Pics[i].URL, p.Pics[i].Failed, p.Pics[i].FailedAt = ref.URL, false, 0
+				have[ref.URL] = true
+				continue
+			}
+		}
 		if len(p.Pics) >= 2*trk.MaxPictures || have[ref.CID+"|"+ref.URL+"|"+s.native] || ref.URL != "" && have[ref.URL] {
 			continue
 		}
@@ -81,6 +101,17 @@ func (e *Engine) notePictures(ctx context.Context, id int64, s *source) {
 	}
 	_ = e.st().SetSourceStateJSON(ctx, AccountID, picturesKey(id), p)
 	e.refreshPictures(ctx, id)
+}
+
+// samePicture is the index of a kept picture at the same address but for its query, -1 for none.
+func samePicture(pics []picture, u string) int {
+	base, _, _ := strings.Cut(u, "?")
+	for i, x := range pics {
+		if b, _, _ := strings.Cut(x.URL, "?"); x.URL != "" && b == base {
+			return i
+		}
+	}
+	return -1
 }
 
 // FetchPictures reads the remote product pictures the user allows (allow: the email's native ID
@@ -104,7 +135,7 @@ func (e *Engine) FetchPictures(ctx context.Context, allow func(native, sender st
 		dirty := false
 		for i := range p.Pics {
 			x := &p.Pics[i]
-			if x.URL == "" || x.Blob != "" || x.Failed || budget <= 0 || !allow(x.Source, x.Sender) {
+			if !x.due() || budget <= 0 || !allow(x.Source, x.Sender) {
 				continue
 			}
 			budget--
@@ -119,7 +150,9 @@ func (e *Engine) FetchPictures(ctx context.Context, allow func(native, sender st
 				}
 			}
 			if err != nil {
-				x.Failed = true
+				x.Failed, x.FailedAt = true, fetchVersion
+			} else {
+				x.Failed, x.FailedAt = false, 0
 			}
 		}
 		if dirty {
@@ -142,7 +175,7 @@ func (e *Engine) PendingPictures(ctx context.Context) int {
 			continue
 		}
 		for _, x := range e.picturesOf(ctx, id).Pics {
-			if x.URL != "" && x.Blob == "" && !x.Failed {
+			if x.due() {
 				n++
 			}
 		}
