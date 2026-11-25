@@ -20,6 +20,9 @@ type LiveEvent struct {
 	// it up under, in order.
 	MessageID networkid.MessageID
 	Receivers []networkid.UserLoginID
+	// SenderIDs, set instead of MessageID where the network's update names no message (WhatsApp),
+	// are the sharer's ghost IDs; the update applies to their newest live location in the account.
+	SenderIDs []networkid.UserID
 	Lat, Lng  float64
 	Updated   time.Time
 	// Until is when it ends, zero when the network does not say.

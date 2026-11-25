@@ -1551,7 +1551,7 @@ view's reply composer.
   - **Share a location**: the map with a pin fixed in its centre; the user pans and zooms to the
     place, or searches for an address, and the place's address shows under the map. **Here**
     moves the map back to the user.
-  - **Share live location**, only where the network keeps a live location moving (Telegram, see
+  - **Share live location**, only where the network keeps a live location moving (Telegram and Matrix, see
     [location-sharing.md](location-sharing.md#sending)): the user's point and the durations
     **15 min**, **1 h** and **8 h** (1 h picked).
   - The map takes the space that is left, so the choices and the primary button always stay on

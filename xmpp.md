@@ -65,7 +65,8 @@ One flow, **JID and password**, through the generic login UI (see
 - XEP-0198 session resumption is not done: a reconnect binds a new session, re-sends unacknowledged
   messages and catches up from MAM. Without MAM on the server there is no history and no catch-up.
 - Not bridged: group private messages, joining or creating group chats from `most`, presence and
-  status, answering subscription requests, PEP avatars, and voice or video (Jingle).
+  status, answering subscription requests, PEP avatars, voice or video (Jingle), and XEP-0080 user
+  location in either direction (see [location-sharing.md](location-sharing.md#xmpp)).
 
 ### Encryption (OMEMO)
 

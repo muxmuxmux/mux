@@ -145,7 +145,7 @@ takes it. Each is sent only after the user picks or records it and taps Send.
 | Document or file | `m.file` | the picked file |
 | Sticker | `m.sticker` | a sticker the user received before |
 | Location | `m.location` with `geo:` URI, the place's name or address in `body` | the current position, or a point picked on a map |
-| Live location | Telegram only, outside the connector (see [location-sharing.md](location-sharing.md#sending)) | the moving position for 15 min, 1 h or 8 h |
+| Live location | Telegram (outside the connector) and Matrix (MSC3489 beacons), see [location-sharing.md](location-sharing.md#sending) | the moving position for 15 min, 1 h or 8 h |
 | Contact card | `m.file`, `text/vcard` | a `.vcf` built from one picked phone contact |
 | Calendar event | `m.file`, `text/calendar` | an `.ics` built from a calendar event or the quick form |
 

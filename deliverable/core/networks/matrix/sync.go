@@ -82,6 +82,9 @@ func (c *MatrixClient) handleSync(ctx context.Context, resp *mautrix.RespSync, s
 		stateChanged := false
 		for _, evt := range evts {
 			if evt.StateKey != nil {
+				if isBeaconInfo(evt.Type.Type) {
+					c.handleBeaconInfo(key, evt)
+				}
 				switch evt.Type.Type {
 				case event.StateMember.Type, event.StateRoomName.Type, event.StateRoomAvatar.Type, event.StateTopic.Type:
 					stateChanged = true
@@ -216,6 +219,10 @@ func (c *MatrixClient) handleTimelineEvent(ctx context.Context, key networkid.Po
 			return
 		}
 		evt = dec
+	}
+	if isBeacon(evt.Type.Type) {
+		c.handleBeacon(ctx, key, evt)
+		return
 	}
 	meta := simplevent.EventMeta{PortalKey: key, Sender: c.sender(evt.Sender), Timestamp: time.UnixMilli(evt.Timestamp)}
 	switch evt.Type.Type {

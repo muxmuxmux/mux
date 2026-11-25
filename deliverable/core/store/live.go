@@ -182,6 +182,29 @@ func (s *Store) LiveLocationStarts(ctx context.Context, sinceTS int64) ([]*Item,
 	return items, s.foldRelations(ctx, items)
 }
 
+// LatestLiveStartFrom is the newest live location start one identity sent in an account since
+// sinceTS, or nil.
+func (s *Store) LatestLiveStartFrom(ctx context.Context, accountID string, identityID, sinceTS int64) (*Item, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
+		WHERE it.account_id = ? AND it.sender_identity_id = ? AND it.relation_type = '' AND it.ts >= ?
+			AND CAST(it.payload AS TEXT) LIKE '%m.location%'
+		ORDER BY it.ts DESC LIMIT 20`, accountID, identityID, sinceTS)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			return nil, err
+		}
+		if it.Live != nil {
+			return it, nil
+		}
+	}
+	return nil, rows.Err()
+}
+
 // PersonOfIdentity is the person an identity belongs to, with their name and picture; 0 when none.
 func (s *Store) PersonOfIdentity(ctx context.Context, identityID int64) (id int64, name, avatar string, err error) {
 	err = s.DB.QueryRowContext(ctx, `SELECT p.id, p.display_name, p.avatar FROM most_person_identity pi

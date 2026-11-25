@@ -513,6 +513,20 @@ func (f *fakeHS) room(w http.ResponseWriter, r *http.Request, segs []string, use
 		f.sent = append(f.sent, evt)
 		f.writeJSON(w, 200, map[string]any{"event_id": evt["event_id"]})
 	case "state":
+		if r.Method == http.MethodPut && len(segs) >= 6 {
+			// PUT rooms/{room}/state/{type}/{state_key}
+			stateKey := ""
+			if len(segs) >= 7 {
+				stateKey, _ = url.PathUnescape(segs[6])
+			}
+			evt := map[string]any{"type": segs[5], "state_key": stateKey, "sender": user, "content": decode(r),
+				"event_id": "$e" + f.id(), "origin_server_ts": time.Now().UnixMilli(), "room_id": room.id}
+			room.state[segs[5]+"|"+stateKey] = evt
+			f.log = append(f.log, logEntry{room.id, evt})
+			f.sent = append(f.sent, evt)
+			f.writeJSON(w, 200, map[string]any{"event_id": evt["event_id"]})
+			return
+		}
 		var out []any
 		for _, evt := range room.state {
 			out = append(out, evt)
@@ -528,6 +542,15 @@ func (f *fakeHS) room(w http.ResponseWriter, r *http.Request, segs []string, use
 		f.writeJSON(w, 200, map[string]any{"chunk": out})
 	case "messages":
 		f.writeJSON(w, 200, map[string]any{"chunk": []any{}, "start": "s", "end": ""})
+	case "event":
+		want, _ := url.PathUnescape(segs[5])
+		for _, entry := range f.log {
+			if entry.room == room.id && entry.event["event_id"] == want {
+				f.writeJSON(w, 200, entry.event)
+				return
+			}
+		}
+		f.errorJSON(w, 404, "M_NOT_FOUND", "no event")
 	case "read_markers":
 		f.readMarks = append(f.readMarks, decode(r))
 		f.writeJSON(w, 200, map[string]any{})

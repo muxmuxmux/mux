@@ -4,8 +4,11 @@ package networks
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/networks/matrix"
 )
@@ -22,6 +25,7 @@ func init() {
 		LoginFlows:      []string{matrix.LoginFlowIDPassword, matrix.LoginFlowIDSSO},
 		Recommended:     matrix.LoginFlowIDPassword,
 		RecommendReason: "Works on most servers",
+		LiveLocation:    &LiveSender{Start: matrixLiveStart, Update: matrixLiveUpdate, Stop: matrixLiveStop},
 	})
 	matrixEncryption = func(ctx context.Context, login *bridgev2.UserLogin) (any, bool, error) {
 		c, ok := login.Client.(*matrix.MatrixClient)
@@ -45,7 +49,45 @@ func newMatrix(s *Settings) (bridgev2.NetworkConnector, error) {
 	mc := matrix.New(s.DeviceName, s.MatrixPickleKey)
 	mc.PrivateReceipts = s.Matrix.PrivateReceipts
 	mc.MuteLargeRooms = !s.Matrix.UnmuteLargeRooms
+	mc.OnLive = func(u matrix.LiveUpdate) {
+		emitLive(LiveEvent{Network: "matrix", Login: u.Login, MessageID: u.MessageID, Receivers: []networkid.UserLoginID{u.Login.ID, ""},
+			Lat: u.Lat, Lng: u.Lng, Updated: u.Updated, Until: u.Until, Stopped: u.Stopped})
+	}
 	return mc, nil
+}
+
+// Matrix live locations (location-sharing.md "Matrix"): MSC3489 beacons, sent by most's own
+// connector.
+func matrixClient(login *bridgev2.UserLogin) (*matrix.MatrixClient, error) {
+	c, ok := login.Client.(*matrix.MatrixClient)
+	if !ok || !c.IsLoggedIn() {
+		return nil, errors.New("matrix is not connected")
+	}
+	return c, nil
+}
+
+func matrixLiveStart(ctx context.Context, login *bridgev2.UserLogin, portal networkid.PortalKey, lat, lng float64, d time.Duration) (networkid.MessageID, error) {
+	c, err := matrixClient(login)
+	if err != nil {
+		return "", err
+	}
+	return c.StartLive(ctx, portal, lat, lng, d)
+}
+
+func matrixLiveUpdate(ctx context.Context, login *bridgev2.UserLogin, portal networkid.PortalKey, msg networkid.MessageID, lat, lng float64) error {
+	c, err := matrixClient(login)
+	if err != nil {
+		return err
+	}
+	return c.UpdateLive(ctx, portal, msg, lat, lng)
+}
+
+func matrixLiveStop(ctx context.Context, login *bridgev2.UserLogin, portal networkid.PortalKey, msg networkid.MessageID) error {
+	c, err := matrixClient(login)
+	if err != nil {
+		return err
+	}
+	return c.StopLive(ctx, portal, msg)
 }
 
 // wakeMatrix interrupts the waiting long-poll, so the next sync runs at once on the phone's new

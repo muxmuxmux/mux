@@ -102,7 +102,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("matrix", "Matrix", NetworkKind.Chat, Color(0xFF000000), RailGroup.Chats,
         connectCode = Feature.Yes("https://matrix.to/#/<Matrix ID>"), connectScan = Feature.Yes("matrix.to/#/@…, matrix:u/…"),
         callApp = NoCallLink,
-        liveLocation = NoLive, receiptNote = "Reads go only through receipts, so every mode covers it."),
+        liveLocation = Feature.Yes("MSC3489 beacons, read by most's Matrix connector"), receiptNote = "Reads go only through receipts, so every mode covers it."),
     NetworkSpec("discord", "Discord", NetworkKind.Chat, Color(0xFF5865F2), RailGroup.Chats,
         connectCode = Feature.Yes("https://discord.com/users/<id>"), connectScan = Feature.Yes("discord.com/users/<id>, discord.gg invites"),
         callApp = NoCallLink, liveLocation = NoLive, receiptNote = FollowsMode),

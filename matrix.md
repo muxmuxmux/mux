@@ -144,6 +144,8 @@ homeserver once (`m.login.password`) and is never stored or logged. The second f
 | Edits | yes | yes, the user's own messages |
 | Deletes (redactions) | yes | yes, the user's own messages |
 | Images, video, audio, files, stickers | yes, encrypted or not | yes; encrypted in encrypted rooms |
+| Locations (`m.location`) | yes | yes |
+| Live locations (MSC3489 beacons, stable and unstable names) | yes, moving in the chat and on the Map | yes, on the user's Share (see [location-sharing.md](location-sharing.md#matrix)) |
 | Typing | yes | yes, unless Typing is off or Incognito |
 | Read receipts | others' receipts mark messages read | see below |
 
