@@ -120,8 +120,8 @@ its emails, from email only:
 - **The user's choice wins:** a photo chosen for the chat stays, as for any group chat (see
   [data-model.md](data-model.md#chosen-photo)).
 - **Everywhere the chat shows:** the same picture as the hub row is in the chat's top bar, its
-  message notifications' large icon and its [Android Live Update](tracking.md#android-live-updates)'s
-  large icon; none of them falls back to the kind's glyph while the chat has a picture.
+  message notifications' large icon and its [Android Live Update](tracking.md#android-live-updates)
+  (the progress bar's start icon when promoted, else the large icon); none of them falls back to the kind's glyph while the chat has a picture.
 
 **Privacy:**
 

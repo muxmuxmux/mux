@@ -575,9 +575,24 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
 - **Ride:** "Uber · pick-up 18:12 · Example St", a countdown to the pick-up as the chip (Android's
   chronometer counting down) and a bar filling over the 60 minutes, with a car tracker icon.
 - Times are local to the airport or place, as on the card.
-- **Picture:** its large icon is the tracking chat's picture, as its hub row shows it (the product
-  pictures or the store's logo, see [shopping.md](shopping.md#chat-pictures)); a chat without one
-  has none.
+- **Picture:** the tracking chat's picture, as its hub row shows it (the product pictures or the
+  store's logo, see [shopping.md](shopping.md#chat-pictures)), cropped round; a chat without one
+  has none. Where it goes:
+  - **Promoted (Android 16 and later):** the progress bar's **start icon**
+    (`ProgressStyle.setProgressStartIcon`), at the left end of the bar, and no large icon, so the
+    picture does not show twice in the always-expanded notification. The tracker icon stays the
+    truck, plane or car.
+  - **Not promoted** (Android 10 to 15, the user's Live Updates switch off, or an end state): the
+    **large icon**, as for a message notification.
+  - The picture is read again at the next refresh when it could not be read (its file not there
+    yet), rather than the notification staying without one.
+- **What each surface can show:** the small icon is the kind's glyph (truck, plane, car) and stays
+  monochrome, as Android requires of every small icon, so the **status-bar chip** is that glyph
+  with the chip text and never a photo. One UI's **Now Bar** builds its card for a promoted
+  notification from the app's icon, the small icon, the title, the text and the progress; it reads
+  neither the large icon nor the progress bar's icons (they are only in the notification itself),
+  so it shows the `most` icon, not the product picture. Read from One UI 9's SystemUI on the test
+  phone; Samsung's own picture extras are for its partner apps only.
 - **Tapping** it opens that tracking chat. **Actions:** **Copy** the tracking number or booking
   code (the card's copy value, through the same no-UI copy activity as one-time codes, marked
   sensitive), and **Track** for a delivery with a carrier tracking page.
@@ -642,8 +657,11 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
   plain progress bar (and the chronometer for a ride), without the chip, the tracker icon or
   promotion.
 - **One UI:** One UI 8 and later bring promoted notifications into the Now Bar and the status-bar
-  chip, with no Samsung-specific API. Which `ProgressStyle` parts One UI draws, and whether Samsung
-  adds criteria of its own (Android lets makers do so), is **[unverified]** on the test phone.
+  chip, with no Samsung-specific API. The Now Bar card shows the app's icon, the small icon, the
+  title, the text and the progress, and the chip the small icon and the chip text (see
+  [What it shows](#what-it-shows)); the shade shows the notification itself, with its picture.
+  Whether Samsung adds promotion criteria of its own (Android lets makers do so) is
+  **[unverified]** on the test phone.
 
 ## Archiving
 

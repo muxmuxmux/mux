@@ -222,6 +222,23 @@ class LiveUpdatesTest {
     }
 
     @Test
+    fun thePictureIsTheStartIconWhenPromotedElseTheLargeIcon() {
+        val pic = "mxc://most.local/mosaic1"
+        val ongoing = liveUpdateFor(parcel.copy(avatar = pic), clock(), on, false)!!
+        assertEquals(LivePicturePlace.ProgressStart, livePicturePlace(ongoing, 36, true), "Android 16, promoted")
+        assertEquals(LivePicturePlace.ProgressStart, livePicturePlace(ongoing, 37, true))
+        assertEquals(LivePicturePlace.LargeIcon, livePicturePlace(ongoing, 36, false), "the user's Live Updates switch off")
+        assertEquals(LivePicturePlace.LargeIcon, livePicturePlace(ongoing, 35, true), "Android 15: no ProgressStyle")
+        assertEquals(LivePicturePlace.LargeIcon, livePicturePlace(ongoing, 29, false))
+        val ended = liveUpdateFor(parcel.copy(avatar = pic, status = "delivered", stage = 4), clock(), on, true)!!
+        assertFalse(ended.ongoing)
+        assertEquals(LivePicturePlace.LargeIcon, livePicturePlace(ended, 36, true), "an end state is not promoted")
+        val none = liveUpdateFor(parcel, clock(), on, false)!!
+        assertEquals(LivePicturePlace.None, livePicturePlace(none, 36, true), "no picture: neither icon")
+        assertEquals(LivePicturePlace.None, livePicturePlace(none, 33, false))
+    }
+
+    @Test
     fun aTrackingChatsTopBarShowsItsHubPicture() {
         val pic = "mxc://most.local/mosaic1"
         assertEquals(pic, chatHeaderPicture(Conversation(id = 3, network = TrackingNetwork, title = "Example Shop: Wool socks", avatar = pic)))

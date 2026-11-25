@@ -345,3 +345,20 @@ fun livePromotionText(p: LivePromotion): Pair<String, String> = when (p) {
     LivePromotion.Blocked -> "Blocked" to "Shown as ordinary ongoing notifications"
     LivePromotion.NotAvailable -> "Not on this Android version" to "Shown as ordinary ongoing notifications"
 }
+
+/** The first Android release with ProgressStyle and promoted notifications (Android 16). */
+const val LIVE_PROMOTION_SDK = 36
+
+/** Where a Live Update shows its chat's picture (tracking.md "What it shows"). */
+enum class LivePicturePlace { None, ProgressStart, LargeIcon }
+
+/**
+ * Where [spec]'s picture goes: the progress bar's start icon while the notification is promoted
+ * (Android 16 and later, ongoing, the user's Live Updates switch on), else the large icon; none
+ * without a picture. [sdk] is Build.VERSION.SDK_INT, [promotionAllowed] the user's switch.
+ */
+fun livePicturePlace(spec: LiveSpec, sdk: Int, promotionAllowed: Boolean): LivePicturePlace = when {
+    spec.avatar.isBlank() -> LivePicturePlace.None
+    sdk >= LIVE_PROMOTION_SDK && spec.ongoing && promotionAllowed -> LivePicturePlace.ProgressStart
+    else -> LivePicturePlace.LargeIcon
+}
