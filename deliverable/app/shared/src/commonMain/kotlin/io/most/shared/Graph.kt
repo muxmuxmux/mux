@@ -384,9 +384,15 @@ fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (f.others.isNotEmpty()) Text("Also " + f.others.joinToString(", ") { it.text },
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // A city inferred from photos: the user accepts or dismisses it (google-photos.md).
+                    if (f.predicate == "photo_home") Row {
+                        val scope = androidx.compose.runtime.rememberCoroutineScope()
+                        TextButton(onClick = { scope.launch { runCatching { api.graphPhotoHome(personId, f.text, true) } } }) { Text("Accept") }
+                        TextButton(onClick = { scope.launch { runCatching { api.graphPhotoHome(personId, f.text, false) } } }) { Text("Not right") }
+                    }
                 }
-                if (onMap != null && (f.predicate == "lives_at" || f.predicate == "lives_in")) {
-                    TextButton(onClick = { onMap(f.text) }) { Text("On the map") }
+                if (onMap != null && (f.predicate == "lives_at" || f.predicate == "lives_in" || f.predicate == "photo_place")) {
+                    TextButton(onClick = { onMap(f.text.substringBefore(" · ")) }) { Text("On the map") }
                 }
             }
         }

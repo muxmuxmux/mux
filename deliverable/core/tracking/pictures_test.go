@@ -56,7 +56,7 @@ func TestPictureAddresses(t *testing.T) {
 	}
 	// A known store's email reads pictures from any of the store's own domains.
 	if ref, ok := cleanImage("https://assets.costco.com/images/mug.jpg?w=100", "orders.costco.ca", "costco", nil); !ok ||
-		ref.URL != "https://assets.costco.com/images/mug.jpg" {
+		ref.URL != "https://assets.costco.com/images/mug.jpg?w=100" {
 		t.Fatalf("costco.com for a costco.ca email: %v %q", ok, ref.URL)
 	}
 	if _, ok := cleanImage("https://assets.example.com/images/mug.jpg", "orders.costco.ca", "costco", nil); ok {
@@ -80,8 +80,31 @@ func TestAStoresPictureOnItsOtherDomain(t *testing.T) {
 	<img src="https://data.orders.costco.ca/open?u=abc" width="1" height="1">`
 	in := Input{HTML: html, From: "costco@orders.costco.ca", Domain: "orders.costco.ca"}
 	got := ProductImages(&in, []string{"Example Patio Chair, 2-pack"}, nil)
-	if len(got) != 1 || got[0].URL != "https://gdx-assets.costco.com/is/image/example/1001234" {
+	if len(got) != 1 || got[0].URL != "https://gdx-assets.costco.com/is/image/example/1001234?wid=100" {
 		t.Fatalf("the item's picture: %+v", got)
+	}
+}
+
+// A known store's image host keeps only the size and format parameters a picture needs; a
+// recipient, a token or anything else goes, and another sender's address keeps none.
+func TestImageParameters(t *testing.T) {
+	for _, c := range []struct{ src, domain, want string }{
+		{"https://bfasset.costco-static.com/example/at/abc/mug?auto=webp&canvas=1:1&fit=bounds&format=jpg&height=200&width=200&utm_source=email",
+			"orders.costco.ca", "https://bfasset.costco-static.com/example/at/abc/mug?auto=webp&canvas=1%3A1&fit=bounds&format=jpg&height=200&width=200"},
+		{"https://bfasset.costco-static.com/example/mug.jpg?width=200&u=alice&sig=9f8e7d6c5b4a39281706f5e4d3c2b1a0",
+			"orders.costco.ca", "https://bfasset.costco-static.com/example/mug.jpg?width=200"},
+		{"https://bfasset.costco-static.com/example/mug.jpg?w=alice200", "orders.costco.ca", "https://bfasset.costco-static.com/example/mug.jpg"},
+		{"https://bfasset.costco-static.com/example/mug.jpg?q=a1b2c3d4e5f60718", "orders.costco.ca", "https://bfasset.costco-static.com/example/mug.jpg"},
+		{"https://img.shop.example.com/mug.jpg?width=200", "shop.example.com", "https://img.shop.example.com/mug.jpg"},
+	} {
+		store := ""
+		if s := shopOfDomain(c.domain); s != nil {
+			store = s.Key
+		}
+		ref, ok := cleanImage(c.src, c.domain, store, []string{"alice@example.com"})
+		if !ok || ref.URL != c.want {
+			t.Errorf("%s: %v %q", c.src, ok, ref.URL)
+		}
 	}
 }
 
