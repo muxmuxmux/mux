@@ -524,11 +524,13 @@ A world map of where people live.
   for what is on screen, are cached, carry only the tile's coordinates, and show the attribution.
 - **Map loading.** The base map opens while the app loads the people layer. A centered loading
   indicator sits over the map while its data loads or refreshes. You can pan and zoom, and existing
-  markers stay visible until the refresh finishes.
+  markers stay visible until the refresh finishes. A failed read retries after 1, 2 and 4 seconds
+  while the map is open.
 - **Tiles fill in while loading.** While a tile of the current level loads, the nearest wider
   level's tile that is already loaded stands in, scaled up to cover it; when zooming out, the
-  closer level's four tiles stand in, scaled down. A tile that fails to load is retried twice and
-  then asked for again on the next move; the map never leaves a level blank for good.
+  closer level's four tiles stand in, scaled down. A visible tile that fails retries after 1, 2
+  and 4 seconds. Moving away cancels its pending retry. Returning to the tile starts a fresh
+  request if it is still missing.
 - **Clusters by zoom.** People are grouped by the map's zoom (its whole level): zoomed out (zoom 1–3) by **country**,
   at mid zoom (4–6) by **region** (the gazetteer's first-level division, such as a state or a
   Slovak kraj), closer (7–10) by **city**, and from zoom 11 by **person**: the people who share a
@@ -556,13 +558,12 @@ A world map of where people live.
   blob tapped while the map is already at its closest zoom (19) lists its people in a sheet
   (name, city, the address's source, and **Directions**), and a person there opens their profile. A blob that carries
   photos opens its sheet instead (see [Layers](#layers)).
+- **Layer controls.** A compact checklist floats at the lower left, clear of the map attribution.
+  **Photos** shows the photos (see [Layers](#layers)). **Guesses** includes people whose place is a
+  guess (see [Where people live](#where-people-live)). Both are off by default and remember your
+  choice for the next time the Map opens.
 - **Floating controls.** Over the map's bottom right corner, a vertical stack of round buttons on a
   translucent surface that follows the light or dark theme, top to bottom:
-  - **Photos**: shows or hides the photos (see [Layers](#layers)); tinted in the theme's primary
-    container colour while on;
-  - **Guesses**: shows or hides the people whose place is only a guess (see
-    [Where people live](#where-people-live)); off by default, tinted the same way while on, and
-    remembered for the next time the Map opens;
   - **Search**: shows the place search field at the top of the map, focused with the keyboard
     open, ready to type; it finds a city, region or
     country ("Portugal") and moves the map there. The field is hidden otherwise and closes with its
@@ -648,8 +649,8 @@ the source. The candidates are then combined into one place per person with one 
   - **guess**: the face slightly faded inside a wide, soft halo.
 
   A region or country place is drawn at its point like a city, with the same styling, and the
-  [Guesses](#map) button shows the guesses when turned on. A shared picture of the Map shows people at their city
-  or coarser place, never an exact one.
+  [Guesses](#map) checkbox shows the guesses when selected. A shared picture of the Map shows
+  people at their city or coarser place, never an exact one.
 - **On the profile**, About's **Lives in** row shows the place, its tier and its source ("Ottawa ·
   likely · From their GitHub profile"). Tapping it opens the **location picker**, a sheet like
   [Choose photo](views.md#choose-photo):
@@ -672,14 +673,14 @@ The Map draws up to three layers: **people** (where they live), **photos** (see
 context, so the layers merge instead of piling up.
 
 - **People and live locations always show**; they have no switch.
-- **Photos** is a round button at the top of the floating controls (see below), off by default
-  and tinted while on. The choice is remembered for the next time the Map opens. Opening the Map
+- **Photos** is a checkbox in the floating layer controls. Opening the Map
   from a profile's places, or from a photo's Show on map, shows Photos for that visit without
   changing the remembered choice.
 - **Loading photos.** Turning Photos on, or changing its person filter or time range, shows its
-  progress at once: a progress ring around the Photos button and a thin progress line along the
-  top of the map, until the first photos are drawn. If they cannot be read, a short "Couldn't
-  load photos" shows for a few seconds, and the next move of the map tries again.
+  progress at once: a spinner beside Photos and a thin progress line along the top of the map,
+  until the first photos are drawn. A failed read retries after 1, 2 and 4 seconds for the current
+  view. Photos already shown for the same person and time range stay visible during a refresh.
+  If a first read still fails, "Couldn't load photos" appears for a few seconds.
 - **Only what is on screen.** The core counts the photos per cell of a grid that follows the zoom
   (a quarter of a map tile, never finer than a hundredth of a degree) and returns only the cells in
   the view and half a screen around it, each with its count, its mean point and its newest photo as

@@ -14,7 +14,7 @@ enum class MapLayer { Tiles, Photos, People, Live }
 
 /**
  * Whether the Photos layer shows: the Map screen's own choice when it has one (a tap on the Photos
- * button, or opened with Photos on from a profile's places), else the remembered one. People and
+ * checkbox, or opened with Photos on from a profile's places), else the remembered one. People and
  * live locations have no switch: they always show.
  */
 fun mapPhotosOn(screenChoice: Boolean?, remembered: Boolean): Boolean = screenChoice ?: remembered
