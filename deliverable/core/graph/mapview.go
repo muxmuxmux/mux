@@ -115,7 +115,7 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 		out := *c.res
 		out.MyCity = g.MyCity(ctx)
 		out.PhotosOn = g.MapPhotosOn(ctx)
-	out.GuessesOn = g.MapGuessesOn(ctx)
+		out.GuessesOn = g.MapGuessesOn(ctx)
 		return &out, nil
 	}
 	hidden, err := g.hiddenAnchors(ctx)

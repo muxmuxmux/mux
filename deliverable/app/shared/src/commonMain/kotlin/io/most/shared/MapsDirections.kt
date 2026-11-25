@@ -74,8 +74,8 @@ fun mapPersonTarget(p: GraphMapPerson): MapsTarget {
     val point = if (p.exact) p.exactLat to p.exactLon else p.lat to p.lon
     val known = point.first != 0.0 || point.second != 0.0
     return when {
-        p.inferred -> MapsTarget(address = listOf(p.city, p.country).filter { it.isNotBlank() }.joinToString(", "), label = p.name,
-            approximate = true)
+        p.address.isBlank() || p.inferred || p.tier == "guess" -> MapsTarget(address = listOf(p.city, p.country).filter { it.isNotBlank() }.distinct().joinToString(", "),
+            label = p.name, approximate = true)
         p.address.isNotBlank() -> MapsTarget(if (known) point.first else null, if (known) point.second else null, p.address, p.name)
         else -> MapsTarget(if (known) point.first else null, if (known) point.second else null,
             listOf(p.city, p.country).filter { it.isNotBlank() }.joinToString(", "), p.name, approximate = true)
@@ -87,8 +87,9 @@ data class MapPersonCard(val personId: Long, val name: String, val avatar: Strin
 
 /** The card for a person at their home. */
 fun mapPersonCard(p: GraphMapPerson): MapPersonCard =
-    MapPersonCard(p.id, p.name, p.avatar, if (p.inferred) "Probably lives in ${p.city}" else listOf(p.address, p.city).firstOrNull { it.isNotBlank() }.orEmpty(),
-        mapPersonTarget(p))
+    MapPersonCard(p.id, p.name, p.avatar,
+        if (p.address.isBlank() || p.tier != "certain") listOf(p.city, p.tier.takeIf { it != "certain" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
+        else p.address, mapPersonTarget(p))
 
 /** The card for a live location: Directions go to its current point. */
 fun livePersonCard(l: LivePosition, now: Long): MapPersonCard {

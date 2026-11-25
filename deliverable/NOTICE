@@ -786,10 +786,11 @@ Rust crates in libsignal-ffi (351)
 - zkgroup, AGPL-3.0, https://crates.io/crates/zkgroup
 - zmij, 1.0.21, MIT, https://crates.io/crates/zmij/1.0.21
 
-Data, models and artwork (9)
+Data, models and artwork (10)
 - blink-multilingual-64M static embedding model, minishlab/blink-multilingual-64M a7198ef, MIT, https://huggingface.co/minishlab/blink-multilingual-64M
 - Bonjour network mark, supplied, Not licensed (trademark of Apple Inc.), https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff
 - GeoNames gazetteer, cities15000, dump of 2026-11-23, CC-BY-4.0, https://www.geonames.org
+- libphonenumber offline geocoding data, 9.0.32, as bundled by github.com/nyaruka/phonenumbers v1.8.1, Apache-2.0, https://github.com/google/libphonenumber/tree/master/resources/geocoding
 - ML Kit models and Gemini Nano, Google Play services, ML Kit Terms of Service, https://developers.google.com/ml-kit/terms
 - MVARCS mark-certificate roots, 482fffe, Unlicense, https://github.com/markcerts/mvarcs
 - OpenStreetMap map tiles, tile.openstreetmap.org, ODbL-1.0 (data), CC-BY-SA-2.0 (cartography), https://www.openstreetmap.org/copyright

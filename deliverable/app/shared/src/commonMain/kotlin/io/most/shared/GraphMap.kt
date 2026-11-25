@@ -105,10 +105,12 @@ data class GraphMapCluster(val key: String, val label: String = "", val lat: Dou
 data class GraphMapPerson(val id: Long = 0, val name: String = "", val avatar: String = "", val lat: Double = 0.0, val lon: Double = 0.0,
     val city: String = "", val country: String = "",
     val address: String = "", val why: List<GraphEvidence> = emptyList(),
-    /** A city inferred from photos, not yet accepted: the face gets a dashed ring (google-photos.md). */
+    /** A likely place: the face gets a dashed ring (graph.md "Where people live"). */
     val inferred: Boolean = false,
     /** The address was geocoded (graph.md "Exact addresses"): closer zooms show a pin at this point. */
-    val exact: Boolean = false, val exactLat: Double = 0.0, val exactLon: Double = 0.0)
+    val exact: Boolean = false, val exactLat: Double = 0.0, val exactLon: Double = 0.0,
+    /** How certain the place is: certain, likely or guess; and how fine: exact, city, region or country. */
+    val tier: String = "certain", val precision: String = "city", val certainty: Double = 1.0, val chosen: Boolean = false)
 
 @Serializable
 data class GraphMapData(
@@ -121,6 +123,8 @@ data class GraphMapData(
     val geocode: GeocodeStatus = GeocodeStatus(),
     /** The Photos button's remembered state: off until turned on (graph.md "Layers"). */
     val photosOn: Boolean = false,
+    /** The Guesses button's remembered state: on until turned off (graph.md "Map"). */
+    val guessesOn: Boolean = true,
 )
 
 @Serializable
@@ -128,6 +132,7 @@ data class GraphMapPlace(val name: String = "", val country: String = "", val la
 
 suspend fun Api.graphMap(): GraphMapData = client.request("graph.map")
 suspend fun Api.graphSetMapPhotos(on: Boolean) { client.call("graph.map.photos", buildJsonObject { put("on", on) }) }
+suspend fun Api.graphSetMapGuesses(on: Boolean) { client.call("graph.map.guesses", buildJsonObject { put("on", on) }) }
 suspend fun Api.graphMapSearch(query: String): GraphMapPlace = client.request("graph.map.search", buildJsonObject { put("query", query) })
 suspend fun Api.graphSetCity(name: String) { client.call("graph.nearby.set", buildJsonObject { put("name", name) }) }
 suspend fun Api.graphSetCityAt(lat: Double, lon: Double) { client.call("graph.nearby.set", buildJsonObject { put("lat", lat); put("lon", lon) }) }
@@ -425,9 +430,17 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
                             val p = Offset(c.x + layout.x[k] * s, c.y + layout.y[k] * s)
                             if (p.x < -face || p.y < -face || p.x > this.size.width + face || p.y > this.size.height + face) continue
                             val id = b.people[k]
-                            drawCircle(Color.White.copy(alpha = a), face / 2 + 1.5f, p)
-                            // An inferred home: a dashed ring around the face.
-                            if (data.people[id.toString()]?.inferred == true) {
+                            // Styled by how certain the place is (graph.md "Where people live"): a
+                            // guess is faded inside a wide, soft halo; a likely place has a dashed ring.
+                            val style = faceStyle(data.people[id.toString()]?.tier)
+                            val fa = a * style.alpha
+                            if (style.halo) {
+                                drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(
+                                    listOf(accent.copy(alpha = 0.35f * a), accent.copy(alpha = 0f)), center = p, radius = face * 1.1f),
+                                    face * 1.1f, p)
+                            }
+                            drawCircle(Color.White.copy(alpha = fa), face / 2 + 1.5f, p)
+                            if (style.dashed) {
                                 drawCircle(accent.copy(alpha = a), face / 2 + 3.5f, p, style = Stroke(width = 2f,
                                     pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5f, 4f))))
                             }
@@ -435,9 +448,9 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
                             if (img != null) {
                                 drawImage(img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),
                                     dstOffset = IntOffset((p.x - face / 2).roundToInt(), (p.y - face / 2).roundToInt()),
-                                    dstSize = IntSize(face.roundToInt(), face.roundToInt()), alpha = a)
+                                    dstSize = IntSize(face.roundToInt(), face.roundToInt()), alpha = fa)
                             } else {
-                                drawCircle(forceGroupColour(id).copy(alpha = a), face / 2, p)
+                                drawCircle(forceGroupColour(id).copy(alpha = fa), face / 2, p)
                                 if (face >= 10f) {
                                     val letter = avatarLetter(data.people[id.toString()]?.name.orEmpty())
                                     val t = initials.getOrPut("$letter/${face.roundToInt()}") {
@@ -445,7 +458,7 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
                                         measurer.measure(letter, TextStyle(color = Color.White, fontSize = (face * em / density.density / density.fontScale).sp,
                                             fontWeight = FontWeight.Bold))
                                     }
-                                    drawText(t, topLeft = Offset(p.x - t.size.width / 2f, p.y - t.size.height / 2f), alpha = a)
+                                    drawText(t, topLeft = Offset(p.x - t.size.width / 2f, p.y - t.size.height / 2f), alpha = fa)
                                 }
                             }
                         }
@@ -538,7 +551,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPhotoBadge(at: 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, query: String? = null,
-    photosOn: Boolean = false, photoPerson: Long = 0, photoPersonName: String = "") {
+    photosOn: Boolean = false, photoPerson: Long = 0, photoPersonName: String = "", pickFor: Long = 0) {
     // Coming back from a profile opened here restores what the map showed: the back stack keeps this
     // screen's saved state, and forgets it when Back closes the map (views.md "Opening screens").
     var data by remember { mutableStateOf<GraphMapData?>(null) }
@@ -557,6 +570,9 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     var photosChoice by rememberSaveable { mutableStateOf<Boolean?>(if (photosOn) true else null) }
     val photosLayer = mapPhotosOn(photosChoice, data?.photosOn ?: false)
     var photoFilter by rememberSaveable { mutableStateOf(photoPerson) }
+    // The Guesses button (graph.md "Map"): this screen's tap, else the remembered choice.
+    var guessesChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val guessesOn = guessesChoice ?: (data?.guessesOn ?: true)
     var photoRange by rememberSaveable { mutableStateOf(0) }
     var photoSheet by remember { mutableStateOf<List<GPhotosPersonPhoto>?>(null) }
     // A combined cluster's sheet.
@@ -673,6 +689,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                 d == null || cam == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
                 d.state != "on" -> Text("Graph is off.", modifier = Modifier.padding(16.dp))
                 else -> {
+                    val d = remember(d, guessesOn) { if (guessesOn) d else withoutGuesses(d) }
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                     // A shared picture shows people only, at their city (graph.md "Layers").
                     val exactHomes = !shareState.framing
@@ -718,8 +735,22 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                     if (!shareState.framing) LiveRingsOverlay(api, live, cam, onPerson = { id ->
                         live.firstOrNull { it.personId == id }?.let { personCard = livePersonCard(it, nowMillis()) } ?: onOpenProfile(id)
                     })
+                    // Picking a person's place (graph.md "Where people live"): a crosshair and Use this place.
+                    if (pickFor != 0L) {
+                        Text("+", fontSize = 34.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.align(Alignment.Center))
+                        androidx.compose.material3.Button(modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp), onClick = {
+                            scope.launch {
+                                try { api.graphSetLocation(pickFor, lat = cam.lat, lon = cam.lng); onBack() }
+                                catch (e: Exception) { e.rethrowCancellation(); error = e.message ?: "No place here" }
+                            }
+                        }) { Text("Use this place") }
+                        error?.let { msg ->
+                            Text(msg, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)
+                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).padding(8.dp))
+                        }
+                    }
                     if (d.bands["country"].isNullOrEmpty()) {
-                        Text("Nobody on the map yet: people appear here from the addresses on your phone contacts.",
+                        Text("Nobody on the map yet: people appear here from their addresses, profiles, phone numbers and photos.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)
                                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(8.dp)).padding(8.dp))
@@ -754,6 +785,12 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                         },
                         onZoom = { dir -> zoomBy(dir) },
                         onShare = { searchOpen = false; shareState.start() },
+                        guessesOn = guessesOn,
+                        onGuesses = {
+                            val on = !guessesOn
+                            guessesChoice = on
+                            scope.launch { runCatching { api.graphSetMapGuesses(on) } }
+                        },
                         photosOn = photosLayer, photosLoading = photosLoading,
                         onPhotos = {
                             val on = !photosLayer
@@ -914,7 +951,8 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
 /** The map's floating controls, bottom right: search, my location, zoom in, zoom out, share. */
 @Composable
 fun MapControls(zoom: Double, modifier: Modifier, onSearch: () -> Unit, onMyLocation: () -> Unit, onZoom: (Int) -> Unit,
-    onShare: (() -> Unit)? = null, photosOn: Boolean = false, onPhotos: (() -> Unit)? = null, photosLoading: Boolean = false) {
+    onShare: (() -> Unit)? = null, photosOn: Boolean = false, onPhotos: (() -> Unit)? = null, photosLoading: Boolean = false,
+    guessesOn: Boolean = true, onGuesses: (() -> Unit)? = null) {
     val state = zoomControls(zoom)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
         // Photos, on top of the stack: tinted while on (graph.md "Layers").
@@ -924,6 +962,9 @@ fun MapControls(zoom: Double, modifier: Modifier, onSearch: () -> Unit, onMyLoca
             // Loading: a progress ring around the button until the first photos are drawn.
             if (photosLoading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(48.dp), strokeWidth = 2.5.dp)
         }
+        // Guesses: shows or hides the people whose place is only a guess (graph.md "Map").
+        if (onGuesses != null) MapControlButton(if (guessesOn) "Guesses shown" else "Guesses hidden", enabled = true, onClick = onGuesses,
+            selected = guessesOn) { Text("≈", fontSize = 22.sp) }
         MapControlButton("Search places", enabled = true, onClick = onSearch) { Icon(Glyphs.Search, null, Modifier.size(22.dp)) }
         MapControlButton("My location", enabled = true, onClick = onMyLocation) { Icon(Glyphs.Place, null, Modifier.size(22.dp)) }
         MapControlButton("Zoom in", enabled = state.canZoomIn, onClick = { onZoom(1) }) { Text("+", fontSize = 22.sp) }

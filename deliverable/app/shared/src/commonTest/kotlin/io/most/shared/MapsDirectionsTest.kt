@@ -41,11 +41,13 @@ class MapsDirectionsTest {
         assertEquals("12 Example Street, Vienna", t.destination)
         assertEquals(48.2101234, t.lat)
         assertFalse(t.approximate)
-        // An inferred home is only its city, and says so.
-        val inferred = mapPersonTarget(GraphMapPerson(2, "Bob", lat = 48.2, lon = 16.37, city = "Vienna", country = "AT", inferred = true))
+        // A place that is not a card address is only its city, and says so (graph.md "Where people live").
+        val inferred = mapPersonTarget(GraphMapPerson(2, "Bob", lat = 48.2, lon = 16.37, city = "Vienna", country = "AT", inferred = true, tier = "likely"))
         assertTrue(inferred.approximate)
         assertEquals("Vienna, AT", inferred.destination)
-        assertEquals("Probably lives in Vienna", mapPersonCard(GraphMapPerson(2, "Bob", city = "Vienna", inferred = true)).line)
+        assertEquals("Vienna · likely", mapPersonCard(GraphMapPerson(2, "Bob", city = "Vienna", inferred = true, tier = "likely")).line)
+        assertEquals("Ontario · guess", mapPersonCard(GraphMapPerson(3, "Dave", city = "Ontario", tier = "guess", precision = "region")).line)
+        assertTrue(mapPersonTarget(GraphMapPerson(3, "Dave", city = "Ontario", country = "CA", tier = "guess")).approximate)
     }
 
     @Test
