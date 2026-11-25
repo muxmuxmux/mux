@@ -6,6 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/database"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"most/core/localmx"
+	"most/core/networks"
 	"most/core/people"
 	"most/core/store"
 )
@@ -63,6 +69,33 @@ func TestLiveOnMap(t *testing.T) {
 	if len(got) != 0 {
 		t.Fatalf("a stopped live location stays on the map: %+v", got)
 	}
+	// An update that names no message (WhatsApp) moves the sender's newest start-only live
+	// location, which most then follows.
+	_ = s.UpsertAccount(ctx, &store.Account{ID: localmx.AccountID("whatsapp", "1"), Kind: "chat", Network: "whatsapp"})
+	waConv, _, _ := s.EnsureConversation(ctx, "!bob:most.local", localmx.AccountID("whatsapp", "1"), "dm")
+	bob, _, err := s.EnsureIdentity(ctx, "whatsapp", "16135550102", string(localmx.GhostMXID("whatsapp", "16135550102")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.InsertItem(ctx, &store.Item{AccountID: localmx.AccountID("whatsapp", "1"), ConversationID: waConv, Kind: "message",
+		NativeID: "$bob", EventType: "m.room.message", SenderIdentityID: &bob, TS: now.Add(-5 * time.Minute).UnixMilli(),
+		Payload: json.RawMessage(`{"msgtype":"m.location","body":"Live location\n\nLive updates are only visible in the WhatsApp app.","geo_uri":"geo:48.1,17.1"}`)}, false); err != nil {
+		t.Fatal(err)
+	}
+	login := &bridgev2.UserLogin{UserLogin: &database.UserLogin{ID: "1"}}
+	if !c.applyLiveEvent(networks.LiveEvent{Network: "whatsapp", Login: login, SenderIDs: []networkid.UserID{"90001", "16135550102"},
+		Lat: 48.2, Lng: 17.2, Updated: now}) {
+		t.Fatal("the update was not applied")
+	}
+	items, _ := s.ListItems(ctx, waConv, 0, 10)
+	if len(items) != 1 || items[0].Live == nil || !items[0].Live.Follows || items[0].Live.Lat != 48.2 {
+		t.Fatalf("WhatsApp live item = %+v", items)
+	}
+	// From someone with no live location here, it is dropped.
+	if !c.applyLiveEvent(networks.LiveEvent{Network: "whatsapp", Login: login, SenderIDs: []networkid.UserID{"16135550199"}, Lat: 1, Lng: 1, Updated: now}) {
+		t.Fatal("an update without a live location waits")
+	}
+
 	// After its end time it is off the map too.
 	if liveActive(&store.LiveLocation{Follows: true, UntilTS: until}, time.UnixMilli(until)) {
 		t.Fatal("active at its end time")

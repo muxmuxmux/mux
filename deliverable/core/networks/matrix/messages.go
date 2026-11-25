@@ -229,6 +229,11 @@ func (c *MatrixClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Ma
 		if err = c.uploadFile(ctx, in, out, encrypted); err != nil {
 			return nil, err
 		}
+	case event.MsgLocation:
+		if _, _, ok := parseGeo(in.GeoURI); !ok {
+			return nil, fmt.Errorf("%w: not a valid location", bridgev2.ErrUnsupportedMessageType)
+		}
+		out.GeoURI = in.GeoURI
 	default:
 		return nil, fmt.Errorf("%w: Matrix can't send %s messages", bridgev2.ErrUnsupportedMessageType, in.MsgType)
 	}

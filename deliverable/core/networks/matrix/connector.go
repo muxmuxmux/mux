@@ -54,6 +54,8 @@ type MatrixConnector struct {
 	SyncTimeout time.Duration
 	// KeyWait is how long a missing room key is waited for before it is requested (tests shorten it).
 	KeyWait time.Duration
+	// OnLive, when set, receives the positions of live locations (location-sharing.md "Matrix").
+	OnLive func(LiveUpdate)
 }
 
 var _ bridgev2.NetworkConnector = (*MatrixConnector)(nil)

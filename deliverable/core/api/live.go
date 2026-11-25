@@ -13,6 +13,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
+	"most/core/localmx"
 	"most/core/networks"
 	"most/core/store"
 )
@@ -51,10 +52,17 @@ type liveShare struct {
 }
 
 type liveLocState struct {
+	// seen are the networks a live location update has come from this run.
+	seen   sync.Map
 	mu     sync.Mutex
 	shares map[string]*liveShare
 	next   int64
 	counts liveCounts
+}
+
+func (s *liveLocState) firstFrom(network string) bool {
+	_, loaded := s.seen.LoadOrStore(network, true)
+	return !loaded
 }
 
 // onLiveEvent stores a position on its message's item and tells the UI.
@@ -63,6 +71,10 @@ func (c *Core) onLiveEvent(e networks.LiveEvent) {
 		return
 	}
 	c.liveLoc.counts.received.Add(1)
+	if c.liveLoc.firstFrom(e.Network) {
+		// Only that updates arrive, never what they say (location-sharing.md "Privacy and safety").
+		c.log.Info().Str("network", e.Network).Msg("Live location updates arrive")
+	}
 	go func() {
 		for _, wait := range liveLookupDelays {
 			if wait > 0 {
@@ -82,7 +94,16 @@ func (c *Core) onLiveEvent(e networks.LiveEvent) {
 // applyLiveEvent reports whether the position found its message.
 func (c *Core) applyLiveEvent(e networks.LiveEvent) bool {
 	mxid := ""
+	if e.MessageID == "" {
+		mxid = c.liveStartOf(e)
+		if mxid == "" {
+			return true // no live location of theirs here: nothing to wait for
+		}
+	}
 	for _, r := range e.Receivers {
+		if mxid != "" {
+			break
+		}
 		if m, err := e.Login.Bridge.DB.Message.GetFirstPartByID(c.ctx, r, e.MessageID); err == nil && m != nil && m.MXID != "" {
 			mxid = string(m.MXID)
 			break
@@ -105,6 +126,23 @@ func (c *Core) applyLiveEvent(e networks.LiveEvent) bool {
 	}
 	(*sink)(c).ItemChanged(c.ctx, it.ConversationID, it.NativeID)
 	return true
+}
+
+// liveStartOf is the newest live location from the update's sender in its account, for networks
+// whose updates name no message.
+func (c *Core) liveStartOf(e networks.LiveEvent) string {
+	account := localmx.AccountID(e.Network, e.Login.ID)
+	since := time.Now().Add(-liveMaxDuration).UnixMilli()
+	for _, uid := range e.SenderIDs {
+		ident, err := c.Store.IdentityByMXID(c.ctx, string(localmx.GhostMXID(e.Network, uid)))
+		if err != nil || ident == nil {
+			continue
+		}
+		if it, err := c.Store.LatestLiveStartFrom(c.ctx, account, ident.ID, since); err == nil && it != nil {
+			return it.NativeID
+		}
+	}
+	return ""
 }
 
 // geoDistanceM is the great-circle distance between two points in metres.
