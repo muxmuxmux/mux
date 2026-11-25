@@ -67,7 +67,7 @@ func (r *trackingRow) active(now int64) bool {
 }
 
 func (c *Core) trackingRows(ctx context.Context) ([]*trackingRow, error) {
-	rows, err := c.Store.DB.QueryContext(ctx, `SELECT t.id, t.conversation_id, t.kind, c.title, t.start_ts, t.end_ts, t.done_ts,
+	rows, err := c.reads.DB.QueryContext(ctx, `SELECT t.id, t.conversation_id, t.kind, c.title, t.start_ts, t.end_ts, t.done_ts,
 		t.archived_ts > 0, t.card FROM most_tracking t JOIN most_conversation c ON c.id = t.conversation_id`)
 	if err != nil {
 		return nil, err
@@ -101,7 +101,7 @@ func (c *Core) searchTypesAvailable() ([]string, error) {
 		have[trackingType(r.kind)] = true
 	}
 	var trips int
-	if err = c.Store.DB.QueryRowContext(c.ctx, `SELECT COUNT(DISTINCT trip_conversation_id) FROM most_tracking_trip`).Scan(&trips); err != nil {
+	if err = c.reads.DB.QueryRowContext(c.ctx, `SELECT COUNT(DISTINCT trip_conversation_id) FROM most_tracking_trip`).Scan(&trips); err != nil {
 		return nil, err
 	}
 	if trips > 0 {
@@ -275,7 +275,7 @@ type tripChat struct {
 
 // tripChats lists the trip chats with their legs, active while any leg is.
 func (c *Core) tripChats(byConv map[int64]*trackingRow) ([]*tripChat, error) {
-	rows, err := c.Store.DB.QueryContext(c.ctx, `SELECT t.trip_conversation_id, c.title, t.conversation_id FROM most_tracking_trip t
+	rows, err := c.reads.DB.QueryContext(c.ctx, `SELECT t.trip_conversation_id, c.title, t.conversation_id FROM most_tracking_trip t
 		JOIN most_conversation c ON c.id = t.trip_conversation_id ORDER BY t.trip_conversation_id, t.conversation_id`)
 	if err != nil {
 		return nil, err

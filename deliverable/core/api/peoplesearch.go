@@ -141,7 +141,7 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 	var inConvs, inPersons map[int64]bool
 	scoped := p.ProfileID != "" && p.ProfileID != store.EverythingProfile
 	if scoped {
-		if inConvs, inPersons, err = c.Store.ProfileScope(ctx, p.ProfileID); err != nil {
+		if inConvs, inPersons, err = c.reads.ProfileScope(ctx, p.ProfileID); err != nil {
 			return nil, err
 		}
 	}
@@ -167,7 +167,7 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 	if p.Scope != "merge" && p.Scope != "directory" {
 		if rail != nil {
 			threads = rail.threads
-		} else if threads, err = c.Store.ListThreads(ctx, store.HubFilter{Limit: 2000, ProfileID: p.ProfileID}); err != nil {
+		} else if threads, err = c.reads.ListThreads(ctx, store.HubFilter{Limit: 2000, ProfileID: p.ProfileID}); err != nil {
 			return nil, err
 		}
 		for _, t := range threads {
@@ -183,7 +183,7 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 	if hub {
 		want = max(want, 200) // candidates for the ranked list's handle matches
 	}
-	persons, err := c.people.Search(ctx, q, want)
+	persons, err := c.peopleReads.Search(ctx, q, want)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +207,7 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 		}
 	}
 	if p.Scope != "merge" && p.Scope != "directory" {
-		msgs, err := c.search(q, 30)
+		msgs, err := c.searchIn(c.reads, q, 30)
 		if err != nil {
 			return nil, err
 		}
@@ -242,7 +242,7 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 // peopleRows adds to persons how they are known and where they can be reached.
 func (c *Core) peopleRows(persons []*people.PersonSummary) ([]*PeopleRow, error) {
 	loggedIn := map[string]bool{}
-	accounts, err := c.Store.ListAccounts(c.ctx)
+	accounts, err := c.reads.ListAccounts(c.ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -19,6 +19,7 @@ import (
 func (c *Core) startPeople() {
 	people.SetDefaultRegion(c.cfg.DefaultRegion)
 	c.people = people.NewEngine(c.Store)
+	c.peopleReads = people.NewEngine(c.reads)
 	c.peopleDirty = make(chan struct{}, 1)
 	if n, err := c.people.RekeyFromGhosts(c.ctx); err != nil {
 		c.log.Warn().Err(err).Msg("Failed to re-derive identity keys")
