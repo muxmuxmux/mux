@@ -52,7 +52,8 @@ disclaimer.
 - Notifications use MessagingStyle, one notification per conversation (see Android notifications
   below).
 - The app is sideloaded for personal use; Play Store policy does not apply.
-- The APK ships `libc++_shared.so` in `jniLibs/arm64-v8a`.
+- The C++ runtime is linked statically into `libmost.so`, so the APK ships no `libc++_shared.so`
+  (see [chat-networks.md](chat-networks.md#building-connectors)).
 - The launcher icon is `most`'s existing logo in `plan/logo/` ("most" is Slovak for "bridge"): a
   bridge deck over two arches above water, white on a teal-to-blue background. It shows no
   third-party brand.
