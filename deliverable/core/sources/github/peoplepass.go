@@ -37,10 +37,19 @@ const (
 	stepIdentities
 	stepProfiles
 	stepCommits
+	stepRetry
 	stepDone
 )
 
-var stepNames = []string{"repositories", "contributors", "pull requests", "organizations", "identities", "profiles", "commit emails", "done"}
+// stepNames name the steps in the log and the settings (github.md "Pass log"): the organizations
+// step reads teams and members too, and profiles fetch avatars; matching is the commit emails.
+var stepNames = []string{"repos", "contributors", "reviews", "orgs", "identities", "profiles", "matching", "retry", "done"}
+
+// computeRetryAfter is how long after a 202 the contributors of a repository are asked for again.
+const computeRetryAfter = time.Minute
+
+// errComputing is GitHub's 202: it is still computing the repository's contributors.
+var errComputing = errors.New("GitHub is computing the contributors")
 
 // errPaused stops a pass for now: no budget the inbox could spare, a rate limit, the token
 // rejected, or Graph turned off. The pass continues later where it stopped.
@@ -59,6 +68,19 @@ type passState struct {
 	Requests    int `json:"requests,omitempty"`
 	NotModified int `json:"not_modified,omitempty"`
 	People      int `json:"people,omitempty"`
+	New         int `json:"new,omitempty"`
+	Updated     int `json:"updated,omitempty"`
+	// Trigger is why the running pass started, or why one is asked for (github.md "Pass log").
+	Trigger string `json:"trigger,omitempty"`
+	// Total is how many items the running step goes through (Index counts them).
+	Total int `json:"total,omitempty"`
+	// Steps are the running pass's step summaries; Last is the last finished pass.
+	Steps []StepStat   `json:"steps,omitempty"`
+	Last  *PassSummary `json:"last,omitempty"`
+	// Retry lists repositories GitHub answered 202 for, with when (ms); RetryAt asks for a pass
+	// after a retry that still got 202.
+	Retry   map[string]int64 `json:"retry,omitempty"`
+	RetryAt int64            `json:"retry_at,omitempty"`
 }
 
 func (a *Account) load(ctx context.Context, key string, v any) error {
@@ -102,12 +124,27 @@ func (a *Account) KickPeople() {
 
 // SyncPeopleNow starts a pass at once, still paced (github.md "People settings").
 func (a *Account) SyncPeopleNow(ctx context.Context) error {
+	return a.requestPass(ctx, TriggerManual)
+}
+
+// requestPass asks for a pass with a trigger. A running pass serves the request itself.
+func (a *Account) requestPass(ctx context.Context, trigger string) error {
 	a.stateMu.Lock()
 	p := a.loadPass(ctx)
-	p.Requested = true
+	if p.Running {
+		a.stateMu.Unlock()
+		step := ""
+		if p.Step < len(stepNames) {
+			step = stepNames[p.Step]
+		}
+		a.log.Info().Str("trigger", trigger).Str("step", step).Msg("GitHub people pass already running; it serves the request")
+		a.KickPeople()
+		return nil
+	}
+	p.Requested, p.Trigger = true, trigger
 	err := a.save(ctx, passKey, &p)
 	a.stateMu.Unlock()
-	a.log.Info().Msg("GitHub people pass requested")
+	a.log.Info().Str("trigger", trigger).Msg("GitHub people pass queued")
 	a.KickPeople()
 	return err
 }
@@ -122,13 +159,21 @@ func (a *Account) PeopleDue(ctx context.Context) time.Time {
 		return now
 	}
 	every := a.peopleSettings(ctx).every()
+	retry := time.Time{}
+	if p.RetryAt > 0 {
+		retry = time.UnixMilli(p.RetryAt) // repositories GitHub was still computing
+	}
 	switch {
 	case every == EveryManual:
-		return time.Time{}
+		return retry
 	case p.LastFinished == 0:
 		return now
 	}
-	return time.UnixMilli(p.LastFinished).Add(everyDuration(every))
+	due := time.UnixMilli(p.LastFinished).Add(everyDuration(every))
+	if !retry.IsZero() && retry.Before(due) {
+		return retry
+	}
+	return due
 }
 
 // peopleWait is how long until the pass should next run, at most recheckEvery.
@@ -178,7 +223,8 @@ func (a *Account) RunPeople(ctx context.Context) {
 		case ctx.Err() != nil:
 			return
 		default:
-			a.log.Warn().Err(err).Msg("GitHub people pass failed; trying again later")
+			// Only the status and kind: an error text may name a repository (github.md "Pass log").
+			a.log.Warn().Int("status", statusOf(err)).Str("kind", fmt.Sprintf("%T", errors.Unwrap(err))).Str("retry", "in an hour").Msg("GitHub people pass failed; trying again later")
 			retry = recheckEvery
 		}
 	}
@@ -195,10 +241,35 @@ func (a *Account) PeoplePass(ctx context.Context) error {
 	a.stateMu.Lock()
 	p := a.loadPass(ctx)
 	if !p.Running {
-		last := p.LastFinished
-		p = passState{Running: true, Started: a.opts.Now().UnixMilli(), Gen: a.opts.Now().UnixMilli(), LastFinished: last}
-		a.log.Info().Msg("GitHub people pass started")
+		trigger := TriggerScheduled
+		switch {
+		case p.Requested && p.Trigger != "":
+			trigger = p.Trigger
+		case p.Requested:
+			trigger = TriggerManual
+		case p.LastFinished == 0:
+			trigger = TriggerFirstTime
+		case p.RetryAt > 0 && a.opts.Now().UnixMilli() >= p.RetryAt:
+			trigger = TriggerRetry
+		}
+		now := a.opts.Now().UnixMilli()
+		p = passState{Running: true, Started: now, Gen: now, LastFinished: p.LastFinished, Last: p.Last, Trigger: trigger}
+		ev := a.log.Info().Str("trigger", trigger).Str("steps", strings.Join(stepNames[:stepDone], ","))
+		for _, b := range a.pacer.Status() {
+			ev = ev.Int(b.Resource+"_per_hour", b.PerHour).Int(b.Resource+"_tokens", int(b.Tokens))
+			if b.Allowance > 0 {
+				ev = ev.Int(b.Resource+"_window_left", b.Allowance-b.Used)
+			}
+		}
+		ev.Msg("GitHub people pass started")
+	} else if !a.passSeen {
+		step := ""
+		if p.Step < len(stepNames) {
+			step = stepNames[p.Step]
+		}
+		a.log.Info().Str("trigger", p.Trigger).Str("step", step).Int("index", p.Index).Msg("GitHub people pass resumed after a restart")
 	}
+	a.passSeen = true
 	err := a.save(ctx, passKey, &p)
 	a.stateMu.Unlock()
 	if err != nil {
@@ -214,26 +285,53 @@ func (a *Account) PeoplePass(ctx context.Context) error {
 		return a.save(ctx, passKey, &p)
 	}
 	for p.Step < stepDone {
-		before := p.Requests
+		if s := a.cur(); s == nil || s.Step != stepNames[p.Step] {
+			p.Steps = append(p.Steps, StepStat{Step: stepNames[p.Step], Started: a.opts.Now().UnixMilli()})
+			a.log.Info().Str("step", stepNames[p.Step]).Msg("GitHub people pass step started")
+		}
 		err := a.runStep(ctx, &p, saveProgress)
 		if serr := saveProgress(); serr != nil && err == nil {
 			err = serr
 		}
+		s := a.cur()
 		if err != nil {
 			if errors.Is(err, errPaused) || isStop(err) {
-				a.log.Info().Str("step", stepNames[p.Step]).Int("requests", p.Requests-before).Msg("GitHub people pass paused")
+				a.log.Info().Str("step", s.Step).Int("index", p.Index).Int("total", p.Total).Int("requests", s.Requests).
+					Str("reason", a.waitState().Reason).Msg("GitHub people pass paused; continues where it stopped")
+			} else if ctx.Err() == nil {
+				a.log.Warn().Str("step", s.Step).Int("status", statusOf(err)).Str("retry", retryPlan(err)).Msg("GitHub people pass step failed")
 			}
 			return err
 		}
-		a.log.Info().Str("step", stepNames[p.Step]).Int("requests", p.Requests-before).Int("not_modified", p.NotModified).
-			Int("people", p.People).Msg("GitHub people pass step done")
+		s.Ended = a.opts.Now().UnixMilli()
+		ev := a.log.Info().Str("step", s.Step).Int("in", s.In).Int("out", s.Out).Int("requests", s.Requests).
+			Int("not_modified", s.NotModified).Int("errors", s.Errors).Int("waits", s.Waits).Dur("waited", time.Duration(s.WaitedMS)*time.Millisecond).
+			Dur("took", time.Duration(s.Ended-s.Started)*time.Millisecond)
+		for k, v := range s.Skips {
+			ev = ev.Int("skip_"+strings.ReplaceAll(k, " ", "_"), v)
+		}
+		for k, v := range s.Counts {
+			ev = ev.Int(k, v)
+		}
+		ev.Msg("GitHub people pass step done")
 		p.Step++
-		p.Index = 0
+		p.Index, p.Total = 0, 0
 	}
-	p.Running, p.Requested = false, false
-	p.LastFinished = a.opts.Now().UnixMilli()
-	a.log.Info().Int("requests", p.Requests).Int("not_modified", p.NotModified).Int("people", p.People).
-		Dur("took", a.opts.Now().Sub(time.UnixMilli(p.Started))).Msg("GitHub people pass finished")
+	now := a.opts.Now().UnixMilli()
+	sum := &PassSummary{Trigger: p.Trigger, Started: p.Started, Ended: now, Steps: p.Steps, Requests: p.Requests, NotModified: p.NotModified,
+		People: p.People, New: p.New, Updated: p.Updated}
+	for _, s := range p.Steps {
+		sum.Errors += s.Errors
+	}
+	if ps, err := a.ownPeople(ctx); err == nil {
+		sum.Links = ps.LinkCount()
+	}
+	p.Running, p.Requested, p.Trigger = false, false, ""
+	p.LastFinished, p.Last, p.Steps = now, sum, nil
+	a.setWait("", time.Time{})
+	a.log.Info().Str("trigger", sum.Trigger).Int("requests", sum.Requests).Int("not_modified", sum.NotModified).Int("people", sum.People).
+		Int("new", sum.New).Int("updated", sum.Updated).Int("links", sum.Links).Int("errors", sum.Errors).Int("retry_repos", len(p.Retry)).
+		Dur("took", time.Duration(sum.Ended-sum.Started)*time.Millisecond).Msg("GitHub people pass finished")
 	return saveProgress()
 }
 
@@ -255,6 +353,8 @@ func (a *Account) runStep(ctx context.Context, p *passState, save func() error) 
 		return a.stepProfiles(ctx, p, save)
 	case stepCommits:
 		return a.stepCommits(ctx, p, save)
+	case stepRetry:
+		return a.stepRetry(ctx, p, save)
 	}
 	return nil
 }
@@ -287,12 +387,48 @@ func (a *Account) pace(ctx context.Context, resource string, cost float64) error
 		a.mu.Lock()
 		stopped := a.stopped
 		a.mu.Unlock()
-		if stopped || a.client.Low() || !a.client.BlockedUntil().IsZero() || a.opts.PeopleOn == nil || !a.opts.PeopleOn() {
+		reason := ""
+		var until time.Time
+		switch {
+		case stopped:
+			reason = "GitHub rejected the token"
+		case a.opts.PeopleOn == nil || !a.opts.PeopleOn():
+			reason = "Graph or its GitHub people source is off"
+		case !a.client.BlockedUntil().IsZero():
+			reason, until = "GitHub rate limit", a.client.BlockedUntil()
+		case a.client.Low():
+			_, reset := a.client.Remaining()
+			reason, until = "the inbox's GitHub budget is low", reset
+		}
+		if reason != "" {
+			a.setWait(reason, until)
 			return errPaused
 		}
-		wait := a.pacer.Take(resource, cost)
+		wait, why, used := a.pacer.TakeWhy(resource, cost)
 		if wait == 0 {
+			a.setWait("", time.Time{})
 			return nil
+		}
+		what := "REST"
+		if resource == ResourceGraphQL {
+			what = "GraphQL"
+		}
+		reason = "GitHub rate budget (" + what + ")"
+		if why == WaitWindow {
+			reason = "GitHub rate budget (" + what + ", a tenth of what is left this hour)"
+		}
+		a.setWait(reason, a.opts.Now().Add(wait))
+		if s := a.cur(); s != nil {
+			s.Waits++
+			s.WaitedMS += wait.Milliseconds()
+		}
+		if wait >= 10*time.Second {
+			step := ""
+			if s := a.cur(); s != nil {
+				step = s.Step
+			}
+			a.log.Info().Str("step", step).Str("resource", resource).Str("why", why).Int("used_pct", used).Dur("wait", wait).
+				Bool("pausing", wait > pausedRetry).Msg("GitHub people pass waiting for budget")
 		}
 		if wait > pausedRetry {
 			return errPaused
@@ -310,6 +446,12 @@ func (a *Account) count(notModified bool) {
 			a.pass.NotModified++
 		}
 	}
+	if s := a.cur(); s != nil {
+		s.Requests++
+		if notModified {
+			s.NotModified++
+		}
+	}
 }
 
 // pget is a paced, conditional GET. A 304 gives its token back.
@@ -320,6 +462,9 @@ func (a *Account) pget(ctx context.Context, path, etag string, v any) (*Response
 	resp, err := a.client.Do(ctx, Request{Path: path, ETag: etag})
 	if err != nil {
 		a.count(false)
+		if ctx.Err() == nil {
+			a.requestFailed(endpointKind(path), err)
+		}
 		return nil, err
 	}
 	a.count(resp.NotModified)
@@ -327,9 +472,14 @@ func (a *Account) pget(ctx context.Context, path, etag string, v any) (*Response
 		a.pacer.Refund(ResourceREST, 1)
 		return resp, nil
 	}
+	if resp.Status == 202 {
+		// GitHub is computing the answer (the contributors of a repository it has no statistics
+		// for yet): nothing to decode; the caller asks again later.
+		return resp, nil
+	}
 	if v != nil && resp.Status != 204 && len(strings.TrimSpace(string(resp.Body))) > 0 {
 		if err = json.Unmarshal(resp.Body, v); err != nil {
-			return nil, fmt.Errorf("decode %s: %w", path, err)
+			return nil, fmt.Errorf("decode %s: %w", endpointKind(path), err)
 		}
 	}
 	return resp, nil
@@ -342,7 +492,11 @@ func (a *Account) pgraphql(ctx context.Context, query string, vars map[string]an
 		return err
 	}
 	a.count(false)
-	return a.client.GraphQL(ctx, query, vars, v)
+	err := a.client.GraphQL(ctx, query, vars, v)
+	if err != nil && ctx.Err() == nil {
+		a.requestFailed("graphql", err)
+	}
+	return err
 }
 
 // skippable is an answer about one repository or organization that should not stop the pass: gone,
@@ -488,15 +642,21 @@ func (a *Account) stepRepos(ctx context.Context) error {
 		m.Fork = m.Fork || r.Fork
 	}
 	ys.Repos = all
-	forks := 0
+	settings := a.peopleSettings(ctx)
+	out := 0
 	for name, r := range all {
-		if r.Fork {
+		switch {
+		case r.Fork:
 			// Forks are dropped entirely: nothing of theirs is kept (github.md "What it reads").
-			forks++
+			a.skipped(SkipFork, 1)
 			_ = a.opts.Store.SetSourceState(ctx, a.opts.AccountID, repoPrefix+name, "")
+		case !settings.orgOn(strings.Split(name, "/")[0]):
+			a.skipped(SkipOrgOff, 1)
+		default:
+			out++
 		}
 	}
-	a.log.Info().Int("repositories", len(all)-forks).Int("forks_ignored", forks).Msg("GitHub repositories read")
+	a.items(len(all), out)
 	return a.save(ctx, reposKey, &ys)
 }
 
@@ -529,20 +689,51 @@ func (a *Account) eachRepo(ctx context.Context, p *passState, save func() error,
 	if err != nil {
 		return err
 	}
+	p.Total = len(repos)
+	if p.Index == 0 {
+		a.items(len(repos), 0)
+	}
+	lastLog := a.opts.Now()
 	for ; p.Index < len(repos); p.Index++ {
 		name := repos[p.Index]
 		if !a.peopleSettings(ctx).orgOn(strings.Split(name, "/")[0]) {
+			a.skipped(SkipOrgOff, 1)
 			continue
 		}
 		if err = f(ctx, name); err != nil {
-			if skippable(err) {
-				a.log.Info().Err(err).Msg("GitHub repository not readable; skipped")
+			switch {
+			case errors.Is(err, errComputing):
+				// GitHub answered 202: asked again at the end of the pass (github.md "Pass log").
+				a.skipped(SkipComputing, 1)
+				if p.Retry == nil {
+					p.Retry = map[string]int64{}
+				}
+				p.Retry[name] = a.opts.Now().UnixMilli()
+				a.log.Info().Str("repo", hid(name)).Msg("GitHub is computing a repository's contributors; asking again later in this pass")
+			case skippable(err):
+				switch statusOf(err) {
+				case 404:
+					a.skipped(SkipNotFound, 1)
+				case 403:
+					a.skipped(SkipForbidden, 1)
+				default:
+					a.skipped(fmt.Sprint(statusOf(err)), 1)
+				}
 				continue
+			default:
+				return err
 			}
-			return err
+		} else {
+			a.items(0, 1)
 		}
 		if err = save(); err != nil {
 			return err
+		}
+		if now := a.opts.Now(); now.Sub(lastLog) >= time.Minute || (p.Index+1)%10 == 0 {
+			lastLog = now
+			s := a.cur()
+			a.log.Info().Str("step", s.Step).Int("done", p.Index+1).Int("total", len(repos)).Int("requests", s.Requests).
+				Int("not_modified", s.NotModified).Msg("GitHub people pass progress")
 		}
 	}
 	return nil
@@ -591,16 +782,28 @@ func (a *Account) stepContributors(ctx context.Context, name string) error {
 		if err != nil {
 			return err
 		}
+		if resp.Status == 202 {
+			// Still computing: what was stored stands, and nothing is saved from this answer.
+			return errComputing
+		}
 		if resp.NotModified {
 			// Unchanged: this page's contributors stand as stored.
 			next = d.ETags[key+"/next"]
 		} else {
 			changed = true
 			d.ETags[key] = resp.ETag
+			if resp.Status == 204 {
+				a.skipped(SkipEmpty, 1) // an empty repository: no contributors
+			}
 			counts := map[string]int{}
 			for _, c := range list {
 				login := lower(c.Login)
-				if login == "" || isBot(login) || strings.EqualFold(c.Type, "Bot") {
+				switch {
+				case login == "":
+					a.skipped(SkipAnonymous, 1)
+					continue
+				case isBot(login) || strings.EqualFold(c.Type, "Bot"):
+					a.skipped(SkipBot, 1)
 					continue // bots and anonymous contributors never count
 				}
 				counts[login] += c.Contributions
@@ -632,6 +835,10 @@ func (a *Account) stepContributors(ctx context.Context, name string) error {
 		}
 	}
 	d.Contributors, d.Big = n, n > BigRepo || more
+	a.counted("contributors", n)
+	if d.Big {
+		a.skipped(SkipBig, 1)
+	}
 	return a.save(ctx, repoPrefix+name, d)
 }
 
@@ -726,10 +933,12 @@ func (a *Account) stepPulls(ctx context.Context, name string) error {
 				return err
 			}
 			if out.Repository == nil {
+				a.skipped(SkipNotFound, 1)
 				return nil
 			}
 			if out.Repository.IsFork {
 				// A fork after all: dropped entirely.
+				a.skipped(SkipFork, 1)
 				return a.opts.Store.SetSourceState(ctx, a.opts.AccountID, repoPrefix+name, "")
 			}
 			prs, page = out.Repository.PullRequests.Nodes, out.Repository.PullRequests.PageInfo
@@ -749,6 +958,12 @@ func (a *Account) stepPulls(ctx context.Context, name string) error {
 				author = lower(pr.Author.Login)
 			}
 			num := strconv.Itoa(pr.Number)
+			if isBot(author) {
+				a.skipped(SkipBot, 1)
+			}
+			if !d.SeenPRs[num] {
+				a.counted("pull requests", 1)
+			}
 			if author != "" && !isBot(author) && !d.SeenPRs[num] {
 				d.SeenPRs[num] = true
 				act := d.person(author)
@@ -775,6 +990,7 @@ func (a *Account) stepPulls(ctx context.Context, name string) error {
 				act.date(ts)
 				if author != "" && !isBot(author) {
 					d.addReview(by, author, ts)
+					a.counted("reviews", 1)
 				}
 			}
 		}
@@ -811,6 +1027,8 @@ func (a *Account) stepOrgs(ctx context.Context, p *passState, save func() error)
 				os.Orgs = append(os.Orgs, OrgInfo{Login: owner, Error: "needs_read_org"})
 			}
 		}
+		a.items(len(os.Orgs), 0)
+		a.skipped(SkipNoReadOrg, len(os.Orgs))
 		return a.save(ctx, orgsKey, &os)
 	}
 	if p.Index == 0 {
@@ -841,6 +1059,7 @@ func (a *Account) stepOrgs(ctx context.Context, p *passState, save func() error)
 		if err = a.save(ctx, orgsKey, &os); err != nil {
 			return err
 		}
+		a.items(len(os.Orgs), 0)
 		p.Index = 1
 		if err = save(); err != nil {
 			return err
@@ -856,14 +1075,24 @@ func (a *Account) stepOrgs(ctx context.Context, p *passState, save func() error)
 		}
 	}
 	teams := os.Teams
+	p.Total = len(os.Orgs) + 2
 	// Index 0 is the list, 1 the user's teams; organization i is index i+2.
 	for ; p.Index-2 < len(os.Orgs); p.Index++ {
 		info := &os.Orgs[p.Index-2]
 		if !a.peopleSettings(ctx).orgOn(info.Login) {
+			a.skipped(SkipOrgOff, 1)
 			continue
 		}
 		if err := a.readOrg(ctx, info, teams); err != nil {
 			return err
+		}
+		switch info.Error {
+		case "":
+			a.items(0, 1)
+		case "sso":
+			a.skipped(SkipSSO, 1)
+		default:
+			a.skipped("unreadable", 1)
 		}
 		if err := a.save(ctx, orgsKey, &os); err != nil {
 			return err
@@ -894,6 +1123,7 @@ func (a *Account) myTeams(ctx context.Context, os *OrgsState) ([]Team, error) {
 			os.Teams = append(os.Teams, Team{Org: lower(t.Organization.Login), Slug: lower(t.Slug), Name: t.Name})
 		}
 	}
+	a.counted("teams", len(os.Teams))
 	return os.Teams, a.save(ctx, orgsKey, os)
 }
 
@@ -933,10 +1163,11 @@ func (a *Account) readOrg(ctx context.Context, info *OrgInfo, myTeams []Team) er
 		resp, err := a.pget(ctx, next, d.ETags[key], &list)
 		if err != nil {
 			if skippable(err) {
-				info.Error = err.Error()
+				info.Error = fmt.Sprintf("GitHub answered %d", statusOf(err))
 				if strings.Contains(strings.ToLower(err.Error()), "sso") || strings.Contains(strings.ToLower(err.Error()), "single sign-on") {
 					info.Error = "sso"
 				}
+				a.log.Info().Str("org", hid(org)).Int("status", statusOf(err)).Msg("GitHub organization's members not readable; skipped")
 				return a.save(ctx, orgPrefix+org, d)
 			}
 			return err
@@ -966,7 +1197,9 @@ func (a *Account) readOrg(ctx context.Context, info *OrgInfo, myTeams []Team) er
 	info.Members = len(d.Members)
 	if d.TooBig {
 		info.Members = maxOrgMembers + 1
+		a.skipped("organization over 1,000 members", 1)
 	}
+	a.counted("members", len(d.Members))
 	// Saved before the teams, so a pause there does not read the members again.
 	if err := a.save(ctx, orgPrefix+org, d); err != nil {
 		return err
@@ -1001,6 +1234,10 @@ func (a *Account) readOrg(ctx context.Context, info *OrgInfo, myTeams []Team) er
 			sort.Strings(td.Members)
 			td.TooBig = nextLink(resp.Header) != "" || len(td.Members) > maxTeamMembers
 		}
+		if td.TooBig {
+			a.skipped("team over 100 members", 1)
+		}
+		a.counted("team members", len(td.Members))
 		d.Teams = append(d.Teams, td)
 	}
 	return a.save(ctx, orgPrefix+org, d)
@@ -1037,7 +1274,39 @@ func (a *Account) importIdentities(ctx context.Context, gen int64) (int, error) 
 		return 0, err
 	}
 	gen = max(gen, last+1)
+	before := map[string]string{}
+	rows, err := a.opts.Store.DB.QueryContext(ctx, `SELECT i.native_id, src.relation FROM most_identity_source src
+		JOIN most_identity i ON i.id = src.identity_id WHERE src.account_id = ? AND src.origin = ?`, a.opts.AccountID, store.OriginDirectory)
+	if err != nil {
+		return 0, err
+	}
+	for rows.Next() {
+		var l, r string
+		if rows.Scan(&l, &r) == nil {
+			before[l] = r
+		}
+	}
+	rows.Close()
 	rel := ps.Relations()
+	created, updated := 0, 0
+	for l, r := range rel {
+		switch old, ok := before[l]; {
+		case !ok:
+			created++
+		case old != r:
+			updated++
+		}
+	}
+	if a.pass != nil {
+		a.pass.New += created
+		a.pass.Updated += updated
+	}
+	if s := a.cur(); s != nil && s.Step == stepNames[stepIdentities] {
+		a.items(len(before), len(rel))
+		a.counted("new", created)
+		a.counted("updated", updated)
+		a.counted("removed", max(0, len(before)-(len(rel)-created)))
+	}
 	logins := make([]string, 0, len(rel))
 	for l := range rel {
 		logins = append(logins, l)
@@ -1108,6 +1377,10 @@ func (a *Account) stepProfiles(ctx context.Context, p *passState, save func() er
 	if err != nil {
 		return err
 	}
+	if p.Index == 0 {
+		a.items(len(due), 0)
+	}
+	p.Total = p.Index + (len(due)+profileBatch-1)/profileBatch
 	for len(due) > 0 {
 		batch := due[:min(profileBatch, len(due))]
 		due = due[len(batch):]
@@ -1130,8 +1403,10 @@ func (a *Account) stepProfiles(ctx context.Context, p *passState, save func() er
 			u := out["u"+strconv.Itoa(i)]
 			_ = a.opts.Store.SetSourceState(ctx, a.opts.AccountID, "gh/user/"+l, now)
 			if u == nil {
+				a.skipped(SkipNoProfile, 1)
 				continue
 			}
+			a.items(0, 1)
 			prof := &Profile{Login: l, Name: u.Name, Company: u.Company, Location: u.Location, Blog: u.WebsiteURL, Bio: u.Bio,
 				Twitter: u.TwitterUsername, Social: u.SocialAccounts.Nodes, CreatedAt: u.CreatedAt, AvatarURL: u.AvatarURL, Email: u.Email}
 			if err := a.applyProfile(ctx, prof); err != nil {
@@ -1190,11 +1465,16 @@ func (a *Account) stepCommits(ctx context.Context, p *passState, save func() err
 		}
 		return jobs[i].login < jobs[j].login
 	})
+	p.Total = p.Index + len(jobs)
+	a.items(len(jobs), 0)
 	for _, j := range jobs {
 		var list []ghCommit
 		_, err := a.pget(ctx, repoAPI(j.repo)+"/commits?author="+url.QueryEscape(j.login)+"&per_page=100", "", &list)
 		if err != nil && !skippable(err) {
 			return err
+		}
+		if err != nil {
+			a.skipped(fmt.Sprint(statusOf(err)), 1)
 		}
 		id, _, ierr := a.opts.Store.EnsureIdentity(ctx, Network, j.login, "")
 		if ierr != nil {
@@ -1204,17 +1484,33 @@ func (a *Account) stepCommits(ctx context.Context, p *passState, save func() err
 		for _, c := range list {
 			// Only a commit GitHub linked to this login says the email is theirs.
 			if c.Author == nil || lower(c.Author.Login) != j.login {
+				if c.Commit.Author.Email != "" && !seen["unlinked:"+c.Commit.Author.Email] {
+					seen["unlinked:"+c.Commit.Author.Email] = true
+					a.skipped(SkipUnlinked, 1)
+				}
 				continue
 			}
 			email := usableEmail(c.Commit.Author.Email)
-			if email == "" || seen[email] {
+			if seen[email] || seen["raw:"+c.Commit.Author.Email] {
+				continue
+			}
+			seen["raw:"+c.Commit.Author.Email] = true
+			if email == "" {
+				a.skipped(SkipNoreply, 1)
 				continue
 			}
 			seen[email] = true
-			if err := a.addEmailKey(ctx, id, j.login, email); err != nil {
+			linked, err := a.addEmailKey(ctx, id, j.login, email)
+			if err != nil {
 				return err
 			}
+			if linked {
+				a.counted("emails", 1)
+			} else {
+				a.skipped(SkipShared, 1)
+			}
 		}
+		a.items(0, 1)
 		done[j.repo+"|"+j.login] = a.opts.Now().UnixMilli()
 		if err = a.save(ctx, commitsKey, done); err != nil {
 			return err
@@ -1223,6 +1519,68 @@ func (a *Account) stepCommits(ctx context.Context, p *passState, save func() err
 		if err = save(); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// ---- step 8: repositories GitHub was still computing ----
+
+// stepRetry asks again, once, for the contributors of the repositories GitHub answered 202 for,
+// at least computeRetryAfter after the 202. Those still computing are left as they were stored and
+// a short pass is asked for later (github.md "Pass log").
+func (a *Account) stepRetry(ctx context.Context, p *passState, save func() error) error {
+	if len(p.Retry) == 0 {
+		p.RetryAt = 0
+		return nil
+	}
+	names := make([]string, 0, len(p.Retry))
+	for name := range p.Retry {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	a.items(len(names), 0)
+	p.Total = len(names)
+	changed := false
+	still := map[string]int64{}
+	for _, name := range names {
+		if wait := time.UnixMilli(p.Retry[name]).Add(computeRetryAfter).Sub(a.opts.Now()); wait > 0 {
+			a.setWait("GitHub computing contributors", a.opts.Now().Add(wait))
+			if err := a.sleepFor(ctx, wait); err != nil {
+				return err
+			}
+		}
+		err := a.stepContributors(ctx, name)
+		switch {
+		case errors.Is(err, errComputing):
+			a.skipped(SkipComputing, 1)
+			still[name] = a.opts.Now().UnixMilli()
+		case err != nil && skippable(err):
+			a.skipped(fmt.Sprint(statusOf(err)), 1)
+		case err != nil:
+			return err
+		default:
+			a.items(0, 1)
+			changed = true
+		}
+		p.Index++
+		if err := save(); err != nil {
+			return err
+		}
+	}
+	p.Retry = nil
+	if len(still) > 0 {
+		p.RetryAt = a.opts.Now().Add(15 * time.Minute).UnixMilli()
+		a.log.Info().Int("repos", len(still)).Time("retry_at", time.UnixMilli(p.RetryAt)).
+			Msg("GitHub still computing some repositories' contributors; a short pass is due later")
+	} else {
+		p.RetryAt = 0
+	}
+	if changed {
+		n, err := a.importIdentities(ctx, p.Gen)
+		if err != nil {
+			return err
+		}
+		p.People = n
 	}
 	return nil
 }

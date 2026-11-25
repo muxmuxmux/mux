@@ -346,3 +346,60 @@ func (ps *PeopleState) Relations() map[string]string {
 }
 
 func isBot(login string) bool { return strings.HasSuffix(login, "[bot]") }
+
+// LinkCount is how many pairs of people the state links, before Graph keeps only its nodes: pairs
+// of co-contributors in repositories of at most BigRepo, reviews between two others, pairs in a
+// team, plus every pair in an organization of at most 1,000 members. The user is never in a pair.
+func (ps *PeopleState) LinkCount() int {
+	pairs := map[[2]string]bool{}
+	add := func(x, y string) {
+		if x == y || x == ps.Login || y == ps.Login || x == "" || y == "" {
+			return
+		}
+		if x > y {
+			x, y = y, x
+		}
+		pairs[[2]string{x, y}] = true
+	}
+	each := func(list []string) {
+		for i := range list {
+			for j := i + 1; j < len(list); j++ {
+				add(list[i], list[j])
+			}
+		}
+	}
+	for _, d := range ps.Repos {
+		if !d.Big {
+			var logins []string
+			for l, act := range d.People {
+				if act.Commits > 0 || act.PRs > 0 {
+					logins = append(logins, l)
+				}
+			}
+			if len(logins) <= BigRepo {
+				each(logins)
+			}
+		}
+		for _, r := range d.Reviews {
+			add(r.By, r.Of)
+		}
+	}
+	// Organization pairs are counted, not listed: a big one has hundreds of thousands, and they may
+	// repeat a repository or team pair.
+	orgPairs := 0
+	for _, o := range ps.Orgs {
+		if !o.TooBig && len(o.Members) <= maxOrgMembers {
+			n := len(o.Members)
+			if containsStr(o.Members, ps.Login) {
+				n--
+			}
+			orgPairs += n * (n - 1) / 2
+		}
+		for _, t := range o.Teams {
+			if !t.TooBig {
+				each(t.Members)
+			}
+		}
+	}
+	return len(pairs) + orgPairs
+}

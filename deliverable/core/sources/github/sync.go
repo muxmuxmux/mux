@@ -96,6 +96,12 @@ type Account struct {
 	stateMu    sync.Mutex
 	pass       *passState
 	sleep      func(context.Context, time.Duration) error
+	// logMu guards what the pass's log and the settings read: the wait and the low-limit notes.
+	logMu    sync.Mutex
+	waiting  WaitState
+	lowNoted map[string]bool
+	// passSeen is set once this process has run or resumed a pass.
+	passSeen bool
 }
 
 // New returns an account; Run starts polling.
@@ -110,9 +116,13 @@ func New(opts Options) *Account {
 	c := NewClient(opts.API, opts.Token)
 	c.Now = opts.Now
 	pacer := NewPacer(opts.Now)
-	c.Observe = pacer.Observe
-	return &Account{opts: opts, client: c, kick: make(chan struct{}, 1), pollEvery: time.Minute, pacer: pacer, peopleKick: make(chan struct{}, 1),
+	a := &Account{opts: opts, client: c, kick: make(chan struct{}, 1), pollEvery: time.Minute, pacer: pacer, peopleKick: make(chan struct{}, 1),
 		log: opts.Log.With().Str("source", Network).Str("account", opts.AccountID).Logger()}
+	c.Observe = func(resource string, limit, remaining int, reset time.Time) {
+		pacer.Observe(resource, limit, remaining, reset)
+		a.noteLimit(resource, limit, remaining, reset)
+	}
+	return a
 }
 
 func (a *Account) ID() string    { return a.opts.AccountID }
@@ -309,6 +319,10 @@ func (a *Account) okState(ctx context.Context, state string) {
 	}
 	if was {
 		a.log.Info().Msg("GitHub token has the people pass's scopes again")
+		// Organizations and teams can be read now: a pass at once (github.md "New permissions").
+		if err := a.requestPass(ctx, TriggerScopeChange); err != nil {
+			a.log.Warn().Err(err).Msg("GitHub people pass not queued")
+		}
 	}
 	a.setState(ctx, state, "")
 }

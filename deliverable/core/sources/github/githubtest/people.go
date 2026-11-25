@@ -51,6 +51,10 @@ type Repo struct {
 	Contributors []Contrib
 	PRs          []*PR
 	Commits      map[string][]CommitEmail // by author login
+	// Computing answers /contributors with 202 that many times first, as GitHub does while it
+	// computes a repository's statistics; Empty answers 204, as for a repository with no commits.
+	Computing int
+	Empty     bool
 }
 
 // Contribution is the user's activity in one repository in one year.
@@ -177,6 +181,16 @@ func (s *Server) servePeople(w http.ResponseWriter, r *http.Request, p string) b
 			return false
 		}
 		if parts[3] == "contributors" {
+			if rp.Computing > 0 {
+				rp.Computing--
+				w.WriteHeader(http.StatusAccepted)
+				_, _ = w.Write([]byte("{}"))
+				return true
+			}
+			if rp.Empty {
+				w.WriteHeader(http.StatusNoContent)
+				return true
+			}
 			var out []map[string]any
 			for _, c := range rp.Contributors {
 				u := user(c.Login)

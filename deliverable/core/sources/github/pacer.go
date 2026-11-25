@@ -107,23 +107,40 @@ func (p *Pacer) Observe(resource string, limit, remaining int, reset time.Time) 
 // Take asks for cost tokens of a resource. It returns 0 and takes them when the pass may go
 // ahead, or how long to wait before asking again.
 func (p *Pacer) Take(resource string, cost float64) time.Duration {
+	d, _, _ := p.TakeWhy(resource, cost)
+	return d
+}
+
+// Wait reasons.
+const (
+	WaitBucket = "bucket" // the hourly tenth is spent for now
+	WaitWindow = "window" // a tenth of what GitHub said remained in this window is spent
+)
+
+// TakeWhy is Take, also saying why it waits and how much of the hour's tenth (or of the window's
+// allowance) is used, in percent.
+func (p *Pacer) TakeWhy(resource string, cost float64) (time.Duration, string, int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.Now()
 	if w := p.windows[resource]; w != nil && now.Before(w.reset) && w.used+cost > w.allowance {
-		return w.reset.Sub(now) + time.Second
+		used := 100
+		if w.allowance > 0 {
+			used = int(100 * w.used / w.allowance)
+		}
+		return w.reset.Sub(now) + time.Second, WaitWindow, used
 	}
 	b := p.bucketOf(resource)
 	b.refill(now)
 	if b.tokens < cost {
 		need := (cost - b.tokens) / b.rate()
-		return time.Duration(need*float64(time.Second)) + time.Millisecond
+		return time.Duration(need*float64(time.Second)) + time.Millisecond, WaitBucket, int(100 * (1 - b.tokens/b.capacity()))
 	}
 	b.tokens -= cost
 	if w := p.windows[resource]; w != nil && now.Before(w.reset) {
 		w.used += cost
 	}
-	return 0
+	return 0, "", 0
 }
 
 // Refund gives tokens back for an answer GitHub does not count (a 304).

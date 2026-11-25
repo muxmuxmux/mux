@@ -34,6 +34,16 @@ type PeopleView struct {
 	Pace           []PaceStatus `json:"pace"`
 	Orgs           []PeopleOrg  `json:"orgs"`
 	MissingScopes  []string     `json:"missing_scopes,omitempty"`
+	// Index and Total are the running step's progress; Wait says why the pass waits and WaitUntil
+	// (ms) until when, for "Waiting for GitHub rate budget · next step in 7m".
+	Index     int    `json:"index,omitempty"`
+	Total     int    `json:"total,omitempty"`
+	Wait      string `json:"wait,omitempty"`
+	WaitUntil int64  `json:"wait_until,omitempty"`
+	// Current are the running pass's step summaries and Last the last finished pass's, in words,
+	// for the Details expander.
+	Current []string `json:"current"`
+	Last    []string `json:"last"`
 }
 
 // People answers the account's People from GitHub block.
@@ -45,6 +55,26 @@ func (a *Account) People(ctx context.Context) (*PeopleView, error) {
 		Orgs: []PeopleOrg{}, MissingScopes: a.MissingScopes()}
 	if p.Running && p.Step < len(stepNames) {
 		v.Step = stepNames[p.Step]
+		v.Index, v.Total = p.Index, p.Total
+		if p.Last != nil {
+			v.People = p.Last.People
+		}
+	}
+	if w := a.waitState(); p.Running && w.Reason != "" {
+		v.Wait = w.Reason
+		if !w.Until.IsZero() {
+			v.WaitUntil = w.Until.UnixMilli()
+		}
+	}
+	v.Current, v.Last = []string{}, []string{}
+	for _, st := range p.Steps {
+		v.Current = append(v.Current, st.Line())
+	}
+	if p.Last != nil {
+		v.Last = append(v.Last, p.Last.Line())
+		for _, st := range p.Last.Steps {
+			v.Last = append(v.Last, st.Line())
+		}
 	}
 	var os OrgsState
 	if err := a.load(ctx, orgsKey, &os); err != nil {
@@ -97,7 +127,8 @@ func (a *Account) SetPeople(ctx context.Context, every *string, include *bool) e
 	if err != nil {
 		return err
 	}
-	a.log.Info().Str("every", s.every()).Bool("include_members", s.IncludeMembers).Msg("GitHub people settings changed")
+	a.log.Info().Str("every", s.every()).Bool("include_members", s.IncludeMembers).Bool("pass_running", a.loadPass(ctx).Running).
+		Msg("GitHub people settings changed; a running pass continues with them")
 	if changedInclude {
 		if _, err = a.importIdentities(ctx, a.opts.Now().UnixMilli()); err != nil {
 			return err
@@ -129,7 +160,8 @@ func (a *Account) SetOrgOn(ctx context.Context, org string, on bool) error {
 	s.OrgsOff = keep
 	err := a.save(ctx, peopleSettingsKey, &s)
 	a.stateMu.Unlock()
-	a.log.Info().Str("org", org).Bool("on", on).Msg("GitHub organization switched")
+	a.log.Info().Str("org", hid(org)).Bool("on", on).Bool("pass_running", a.loadPass(ctx).Running).
+		Msg("GitHub organization switched; a running pass continues with it")
 	a.KickPeople()
 	return err
 }
@@ -157,7 +189,7 @@ func (a *Account) ForgetOrg(ctx context.Context, org string) error {
 	if _, err = a.importIdentities(ctx, a.opts.Now().UnixMilli()); err != nil {
 		return err
 	}
-	a.log.Info().Str("org", org).Msg("GitHub organization forgotten")
+	a.log.Info().Str("org", hid(org)).Msg("GitHub organization forgotten")
 	return nil
 }
 
