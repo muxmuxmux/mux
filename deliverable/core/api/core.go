@@ -200,6 +200,8 @@ type Core struct {
 
 	// replies is the learned suggested-reply bank (replies.go, suggested-replies.md).
 	replies replyEngine
+	// lm is the language model of suggested replies (replymodel.go).
+	lm langModel
 
 	// linkSB is the optional Safe Browsing check of links (links.go, links.md "Safe Browsing").
 	linkSB links.SafeBrowsing
@@ -480,7 +482,12 @@ func (c *Core) startAll() {
 	c.publish(map[string]any{"type": "core.ready"})
 	// The reply bank's first build, or a rebuild after a model update, in the background
 	// (suggested-replies.md "Backfill and Rebuild").
-	c.maybeBackfillReplies()
+	// It loads a downloaded language model first, so it runs on its own goroutine.
+	c.peopleWG.Add(1)
+	go func() {
+		defer c.peopleWG.Done()
+		c.maybeBackfillReplies()
+	}()
 	// Reminders start once the UI listens, so ones that came due while the device was off notify.
 	c.peopleWG.Add(1)
 	go c.reminderLoop()

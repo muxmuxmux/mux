@@ -242,7 +242,9 @@ reads `battery.status` every 3 seconds, so it updates live.
    - Transcription and translation: only when asked, never in the background.
    - Suggested replies: computed only when a notification is posted or a chat is opened, the bank
      and its similar-message vectors updated once per sent message, and Rebuild only when asked or
-     once after the model's layout changes, on its own goroutine (see
+     once after the model's layout or embedder changes, on its own goroutine. The optional
+     language model downloads once, only on Wi-Fi, and is trimmed once; computing its vectors is a
+     table lookup, with no ML runtime (see
      [suggested-replies.md](suggested-replies.md#battery)).
 3. **Wake history:** the core keeps the last 200 wake-ups since it started, in memory only (never
    stored). Each shows the time, the trigger (alarm, connection check, screen on, network change,
