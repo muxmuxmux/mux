@@ -15,8 +15,9 @@ event instances, attendees and reminders). It covers every account the phone syn
 Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 
 - **Access.** `most` reads the calendar only once `READ_CALENDAR` is granted. The permission is
-  asked for only after the user taps **Use phone calendar** on the Accounts screen, or was already
-  granted for the attachment event picker. When access is turned off, the
+  asked for after the user taps **Use phone calendar** in setup under **Accounts → Calendar → + Add**
+  or restores access for an existing Calendar account. It may already be granted for the
+  attachment event picker. When access is turned off, the
   calendar accounts say "Calendar access off" and nothing is read.
 - **Accounts.** Each phone account that has calendars `most` reads is one `most` account of kind
   `calendar` and network `androidcalendar`, named after the phone account (`me@gmail.com`,

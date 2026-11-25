@@ -82,11 +82,11 @@ name's extension; a cut name pairs with the one media entry in its folder that s
 
 ## On the Accounts page
 
-Google Photos is an entry on the Accounts page like a network, though it is a special case: there
-is no sign-in kept and no connection, only exports.
+Google Photos has a row on the Accounts page. Its stored Google sign-in is used to read Takeout
+exports.
 
-- **Add a network** lists **Google Photos (Takeout exports)** while there is none. Adding it starts
-  [Setup](#setup) and creates the account `gphotos:takeout` ("Google Photos").
+- With zero accounts, **+ Add** under **Google Photos** starts [Setup](#setup) and creates the
+  account `gphotos:takeout` ("Google Photos").
 - While an export waits for a new Google sign-in, the account is in the "needs sign-in" state
   (`BAD_CREDENTIALS`, "Sign in to download the new Google Photos export"), and
   its fix is **Sign in again** (see [The stored Google session](#the-stored-google-session)).
@@ -97,8 +97,8 @@ is no sign-in kept and no connection, only exports.
 
 ## Setup
 
-**Set up** (on the Google Photos page, and **Google Photos (Takeout exports)** under **Add a
-network**) is one guided flow: two short screens in the app, then the
+**Set up** on the Google Photos page and **+ Add** under **Google Photos** on Accounts start one
+guided flow: two short screens in the app, then the
 [Takeout browser](#the-takeout-browser), where the user only signs in and most asks Takeout for the
 export.
 

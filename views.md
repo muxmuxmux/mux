@@ -2289,8 +2289,8 @@ The groups, in order, and what each page holds:
 
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page): one folding row per network
   with its accounts under it (a network with a problem open, with the fix on the account's row), any
-  inline issues, **Add an account** (with the phone calendar and call history sources), and each
-  account's and network's settings.
+  inline issues, **+ Add** inside the network's row, and direct access to account and network
+  settings.
 - **Notifications:** the [notification settings](#notification-settings) page: everything that
   decides what notifies, on one page.
 - **Messaging:**

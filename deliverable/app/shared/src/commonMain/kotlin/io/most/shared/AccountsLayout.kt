@@ -1,20 +1,20 @@
 package io.most.shared
 
-// The Accounts page's layout (login-and-health.md "Accounts page"): one folding row per network that
-// has accounts, its accounts under it. Pure logic; AccountsScreen.kt draws it.
+// The Accounts page's layout (login-and-health.md "Accounts page"): one folding row per available
+// network, its accounts and actions under it. AccountsScreen.kt draws it.
 
 /** The rail's network groups, used only to order the networks on the page. */
 enum class AccountGroup { Phone, Chats, Social, Email, GitHub, Nearby, Photos, Tracking }
 
 /** The phone's own sources: call history, contacts and calendars. */
-private val phoneNetworks = setOf(PhoneNetwork, "androidcontacts", "maccontacts", "qrcontacts")
+private val phoneNetworks = setOf(PhoneNetwork, "androidcontacts", "maccontacts", "qrcontacts", "androidcalendar", "maccalendar")
 
 /** The group an account's network belongs to, matching the rail's network groups (views.md "Channel rail"). */
-fun accountGroupOf(acc: Account): AccountGroup = when {
-    acc.network == GPhotosNetwork -> AccountGroup.Photos
-    acc.network == TrackingNetwork -> AccountGroup.Tracking
-    acc.network in phoneNetworks || acc.kind == "contacts" || acc.kind == "calendar" -> AccountGroup.Phone
-    else -> when (railGroupOf(RailChannel("net:${acc.network}", networkLabel(acc.network), acc.network))) {
+private fun accountGroupOf(network: String, kind: String?): AccountGroup = when {
+    network == GPhotosNetwork -> AccountGroup.Photos
+    network == TrackingNetwork -> AccountGroup.Tracking
+    network in phoneNetworks || kind == "contacts" || kind == "calendar" -> AccountGroup.Phone
+    else -> when (railGroupOf(RailChannel("net:$network", networkLabel(network), network))) {
         RailGroup.Phone -> AccountGroup.Phone
         RailGroup.Email -> AccountGroup.Email
         RailGroup.GitHub -> AccountGroup.GitHub
@@ -35,14 +35,19 @@ fun accountIndicator(acc: Account): HealthLevel? = when (accountHealth(acc).leve
     HealthLevel.Good, HealthLevel.Unknown -> null
 }
 
-/** One network's row: its accounts, the worst indicator among them, and whether it is open. */
-data class NetworkSection(val network: String, val accounts: List<Account>, val indicator: HealthLevel?, val expanded: Boolean) {
-    /** "Gmail · 3". */
-    val title: String get() = "${networkLabel(network)} · ${accounts.size}"
-
-    /** Whether one of its accounts is red or amber: it opens when the page loads. */
-    val problem: Boolean get() = indicator != null
+/** One network's row, with its account count and the accounts matching the current search. */
+data class NetworkSection(
+    val network: String,
+    val accounts: List<Account>,
+    val accountCount: Int,
+    val indicator: HealthLevel?,
+    val expanded: Boolean,
+) {
+    val title: String get() = "${accountNetworkLabel(network)} · $accountCount"
 }
+
+private fun accountNetworkLabel(network: String): String =
+    if (network == ArrivalsNetwork) "Quick Share" else networkLabel(network)
 
 /** The search field shows once there are more accounts than this. */
 const val AccountsSearchAfter = 8
@@ -51,39 +56,45 @@ const val AccountsSearchAfter = 8
 fun accountMatches(acc: Account, query: String): Boolean {
     val q = query.trim()
     if (q.isEmpty()) return true
-    return listOf(accountDisplayName(acc), acc.remoteName, acc.prefs.label, networkLabel(acc.network), acc.network)
+    return listOf(accountDisplayName(acc), acc.remoteName, acc.prefs.label, accountNetworkLabel(acc.network), acc.network)
         .any { it.contains(q, ignoreCase = true) }
 }
 
 /**
- * Lays the page out: one section per network with accounts, in the rail's group order, then by name.
- * A network opens when the user opened it during this visit ([session]); otherwise a network with a
- * red or amber account is open, and any other keeps the user's saved choice ([saved]), closed by
- * default. While searching, every network with a match is open.
+ * Lays out the available networks and networks with accounts, in the rail's group order.
+ * A network opens when tapped this visit, when it needs attention or when saved open.
+ * Search opens every matching network and filters its account rows.
  */
 fun accountsLayout(
     accounts: List<Account>,
     saved: Map<String, Boolean> = emptyMap(),
     query: String = "",
     session: Map<String, Boolean> = emptyMap(),
-): List<NetworkSection> =
-    accounts.filter { accountMatches(it, query) }
-        .groupBy { it.network }
-        .map { (network, list) ->
-            val levels = list.mapNotNull(::accountIndicator)
-            val worst = if (HealthLevel.Bad in levels) HealthLevel.Bad else levels.firstOrNull()
-            val expanded = when {
-                query.isNotBlank() -> true
-                network in session -> session.getValue(network)
-                worst != null -> true
-                else -> saved[network] ?: false
-            }
-            NetworkSection(network, list.sortedBy { accountDisplayName(it).lowercase() }, worst, expanded)
-        }
-        .sortedWith(compareBy({ accountGroupOf(it.accounts.first()).ordinal }, { networkLabel(it.network).lowercase() }))
+    available: Set<String> = emptySet(),
+): List<NetworkSection> {
+    val byNetwork = accounts.groupBy { it.network }
+    val q = query.trim()
+    return (available + byNetwork.keys).mapNotNull { network ->
+        val all = byNetwork[network].orEmpty().filterNot { it.state == "UNCONFIGURED" }
+        val matching = all.filter { accountMatches(it, q) }
+        val nameMatches = accountNetworkLabel(network).contains(q, ignoreCase = true) ||
+            network.contains(q, ignoreCase = true)
+        if (!nameMatches && matching.isEmpty()) return@mapNotNull null
 
-/** "+ Add another Gmail account". */
-fun addAnotherLabel(network: String): String = "Add another ${networkLabel(network)} account"
+        val levels = matching.mapNotNull(::accountIndicator)
+        val worst = if (HealthLevel.Bad in levels) HealthLevel.Bad else levels.firstOrNull()
+        val expanded = when {
+            q.isNotEmpty() -> true
+            network in session -> session.getValue(network)
+            worst != null -> true
+            else -> saved[network] ?: false
+        }
+        NetworkSection(network, matching.sortedBy { accountDisplayName(it).lowercase() }, all.size, worst, expanded)
+    }.sortedWith(compareBy(
+        { accountGroupOf(it.network, byNetwork[it.network]?.firstOrNull()?.kind).ordinal },
+        { accountNetworkLabel(it.network).lowercase() },
+    ))
+}
 
 /** The user's open and closed networks, as saved: "gmail=1,whatsapp=0". */
 fun encodeAccountSections(choices: Map<String, Boolean>): String =

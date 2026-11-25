@@ -9,10 +9,11 @@ a call; it only reads the history and offers to open the dialer.
 - The source is `androidcalllog`, with one account, `androidcalllog:device`, named "Phone calls".
   Profiles can include or leave out that account like any other.
 - It reads `CallLog.Calls` with `READ_CALL_LOG`. The permission is asked only when the user taps
-  **Use phone call history** on Accounts; until then `most` never asks for it.
+  **Use phone call history** in the setup opened by **Accounts → Phone → + Add**, or when
+  restoring access for the existing Phone account.
 - Android may treat call-log access as a restricted setting for an app that was not installed
   from a store **[unverified on One UI]**. When the permission is refused without its dialog ever
-  appearing, the Accounts card shows the steps to allow it: Settings → Apps → most → ⋮ → **Allow
+  appearing, the Phone setup shows the steps to allow it: Settings → Apps → most → ⋮ → **Allow
   restricted settings**, then Permissions → **Call logs** → Allow.
 - When access is off, the account's badge says so and its card offers to turn it on again.
 - Everything stays on the phone. The call history is read locally and is never sent anywhere.
