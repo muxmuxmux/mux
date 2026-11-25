@@ -161,6 +161,8 @@ func orderStage(text string) string {
 		return ReturnStarted
 	case has("has been cancelled", "has been canceled", "order cancelled", "order canceled", "cancellation confirmed", "was cancelled"):
 		return StatusCancelled
+	case has("order") && has(" is confirmed", " has been confirmed", " was confirmed"):
+		return StageOrdered // "Your Example.ca order 1180012345 is confirmed!"
 	}
 	return stageOfText(text)
 }
@@ -222,6 +224,8 @@ func orderRules(in *Input) []Finding {
 	} else if m := shopifyNumRe.FindStringSubmatch(text); m != nil && (shopify || shop == nil) {
 		f.Order = m[1]
 	} else if m := orderNumRe.FindStringSubmatch(text); m != nil && hasDigit(m[1]) {
+		f.Order = m[1]
+	} else if m := subjectOrderRe.FindStringSubmatch(in.Subject); m != nil && (shop != nil || shopify) {
 		f.Order = m[1]
 	} else if links := linkHints(in.HTML, text); links.Order != "" {
 		f.Order = links.Order

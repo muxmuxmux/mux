@@ -42,6 +42,16 @@ suspend fun Api.emailRemoteImages(itemIds: Collection<Long>, always: Boolean) {
     })
 }
 
+/**
+ * "Load once" on these emails, for the core (shopping.md "Chat pictures"): their product pictures
+ * may then be fetched for their orders' chats. The view loads its images itself either way.
+ */
+suspend fun Api.emailRemoteImagesOnce(itemIds: Collection<Long>) {
+    client.call("email.remote_images_once", buildJsonObject {
+        put("item_ids", kotlinx.serialization.json.JsonArray(itemIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+    })
+}
+
 @Serializable
 data class RemoteImagesStatus(val alwaysRemote: Boolean = false)
 

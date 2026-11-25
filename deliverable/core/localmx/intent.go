@@ -273,13 +273,27 @@ func (i *Intent) SetExtraProfileMeta(ctx context.Context, data any) error {
 	for _, key := range people.KeysFromIdentifiers(meta.Identifiers) {
 		_ = i.c.Store.AddIdentityKey(ctx, identityID, key[0], key[1])
 	}
+	schemes := identifierSchemes(i.c.Network)
+handles:
 	for _, ident := range meta.Identifiers {
-		if handle, ok := strings.CutPrefix(ident, i.c.Network+":"); ok && handle != "" {
-			_ = i.c.Store.SetIdentityHandle(ctx, identityID, handle)
-			break
+		for _, scheme := range schemes {
+			if handle, ok := strings.CutPrefix(ident, scheme+":"); ok && handle != "" {
+				_ = i.c.Store.SetIdentityHandle(ctx, identityID, handle)
+				break handles
+			}
 		}
 	}
 	return nil
+}
+
+// identifierSchemes lists the schemes a network's connector names its users' handles in: the
+// network's own ID, and the connector's own name where it differs, such as X's connector, which
+// reports "twitter:<handle>" (chat-networks.md "X").
+func identifierSchemes(network string) []string {
+	if network == "x" {
+		return []string{"x", "twitter"}
+	}
+	return []string{network}
 }
 
 func (i *Intent) SetProfile(ctx context.Context, data any) error { return nil }

@@ -329,7 +329,11 @@ fun HubScreen(
     PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
         when (hubBackAction) {
             HubBack.ExitEdit -> chrome.railEdit = RailEdit()
-            HubBack.ToGroup -> chrome.pick(railParent(channel, railShown.groups))
+            // The group stays expanded under its own selection (views.md "Channel rail").
+            HubBack.ToGroup -> railParent(channel, railShown.groups)?.let { g ->
+                chrome.saveRailExpanded(chrome.railExpanded + g.key)
+                chrome.pick(g)
+            }
             // One Back closes search, its keyboard and its area, whether the field has focus or not.
             HubBack.ExitSearch -> { session.back(); exitSearch() }
             HubBack.ToInbox -> chrome.pick(null)
@@ -353,6 +357,8 @@ fun HubScreen(
             onLayout = { chrome.saveRailLayout(it) },
             edit = chrome.railEdit,
             onEdit = { chrome.railEdit = it },
+            expanded = chrome.railExpanded,
+            onExpanded = { chrome.saveRailExpanded(it) },
             onNewLabel = { leaveSearchFor(onLabels) },
         )
     }, profileSwipe = profileSwipe) {
@@ -750,6 +756,10 @@ private fun ThreadRow(
                     // GitHub's reason ("Review", "Mention"…) as a small chip (views.md "Hub list").
                     if (thread.githubReason.isNotBlank()) {
                         Box(Modifier.padding(horizontal = 4.dp)) { GitHubChip(thread.githubReason) }
+                    }
+                    // A Google Photos export email (google-photos.md "In the email's conversation").
+                    if (thread.conversationIds.isNotEmpty() || thread.conversationId != 0L) {
+                        GPhotosHubChip(thread.conversationIds + thread.conversationId)
                     }
                     if (thread.pinned) {
                         Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,

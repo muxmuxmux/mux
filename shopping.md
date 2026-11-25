@@ -17,7 +17,7 @@ Shopping adds four Tracking kinds:
 | `order` | one order from one store: its confirmation, shipping and delivery notices, invoices and receipts, cancellation, returns, refunds and seller messages | **Shopping → Orders**, or **Returns** while a return is open |
 | `pricewatch` | one watched product's price-drop alerts (Keepa, camelcamelcamel) | **Shopping → Price watch** |
 | `listing` | one marketplace conversation per ad and person (Kijiji, Craigslist), from the site's relayed reply emails | **Shopping → Marketplace**, beside Facebook Marketplace |
-| `delivery` | a parcel, as before | **Deliveries**, its own group |
+| `delivery` | a parcel, as before | **Shopping → Deliveries** |
 
 ## Orders
 
@@ -80,6 +80,12 @@ its template rules, behind the same [authentication gate](tracking.md#the-authen
   Domain renewals, subscriptions, tickets and permits carry order numbers too and are not
   shopping. A personal mailbox (Gmail, Outlook, iCloud and the like) is never a shop. Shops that
   send through Shopify's mail domain are told apart by their names, so two shops' "#1001" stay apart.
+- **Where the order number is:** a labelled number ("Order #", "Order number:"), for a known store
+  also a bare one in the subject ("Your Example.ca order 1180012345 is confirmed!"), and an order
+  parameter in a link (`?orderId=…`), in the HTML or written out in the text, for shops whose
+  buttons go through a click-tracking redirect. "Order … is confirmed" is Ordered.
+- **Bodies:** a text/plain part that is the HTML source again (some shop templates send their
+  markup as both parts) is read as the HTML part's text, never as markup.
 
 Fixtures for every store are fictional.
 
@@ -119,9 +125,14 @@ its emails, from email only:
 - Only emails that passed the [authentication gate](tracking.md#the-authentication-gate) give
   pictures.
 - Embedded (`cid:`) pictures are read from the email at once.
-- A remote picture is fetched only while **Product pictures from shop emails** is on (Settings →
-  Privacy & security → Email, off by default) or the sender is approved for remote images (see
-  [email.md](email.md#rendering)). Off, the chat uses the embedded pictures or the fallback.
+- A remote picture is fetched only when the user allowed it, in any of three ways:
+  - **Product pictures from shop emails** is on (Settings → Privacy & security → Email, off by
+    default), for every shop email;
+  - the user tapped **Load once** in a view holding that email (see [email.md](email.md#rendering)):
+    the core remembers that one email, so its pictures may be fetched for its order's chat;
+  - the user tapped **Always for this contact** for its sender.
+
+  Otherwise the chat uses the embedded pictures or the fallback.
 - It is fetched only from the email's own image hosts: the sender's domain, or the store's known
   image hosts (for example Amazon's `media-amazon.com`, eBay's `ebayimg.com`, Shopify's
   `cdn.shopify.com` in a Shopify email) **[unverified: the stores' image hosts]**. The fetch is one
@@ -129,15 +140,17 @@ its emails, from email only:
 - The address's query and fragment are dropped before the fetch. An address whose path carries a
   recipient's address or a long opaque token (a per-recipient tracking path) is never fetched.
 - Remote pictures are fetched at the sender-logo poll, never on their own wake-up (see
-  [battery.md](battery.md)), at most 40 a poll. Each is read once and kept locally; one that fails is
-  not tried again.
+  [battery.md](battery.md)), at most 40 a poll, and once right after the user taps **Load once** or
+  **Always for this contact**, while the app is in use. Each is read once and kept locally; one that
+  fails is not tried again.
 
 ## Sidebar and search
 
-- The rail's **Shopping** group holds **Orders**, **Returns**, **Price watch** and **Marketplace**
-  (Facebook Marketplace and the `listing` chats); **Deliveries** stays its own group (see
-  [views.md](views.md#channel-rail)). They use the rail's tracking types (`orders`, `returns`,
-  `pricewatch`, `marketplace`).
+- The rail's **Shopping** group holds **Orders**, **Deliveries** (Tracking's parcels),
+  **Returns**, **Price watch** and **Marketplace** (Facebook Marketplace and the `listing` chats), in
+  that order (see [views.md](views.md#channel-rail)). They use the rail's tracking types (`orders`,
+  `deliveries`, `returns`, `pricewatch`, `marketplace`), and the Shopping group's own entry filters to
+  all of them.
 - Search has **Orders** and **Returns** chips; orders are found by store, order number, item and
   total.
 

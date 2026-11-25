@@ -33,7 +33,7 @@ import kotlinx.serialization.json.put
 // file picker, and reports the network.
 
 @Serializable
-data class GPhotosStats(val photos: Int = 0, val people: Int = 0, val withGeo: Int = 0, val local: Int = 0, val lastTs: Long = 0)
+data class GPhotosStats(val photos: Int = 0, val people: Int = 0, val withGeo: Int = 0, val places: Int = 0, val local: Int = 0, val lastTs: Long = 0)
 
 @Serializable
 data class GPhotosPart(
@@ -57,10 +57,12 @@ data class GPhotosPart(
 data class GPhotosExport(
     val id: String = "",
     val itemId: Long = 0,
+    val conversationId: Long = 0,
     val ts: Long = 0,
     val expires: Long = 0,
     val expired: Boolean = false,
     val links: List<String> = emptyList(),
+    val manage: String = "",
     val parts: Int = 0,
     val done: Int = 0,
 )
@@ -137,12 +139,37 @@ object GPhotosHook {
     var matchPhotos: (() -> Unit)? = null
 }
 
-/** "Google Photos export ready · 6 parts · links expire 1 Dec" (google-photos.md step 2). */
+/**
+ * "Google Photos export ready · 6 parts · links expire 1 Dec" (google-photos.md step 2). An email
+ * that links only the export's Manage page does not say how many parts there are.
+ */
 fun exportLine(e: GPhotosExport, now: Long): String = when {
     e.parts > 0 && e.done >= e.parts -> "Google Photos export read · ${plural(e.parts, "part")}"
     e.expired -> "Links expired on ${shortDate(e.expires)}; ask Takeout for a new export"
-    else -> "Google Photos export ready · ${plural(e.parts, "part")}" +
-        (if (e.done > 0) " · ${e.done} read" else "") + " · links expire ${shortDate(e.expires)}"
+    else -> "Google Photos export ready" + (if (e.parts > 0) " · ${plural(e.parts, "part")}" else "") +
+        (if (e.done > 0) " · ${plural(e.done, "part")} read" else "") + " · links expire ${shortDate(e.expires)}"
+}
+
+private val takeoutArchive = Regex("^https://takeout\\.google\\.com/manage/archive/([A-Za-z0-9_-]+)")
+private val takeoutDownload = Regex("^https://takeout\\.google\\.com/[^?#]*download[^?#]*\\?(.*)$")
+
+/**
+ * A Takeout link from an export email (google-photos.md step 1): the export's Manage page, directly
+ * or as the continue address of Google's account chooser, or a part's download link. Gives the
+ * address the Takeout browser loads and the export's ID, the same ID the core gives the export.
+ */
+fun takeoutLink(url: String): Pair<String, String>? {
+    val u = url.trim().replace("&amp;", "&")
+    if (u.startsWith("https://accounts.google.com/")) {
+        val c = Regex("[?&]continue=([^&#]+)").find(u)?.groupValues?.get(1) ?: return null
+        return takeoutLink(urlDecode(c))
+    }
+    takeoutArchive.find(u)?.let { return it.value to it.groupValues[1] }
+    takeoutDownload.find(u)?.let { m ->
+        val j = Regex("(?:^|&)j=([^&#]+)").find(m.groupValues[1])?.groupValues?.get(1) ?: return null
+        return u to urlDecode(j)
+    }
+    return null
 }
 
 private fun plural(n: Int, one: String) = if (n == 1) "1 $one" else "$n ${one}s"
@@ -193,7 +220,7 @@ fun GooglePhotosPage(api: Api) {
     val media by GPhotosHook.mediaAccess.collectAsState()
     val note by GPhotosHook.note.collectAsState()
     LaunchedEffect(reload) {
-        status = try { api.gphotosStatus() } catch (e: Exception) { e.rethrowCancellation(); error = e.message; status }
+        status = try { api.gphotosStatus().also { GPhotosState.status.value = it } } catch (e: Exception) { e.rethrowCancellation(); error = e.message; status }
     }
     LaunchedEffect(Unit) { api.client.events.collect { if (it.type() == "gphotos.changed") reload++ } }
     fun act(block: suspend () -> Unit) {

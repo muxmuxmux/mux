@@ -127,5 +127,10 @@ fun NotificationsPage(api: Api, nav: SettingsNav) {
             value = missedCalls?.let { if (it) "On" else "Off" }, onClick = { nav.open(Screen.AccountSettings(acc.id)) },
             trailingIcon = SettingsGlyphs.Shortcut)
     }
+    // Each GitHub account's team mentions are set per organisation in its settings.
+    for (acc in accounts.filter { it.network == "github" }) {
+        SettingsRow(settingsItem("github-team-mentions").label, "Set in the ${accountDisplayName(acc)} account's settings",
+            onClick = { nav.open(Screen.AccountSettings(acc.id)) }, trailingIcon = SettingsGlyphs.Shortcut)
+    }
     SettingsLinkRow("replies-in-notifications", nav, value = replies?.let { if (it.system || (it.learned && it.notifications)) "On" else "Off" })
 }

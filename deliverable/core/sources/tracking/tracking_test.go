@@ -91,6 +91,8 @@ type fixture struct {
 	logos map[string]string
 	// inline are the next HTML email's embedded images, by Content-ID.
 	inline map[string][]byte
+	// altPlain is the next HTML email's text/plain alternative, as the shop sent it.
+	altPlain string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -143,7 +145,11 @@ func (f *fixture) email(at time.Time, from, name, subject, text, html, auth stri
 	raw.WriteString("Authentication-Results: mx.google.com; dmarc=pass header.from=" + strings.SplitN(from, "@", 2)[1] + "\r\n")
 	raw.WriteString("From: " + name + " <" + from + ">\r\nTo: alice@example.com\r\nSubject: " + subject + "\r\nMessage-ID: " + id +
 		"\r\nDate: " + at.Format(time.RFC1123Z) + "\r\nMIME-Version: 1.0\r\n")
-	if html != "" && len(f.inline) > 0 {
+	if html != "" && f.altPlain != "" {
+		raw.WriteString("Content-Type: multipart/alternative; boundary=\"a1\"\r\n\r\n--a1\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" +
+			f.altPlain + "\r\n--a1\r\nContent-Type: text/html; charset=utf-8\r\n\r\n" + html + "\r\n--a1--\r\n")
+		f.altPlain = ""
+	} else if html != "" && len(f.inline) > 0 {
 		raw.WriteString("Content-Type: multipart/related; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: text/html; charset=utf-8\r\n\r\n" + html + "\r\n")
 		for cid, data := range f.inline {
 			raw.WriteString("--b1\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <" + cid + ">\r\n\r\n" +

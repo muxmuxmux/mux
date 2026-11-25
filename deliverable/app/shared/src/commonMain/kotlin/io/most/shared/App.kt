@@ -123,6 +123,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     val graph = rememberGraphState(api)
     // The colour or one-colour network icons, as last chosen (views.md "Network branding").
     androidx.compose.runtime.LaunchedEffect(api) { NetworkLogos.load(api) }
+    // Google Photos exports: the hub chips, the import bars and Settings share one status.
+    GPhotosStatusSync(api)
     // Notification taps arrive here whether the app was open, in the background or starting.
     androidx.compose.runtime.LaunchedEffect(Unit) {
         AppNavigation.requests.collect { r ->

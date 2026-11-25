@@ -52,6 +52,12 @@ func requestLink(network, portalID string, peer store.Peer) string {
 		if portalID != "" && !strings.ContainsAny(portalID, "/?#") {
 			return "https://x.com/messages/" + url.PathEscape(portalID)
 		}
+	case "reddit":
+		// The portal ID is the room's Matrix ID on Reddit's chat server, the same link the polled
+		// chat request carries (networks/reddit.go), so it outlives the request.
+		if strings.HasPrefix(portalID, "!") {
+			return "https://chat.reddit.com/room/" + url.PathEscape(portalID)
+		}
 	case "discord":
 		if allDigits.MatchString(portalID) {
 			return "https://discord.com/channels/@me/" + portalID
@@ -100,7 +106,7 @@ func (c *Core) conversationRequestLink(conv *store.Conversation) string {
 // groupLinkNetworks are the networks whose group thread has a link of its own, built from the
 // portal ID alone (views.md "Open in app"). WhatsApp, Telegram and Discord servers have no public
 // link to a group by its ID.
-var groupLinkNetworks = map[string]bool{"messenger": true, "instagram": true, "linkedin": true, "x": true}
+var groupLinkNetworks = map[string]bool{"messenger": true, "instagram": true, "linkedin": true, "x": true, "reddit": true}
 
 // chatLink is a conversation's Open in app link (views.md "Open in app"): a 1:1 chat's is its
 // request link, a group's only where the portal ID names the thread, an email thread's the Gmail

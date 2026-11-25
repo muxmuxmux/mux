@@ -77,7 +77,12 @@ fun EmailImagesBanner(api: Api, scope: RemoteImagesScope) {
         Text(error ?: "Remote images are blocked", style = MaterialTheme.typography.labelMedium,
             color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSecondaryContainer,
             modifier = Modifier.weight(1f))
-        TextButton(onClick = { scope.loadOnceHere() }) { Text("Load once", style = MaterialTheme.typography.labelMedium) }
+        TextButton(onClick = {
+            val items = blocked.toList()
+            scope.loadOnceHere()
+            // The core remembers these emails, so a shop email's product pictures load for its order.
+            co.launch { try { api.emailRemoteImagesOnce(items) } catch (e: Exception) { e.rethrowCancellation() } }
+        }) { Text("Load once", style = MaterialTheme.typography.labelMedium) }
         TextButton(onClick = {
             val items = blocked.toList()
             co.launch {

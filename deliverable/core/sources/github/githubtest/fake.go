@@ -96,6 +96,10 @@ type Server struct {
 	RepoInvites []*RepoInvite
 	OrgInvites  []string
 	Answered    []string
+	// Teams are the user's teams as "org/slug"; TeamsForbidden answers /user/teams with 403, as
+	// for a token without the scope to list them.
+	Teams          []string
+	TeamsForbidden bool
 }
 
 // RepoInvite is one pending repository invitation.
@@ -293,6 +297,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		writeJSON(w, 404, map[string]string{"message": "Not Found"})
+	case p == "/user/teams" && r.Method == http.MethodGet:
+		if s.TeamsForbidden {
+			writeJSON(w, http.StatusForbidden, map[string]string{"message": "Resource not accessible by personal access token"})
+			return
+		}
+		out := []any{}
+		for _, t := range s.Teams {
+			org, slug, _ := strings.Cut(t, "/")
+			out = append(out, map[string]any{"slug": slug, "name": strings.ToUpper(slug[:1]) + slug[1:], "organization": map[string]any{"login": org}})
+		}
+		writeJSON(w, 200, out)
 	case p == "/user/memberships/orgs" && r.Method == http.MethodGet:
 		out := []any{}
 		for _, org := range s.OrgInvites {

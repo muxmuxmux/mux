@@ -102,6 +102,24 @@ func TestOrdersWithNothingShippedAreNotShopping(t *testing.T) {
 	}
 }
 
+func TestBareOrderNumbers(t *testing.T) {
+	o := oneOrder(t, shopEmail("costco@orders.costco.ca", "Costco", "Your Costco.ca order 1180012345 is confirmed!",
+		"Thank you for ordering!\nView order details (https://www.costco.ca/OrderStatusDetailsView?orderId=1180012345)", ""))
+	if o.Order != "1180012345" || o.Status != StageOrdered {
+		t.Fatalf("subject: %+v", o.Details)
+	}
+	// Only the text's order page names it, the subject not.
+	o = oneOrder(t, shopEmail("costco@orders.costco.ca", "Costco", "Thanks for ordering",
+		"Thank you for your order!\nView order details (https://www.costco.ca/OrderStatusDetailsView?orderId=1180054321)", ""))
+	if o.Order != "1180054321" {
+		t.Fatalf("text address: %+v", o.Details)
+	}
+	// Another sender's subject with a bare number is no order.
+	if fs := only(shopEmail("news@example.com", "Example", "Your order 12345678 is confirmed!", "Thanks!", ""), KindOrder); len(fs) != 0 {
+		t.Fatalf("unknown sender: %+v", fs)
+	}
+}
+
 func TestShopifyTemplate(t *testing.T) {
 	html := `<img src="https://cdn.shopify.com/s/files/1/0000/0001/files/logo.png"><a href="https://shop.example.com/12345/orders/0123456789abcdef0123456789abcdef">View your order</a>`
 	text := "Thank you for your purchase!\nOrder #1001\nGround Coffee × 2\nTravel Mug × 1\nTotal $46.00 CAD"

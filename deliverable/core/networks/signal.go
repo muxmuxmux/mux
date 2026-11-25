@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"time"
 
 	signal "go.mau.fi/mautrix-signal/pkg/connector"
 	"maunium.net/go/mautrix/bridgev2"
@@ -15,7 +16,10 @@ import (
 const SignalQRInstructions = "On your phone, open Signal, go to Settings → Linked devices → Link a new device, and scan this code."
 
 func init() {
-	register(&Network{ID: "signal", DisplayName: "Signal", New: newSignal, Reset: resetSignal,
+	register(&Network{ID: "signal", DisplayName: "Signal", New: newSignal, Wake: wakeSignal, Reset: resetSignal,
+		// The check runs when the phone wakes and beside other networks' keepalives; Signal asks
+		// for no scheduled keepalive of its own, so linking it adds no wake-ups (battery.md).
+		KeepaliveWanted: func(*bridgev2.UserLogin) bool { return false },
 		// Only the linked-device QR login: most is a secondary device, like Signal Desktop. Any
 		// flow upstream may add, such as registering most as the primary device, which would move
 		// the user's number off their phone, stays hidden and is refused (safety.md).
@@ -77,6 +81,36 @@ func adjustSignalStep(step *bridgev2.LoginStep) {
 	if step.StepID == signal.LoginStepQR {
 		step.Instructions = SignalQRInstructions
 	}
+}
+
+// signalKeepaliveWait is how long a wake-up keepalive may go unanswered before the check reports it.
+const signalKeepaliveWait = 8 * time.Second
+
+// wakeSignal sends one keepalive request (GET /v1/keepalive, the request Signal's own clients send
+// on the websocket) on the login's authenticated websocket. While the phone sleeps, signalmeow's
+// 30-second ping does not run, so the server may have dropped the socket unnoticed; an unanswered
+// keepalive lets the core reset it (chat-networks.md "Signal").
+func wakeSignal(ctx context.Context, login *bridgev2.UserLogin) WakeResult {
+	sc, ok := login.Client.(*signal.SignalClient)
+	if !ok || sc.Client == nil || !sc.Client.IsLoggedIn() || sc.Client.AuthedWS == nil || !sc.Client.AuthedWS.IsConnected() {
+		return WakeResult{}
+	}
+	return signalKeepalive(ctx, func(ctx context.Context) error {
+		_, err := sc.Client.AuthedWS.SendRequest(ctx, "GET", "/v1/keepalive", nil, nil)
+		return err
+	})
+}
+
+// signalKeepalive runs one keepalive with the check's wait: answered, or the whole check ran out
+// of time (the phone went back to sleep) is checked; an error within the wait is unanswered.
+func signalKeepalive(ctx context.Context, send func(context.Context) error) WakeResult {
+	kctx, cancel := context.WithTimeout(ctx, signalKeepaliveWait)
+	err := send(kctx)
+	cancel()
+	if err == nil || ctx.Err() != nil {
+		return WakeResult{Checked: true}
+	}
+	return WakeResult{Checked: true, Unanswered: true}
 }
 
 // resetSignal makes signalmeow drop its websockets and reconnect on its own.

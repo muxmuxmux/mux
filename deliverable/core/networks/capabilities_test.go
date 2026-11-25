@@ -25,7 +25,7 @@ func TestEveryNetworkDeclaresEveryCapability(t *testing.T) {
 			t.Errorf("%s: Wake hook set = %v, but Caps.Wake.Supported = %v", id, n.Wake != nil, n.Caps.Wake.Supported)
 		}
 		if n.Reset != nil && n.Wake == nil {
-			t.Logf("%s registers Reset without Wake: the core never calls it (networks.md \"Known gaps\")", id)
+			t.Errorf("%s registers Reset without Wake: the core resets only logins whose wake check went unanswered, so it would never run", id)
 		}
 		if (n.Requests != nil || n.AcceptMessageRequest != nil) && !n.Caps.Requests.Supported {
 			t.Errorf("%s registers a requests hook but Caps.Requests says No", id)
@@ -71,8 +71,8 @@ func TestAppNetworkSpecsListEveryNetwork(t *testing.T) {
 }
 
 func TestBroadcastRefusal(t *testing.T) {
-	for _, id := range []string{"discord", "x", "irc", "line", "googlechat"} {
-		if _, ok := registry[id]; ok && BroadcastRefusal(id) == "" {
+	for _, id := range []string{"discord", "x", "irc", "line", "googlechat", "bonjour", "bitchat", "localsend", "kdeconnect"} {
+		if BroadcastRefusal(id) == "" {
 			t.Errorf("%s must refuse broadcasts (outbound.md \"Ban safety\")", id)
 		}
 	}

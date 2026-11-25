@@ -30,7 +30,7 @@ const (
 	AccountID = Network + ":device"
 	prefScope = "tracking"
 	// backfillVersion is bumped when detection improves enough to read the window again.
-	backfillVersion = "7"
+	backfillVersion = "8"
 	scanBatch       = 400
 )
 
@@ -442,7 +442,9 @@ func (e *Engine) read(s *source) Read {
 				// Detection reads the whole message: the stored text drops what looks like a
 				// signature or quoted history, where shops often put the tracking number.
 				full := strings.TrimSpace(parsed.PlainText)
-				if full == "" {
+				if full == "" || looksHTML(full) {
+					// No plain part, or one that is the HTML source again (a shop's template
+					// sending its markup as text/plain): the HTML part's text.
 					text, quoted := gmail.Strip("", parsed.HTML)
 					full = strings.TrimSpace(text + "\n" + quoted)
 				}
@@ -497,6 +499,13 @@ func (e *Engine) readPictures(s *source, in *trk.Input, parsed *gmail.Parsed, fs
 			s.inline[ref.CID] = part.Data
 		}
 	}
+}
+
+// looksHTML reports whether a text/plain body is HTML markup: a document or table tags early on.
+func looksHTML(s string) bool {
+	head := strings.ToLower(s[:min(len(s), 2000)])
+	return strings.Contains(head, "<html") || strings.Contains(head, "<!doctype html") ||
+		strings.Count(head, "<td")+strings.Count(head, "<table")+strings.Count(head, "<div") >= 3
 }
 
 func firstLine(s string) string {

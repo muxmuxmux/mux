@@ -12,20 +12,23 @@ import (
 var (
 	flightNumRe   = regexp.MustCompile(`^([A-Z][A-Z0-9]|[A-Z0-9][A-Z])\s?(\d{1,4})$`)
 	amazonOrderRe = regexp.MustCompile(`\b(\d{3}-\d{7}-\d{7})\b`)
-	orderNumRe    = regexp.MustCompile(`(?i)\border\s*(?:#|number|no\.?|num\.?|id)\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{4,19})\b`)
-	quotedItemRe  = regexp.MustCompile(`(?i)^(?:shipped|delivered|ordered|out for delivery|arriving[^:]*|delivery update|now arriving[^:]*):\s*[“"]([^”"]{2,})[”"]?(?:\s+and\s+(\d+)\s+more\s+items?)?`)
-	itemLineRe    = regexp.MustCompile(`(?im)^\s*(?:item|ordered|product)\s*:\s*(.{3,80})$`)
-	pnrRe         = regexp.MustCompile(`(?i:\b(?:booking\s+(?:reference|ref\.?|code|number)|confirmation\s+(?:code|number|#)|record\s+locator|reservation\s+(?:code|number)|pnr|airline\s+confirmation)(?:\s+(?:is|number|code))?)\s*[:#-]?\s*([A-Z0-9]{6})\b`)
-	seatRe        = regexp.MustCompile(`(?i)\bseats?\s*:?\s*(\d{1,2}[A-K])\b`)
-	terminalRe    = regexp.MustCompile(`(?i)\bterminal\s*:?\s*([0-9A-Z]{1,3})\b`)
-	gateRe        = regexp.MustCompile(`(?i)\bgate\s*:?\s*([A-Z]?\d{1,3}[A-Z]?)\b`)
-	passengerRe   = regexp.MustCompile(`(?im)^\s*(?:passenger|traveller|traveler)(?:\s+name)?s?\s*:\s*([A-Za-z][A-Za-z .,'\-]{2,60})$`)
-	baggageRe     = regexp.MustCompile(`(?i)\b(\d\s+(?:checked\s+)?bags?(?:\s+checked)?|(?:baggage|bags?)\s*:\s*[^\n]{2,40})`)
-	routeRe       = regexp.MustCompile(`\b([A-Z]{3})\s*(?:→|->|–|-|—|to|>)\s*([A-Z]{3})\b`)
-	parenCodeRe   = regexp.MustCompile(`\(([A-Z]{3})\)`)
-	referenceRe   = regexp.MustCompile(`(?i)\breference\s*(?:number|no\.?|#)?\s*(?:\(s\))?\s*[:#]?\s*#?([A-Z0-9][A-Z0-9-]{3,29})\b`)
-	shipperRe     = regexp.MustCompile(`(?im)^\s*(?:shipper|shipped by|shipped from|sender|from)\s*:?\s*\n?\s*([^\n:]{2,60})$`)
-	arrivingRe    = regexp.MustCompile(`(?i)\b(?:arriving|arrives|estimated delivery(?: date)?|expected delivery(?: date)?|delivery estimate|delivery by|guaranteed delivery)\s*:?\s*(?:on\s+|by\s+)?(today|tomorrow|[^\n.]{3,40})`)
+	// subjectOrderRe is a known shop's subject naming its order bare: "Your order 1180012345 is
+	// confirmed!", "Your Example.ca order 1180012345 has shipped!".
+	subjectOrderRe = regexp.MustCompile(`(?i)\border\s+#?\s?(\d{6,14})\b`)
+	orderNumRe     = regexp.MustCompile(`(?i)\border\s*(?:#|number|no\.?|num\.?|id)\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{4,19})\b`)
+	quotedItemRe   = regexp.MustCompile(`(?i)^(?:shipped|delivered|ordered|out for delivery|arriving[^:]*|delivery update|now arriving[^:]*):\s*[“"]([^”"]{2,})[”"]?(?:\s+and\s+(\d+)\s+more\s+items?)?`)
+	itemLineRe     = regexp.MustCompile(`(?im)^\s*(?:item|ordered|product)\s*:\s*(.{3,80})$`)
+	pnrRe          = regexp.MustCompile(`(?i:\b(?:booking\s+(?:reference|ref\.?|code|number)|confirmation\s+(?:code|number|#)|record\s+locator|reservation\s+(?:code|number)|pnr|airline\s+confirmation)(?:\s+(?:is|number|code))?)\s*[:#-]?\s*([A-Z0-9]{6})\b`)
+	seatRe         = regexp.MustCompile(`(?i)\bseats?\s*:?\s*(\d{1,2}[A-K])\b`)
+	terminalRe     = regexp.MustCompile(`(?i)\bterminal\s*:?\s*([0-9A-Z]{1,3})\b`)
+	gateRe         = regexp.MustCompile(`(?i)\bgate\s*:?\s*([A-Z]?\d{1,3}[A-Z]?)\b`)
+	passengerRe    = regexp.MustCompile(`(?im)^\s*(?:passenger|traveller|traveler)(?:\s+name)?s?\s*:\s*([A-Za-z][A-Za-z .,'\-]{2,60})$`)
+	baggageRe      = regexp.MustCompile(`(?i)\b(\d\s+(?:checked\s+)?bags?(?:\s+checked)?|(?:baggage|bags?)\s*:\s*[^\n]{2,40})`)
+	routeRe        = regexp.MustCompile(`\b([A-Z]{3})\s*(?:→|->|–|-|—|to|>)\s*([A-Z]{3})\b`)
+	parenCodeRe    = regexp.MustCompile(`\(([A-Z]{3})\)`)
+	referenceRe    = regexp.MustCompile(`(?i)\breference\s*(?:number|no\.?|#)?\s*(?:\(s\))?\s*[:#]?\s*#?([A-Z0-9][A-Z0-9-]{3,29})\b`)
+	shipperRe      = regexp.MustCompile(`(?im)^\s*(?:shipper|shipped by|shipped from|sender|from)\s*:?\s*\n?\s*([^\n:]{2,60})$`)
+	arrivingRe     = regexp.MustCompile(`(?i)\b(?:arriving|arrives|estimated delivery(?: date)?|expected delivery(?: date)?|delivery estimate|delivery by|guaranteed delivery)\s*:?\s*(?:on\s+|by\s+)?(today|tomorrow|[^\n.]{3,40})`)
 )
 
 // stageOfText reads the delivery stage a piece of text states; "" when none.
@@ -101,6 +104,8 @@ func deliveryRules(in *Input) []Finding {
 			f.Store, f.StoreKey = "Amazon", "amazon"
 		}
 	} else if m := orderNumRe.FindStringSubmatch(text); m != nil && hasDigit(m[1]) && f.StoreKey != "" {
+		f.Order = m[1]
+	} else if m := subjectOrderRe.FindStringSubmatch(in.Subject); m != nil && store != nil {
 		f.Order = m[1]
 	} else if links.Order != "" && f.StoreKey != "" {
 		f.Order = links.Order

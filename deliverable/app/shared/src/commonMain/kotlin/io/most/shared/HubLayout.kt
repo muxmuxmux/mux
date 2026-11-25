@@ -142,6 +142,9 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
         private set
     /** The rail's edit mode; not remembered. */
     var railEdit by mutableStateOf(RailEdit())
+    /** The keys of the rail's expanded groups (views.md "Channel rail"), a global preference. */
+    var railExpanded by mutableStateOf(emptySet<String>())
+        private set
     /** True once the remembered preferences were read (or failed to). */
     var loaded by mutableStateOf(false)
         private set
@@ -154,8 +157,9 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
         try {
             val p = api.prefs()
             rail.snapTo(p[RAIL_OPEN] == "1")
-            pendingChannel = p[CHANNEL]?.ifBlank { null }
+            pendingChannel = p[CHANNEL]?.ifBlank { null }?.let(::migrateRailKey)
             railLayout = RailLayout.decode(p[RAIL_LAYOUT])
+            railExpanded = decodeRailExpanded(p[RAIL_EXPANDED])
         } catch (e: Exception) {
             e.rethrowCancellation()
         } finally {
@@ -174,6 +178,13 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
         if (l == railLayout) return
         railLayout = l
         save(RAIL_LAYOUT, l.encode())
+    }
+
+    /** Saves which of the rail's groups are expanded. */
+    fun saveRailExpanded(keys: Set<String>) {
+        if (keys == railExpanded) return
+        railExpanded = keys
+        save(RAIL_EXPANDED, encodeRailExpanded(keys))
     }
 
     /**
@@ -203,6 +214,7 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
         const val RAIL_OPEN = "hub.rail_open"
         const val CHANNEL = "hub.channel"
         const val RAIL_LAYOUT = "hub.rail_layout"
+        const val RAIL_EXPANDED = "hub.rail_expanded"
     }
 }
 

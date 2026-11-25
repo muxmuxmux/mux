@@ -160,8 +160,21 @@ func linkHints(html, text string) LinkHints {
 			h.Parcels = append(h.Parcels, Parcel{Carrier: carrier, Number: n})
 		}
 	}
+	if h.Order == "" {
+		// A shop whose buttons go through a click-tracking redirect still writes its order page's
+		// address in the plain text: "…/OrderStatusDetailsView?orderId=1180012345".
+		for _, m := range textOrderParamRe.FindAllStringSubmatch(text, 5) {
+			if v := m[1]; hasDigit(v) {
+				h.Order = v
+				break
+			}
+		}
+	}
 	return h
 }
+
+// textOrderParamRe is an order parameter in an address written out in the text.
+var textOrderParamRe = regexp.MustCompile(`(?i)https?://[^\s)>"]*[?&](?:order[_-]?(?:id|number|no|num)|orderid|ordernumber)=([A-Za-z0-9-]{5,25})\b`)
 
 func isDigits(s string) bool {
 	for _, r := range s {

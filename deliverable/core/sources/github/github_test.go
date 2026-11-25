@@ -37,6 +37,7 @@ type testSink struct {
 	mu       sync.Mutex
 	added    []*store.Item
 	notified int
+	alerted  []int64 // the conversation of each item that notified
 	states   []string
 }
 
@@ -46,6 +47,7 @@ func (s *testSink) ItemAdded(_ context.Context, it *store.Item, notify bool) {
 	s.added = append(s.added, it)
 	if notify {
 		s.notified++
+		s.alerted = append(s.alerted, it.ConversationID)
 	}
 }
 func (s *testSink) ItemChanged(context.Context, int64, string) {}

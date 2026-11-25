@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -227,11 +228,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             EmailImagesBanner(api, emailImages)
             // A tracking chat's card floats over the timeline, collapsed to one line (tracking.md "Collapsed and expanded").
             val pinned = trackingCard.card?.takeIf { conv?.network == TrackingNetwork }
+            // A Google Photos export email's import bar (google-photos.md "In the email's conversation").
+            val gphotosStatus by GPhotosState.status.collectAsState()
+            val exportHere = pinned == null && exportOf(gphotosStatus, listOf(conversationId)) != null
             Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState, reverseLayout = true,
                 // Space between the last message and the composer (views.md "Composer"), and under the pinned card.
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp, top = if (pinned != null) TrackingPillClearance else 0.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp, top = if (pinned != null) TrackingPillClearance else if (exportHere) GPhotosBarClearance else 0.dp),
                 modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) { keyedRows(rowKeys) {
@@ -288,6 +292,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }
             } }
+            if (exportHere) GPhotosExportBar(api, conversationId, Modifier.align(Alignment.TopCenter))
             pinned?.let { card ->
                 TrackingPinnedCard(card, trackingPill, Modifier.align(Alignment.TopCenter)) {
                     if (card.kind == "trip") TripCard(api, card, onOpenConversation, onChanged = {}, onError = { error = it }, embedded = true)
