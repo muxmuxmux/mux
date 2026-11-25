@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.coroutines.launch
 
 // The Graph page (graph.md "Graph page"): everyone linked, as one live picture.
 
@@ -73,9 +74,14 @@ data class GraphNetworkLink(val a: Long = 0, val b: Long = 0, val weight: Double
 @Serializable
 data class GraphNetworkCircle(val id: Long = 0, val name: String = "", val count: Int = 0)
 
+/** The user, for Show me (graph.md "Show me"): the self person to draw and their links to the people sent (a is the user). */
+@Serializable
+data class GraphMe(val person: GraphPerson = GraphPerson(), val links: List<GraphNetworkLink> = emptyList())
+
 @Serializable
 data class GraphNetwork(val state: String = "off", val nodes: List<GraphNetworkNode> = emptyList(),
-    val links: List<GraphNetworkLink> = emptyList(), val total: Int = 0, val circles: List<GraphNetworkCircle> = emptyList())
+    val links: List<GraphNetworkLink> = emptyList(), val total: Int = 0, val circles: List<GraphNetworkCircle> = emptyList(),
+    val me: GraphMe? = null)
 
 suspend fun Api.graphNetwork(limit: Int = 0, unlinked: Boolean = false): GraphNetwork =
     client.request("graph.network", buildJsonObject { put("limit", limit); if (unlinked) put("unlinked", true) })
@@ -107,13 +113,33 @@ object GraphNetworkPrefetch {
     }
 }
 
-/** The force graph's people and links for the network, sizes by how connected each person is. */
-fun forceDataOf(net: GraphNetwork): Pair<List<ForceNode>, List<ForceLink>> {
+/**
+ * The force graph's people and links for the (filtered) network, sizes by how connected each person
+ * is. With [showMe] (graph.md "Show me"), the user is added as one You node, linked to the people
+ * drawn by their links of at least [minStrength]; the people and their own links stay as they are.
+ */
+fun forceDataOf(net: GraphNetwork, showMe: Boolean = false, minStrength: Int = 0): Pair<List<ForceNode>, List<ForceLink>> {
     val maxS = net.nodes.maxOfOrNull { it.strength }?.coerceAtLeast(0.1) ?: 1.0
     val nodes = net.nodes.map { ForceNode(it.person.id, it.person.name, it.person.avatar, it.circle, (it.strength / maxS).toFloat()) }
     val links = net.links.map { ForceLink(it.a, it.b, it.weight.toFloat()) }
-    return nodes to links
+    val me = net.me?.takeIf { showMe } ?: return nodes to links
+    val ids = nodes.mapTo(HashSet()) { it.id }
+    // Every self person is this one node; a self person is never sent as a person, and never drawn as one.
+    if (me.person.id in ids) return nodes to links
+    val you = ForceNode(me.person.id, me.person.name, me.person.avatar, MeGroup, 1f, me = true)
+    val mine = me.links.filter { it.b in ids && it.b != me.person.id && it.weight >= minStrength }.distinctBy { it.b }
+        .map { ForceLink(me.person.id, it.b, it.weight.toFloat()) }
+    return (nodes + you) to (links + mine)
 }
+
+/** The You node's circle: its own, never a real circle's (whose IDs are person IDs or -1). */
+const val MeGroup = Long.MIN_VALUE
+
+/** The Show me switch's key in the app's settings (graph.md "Show me"): "0" for off, on by default. */
+const val ShowMePrefKey = "graph.me"
+
+/** Show me from its saved value: on unless turned off. */
+fun showMeOf(saved: String?): Boolean = saved != "0"
 
 /** The rail's Graph: three linked dots. */
 val NetworkGlyph: ImageVector = ImageVector.Builder("graph_network", 24.dp, 24.dp, 24f, 24f).apply {
@@ -142,6 +168,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     var searchText by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val controller = remember { ForceGraphController() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val shareState = remember { ShareState() }
     val shareLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     // The people with no link, fetched only once the minimum link strength goes to 0.
@@ -149,6 +176,8 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     // The Advanced sliders' changes, kept in the global prefs.
     var overrides by remember { mutableStateOf(ForceOverrides()) }
     var overridesLoaded by remember { mutableStateOf(false) }
+    // Show me (graph.md "Show me"): on by default, kept in the global prefs.
+    var showMe by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         if (net == null) net = runCatching { api.graphNetwork() }.onFailure { failed = true }.getOrNull()?.also { if (it.state == "on") GraphNetworkPrefetch.put(it) }
         // A person marked as the user (or unmarked) leaves or rejoins the network; an unchanged
@@ -162,7 +191,9 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
         }
     }
     LaunchedEffect(Unit) {
-        overrides = ForceOverrides.decode(runCatching { api.prefs(0)[ForceOverrides.PrefKey] }.getOrNull())
+        val prefs = runCatching { api.prefs(0) }.getOrNull().orEmpty()
+        overrides = ForceOverrides.decode(prefs[ForceOverrides.PrefKey])
+        showMe = showMeOf(prefs[ShowMePrefKey])
         overridesLoaded = true
     }
     LaunchedEffect(overrides) {
@@ -191,7 +222,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     // (so moving Spacing keeps the same people and simulation).
                     val people = filters.people
                     val shown = remember(n, people) { applyNetworkFilters(n, people) }
-                    val (nodes, links) = remember(shown) { forceDataOf(shown) }
+                    val (nodes, links) = remember(shown, showMe) { forceDataOf(shown, showMe, filters.minStrength) }
                     // As the user types, only the people whose name matches stay prominent.
                     val matches = remember(shown, searchOpen, searchText) { if (searchOpen) searchHighlight(shown.nodes, searchText) else null }
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
@@ -238,7 +269,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                         MapControlButton("Fit all", enabled = true, onClick = { controller.fitAll() }) { Icon(FitGlyph, null, Modifier.size(22.dp)) }
                     }
                     picked?.takeIf { !shareState.framing }?.let { p ->
-                        val linked = remember(p, shown) { shown.links.count { it.a == p.id || it.b == p.id } }
+                        val linked = remember(p, links) { links.count { it.a == p.id || it.b == p.id } }
                         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(end = clearEnd, bottom = clearBottom)
                             .padding(start = 12.dp, end = 72.dp, bottom = 12.dp)
                             .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)).padding(12.dp),
@@ -246,7 +277,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                             Avatar(p.name, "", p.avatar, api, size = 40)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(if (p.me) "You" else p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(if (linked == 1) "1 connection here" else "$linked connections here",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -255,7 +286,11 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                         }
                     }
                     if (panel.open && !shareState.framing) NetworkFilterPanel(n, filters, panel, onChange = { filters = it },
-                        auto = ForceParams.auto(nodes.size), overrides = overrides, onOverrides = { overrides = it })
+                        auto = ForceParams.auto(nodes.size), overrides = overrides, onOverrides = { overrides = it },
+                        showMe = showMe, onShowMe = { on ->
+                            showMe = on
+                            scope.launch { try { api.setPref(0, ShowMePrefKey, if (on) "1" else "0") } catch (e: Exception) { e.rethrowCancellation() } }
+                        })
                     ShareFraming(shareState, shareLayer, "most graph", onError = { error = it })
                 }
             }
@@ -272,7 +307,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
 @Composable
 fun androidx.compose.foundation.layout.BoxScope.NetworkFilterPanel(net: GraphNetwork, f: NetworkFilters, panel: FilterPanelState,
     onChange: (NetworkFilters) -> Unit, auto: ForceParams = ForceParams.auto(net.nodes.size), overrides: ForceOverrides = ForceOverrides(),
-    onOverrides: (ForceOverrides) -> Unit = {}) {
+    onOverrides: (ForceOverrides) -> Unit = {}, showMe: Boolean = false, onShowMe: (Boolean) -> Unit = {}) {
     var advancedOpen by remember { mutableStateOf(false) }
     val choices = remember(net) { filterChoices(net) }
     val profiles = LocalProfiles.current?.profiles.orEmpty()
@@ -352,7 +387,18 @@ fun androidx.compose.foundation.layout.BoxScope.NetworkFilterPanel(net: GraphNet
                 Text("Advanced (experimental)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 Text(if (advancedOpen) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
-            if (advancedOpen) AdvancedForceSliders(auto, overrides, onOverrides)
+            if (advancedOpen) {
+                // Show me (graph.md "Show me"): the user as one You node, on by default.
+                Row(Modifier.fillMaxWidth().clickable(enabled = net.me != null) { onShowMe(!showMe) }, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Show me", style = MaterialTheme.typography.labelLarge)
+                        Text("You, linked to the people you know directly.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.Switch(checked = showMe, enabled = net.me != null, onCheckedChange = onShowMe)
+                }
+                AdvancedForceSliders(auto, overrides, onOverrides)
+            }
             Spacer(Modifier.height(12.dp))
         }
         }

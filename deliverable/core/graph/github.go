@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -110,6 +111,16 @@ func (g *Graph) linkGitHub(ctx context.Context, n *network, link func(x, y int64
 				if size <= github.BigRepo {
 					sort.Strings(logins)
 					w := ghRepoWeight(size)
+					// The user's own co-contributors (graph.md "Links to the user").
+					if mine, ok := d.People[me]; ok && (mine.Commits > 0 || mine.PRs > 0) {
+						for _, login := range logins {
+							ww := w
+							if apart(mine, d.People[login]) {
+								ww /= 2
+							}
+							n.linkMe(person[login], EdgeGHRepo, ww, 3, d.Name)
+						}
+					}
 					for i := range logins {
 						for j := i + 1; j < len(logins); j++ {
 							x, y := person[logins[i]], person[logins[j]]
@@ -124,6 +135,13 @@ func (g *Graph) linkGitHub(ctx context.Context, n *network, link func(x, y int64
 			}
 			for _, r := range d.Reviews {
 				if r.By == me || r.Of == me {
+					other := r.By
+					if other == me {
+						other = r.Of
+					}
+					if other != me {
+						n.linkMe(person[other], EdgeGHReview, 0.5*float64(r.Count), 3, d.Name)
+					}
 					continue
 				}
 				link(person[r.By], person[r.Of], EdgeGHReview, 0.5*float64(r.Count), 3, d.Name)
@@ -141,6 +159,10 @@ func (g *Graph) linkGitHub(ctx context.Context, n *network, link func(x, y int64
 				}
 				sort.Slice(members, func(i, j int) bool { return members[i] < members[j] })
 				w := ghOrgWeight(len(o.Members))
+				// The organizations are the user's own.
+				for _, m := range members {
+					n.linkMe(m, EdgeGHOrg, w, 1, o.Login)
+				}
 				for i := range members {
 					for j := i + 1; j < len(members); j++ {
 						link(members[i], members[j], EdgeGHOrg, w, 1, o.Login)
@@ -152,6 +174,15 @@ func (g *Graph) linkGitHub(ctx context.Context, n *network, link func(x, y int64
 					continue
 				}
 				w := ghTeamWeight(len(t.Members))
+				if slices.Contains(t.Members, me) {
+					seen := map[int64]bool{}
+					for _, m := range t.Members {
+						if p := person[m]; m != me && !seen[p] {
+							seen[p] = true
+							n.linkMe(p, EdgeGHTeam, w, 1.5, "@"+o.Login+"/"+t.Slug)
+						}
+					}
+				}
 				for i := range t.Members {
 					for j := i + 1; j < len(t.Members); j++ {
 						if t.Members[i] == me || t.Members[j] == me {
@@ -177,6 +208,11 @@ func (g *Graph) linkGitHub(ctx context.Context, n *network, link func(x, y int64
 		for i := range members {
 			for j := i + 1; j < len(members); j++ {
 				link(members[i], members[j], EdgeGHThread, 0.25, 1.5, title)
+			}
+		}
+		if self, others := n.splitSelf(members); self {
+			for _, o := range others {
+				n.linkMe(o, EdgeGHThread, 0.25, 1.5, title)
 			}
 		}
 	})

@@ -785,6 +785,40 @@ picture, for fun and for seeing one's circles at a glance.
   the people drawn and shows its value; a change applies live and wakes the picture gently.
   **Reset to auto** drops every change. Changes are kept in the app's settings (`graph.physics`)
   and survive restarts.
+- **Show me** (a switch in the Advanced group, **on by default**) adds the user to the picture as
+  one node, **You**. Turned off, the page is exactly as without it. On:
+  - there is a single You node with the user's own picture (the self person's, as on their own
+    profile; their initial without one), 1.45 times a least connected face, in a double ring in the
+    text colour rather than a circle's colour, named "You" whenever names show. Every self person
+    (each account's own identity and everything marked **This is me**, see
+    [people.md](people.md#marking-yourself)) is this one node; none is ever drawn as a person;
+  - it is linked to everyone drawn whom the user has a direct relationship with, each link weighed
+    from the same evidence as links between people (see [Links to the user](#links-to-the-user)).
+    These links never change who is drawn, the circles, or anyone's size: the filters, Max people and
+    the circles are worked out without them, and the You node is added to whoever they leave. The
+    **Minimum link strength** slider hides the user's weaker links as it does other links, and the
+    **Connection strength** slider shapes them too, by their rank among the user's links only (so
+    the links between people keep their own ranks). They are drawn fainter than other links;
+  - the node is **sticky to the centre**, as the person is on a profile's graph (see
+    [Connections](#connections) on the profile): it sits pinned at the centre, can be dragged, and
+    springs back to the centre when let go; a filter change leaves it there;
+  - since it is linked to almost everyone, its links pull with 0.3 of a link's usual stiffness,
+    so the circles around it stay apart instead of collapsing onto it. Tapping it selects it like a
+    person; its card opens the user's own profile.
+  - The 0.3 comes from settling the made-up pictures used for connection strength (40 people in 2
+    circles, 300 in 3 and 600 in 4) with the user linked to 85% of them and pinned at the centre,
+    three starts each, for factors 1, 0.5, 0.3, 0.2 and 0.1, measuring circle separation (as in
+    Sizing), the settled length of the user's strongest quarter of links over their weakest quarter,
+    and how far the people's centre ends up from the user (in link lengths). For 300 people:
+    without the user, separation 2.99; factor 1: 2.84, 0.79, 0.39; 0.5: 2.91, 0.85, 0.15; 0.3:
+    2.95, 0.92, 0.09; 0.2: 2.97, 0.96, 0.11; 0.1: 2.98, 0.96, 0.13. For 600 people separation goes
+    3.25 without, 3.05 at 1 and 3.22 at 0.3, with the picture best centred on the user at 0.3
+    (0.06); 40 people follow the same trend. At 1 the user drags whole circles towards themselves
+    and off-centre; from 0.3 down the circles are within about 1% of their separation without the
+    user, and 0.3 is the strongest factor there, so the user's closest people still sit visibly
+    nearer them. Every run settled in the usual 500 steps with no overlaps.
+  Turning the switch off is kept in the app's settings (`graph.me`) and survives restarts; Reset
+  to auto leaves it.
 - **Scale.** The push between people is computed with a Barnes–Hut quadtree (θ = 0.9): distant
   groups of people push as one, so a step costs about n·log n and a few thousand people stay smooth.
 - **Selection.** Tapping a person selects them: they and the people they are linked to (first
@@ -842,7 +876,9 @@ picture, for fun and for seeing one's circles at a glance.
 - The data comes from the core's `graph.network` (see [core-api.md](core-api.md)), computed from
   the same in-memory edges as the profile's connections: each person with their circle, how
   connected they are, the networks they can be reached on, whether the user chats with them, star
-  and cadence, city and country, and the profiles they are in; and each circle with its name.
+  and cadence, city and country, and the profiles they are in; and each circle with its name. It
+  also carries **the user**, for Show me: the self person to draw (the lowest-numbered self person,
+  with the first picture any self person has) and the user's links to the people in the result.
 
 ## Sharing a picture
 
@@ -902,7 +938,8 @@ is sent anywhere.
   hidden from Graph, or group chats the user archived. Nodes are only people: a repository, an
   organization or a team is evidence on a link, never a node. A pair's weight is the sum over its kinds. "The user" includes
   every self person, so an address the user marked as their own (see
-  [people.md](people.md#marking-yourself)) is never a node, and its links are the user's own.
+  [people.md](people.md#marking-yourself)) is never a node, and its links are the user's own
+  (see [Links to the user](#links-to-the-user)).
 - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
   the event's title, the org's name, the photos' cities, the repository, team or organization), so
   **how they know each other** can be said in words: "Both contributed to example-org/api", "Bob
@@ -917,6 +954,26 @@ is sent anywhere.
   A `gh_repo` link whose two people's activity in the repository (pull request dates, where known)
   is more than 3 years apart counts half. All years count. A `photo` link says how many photos and the month of the last: "12 photos
   together, last in Aug 2026".
+
+### Links to the user
+
+The user's own links, kept beside the edges and used only by the Graph page's **Show me**. All
+self persons count as one user, so a person linked to two of the user's addresses has one link to
+the user, and an item that holds several of them counts once. The people are the same as for
+edges (never a self person, never someone hidden from Graph). A link's weight is the sum over its
+kinds:
+
+| Kind | From | Weight |
+|---|---|---|
+| `chat` | Messages and emails in the user's own thread with the person (the last 3 years, as for emails and meetings) | log₂(1 + n) ÷ 2 for n of them, at most 4 (1 gives 0.5, 3 give 1, 15 give 2, 255 give 4) |
+| `call` | Calls in that thread (the last 3 years) | 1 per call, at most 3 |
+| `group` | A group chat the user has not archived, with at most 50 members (the user is in each) | as `group` above |
+| `thread` | An email with at least two other people on it, at most 20 (a one-to-one email is `chat`) | as `thread` above |
+| `meeting` | A phone calendar event the person attends | as `meeting` above |
+| `photo` | A Google Photos photo the user is tagged in with the person | as `photo` above |
+| `gh_repo`, `gh_review`, `gh_team`, `gh_org`, `gh_thread` | The user's GitHub login sharing a repository, a review, a team or an organization with the person, or a thread the user wrote in | as above |
+
+They are never part of circles, bridges, Connections or a person's strength.
 
 ### Circles
 

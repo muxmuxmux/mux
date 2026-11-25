@@ -23,6 +23,9 @@ const (
 	EdgeMeeting    = "meeting"
 	EdgeOrg        = "org"
 	EdgeIntroduced = "introduced"
+	// The user's own links only (graph.md "Links to the user").
+	EdgeChat = "chat"
+	EdgeCall = "call"
 )
 
 const (
@@ -90,6 +93,38 @@ type network struct {
 	// groups are the group chats that link people: their title and members.
 	groups []groupInfo
 	orgs   map[string][]int64 // org name → persons
+	// me is the user (every self person as one), with their links by the other person
+	// (graph.md "Links to the user"); nil when there is no self person.
+	me      *Person
+	meEdges map[int64]*edge
+	isSelf  map[int64]bool
+}
+
+// linkMe adds to the user's link with person [other] (graph.md "Links to the user").
+func (n *network) linkMe(other int64, kind string, w, max float64, ev string) {
+	if n.me == nil || n.persons[other] == nil {
+		return
+	}
+	e := n.meEdges[other]
+	if e == nil {
+		e = &edge{a: n.me.ID, b: other, kinds: map[string]*EdgeKind{}}
+		n.meEdges[other] = e
+	}
+	e.add(kind, w, max, ev)
+}
+
+// splitSelf reports whether any of [members] is a self person, and the others.
+func (n *network) splitSelf(members []int64) (bool, []int64) {
+	self := false
+	var others []int64
+	for _, m := range members {
+		if n.isSelf[m] {
+			self = true
+		} else {
+			others = append(others, m)
+		}
+	}
+	return self, others
 }
 
 type groupInfo struct {
@@ -120,7 +155,7 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 		return nil, err
 	}
 	n := &network{at: now, gen: gen, persons: map[int64]*Person{}, edges: map[pair]*edge{}, adj: map[int64][]*edge{},
-		orgs: map[string][]int64{}}
+		orgs: map[string][]int64{}, meEdges: map[int64]*edge{}, isSelf: map[int64]bool{}}
 	// People the user knows, every Google Photos name, merged or not (google-photos.md), and the
 	// people GitHub's people pass imported (github.md "Who becomes an identity").
 	ghNodes := ""
@@ -144,6 +179,9 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 	rows.Close()
 	ps, err := g.loadPeople(ctx, ids, nil)
 	if err != nil {
+		return nil, err
+	}
+	if err = g.loadMe(ctx, n); err != nil {
 		return nil, err
 	}
 	for id, p := range ps.byID {
@@ -171,10 +209,18 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 		JOIN most_person_identity pi ON pi.identity_id = ci.identity_id
 		WHERE c.kind = 'group' AND NOT EXISTS (SELECT 1 FROM most_archive a WHERE a.thread_key = 'conv:' || c.native_id AND a.archived = 1)
 		ORDER BY 1`, nil, func(title string, members []int64) {
-		if len(members) < 2 || len(members)+1 > maxGroupSize {
+		if len(members)+1 > maxGroupSize {
 			return
 		}
 		w := 2 / math.Log2(float64(len(members)+1)+1)
+		// The user is in every group chat they hold.
+		_, others := n.splitSelf(members)
+		for _, o := range others {
+			n.linkMe(o, EdgeGroup, w, 99, title)
+		}
+		if len(members) < 2 {
+			return
+		}
 		n.groups = append(n.groups, groupInfo{title: title, members: members})
 		for i := range members {
 			for j := i + 1; j < len(members); j++ {
@@ -202,6 +248,12 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 				}
 			}
 		}
+		// The user is on every email they hold; one to one with the user is their chat.
+		if _, others := n.splitSelf(members); len(others) >= 2 {
+			for _, o := range others {
+				n.linkMe(o, EdgeThread, 0.5, 3, subject)
+			}
+		}
 	}); err != nil {
 		return nil, err
 	}
@@ -210,7 +262,15 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 		JOIN most_item_identity ii ON ii.item_id = it.id JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
 		WHERE it.kind = 'event' AND it.relation_type = '' AND ii.role IN ('host', 'attendee') AND it.ts >= ?
 		ORDER BY 1`, []any{since}, func(title string, members []int64) {
-		if len(members) < 2 || len(members) > maxEmailPeople {
+		if len(members) > maxEmailPeople {
+			return
+		}
+		// The user is at every event on their calendar.
+		_, others := n.splitSelf(members)
+		for _, o := range others {
+			n.linkMe(o, EdgeMeeting, 1, 4, title)
+		}
+		if len(members) < 2 {
 			return
 		}
 		for i := range members {
@@ -219,6 +279,10 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 			}
 		}
 	}); err != nil {
+		return nil, err
+	}
+	// The user's own threads: messages, emails and calls.
+	if err = g.linkMeThreads(ctx, n, since); err != nil {
 		return nil, err
 	}
 	// Photos: tagged together in the same Google Photos photo.
@@ -726,6 +790,9 @@ type NetworkResult struct {
 	Circles []NetworkCircle `json:"circles"`
 	// Total is how many linked people there are; Nodes holds at most the limit, strongest first.
 	Total int `json:"total"`
+	// Me is the user and their links to the people in Nodes, for the page's Show me; absent
+	// without a self person.
+	Me *NetworkMe `json:"me,omitempty"`
 }
 
 type networkCache struct {
@@ -887,6 +954,11 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 		}
 		return res.Links[i].B < res.Links[j].B
 	})
+	drawn := map[int64]bool{}
+	for _, id := range ids {
+		drawn[id] = true
+	}
+	res.Me = networkMe(n, drawn)
 	if g.netU == nil {
 		g.netU = map[int]*networkCache{}
 	}
