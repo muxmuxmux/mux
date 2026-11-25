@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -54,7 +55,7 @@ func (mc *MatrixConnector) GetLoginFlows() []bridgev2.LoginFlow {
 	return []bridgev2.LoginFlow{{
 		ID:          LoginFlowIDPassword,
 		Name:        "Password",
-		Description: "Sign in with your Matrix username and password",
+		Description: "Sign in with your Matrix username or email and password",
 	}, {
 		ID:          LoginFlowIDSSO,
 		Name:        "Single sign-on",
@@ -104,10 +105,11 @@ func (ml *matrixLogin) Start(ctx context.Context) (*bridgev2.LoginStep, error) {
 	}
 	return &bridgev2.LoginStep{
 		Type: bridgev2.LoginStepTypeUserInput, StepID: LoginStepIDPassword,
-		Instructions: "Sign in to your Matrix account. most sends the password to your homeserver once and never stores it.",
+		Instructions: "Sign in to your Matrix account. An email or phone number signs in on the homeserver above. " +
+			"most sends the password to your homeserver once and never stores it.",
 		UserInputParams: &bridgev2.LoginUserInputParams{Fields: []bridgev2.LoginInputDataField{
 			serverField(),
-			{Type: bridgev2.LoginInputFieldTypeUsername, ID: FieldUsername, Name: "Username or Matrix ID", Description: "For example name or @name:matrix.org"},
+			{Type: bridgev2.LoginInputFieldTypeUsername, ID: FieldUsername, Name: "Username or email", Description: usernameHint},
 			{Type: bridgev2.LoginInputFieldTypePassword, ID: FieldPassword, Name: "Password"},
 		}},
 	}, nil
@@ -124,11 +126,17 @@ func (ml *matrixLogin) SubmitUserInput(ctx context.Context, input map[string]str
 	}
 	username := strings.TrimSpace(input[FieldUsername])
 	if username == "" || input[FieldPassword] == "" {
-		return nil, errors.New("enter your username and password")
+		return nil, errors.New("enter your username or email, and your password")
 	}
+	ident, medium := loginIdentifier(username)
 	hs, err := ml.mc.resolveHomeserver(ctx, input[FieldHomeserver], username)
 	if err != nil {
 		return nil, err
+	}
+	device := ml.existingDevice(guessUserID(username, hs, input[FieldHomeserver]))
+	if medium != "" {
+		// An email or phone number names its account only after signing in.
+		device = ml.deviceOnServer(hs)
 	}
 	cli, err := ml.mc.newMatrixClient(hs, "", "")
 	if err != nil {
@@ -139,17 +147,83 @@ func (ml *matrixLogin) SubmitUserInput(ctx context.Context, input map[string]str
 	}
 	resp, err := cli.Login(ctx, &mautrix.ReqLogin{
 		Type:                     mautrix.AuthTypePassword,
-		Identifier:               mautrix.UserIdentifier{Type: mautrix.IdentifierTypeUser, User: username},
+		Identifier:               ident,
 		Password:                 input[FieldPassword],
-		DeviceID:                 ml.existingDevice(guessUserID(username, hs, input[FieldHomeserver])),
+		DeviceID:                 device,
 		InitialDeviceDisplayName: ml.mc.deviceDisplayName(),
 	})
-	if errors.Is(err, mautrix.MForbidden) {
-		return nil, errors.New("wrong username or password")
-	} else if err != nil {
-		return nil, fmt.Errorf("couldn't sign in: %w", err)
+	if err != nil {
+		return nil, passwordLoginError(err, medium, serverLabel(input[FieldHomeserver], hs))
 	}
 	return ml.finish(ctx, hs, resp)
+}
+
+// usernameHint is the username field's hint (matrix.md "Login").
+const usernameHint = "Your username (alice), Matrix ID (@alice:example.org), or the email or phone number on your account. " +
+	"Forgot your username? Sign in with your email, or find it in Element under Settings → Account."
+
+var (
+	emailPattern = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+	phonePattern = regexp.MustCompile(`^\+[0-9][0-9 ().-]*$`)
+)
+
+// loginIdentifier is the identifier of a password login (matrix.md "Login"): an email address or an
+// international phone number as a third-party identifier, anything else as a username or Matrix ID.
+// medium names the third-party kind for errors ("email", "phone number"), or is empty.
+func loginIdentifier(typed string) (ident mautrix.UserIdentifier, medium string) {
+	switch {
+	case emailPattern.MatchString(typed):
+		return mautrix.UserIdentifier{Type: mautrix.IdentifierTypeThirdParty, Medium: "email", Address: typed}, "email"
+	case phonePattern.MatchString(typed):
+		digits := strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, typed)
+		if len(digits) >= 7 && len(digits) <= 15 {
+			return mautrix.UserIdentifier{Type: mautrix.IdentifierTypeThirdParty, Medium: "msisdn", Address: digits}, "phone number"
+		}
+	}
+	return mautrix.UserIdentifier{Type: mautrix.IdentifierTypeUser, User: typed}, ""
+}
+
+// passwordLoginError says why the homeserver refused a password login, naming the server an email or
+// phone number was tried on.
+func passwordLoginError(err error, medium, server string) error {
+	if errors.Is(err, mautrix.MForbidden) {
+		if medium == "" {
+			return errors.New("wrong username or password")
+		}
+		return fmt.Errorf("wrong %s or password, or the %s isn't linked to an account on %s", medium, medium, server)
+	}
+	var he mautrix.HTTPError
+	if medium != "" && errors.As(err, &he) && he.Response != nil && he.Response.StatusCode >= 400 && he.Response.StatusCode < 500 &&
+		!errors.Is(err, mautrix.MLimitExceeded) {
+		article := "a"
+		if medium == "email" {
+			article = "an"
+		}
+		return fmt.Errorf("%s doesn't accept sign-in with %s %s; use your username (Element shows it under Settings → Account)", server, article, medium)
+	}
+	return fmt.Errorf("couldn't sign in: %w", err)
+}
+
+// serverLabel names the homeserver in messages: the server as typed, else the client API's host.
+func serverLabel(typed, hs string) string {
+	name := strings.TrimRight(strings.TrimSpace(typed), "/")
+	if strings.Contains(name, "://") {
+		name = ""
+	}
+	if name == "" {
+		if u, err := url.Parse(hs); err == nil && u.Host != "" {
+			name = u.Host
+		}
+	}
+	if name == "" {
+		name = DefaultServer
+	}
+	return name
 }
 
 // startSSO resolves the server and opens its SSO page in the web view.
@@ -342,6 +416,11 @@ func guessUserID(username, hs, server string) id.UserID {
 // requireFlow checks the server answers and offers a login type.
 func requireFlow(ctx context.Context, cli *mautrix.Client, typ mautrix.AuthType, missing string) error {
 	if _, err := cli.Versions(ctx); err != nil {
+		var he mautrix.HTTPError
+		if errors.As(err, &he) && he.IsStatus(http.StatusNotFound) {
+			return fmt.Errorf("%s isn't a Matrix homeserver. Most accounts are on %s; Element shows yours under Settings → Help & About",
+				cli.HomeserverURL.Host, DefaultServer)
+		}
 		return fmt.Errorf("couldn't reach the Matrix server at %s: %w", cli.HomeserverURL, err)
 	}
 	flows, err := cli.GetLoginFlows(ctx)
