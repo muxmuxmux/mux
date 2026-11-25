@@ -88,8 +88,9 @@ func deliveryRules(in *Input) []Finding {
 	if in.HTML != "" {
 		links = linkHints(in.HTML, text)
 	}
+	fromLinks := false
 	if len(parcels) == 0 {
-		parcels = links.Parcels
+		parcels, fromLinks = links.Parcels, true
 	}
 	var textURLs []*url.URL
 	if !isEmail(in) {
@@ -122,6 +123,11 @@ func deliveryRules(in *Input) []Finding {
 		f.Order = links.Order
 	} else if m := shopifyNumRe.FindStringSubmatch(text); m != nil && carrier == nil && f.StoreKey != "" {
 		f.Order = m[1]
+	}
+	if fromLinks {
+		// A shop's tracking page often carries the order in its path ("…/odn/<order>?…"): the
+		// email's own order number is never one of its parcels.
+		f.Parcels = withoutOrder(f.Parcels, f.Order, links.Order, subjectOrder(in.Subject))
 	}
 	if carrier != nil {
 		if m := referenceRe.FindStringSubmatch(text); m != nil {
@@ -500,4 +506,29 @@ func firstChars(s string, n int) string {
 		return s
 	}
 	return s[:n]
+}
+
+// subjectOrder is the order number a subject names bare ("order 1180012345"), "" without one.
+func subjectOrder(subject string) string {
+	if m := subjectOrderRe.FindStringSubmatch(subject); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// withoutOrder drops the parcels whose number is one of the email's order numbers.
+func withoutOrder(parcels []Parcel, orders ...string) []Parcel {
+	var out []Parcel
+	for _, p := range parcels {
+		n, skip := refNumber(p.Number), false
+		for _, o := range orders {
+			if o != "" && refNumber(o) == n {
+				skip = true
+			}
+		}
+		if !skip {
+			out = append(out, p)
+		}
+	}
+	return out
 }

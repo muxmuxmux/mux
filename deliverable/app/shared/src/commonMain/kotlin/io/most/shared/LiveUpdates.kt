@@ -90,8 +90,11 @@ val TrackingStatus.liveSwitches: LiveSwitches get() = LiveSwitches(liveUpdates, 
 
 suspend fun Api.trackingLive(): TrackingLive = client.request("tracking.live")
 
-/** The current time as a Live Update needs it: the instant, the phone's day and that day's end. */
-data class LiveClock(val now: Long, val today: String, val endOfToday: Long)
+/**
+ * The current time as a Live Update needs it: the instant, the phone's day, that day's end and its
+ * start (local midnight; a day is not always 24 hours long).
+ */
+data class LiveClock(val now: Long, val today: String, val endOfToday: Long, val startOfToday: Long = endOfToday - 86_400_000L)
 
 /** The progress bar's tracker icon. */
 enum class LiveTracker { Truck, Plane, Car }
@@ -159,9 +162,6 @@ const val LIVE_UNKNOWN_CHECKIN_MS = 4 * 3_600_000L
 /** A ride's countdown starts this long before pick-up. */
 const val LIVE_RIDE_LEAD_MS = 60 * 60_000L
 
-/** An Out for delivery older than this no longer counts. */
-const val LIVE_OUT_FOR_DELIVERY_MS = 18 * 3_600_000L
-
 /** The delivery stages the bar runs through: Ordered, Shipped, In transit, Out for delivery, Delivered. */
 const val DELIVERY_STAGES = 5
 
@@ -210,10 +210,14 @@ fun flightWindow(e: LiveEntry): Pair<Long, Long>? {
 fun rideWindow(e: LiveEntry): Pair<Long, Long>? =
     if (e.status != "scheduled" || e.pickupTs <= 0) null else e.pickupTs - LIVE_RIDE_LEAD_MS to e.pickupTs
 
-/** Whether a delivery is on its day at [clock]: Out for delivery (and fresh), or expected today. */
+/**
+ * Whether a delivery is on its day at [clock]: Out for delivery since today, or expected today. An
+ * Out for delivery from an earlier day no longer counts, so a parcel whose delivered message never
+ * comes ends quietly at midnight instead of lingering overnight.
+ */
 fun deliveryOnItsDay(e: LiveEntry, clock: LiveClock): Boolean {
     if (e.status in DELIVERY_END_STATES) return false
-    if (e.status == "out_for_delivery" && (e.statusTs <= 0 || clock.now - e.statusTs < LIVE_OUT_FOR_DELIVERY_MS)) return true
+    if (e.status == "out_for_delivery" && (e.statusTs <= 0 || e.statusTs >= clock.startOfToday)) return true
     return e.expectedDay.isNotEmpty() && e.expectedDay == clock.today
 }
 
@@ -253,9 +257,8 @@ private fun deliveryUpdate(e: LiveEntry, clock: LiveClock, showing: Boolean): Li
     if (!deliveryOnItsDay(e, clock)) return null
     val out = e.status == "out_for_delivery"
     val stageText = if (out) "Out for delivery" else listOf("Arriving today", e.statusLabel).filter { it.isNotBlank() }.joinToString(" · ")
-    val ends = if (out && e.statusTs > 0 && e.expectedDay != clock.today) e.statusTs + LIVE_OUT_FOR_DELIVERY_MS else clock.endOfToday
     val chip = if (e.expectedDay == clock.today && e.expectedBy.isNotBlank()) e.expectedBy else "Today"
-    return base.copy(text = listOf(stageText, e.carrier).filter { it.isNotBlank() }.joinToString(" · "), chip = chip, endsAt = ends)
+    return base.copy(text = listOf(stageText, e.carrier).filter { it.isNotBlank() }.joinToString(" · "), chip = chip, endsAt = clock.endOfToday)
 }
 
 private fun flightUpdate(e: LiveEntry, clock: LiveClock, showing: Boolean): LiveSpec? {

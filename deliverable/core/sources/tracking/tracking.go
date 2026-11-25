@@ -30,7 +30,7 @@ const (
 	AccountID = Network + ":device"
 	prefScope = "tracking"
 	// backfillVersion is bumped when detection improves enough to read the window again.
-	backfillVersion = "11"
+	backfillVersion = "12"
 	scanBatch       = 400
 )
 
@@ -442,11 +442,20 @@ func (e *Engine) read(s *source) Read {
 				// Detection reads the whole message: the stored text drops what looks like a
 				// signature or quoted history, where shops often put the tracking number.
 				full := strings.TrimSpace(parsed.PlainText)
+				htmlText := func() string {
+					text, quoted := gmail.Strip("", parsed.HTML)
+					return strings.TrimSpace(text + "\n" + quoted)
+				}
 				if full == "" || looksHTML(full) {
 					// No plain part, or one that is the HTML source again (a shop's template
 					// sending its markup as text/plain): the HTML part's text.
-					text, quoted := gmail.Strip("", parsed.HTML)
-					full = strings.TrimSpace(text + "\n" + quoted)
+					full = htmlText()
+				} else if parsed.HTML != "" {
+					// A plain part that is only a teaser of the HTML page ("Your shipment is out
+					// for delivery with UPS. https://…"): the tracking number is in the HTML.
+					if ht := htmlText(); teaser(full, ht) {
+						full = full + "\n\n" + ht
+					}
 				}
 				if full != "" && !strings.Contains(in.Text, full) {
 					in.Text = strings.TrimSpace(in.Text + "\n\n" + full)
@@ -499,6 +508,12 @@ func (e *Engine) readPictures(s *source, in *trk.Input, parsed *gmail.Parsed, fs
 			s.inline[ref.CID] = part.Data
 		}
 	}
+}
+
+// teaser reports whether a plain part is a short teaser of the HTML part's text: under a third of
+// its length (tracking.md "Bodies").
+func teaser(plain, htmlText string) bool {
+	return len(htmlText) > 0 && len(plain)*3 < len(htmlText)
 }
 
 // looksHTML reports whether a text/plain body is HTML markup: a document or table tags early on.
@@ -816,6 +831,9 @@ func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
 			res.FailedAuth++
 		}
 	}
+	if err := e.refreshStored(ctx, all); err != nil {
+		return nil, err
+	}
 	// Kept groups may create chats; the others only link into chats that exist.
 	for i := range all {
 		p := &all[i]
@@ -842,6 +860,113 @@ func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
 	_ = st.SetSourceState(ctx, AccountID, "backfill", backfillVersion)
 	e.updateAccountMessage(ctx)
 	return res, nil
+}
+
+// refreshStored stores what each source reads as now in the chats it is already in, before the
+// findings are matched (tracking.md "Re-reading after an update"): a chat an earlier misreading made
+// (a parcel with a wrong number) then shares the right keys and merges into the right chat, and its
+// numbers no source states any more are dropped. A stored finding is replaced only when the source
+// now reads as exactly one finding of that kind; a text's stage without a number is left as it is.
+func (e *Engine) refreshStored(ctx context.Context, all []pending) error {
+	type reading struct {
+		byKind map[string][]trk.Finding
+		authed bool
+	}
+	reads := map[string]*reading{}
+	for _, p := range all {
+		r := reads[p.src.native]
+		if r == nil {
+			r = &reading{byKind: map[string][]trk.Finding{}, authed: p.authed}
+			reads[p.src.native] = r
+		}
+		r.byKind[p.f.Kind] = append(r.byKind[p.f.Kind], p.f)
+	}
+	db := e.st().DB
+	for native, r := range reads {
+		rows, err := db.QueryContext(ctx, `SELECT s.tracking_id, t.kind, s.finding FROM most_tracking_source s
+			JOIN most_tracking t ON t.id = s.tracking_id WHERE s.item_native_id = ?`, native)
+		if err != nil {
+			return err
+		}
+		type stored struct {
+			id      int64
+			kind    string
+			finding string
+		}
+		var got []stored
+		for rows.Next() {
+			var s stored
+			if rows.Scan(&s.id, &s.kind, &s.finding) == nil {
+				got = append(got, s)
+			}
+		}
+		rows.Close()
+		for _, s := range got {
+			fs := r.byKind[s.kind]
+			if len(fs) != 1 || fs[0].Hint != nil {
+				continue
+			}
+			var old trk.Finding
+			if json.Unmarshal([]byte(s.finding), &old) != nil || old.Hint != nil {
+				continue
+			}
+			fj, _ := json.Marshal(fs[0])
+			if string(fj) == s.finding {
+				continue
+			}
+			if _, err := db.ExecContext(ctx, `UPDATE most_tracking_source SET finding = ?, authenticated = ? WHERE tracking_id = ? AND item_native_id = ?`,
+				string(fj), r.authed, s.id, native); err != nil {
+				return err
+			}
+			if err := e.pruneNumbers(ctx, s.id); err != nil {
+				return err
+			}
+			if _, _, err := e.recompute(ctx, s.id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// pruneNumbers drops the tracking numbers of a chat that none of its sources states any more.
+func (e *Engine) pruneNumbers(ctx context.Context, id int64) error {
+	db := e.st().DB
+	rows, err := db.QueryContext(ctx, `SELECT finding FROM most_tracking_source WHERE tracking_id = ?`, id)
+	if err != nil {
+		return err
+	}
+	stated := map[string]bool{}
+	for rows.Next() {
+		var fj string
+		var f trk.Finding
+		if rows.Scan(&fj) == nil && json.Unmarshal([]byte(fj), &f) == nil {
+			for _, k := range f.Keys() {
+				if k.Type == "tn" {
+					stated[k.Value] = true
+				}
+			}
+		}
+	}
+	rows.Close()
+	krows, err := db.QueryContext(ctx, `SELECT value FROM most_tracking_key WHERE tracking_id = ? AND type = 'tn'`, id)
+	if err != nil {
+		return err
+	}
+	var drop []string
+	for krows.Next() {
+		var v string
+		if krows.Scan(&v) == nil && !stated[v] {
+			drop = append(drop, v)
+		}
+	}
+	krows.Close()
+	for _, v := range drop {
+		if _, err := db.ExecContext(ctx, `DELETE FROM most_tracking_key WHERE tracking_id = ? AND type = 'tn' AND value = ?`, id, v); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // keptByKeys reports whether a finding belongs to a group the backfill keeps.

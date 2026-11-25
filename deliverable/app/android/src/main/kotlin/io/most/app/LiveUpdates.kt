@@ -99,7 +99,8 @@ object LiveUpdates {
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
-        val clock = LiveClock(now, today.toString(), today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
+        val clock = LiveClock(now, today.toString(), today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
+            today.atStartOfDay(zone).toInstant().toEpochMilli())
         val dismissed = dismissedUntil(context, now)
         val promotion = Build.VERSION.SDK_INT >= LIVE_PROMOTION_SDK && nm.canPostPromotedNotifications()
         val specs = liveUpdates(live, clock, showing).filter { s ->

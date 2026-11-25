@@ -8,6 +8,19 @@ import (
 	"most/core/store"
 )
 
+// A zero font size on a row of inline-block columns only closes the gaps between them: the columns
+// set their own size and their text stays. A zero-size preheader with nothing resized stays hidden.
+func TestZeroFontColumnsKeepTheirText(t *testing.T) {
+	body := `<html><body><div style="font-size:0;line-height:0">Hidden preheader</div>` +
+		`<div class="two-col" style="text-align:left;font-size:0;"><div style="display:inline-block">` +
+		`<span style="font-size:14px">Tracking Number</span> <span style="font-size:14px">1Z999AA10123456784</span></div></div>` +
+		`<p>Thanks for shopping.</p></body></html>`
+	text, _ := Strip("", body)
+	if !strings.Contains(text, "1Z999AA10123456784") || strings.Contains(text, "Hidden preheader") {
+		t.Fatalf("text %q", text)
+	}
+}
+
 func TestStripGmailQuoteHTML(t *testing.T) {
 	html := `<div dir="ltr">Sounds good,<br>see you there.</div><br><div class="gmail_quote"><div class="gmail_attr">On Mon, Nadja wrote:<br></div><blockquote>Coffee at 10?</blockquote></div>`
 	text, quoted := Strip("", html)

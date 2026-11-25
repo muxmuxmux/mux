@@ -94,10 +94,19 @@ Emails and texts without markup are read by fixed rules, the same on every devic
 - **Track buttons:** a shop's own "Track package" or "Track your order" button, or any link with a
   tracking parameter (`tracking_number`, `trackingNumber`, `tracknum`, `tn`, `awb`, …), gives its
   number when it matches a carrier's pattern, or, for a plain number, when the email names the
-  carrier. An order number in such a link (`orderId`, Amazon's `123-1234567-1234567`) counts as the
-  email's order number. A track button in a shop's email with an order or a number marks the stage
+  carrier. Numbers in the email's text come first: a link's plain number counts only when the
+  text has none, and never when it is the email's own order number (a shop's tracking page often
+  carries the order in its path, `shipmenttracking.example.com/…/odn/<order>`). An order number in
+  such a link (`orderId`, Amazon's `123-1234567-1234567`) counts as the email's order number. A
+  track button in a shop's email with an order or a number marks the stage
   as Shipped when the text states none, as in Amazon-style "Shipment 1 of 2 … Track package"
   sections far down the email. A redirect that hides the number cannot be read.
+- **Bodies:** an email is read from its text/plain part and, when that part is a short teaser of
+  the HTML part (under a third of the HTML part's text, as in "Today's the day! Your shipment is out
+  for delivery with UPS. https://…" above a full HTML page), from the HTML part's text too: shops
+  put the tracking number and order number only in the HTML. The HTML's text keeps what sits in
+  inline-block columns under a zero font size (see [email.md](email.md#rendering)), where shops
+  lay out "Order Number" and "Tracking Number".
 - **Order numbers:** Amazon's `123-1234567-1234567`, and elsewhere the value after "Order #",
   "Order number" or "Order no." (5 to 20 letters, digits and dashes, with at least one digit).
 - **Item names:** the quoted product in Amazon-style subjects (`Shipped: "Wool socks…" and 1 more
@@ -561,8 +570,10 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
 
 - Only active, unarchived chats count, and only when the times are known: a flight needs its
   departure instant, a ride its pick-up time.
-- An Out for delivery more than 18 hours old no longer counts, so a parcel stuck at that stage does
-  not keep a notification for days.
+- An Out for delivery counts only on the local day it was reached: at midnight its Live Update
+  ends quietly, while the chat and its card keep the stage. So a parcel whose delivered message
+  never comes (no email or text says so, and no tracking service is set up) never keeps a
+  notification overnight.
 - **Trips** get no Live Update of their own: the flight's covers the trip. Stays, rentals, trains,
   buses, events and orders get none.
 - **Rides:** only rides booked ahead (Scheduled), never an on-demand ride. Once the driver is on
@@ -762,7 +773,11 @@ an old delivered parcel is not created.
 
 The backfill and the lookback each carry a version. An update that changes detection or the
 lookback's window bumps it, and the next start runs them once more: the lookback searches the
-servers again, and the backfill re-reads the whole window. Re-reading is idempotent and silent:
+servers again, and the backfill re-reads the whole window. A source read again first
+refreshes what it says in the chats it is already in, before it is matched: a chat that an earlier
+misreading made (a parcel with a wrong number) then merges into the right one by the keys it
+shares, its Live Update is withdrawn, and a tracking number no source of a chat states any more is
+dropped from it. Re-reading is idempotent and silent:
 each source is already linked to its chat, so cards are refolded and titles updated, nothing is
 added twice, and nothing notifies. Changing **How far back** runs both again too.
 
