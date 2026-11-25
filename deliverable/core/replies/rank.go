@@ -30,7 +30,7 @@ const (
 	otherFloor = 3.0
 	// DefaultMinConfidence is the default threshold, in percent, from the calibration on real
 	// history (suggested-replies.md "Confidence").
-	DefaultMinConfidence = 40
+	DefaultMinConfidence = 10
 	// DefaultMinSupport is the context support a suggestion needs: the message must favour it.
 	DefaultMinSupport = 0.0
 )
@@ -48,7 +48,18 @@ type Options struct {
 	MinSupport float64
 	// All also answers the candidates under the threshold, marked Hidden (Try a message).
 	All bool
+	// Similar is the similar-message model's distribution over group norms ("" for something
+	// else), blended in at SimilarWeight; SimilarCount is how many similar answered messages each
+	// group answered. Nil for the naive-Bayes model alone.
+	Similar       map[string]float64
+	SimilarCount  map[string]int
+	SimilarWeight float64
+	// Blend is how Rank blends in the model's similar messages (zero for naive Bayes alone).
+	Blend Blend
 }
+
+// MinSimilar is how many similar answered messages make a group supported on their own.
+const MinSimilar = 2
 
 // Suggestion is one picked reply with why it was picked.
 type Suggestion struct {
@@ -86,6 +97,15 @@ func (m *Model) Rank(in Incoming, ctx Context, now time.Time, opt Options) []Sug
 	feats := in.Features()
 	if ctx.Contact != "" {
 		feats = append(feats, ContactFeature(ctx.Contact))
+	}
+	if m.Similar != nil && m.Similar.Len() > 0 && opt.Similar == nil {
+		if vec := (Lexical{}).Embed(in.Text); len(vec) > 0 {
+			groups := map[string]bool{}
+			for _, g := range m.Candidates(now, opt.N) {
+				groups[g.Norm] = true
+			}
+			opt = SimilarOptions(m.Similar, opt.Blend, vec, ctx.Contact, feats, groups, opt)
+		}
 	}
 	return m.RankFeatures(feats, in.Lang, ctx.LastMine, now, opt)
 }
@@ -146,6 +166,7 @@ func (m *Model) RankFeatures(feats []string, lang, lastMine string, now time.Tim
 		g       *Group
 		log     float64
 		support float64
+		conf    float64
 		why     []reason
 	}
 	cands := make([]cand, 0, len(scored))
@@ -191,7 +212,7 @@ func (m *Model) RankFeatures(feats []string, lang, lastMine string, now time.Tim
 				}
 			}
 		}
-		cands = append(cands, cand{g, l, support, why})
+		cands = append(cands, cand{g: g, log: l, support: support, why: why})
 	}
 	otherN = math.Max(otherN, otherFloor)
 	lo := math.Log(otherN)
@@ -209,9 +230,28 @@ func (m *Model) RankFeatures(feats []string, lang, lastMine string, now time.Tim
 	for _, c := range cands {
 		sum += math.Exp(c.log - mx)
 	}
+	// The similar-message model's distribution, when given, blends in (suggested-replies.md
+	// "Similar messages"); its evidence also counts as support.
+	for i := range cands {
+		c := &cands[i]
+		c.conf = math.Exp(c.log-mx) / sum
+		if opt.Similar != nil && opt.SimilarWeight > 0 {
+			c.conf = (1-opt.SimilarWeight)*c.conf + opt.SimilarWeight*opt.Similar[c.g.Norm]
+			if n := opt.SimilarCount[c.g.Norm]; n > 0 {
+				noun := "messages"
+				if n == 1 {
+					noun = "message"
+				}
+				c.why = append(c.why, reason{fmt.Sprintf("you answered %d similar %s with this", n, noun), 0.15 + 0.05*float64(n)})
+				if n >= MinSimilar {
+					c.support = math.Max(c.support, opt.MinSupport)
+				}
+			}
+		}
+	}
 	sort.SliceStable(cands, func(i, j int) bool {
-		if cands[i].log != cands[j].log {
-			return cands[i].log > cands[j].log
+		if cands[i].conf != cands[j].conf {
+			return cands[i].conf > cands[j].conf
 		}
 		return cands[i].g.ID < cands[j].g.ID
 	})
@@ -220,7 +260,7 @@ func (m *Model) RankFeatures(feats []string, lang, lastMine string, now time.Tim
 	shown := 0
 	seen := map[string]bool{}
 	for _, c := range cands {
-		conf := math.Exp(c.log-mx) / sum
+		conf := c.conf
 		if !opt.All && (conf < opt.MinConfidence || shown >= opt.Show) {
 			break
 		}
