@@ -96,7 +96,8 @@ arrives.
    the app reads the WebView's cookies for that URL and for `google.com`, and passes all of it to the
    core (`gphotos.download`). The WebView itself downloads nothing. The app then loads the export's
    next part link in the same WebView, so one sign-in captures every part; the user can also tap
-   each part on Takeout's page.
+   each part on Takeout's page. When the browser closes, its Google cookies are expired, so the
+   sign-in is not kept in the WebView's own cookie store either.
 6. **Streaming in the core.** The core fetches the URL with Go's HTTP client, the cookies and the
    user agent, and pipes the body straight into the archive reader (see [Streaming](#streaming)).
    Nothing touches the disk; memory stays bounded by the reader's buffers. The cookies live only in
@@ -109,8 +110,8 @@ network a running download pauses ("Waiting for Wi-Fi") and resumes when the pho
 Wi-Fi. The app tells the core whenever the network changes.
 
 **Resuming.** The core keeps each part's progress (bytes read, sidecars read, its state). A
-connection that breaks is retried with backoff (5 s, 15 s, 45 s, 2 min, 5 min, then the part fails
-until the user taps **Retry**). When the server answered the first request with
+connection that breaks is retried with backoff (5 s, 15 s, 45 s, 2 min, 5 min); after that the part
+fails, and **Download in most** on the export's card hands it over again. When the server answered the first request with
 `Accept-Ranges: bytes`, a retry asks for the rest with an HTTP `Range` request and the stream
 continues where it stopped; otherwise the part starts again from the beginning, which is safe
 because reading is idempotent (see [Incremental exports](#incremental-exports)). Whether Takeout's
@@ -131,9 +132,9 @@ For when the in-app sign-in is refused, or the user prefers to download in a bro
   persisted read grant (and a write grant, used only to delete a part when the user turned that on).
   Archives that appear there (`takeout-*.zip` and `takeout-*.tgz`, including multi-part names such as
   `takeout-20261124T010203Z-001.zip`) are read automatically: at start, on resume, when MediaStore
-  reports a change, and every 15 minutes while the service runs. A file still being written (its
-  size changed since the last look, or a `.crdownload`, `.part` or `.tmp` name) waits for the next
-  look.
+  reports a change, and every 15 minutes while the service runs. A file is read once its size is
+  the same at two looks (a new file is looked at again a minute later); a `.crdownload`, `.part`
+  or `.tmp` name is never read.
 - **File picker.** **Import an export file…** picks one archive part with the system file picker.
   It is read in place, through the file's descriptor, not copied.
 - Either way, a part read before (the same name and size) is not read again unless its earlier read
@@ -172,9 +173,11 @@ per photo:
   several album folders and in "Photos from <year>", and again in a later "new and updated" export;
   all are one row. The size is not part of the key, because a sidecar and its media can be in
   different parts.
-- **Taken time**, the title, and the media file's **size** once its entry has been seen.
-- **Place**: the city from the on-device [gazetteer](graph.md#the-gazetteer), the nearest place
-  within 50 km of the photo's location, with its region and country, and the location rounded to a
+- **Taken time**, the title, the media entry's path the sidecar names, and the media file's **size**
+  once that entry has been seen in any part.
+- **Place**: the city from the on-device [gazetteer](graph.md#the-gazetteer): the most populous
+  place within 12 km of the photo's location (so a photo in a city's centre takes the city, not one
+  of its districts), else the nearest place within 50 km, with its region and country, and the location rounded to a
   tenth of a degree (about 10 km), for grouping trips. The precise location is never stored.
 - **People**: the names tagged in it, as name keys.
 - **On this phone**: when the photo is matched to a file on the phone (see
@@ -202,37 +205,23 @@ No caption, no description, no photo URL, no media bytes and no thumbnail are ke
   the candidate's line). Two Google Photos names are never suggested together.
 - Per identity, the core derives (from the photo index, when asked): how many photos, the first and
   the last photo's dates, and the cities with how many photos each. They show on the profile while
-  Graph is on (see [graph.md](graph.md#from-google-photos)); the suggestion card shows "In 34 of your
-  photos".
+  Graph is on (see [graph.md](graph.md#from-google-photos)).
 
 ### People without a name
 
-- Takeout does not seem to export unnamed face groups at all: no cluster ID, no bounding box, no
-  trace in `people[]` **[unverified until the user's own export confirms it]**. If the real export
-  does carry a stable ID for unnamed groups, they become "Google Photos person #N" identities with
-  their photos, places and co-tags, and the contact profile gains **Name this person** and **Link to
-  contact** (a manual merge). Until then nothing is built for them.
-- **The workaround** needs nothing new: name the face group in Google Photos (Google Photos →
-  Collections → People, tap a face, **Add a name**). The next monthly "new and updated" export
+- Takeout does not seem to export unnamed face groups at all: no cluster ID, no face box, no
+  `people` entry without a name, no People album folders **[unverified until the user's own export
+  confirms it]**. The first real export is checked for each of these, reporting counts only.
+- **If it does carry them** (any stable ID for an unnamed group), each becomes an identity on
+  `gphotos` named "Unnamed person #N" (native ID `unnamed/<group ID>`), with its photos, places and
+  co-tags. It is never suggested by name; the contact profile offers **Link to contact**, a manual
+  merge, and **Name this person**, a rename.
+- **If it does not**, unnamed people come in by naming them in Google Photos itself (Google Photos →
+  Collections → People, tap a face, **Add a name**): the next monthly "new and updated" export
   carries the name in every photo of that group, and the person arrives as above.
-- **A decision for the user: on-device face recognition.** The only other way to get unnamed people
-  is for `most` to recognise faces itself. That is **not built**, and needs the user's explicit
-  decision:
-  - *Approach*: an on-device face model (for example a MobileFaceNet-class embedding model through
-    TensorFlow Lite) runs over the photos on the phone, turns each face into an embedding vector,
-    and clusters the vectors; each cluster is a "Photos person #N" the user names or links.
-    Embeddings would be stored only in `most`'s own database, never uploaded or synced, and deleted
-    with **Forget Google Photos data**.
-  - *Cost*: reading and decoding every photo on the phone (tens of thousands, hours of CPU on the
-    first run, done only while charging), a model of a few MB in the app, and a few KB of embeddings
-    per face.
-  - *Accuracy*: open models do well on clear frontal faces and poorly on children (faces change
-    year to year), profiles, low light and small faces; clusters would split and merge wrongly and
-    need correcting by hand, which Google's own groups already are.
-  - *Privacy*: face embeddings are biometric data (GDPR Article 9 and similar laws treat them as a
-    special category). They identify people who never agreed to it, and they would sit on a phone
-    that also holds the user's chats. Face **detection** (finding where a face is, for cropping an
-    avatar; see [Avatars](#avatars)) is not recognition and keeps nothing; recognition does.
+- On-device face recognition (face embeddings and clustering) is **deferred by the user**; nothing
+  computes or keeps face data. Face detection only crops an avatar from a photo already tied to a
+  named person (see [Avatars](#avatars)); it identifies no one and stores nothing.
 
 ## Co-occurrence and places
 
@@ -269,16 +258,17 @@ them and crop avatars from them.
   detection, bundled model): the largest face, with a margin, as a square. This is detection only:
   no face embedding is computed or kept and nothing is compared between photos. The crop screen
   opens with that square so the user can adjust it; **Use photo** stores it as the person's own photo.
-- **Use a Google Photos picture when a contact has none** (a setting, on by default): a person with
-  no picture at all (no identity picture, no chosen photo, only initials) gets the newest solo
-  photo, face-cropped, as an automatic picture. It is never used when any other picture exists, and
-  a choice the user makes always wins.
+  The photo is copied into the app's cache for cropping, like a gallery pick.
 - People with no solo photo on the phone get no candidates.
 
 ## Later steps
 
 Designed in, not built yet:
 
+- **A Google Photos picture when a contact has none**: a setting (on by default) that gives a
+  person with no picture at all (no identity picture, no chosen photo, only initials) their newest
+  solo photo, face-cropped, as an automatic picture, never over any other picture, and never over
+  the user's own choice.
 - **Photos with <name>**: a strip of the person's local photos on the profile, opening each in the
   phone's gallery.
 - **On this day**: a Graph moment "3 years ago you were in Lisbon with Alice", on the anniversary of
@@ -298,12 +288,12 @@ Designed in, not built yet:
 Settings → People & contacts → **Google Photos**:
 
 - the export card, when an export email is waiting (see [above](#in-the-app-download-and-read-in-one-stream));
-- the status: last import, photos read, people found, and each part's progress or error with
-  **Retry**;
+- the status: last import, photos read, people found, and each part's progress or error, with
+  **Stop** while one is read;
 - **Wi-Fi only** (on);
-- the watched folder with **Watch a folder for exports** or **Change folder**, **Import now** (looks
-  at the folder now), **Import an export file…**, and **Delete after reading** (off);
-- **Match photos on this phone** and **Use a Google Photos picture when a contact has none**;
+- the watched folder with **Watch a folder for exports** or **Change**, **Import now** (looks at
+  the folder now), **Stop watching**, **Import an export file…**, and **Delete after reading** (off);
+- **Match photos on this phone**, with how many exported photos are on the phone;
 - **Forget Google Photos data**, which asks first and deletes the photo index, the part progress
   and every Google Photos identity's provenance, so identities nobody merged disappear;
 - the privacy note: "most reads only the photos' details (when, the city, the names you gave). It

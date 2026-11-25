@@ -310,16 +310,18 @@ results, the services' monthly usage and backoff) is in `most_source_state` unde
 
 The photo index of [google-photos.md](google-photos.md#the-photo-index):
 
-- `gphotos_photo(id, photo_key, title, taken_ts, size, city, region, country, lat1, lon1,
-  local_id, local_uri, updated_ts)`: one row per photo. `photo_key` is the folded title and the
-  taken time in seconds; `lat1` and `lon1` are the location rounded to 0.1°, null without one;
+- `gphotos_photo(id, photo_key, title, taken_ts, size, media_path, city, region, country, lat1,
+  lon1, local_id, local_uri, updated_ts)`: one row per photo. `photo_key` is the folded title and
+  the taken time in seconds; `media_path` is the media entry the sidecar names, for its size; `lat1` and `lon1` are the location rounded to 0.1°, null without one;
   `local_id` and `local_uri` are the matched MediaStore image, empty when none.
 - `gphotos_tag(photo_id, name_key)`: the names tagged in a photo; `name_key` is the `gphotos`
   identity's native ID.
 - `gphotos_media(path, size)`: the media entries seen in any part (folder and file name), to give a
   photo its size when its sidecar was in another part.
-- `gphotos_part(id, name, size, origin, state, bytes, sidecars, photos, error, attempts,
-  updated_ts, done_ts)`: each archive part's progress; `origin` is `download`, `folder` or `file`.
+- `gphotos_part(id, name, size, origin, export_id, part_index, state, bytes, sidecars, photos,
+  error, attempts, updated_ts, done_ts)`: each archive part's progress, one per name and size;
+  `origin` is `download`, `folder` or `file`, and a downloaded part keeps its export's ID and its
+  index among the export's links.
 
 ## One-time codes
 

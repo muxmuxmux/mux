@@ -39,6 +39,13 @@ class MainActivity : ComponentActivity() {
     }
     // Quick Share arrivals: one folder, picked only after a "Use Quick Share arrivals" tap (nearby-share.md).
     private val arrivalsFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> Arrivals.onFolderPicked(this, uri) }
+    // Google Photos (google-photos.md): a watched folder, a picked archive part, and the photo
+    // permission, each only after the user's tap.
+    private val gphotosFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> GooglePhotos.onFolderPicked(this, uri) }
+    private val gphotosFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> GooglePhotos.onFilePicked(this, uri) }
+    private val gphotosMedia = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) GooglePhotos.matchPhotos(this) else io.most.shared.CallHistoryHook.openAppSettings?.invoke()
+    }
     // Asked only after a "Use phone calendar" tap (calendar-meetings.md).
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneCalendar.start(this) }
 
@@ -73,6 +80,19 @@ class MainActivity : ComponentActivity() {
             io.most.shared.ArrivalsHook.stop = { Arrivals.stop(this) }
             io.most.shared.ArrivalsHook.showInFiles = { Arrivals.showInFiles(this) }
             Arrivals.start(this)
+            io.most.shared.GPhotosHook.chooseFolder = { runCatching { gphotosFolder.launch(GooglePhotos.initialUri()) } }
+            io.most.shared.GPhotosHook.pickFile = {
+                runCatching { gphotosFile.launch(arrayOf("application/zip", "application/gzip", "application/x-gzip", "application/x-gtar", "application/x-compressed-tar", "application/octet-stream")) }
+            }
+            io.most.shared.GPhotosHook.scanNow = { GooglePhotos.scanNow() }
+            io.most.shared.GPhotosHook.stopFolder = { GooglePhotos.stopFolder(this) }
+            io.most.shared.GPhotosHook.openExport = { links, exportId -> GooglePhotos.openExport(this, links, exportId) }
+            io.most.shared.GPhotosHook.matchPhotos = {
+                if (ContextCompat.checkSelfPermission(this, GooglePhotos.mediaPermission()) == PackageManager.PERMISSION_GRANTED) GooglePhotos.matchPhotos(this)
+                else gphotosMedia.launch(GooglePhotos.mediaPermission())
+            }
+            GooglePhotos.start(this)
+            GooglePhotos.matchDaily(this)
             io.most.shared.CalendarHook.request = { calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) }
             PhoneCalendar.start(this)
             // LocalSend needs no runtime permission (localsend.md "Protocol").
@@ -103,6 +123,7 @@ class MainActivity : ComponentActivity() {
         if (CallHistoryHook.access.value != io.most.shared.CallHistoryAccess.Unavailable) CallHistory.start(this)
         // Back from notification access or the files app: pick up device names and new files.
         if (io.most.shared.ArrivalsHook.access.value != io.most.shared.ArrivalsAccess.Unavailable) Arrivals.start(this)
+        if (io.most.shared.GPhotosHook.access.value != io.most.shared.GPhotosAccess.Unavailable) GooglePhotos.start(this)
     }
 
     override fun onPause() {

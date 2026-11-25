@@ -170,6 +170,8 @@ type Core struct {
 	localsend localsendRuntime
 	// kdeconnect is the opt-in KDE Connect device (kdeconnect.go).
 	kdeconnect kdeconnectRuntime
+	// gphotos reads Google Photos Takeout parts (gphotos.go, google-photos.md).
+	gphotos gphotosRuntime
 
 	// User-curated state (curated.go): debounced drafts and the reminder timer.
 	drafts       drafts

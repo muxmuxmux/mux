@@ -102,6 +102,14 @@ class MostService : Service() {
                     CallHistory.periodic(this@MostService)
                 }
             }
+            // Google Photos' watched folder: on change, at start and every 15 minutes (google-photos.md).
+            GooglePhotos.start(this)
+            scope.launch {
+                while (true) {
+                    kotlinx.coroutines.delay(GooglePhotos.PERIOD_MS)
+                    GooglePhotos.periodic(this@MostService)
+                }
+            }
             // Quick Share arrivals scan on change, at start and every 15 minutes (nearby-share.md).
             Arrivals.start(this)
             scope.launch {

@@ -207,8 +207,12 @@ func (g *Graph) PersonFacts(ctx context.Context, personID int64) ([]Fact, error)
 	if p == nil || p.hidden(hidden) {
 		return []Fact{}, nil
 	}
+	photos, err := g.photoFacts(ctx, p)
+	if err != nil {
+		return nil, err
+	}
 	if !g.SourceOn(ctx, SourceContacts) {
-		return []Fact{}, nil
+		return append([]Fact{}, photos...), nil
 	}
 	preds := []string{PredBornOn, PredAnniversaryOn, PredWorksAt, PredLivesAt}
 	claims, err := g.activeClaims(ctx, preds, p.anchors)
@@ -265,6 +269,7 @@ func (g *Graph) PersonFacts(ctx context.Context, personID int64) ([]Fact, error)
 		}
 		out = append(out, f)
 	}
+	out = append(out, photos...)
 	return out, nil
 }
 

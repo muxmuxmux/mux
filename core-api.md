@@ -101,8 +101,7 @@ It also offers the actions the hub, person view and merge screens need:
   expiry), `gphotos.download` (one part's URL with the in-app browser's cookies and user agent,
   held in memory only), `gphotos.import` (an archive at a path, such as `/proc/self/fd/<n>` for a
   picked or watched file, opened before the call returns), `gphotos.folder` (the watched folder's
-  listing; answers which parts to read), `gphotos.network` (metered or not), `gphotos.retry`,
-  `gphotos.cancel`, `gphotos.set_settings`, `gphotos.match_local` (MediaStore images to match),
+  listing; answers which parts to read), `gphotos.network` (metered or not), `gphotos.cancel`, `gphotos.set_settings`, `gphotos.match_local` (MediaStore images to match),
   `gphotos.avatars` (a person's solo photos on the phone), and `gphotos.forget`; the event
   `gphotos.changed` when progress or the index changes
 - new conversations (see [views.md](views.md#new-conversation)): the start-chat and group-creation

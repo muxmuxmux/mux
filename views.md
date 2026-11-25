@@ -2215,7 +2215,7 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
 - **Google Photos**: opens the Google Photos screen (see
   [google-photos.md](google-photos.md#settings)): the export card when an export is ready, the
   import status, Wi-Fi only, the watched folder, Import now, Import an export file…, Delete after
-  reading, the phone-photo and avatar switches, Forget Google Photos data and the privacy note.
+  reading, Match photos on this phone, Forget Google Photos data and the privacy note.
 
 ## Connect
 

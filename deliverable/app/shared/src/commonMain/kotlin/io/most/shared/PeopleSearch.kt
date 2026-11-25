@@ -483,6 +483,7 @@ fun provenanceText(sources: List<IdentitySource>, network: String): String? {
             "connection" -> "In your $name connections"
             "friend" -> "$name friend"
             "member" -> "Member of your $name workspace"
+            "photo" -> "Named in your Google Photos"
             else -> "In your $name contacts"
         }
         else -> null

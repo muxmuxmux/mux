@@ -40,6 +40,9 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Connect scans QR codes with the back camera, asked for when the screen opens (views.md). -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Google Photos: Match photos on this phone, asked only after the user's tap (google-photos.md). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Android 11+ package visibility: whether a network's own app is installed (incoming calls). -->
@@ -145,6 +148,12 @@
             android:taskAffinity=""
             android:launchMode="singleInstance"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Takeout's download links, signed in on Google's own page (google-photos.md). -->
+        <activity
+            android:name=".TakeoutBrowserActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 
         <activity
             android:name=".IncomingCallActivity"
