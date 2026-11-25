@@ -147,10 +147,10 @@ class GraphPageTest {
 
     @Test
     fun filters() {
-        // By default: links of strength 1 or more, so the 0.5 link is hidden; everyone still has one.
+        // The default includes every positive link, including the one below 1.
         val all = applyNetworkFilters(net, NetworkFilters())
         assertEquals(setOf(1L, 2L, 3L, 4L), ids(all))
-        assertEquals(2, all.links.size)
+        assertEquals(3, all.links.size)
         assertEquals(setOf(2L, 4L), ids(applyNetworkFilters(net, NetworkFilters(network = "telegram", minStrength = 0))))
         assertEquals(setOf(3L, 4L), ids(applyNetworkFilters(net, NetworkFilters(circle = 2L))))
         assertEquals(setOf(1L, 4L), ids(applyNetworkFilters(net, NetworkFilters(profile = "work", minStrength = 0))))
@@ -187,23 +187,29 @@ class GraphPageTest {
         assertEquals(NetworkFilters(), f)
     }
 
-    /** Max people defaults to 1000 within how many there are; minimum strength runs 0..the strongest whole link, default 1. */
+    /** The cap defaults to 300 and the strength slider includes a step for every positive link. */
     @Test
     fun sliderCaps() {
-        assertEquals(1000, NetworkFilters().maxPeople)
-        assertEquals(1, NetworkFilters().minStrength)
+        assertEquals(300, NetworkFilters().maxPeople)
+        assertEquals(null, NetworkFilters().minStrength)
+        assertEquals(0, strengthStep(0))
+        assertEquals(1, strengthStep(null))
+        assertEquals(2, strengthStep(1))
+        assertEquals(0, minStrengthAt(0))
+        assertEquals(null, minStrengthAt(1))
+        assertEquals(1, minStrengthAt(2))
         assertEquals(4, maxPeopleCap(4))
         assertEquals(1, maxPeopleCap(0))
         // The strongest link here is 2.0: the slider's top is 2, which still shows someone.
         assertEquals(2, minStrengthCap(net))
         assertTrue(applyNetworkFilters(net, NetworkFilters(minStrength = minStrengthCap(net))).nodes.isNotEmpty())
-        assertEquals(1, minStrengthCap(net.copy(links = listOf(GraphNetworkLink(1, 2, 0.4)))))
-        assertEquals(1, minStrengthCap(net.copy(links = emptyList())))
+        assertEquals(0, minStrengthCap(net.copy(links = listOf(GraphNetworkLink(1, 2, 0.4)))))
+        assertEquals(0, minStrengthCap(net.copy(links = emptyList())))
         // More than there are keeps everyone.
         assertEquals(4, applyNetworkFilters(net, NetworkFilters(maxPeople = 1000)).nodes.size)
     }
 
-    /** A minimum strength of 0 includes people with no link at all, with no link drawn; 1 or more leaves them out. */
+    /** The lowest step includes people without links and the default leaves them out. */
     @Test
     fun zeroLinkPeople() {
         val withLone = net.copy(nodes = net.nodes + GraphNetworkNode(GraphPerson(9, "Erin"), circle = -1, strength = 0.0),
@@ -213,6 +219,7 @@ class GraphPageTest {
         assertEquals(setOf(1L, 2L, 3L, 4L, 9L), ids(zero))
         assertTrue(zero.links.none { it.a == 9L || it.b == 9L })
         assertEquals(3, zero.links.size, "every link, the weak one too")
+        assertTrue(9L !in ids(applyNetworkFilters(withLone, NetworkFilters())))
         assertTrue(9L !in ids(applyNetworkFilters(withLone, NetworkFilters(minStrength = 1))))
         // In the picture, the unlinked person settles clear of everyone (no overlap).
         val (nodes, links) = forceDataOf(zero)
@@ -223,6 +230,47 @@ class GraphPageTest {
             val dx = s.x[i] - s.x[j]; val dy = s.y[i] - s.y[j]
             assertTrue(sqrt(dx * dx + dy * dy) >= s.radiusOf(i) + s.radiusOf(j) - 0.01f)
         }
+    }
+
+    @Test
+    fun fractionsQualifyAndZeroWeightDoesNotCountAsALink() {
+        val weak = net.copy(links = listOf(GraphNetworkLink(1, 2, 0.25), GraphNetworkLink(3, 4, 0.0)))
+        val shown = applyNetworkFilters(weak, NetworkFilters())
+        assertEquals(setOf(1L, 2L), ids(shown))
+        assertEquals(listOf(GraphNetworkLink(1, 2, 0.25)), shown.links)
+        assertEquals(2, shown.total)
+        assertTrue(applyNetworkFilters(weak, NetworkFilters(minStrength = 1)).nodes.isEmpty())
+    }
+
+    @Test
+    fun peopleCountUsesTheCurrentFiltersBeforeTheCap() {
+        val large = GraphNetwork(
+            state = "on",
+            nodes = (1L..304).reversed().map { GraphNetworkNode(GraphPerson(it, "Person $it"), strength = 0.25) },
+            links = (1L..303).map { GraphNetworkLink(it, it + 1, 0.25) },
+            total = 304,
+        )
+        val limited = applyNetworkFilters(large, NetworkFilters())
+        assertEquals(304, limited.total)
+        assertEquals((1L..300).toList(), limited.nodes.map { it.person.id })
+        assertEquals(299, limited.links.size)
+        assertEquals(304, applyNetworkFilters(large, NetworkFilters(maxPeople = Int.MAX_VALUE)).nodes.size)
+
+        val filtered = applyNetworkFilters(net, NetworkFilters(profile = "work", minStrength = 0, maxPeople = 1))
+        assertEquals(2, filtered.total)
+        assertEquals(setOf(1L), ids(filtered))
+        assertTrue(filtered.links.isEmpty())
+    }
+
+    @Test
+    fun savedExplicitFiltersKeepTheirMeaning() {
+        val json = kotlinx.serialization.json.Json
+        val saved = json.decodeFromString(NetworkFilters.serializer(), """{"maxPeople":875,"minStrength":0}""")
+        assertEquals(875, saved.maxPeople)
+        assertTrue(saved.wantsUnlinked)
+        val default = json.decodeFromString(NetworkFilters.serializer(), "{}")
+        assertEquals(NetworkFilters(), default)
+        assertTrue(!default.wantsUnlinked)
     }
 
     @Test

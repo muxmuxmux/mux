@@ -34,6 +34,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -127,7 +128,7 @@ fun forceDataOf(net: GraphNetwork, showMe: Boolean = false, minStrength: Int = 0
     // Every self person is this one node; a self person is never sent as a person, and never drawn as one.
     if (me.person.id in ids) return nodes to links
     val you = ForceNode(me.person.id, me.person.name, me.person.avatar, MeGroup, 1f, me = true)
-    val mine = me.links.filter { it.b in ids && it.b != me.person.id && it.weight >= minStrength }.distinctBy { it.b }
+    val mine = me.links.filter { it.b in ids && it.b != me.person.id && it.weight > 0 && it.weight >= minStrength }.distinctBy { it.b }
         .map { ForceLink(me.person.id, it.b, it.weight.toFloat()) }
     return (nodes + you) to (links + mine)
 }
@@ -160,7 +161,7 @@ val NetworkGlyph: ImageVector = ImageVector.Builder("graph_network", 24.dp, 24.d
 @Composable
 fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
     var net by remember { mutableStateOf(GraphNetworkPrefetch.fresh()) }
-    var picked by remember { mutableStateOf<ForceNode?>(null) }
+    var pickedId by rememberSaveable { mutableStateOf<Long?>(null) }
     var failed by remember { mutableStateOf(false) }
     var filters by rememberSaveable(stateSaver = jsonSaver(NetworkFilters.serializer())) { mutableStateOf(NetworkFilters()) }
     val panel = remember { FilterPanelState() }
@@ -171,22 +172,33 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val shareState = remember { ShareState() }
     val shareLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-    // The people with no link, fetched only once the minimum link strength goes to 0.
+    // Fetch people with no links only when requested, once per network revision.
     var withUnlinked by remember { mutableStateOf<GraphNetwork?>(null) }
+    var networkRevision by remember { mutableIntStateOf(0) }
+    var unlinkedRevision by remember { mutableIntStateOf(-1) }
+    var unlinkedFailed by remember { mutableStateOf(false) }
     // The Advanced sliders' changes, kept in the global prefs.
     var overrides by remember { mutableStateOf(ForceOverrides()) }
     var overridesLoaded by remember { mutableStateOf(false) }
     // Show me (graph.md "Show me"): off by default, kept in the global prefs.
     var showMe by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (net == null) net = runCatching { api.graphNetwork() }.onFailure { failed = true }.getOrNull()?.also { if (it.state == "on") GraphNetworkPrefetch.put(it) }
-        // A person marked as the user (or unmarked) leaves or rejoins the network; an unchanged
-        // network is equal, so it neither redraws nor restarts the layout.
+    suspend fun reload() {
+        try {
+            val fresh = api.graphNetwork()
+            if (fresh.state == "on") GraphNetworkPrefetch.put(fresh) else GraphNetworkPrefetch.clear()
+            net = fresh
+            failed = false
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            failed = true
+        }
+    }
+    LaunchedEffect(api) {
+        if (net == null) reload()
         api.client.events.collect { evt ->
-            if (evt.type() != "people.changed") return@collect
-            runCatching { api.graphNetwork() }.getOrNull()?.takeIf { it.state == "on" }?.let { fresh ->
-                GraphNetworkPrefetch.put(fresh)
-                if (fresh != net) { net = fresh; withUnlinked = null }
+            if (evt.type() == "people.changed" || evt.type() == "graph.changed") {
+                reload()
+                networkRevision++
             }
         }
     }
@@ -201,8 +213,18 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
         kotlinx.coroutines.delay(500)
         try { api.setPref(0, ForceOverrides.PrefKey, overrides.encode()) } catch (e: Exception) { e.rethrowCancellation() }
     }
-    LaunchedEffect(filters.wantsUnlinked) {
-        if (filters.wantsUnlinked && withUnlinked == null) withUnlinked = runCatching { api.graphNetwork(unlinked = true) }.getOrNull()
+    LaunchedEffect(api, filters.wantsUnlinked, networkRevision, net?.state) {
+        if (filters.wantsUnlinked && net?.state == "on" && unlinkedRevision != networkRevision) {
+            val revision = networkRevision
+            unlinkedFailed = false
+            try {
+                withUnlinked = api.graphNetwork(unlinked = true)
+                unlinkedRevision = revision
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                unlinkedFailed = true
+            }
+        }
     }
     PlatformBackHandler(enabled = panel.open && !searchOpen) { panel.close() }
     PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchText = "" }
@@ -211,24 +233,25 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
     }) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            val n = if (filters.wantsUnlinked) withUnlinked ?: net else net
+            val n = if (filters.wantsUnlinked && net?.state == "on") withUnlinked ?: net else net
             when {
                 n == null -> Text(if (failed) "Couldn't load the graph." else "Loading…", modifier = Modifier.padding(16.dp))
                 n.state != "on" -> Text("Graph is off.", modifier = Modifier.padding(16.dp))
-                n.nodes.isEmpty() -> Text("No connections yet: people appear here once they share groups, emails or meetings.",
-                    modifier = Modifier.padding(16.dp))
                 else -> {
                     // Who is drawn depends on every filter but spacing, which only spreads the picture
                     // (so moving Spacing keeps the same people and simulation).
                     val people = filters.people
                     val shown = remember(n, people) { applyNetworkFilters(n, people) }
-                    val (nodes, links) = remember(shown, showMe) { forceDataOf(shown, showMe, filters.minStrength) }
+                    val minimum = filters.minStrength ?: 0
+                    val (nodes, links) = remember(shown, showMe, minimum) { forceDataOf(shown, showMe, minimum) }
+                    val picked = nodes.firstOrNull { it.id == pickedId }
+                    var warningDismissed by remember(people, shown.total, shown.nodes.size) { mutableStateOf(false) }
                     // As the user types, only the people whose name matches stay prominent.
                     val matches = remember(shown, searchOpen, searchText) { if (searchOpen) searchHighlight(shown.nodes, searchText) else null }
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                         ForceGraphView(api, nodes, links, Modifier.fillMaxSize(), highlightId = picked?.id, controller = controller,
                             spacing = filters.spacing, hideNames = shareState.namesHidden, matchIds = matches, overrides = overrides,
-                            onBackground = { picked = null }) { picked = it }
+                            onBackground = { pickedId = null }) { pickedId = it.id }
                     }
                     if (searchOpen && !shareState.framing) {
                         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)
@@ -240,7 +263,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                             }
                             for (hit in searchNetwork(shown.nodes, searchText)) {
                                 Row(Modifier.fillMaxWidth().clickable {
-                                    picked = nodes.firstOrNull { it.id == hit.person.id }
+                                    pickedId = hit.person.id
                                     controller.focus(hit.person.id)
                                     searchOpen = false
                                     searchText = ""
@@ -258,6 +281,30 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     val clearEnd = with(density) { panel.insetEndPx.toDp() }
                     controller.insetBottom = panel.insetBottomPx
                     controller.insetEnd = panel.insetEndPx
+                    if (!searchOpen && !shareState.framing) {
+                        val waitingForUnlinked = filters.wantsUnlinked && withUnlinked == null
+                        when {
+                            waitingForUnlinked -> Text(
+                                if (unlinkedFailed) "Couldn't load people with no links." else "Loading people with no links…",
+                                modifier = Modifier.align(Alignment.TopStart).padding(end = clearEnd).padding(16.dp))
+                            nodes.isEmpty() -> Text(
+                                if (n.nodes.isEmpty()) "No connections yet: people appear here once they share groups, emails or meetings."
+                                else "No people match these filters.",
+                                modifier = Modifier.align(Alignment.TopStart).padding(end = clearEnd).padding(16.dp))
+                            shown.total > shown.nodes.size && !warningDismissed -> Column(
+                                Modifier.align(Alignment.TopStart).padding(end = clearEnd).padding(12.dp)
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text("Showing ${shown.nodes.size} of ${shown.total} eligible people",
+                                    style = MaterialTheme.typography.bodySmall)
+                                Row {
+                                    TextButton(onClick = { warningDismissed = true }) { Text("Dismiss") }
+                                    TextButton(onClick = { filters = filters.copy(maxPeople = Int.MAX_VALUE) }) { Text("Show all") }
+                                }
+                            }
+                        }
+                    }
                     if (!shareState.framing) Column(Modifier.align(Alignment.BottomEnd).padding(end = clearEnd, bottom = clearBottom).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         MapControlButton("Find a person", enabled = true, onClick = { searchOpen = true }) { Icon(Glyphs.Search, null, Modifier.size(22.dp)) }
@@ -282,7 +329,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             TextButton(onClick = { onOpenProfile(p.id) }) { Text("Open profile") }
-                            IconButton(onClick = { picked = null }) { Icon(Glyphs.Close, contentDescription = "Close", modifier = Modifier.size(20.dp)) }
+                            IconButton(onClick = { pickedId = null }) { Icon(Glyphs.Close, contentDescription = "Close", modifier = Modifier.size(20.dp)) }
                         }
                     }
                     if (panel.open && !shareState.framing) NetworkFilterPanel(n, filters, panel, onChange = { filters = it },
@@ -374,11 +421,17 @@ fun androidx.compose.foundation.layout.BoxScope.NetworkFilterPanel(net: GraphNet
             Text("Max people: $most" + if (most >= total) " (everyone)" else "", style = MaterialTheme.typography.labelLarge)
             androidx.compose.material3.Slider(value = most.toFloat(), valueRange = 1f..maxOf(2, total).toFloat(),
                 onValueChange = { v -> onChange(f.copy(maxPeople = v.toInt().coerceIn(1, total))) })
-            val strongest = minStrengthCap(net)
-            Text("Minimum link strength: " + if (f.minStrength <= 0) "0 (also people with no link)" else "${minOf(f.minStrength, strongest)}",
-                style = MaterialTheme.typography.labelLarge)
-            androidx.compose.material3.Slider(value = minOf(f.minStrength, strongest).toFloat(), valueRange = 0f..strongest.toFloat(),
-                steps = (strongest - 1).coerceAtLeast(0), onValueChange = { onChange(f.copy(minStrength = kotlin.math.round(it).toInt())) })
+            val strength = f.minStrength
+            val step = strengthStep(strength)
+            val lastStep = maxOf(minStrengthCap(net) + 1, step)
+            val label = when (strength) {
+                0 -> "Show people with no links"
+                null -> "Any positive link"
+                else -> strength.toString()
+            }
+            Text("Minimum link strength: $label", style = MaterialTheme.typography.labelLarge)
+            androidx.compose.material3.Slider(value = step.toFloat(), valueRange = 0f..lastStep.toFloat(),
+                steps = lastStep - 1, onValueChange = { onChange(f.copy(minStrength = minStrengthAt(kotlin.math.round(it).toInt()))) })
             Text("Spacing", style = MaterialTheme.typography.labelLarge)
             androidx.compose.material3.Slider(value = f.spacing, valueRange = 0.5f..2.5f, onValueChange = { onChange(f.copy(spacing = it)) })
             // The experimental playground over the automatic sizes and forces, folded by default.

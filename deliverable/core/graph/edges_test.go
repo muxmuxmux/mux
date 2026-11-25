@@ -152,10 +152,18 @@ func TestNetwork(t *testing.T) {
 	if circle["Ana"] != circle["Ben"] || circle["Eva"] != circle["Fay"] || circle["Ana"] == circle["Eva"] {
 		t.Fatalf("circles %v", circle)
 	}
+	weak := pairOf(ids["Dan"], ids["Eva"])
+	fractional := false
 	for _, l := range res.Links {
 		if l.A >= l.B || l.Weight <= 0 {
 			t.Fatalf("link %+v", l)
 		}
+		if l.A == weak.a && l.B == weak.b && l.Weight < 1 {
+			fractional = true
+		}
+	}
+	if !fractional {
+		t.Fatal("network omitted the fractional link between Dan and Eva")
 	}
 	// Asked for, the people with no link come too, in their own circle and with no link.
 	all, err := f.g.NetworkWith(f.ctx, 0, true)

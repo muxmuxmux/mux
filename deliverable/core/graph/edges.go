@@ -817,8 +817,8 @@ func (g *Graph) Network(ctx context.Context, limit int) (*NetworkResult, error) 
 }
 
 // NetworkWith is Network that, with [unlinked], also has the people with no link at all (after the
-// linked ones, outside the limit), in the circle UnlinkedCircle: the Graph page's minimum link
-// strength of 0 (graph.md "Graph page"). They come from the same people Network already loads.
+// linked ones, outside the limit), in the circle UnlinkedCircle, for Show people with no links
+// (graph.md "Graph page"). They come from the same people Network already loads.
 func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*NetworkResult, error) {
 	if limit < 0 {
 		limit = 0
