@@ -381,6 +381,8 @@ handled in the order above; the snackbar says how many were unsubscribed and how
     (for images) `data:image`;
   - removes tracking pixels: images sized 1×1 or smaller and images from known tracker hosts. They
     stay removed even after remote images are loaded.
+- The visible email body can paint as soon as its page is ready to draw. Fit and size callbacks
+  apply only to the current page. A recycled web view stays blank until that email is ready.
 - **Sandbox:** the web view has JavaScript, file access, content access and storage off. The page
   carries the core's Content-Security-Policy, which forbids scripts, frames and forms and, unless
   remote images were allowed, every remote load; the web view also blocks network loads until then.

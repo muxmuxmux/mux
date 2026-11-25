@@ -40,7 +40,9 @@ func CSP(allowRemote bool) string {
 
 // Render prepares a raw message for display.
 func Render(raw []byte, allowRemote bool) (*Rendered, error) {
-	p, err := Parse(raw)
+	// Rendering needs the body and inline images, but the separate attachment listing rereads
+	// the MIME and decodes attachments to size them.
+	p, err := parseMIME(raw)
 	if err != nil {
 		return nil, err
 	}

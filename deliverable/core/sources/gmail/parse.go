@@ -70,6 +70,17 @@ const maxPartBytes = 4 << 20
 // Parse reads a message. A message whose body was cut short (a partial fetch of a large message)
 // still yields the parts that arrived whole.
 func Parse(raw []byte) (*Parsed, error) {
+	p, err := parseMIME(raw)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range ListAttachments(raw, p.HTML) {
+		p.Attachments = append(p.Attachments, Attachment{Name: a.Name, Type: a.Type, Size: a.Size, Part: a.Part, ContentID: a.ContentID})
+	}
+	return p, nil
+}
+
+func parseMIME(raw []byte) (*Parsed, error) {
 	mr, err := mail.CreateReader(bytes.NewReader(raw))
 	if mr == nil {
 		return nil, err
@@ -145,9 +156,6 @@ func Parse(raw []byte) (*Parsed, error) {
 	}
 	if p.HTML != "" {
 		p.RemoteImages = remoteImageRe.MatchString(p.HTML)
-	}
-	for _, a := range ListAttachments(raw, p.HTML) {
-		p.Attachments = append(p.Attachments, Attachment{Name: a.Name, Type: a.Type, Size: a.Size, Part: a.Part, ContentID: a.ContentID})
 	}
 	return p, nil
 }
