@@ -725,6 +725,17 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 		from = parsed.From[0]
 	}
 	fromMe := a.isMe(from.Addr) || hasFlag(m.labels, `\Sent`)
+	// An address the user marked as their own counts as sent by the user from the start, so it
+	// never notifies (email.md "Direction"); most_self_mail lets unmarking restore it.
+	markedSelf := false
+	if !fromMe {
+		if addr := people.NormalizeEmail(from.Addr); addr != "" {
+			if markedSelf, err = st.SelfMarked(ctx, a.opts.Provider.Network, addr); err != nil {
+				return 0, err
+			}
+			fromMe = markedSelf
+		}
+	}
 	p := &Payload{
 		MessageID: parsed.MessageID, GmMsgID: gmMsgID, GmThrID: gmThrID, UID: uid, UIDValidity: validity,
 		Subject: parsed.Subject, From: from, To: parsed.To, Cc: parsed.Cc, ReplyTo: parsed.ReplyTo,
@@ -779,6 +790,11 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 	}
 	if !inserted {
 		return convID, a.applyKnown(ctx, []*meta{m}, validity, map[int64]bool{})
+	}
+	if markedSelf {
+		if err = st.AddSelfMail(ctx, it.NativeID); err != nil {
+			return 0, err
+		}
 	}
 	if gm && !fromMe {
 		// Gmail's DMARC verdict on the sender (sender-logos.md "Authenticated senders").

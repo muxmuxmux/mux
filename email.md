@@ -32,7 +32,12 @@ into Matrix events.
   parses it (`sources/gmail/authresults.go`); headers lower in the message are never used.
 - **Participants:** every address in `From`, `To` and `Cc` is a `gmail` identity whose native ID is
   the lowercased address and whose `email` key is that address. The account's own address is the
-  account's login, so it belongs to the self person.
+  account's login, so it belongs to the self person. An address the user marked as their own (see
+  [people.md](people.md#marking-yourself)) belongs to the self person too.
+- **Direction:** an email counts as sent by the user when its sender is the account's address, it
+  is in the sent folder, or its sender is an address the user marked as their own. Marking and
+  unmarking an address updates the stored email from it, so reply learning, "you replied" markers
+  and thread direction follow the mark.
 - **Sending:** a message typed in an email thread is a reply-all over SMTP, with the threading
   headers (`In-Reply-To`, `References`) that keep it in its thread and a `Re:` subject. It is sent
   only when the user taps Send.

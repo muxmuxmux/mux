@@ -113,6 +113,9 @@ fun ProfileScreen(
     var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
     var defaultMenu by remember { mutableStateOf(false) }
     var choosingPhoto by remember { mutableStateOf(false) }
+    var overflow by remember { mutableStateOf(false) }
+    // A row's ⋮ menu (This address is mine), by the row's index.
+    var rowMenu by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
@@ -136,6 +139,16 @@ fun ProfileScreen(
         TopAppBar(
             title = { Text("Contact") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
+            actions = {
+                // This is me (people.md "Marking yourself"): the person's identities become the user's own.
+                val shown = person
+                if (shown != null && !shown.isSelf) Box {
+                    IconButton(onClick = { overflow = true }) { Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(22.dp)) }
+                    DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                        DropdownMenuItem(text = { Text("This is me") }, onClick = { overflow = false; act { api.markSelf(personId = shown.id) } })
+                    }
+                }
+            },
         )
     }) { padding ->
         if (p == null) {
@@ -191,6 +204,10 @@ fun ProfileScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(p.displayName.ifBlank { "Unknown" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (p.isSelf) {
+                        Text("You · Settings › People & contacts › My addresses", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { onMessage(p.id) }) { Text("Message") }
@@ -267,6 +284,17 @@ fun ProfileScreen(
                         // How the identity is known (directory.md "Provenance").
                         provenanceText(row.identities.flatMap { it.sources }, row.network)?.let {
                             Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    // This address is mine: only this row's identities become the user's own.
+                    if (!p.isSelf) Box {
+                        IconButton(onClick = { rowMenu = i }) {
+                            Icon(Glyphs.More, contentDescription = "More for ${row.name}", modifier = Modifier.size(20.dp))
+                        }
+                        DropdownMenu(expanded = rowMenu == i, onDismissRequest = { rowMenu = null }) {
+                            DropdownMenuItem(text = { Text("This address is mine") }, onClick = {
+                                rowMenu = null; act { api.markSelf(identityIds = row.identities.map { it.id }) }
+                            })
                         }
                     }
                 }

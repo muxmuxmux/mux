@@ -697,7 +697,9 @@ is sent anywhere.
 | `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 1 |
 
 - Only persons in the `engaged` or `card` tier count, never the user, people hidden from Graph, or
-  group chats the user archived. A pair's weight is the sum over its kinds.
+  group chats the user archived. A pair's weight is the sum over its kinds. "The user" includes
+  every self person, so an address the user marked as their own (see
+  [people.md](people.md#marking-yourself)) is never a node, and its links are the user's own.
 - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
   the event's title, the org's name, the photos' cities), so **how they know each other** can be
   said in words. A `photo` link says how many photos and the month of the last: "12 photos
