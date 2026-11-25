@@ -241,6 +241,69 @@ func TestCookieSubmitTwice(t *testing.T) {
 	}
 }
 
+// refusingCookieLogin refuses every cookie submit and keeps what it was handed.
+type refusingCookieLogin struct{ got map[string]string }
+
+func (f *refusingCookieLogin) Start(context.Context) (*bridgev2.LoginStep, error) {
+	return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeCookies, StepID: "cookies",
+		CookiesParams: &bridgev2.LoginCookiesParams{URL: "https://example.com",
+			Fields: []bridgev2.LoginCookieField{{ID: "c", Required: true}}}}, nil
+}
+
+func (f *refusingCookieLogin) Cancel() {}
+
+func (f *refusingCookieLogin) SubmitCookies(_ context.Context, c map[string]string) (*bridgev2.LoginStep, error) {
+	f.got = c
+	return nil, bridgev2.WrapRespErrManual(errors.New("Google asked to sign in again."), "X.REFUSED", 400)
+}
+
+// TestCookieStepFailure checks a refused cookie step (login-and-health.md "Login errors"): the step
+// names the network's fallback flow, the webview's cookie names are logged and never reach the
+// network, the error comes back with the network's text, and the login has ended, so the app
+// starts a new one to try again.
+func TestCookieStepFailure(t *testing.T) {
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	t.Setenv("HOME", os.Getenv("HOME"))
+	dir := t.TempDir()
+	core, err := New(Config{DataDir: dir, LogLevel: "info", Networks: []string{"googlechat"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Shutdown()
+	proc := &refusingCookieLogin{}
+	resp, err := core.startLoginSession("googlechat", proc, core.ctx, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Fallback == nil || resp.Fallback.ID != "paste" || resp.Fallback.Name != "Paste from a desktop browser" {
+		t.Errorf("fallback = %+v", resp.Fallback)
+	}
+	names := "chat.google.com: COMPASS, OSID; .google.com: SID, HSID, SSID"
+	_, err = core.loginSubmit(resp.LoginID, "cookies", map[string]string{"c": "value-1", CookieNamesField: names})
+	if err == nil || err.Error() != "Google asked to sign in again." {
+		t.Fatalf("submit error = %v", err)
+	}
+	if _, ok := proc.got[CookieNamesField]; ok || proc.got["c"] != "value-1" {
+		t.Errorf("the network got %v", proc.got)
+	}
+	if _, err = core.loginSubmit(resp.LoginID, "cookies", map[string]string{"c": "value-1"}); !errors.Is(err, errLoginGone) {
+		t.Errorf("a submit after the refusal: %v", err)
+	}
+	var log []byte
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && filepath.Base(path) == "most.log" {
+			log, _ = os.ReadFile(path)
+		}
+		return nil
+	})
+	if !bytes.Contains(log, []byte(`"cookie_names":"`+names+`"`)) {
+		t.Errorf("cookie names not logged:\n%s", log)
+	}
+	if bytes.Contains(log, []byte("value-1")) {
+		t.Error("a cookie value was logged")
+	}
+}
+
 // sync1 returns f wrapped to run at most once.
 func sync1(f func()) func() {
 	done := false

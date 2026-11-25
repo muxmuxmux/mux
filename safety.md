@@ -177,7 +177,9 @@ those accounts.
     catch up, no thread or background backfill; the connector backs off on rate limits and errors;
   - no searching and no directory sync; space invitations are accepted only by the user;
   - no account actions: `most` never changes Google settings and never signs out or touches the
-    account's other sessions. It never retries a refused login on its own;
+    account's other sessions. It never retries a refused login on its own; after a refused one it
+    sends one diagnostic `GET` of the same `/mole/world` page and logs only its shape (status,
+    hosts and paths, a title with emails masked, markers), never a cookie value or an email;
   - receipts and typing follow the receipt policy.
 - No cookie login submits by itself: every cookie step, for every network, ends with a
   confirmation naming the account the page is signed in to, and only Confirm hands the session to

@@ -62,13 +62,16 @@ import java.util.concurrent.ConcurrentHashMap
  * by hand once every required field is present.
  */
 @Composable
-actual fun CookieLoginView(params: CookiesParams, submitting: Boolean, onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit) {
+actual fun CookieLoginView(params: CookiesParams, submitting: Boolean, failure: CookieFailure?,
+    onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit, onRetry: () -> Unit, onFallback: () -> Unit) {
     // A new step (for example a reCAPTCHA after the password) gets a fresh web view and collector.
     key(params) {
         val collector = remember { CookieCollector(params) }
         DisposableEffect(collector) { onDispose { collector.dispose() } }
         // A failed submit leaves the step on screen; the values can be confirmed again.
         LaunchedEffect(submitting) { if (!submitting) collector.submitEnded() }
+        // While a failure is shown, the step does not ask again by itself (login-and-health.md "Login errors").
+        LaunchedEffect(failure) { collector.held = failure != null }
         if (params.hidden) {
             // A hidden step finishes a login in the background; it still asks before submitting.
             Column {
@@ -78,14 +81,14 @@ actual fun CookieLoginView(params: CookiesParams, submitting: Boolean, onCookies
             }
             if (collector.asking) ConfirmAccountDialog(collector, params, onCookies)
         } else {
-            CookieLoginWindow(collector, params, submitting, onCookies, onCancel)
+            CookieLoginWindow(collector, params, submitting, failure, onCookies, onCancel, onRetry, onFallback)
         }
     }
 }
 
 @Composable
-private fun CookieLoginWindow(collector: CookieCollector, params: CookiesParams, submitting: Boolean,
-    onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit) {
+private fun CookieLoginWindow(collector: CookieCollector, params: CookiesParams, submitting: Boolean, failure: CookieFailure?,
+    onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit, onRetry: () -> Unit, onFallback: () -> Unit) {
     run {
         // The page gets the whole screen in its own window (login-and-health.md "The login browser"):
         // full width, edge to edge inside the system bars and the keyboard, no scrolling parent, and
@@ -106,6 +109,11 @@ private fun CookieLoginWindow(collector: CookieCollector, params: CookiesParams,
                         if (params.userAgent.isNotBlank()) {
                             TextButton(onClick = { collector.switchSite() }) { Text(if (collector.desktop) "Phone site" else "Desktop site") }
                         }
+                    }
+                    // A failed submit is shown here, not on the login screen this window covers.
+                    failure?.let { f ->
+                        CookieFailureBlock(f, params.networkLabel, submitting,
+                            onRetry = { onRetry(); collector.retry() }, onFallback = onFallback)
                     }
                     Column(Modifier.padding(horizontal = 12.dp)) {
                         Text("Log in below. most reads only the login values the network's bridge needs, and asks you before it uses them.",
@@ -143,6 +151,42 @@ private fun CookieLoginWindow(collector: CookieCollector, params: CookiesParams,
                 }
             }
             if (collector.asking) ConfirmAccountDialog(collector, params, onCookies)
+        }
+    }
+}
+
+/**
+ * A cookie step's failed submit in the login browser (login-and-health.md "Login errors"): what the
+ * network said, Try again, and the network's other way to sign in when it has one.
+ */
+@Composable
+private fun CookieFailureBlock(f: CookieFailure, networkLabel: String, submitting: Boolean, onRetry: () -> Unit, onFallback: () -> Unit) {
+    var open by remember(f) { mutableStateOf(false) }
+    androidx.compose.material3.Card(
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(cookieFailureMessage(networkLabel, f.problem), color = MaterialTheme.colorScheme.onErrorContainer)
+            }
+            if (open && f.problem.details.isNotBlank()) {
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(f.problem.details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(enabled = !submitting, onClick = onRetry) { Text("Try again") }
+                if (f.fallbackName.isNotBlank()) {
+                    TextButton(enabled = !submitting, onClick = onFallback, modifier = Modifier.padding(start = 8.dp)) {
+                        Text(fallbackButtonLabel(f.fallbackName))
+                    }
+                }
+                if (f.problem.details.isNotBlank() && f.problem.details != f.problem.message) {
+                    TextButton(onClick = { open = !open }) { Text(if (open) "Hide details" else "Details") }
+                }
+            }
         }
     }
 }
@@ -216,6 +260,8 @@ private class CookieCollector(val params: CookiesParams) {
     var accounts by mutableStateOf<DetectedAccounts?>(null)
         private set
     private val gate = CookieConfirmGate()
+    /** A failed submit is shown: the step asks again only by hand or after Try again. */
+    var held by mutableStateOf(false)
     private var probeRun = 0
     /** The step's cookie store: its own web view profile when the network asks for one. */
     private var cookieStore: CookieManager = CookieManager.getInstance()
@@ -280,8 +326,10 @@ private class CookieCollector(val params: CookiesParams) {
     private fun noteCookieRequest(field: CookieField, src: CookieSource, url: String): Boolean =
         isCookieHeader(src) && urlMatches(src.requestUrlRegex, url) && cookieHeaderUrls.put(field.id, url) == null
 
+    // A User-Agent field is the current page's user agent, read in refresh; never a request's seen
+    // earlier, which on a step with desktop pages would be the phone sign-in page's (login-and-health.md).
     private val requestSources = params.fields.flatMap { f ->
-        f.sources.filter { it.type == "request_header" || it.type == "request_body" }.map { f to it }
+        f.sources.filter { (it.type == "request_header" && !isUserAgentHeader(it)) || it.type == "request_body" }.map { f to it }
     }
     private val requestRegexes = requestSources.map { it.second.requestUrlRegex }.distinct()
 
@@ -319,7 +367,27 @@ private class CookieCollector(val params: CookiesParams) {
         gate.confirm()
         asking = false
         submitted = true
-        onCookies(values.toMap())
+        onCookies(values.toMap() + (COOKIE_NAMES_FIELD to cookieNames()))
+    }
+
+    /**
+     * The names, never the values, of the cookies this step's store holds for each of its cookie
+     * domains and the page's host; the core logs them and drops them (login-and-health.md).
+     */
+    private fun cookieNames(): String {
+        val domains = params.fields.flatMap { f -> f.sources.filter { it.type == "cookie" } }
+            .map { it.cookieDomain.ifBlank { Uri.parse(params.url).host.orEmpty() }.trimStart('.') }
+            .plus(Uri.parse(currentUrl).host.orEmpty())
+            .filter { it.isNotBlank() }.distinct()
+        return cookieNamesSummary(domains.map { it to runCatching { cookieStore.getCookie("https://$it/") }.getOrNull() })
+    }
+
+    /** Try again after a failed submit: load the page again and ask once every value is there. */
+    fun retry() {
+        held = false
+        submitted = false
+        gate.reopen()
+        reload()
     }
 
     /** Cancel: the sheet closes, the page stays; these same values are not asked about again. */
@@ -576,7 +644,7 @@ private class CookieCollector(val params: CookiesParams) {
         fun finish() {
             for ((k, v) in found) values[k] = v
             val urlOk = params.waitForUrlPattern.isBlank() || urlMatches(params.waitForUrlPattern, currentUrl)
-            if (gate.shouldAsk(values.toMap(), complete(), urlOk)) ask()
+            if (!held && gate.shouldAsk(values.toMap(), complete(), urlOk)) ask()
         }
         val storage = pendingStorage.filterNot { found.containsKey(it.first.id) }
         if (storage.isEmpty()) {

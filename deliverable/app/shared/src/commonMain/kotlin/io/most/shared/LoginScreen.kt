@@ -58,7 +58,8 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onDone: () -> Unit, onLogs: (String) -> Unit = {}) {
+fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onDone: () -> Unit, onLogs: (String) -> Unit = {},
+    onSwitchFlow: (LoginFallback) -> Unit = {}) {
     var current by remember { mutableStateOf<LoginStepResponse?>(null) }
     var problem by remember { mutableStateOf<LoginProblem?>(null) }
     var busy by remember { mutableStateOf(true) }
@@ -144,6 +145,51 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
         }
     }
 
+    // A cookie step's failed submit (login-and-health.md "Login errors"): shown in the login browser,
+    // which covers this screen. The core ended that login, so the next submit starts a new one.
+    var cookieFailure by remember { mutableStateOf<CookieFailure?>(null) }
+    var cookieLoginEnded by remember { mutableStateOf(false) }
+
+    fun submitCookies(loginId: String, stepId: String, values: Map<String, String>) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            var id = loginId
+            var sid = stepId
+            try {
+                if (cookieLoginEnded) {
+                    runCatching { api.loginCancel(loginId) }
+                    val fresh = api.loginStart(network, flowId)
+                    current = fresh
+                    cookieLoginEnded = false
+                    id = fresh.loginId
+                    sid = fresh.step?.stepId ?: stepId
+                }
+                val next = api.loginSubmit(id, sid, values)
+                if (current?.done != true) current = next
+                val p = when {
+                    !next.repeated -> null
+                    next.error.isNotBlank() -> LoginProblem(next.error, next.step?.instructions.orEmpty())
+                    else -> LoginProblem(LoginProblem.NO_REASON, "The \"${next.step?.stepId}\" step came back unchanged after Continue.")
+                }
+                problem = p
+                cookieFailure = p?.let { CookieFailure(it, next.fallback?.name.orEmpty()) }
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                val c = current
+                if (c != null && !c.done && c.loginId == id) {
+                    val p = LoginProblem.of(e)
+                    problem = p
+                    cookieFailure = CookieFailure(p, c.fallback?.name.orEmpty())
+                    // The core ends a login whose submit failed; a missing value is refused before
+                    // that, but starting again is harmless either way.
+                    cookieLoginEnded = true
+                }
+            }
+            busy = false
+        }
+    }
+
     fun cancelAndLeave() {
         val id = current?.loginId
         scope.launch {
@@ -206,7 +252,19 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                             }
                         }
                         "cookies" -> CookieLoginView((step.cookies ?: CookiesParams()).copy(desktop = resp.desktop, accountPicker = resp.accountPicker, networkId = network, networkLabel = networkLabel(network)), submitting = busy,
-                            onCookies = { cookies -> submit(resp.loginId, step.stepId, cookies) }, onCancel = { cancelAndLeave() })
+                            failure = cookieFailure,
+                            onCookies = { cookies -> submitCookies(resp.loginId, step.stepId, cookies) }, onCancel = { cancelAndLeave() },
+                            onRetry = { cookieFailure = null; problem = null },
+                            onFallback = {
+                                val f = resp.fallback
+                                if (f != null) {
+                                    val id = resp.loginId
+                                    scope.launch {
+                                        runCatching { api.loginCancel(id) }
+                                        onSwitchFlow(f)
+                                    }
+                                }
+                            })
                         else -> Text("This login step (${step.type}) is not supported in this app yet.")
                     }
                 }

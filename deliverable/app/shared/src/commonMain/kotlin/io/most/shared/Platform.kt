@@ -22,9 +22,14 @@ expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 @Composable
 expect fun PlatformPredictiveBackHandler(enabled: Boolean, onProgress: (Float) -> Unit, onCancel: () -> Unit, onBack: () -> Unit)
 
-/** Runs a bridgev2 "cookies" login step in an embedded web view (login-and-health.md). */
+/**
+ * Runs a bridgev2 "cookies" login step in an embedded web view (login-and-health.md). A [failure] of
+ * the last submit is shown in the login browser itself with Try again ([onRetry]) and, when it
+ * names one, the network's other way to sign in ([onFallback]).
+ */
 @Composable
-expect fun CookieLoginView(params: CookiesParams, submitting: Boolean, onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit)
+expect fun CookieLoginView(params: CookiesParams, submitting: Boolean, failure: CookieFailure?,
+    onCookies: (Map<String, String>) -> Unit, onCancel: () -> Unit, onRetry: () -> Unit, onFallback: () -> Unit)
 
 /** The hub's card for the most important background fix (the battery exemption), when it is missing. */
 @Composable

@@ -200,7 +200,13 @@ data class LoginStepResponse(
     val desktop: DesktopPages? = null,
     /** How a cookie step finds and picks the signed-in account, or null. */
     val accountPicker: AccountPicker? = null,
+    /** The network's other way to sign in, offered when a cookie step fails, or null. */
+    val fallback: LoginFallback? = null,
 )
+
+/** A login flow a failed cookie step offers instead (login-and-health.md "Login errors"). */
+@Serializable
+data class LoginFallback(val id: String = "", val name: String = "")
 
 /**
  * The pages of a cookie step the web view loads as a desktop site with [userAgent]: those whose URL
