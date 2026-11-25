@@ -136,7 +136,13 @@ func TestBirthdayNotifyAcrossRestart(t *testing.T) {
 		t.Cleanup(g.Close)
 		f.g = g
 	}
-	// Off from 8:00 to 11:00.
+	// Off from 8:00 to 10:00; at 10:00 the core reads the notices but stops before marking the
+	// day, so the next start announces them again rather than never.
+	f.now = time.Date(2026, 11, 23, 10, 0, 0, 0, f.loc)
+	reopen()
+	if n, day, err := f.g.PendingBirthdays(f.ctx); err != nil || len(n) != 1 || day != "2026-11-23" {
+		t.Fatalf("pending %+v %q %v", n, day, err)
+	}
 	f.now = time.Date(2026, 11, 23, 11, 0, 0, 0, f.loc)
 	reopen()
 	n, err := f.g.DueBirthdays(f.ctx)

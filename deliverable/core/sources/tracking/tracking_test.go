@@ -940,6 +940,30 @@ func TestRemindersAcrossRestart(t *testing.T) {
 	if due := e3.NextReminderDue(ctx); due != 0 {
 		t.Fatalf("a fired reminder is still due at %v", time.UnixMilli(due))
 	}
+
+	// The core stopped after storing the reminder but before marking it: the next start notifies
+	// the stored reminder once more (not a second item), marks it, and stops.
+	if err := f.st.SetSourceState(ctx, AccountID, fmt.Sprintf("reminded/%d/checkin", f.all()[0].id), ""); err != nil {
+		t.Fatal(err)
+	}
+	e4 := New(f.e.o)
+	if n := e4.FireReminders(ctx); n != 1 || f.sink.notified() != 2 {
+		t.Fatalf("after a stop before the mark fired %d, notified %d", n, f.sink.notified())
+	}
+	if n := New(f.e.o).FireReminders(ctx); n != 0 {
+		t.Fatalf("fired %d after the mark", n)
+	}
+	f.sink.mu.Lock()
+	var ids []int64
+	for _, it := range f.sink.items {
+		if strings.Contains(it.NativeID, "/reminder/") {
+			ids = append(ids, it.ID)
+		}
+	}
+	f.sink.mu.Unlock()
+	if len(ids) != 2 || ids[0] != ids[1] || ids[0] == 0 {
+		t.Fatalf("reminder notices = %v, want the one item notified twice", ids)
+	}
 }
 
 func TestAfterShipPolling(t *testing.T) {
