@@ -327,7 +327,12 @@ func (c *Core) recoverGPhotos() {
 		}
 	}
 	c.gphotosResume()
-	go c.gphotosAutoStart()
+	// Waited for at shutdown, so it never writes after the store closes.
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		c.gphotosAutoStart()
+	}()
 	c.gphotos.mu.Lock()
 	start := !c.gphotos.sweeping
 	c.gphotos.sweeping = true

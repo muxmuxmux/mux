@@ -91,7 +91,7 @@ func TestQuietConnectionResumes(t *testing.T) {
 	var mu sync.Mutex
 	var events []string
 	d.Note = func(event string, partID int64, fields map[string]int64) {
-		if event == "heartbeat" || strings.HasPrefix(event, "resume") {
+		if event == "heartbeat" || strings.HasPrefix(event, "resume") || strings.HasPrefix(event, "precision") {
 			return
 		}
 		mu.Lock()

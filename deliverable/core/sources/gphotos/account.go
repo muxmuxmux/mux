@@ -19,7 +19,7 @@ const AccountState = "CONNECTED"
 const SignInState = "BAD_CREDENTIALS"
 
 // SignInError is the account's error text in that state.
-const SignInError = "Google wants you to sign in again to download your new Photos export"
+const SignInError = "Sign in to download the new Google Photos export"
 
 // AutoPrefix keys an export's automatic start in the gphotos preferences: "started", "sign_in"
 // (Google wants a new sign-in), "browser" (the parts are opened in the browser) or "expired".
@@ -30,7 +30,7 @@ const AutoPrefix = "auto:"
 func SignInNeeded(ctx context.Context, st *store.Store) bool {
 	var n int
 	if err := st.DB.QueryRowContext(ctx, `SELECT
-		(SELECT COUNT(*) FROM most_pref WHERE scope = 'gphotos' AND key LIKE 'auto:%' AND value = 'sign_in') +
+		(SELECT COUNT(*) FROM most_pref WHERE scope = 'gphotos' AND key LIKE 'auto:%' AND value IN ('sign_in', 'browser')) +
 		(SELECT COUNT(*) FROM most_gphotos_part WHERE state = ? AND origin = ? AND export_id <> '')`,
 		StateSignIn, OriginDownload).Scan(&n); err != nil {
 		return false
@@ -41,7 +41,7 @@ func SignInNeeded(ctx context.Context, st *store.Store) bool {
 // ExpireSignIn settles an export whose links expired while it waited for a sign-in: its automatic
 // start is "expired" and its refused parts fail, so the account is no longer in trouble for it.
 func ExpireSignIn(ctx context.Context, st *store.Store, exportID string, now int64) error {
-	if _, err := st.DB.ExecContext(ctx, `UPDATE most_pref SET value = 'expired' WHERE scope = 'gphotos' AND key = ? AND value = 'sign_in'`,
+	if _, err := st.DB.ExecContext(ctx, `UPDATE most_pref SET value = 'expired' WHERE scope = 'gphotos' AND key = ? AND value IN ('sign_in', 'browser')`,
 		AutoPrefix+exportID); err != nil {
 		return err
 	}

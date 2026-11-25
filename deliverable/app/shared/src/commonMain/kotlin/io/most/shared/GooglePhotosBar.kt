@@ -57,7 +57,7 @@ fun GPhotosStatusSync(api: Api) {
 }
 
 /** The Google Photos account's error text while an export waits for a sign-in (the core's gphotos.SignInError). */
-const val GPhotosSignInError = "Google wants you to sign in again to download your new Photos export"
+const val GPhotosSignInError = "Sign in to download the new Google Photos export"
 
 /** Room at the top of the conversation so the bar does not cover the email. */
 val GPhotosBarClearance = 120.dp
@@ -88,7 +88,7 @@ fun exportBar(e: GPhotosExport, parts: List<GPhotosPart>, stats: GPhotosStats, a
     return when {
         active.isNotEmpty() -> ExportBar(ExportBarKind.Downloading, "Google Photos export · importing" +
             (if (done > 0) " · $done read" else ""), mine.filter { it.state != "done" }.map(::lineOf), "Importing")
-        !e.expired && (auto == "sign_in" || failed.isNotEmpty() && failed.all { it.state == "sign_in" }) ->
+        !e.expired && (auto == "sign_in" || auto == "browser" || failed.isNotEmpty() && failed.all { it.state == "sign_in" }) ->
             ExportBar(ExportBarKind.Failed, "Sign in to Google to download this export", listOf(GPhotosSignInError), "Needs attention",
                 signIn = true)
         failed.isNotEmpty() && !e.expired -> ExportBar(ExportBarKind.Failed, "Google Photos export · a part needs attention",

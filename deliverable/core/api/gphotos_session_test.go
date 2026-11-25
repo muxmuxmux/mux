@@ -315,3 +315,25 @@ func accountState(t *testing.T, c *Core) string {
 	}
 	return s
 }
+
+// TestNoSessionAsksForSignIn: an export email with no stored sign-in (signed out, or a sign-in
+// from before it was kept) puts the account in "needs sign-in", so the user sees it.
+func TestNoSessionAsksForSignIn(t *testing.T) {
+	e := newSessionEnv(t)
+	c := e.core()
+	e.addExportEmail(c)
+	if n := c.gphotosAutoStart(); n != 0 {
+		t.Fatalf("queued %d parts without a sign-in", n)
+	}
+	if auto, _ := e.status(c)["auto"].(map[string]any); auto[fakeArchive] != "sign_in" {
+		t.Fatalf("auto %v", auto)
+	}
+	if st := accountState(t, c); st != gphotos.SignInState {
+		t.Errorf("account state %q", st)
+	}
+	var msg string
+	_ = c.Store.DB.QueryRow(`SELECT state_error FROM most_account WHERE id = ?`, gphotos.AccountID).Scan(&msg)
+	if msg != gphotos.SignInError {
+		t.Errorf("message %q", msg)
+	}
+}

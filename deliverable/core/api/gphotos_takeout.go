@@ -38,6 +38,13 @@ func (c *Core) gphotosDownloader() *gphotos.Downloader {
 			}
 			ev.Msg("Google Photos download")
 		},
+		NoteReason: func(event string, partID int64, reason, kind string, fields map[string]int64) {
+			ev := c.log.Info().Str("event", event).Int64("part", partID).Str("fallback_reason", reason).Str("error_kind", kind)
+			for k, v := range fields {
+				ev = ev.Int64(k, v)
+			}
+			ev.Msg("Google Photos download")
+		},
 		Progress: func(*gphotos.Part) { c.publish(map[string]any{"type": "gphotos.changed"}) }}
 }
 

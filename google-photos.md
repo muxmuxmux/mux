@@ -88,7 +88,7 @@ is no sign-in kept and no connection, only exports.
 - **Add a network** lists **Google Photos (Takeout exports)** while there is none. Adding it starts
   [Setup](#setup) and creates the account `gphotos:takeout` ("Google Photos").
 - While an export waits for a new Google sign-in, the account is in the "needs sign-in" state
-  (`BAD_CREDENTIALS`, "Google wants you to sign in again to download your new Photos export"), and
+  (`BAD_CREDENTIALS`, "Sign in to download the new Google Photos export"), and
   its fix is **Sign in again** (see [The stored Google session](#the-stored-google-session)).
 - The account's card shows its status: "934 photos · 11 people · 32 places · last import 25 Nov",
   and while parts are read, "Reading part 3 of 12". Tapping it opens Settings → People & contacts →
@@ -191,8 +191,11 @@ export download with no tap.
   out**. Sign out deletes the session at once; new exports then wait until the next sign-in.
   **Forget Google Photos data** deletes it too. **Stop** stops the parts but keeps the session.
 - **A new export starts by itself.** When a new email arrives (and at start and every hour), each
-  export email that is not expired, not started and not older than the schedule is looked at once
-  with the stored session: its part links come from the email when it lists them, else from its
+  export email that is not expired, not started and not older than the schedule is looked at once,
+  and logged ("Google Photos export email detected": its ID, the parts it lists, whether a stored
+  sign-in exists; never a URL or an address). With no stored sign-in (signed out, or a sign-in made
+  before it was kept), the export waits and the account shows "Sign in to download the new Google
+  Photos export" with **Sign in again**. Otherwise it is started with the stored session: its part links come from the email when it lists them, else from its
   Manage page, fetched with the session's cookies, user agent and account. That the Manage page's
   HTML carries the part links, rather than drawing them with script, is **[unverified]**; when it
   lists none, the export waits for **Download in most** as before. The parts are queued like a
@@ -588,11 +591,17 @@ mode**, without downloading the media:
    download, under the Wi-Fi only rule, each with the same idle watchdog and network-change
    handling as a stream. Each sidecar is inflated, its CRC checked, and handed to the same parser,
    in the part's order.
-5. Anything unexpected falls back to reading the whole part as a stream, from where precision
-   mode stopped: a server that answers a `Range` request with `200` (closed unread) or without a
-   matching `Content-Range`, no end record, a multi-disk zip, an encrypted sidecar or one with
-   another compression method, a bad local header or checksum, or a request that keeps failing. A
-   sign-in page, `401` or `403` ends the part waiting for a new sign-in, as a stream would.
+5. Precision mode falls back to reading the whole part as a stream, from where it stopped, only
+   when it cannot work: the server answers a `Range` request with `200` (closed unread) or without
+   a matching `Content-Range`, the part is not a zip, or its layout is not understood (no end
+   record, a multi-disk zip, an encrypted sidecar or one with another compression method, a bad
+   local header or checksum). The log line says why: `fallback_reason` is `tgz`, `no_ranges`,
+   `not_zip`, `layout`, `encrypted_or_method` or `mid_part`. A network failure that outlasts the
+   retries does not fall back: the part stops with its offset stored and runs in precision mode
+   again. When the captured download address is refused (`401`, `403`, a sign-in page, `404`,
+   `410`), which it is once it expires during a long part or across a restart, precision mode
+   moves to the part's own Takeout link with the same cookies and carries on; only when that is
+   refused too does the part wait for a new sign-in.
 
 Precision mode never parses local headers in sequence, so it does not depend on an entry's sizes
 being in its local header: a stored video written with a data descriptor, which the streaming

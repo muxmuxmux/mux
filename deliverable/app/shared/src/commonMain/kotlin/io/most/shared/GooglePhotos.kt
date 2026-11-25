@@ -113,7 +113,7 @@ data class GPhotosStatus(
 fun signInExport(s: GPhotosStatus?): GPhotosExport? {
     s ?: return null
     return s.exports.firstOrNull { e ->
-        !e.expired && (s.auto[e.id] == "sign_in" || s.parts.any { it.exportId == e.id && it.state == "sign_in" })
+        !e.expired && (s.auto[e.id] == "sign_in" || s.auto[e.id] == "browser" || s.parts.any { it.exportId == e.id && it.state == "sign_in" })
     }
 }
 
