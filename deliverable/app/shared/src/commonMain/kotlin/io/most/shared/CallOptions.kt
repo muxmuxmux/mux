@@ -43,7 +43,7 @@ data class CallOption(
 private val callApps = listOf("whatsapp", "signal", "telegram", "messenger")
 
 /** The networks whose 1:1 channel view puts the phone's numbers first. */
-private val phoneNetworks = setOf("phone", "gmessages", "sms")
+private val phoneNetworks = setOf("phone", "gmessages", "sms", PhoneNetwork)
 
 /**
  * Every way to call a person with these [identities] (views.md "Call"): each phone number once,

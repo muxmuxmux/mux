@@ -25,6 +25,9 @@ AGENTS.md is agent guidance, not part of the document set.
   go/no-go gate: report its measurements before continuing.
 - Never modify upstream mautrix bridge code. Pin versions in `deliverable/deps.lock` and adapt in
   `localmx`.
+- Adding or changing a network: follow the checklist in [networks.md](networks.md#adding-a-network).
+  Give it a row in `NetworkSpecs.kt` and in `core/networks/capabilities.go`, with every feature Yes
+  or No with a reason, and keep `NetworkSpecsTest` and the capabilities tests passing.
 
 ## Accounts and testing (see [safety.md](safety.md))
 

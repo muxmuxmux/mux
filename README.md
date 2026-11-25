@@ -38,6 +38,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [views.md](views.md): threads, the hub list, the person view and the channel view.
 - [chat-networks.md](chat-networks.md): bridge networks through mautrix bridgev2 and `localmx`,
   including Google Messages.
+- [networks.md](networks.md): every network's surfaces and capabilities, the two tables that
+  declare them, the checklist for adding a network, the audit and its known gaps.
 - [email.md](email.md): Gmail and Outlook, and later generic IMAP and POP3.
 - [sender-logos.md](sender-logos.md): company logos as email senders' pictures: Gmail's DMARC
   verdict, BIMI with mark certificates, opt-in website icons and the domain heuristic.

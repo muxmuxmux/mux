@@ -101,7 +101,8 @@ suspend fun Api.setRequestsNotify(on: Boolean) {
 val RequestEvents = setOf("requests.changed", "request.new", "profiles.changed", "conversation.changed", "conversation.deleted", "core.ready", "account.changed")
 
 /** The networks in the rail's order, then the rest alphabetically (views.md "Channel rail"). */
-private val requestNetworkOrder = listOf("whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal")
+private val requestNetworkOrder = listOf("whatsapp", "messenger", "telegram", "signal", "gmessages", "discord",
+    "instagram", "linkedin", "reddit", "x", "github")
 
 /** Groups rows by network in the rail's order; within a network, newest first. */
 fun groupRequests(rows: List<RequestRow>): List<Pair<String, List<RequestRow>>> =
