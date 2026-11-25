@@ -370,8 +370,14 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Uni
 /** The contact profile's About (graph.md "Profile"): the person's facts with their sources, while Graph is on. */
 @Composable
 fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null, include: (GraphFact) -> Boolean = { true },
-    onPhotoMap: ((String) -> Unit)? = null) {
+    onPhotoMap: ((String) -> Unit)? = null, location: Boolean = false, onPickOnMap: ((Long) -> Unit)? = null) {
     var facts by remember(personId) { mutableStateOf<List<GraphFact>>(emptyList()) }
+    // Where they live, combined from every source (graph.md "Where people live").
+    var hasLocation by remember(personId) { mutableStateOf(false) }
+    if (location) LaunchedEffect(personId) {
+        hasLocation = runCatching { api.graphLocation(personId) }.getOrNull() != null
+        api.client.events.collect { if (it.type() == "graph.changed") hasLocation = runCatching { api.graphLocation(personId) }.getOrNull() != null }
+    }
     var why by remember { mutableStateOf<GraphFact?>(null) }
     val maps = rememberMapsOpener()
     var mapsNote by remember { mutableStateOf<String?>(null) }
@@ -382,9 +388,10 @@ fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null, incl
         }
     }
     val shown = facts.filter(include)
-    if (shown.isEmpty()) return
+    if (shown.isEmpty() && !hasLocation) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (LocalShowSectionTitle.current) Text("About", style = MaterialTheme.typography.titleSmall)
+        if (hasLocation) PersonLocationRow(api, personId, onMap, onPickOnMap)
         for (f in shown) {
             Row(Modifier.fillMaxWidth().clickable { why = f }.padding(vertical = 4.dp)) {
                 Text(f.label, Modifier.width(96.dp), style = MaterialTheme.typography.bodyMedium,

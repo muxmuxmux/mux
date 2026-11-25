@@ -41,9 +41,15 @@ type MapPerson struct {
 	Country string     `json:"country"`
 	Address string     `json:"address"`
 	Why     []Evidence `json:"why"`
-	// Inferred is set for a city inferred from photos, not yet accepted (google-photos.md "Where
-	// they probably live"): the map marks the face with a dashed ring.
+	// Inferred is set for a likely place (graph.md "Where people live"): the map marks the face
+	// with a dashed ring.
 	Inferred bool `json:"inferred,omitempty"`
+	// Tier is certain, likely or guess; Precision exact, city, region or country; Certainty 0 to 1.
+	Tier      string  `json:"tier"`
+	Precision string  `json:"precision"`
+	Certainty float64 `json:"certainty"`
+	// Chosen is set when the place is the user's choice.
+	Chosen bool `json:"chosen,omitempty"`
 	// Exact is set when the person's address was geocoded (graph.md "Exact addresses"); ExactLat
 	// and ExactLon are that point, which closer zooms show as a pin. Lat and Lon stay the city.
 	Exact    bool    `json:"exact,omitempty"`
@@ -63,6 +69,8 @@ type MapResult struct {
 	Geocode GeocodeStatus `json:"geocode"`
 	// PhotosOn is the Photos button's remembered state (graph.md "Layers"); off until turned on.
 	PhotosOn bool `json:"photos_on"`
+	// GuessesOn is the Guesses button's remembered state (graph.md "Map"); on until turned off.
+	GuessesOn bool `json:"guesses_on"`
 }
 
 // MapPhotosOn reports whether the Map's Photos layer was last left on.
@@ -97,7 +105,7 @@ type mapCache struct {
 // Map builds (or returns the recent) map.
 func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 	res := &MapResult{State: g.State(), Bands: map[string][]MapCluster{}, People: map[string]MapPerson{}, Unplaced: []MapPerson{}}
-	if res.State != StateOn || !g.SourceOn(ctx, SourceContacts) {
+	if res.State != StateOn {
 		return res, nil
 	}
 	g.mapMu.Lock()
@@ -107,13 +115,14 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 		out := *c.res
 		out.MyCity = g.MyCity(ctx)
 		out.PhotosOn = g.MapPhotosOn(ctx)
+		out.GuessesOn = g.MapGuessesOn(ctx)
 		return &out, nil
 	}
 	hidden, err := g.hiddenAnchors(ctx)
 	if err != nil {
 		return nil, err
 	}
-	hs, _, err := g.homes(ctx, hidden)
+	locs, in, err := g.locations(ctx, hidden)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +134,7 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 		seen     map[int64]bool
 	}
 	bands := map[string]map[string]*acc{BandCountry: {}, BandRegion: {}, BandCity: {}, BandPerson: {}}
-	add := func(band, key, label string, p geo.Place, pid int64) {
+	add := func(band, key, label string, lat, lon float64, pid int64) {
 		a := bands[band][key]
 		if a == nil {
 			a = &acc{label: label, seen: map[int64]bool{}}
@@ -135,47 +144,46 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 			return
 		}
 		a.seen[pid] = true
-		a.lat += p.Lat
-		a.lon += p.Lon
+		a.lat += lat
+		a.lon += lon
 		a.n++
 		a.people = append(a.people, pid)
 	}
-	homesAt := hs
-	// People with no place of their own, at the city their photos suggest or the user accepted.
-	inferred := g.photoHomes(ctx, hs, hidden)
-	for _, h := range inferred {
-		homesAt = append(homesAt, h.home)
+	ids := make([]int64, 0, len(locs))
+	for id := range locs {
+		ids = append(ids, id)
 	}
-	exact := g.geocodedPoints(ctx)
-	isInferred := map[int64]bool{}
-	for _, h := range inferred {
-		isInferred[h.home.person.ID] = h.inferred
-	}
-	for _, h := range homesAt {
-		pid := h.person.ID
-		key := fmt.Sprint(pid)
-		if _, ok := res.People[key]; !ok {
-			mp := MapPerson{Person: *h.person, Lat: h.place.Lat, Lon: h.place.Lon, City: h.place.Name, Country: h.place.Country,
-				Address: h.address, Why: h.why, Inferred: isInferred[pid]}
-			if h.query != "" {
-				if pt := exact[AddressKey(h.query)]; pt != nil {
-					mp.Exact, mp.ExactLat, mp.ExactLon = true, pt.lat, pt.lon
-				}
-			}
-			res.People[key] = mp
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	for _, pid := range ids {
+		l := locs[pid]
+		p := in.Persons[pid]
+		pl := l.Place
+		mp := MapPerson{Person: *p, Lat: pl.Lat, Lon: pl.Lon, City: pl.Label, Country: pl.Country, Address: pl.Address,
+			Why: []Evidence{{Source: l.Source, Label: l.Evidence}}, Inferred: l.Tier == TierLikely, Tier: l.Tier,
+			Precision: l.Precision, Certainty: l.Certainty, Chosen: l.Chosen}
+		if l.Precision == PrecisionExact {
+			mp.Exact, mp.ExactLat, mp.ExactLon = true, pl.ExactLat, pl.ExactLon
 		}
-		country := geo.CountryName(h.place.Country)
+		res.People[fmt.Sprint(pid)] = mp
+		country := geo.CountryName(pl.Country)
 		if country == "" {
-			country = h.place.Country
+			country = pl.Country
 		}
-		add(BandCountry, h.place.Country, country, h.place, pid)
-		region := h.place.Region
+		add(BandCountry, pl.Country, country, pl.Lat, pl.Lon, pid)
+		if l.Precision == PrecisionCountry {
+			// A country place has no region or city: it stays at the country's point.
+			add(BandRegion, pl.Country+"/", country, pl.Lat, pl.Lon, pid)
+			add(BandCity, fmt.Sprintf("%s/%.3f/%.3f", pl.Country, pl.Lat, pl.Lon), country, pl.Lat, pl.Lon, pid)
+			add(BandPerson, fmt.Sprintf("%d@%s", pid, country), p.Name, pl.Lat, pl.Lon, pid)
+			continue
+		}
+		region := pl.Region
 		if region == "" {
 			region = country
 		}
-		add(BandRegion, h.place.Country+"/"+region, region, h.place, pid)
-		add(BandCity, fmt.Sprintf("%s/%.3f/%.3f", h.place.Country, h.place.Lat, h.place.Lon), h.place.Name, h.place, pid)
-		add(BandPerson, fmt.Sprintf("%d@%s", pid, h.place.Name), h.person.Name, h.place, pid)
+		add(BandRegion, pl.Country+"/"+region, region, pl.Lat, pl.Lon, pid)
+		add(BandCity, fmt.Sprintf("%s/%.3f/%.3f", pl.Country, pl.Lat, pl.Lon), pl.Label, pl.Lat, pl.Lon, pid)
+		add(BandPerson, fmt.Sprintf("%d@%s", pid, pl.Label), p.Name, pl.Lat, pl.Lon, pid)
 	}
 	for band, m := range bands {
 		list := make([]MapCluster, 0, len(m))
@@ -203,8 +211,8 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 	claims, err := g.activeClaims(ctx, []string{PredLivesAt}, nil)
 	if err == nil {
 		placed := map[int64]bool{}
-		for _, h := range hs {
-			placed[h.person.ID] = true
+		for id := range locs {
+			placed[id] = true
 		}
 		ids := g.personsOfAnchors(ctx, func() []string {
 			var a []string
@@ -233,6 +241,7 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 	out := *res
 	out.MyCity = g.MyCity(ctx)
 	out.PhotosOn = g.MapPhotosOn(ctx)
+	out.GuessesOn = g.MapGuessesOn(ctx)
 	return &out, nil
 }
 
