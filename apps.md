@@ -221,7 +221,16 @@ disclaimer.
   connection check; see [battery.md](battery.md#alarms-on-android)), the app sets an inexact
   `setAndAllowWhileIdle` alarm instead.
 - The app holds `USE_EXACT_ALARM` (Android 13 and later) and `SCHEDULE_EXACT_ALARM` on Android 12.
-  If exact alarms are not allowed, it falls back to an inexact alarm that is still allowed in Doze.
+  If exact alarms are not allowed, it falls back to an inexact alarm that is still allowed in Doze,
+  and Settings → Notifications shows an **Exact alarms** row warning that snoozes, send later and
+  reminders may come late (see [views.md](views.md#notification-settings)). When Android allows
+  exact alarms again, the app sets the alarm again as exact.
+- After a reboot or an app update, a receiver for `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` starts
+  the service; the service asks the core for its next due time and sets the alarm, and the core
+  fires at once what came due while the phone was off.
+- The alarm is set for an absolute time, so a time zone change does not move it. When the clock is
+  set (`TIME_SET`) or the time zone changes, the app asks the core to fire what is now due and sets
+  the alarm again for the core's next due time.
 - A snooze that comes due posts a notification on the "Reminders" channel, naming the chat
   ("Snoozed: <chat>"). Tapping it opens the chat.
 - The same mechanism serves the core's other exact schedules.
