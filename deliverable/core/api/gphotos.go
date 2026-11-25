@@ -620,6 +620,7 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 			return nil, ok, err
 		}
 		c.log.Info().Int("images", len(p.Images)).Int("matched", n).Msg("Matched Google Photos to the phone's photos")
+		c.publish(map[string]any{"type": "gphotos.changed", "matched": true})
 		return map[string]int{"matched": n}, ok, nil
 
 	case "gphotos.avatars":

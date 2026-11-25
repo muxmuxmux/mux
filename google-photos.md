@@ -776,19 +776,18 @@ them and crop avatars from them.
   A photo on this phone shows as its thumbnail and opens in `most`'s own
   [media viewer](views.md#media-viewer) (never an outside app), swiping through the strip's photos;
   one that is not on the phone shows as a placeholder with its date and city.
-- **In the rail**: a **Google Photos** entry (in the top section, after Graph, while any Google
-  Photos person exists) lists the Google Photos people, named
-  ones and any "Unnamed person #N", each with their picture, name, photo count, first and last date
-  and top place, sorted by photo count (or by most recent, or by name). Tapping one opens their
-  [contact profile](views.md#contact-profile), never an empty chat: the source shown as Google
-  Photos under Channels and identities, their Photos, Places, Connections and About. The Photos
-  card's **See all** opens their **photo timeline**, as does **Photos** in the person view of a
-  merged contact: their photos grouped by day, newest first (photos are browsed back in time, unlike
-  a chat), each day headed with its place and date ("Vienna · 3 Aug 2026") and the other people
-  tagged that day as small pictures; a photo on the phone is a thumbnail loaded through MediaStore
-  and opens full screen, one that is not is a card with its date, place and people. Nothing is
-  copied. The person view of a merged contact reaches it through the profile's Photos card (**See
-  all**).
+- In the rail, **Photos** appears after Graph while there are people with imported photos.
+  It fills the hub beside the rail. It lists the people, including "Unnamed person #N", by photo
+  count, most recent photo or name. Each row shows their picture, name, count, first and last
+  dates, and top place. Tapping the name opens their [contact profile](views.md#contact-profile).
+  Below each person is a preview of up to four recent photos. Tapping the preview or its
+  **Show photos** action expands that person's gallery in place. **Hide photos** folds it again.
+  One gallery is open at a time. **Show more photos** loads the rest as needed.
+- **Photo timelines** group photos newest day first, with the day and place above each group and
+  the other people tagged that day as small pictures. They appear both in the expanded **Photos**
+  gallery and from **See all** on the contact profile or **Photos** in the merged person's chat.
+  A photo on the phone loads as a MediaStore thumbnail and opens full screen in the media viewer.
+  A photo without a local match shows its date, place and tagged people. Nothing is copied.
 - **On a Graph link** ("How they're connected"): a `photo` link says "12 photos together" and
   shows the photos both are tagged in, the same way.
 

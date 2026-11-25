@@ -344,19 +344,19 @@ list) is narrowed to the space beside it.
   4. **Graph**, while Graph is on (see [graph.md](graph.md#graph-page)), drawn as three linked dots:
      opens the Graph page, a live picture of everyone and their links. It is absent while Graph is
      off or paused.
-  - **Google Photos**, while any Google Photos person exists: opens the list of Google Photos
-     people, each opening their [contact profile](#contact-profile), whose Photos card's **See
-     all** opens their photo timeline (see
+  5. **Photos**, drawn as a picture, appears while anyone has imported photos. It shows people
+     and their photo previews in the hub with the rail still available. A person's name opens their
+     [contact profile](#contact-profile). Their preview expands the gallery in place (see
      [google-photos.md](google-photos.md#photos-with-a-person)).
-  5. **Send later**, while messages are scheduled, with the number of pending ones: opens the
+  6. **Send later**, while messages are scheduled, with the number of pending ones: opens the
      Scheduled screen (see [outbound.md](outbound.md#send-later)).
-  6. **Snoozed**, while any snooze is pending, with their number: filters the hub to the chats with
+  7. **Snoozed**, while any snooze is pending, with their number: filters the hub to the chats with
      a pending snooze (see [Reminders and snooze](#reminders-and-snooze)).
-  7. **Archived**: filters the hub to the archived threads (see [Archive](#archive)). It has no
+  8. **Archived**: filters the hub to the archived threads (see [Archive](#archive)). It has no
      unread badge.
-  8. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
+  9. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
      [Hub list](#hub-list)). It has no unread badge.
-  9. **Requests**, while there is something in Requests, with a count badge of pending requests:
+  10. **Requests**, while there is something in Requests, with a count badge of pending requests:
      filters the hub to the pending requests, shown in place of the hub's rows with the rail still
      open; the top bar shows "Requests" (see [requests.md](requests.md#requests-view)).
 
@@ -493,7 +493,7 @@ list) is narrowed to the space beside it.
   without a tile) puts the rail in **edit mode**. Long-pressing any tile does the same, as on a
   phone's home screen. In edit mode:
   - The tiles wiggle gently (they stay still with reduced motion) and taps no longer filter.
-  - **Drag** a tile up or down to reorder: the top section's entries (Inbox, Drafts, Map, Graph,
+  - **Drag** a tile up or down to reorder: the top section's entries (Inbox, Drafts, Map, Graph, Photos,
     Send later, Snoozed, Archived, Muted, Requests) among themselves, the groups among themselves,
     the labels among themselves, and a group's members within it. Tapping a group in edit mode
     expands or folds it as outside edit mode, without changing the filter, so its members can be
@@ -572,7 +572,7 @@ scrolling page.
   Moments narrow the hub list only; search results ignore them. There are no network, account,
   label or Muted chips.
 - The rail stays usable while searching. Tapping a channel or filter keeps search open and
-  re-scopes the results to it; tapping a destination (Map, Send later, Requests, **+**) or opening
+  re-scopes the results to it. Selecting Photos, tapping a destination (Map, Send later, **+**), or opening
   Settings leaves search and goes there.
 - Search follows the **channel rail**: while the rail is filtered to a network (Phone included), an
   account, a label, a GitHub organization or repository, a Discord guild, Drafts, Snoozed, Archived
@@ -1162,10 +1162,11 @@ Google Photos (a name the user gave a face, with no chat channel), never lands o
 a composer:
 
 - Every place that opens a person opens the person view only when the person can be written to,
-  and their [contact profile](#contact-profile) otherwise: the rail's Google Photos list, hub
-  search's people and live results, the [Merge suggestions page](#merge-suggestions-page), a merge
-  or **Add to…** that finishes, the Graph page and the Map, the photo viewer's and the photo
-  timeline's people, and [New conversation](#new-conversation).
+  and their [contact profile](#contact-profile) otherwise: hub search's people and live
+  results, the [Merge suggestions page](#merge-suggestions-page), a merge or **Add to…** that
+  finishes, the Graph page and the Map, the photo viewer's and the photo timeline's people, and
+  [New conversation](#new-conversation).
+- The person's name in the rail's Photos view opens their [contact profile](#contact-profile).
 - If the person view is opened anyway (a notification, or the person's last channel went away),
   it shows its header and, in place of the conversation, "No chats with Alice yet · **View
   profile**", with no composer.

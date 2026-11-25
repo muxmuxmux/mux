@@ -6,30 +6,41 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,16 +48,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.put
 
-// The Google Photos people list (the rail's Google Photos entry) and a person's photo timeline
-// (google-photos.md "Photos with a person"). Photos load lazily as MediaStore thumbnails; nothing
-// is copied.
+// The rail's Photos view and an individual photo timeline (google-photos.md "Photos with a person").
+// The imported index supplies metadata. MediaStore supplies thumbnails for local matches.
 
 @Serializable
 data class GPhotosPersonRow(val personId: Long = 0, val name: String = "", val avatar: String = "", val photos: Int = 0,
@@ -91,43 +106,139 @@ fun personRowLine(r: GPhotosPersonRow): String = listOfNotNull(
     r.topPlace.ifBlank { null },
 ).joinToString(" · ")
 
-/** The rail's Google Photos entry: every Google Photos person, by photos, most recent or name. */
-@OptIn(ExperimentalMaterial3Api::class)
+private const val PhotoPreviewCount = 4
+private const val PhotoPageSize = 120
+
+/** The Photos view in the hub (views.md "Channel rail"). */
 @Composable
-fun GPhotosPeopleScreen(api: Api, onBack: () -> Unit, onOpen: (Long, String) -> Unit) {
+internal fun PhotosHubContent(api: Api, stats: GPhotosStats?, onOpenProfile: (Long) -> Unit) {
     var sort by rememberSaveable { mutableStateOf("") }
-    val people by produceState<List<GPhotosPersonRow>?>(null, sort) { value = runCatching { api.gphotosPeople(sort) }.getOrDefault(emptyList()) }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Google Photos") }, navigationIcon = { IconButton(onClick = onBack) {
-            Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp))
-        } })
-    }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    var expandedId by rememberSaveable { mutableStateOf(0L) }
+    var photoLimit by rememberSaveable { mutableStateOf(PhotoPageSize) }
+    var revision by remember { mutableStateOf(0) }
+    var retry by remember { mutableStateOf(0) }
+    val mediaAccess by GPhotosHook.mediaAccess.collectAsState()
+    LaunchedEffect(api) {
+        api.client.events.collect { e ->
+            if (e.type() == "people.changed" ||
+                e.type() == "gphotos.changed" && (e["matched"] as? JsonPrimitive)?.booleanOrNull == true) revision++
+        }
+    }
+    val people by produceState<Result<List<GPhotosPersonRow>>?>(null, api, sort, stats?.people, stats?.photos, revision, retry) {
+        value = try { Result.success(api.gphotosPeople(sort)) }
+        catch (e: Exception) { e.rethrowCancellation(); Result.failure(e) }
+    }
+    val list = people?.getOrNull()
+    val current = list?.firstOrNull { it.personId == expandedId }
+    var gallery by remember(expandedId) { mutableStateOf<GPhotosPersonPhotos?>(null) }
+    var galleryFailed by remember(expandedId) { mutableStateOf(false) }
+    var working by remember(expandedId) { mutableStateOf(false) }
+    LaunchedEffect(api, current?.personId, photoLimit, stats?.photos, revision, retry) {
+        if (current == null) return@LaunchedEffect
+        galleryFailed = false
+        working = true
+        try {
+            gallery = withContext(Dispatchers.Default) { api.gphotosPersonPhotos(current.personId, limit = photoLimit) }
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            galleryFailed = true
+        } finally {
+            working = false
+        }
+    }
+    val photos = gallery?.photos.orEmpty()
+    val days = remember(photos, expandedId) { groupByDay(photos, expandedId) }
+    val viewable = remember(photos) { viewerPhotos(photos) }
+    val listState = rememberLazyListState()
+
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
+        item(key = "sort") {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((key, label) in listOf("" to "Most photos", "recent" to "Recent", "name" to "Name")) {
                     FilterChip(selected = sort == key, onClick = { sort = key }, label = { Text(label) })
                 }
             }
-            val list = people
-            when {
-                list == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
-                list.isEmpty() -> Text("No Google Photos people yet. Name people in Google Photos, then import a Takeout export " +
-                    "(Settings → People & contacts → Google Photos).", modifier = Modifier.padding(16.dp))
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(list, key = { it.personId }) { r ->
-                        Row(Modifier.fillMaxWidth().clickable { onOpen(r.personId, r.name) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(r.name, GPhotosNetwork, r.avatar, api, size = 44)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(r.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(personRowLine(r), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
+        }
+        if (!mediaAccess && GPhotosHook.matchPhotos != null && !list.isNullOrEmpty()) item(key = "access") {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Allow photo access to see photos on this phone.", style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f))
+                TextButton(onClick = { GPhotosHook.matchPhotos?.invoke() }) { Text("Allow photo access") }
+            }
+        }
+        when {
+            people == null -> item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            people?.isFailure == true -> item(key = "retry") {
+                TextButton(onClick = { retry++ }) { Text("Couldn't load photos. Retry") }
+            }
+            list.isNullOrEmpty() -> item(key = "empty") {
+                Text("No people in Photos yet. Name people in Google Photos, then import a Takeout export in Settings.",
+                    modifier = Modifier.padding(16.dp))
+            }
+        }
+        for (person in list.orEmpty()) {
+            val expanded = current?.personId == person.personId
+            item(key = "person:${person.personId}") {
+                if (person != list?.firstOrNull()) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open ${person.name}'s profile") {
+                    onOpenProfile(person.personId)
+                }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(person.name, GPhotosNetwork, person.avatar, api, size = 42)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(person.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(personRowLine(person), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (expanded) {
+                    TextButton(onClick = { expandedId = 0L; photoLimit = PhotoPageSize }, modifier = Modifier.padding(horizontal = 16.dp)) {
+                        Text("Hide photos")
+                    }
+                } else {
+                    PhotoPreview(api, person, stats, revision, onExpand = {
+                        expandedId = person.personId
+                        photoLimit = PhotoPageSize
+                    })
+                }
+            }
+            if (expanded) {
+                items(days, key = { "photos:${person.personId}:${it.key}" }) { day ->
+                    PhotoGalleryDay(api, day, viewable, onOpenProfile)
+                }
+                item(key = "more:${person.personId}") {
+                    when {
+                        galleryFailed -> TextButton(onClick = { retry++ }) { Text("Couldn't load photos. Retry") }
+                        working || gallery == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                        photos.isEmpty() -> Text("No photos for this person.", modifier = Modifier.padding(16.dp))
+                        photos.size < (gallery?.total ?: 0) -> TextButton(
+                            onClick = { photoLimit += PhotoPageSize }, modifier = Modifier.padding(horizontal = 16.dp),
+                        ) { Text("Show more photos") }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PhotoPreview(api: Api, person: GPhotosPersonRow, stats: GPhotosStats?, revision: Int, onExpand: () -> Unit) {
+    val photos by produceState<List<GPhotosPersonPhoto>>(emptyList(), api, person.personId, stats?.photos, revision) {
+        value = try { api.gphotosPersonPhotos(person.personId, limit = PhotoPreviewCount).photos }
+        catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+    }
+    Column(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .clickable(role = Role.Button, onClickLabel = "Show photos with ${person.name}", onClick = onExpand)
+        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+        if (photos.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (photo in photos) TimelineTile(api, photo,
+                modifier = Modifier.weight(1f, fill = false).widthIn(max = 76.dp).aspectRatio(1f), preview = true)
+        }
+        Row(Modifier.padding(top = 5.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Show photos", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Icon(Glyphs.ArrowDown, contentDescription = null, modifier = Modifier.padding(start = 4.dp).size(16.dp),
+                tint = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -153,38 +264,50 @@ fun GPhotosTimelineScreen(api: Api, personId: Long, name: String, onBack: () -> 
         val viewable = viewerPhotos(d.photos)
         val days = groupByDay(d.photos, personId)
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            items(days, key = { it.key }) { day ->
-                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(day.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        for (o in day.others.take(6)) {
-                            Box(Modifier.padding(start = 2.dp).clickable { onOpenProfile(o.id) }) { Avatar(o.name, "", o.avatar, api, size = 22) }
-                        }
-                    }
-                    Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (p in day.photos) TimelineTile(api, p) {
-                            MediaViewerState.openList(viewable, viewable.indexOfFirst { it.key == "gp:" + p.uri })
-                        }
-                    }
-                }
+            items(days, key = { it.key }) { day -> PhotoGalleryDay(api, day, viewable, onOpenProfile) }
+        }
+    }
+}
+
+@Composable
+private fun PhotoGalleryDay(api: Api, day: PhotoDay, viewable: List<ViewerMedia>, onOpenProfile: (Long) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(day.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            for (o in day.others.take(6)) {
+                Box(Modifier.padding(start = 2.dp).clickable { onOpenProfile(o.id) }) { Avatar(o.name, "", o.avatar, api, size = 22) }
+            }
+        }
+        LazyRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(day.photos) { photo ->
+                TimelineTile(api, photo, onOpen = {
+                    MediaViewerState.openList(viewable, viewable.indexOfFirst { it.key == "gp:" + photo.uri })
+                })
             }
         }
     }
 }
 
 @Composable
-private fun TimelineTile(api: Api, p: GPhotosPersonPhoto, onOpen: () -> Unit) {
-    val shape = RoundedCornerShape(6.dp)
+private fun TimelineTile(
+    api: Api, p: GPhotosPersonPhoto, modifier: Modifier = Modifier.size(104.dp), preview: Boolean = false,
+    onOpen: (() -> Unit)? = null,
+) {
+    val tile = modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
     if (p.uri.isNotBlank()) {
-        val img by produceState<ImageBitmap?>(null, p.uri) { value = avatarBitmap(api, "mxc://most.local/" + p.uri, 288) }
-        Box(Modifier.size(104.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onOpen)) {
-            img?.let { Image(it, contentDescription = photoCaption(p), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        val img by produceState<ImageBitmap?>(null, p.uri, preview) {
+            value = avatarBitmap(api, "mxc://most.local/" + p.uri, if (preview) 192 else 288)
+        }
+        Box(if (onOpen != null) tile.clickable(onClick = onOpen) else tile) {
+            img?.let { Image(it, contentDescription = if (preview) null else photoCaption(p),
+                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         }
     } else {
-        // Not on this phone: a card with its date, place and people.
-        Box(Modifier.size(104.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant).padding(6.dp), contentAlignment = Alignment.Center) {
-            Text(photoCaption(p) + if (p.people.size > 1) "\n" + p.people.joinToString(", ") { it.name.substringBefore(' ') } else "",
-                style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val others = if (!preview && p.people.size > 1) "\n" + p.people.joinToString(", ") { it.name.substringBefore(' ') } else ""
+        Box(tile.padding(6.dp), contentAlignment = Alignment.Center) {
+            Text(photoCaption(p) + others, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (preview) 3 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis)
         }
     }
 }

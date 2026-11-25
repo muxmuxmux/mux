@@ -80,8 +80,6 @@ sealed interface Screen {
     @Serializable
     data object GraphNetwork : Screen
 
-    /** The Google Photos people, from the rail (google-photos.md). */
-    data object GPhotosPeople : Screen
 
     /** A person's photo timeline (google-photos.md "Photos with a person"). */
     data class GPhotosTimeline(val personId: Long, val name: String) : Screen
@@ -178,6 +176,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenThread = { t, networks -> push(threadScreen(t, networks)) },
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
                     onOpenPerson = { openPerson(it) },
+                    onOpenPhotoProfile = { push(Screen.Profile(it)) },
                     onAccounts = { push(Screen.Accounts) },
                     onLabels = { push(Screen.Labels) },
                     onScheduled = { push(Screen.Scheduled) },
@@ -193,7 +192,6 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                         when (v) {
                             RailView.Map -> push(Screen.GraphMap())
                             RailView.Network -> push(Screen.GraphNetwork)
-                            RailView.Photos -> push(Screen.GPhotosPeople)
                             RailView.SendLater -> push(Screen.Scheduled)
                             else -> {} // Inbox and the rail filters narrow the hub in place
                         }
@@ -285,7 +283,6 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { openPerson(it) })
                 is Screen.GraphNetwork -> GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
-                is Screen.GPhotosPeople -> GPhotosPeopleScreen(api, onBack = { pop() }, onOpen = { id, _ -> push(Screen.Profile(id)) })
                 is Screen.GPhotosTimeline -> GPhotosTimelineScreen(api, s.personId, s.name, onBack = { pop() },
                     onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query,

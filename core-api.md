@@ -106,7 +106,8 @@ It also offers the actions the hub, person view and merge screens need:
   picked or watched file, opened before the call returns), `gphotos.folder` (the watched folder's
   listing; answers which parts to read), `gphotos.network` (metered or not), `gphotos.cancel`, `gphotos.set_settings`, `gphotos.match_local` (MediaStore images to match),
   `gphotos.avatars` (a person's solo photos on the phone), and `gphotos.forget`; the event
-  `gphotos.changed` when progress or the index changes
+  `gphotos.changed` when progress or the index changes, with `matched: true` after matching
+  MediaStore photos so open previews can refresh
 - new conversations (see [views.md](views.md#new-conversation)): the start-chat and group-creation
   capabilities of each network, merged across its logged-in accounts and listed per account,
   starting a 1:1 with an identity through a chosen account, and creating a group from
