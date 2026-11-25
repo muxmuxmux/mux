@@ -166,6 +166,9 @@ type PersonPhoto struct {
 	URI   string `json:"uri,omitempty"`
 	Taken int64  `json:"taken"`
 	City  string `json:"city,omitempty"`
+	// Lat and Lon are the coarse location (a tenth of a degree), set for the Map.
+	Lat float64 `json:"lat,omitempty"`
+	Lon float64 `json:"lon,omitempty"`
 	// People are everyone tagged in it, as persons, for the viewer's info.
 	People []PhotoPerson `json:"people"`
 	id     int64
@@ -184,9 +187,25 @@ const personPhotosQuery = `SELECT t.photo_id FROM most_gphotos_tag t
 	JOIN most_person_identity pi ON pi.identity_id = i.id WHERE pi.person_id = ?`
 
 // PersonPhotos lists the photos a person is tagged in, newest first, at most limit, with the total.
-// A photo on this phone carries its content URI; one that is not has only its date and city.
-func PersonPhotos(ctx context.Context, st *store.Store, personID int64, limit int) ([]PersonPhoto, int, error) {
+// A photo on this phone carries its content URI; one that is not has only its date and city. A city
+// narrows it to the photos taken there (a profile's "Places together" row).
+func PersonPhotos(ctx context.Context, st *store.Store, personID int64, limit int, city ...string) ([]PersonPhoto, int, error) {
+	if len(city) > 0 && city[0] != "" {
+		return photosWhere(ctx, st, `p.id IN (`+personPhotosQuery+`) AND p.city = ?`, []any{personID, city[0]}, limit)
+	}
 	return photosWhere(ctx, st, `p.id IN (`+personPhotosQuery+`)`, []any{personID}, limit)
+}
+
+// MapPhotos lists photos with a place for the Map's Photos layer (google-photos.md "Photos on the
+// Map"), newest first: everyone's, or one person's, optionally from a time on. Their point is the
+// coarse location (a tenth of a degree), never a precise one.
+func MapPhotos(ctx context.Context, st *store.Store, personID int64, since int64, limit int) ([]PersonPhoto, int, error) {
+	where, args := `p.lat1 IS NOT NULL AND p.taken_ts >= ?`, []any{since}
+	if personID != 0 {
+		where += ` AND p.id IN (` + personPhotosQuery + `)`
+		args = append(args, personID)
+	}
+	return photosWhere(ctx, st, where, args, limit)
 }
 
 // SharedPhotos lists the photos two persons are both tagged in, newest first.
@@ -202,7 +221,7 @@ func photosWhere(ctx context.Context, st *store.Store, where string, args []any,
 	if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_gphotos_photo p WHERE `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := st.DB.QueryContext(ctx, `SELECT p.id, p.local_uri, p.taken_ts, p.city FROM most_gphotos_photo p WHERE `+where+
+	rows, err := st.DB.QueryContext(ctx, `SELECT p.id, p.local_uri, p.taken_ts, p.city, COALESCE(p.lat1, 0), COALESCE(p.lon1, 0) FROM most_gphotos_photo p WHERE `+where+
 		` ORDER BY p.taken_ts DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, 0, err
@@ -212,7 +231,7 @@ func photosWhere(ctx context.Context, st *store.Store, where string, args []any,
 	var ids []any
 	for rows.Next() {
 		var p PersonPhoto
-		if err = rows.Scan(&p.id, &p.URI, &p.Taken, &p.City); err != nil {
+		if err = rows.Scan(&p.id, &p.URI, &p.Taken, &p.City, &p.Lat, &p.Lon); err != nil {
 			rows.Close()
 			return nil, 0, err
 		}

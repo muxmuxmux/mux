@@ -293,6 +293,9 @@ list) is narrowed to the space beside it.
   4. **Graph**, while Graph is on (see [graph.md](graph.md#graph-page)), drawn as three linked dots:
      opens the Graph page, a live picture of everyone and their links. It is absent while Graph is
      off or paused.
+  - **Google Photos**, while any Google Photos person exists: opens the list of Google Photos
+     people, each opening their photo timeline (see
+     [google-photos.md](google-photos.md#photos-with-a-person)).
   5. **Send later**, while messages are scheduled, with the number of pending ones: opens the
      Scheduled screen (see [outbound.md](outbound.md#send-later)).
   6. **Snoozed**, while any snooze is pending, with their number: filters the hub to the chats with

@@ -72,7 +72,8 @@ sealed interface Screen {
     data object GraphSettings : Screen
     /** Graph's world map, centred on [query] (a city) when given (graph.md "Map"). */
     @Serializable
-    data class GraphMap(val query: String? = null) : Screen
+    /** The Map; with [photos] its Photos layer is on, filtered to [photoPerson] when set (google-photos.md). */
+    data class GraphMap(val query: String? = null, val photos: Boolean = false, val photoPerson: Long = 0, val photoPersonName: String = "") : Screen
     @Serializable
     data object GraphNetwork : Screen
     @Serializable
@@ -125,6 +126,11 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     androidx.compose.runtime.LaunchedEffect(api) { NetworkLogos.load(api) }
     // Google Photos exports: the hub chips, the import bars and Settings share one status.
     GPhotosStatusSync(api)
+    // The viewer's Show on map: the Map's Photos layer centred on the photo's place.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        GPhotosHook.showOnMap = { photo -> AppNavigation.request(NavRequest.PhotoMap(photo.city)) }
+        onDispose { GPhotosHook.showOnMap = null }
+    }
     // Notification taps arrive here whether the app was open, in the background or starting.
     androidx.compose.runtime.LaunchedEffect(Unit) {
         AppNavigation.requests.collect { r ->
@@ -197,6 +203,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onShare = { push(Screen.Connect(sharePersonId = it)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenMap = { push(Screen.GraphMap(it)) },
+                    onOpenPhotoMap = { city, id, name -> push(Screen.GraphMap(city, photos = true, photoPerson = id, photoPersonName = name)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
@@ -251,7 +258,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { push(Screen.Person(it)) })
                 is Screen.GraphNetwork -> GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
-                is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query)
+                is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query,
+                    photosOn = s.photos, photoPerson = s.photoPerson, photoPersonName = s.photoPersonName)
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() },
                     onNotifications = { push(settingsRouteScreen("notifications")) })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) },

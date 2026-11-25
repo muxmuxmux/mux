@@ -118,6 +118,7 @@ fun ProfileScreen(
     onOpenProfile: (Long) -> Unit = {},
     /** Opens Graph's map at a city, from About's On the map (graph.md "Map"). */
     onOpenMap: (String) -> Unit = {},
+    onOpenPhotoMap: (city: String, personId: Long, name: String) -> Unit = { c, _, _ -> onOpenMap(c) },
 ) {
     var person by remember { mutableStateOf<PersonDetail?>(null) }
     var groups by remember { mutableStateOf<List<Conversation>>(emptyList()) }
@@ -258,7 +259,8 @@ fun ProfileScreen(
                             // Photos with <name> (google-photos.md "Photos with a person").
                             ProfileSection.Photos -> ProfileCard(section) { GPhotosPersonStrip(api, p.id, p.displayName) }
                             ProfileSection.Places -> ProfileCard(section) {
-                                GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate == "photo_place" })
+                                GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate == "photo_place" },
+                                    onPhotoMap = { city -> onOpenPhotoMap(city, p.id, p.displayName) })
                             }
                             ProfileSection.Connections -> ProfileCard(section) {
                                 GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile)

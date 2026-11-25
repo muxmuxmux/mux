@@ -15,6 +15,9 @@ sealed interface NavRequest {
     /** Go back to the hub, in a profile. */
     data class Hub(val profileId: String) : NavRequest
 
+    /** The Map's Photos layer centred on a place (the photo viewer's Show on map, google-photos.md). */
+    data class PhotoMap(val city: String) : NavRequest
+
     /** Open a person's view (a birthday notification's tap, graph.md "Notifications"). */
     data class Person(val personId: Long) : NavRequest
 
@@ -72,5 +75,6 @@ fun applyNavRequest(stack: BackStack, r: NavRequest) {
             val screen = settingsRouteScreen(r.route)
             if (stack.top.screen != screen) stack.push(screen)
         }
+        is NavRequest.PhotoMap -> stack.push(Screen.GraphMap(r.city, photos = true))
     }
 }

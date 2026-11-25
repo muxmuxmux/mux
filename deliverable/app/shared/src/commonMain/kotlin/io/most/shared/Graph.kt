@@ -362,7 +362,8 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Uni
 
 /** The contact profile's About (graph.md "Profile"): the person's facts with their sources, while Graph is on. */
 @Composable
-fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null, include: (GraphFact) -> Boolean = { true }) {
+fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null, include: (GraphFact) -> Boolean = { true },
+    onPhotoMap: ((String) -> Unit)? = null) {
     var facts by remember(personId) { mutableStateOf<List<GraphFact>>(emptyList()) }
     var why by remember { mutableStateOf<GraphFact?>(null) }
     LaunchedEffect(personId) {
@@ -385,6 +386,8 @@ fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null, incl
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (f.others.isNotEmpty()) Text("Also " + f.others.joinToString(", ") { it.text },
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // A place together: a few of its photos (google-photos.md "Photos on the Map").
+                    if (f.predicate == "photo_place") PlacePhotoThumbs(api, personId, f.text.substringBefore(" · "))
                     // A city inferred from photos: the user accepts or dismisses it (google-photos.md).
                     if (f.predicate == "photo_home") Row {
                         val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -392,7 +395,10 @@ fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null, incl
                         TextButton(onClick = { scope.launch { runCatching { api.graphPhotoHome(personId, f.text, false) } } }) { Text("Not right") }
                     }
                 }
-                if (onMap != null && (f.predicate == "lives_at" || f.predicate == "lives_in" || f.predicate == "photo_place")) {
+                if (f.predicate == "photo_place" && onPhotoMap != null) {
+                    // The Map with this person's photos there (google-photos.md "Photos on the Map").
+                    TextButton(onClick = { onPhotoMap(f.text.substringBefore(" · ")) }) { Text("On the map") }
+                } else if (onMap != null && (f.predicate == "lives_at" || f.predicate == "lives_in" || f.predicate == "photo_place")) {
                     TextButton(onClick = { onMap(f.text.substringBefore(" · ")) }) { Text("On the map") }
                 }
             }

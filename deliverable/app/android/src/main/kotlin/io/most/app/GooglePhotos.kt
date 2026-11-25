@@ -365,10 +365,43 @@ object GooglePhotos {
                 }
                 AndroidCore.ensureStarted(c)
                 AndroidCore.callBlocking("gphotos.match_local", buildJsonObject { put("images", JsonArray(images)) })
+                cropFaces(c)
             } catch (e: Exception) {
                 Log.w(TAG, "Matching the phone's photos failed: ${e.javaClass.simpleName}")
             }
         }
+    }
+
+    /**
+     * Pictures for Google Photos people with none (google-photos.md "Every Google Photos name is a
+     * person"): from a phone photo where they are the only person tagged, the largest face that
+     * on-device detection finds is cropped and handed to the core. No face, no picture. Runs on the
+     * worker after matching.
+     */
+    private fun cropFaces(c: Context) {
+        val res = runCatching { AndroidCore.callBlocking("gphotos.faces_needed", buildJsonObject { }) as? JsonObject }.getOrNull() ?: return
+        var set = 0
+        for (job in (res["jobs"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }) {
+            val uri = (job["uri"] as? JsonPrimitive)?.content ?: continue
+            val native = (job["native_id"] as? JsonPrimitive)?.content ?: continue
+            val copy = io.most.shared.copyContentPhoto(uri) ?: continue
+            var crop: String? = null
+            try {
+                val face = kotlinx.coroutines.runBlocking { io.most.shared.findFace(copy) } ?: continue
+                val img = io.most.shared.loadImageUpright(copy, 2048) ?: continue
+                val (zoom, ox, oy) = io.most.shared.faceFraming(img.width, img.height, 1000f, face)
+                val r = io.most.shared.cropRect(img.width, img.height, 1000f, zoom, ox, oy)
+                crop = io.most.shared.writeSquareCrop(copy, r.left, r.top, r.width, r.height, 256) ?: continue
+                AndroidCore.callBlocking("gphotos.set_face", buildJsonObject { put("native_id", native); put("path", crop) })
+                set++
+            } catch (e: Exception) {
+                Log.w(TAG, "A Google Photos face crop failed: ${e.javaClass.simpleName}")
+            } finally {
+                runCatching { java.io.File(copy).delete() }
+                crop?.let { runCatching { java.io.File(it).delete() } }
+            }
+        }
+        if (set > 0) Log.i(TAG, "Google Photos pictures from faces: $set")
     }
 
     /** Matches again at most once a day, at start, when the user allowed photos. */

@@ -44,7 +44,7 @@ data class GPhotosPhotoPerson(val id: Long = 0, val name: String = "", val avata
 
 @Serializable
 data class GPhotosPersonPhoto(val uri: String = "", val taken: Long = 0, val city: String = "",
-    val people: List<GPhotosPhotoPerson> = emptyList())
+    val people: List<GPhotosPhotoPerson> = emptyList(), val lat: Double = 0.0, val lon: Double = 0.0)
 
 /** The photos on the phone as the in-app viewer's list, videos by their MediaStore address. */
 fun viewerPhotos(photos: List<GPhotosPersonPhoto>): List<ViewerMedia> = photos.filter { it.uri.isNotBlank() }.map {
@@ -60,9 +60,31 @@ fun photoActions(photo: GPhotosPersonPhoto, canShowOnMap: Boolean): List<String>
 @Serializable
 data class GPhotosPersonPhotos(val photos: List<GPhotosPersonPhoto> = emptyList(), val total: Int = 0)
 
-/** A person's photos, or with [other] set the photos both are tagged in. */
-suspend fun Api.gphotosPersonPhotos(personId: Long, other: Long = 0, limit: Int = 60): GPhotosPersonPhotos =
-    client.request("gphotos.person_photos", buildJsonObject { put("person_id", personId); put("other", other); put("limit", limit) })
+/** A person's photos, or with [other] set the photos both are tagged in, or with [city] those taken there. */
+suspend fun Api.gphotosPersonPhotos(personId: Long, other: Long = 0, limit: Int = 60, city: String = ""): GPhotosPersonPhotos =
+    client.request("gphotos.person_photos", buildJsonObject {
+        put("person_id", personId); put("other", other); put("limit", limit); put("city", city)
+    })
+
+/** A "Places together" row's few photos, opening the in-app viewer. Nothing when none is on the phone. */
+@Composable
+fun PlacePhotoThumbs(api: Api, personId: Long, city: String) {
+    val data by produceState<GPhotosPersonPhotos?>(null, personId, city) {
+        value = runCatching { api.gphotosPersonPhotos(personId, limit = 4, city = city) }.getOrNull()
+    }
+    val photos = data?.photos.orEmpty().filter { it.uri.isNotBlank() }
+    if (photos.isEmpty()) return
+    val viewable = viewerPhotos(photos)
+    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (p in photos) {
+            val img by produceState<ImageBitmap?>(null, p.uri) { value = avatarBitmap(api, "mxc://most.local/" + p.uri, 144) }
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable { MediaViewerState.openList(viewable, viewable.indexOfFirst { it.key == "gp:" + p.uri }) }) {
+                img?.let { Image(it, contentDescription = photoCaption(p), contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp)) }
+            }
+        }
+    }
+}
 
 /** Accept (or Not right) on a person's city inferred from photos. */
 suspend fun Api.graphPhotoHome(personId: Long, city: String, accept: Boolean) {

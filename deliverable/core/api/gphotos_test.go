@@ -2,10 +2,10 @@ package api
 
 import (
 	"archive/tar"
-	"fmt"
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"

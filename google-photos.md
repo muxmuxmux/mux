@@ -345,6 +345,10 @@ No caption, no description, no photo URL, no media bytes and no thumbnail are ke
 - **If it does not**, unnamed people come in by naming them in Google Photos itself (Google Photos →
   Collections → People, tap a face, **Add a name**): the next monthly "new and updated" export
   carries the name in every photo of that group, and the person arrives as above.
+- **Name people** (on the Google Photos page) says how many people are named so far, explains
+  that faces not named in Google Photos cannot come in, and offers **Open Google Photos → People**
+  (the app through its App Link, else the site), where the user names faces; the next export brings
+  them in. The first real export part carried no unnamed entries, no face boxes and no group IDs.
 - On-device face recognition (face embeddings and clustering) is **deferred by the user**; nothing
   computes or keeps face data. Face detection only crops an avatar from a photo already tied to a
   named person (see [Avatars](#avatars)); it identifies no one and stores nothing.
@@ -405,7 +409,8 @@ them and crop avatars from them.
   A photo on this phone shows as its thumbnail and opens in `most`'s own
   [media viewer](views.md#media-viewer) (never an outside app), swiping through the strip's photos;
   one that is not on the phone shows as a placeholder with its date and city.
-- **In the rail**: a **Google Photos** entry (under Contacts) lists the Google Photos people, named
+- **In the rail**: a **Google Photos** entry (in the top section, after Graph, while any Google
+  Photos person exists) lists the Google Photos people, named
   ones and any "Unnamed person #N", each with their picture, name, photo count, first and last date
   and top place, sorted by photo count (or by most recent, or by name). Tapping one opens their
   **photo timeline**, as does **All photos** on the profile, and **Photos** in the person view of a
@@ -413,7 +418,8 @@ them and crop avatars from them.
   a chat), each day headed with its place and date ("Vienna · 3 Aug 2026") and the other people
   tagged that day as small pictures; a photo on the phone is a thumbnail loaded through MediaStore
   and opens full screen, one that is not is a card with its date, place and people. Nothing is
-  copied. **[not built yet]**
+  copied. The person view of a merged contact reaches it through the profile's Photos card (**See
+  all**).
 - **On a Graph link** ("How they're connected"): a `photo` link says "12 photos together" and
   shows the photos both are tagged in, the same way.
 
