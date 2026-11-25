@@ -70,13 +70,10 @@ func openCore(t *testing.T, dir string, clock *testClock, send func(int64, strin
 	if clock != nil {
 		now = clock.Now
 	}
-	c, err := New(Config{DataDir: dir, LogLevel: "warn", Networks: []string{"none"}, Now: now, SendScheduled: send})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := &restartCore{Core: c}
+	r := &restartCore{}
 	ready := make(chan struct{}, 1)
-	c.SetEventHandler(func(data []byte) {
+	// Set before the start, so no event of the start is missed.
+	onEvent := func(data []byte) {
 		var evt map[string]any
 		_ = json.Unmarshal(data, &evt)
 		r.mu.Lock()
@@ -88,7 +85,12 @@ func openCore(t *testing.T, dir string, clock *testClock, send func(int64, strin
 			default:
 			}
 		}
-	})
+	}
+	c, err := New(Config{DataDir: dir, LogLevel: "warn", Networks: []string{"none"}, Now: now, SendScheduled: send, OnEvent: onEvent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Core = c
 	select {
 	case <-ready:
 	case <-time.After(30 * time.Second):
