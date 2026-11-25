@@ -246,6 +246,18 @@ type Finding struct {
 	Method string `json:"method"`
 	// Line is the one-line change it brings, for the chat's item ("Shipped").
 	Line string `json:"line,omitempty"`
+	// Hint is set on a text's delivery stage without a tracking number: what says which delivery
+	// it is. Such a finding has no keys; it only links into the one delivery it fits (tracking.md
+	// "Texts").
+	Hint *TextHint `json:"hint,omitempty"`
+}
+
+// TextHint is what a text without a tracking number says about its delivery: the carrier named
+// in it or by its sender, the store a link names, and the link tokens.
+type TextHint struct {
+	Carrier  string   `json:"carrier,omitempty"`
+	StoreKey string   `json:"store_key,omitempty"`
+	Tokens   []string `json:"tokens,omitempty"`
 }
 
 // Keys are the finding's match keys, strong ones first.

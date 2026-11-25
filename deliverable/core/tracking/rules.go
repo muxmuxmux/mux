@@ -1,6 +1,7 @@
 package tracking
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -90,6 +91,16 @@ func deliveryRules(in *Input) []Finding {
 	if len(parcels) == 0 {
 		parcels = links.Parcels
 	}
+	var textURLs []*url.URL
+	if !isEmail(in) {
+		// A text's links are written out: a carrier link gives its number (tracking.md "Texts").
+		textURLs = textLinks(in.Text)
+		for _, u := range textURLs {
+			if len(parcels) == 0 {
+				parcels = carrierLinkParcels(u)
+			}
+		}
+	}
 	f := Finding{Method: MethodRules}
 	f.Kind = KindDelivery
 	f.Parcels = parcels
@@ -145,9 +156,25 @@ func deliveryRules(in *Input) []Finding {
 		}
 	}
 	// Without a tracking number there is no parcel: the order holds what the email says
-	// (shopping.md "Orders").
+	// (shopping.md "Orders"). A text that states a delivery stage only links into the one delivery
+	// it fits (tracking.md "Texts").
 	if len(f.Parcels) == 0 {
-		return nil
+		if isEmail(in) || f.Status == "" || f.Status == StageOrdered || f.Status == StatusCancelled {
+			return nil
+		}
+		h := textHint(in, text, textURLs)
+		if h == nil {
+			return nil
+		}
+		t := Finding{Method: MethodRules, Hint: h}
+		t.Kind, t.Status = KindDelivery, f.Status
+		if t.Status == StageDelivered {
+			t.DeliveredTS = in.TS.UnixMilli()
+		}
+		if m := arrivingRe.FindStringSubmatch(text); m != nil {
+			t.ExpectedTS = expectedDay(m[1], in)
+		}
+		return []Finding{t}
 	}
 	// A message that names a number but no stage, from someone who is neither a store nor a
 	// carrier, is not a delivery notice (a receipt, an invoice).

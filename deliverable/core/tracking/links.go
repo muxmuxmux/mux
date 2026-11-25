@@ -29,41 +29,123 @@ func linkParcels(html string) []Parcel {
 	var out []Parcel
 	seen := map[string]bool{}
 	for _, m := range hrefRe.FindAllStringSubmatch(html, 200) {
-		raw := strings.ReplaceAll(m[1], "&amp;", "&")
-		u, err := url.Parse(raw)
+		u, err := url.Parse(strings.ReplaceAll(m[1], "&amp;", "&"))
 		if err != nil || u.Host == "" {
 			continue
 		}
-		c := carrierOfDomain(u.Hostname())
-		if c == nil {
-			continue
-		}
-		var cands []string
-		q := u.Query()
-		for _, p := range carrierParams[c.ID] {
-			for k, vs := range q {
-				if strings.EqualFold(k, p) {
-					for _, v := range vs {
-						cands = append(cands, strings.Split(v, ",")...)
-					}
-				}
+		for _, p := range carrierLinkParcels(u) {
+			if !seen[p.Number] {
+				seen[p.Number] = true
+				out = append(out, p)
 			}
-		}
-		for _, s := range []string{u.Path, u.Fragment} {
-			if mm := detailsPathRe.FindStringSubmatch(s); mm != nil {
-				cands = append(cands, mm[1])
-			}
-		}
-		for _, n := range cands {
-			n = normNumber(n)
-			if len(n) < 10 || len(n) > 30 || !hasDigit(n) || seen[n] || allSame(n) {
-				continue
-			}
-			seen[n] = true
-			out = append(out, Parcel{Carrier: c.ID, Number: n})
 		}
 	}
 	return out
+}
+
+// carrierLinkParcels reads the numbers of a link to a carrier's tracking page.
+func carrierLinkParcels(u *url.URL) []Parcel {
+	c := carrierOfDomain(u.Hostname())
+	if c == nil {
+		return nil
+	}
+	var cands []string
+	q := u.Query()
+	for _, p := range carrierParams[c.ID] {
+		for k, vs := range q {
+			if strings.EqualFold(k, p) {
+				for _, v := range vs {
+					cands = append(cands, strings.Split(v, ",")...)
+				}
+			}
+		}
+	}
+	for _, s := range []string{u.Path, u.Fragment} {
+		if mm := detailsPathRe.FindStringSubmatch(s); mm != nil {
+			cands = append(cands, mm[1])
+		}
+	}
+	var out []Parcel
+	seen := map[string]bool{}
+	for _, n := range cands {
+		n = normNumber(n)
+		if len(n) < 10 || len(n) > 30 || !hasDigit(n) || seen[n] || allSame(n) {
+			continue
+		}
+		seen[n] = true
+		out = append(out, Parcel{Carrier: c.ID, Number: n})
+	}
+	return out
+}
+
+// textURLRe is an address written out in a text.
+var textURLRe = regexp.MustCompile(`(?i)\bhttps?://[^\s<>"'()]{4,600}`)
+
+// textLinks are the addresses written out in a text.
+func textLinks(text string) []*url.URL {
+	var out []*url.URL
+	for _, raw := range textURLRe.FindAllString(text, 10) {
+		u, err := url.Parse(strings.TrimRight(raw, ".,;:!?"))
+		if err == nil && u.Host != "" {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// linkTokenRe is a run of letters and digits in a link.
+var linkTokenRe = regexp.MustCompile(`[0-9A-Za-z]{5,34}`)
+
+// textHint reads what a text without a tracking number says about which delivery it speaks of
+// (tracking.md "Texts"): the carrier its sender is or it names, the store and the tokens of its
+// links. nil when it says nothing that could find one.
+func textHint(in *Input, text string, links []*url.URL) *TextHint {
+	h := &TextHint{Carrier: SMSCarrier(in.From)}
+	if h.Carrier == "" {
+		lower := strings.ToLower(text)
+		for _, c := range Carriers {
+			for _, w := range c.Words {
+				if h.Carrier == "" && containsWord(lower, w) {
+					h.Carrier = c.ID
+				}
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, u := range links {
+		host := strings.ToLower(u.Hostname())
+		if c := carrierOfDomain(host); c != nil {
+			if h.Carrier == "" {
+				h.Carrier = c.ID
+			}
+		} else if h.StoreKey == "" {
+			switch {
+			case storeOfDomain(host) != nil:
+				h.StoreKey = storeOfDomain(host).Key
+			case shopOfDomain(host) != nil:
+				h.StoreKey = shopOfDomain(host).Key
+			default:
+				h.StoreKey = domainLabel(host)
+			}
+		}
+		parts := []string{u.Path}
+		for _, vs := range u.Query() {
+			parts = append(parts, vs...)
+		}
+		for _, p := range parts {
+			for _, t := range linkTokenRe.FindAllString(p, 6) {
+				t = normNumber(t)
+				if hasDigit(t) && !allSame(t) && !seen[t] && len(h.Tokens) < 12 {
+					seen[t] = true
+					h.Tokens = append(h.Tokens, t)
+				}
+			}
+		}
+	}
+	if h.Carrier == "" && h.StoreKey == "" && len(h.Tokens) == 0 {
+		return nil
+	}
+	return h
 }
 
 // anchorRe finds links with their text.
