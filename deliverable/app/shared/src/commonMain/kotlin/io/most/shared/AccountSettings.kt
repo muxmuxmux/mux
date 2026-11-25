@@ -249,6 +249,12 @@ fun AccountSettingsScreen(
                 DiscordServersSection(api, acc.id)
             }
 
+            if (acc.network == "github") {
+                // Per organisation, team-only mentions that arrive silently (github.md "Team mentions").
+                Section("Team mentions")
+                GitHubTeamMentionsSection(api, acc.id)
+            }
+
             if (acc.network == "matrix") {
                 // The device, its verification and the key backup (matrix.md "Verification and key backup").
                 Section("Encryption")

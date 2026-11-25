@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"most/core/sources/github"
 	"most/core/sources/github/githubtest"
 	"most/core/store"
 )
@@ -123,6 +124,14 @@ func TestGitHubLoginSyncAndActions(t *testing.T) {
 	_ = json.Unmarshal(call(t, core, "github.repos", map[string]any{"profile_id": prof.ID}), &repos)
 	if len(repos) != 1 || repos[0].Repo != "initech/api" {
 		t.Fatalf("repos = %+v", repos)
+	}
+
+	// Team mentions: the user's teams per organisation, and the organisation's switch.
+	gh.Lock(func() { gh.Teams = []string{"initech/example-team"} })
+	var tm github.TeamMentions
+	_ = json.Unmarshal(call(t, core, "github.set_team_mention", map[string]any{"account_id": "github:matus", "org": "initech", "ignored": true}), &tm)
+	if len(tm.Orgs) != 1 || tm.Orgs[0].Org != "initech" || !tm.Orgs[0].All || len(tm.Orgs[0].Teams) != 1 || !tm.Orgs[0].Teams[0].Ignored {
+		t.Fatalf("team mentions = %+v", tm)
 	}
 
 	// Done archives it here and on GitHub.

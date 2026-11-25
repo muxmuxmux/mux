@@ -2092,6 +2092,10 @@ Settings → **Notifications** holds every setting that decides what notifies:
     [graph.md](graph.md#notifications)).
   - **Event reminders** (while there is a phone calendar) and **Missed calls** (while call history
     is on), each with its value, are shortcuts to the calendar's and the call history's settings.
+  - **GitHub team mentions**, one row per GitHub account, is a shortcut to that account's
+    settings, where each organisation's **Ignore team-only mentions** is (see
+    [github.md](github.md#team-mentions)). Settings search finds it by "team", "mention",
+    "organisation" and "github".
   - **Suggested replies in notifications**, On or Off, is a shortcut to Messaging › Suggested
     replies.
 

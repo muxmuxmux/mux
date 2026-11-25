@@ -75,6 +75,8 @@ type Account struct {
 	lowLogged bool
 	backoff   bool
 	fetched   int // threads fetched in the running poll
+	// reason is the notification reason of the thread being fetched (github.md "Team mentions").
+	reason string
 
 	// synced, when set, is called after each poll (tests).
 	synced func(error)
@@ -479,12 +481,14 @@ func (a *Account) applyNotification(ctx context.Context, n *ghNotification, ref 
 	}
 	if ts.Synced != n.UpdatedAt && !a.client.Low() {
 		notify := initialized && n.Unread
+		a.reason = n.Reason
 		switch ref.Type {
 		case "discussion":
 			err = a.fetchDiscussion(ctx, convID, ref, ts, notify, users)
 		default:
 			err = a.fetchIssue(ctx, convID, ref, ts, notify, users)
 		}
+		a.reason = ""
 		var apiErr *APIError
 		if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 {
 			// Gone, or not readable with this token (a deleted repository, an organisation behind
@@ -826,7 +830,18 @@ func (a *Account) storeItem(ctx context.Context, convID int64, r store.GitHubThr
 	if a.opts.Sink != nil {
 		// Only recent activity notifies, never history fetched for an older thread.
 		recent := a.opts.Now().Sub(ts) < time.Hour
-		a.opts.Sink.ItemAdded(ctx, it, notify && !fromMe && recent)
+		alert := notify && !fromMe && recent
+		if alert && a.reason == "team_mention" {
+			// A team-only mention the user ignores for this organisation arrives silently.
+			quiet, err := a.quietTeamMention(ctx, convID, r)
+			if err != nil {
+				a.log.Warn().Err(err).Str("thread", r.NativeID()).Msg("GitHub team mention rule not read")
+			} else if quiet {
+				alert = false
+				a.log.Debug().Str("thread", r.NativeID()).Msg("GitHub team-only mention ignored; not notifying")
+			}
+		}
+		a.opts.Sink.ItemAdded(ctx, it, alert)
 	}
 	return nil
 }
