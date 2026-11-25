@@ -53,6 +53,8 @@ type MatrixClient struct {
 	// members marks rooms whose full member list was fetched this run, for encryption.
 	membersMu sync.Mutex
 	members   map[id.RoomID]bool
+	// beacons are the live locations (MSC3489) seen this run.
+	beacons beaconState
 }
 
 var (
@@ -169,6 +171,7 @@ func (c *MatrixClient) GetCapabilities(ctx context.Context, portal *bridgev2.Por
 		Delete:              event.CapLevelFullySupported,
 		ReadReceipts:        true,
 		TypingNotifications: true,
+		LocationMessage:     event.CapLevelFullySupported,
 	}
 }
 

@@ -68,8 +68,8 @@ class LiveLocationTest {
     }
 
     @Test
-    fun theSpecsFollowOnlyTelegram() {
-        assertEquals(setOf("telegram"), NetworkSpecs.filter { it.liveLocation.supported }.map { it.id }.toSet())
+    fun theSpecsFollowTelegramAndMatrix() {
+        assertEquals(setOf("telegram", "matrix"), NetworkSpecs.filter { it.liveLocation.supported }.map { it.id }.toSet())
     }
 
     @Test

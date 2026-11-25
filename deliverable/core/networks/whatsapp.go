@@ -59,6 +59,13 @@ func (wa *waConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLo
 	}
 	if wc, ok := login.Client.(*whatsapp.WhatsAppClient); ok && wc.Client != nil {
 		wc.Client.AddEventHandler(func(evt any) {
+			if m, ok := evt.(*events.Message); ok {
+				if e, ok := whatsAppLiveUpdate(m); ok {
+					e.Login = login
+					emitLive(e)
+				}
+				return
+			}
 			e := CallEvent{Network: "whatsapp", Login: login}
 			switch v := evt.(type) {
 			case *events.CallAccept:
@@ -74,6 +81,31 @@ func (wa *waConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLo
 		})
 	}
 	return nil
+}
+
+// whatsAppLiveUpdate reads a live location update (location-sharing.md "WhatsApp"). The start of a
+// live location comes in its chat and the connector bridges it; later positions, where WhatsApp
+// sends them to a linked device at all [unverified], come on a broadcast JID that the connector
+// refuses. They name no message, so they apply to the sender's newest live location.
+func whatsAppLiveUpdate(m *events.Message) (LiveEvent, bool) {
+	if m == nil || m.Message == nil || m.Info.IsFromMe {
+		return LiveEvent{}, false
+	}
+	ll := m.Message.GetLiveLocationMessage()
+	chat := m.Info.Chat
+	if ll == nil || chat.Server != types.BroadcastServer || chat == types.StatusBroadcastJID {
+		return LiveEvent{}, false
+	}
+	if ll.DegreesLatitude == nil || ll.DegreesLongitude == nil {
+		return LiveEvent{}, false
+	}
+	e := LiveEvent{Network: "whatsapp", Lat: ll.GetDegreesLatitude(), Lng: ll.GetDegreesLongitude(), Updated: m.Info.Timestamp}
+	for _, j := range []types.JID{m.Info.Sender, m.Info.SenderAlt} {
+		if !j.IsEmpty() {
+			e.SenderIDs = append(e.SenderIDs, waid.MakeUserID(j.ToNonAD()))
+		}
+	}
+	return e, len(e.SenderIDs) > 0
 }
 
 func deviceName(s *Settings) string {

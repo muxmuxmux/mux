@@ -16,7 +16,7 @@ the first message of a live location; "updates" are the later positions; "stop" 
 
 | Network | Live location received | Live location sent | Static location sent |
 |---|---|---|---|
-| WhatsApp | Start only: `convertLiveLocationMessage` bridges an `m.location` with the first point and the note "Live updates are only visible in the WhatsApp app." Without a point it is a notice ("Started sharing live location"). Updates are not bridged **[unverified]**: they appear to arrive on a broadcast JID other than `status@broadcast`, which the connector refuses (`ErrBroadcastList`). No end time is in the message. | No: `HandleMatrixMessage` turns `m.location` into a plain `LocationMessage`; how WhatsApp delivers updates is not verified, so most does not send them | Yes (`LocationMessage`) |
+| WhatsApp | The start: `convertLiveLocationMessage` bridges an `m.location` with the first point and the note "Live updates are only visible in the WhatsApp app." Without a point it is a notice ("Started sharing live location"). Later positions, if WhatsApp sends them to a linked device at all, arrive on a broadcast JID other than `status@broadcast`: whatsmeow decrypts them as ordinary messages, but the connector refuses that chat (`ErrBroadcastList`). most reads them itself (below); whether they ever arrive is **[unverified]**. No end time is in the message. | No: how WhatsApp delivers a sender's updates to the other devices is not documented, so most sends none | Yes (`LocationMessage`) |
 | Telegram | Start and updates through most: the connector bridges the start as `m.location` with `org.matrix.msc3488.location` description "Live Location (see your Telegram client for live updates)". Telegram moves it by editing the message, but the connector drops those edits (its content hash covers the text and file IDs, and a point has neither). most reads the same updates from the login's own gotd client (below), with the period and the stop. | Yes, through most: `messages.sendMedia` with `inputMediaGeoLive` and a period, `messages.editMessage` for each update and with `stopped` to stop. The connector itself sends only `inputMediaGeoPoint` | Yes (`inputMediaGeoPoint`) |
 | Messenger, Instagram | Start only, and only as text: a live location is an XMA card of type `xma_live_location_sharing` without a link, bridged as a notice with its title and subtitle (the connector's own TODO). In end-to-end encrypted chats the start is an `m.location` with "Live location sharing started". The `LSUpsertLiveLocationSharer` table rows that carry the moving point are not bridged | No | No: `LocationMessage` is commented out of the connector's room features |
 | Signal | None: Signal has no live location | No | As text: the connector sends `m.location` as a message with a map link (`location_format`) |
@@ -26,12 +26,13 @@ the first message of a live location; "updates" are the later positions; "stop" 
 | LinkedIn | None | No | No (dropped) |
 | LINE | None found in the connector **[unverified]** | No | Partial (room features) |
 | X, Reddit, Google Chat, IRC, Bonjour | None | No | No |
-| Matrix | Not yet: MSC3489 live locations are a `m.beacon_info` state event and `m.beacon` events; mautrix-go v0.33.0 has no type for them, and most's Matrix connector bridges only timeline messages. Static `m.location` is received | No | Yes (`m.location`) |
-| XMPP | Not yet: XEP-0080 (User Location) is published over PEP, which most's XMPP client does not subscribe to | No | No |
+| Matrix | Start, updates and stop, in most's own Matrix connector (below): MSC3489 `m.beacon_info` state events and `m.beacon` events, also under their unstable names `org.matrix.msc3672.beacon_info` and `org.matrix.msc3672.beacon` with `org.matrix.msc3488.location` and `org.matrix.msc3488.ts`, as Element sends them, in encrypted rooms too | Yes: a `beacon_info` state event, beacons, and a `beacon_info` with `live` false | Yes (`m.location`) |
+| XMPP | None: XEP-0080 positions are PEP notifications, `<event/>` elements in message stanzas, and the connector's stanza decoder drops every element it does not know before any handler sees it (below) | No: publishing to the geoloc PEP node reaches every contact subscribed to the user's presence, not one chat | No |
 
-So most receives moving live locations from **Telegram**, shows **WhatsApp**'s and Messenger's
-starts as a live location card that says where to follow it, and sends live locations on
-**Telegram** only.
+So most receives moving live locations from **Telegram** and **Matrix**, follows **WhatsApp**'s if
+its updates ever reach the linked device, shows WhatsApp's and Messenger's starts as a live
+location card that says where to follow it, and sends live locations on **Telegram** and
+**Matrix**.
 
 ## Receiving
 
@@ -76,10 +77,59 @@ Nothing is fetched for it: no request goes to Telegram beyond what the connector
 
 Only the newest position of each live location is kept; earlier points are replaced, not stored.
 
+### Matrix
+
+most's own Matrix connector ([matrix.md](matrix.md)) reads MSC3489 live locations. mautrix-go has
+no types for them, so the connector defines them, and reads both the stable names and the
+unstable ones Element sends.
+
+- A `beacon_info` state event with `live` true starts a share: its state key is the sharer, its
+  `timeout` and start time give the end.
+- The first `beacon` that references it becomes the live location message in the chat, at the
+  share's start time, with the first point; every beacon after it is a new position. A beacon of a
+  share that started before this session reads its `beacon_info` from the homeserver once.
+- A `beacon_info` from the same sharer with `live` false stops it.
+- Beacons are message events, so in encrypted rooms they arrive encrypted and are decrypted like
+  messages; `beacon_info` is room state and stays in the clear, as in Element.
+- Sending: Share sends `org.matrix.msc3672.beacon_info` with the user as state key, `live` true,
+  the timeout and the start, then a beacon; each update is a beacon (encrypted where the room is);
+  Stop sends the `beacon_info` again with `live` false. The connector also sends plain
+  `m.location` messages, which it did not before.
+
+### WhatsApp
+
+whatsmeow decrypts every message the linked device receives, including ones on broadcast JIDs, and
+hands them on as messages. The connector drops those on any broadcast JID but `status@broadcast`,
+where WhatsApp appears to send a live location's later positions. most adds its own handler to the
+login's whatsmeow client, as it does for call signals:
+
+- A `LiveLocationMessage` with a point on such a broadcast JID, not from the user, is a position.
+  It names no message, so it moves the sender's newest live location in that account from the last
+  8 hours (found by their phone-number or LID identity), which most then follows like Telegram's.
+- Whether WhatsApp sends these positions to linked devices at all is **[unverified]**: WhatsApp's own
+  web client asks the user to follow a live location on the phone. The core logs once per run when
+  updates from a network arrive (never what they say), so a test on the device shows it.
+- With no updates, the card keeps saying "Live · follow it in WhatsApp".
+
+### XMPP
+
+XEP-0080 User Location is published to the sharer's `http://jabber.org/protocol/geoloc` PEP node;
+contacts whose client advertises `geoloc+notify` receive each change as a pubsub `<event/>` in a
+message stanza. most does not use it:
+
+- Receiving: the pinned XMPP connector decodes each message stanza into its own struct, which has
+  no field for pubsub events, so the event is gone before any handler, including one most could put
+  in front of the connector's, sees the stanza. Advertising `geoloc+notify` (the connector's
+  feature list is a public variable) would only make servers send what is then dropped. Asking each
+  contact's node on a timer would cost a request per contact and still not be live.
+- Sending: a PEP publish reaches every contact subscribed to the user's presence, not the one chat
+  the user picked, which a share must never do.
+- Both need the connector to keep pubsub events; that is a change upstream, not in most.
+
 ## Sending
 
 Live sending is offered only where a network's capability says so (`live_location_send`, see
-[networks.md](networks.md#capabilities)); today that is Telegram.
+[networks.md](networks.md#capabilities)); today that is Telegram and Matrix.
 
 - The composer has one **Location** entry ([views.md](views.md#attachments-and-emoji)). Its sheet
   offers **Send current location** and **Share a location** where the network takes locations,

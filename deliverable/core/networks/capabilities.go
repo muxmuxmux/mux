@@ -86,7 +86,7 @@ var declared = map[string]Capabilities{
 		Requests:            Yes(`"Not in contacts" chats (requests.md)`),
 		Wake:                Yes("wakeWhatsApp"),
 		Directory:           Yes("the address book WhatsApp synced, search, phone lookup"),
-		LiveLocationReceive: No("the connector bridges only the start, with the first point; updates stay in the WhatsApp app [unverified]"),
+		LiveLocationReceive: No("the connector bridges only the start; most follows later positions only if WhatsApp sends them to linked devices [unverified]"),
 		LiveLocationSend:    No("how WhatsApp delivers updates is [unverified]; a one-time location is sent instead"),
 	},
 	"telegram": {
@@ -190,8 +190,8 @@ var declared = map[string]Capabilities{
 		Requests:            No("invites stay on the server; most neither accepts nor declines them (matrix.md)"),
 		Wake:                Yes(`wakeMatrix (matrix.md "Sync and battery")`),
 		Directory:           No("most never queries an identity server (matrix.md)"),
-		LiveLocationReceive: No("MSC3489 beacons are not bridged by most's Matrix connector yet"),
-		LiveLocationSend:    No("MSC3489 beacons are not sent yet; m.location is"),
+		LiveLocationReceive: Yes("MSC3489 beacon_info and beacons, stable and unstable names, in most's Matrix connector"),
+		LiveLocationSend:    Yes("matrixLive: a beacon_info state event, beacons, and beacon_info with live false"),
 	},
 	"irc": {
 		Broadcasts:          No("IRC chats never get broadcasts"),
@@ -206,8 +206,8 @@ var declared = map[string]Capabilities{
 		Requests:            No("subscription requests are not answered (xmpp.md)"),
 		Wake:                No(ownKeepalive),
 		Directory:           No(chatsOnly),
-		LiveLocationReceive: No("XEP-0080 user location over PEP is not subscribed to yet"),
-		LiveLocationSend:    No(noLiveSend),
+		LiveLocationReceive: No("the connector drops pubsub events, which carry XEP-0080 positions"),
+		LiveLocationSend:    No("a PEP publish reaches every presence subscriber, not one chat"),
 	},
 	"bonjour": {
 		Broadcasts:          No("Bonjour chats never get broadcasts"),

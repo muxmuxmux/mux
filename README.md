@@ -80,7 +80,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [outbound.md](outbound.md): broadcasts, incognito mode and send later.
 - [location-sharing.md](location-sharing.md): live locations: what each connector bridges, the
   live card in chats, live positions on the Map, and sharing a live location where the network
-  keeps it moving (Telegram), with Send current location elsewhere.
+  keeps it moving (Telegram, Matrix), with one-time locations elsewhere.
 - [suggested-replies.md](suggested-replies.md): Android's smart replies on notifications, and the
   replies learned on the device from the user's own short messages (on by default), shown in chats
   and notifications only when the model is confident.
