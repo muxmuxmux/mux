@@ -97,14 +97,32 @@ another company's logo as its icon, and a lookalike domain could show a familiar
 icons are therefore **off by default** (see [Settings](#settings)), and even when on they apply only
 to a person for whom the domain heuristic makes the domain a candidate.
 
-- Only the authenticated sender's organisational domain is fetched, over HTTPS, in this order: the
-  `<link rel="icon">` or `<link rel="apple-touch-icon">` on `https://<domain>/` (only links on the
-  same organisational domain), then `https://<domain>/apple-touch-icon.png`, then
-  `https://<domain>/favicon.ico`. The home page is read up to 256 KB, an icon up to 512 KB, each
-  request with a 5 second timeout and at most three redirects, each staying on `https` and on the
-  same organisational domain.
+- Only the authenticated sender's organisational domain is fetched, over HTTPS. `most` reads the
+  home page `https://<domain>/`, or `https://www.<domain>/` when the first gives no icon links,
+  and collects from its head:
+  - `<link rel="apple-touch-icon">`, `<link rel="icon">` (and `shortcut icon`) and
+    `<link rel="mask-icon">`;
+  - `<meta property="og:image">` and `<meta itemprop="image">`, used only when the image turns out
+    to be square.
+
+  Only links on the same organisational domain count; a link whose declared `sizes` are all
+  non-square is dropped. `https://<domain>/apple-touch-icon.png` and `https://<domain>/favicon.ico`
+  are added as candidates too.
+- Candidates are fetched largest declared size first (an SVG, `sizes="any"` or an
+  apple-touch-icon without `sizes` counts as large), at most six per lookup. Of the icons that
+  decode, `most` keeps the **largest square icon of at least 96 px**; at equal size an
+  apple-touch-icon comes first, then an SVG or PNG, then other formats. With no such icon it keeps
+  the largest icon it could decode, so a site with only a small `favicon.ico` still gets it.
+- Every request has the same privacy rules: a neutral `User-Agent` (`most-logos/1`), no cookies
+  (none are kept or sent), `https` only, tracking query parameters (`utm_…`, `fbclid`, `gclid` and
+  the like) and fragments removed from icon URLs. The home page is read up to 256 KB, an icon up to
+  512 KB, each request with a 5 second timeout and at most three redirects, each staying on `https`
+  and on the same organisational domain.
 - PNG, JPEG, GIF and ICO icons (PNG and 32-bit bitmap entries) are decoded and re-encoded as a
-  PNG, scaled down to at most 256 px. Anything else is ignored.
+  PNG, scaled down to at most 256 px. An SVG icon is used only when it passes the same safety
+  check as a BIMI logo (see [Rendering the SVG](#rendering-the-svg)) and is rasterised the same
+  way, at 256 px; any other SVG is skipped. A mask icon is drawn in the SVG's own colours. Anything
+  else is ignored.
 - No third-party favicon service is ever used: those would learn every sender domain.
 
 ### The domain heuristic

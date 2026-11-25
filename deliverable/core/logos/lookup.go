@@ -1,6 +1,7 @@
 package logos
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
@@ -102,32 +104,38 @@ func (f *Fetcher) client(timeout time.Duration, site string) *http.Client {
 
 // get fetches an https URL's body, up to limit bytes; a longer body is an error.
 func get(ctx context.Context, c *http.Client, u string, limit int64) ([]byte, string, error) {
+	b, ctype, _, err := fetch(ctx, c, u, limit)
+	return b, ctype, err
+}
+
+// fetch is get that also returns the URL the body came from, after redirects.
+func fetch(ctx context.Context, c *http.Client, u string, limit int64) ([]byte, string, *url.URL, error) {
 	pu, err := url.Parse(u)
 	if err != nil || pu.Scheme != "https" {
-		return nil, "", fmt.Errorf("not an https URL")
+		return nil, "", nil, fmt.Errorf("not an https URL")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
-	// A neutral client name: the request says nothing about the user.
+	// A neutral client name and no cookies: the request says nothing about the user.
 	req.Header.Set("User-Agent", "most-logos/1")
 	resp, err := c.Do(req)
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, "", nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	if int64(len(b)) > limit {
-		return nil, "", fmt.Errorf("larger than %d bytes", limit)
+		return nil, "", nil, fmt.Errorf("larger than %d bytes", limit)
 	}
-	return b, resp.Header.Get("Content-Type"), nil
+	return b, resp.Header.Get("Content-Type"), resp.Request.URL, nil
 }
 
 // BIMI looks up an organisational domain's BIMI logo: its record, its enforced DMARC policy, the
@@ -175,40 +183,94 @@ func (f *Fetcher) BIMI(ctx context.Context, domain string) Result {
 	return Result{Status: statusOK, PNG: pngData, Verified: ev.Verified, Detail: ev.MarkType}
 }
 
-// Favicon fetches an organisational domain's website icon: the home page's icon links, then
-// /apple-touch-icon.png, then /favicon.ico (sender-logos.md "Website icons").
-func (f *Fetcher) Favicon(ctx context.Context, domain string) Result {
-	site := "https://" + domain + "/"
+// maxIconTries bounds the icons fetched for one domain.
+const maxIconTries = 6
+
+func (f *Fetcher) siteURL(host string) string {
 	if f.SiteURL != nil {
-		site = f.SiteURL(domain)
+		return f.SiteURL(host)
 	}
-	base, err := url.Parse(site)
+	return "https://" + host + "/"
+}
+
+// Favicon fetches an organisational domain's website icon (sender-logos.md "Website icons"). It
+// reads the home page at https://<domain>/, or at https://www.<domain>/ when that gives no icon
+// links, and tries the linked icons and /apple-touch-icon.png and /favicon.ico, largest declared
+// first. It keeps the largest square icon of at least MinIconSide pixels, preferring an
+// apple-touch-icon, then an SVG or PNG, at equal size; with none, the largest icon it could decode.
+// An og:image counts only when it is square.
+func (f *Fetcher) Favicon(ctx context.Context, domain string) Result {
+	first, err := url.Parse(f.siteURL(domain))
 	if err != nil {
 		return Result{Status: statusInvalid, Detail: err.Error()}
 	}
-	c := f.client(iconTimeout, base.Hostname())
-	var tries []string
-	if page, ctype, err := get(ctx, c, base.String(), maxPageBytes); err == nil && (ctype == "" || strings.Contains(strings.ToLower(ctype), "html")) {
-		tries = append(tries, IconLinks(page, base)...)
-	}
-	for _, p := range []string{"/apple-touch-icon.png", "/favicon.ico"} {
-		if u, err := base.Parse(p); err == nil {
-			tries = append(tries, u.String())
+	var cands []IconCandidate
+	for i, site := range []string{first.String(), f.siteURL("www." + domain)} {
+		if i > 0 && (len(cands) > 0 || site == first.String()) {
+			break
 		}
-	}
-	seen := map[string]bool{}
-	for _, u := range tries {
-		if seen[u] || len(seen) >= 5 {
-			continue
-		}
-		seen[u] = true
-		data, _, err := get(ctx, c, u, maxIconBytes)
+		base, err := url.Parse(site)
 		if err != nil {
 			continue
 		}
-		if out, err := DecodeIcon(data); err == nil {
-			return Result{Status: statusOK, PNG: out, Detail: u}
+		page, ctype, final, err := fetch(ctx, f.client(iconTimeout, base.Hostname()), base.String(), maxPageBytes)
+		if err == nil && (ctype == "" || strings.Contains(strings.ToLower(ctype), "html")) {
+			cands = IconCandidates(page, final)
 		}
+	}
+	for _, fb := range []IconCandidate{{URL: "/apple-touch-icon.png", Kind: IconApple, Size: 180}, {URL: "/favicon.ico", Kind: IconLink}} {
+		if u, err := first.Parse(fb.URL); err == nil {
+			fb.URL = u.String()
+			cands = append(cands, fb)
+		}
+	}
+	sort.SliceStable(cands, func(i, j int) bool { return cands[i].Size > cands[j].Size })
+
+	type found struct {
+		DecodedIcon
+		url  string
+		rank int
+	}
+	var sharp, fallback *found
+	seen := map[string]bool{}
+	for _, cand := range cands {
+		if seen[cand.URL] || len(seen) >= maxIconTries {
+			continue
+		}
+		seen[cand.URL] = true
+		u, err := url.Parse(cand.URL)
+		if err != nil {
+			continue
+		}
+		data, _, err := get(ctx, f.client(iconTimeout, u.Hostname()), cand.URL, maxIconBytes)
+		if err != nil {
+			continue
+		}
+		d, err := DecodeAnyIcon(data)
+		if err != nil || (cand.Kind == IconOG && !d.Square()) {
+			continue
+		}
+		rank := iconRank(cand.Kind, d.SVG)
+		if cand.Kind != IconMask && !d.SVG && !bytes.HasPrefix(data, []byte("\x89PNG")) {
+			rank += 5 // a JPEG, GIF or ICO after an SVG or PNG of the same size
+		}
+		got := &found{d, cand.URL, rank}
+		if d.Square() && d.Side() >= MinIconSide {
+			if sharp == nil || d.Side() > sharp.Side() || (d.Side() == sharp.Side() && rank < sharp.rank) {
+				sharp = got
+			}
+			if sharp.Side() >= LogoPixels && sharp.rank == 0 {
+				break // nothing can be sharper or preferred
+			}
+		} else if fallback == nil || d.Side() > fallback.Side() {
+			fallback = got
+		}
+	}
+	if sharp != nil {
+		return Result{Status: statusOK, PNG: sharp.PNG, Detail: sharp.url}
+	}
+	if fallback != nil {
+		return Result{Status: statusOK, PNG: fallback.PNG, Detail: fallback.url}
 	}
 	return Result{Status: statusNone, Detail: ErrNoIcon.Error()}
 }
