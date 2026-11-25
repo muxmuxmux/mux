@@ -17,6 +17,13 @@ import kotlinx.coroutines.launch
 expect fun NotificationPermissionRows()
 
 /**
+ * Whether Android lets most's Live Updates be promoted, with a way to Android's switch when it does
+ * not (views.md "Notification settings"). Read again on return.
+ */
+@Composable
+expect fun LivePromotionRow()
+
+/**
  * Settings → Notifications (views.md "Notification settings"): everything that decides what notifies,
  * on one page. Switches act here; a row whose setting lives on another page names that page.
  */
@@ -30,6 +37,7 @@ fun NotificationsPage(api: Api, nav: SettingsNav) {
     var replies by remember { mutableStateOf<ReplySettings?>(null) }
     var reminders by remember { mutableStateOf<Boolean?>(null) }
     var missedCalls by remember { mutableStateOf<Boolean?>(null) }
+    var tracking by remember { mutableStateOf<TrackingStatus?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val calendar = accounts.firstOrNull { it.kind == "calendar" }
     val callLog = accounts.firstOrNull { it.network == "androidcalllog" }
@@ -37,6 +45,7 @@ fun NotificationsPage(api: Api, nav: SettingsNav) {
         requestsNotify = runCatching { api.requests().notify }.getOrNull()
         graph = runCatching { api.graphStatus() }.getOrNull()
         replies = runCatching { api.replySettings() }.getOrNull()
+        tracking = runCatching { api.trackingStatus() }.getOrNull()
         if (calendar != null) reminders = runCatching { api.calendarSettings().reminders }.getOrNull()
         if (callLog != null) missedCalls = runCatching { api.callHistoryNotifyMissed() }.getOrNull()
     }
@@ -49,6 +58,23 @@ fun NotificationsPage(api: Api, nav: SettingsNav) {
 
     SettingsHeader("This phone")
     NotificationPermissionRows()
+
+    // Live Updates for deliveries, flights and scheduled rides (tracking.md "Android Live Updates").
+    SettingsHeader(settingsItem("live-updates").label)
+    val t = tracking
+    val trackingOn = t?.enabled == true
+    val live = t?.liveSwitches ?: LiveSwitches()
+    if (t != null && !trackingOn) SettingsRow("Needs Tracking to be on", "Live updates follow what Tracking finds in your mail and texts")
+    SettingsSwitchRow(settingsItem("live-updates").label,
+        "Ongoing notifications for a delivery on its day, a flight around its departure and a scheduled ride",
+        live.master, enabled = trackingOn) { on -> act { tracking = api.trackingSet(liveUpdates = on) } }
+    SettingsSwitchRow("Deliveries", "On the day: out for delivery or expected today",
+        live.deliveries, enabled = trackingOn && live.master) { on -> act { tracking = api.trackingSet(liveDeliveries = on) } }
+    SettingsSwitchRow("Flights", "From check-in until 30 minutes after landing",
+        live.flights, enabled = trackingOn && live.master) { on -> act { tracking = api.trackingSet(liveFlights = on) } }
+    SettingsSwitchRow("Rides", "Scheduled rides only, counting down to pick-up; the ride app shows its own once the driver is on the way",
+        live.rides, enabled = trackingOn && live.master) { on -> act { tracking = api.trackingSet(liveRides = on) } }
+    LivePromotionRow()
 
     // Quiet hours apply to every profile (views.md "Profile notifications").
     SettingsHeader(settingsItem("quiet-hours").label)

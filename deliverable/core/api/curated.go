@@ -396,6 +396,8 @@ func (c *Core) timerDues() ([]timerDue, error) {
 		// Tracking's live-update polls (tracking.md "Polling").
 		{"tracking", c.nextTrackingPoll(), false},
 		{"tracking_lookback", c.nextTrackingLookback(), false},
+		// Android Live Updates' ticks (tracking.md "How it updates").
+		{"tracking_live", c.nextLiveTick(), false},
 	}, nil
 }
 
@@ -549,6 +551,7 @@ func (c *Core) runDue(reason string) []string {
 		c.runLogos()
 		c.pollTracking()
 		c.runTrackingLookback()
+		c.runLiveTick()
 	}
 	c.fireProfileSummaries()
 	c.fireTracking()

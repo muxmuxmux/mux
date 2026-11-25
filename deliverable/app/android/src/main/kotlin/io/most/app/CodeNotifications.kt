@@ -150,14 +150,17 @@ class CopyCodeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val code = intent.getStringExtra(CodeNotifications.EXTRA_CODE).orEmpty()
+        // A Live Update's Copy (a tracking number or booking code) names no item and keeps its notification.
+        val item = intent.getLongExtra(CodeNotifications.EXTRA_ITEM, 0)
         if (code.isNotEmpty()) {
             val ok = CodeNotifications.copySensitive(this, code, intent.getStringExtra(CodeNotifications.EXTRA_LABEL).orEmpty())
             // Android 13 and later confirm a copy themselves; earlier versions get a toast.
-            if (ok && Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Code copied", Toast.LENGTH_SHORT).show()
-            if (!ok) Toast.makeText(this, "Could not copy the code", Toast.LENGTH_SHORT).show()
-            OneTimeCodeState.handled(intent.getLongExtra(CodeNotifications.EXTRA_ITEM, 0))
+            if (ok && Build.VERSION.SDK_INT < 33) Toast.makeText(this, if (item != 0L) "Code copied" else "Copied", Toast.LENGTH_SHORT).show()
+            if (!ok) Toast.makeText(this, "Could not copy", Toast.LENGTH_SHORT).show()
+            if (item != 0L) OneTimeCodeState.handled(item)
         }
-        CodeNotifications.cancel(this, intent.getIntExtra(CodeNotifications.EXTRA_NOTIFICATION, 0))
+        val notification = intent.getIntExtra(CodeNotifications.EXTRA_NOTIFICATION, 0)
+        if (notification != 0) CodeNotifications.cancel(this, notification)
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)

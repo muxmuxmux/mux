@@ -121,6 +121,7 @@ func (c *Core) trackingChanged() {
 	c.markPeopleDirty()
 	c.publish(map[string]any{"type": "hub.changed"})
 	c.publish(map[string]any{"type": "tracking.changed"})
+	c.liveChanged()
 	c.publishAccount(srctracking.AccountID)
 	c.publishNextTimer()
 }
@@ -331,6 +332,9 @@ func (c *Core) handleTracking(method string, params json.RawMessage) (result any
 		c.runTrackingScan()
 		st, err := c.trackingStatus()
 		return st, ok, err
+	case "tracking.live":
+		live, err := c.trackingLive()
+		return live, ok, err
 	case "tracking.card":
 		p, err := parse[struct {
 			ConversationID int64 `json:"conversation_id"`

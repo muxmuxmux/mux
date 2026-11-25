@@ -2062,6 +2062,18 @@ Settings → **Notifications** holds every setting that decides what notifies:
   notification settings for `most` (sound, vibration and the lock screen are per channel there);
   on Android 14 and later, **Full-screen calls**, Allowed or Off, which opens Android's full-screen
   permission. Both are read again on return.
+- **Live updates** (Android; see [tracking.md](tracking.md#android-live-updates)): ongoing
+  notifications for a delivery on its day, a flight around its departure and a scheduled ride.
+  - **Live updates**, the master switch, on by default.
+  - **Deliveries** (on), **Flights** (on) and **Rides** (off), switches, greyed out while the master
+    switch is off. Rides' note says the ride app shows its own once the driver is on the way.
+  - **Android**, the promotion status: **Allowed** ("Pinned at the top, with a status-bar chip"),
+    **Blocked** ("Shown as ordinary ongoing notifications"), with **Open Android settings**, which
+    opens Android's Live Updates switch for `most` (`ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS`),
+    or, before Android 16, **Not on this Android version** ("Shown as ordinary ongoing
+    notifications"), with no button. Read again on return.
+  - While Tracking is off, the section says "Needs Tracking to be on" and the switches are greyed
+    out.
 - **Quiet hours:** the daily window and its mode (Silent, Summarised or Muted), for every profile
   (see [Profile notifications](#profile-notifications)).
 - **Profile notifications:** one row per profile, Global first, with its current state ("Notifications
