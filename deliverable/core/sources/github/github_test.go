@@ -398,7 +398,7 @@ func TestVerifyAndDeviceFlow(t *testing.T) {
 	gh := githubtest.New(token)
 	defer gh.Close()
 	res, err := Verify(ctx, gh.URL, token)
-	if err != nil || res.Login != "Matus" || res.Name != "Matus Faro" || res.Kind != "ok" || res.Status != 200 || res.Scopes != "notifications, repo" {
+	if err != nil || res.Login != "Matus" || res.Name != "Matus Faro" || res.Kind != "ok" || res.Status != 200 || res.Scopes != "notifications, repo, read:org, read:user" {
 		t.Fatalf("verify = %+v %v", res, err)
 	}
 	// Each failure says why, with its kind and status for the log.
@@ -412,12 +412,15 @@ func TestVerifyAndDeviceFlow(t *testing.T) {
 	}
 	expect("ghp_nope", "bad_token", "401 Bad credentials")
 	gh.Scopes = "read:user"
-	expect(token, "missing_scopes", "missing the scopes notifications and repo (it has: read:user)")
-	gh.Scopes = "notifications, public_repo"
+	expect(token, "missing_scopes", "missing the scopes notifications, repo and read:org (it has: read:user)")
+	gh.Scopes = "notifications, public_repo, admin:org, user"
 	if _, err = Verify(ctx, gh.URL, token); err != nil {
-		t.Fatalf("notifications and public_repo: %v", err)
+		t.Fatalf("notifications, public_repo and the broader org and user scopes: %v", err)
 	}
+	// A classic token without the people pass's scopes is refused at sign-in, saying which.
 	gh.Scopes = "notifications, repo"
+	expect(token, "missing_scopes", "missing the scopes read:org and read:user")
+	gh.Scopes = "notifications, repo, read:org, read:user"
 	gh.SSO = true
 	expect(token, "sso", "https://github.com/orgs/initech/sso")
 	gh.SSO = false

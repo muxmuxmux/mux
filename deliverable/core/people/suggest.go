@@ -238,6 +238,51 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 			}
 		}
 	}
+	// A GitHub profile's social account that is another identity's handle (github.md "Matching"):
+	// a suggestion, never an automatic link.
+	byHandle := map[string][]int{}
+	for ci, c := range cands {
+		if c.plan.self {
+			continue
+		}
+		for _, i := range c.plan.members {
+			if h := snap.idents[i].handle; h != "" {
+				byHandle[h] = append(byHandle[h], ci)
+			}
+		}
+	}
+	for ai, a := range cands {
+		if a.plan.self || !a.known {
+			continue
+		}
+		for _, i := range a.plan.members {
+			for _, key := range snap.idents[i].social {
+				for _, bi := range byHandle[key] {
+					b := cands[bi]
+					pk := [2]int{min(ai, bi), max(ai, bi)}
+					if bi == ai || seen[pk] || !b.known || !disjoint(a.keys, b.keys) {
+						continue
+					}
+					seen[pk] = true
+					if g.keptApart(a.plan.members, b.plan.members) || g.wasDismissed(a.plan.members, b.plan.members) {
+						continue
+					}
+					network, _, _ := strings.Cut(key, ":")
+					first, second := cands[pk[0]].plan, cands[pk[1]].plan
+					s := &Suggestion{PersonIDs: [2]int64{first.id, second.id}, Reason: "Same " + socialLabels[network] + " account on GitHub",
+						Score: 12 + 2*max(a.relation, b.relation)}
+					for _, m := range first.members {
+						s.refsA = append(s.refsA, snap.idents[m].Ref)
+					}
+					for _, m := range second.members {
+						s.refsB = append(s.refsB, snap.idents[m].Ref)
+					}
+					s.ID = suggestionID(s.refsA, s.refsB)
+					out = append(out, s)
+				}
+			}
+		}
+	}
 	out = capPerPerson(out, maxSuggestionsPerPerson)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].PersonIDs[0] != out[j].PersonIDs[0] {

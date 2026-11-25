@@ -18,8 +18,9 @@ import (
 // DefaultLogin is where the device flow runs.
 const DefaultLogin = "https://github.com"
 
-// Scopes asked for by the device flow.
-const Scopes = "notifications repo"
+// Scopes asked for by the device flow: the inbox (notifications, repo) and the people pass
+// (read:org for organizations, members and teams; read:user for private contributions).
+const Scopes = "notifications repo read:org read:user"
 
 // DeviceCode is GitHub's answer to a device code request.
 type DeviceCode struct {

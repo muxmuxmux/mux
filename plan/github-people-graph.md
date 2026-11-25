@@ -1,5 +1,19 @@
 # GitHub as a people-graph source (plan, 2026-11-25)
 
+**Status (2026-11-25): decided and moved into the docs.** Matus decided the open questions, and the
+decided design is now intended behavior in [github.md](../github.md#people-from-github) ("GitHub
+addresses are not people", "New permissions", "People from GitHub"), [graph.md](../graph.md)
+(source, edge kinds, nodes, the profile's GitHub block), [people.md](../people.md),
+[login-and-health.md](../login-and-health.md), [directory.md](../directory.md),
+[safety.md](../safety.md) and [networks.md](../networks.md). Where the decisions differ from this
+plan, the docs win: repositories, organizations and apps are never identities (GitHub system email
+addresses included, with a migration); forks are dropped entirely, with no fork-point compare;
+organizations are on by default; same-organization links are medium strength (`gh_org`, 1 up to 8
+members, damped by size, for organizations up to 1,000 members); `read:org` and `read:user` are
+required, and an older token shows as needing new permissions while its inbox keeps working; commit
+emails linked by GitHub auto-link; the pass is paced at a tenth of GitHub's limits with a
+configurable schedule (weekly by default). This file stays as the research record.
+
 Research and design in `plan/`, not the contract. Nothing here is intended behavior until it moves
 into the root docs ([github.md](../github.md), [graph.md](../graph.md), [people.md](../people.md),
 [directory.md](../directory.md), [safety.md](../safety.md), [views.md](../views.md),

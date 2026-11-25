@@ -215,7 +215,12 @@ those accounts.
   never closes, merges, approves, assigns or labels anything. It accepts or declines a repository
   or organization invitation only on the user's tap in Requests. It polls with conditional requests,
   honours `X-Poll-Interval`, and stops an account at the first rate-limit answer until the time
-  GitHub states (see [github.md](github.md#rate-limits)). Tests use a fake GitHub server only.
+  GitHub states (see [github.md](github.md#rate-limits)). The token asks for `notifications`,
+  `repo`, `read:org` and `read:user`; the last two are read-only. The people pass only reads
+  (repositories, contributors, pull requests and reviews, organizations, members, teams, public
+  profiles and avatars), never stars, follows or watches anything, and uses at most a tenth of
+  GitHub's rate limits through its own token-bucket pacer, behind the inbox (see
+  [github.md](github.md#pacing)). Tests use a fake GitHub server only.
 
 - IRC (see [irc.md](irc.md#safety)) sends only what the user typed, plus the protocol itself
   (registration, SASL, keepalive, joining the user's channels, history and read-marker commands, and
@@ -369,7 +374,7 @@ Beeper keeps running in parallel until the user decides to switch.
 | AGPL | No closed-source shipping | Personal use; `most` is AGPL |
 | IRC battery use on a direct connection | A busy channel wakes the phone often | Direct connections stay open only while `most` is open by default; a bouncer is recommended and keeps history (see [irc.md](irc.md#battery-and-connection)) |
 | IRC network bans (K-lines) | The user's address or nick is banned from the network | No automation, no broadcasts, no CTCP replies, channels joined only by the user, and a reconnect no faster than once a minute |
-| GitHub rate limits or token expiry | The inbox stops updating | Conditional polling, `X-Poll-Interval`, a stop at the first rate-limit answer; an expired token turns the account red |
+| GitHub rate limits or token expiry | The inbox stops updating | Conditional polling, `X-Poll-Interval`, a stop at the first rate-limit answer; an expired token turns the account red; the people pass is paced at a tenth of the limits and pauses before the inbox would |
 | The XMPP connector is a young community project | A bump or a server quirk breaks XMPP in `most` | mautrix-xmpp v0.2.1 is pinned and rebuilt with every release set; moving it is a deliberate step with its own build and tests, and a connector of `most`'s own on mellium.im/xmpp is the fallback |
 | XMPP messages are not end-to-end encrypted in `most` | Contacts who use OMEMO can't be read in `most` | The login step says so; encrypted messages show a notice; OMEMO waits for a maintained Go library (see [xmpp.md](xmpp.md#encryption-omemo)) |
 | Maintenance | Ongoing time | Connectors stay upstream; `most` owns only `localmx`, sources, store and UI |

@@ -18,7 +18,7 @@ Every identity records, per account, how `most` knows it (`identity_source`, see
 | Origin | Meaning | Shown as |
 |---|---|---|
 | `chat` | a participant of a conversation of that account | "Chatted on WhatsApp" |
-| `directory` | returned by the account's directory sync, with the network's relation | "In your LinkedIn connections", "Messenger friend", "In your Telegram contacts", "In your WhatsApp contacts", "Member of Acme (Slack)", "In your phone's contacts", "Named in your Google Photos" |
+| `directory` | returned by the account's directory sync, with the network's relation | "In your LinkedIn connections", "Messenger friend", "In your Telegram contacts", "In your WhatsApp contacts", "Member of Acme (Slack)", "In your phone's contacts", "Named in your Google Photos", "Co-contributor on GitHub" |
 | `email` | an address the user has sent email to, from an email account | "You emailed them 14 times" |
 | `search` | returned by a live search | "Found by search" |
 | `lookup` | resolved by an explicit action: a typed phone number or username, a tapped search result, a refreshed profile | "Looked up by you" |
@@ -46,6 +46,7 @@ Every identity records, per account, how `most` knows it (`identity_source`, see
 | Slack | Workspace members | Slack's `users.list` through the connector's Slack client, 200 per page | 1 request per page | `member` |
 | Messenger | Friends | Live search while typing, and the user's Facebook friends export (see [File imports](#file-imports)). Active paging of the friends list is not done (see [safety.md](safety.md)) | none | `friend` (export) |
 | LinkedIn | Connections | Live typeahead search while typing, and the user's `Connections.csv` export. Active paging of connections is not done (see [safety.md](safety.md)) | none | `connection` |
+| GitHub | Co-contributors, teammates and, optionally, organization members | The people pass (see [github.md](github.md#people-from-github)), weekly by default, paced at a tenth of GitHub's limits | REST and GraphQL, paced | `collaborator`, `team`, `org_member` |
 | Email | Frequent correspondents | Local: the addresses the user has sent mail to, counted from stored items | none | `correspondent` |
 | Phone contacts (including the Google contacts the phone syncs) | Cards | The existing source ([contacts.md](contacts.md)) | existing | `card` |
 
@@ -93,9 +94,9 @@ chat sync. These are `most`'s own limits, below anything the networks are known 
 | Slack | 200 | 10 s | 50 per workspace | 6 h | 2, 400 ms | 10, 200 | 50 |
 | Messenger | no paging | — | 0 | — | 3, 900 ms | 4, 40 | 20 |
 | LinkedIn | no paging | — | 0 | — | 3, 1,000 ms | 3, 25 | 10 |
-| GitHub | no directory | — | 0 | — | no search | — | — |
+| GitHub | the people pass | paced | at most a tenth of GitHub's limits | — | no search | — | — |
 
-GitHub logins are found only through the threads the user is notified about; its own request limits are in [github.md](github.md#rate-limits).
+GitHub logins come from the threads the user is notified about and from the people pass, which has its own pacing (see [github.md](github.md#pacing)).
 
 Rules for every network:
 

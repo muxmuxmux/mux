@@ -127,6 +127,10 @@ type identRow struct {
 	// smallGroupMembers people with it, a chat from a network's chat list, or a directory friend,
 	// connection or contact.
 	known bool
+	// handle is "<network>:<handle>" from the identity's extras, lowercased; social lists the
+	// same keys for the social accounts of a GitHub profile (githubsocial.go).
+	handle string
+	social []string
 }
 
 // smallGroupMembers is the largest group (counting the user) whose members count as people the
@@ -221,6 +225,10 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 			rows.Close()
 			return nil, err
 		}
+		if typ == "email" && IsGitHubNoreply(value) {
+			// GitHub no-reply addresses never link anyone (github.md "Matching").
+			continue
+		}
 		if i, ok := snap.byID[id]; ok {
 			snap.idents[i].Keys = append(snap.idents[i].Keys, matchKey(typ, value))
 		}
@@ -239,6 +247,9 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 		return nil, err
 	}
 	if snap.emailed, err = loadEmailed(ctx, db); err != nil {
+		return nil, err
+	}
+	if err = loadSocial(ctx, db, snap); err != nil {
 		return nil, err
 	}
 	addNameKeys(snap.idents)
@@ -310,9 +321,10 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 			SUM(src.origin IN ('email', 'card')),
 			SUM(src.origin NOT IN ('search', 'lookup')),
 			MAX(CASE WHEN src.origin IN ('search', 'lookup') THEN 0
-				WHEN src.relation IN ('friend', 'connection', 'contact', 'address_book', 'photo') THEN 2
-				WHEN src.relation IN ('member', 'correspondent') THEN 1 ELSE 0 END),
-			EXISTS (SELECT 1 FROM most_conversation_identity ci WHERE ci.identity_id = src.identity_id)
+				WHEN src.relation IN ('friend', 'connection', 'contact', 'address_book', 'photo', 'collaborator', 'team') THEN 2
+				WHEN src.relation IN ('member', 'correspondent', 'org_member') THEN 1 ELSE 0 END),
+			EXISTS (SELECT 1 FROM most_conversation_identity ci WHERE ci.identity_id = src.identity_id),
+			EXISTS (SELECT 1 FROM most_item_identity ii WHERE ii.identity_id = src.identity_id)
 		FROM most_identity_source src GROUP BY src.identity_id`)
 	if err != nil {
 		return err
@@ -321,8 +333,8 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 	for rows.Next() {
 		var id int64
 		var strong, mailOrCard, nonLive, relation int
-		var inConv bool
-		if err = rows.Scan(&id, &strong, &mailOrCard, &nonLive, &relation, &inConv); err != nil {
+		var inConv, inItem bool
+		if err = rows.Scan(&id, &strong, &mailOrCard, &nonLive, &relation, &inConv, &inItem); err != nil {
 			return err
 		}
 		i, ok := snap.byID[id]
@@ -336,7 +348,9 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 		if mailOrCard > 0 || relation == 2 || (strong > 0 && !inConv) {
 			r.known = true
 		}
-		if strong == 0 && !inConv && !IsContactNetwork(r.Ref.Network) {
+		// An identity that wrote or was addressed in an item (a GitHub thread author the people
+		// pass also found) is engaged, not directory-only.
+		if strong == 0 && !inConv && !inItem && !IsContactNetwork(r.Ref.Network) {
 			r.dirOnly = true
 			r.searchOnly = nonLive == 0
 		}
@@ -374,8 +388,10 @@ func addNameKeys(idents []identRow) {
 			cards[n] = append(cards[n], i)
 			continue
 		}
-		// A name-only network (Google Photos) is a name and nothing else: only ever suggested.
-		if nameOnlyNetworks[idents[i].Ref.Network] {
+		// A name-only network (Google Photos) is a name and nothing else: only ever suggested. So is
+		// a GitHub identity known only from the people pass: GitHub names are free text
+		// (github.md "Matching").
+		if nameOnlyNetworks[idents[i].Ref.Network] || idents[i].Ref.Network == "github" && idents[i].dirOnly {
 			continue
 		}
 		if others[n] == nil {
@@ -707,7 +723,13 @@ func pickAvatar(snap *snapshot, ids []int) string {
 		if id.Avatar == "" {
 			continue
 		}
-		if r := rank(avatarOrder, id.Ref.Network); r < bestRank {
+		r := rank(avatarOrder, id.Ref.Network)
+		if id.Ref.Network == "github" {
+			// A GitHub avatar is often a logo or a cartoon: after every other network's picture
+			// (people.md "Person name and picture").
+			r = len(avatarOrder) + 1
+		}
+		if r < bestRank {
 			best, bestRank = id.Avatar, r
 		}
 	}

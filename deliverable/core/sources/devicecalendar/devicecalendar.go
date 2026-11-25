@@ -536,7 +536,7 @@ func Keys(p *Payload, in *Instance) []dedup.Key {
 // identity returns the email identity of an attendee, creating it with its email key.
 func identity(ctx context.Context, st *store.Store, cache map[string]int64, email, name string) (int64, error) {
 	norm := people.NormalizeEmail(email)
-	if norm == "" {
+	if norm == "" || people.IsGitHubSystemAddress(norm) {
 		return 0, nil
 	}
 	if id, ok := cache[norm]; ok {

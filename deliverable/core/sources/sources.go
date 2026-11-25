@@ -11,11 +11,14 @@ import (
 // Account health states, the same strings bridgev2 uses so the UI shows one kind of badge
 // (login-and-health.md).
 const (
-	StateConnecting   = "CONNECTING"
-	StateConnected    = "CONNECTED"
-	StateBackfilling  = "BACKFILLING"
-	StateTransient    = "TRANSIENT_DISCONNECT"
-	StateBadCreds     = "BAD_CREDENTIALS"
+	StateConnecting  = "CONNECTING"
+	StateConnected   = "CONNECTED"
+	StateBackfilling = "BACKFILLING"
+	StateTransient   = "TRANSIENT_DISCONNECT"
+	StateBadCreds    = "BAD_CREDENTIALS"
+	// StateNeedsReauth is a working account whose sign-in lacks permissions a feature needs: it
+	// keeps syncing, and signing in again fixes it (github.md "New permissions").
+	StateNeedsReauth  = "NEEDS_REAUTH"
 	StateUnknownError = "UNKNOWN_ERROR"
 )
 

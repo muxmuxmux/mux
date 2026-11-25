@@ -8,10 +8,17 @@ import (
 // The REST shapes the source reads.
 
 type ghUser struct {
-	Login string `json:"login"`
-	Name  string `json:"name"`
-	Email string `json:"email"`
-	Type  string `json:"type"`
+	Login     string `json:"login"`
+	Name      string `json:"name"`
+	Email     string `json:"email"`
+	Type      string `json:"type"`
+	AvatarURL string `json:"avatar_url"`
+	Company   string `json:"company"`
+	Location  string `json:"location"`
+	Blog      string `json:"blog"`
+	Bio       string `json:"bio"`
+	Twitter   string `json:"twitter_username"`
+	CreatedAt string `json:"created_at"`
 }
 
 type ghRepo struct {

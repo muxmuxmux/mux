@@ -253,6 +253,9 @@ fun AccountSettingsScreen(
                 // Per organisation, team-only mentions that arrive silently (github.md "Team mentions").
                 Section("Team mentions")
                 GitHubTeamMentionsSection(api, acc.id)
+                // Co-contributors, reviewers and teammates (github.md "People settings").
+                Section("People from GitHub")
+                GitHubPeopleSection(api, acc.id)
             }
 
             if (acc.network == "matrix") {

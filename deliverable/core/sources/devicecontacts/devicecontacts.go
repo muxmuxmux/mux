@@ -280,7 +280,8 @@ func apply(ctx context.Context, o Options, region, native string, c *Contact) (b
 	}
 	changed = changed || rawChanged || hintsChanged
 	for _, e := range c.Emails {
-		if norm := people.NormalizeEmail(e); norm != "" {
+		// A GitHub system address is a repository or thread, never a key (github.md).
+		if norm := people.NormalizeEmail(e); norm != "" && !people.IsGitHubSystemAddress(norm) {
 			want[[2]string{"email", norm}] = true
 		}
 	}

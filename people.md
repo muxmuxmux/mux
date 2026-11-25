@@ -56,9 +56,17 @@ and names the person.
     A person's photos and the city their photos suggest show on their profile (see
     [google-photos.md](google-photos.md#photos-with-a-person)), and phone photos taken where they
     were may be suggested as theirs (see [google-photos.md](google-photos.md#may-be-in-this-photo)).
+  - GitHub: the login (`github:<login>`), and `email` keys from the public profile email and from
+    commit emails GitHub linked to the login, never a `noreply` address or an email linked to two
+    logins (see [github.md](github.md#matching)).
   - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost. An
     identifier in the network's own scheme (`instagram:<username>`, `telegram:<username>`) is not a
     key; it becomes the identity's handle, which search matches.
+
+- **GitHub system addresses are not identities.** `notifications@github.com`, `noreply@github.com`
+  and every address on `noreply.github.com` or `reply.github.com` stand for a repository or a thread,
+  not a person: no source makes an identity or a key of them, and GitHub bots are not identities
+  either (see [github.md](github.md#github-addresses-are-not-people)).
 
 ## Merge rules
 
@@ -75,7 +83,8 @@ The rules apply in this order:
    two identities with the name links neither of them, without affecting other networks. This is how keyless identities, such as
    Messenger's, join the person their phone contact describes. A name that is only a phone number
    never counts. A Google Photos name (network `gphotos`) never links this way: it is a name and
-   nothing else, so it is only ever suggested.
+   nothing else, so it is only ever suggested. Neither does a GitHub identity known only from the
+   GitHub people pass (see [github.md](github.md#matching)): GitHub names are free text.
 4. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
    shared key but similar display names (Messenger "Nadia Nadja" and WhatsApp "Nadja"), `most`
    suggests merging them. Suggestions that share persons show as one card (see
@@ -139,6 +148,10 @@ old address, their own contact card. Until marked, each shows up as another pers
   never appear as suggestions.
 - Every suggestion says why, in plain words: "Similar names", or "Name in your contacts" when the
   matching name is a contact card's.
+- **GitHub profiles.** A GitHub identity's profile adds a suggestion, never an automatic link:
+  "Same X account on GitHub" (or LinkedIn, Instagram, Reddit) when the profile's Twitter username
+  or a social account URL names an identity's handle on that network, even without similar names.
+  Both persons must be people the user knows, as for every suggestion.
 - Persons the user split apart are never suggested again.
 - **Only people the user knows.** Both persons of a suggestion, and so every member of a
   suggestion card, must be people the user has a real relationship with. A person counts when one
@@ -151,7 +164,10 @@ old address, their own contact card. Until marked, each shows up as another pers
   - a directory friend, connection or contact: a Facebook friend, a LinkedIn connection, a
     Telegram contact, an address-book entry;
   - a face the user named in Google Photos (relation `photo`, see
-    [google-photos.md](google-photos.md#people)).
+    [google-photos.md](google-photos.md#people));
+  - a GitHub co-contributor or teammate (relations `collaborator` and `team`, see
+    [github.md](github.md#who-becomes-an-identity)). A member of a GitHub organization
+    (`org_member`) alone is not, like a workspace member.
 
   Everyone else is a stranger and never takes part in a suggestion, so a stranger is never pulled
   into a card either: people known only from a live search, including a search result the user
@@ -215,7 +231,9 @@ the same with Graph off.
   never cut at the first word or at the apostrophe. When names are compared for the full-name link,
   an apostrophe is part of its word ("Dave's" is one word, not "Dave" and "s").
 - The person's picture is the best available identity picture: a contact card photo first, then
-  WhatsApp, Telegram, Messenger, Google Messages and the rest. With no identity picture, an email
+  WhatsApp, Telegram, Messenger, Google Messages, the rest of the chat networks, and a GitHub avatar
+  after them all (it is often a logo or a cartoon; default identicons are never used, see
+  [github.md](github.md#profiles-and-pictures)). With no identity picture, an email
   sender on a domain no other person uses, an automated sender such as `noreply@` on its brand's
   domain, or a sender on a domain where the user knows nobody can show a **sender logo**: its domain's BIMI logo, or,
   when the user allows it, its website icon (see [sender-logos.md](sender-logos.md#picture-priority)); otherwise initials. This

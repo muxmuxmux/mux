@@ -427,6 +427,8 @@ fun healthOf(state: String): Health = when (state) {
     // An IRC connection closed while most is not open (irc.md "Battery and connection").
     "PAUSED" -> Health(HealthLevel.Unknown, "Paused while most is closed")
     "BAD_CREDENTIALS" -> Health(HealthLevel.Bad, "Logged out by the network", relogin = true)
+    // A working account whose sign-in lacks new permissions (github.md "New permissions").
+    "NEEDS_REAUTH" -> Health(HealthLevel.Bad, "Needs new permissions", relogin = true)
     "LOGGED_OUT" -> Health(HealthLevel.Bad, "Logged out", relogin = true)
     "UNCONFIGURED" -> Health(HealthLevel.Bad, "Not set up")
     "UNKNOWN_ERROR" -> Health(HealthLevel.Bad, "Error")
