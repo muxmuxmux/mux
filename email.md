@@ -316,7 +316,9 @@ Outlook's IMAP server has none of Gmail's extensions: no thread IDs, no labels a
   when any email in a thread or a person view has blocked remote images, a small banner at the top
   of the timeline offers:
   - **Load once:** remote images load in every email of this thread or view, including emails that
-    render later while scrolling, until the app restarts;
+    render later while scrolling, until the app restarts. The core also remembers each of those
+    emails, so a shop email's product pictures may be fetched for its order's chat (see
+    [shopping.md](shopping.md#chat-pictures));
   - **Always for this contact:** the core remembers the approval for the person behind each sender
     of the blocked emails, so every email from that person, in every thread and on every account,
     loads its images from then on. It is stored against the sender's identity and applies to every

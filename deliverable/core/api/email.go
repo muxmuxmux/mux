@@ -611,7 +611,40 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		if approved == 0 {
 			return nil, true, errors.New("these emails have no sender to approve")
 		}
+		if p.Always {
+			// Shop emails' product pictures may load now (shopping.md "Chat pictures").
+			c.kickTrackingPictures()
+		}
 		return map[string]any{"always_remote": p.Always, "approved": approved}, true, nil
+
+	case "email.remote_images_once":
+		// "Load once" (email.md, Rendering), sent only on the user's tap: the view loads the remote
+		// images itself; the core remembers each email, so its product pictures may be fetched for
+		// its order's chat (shopping.md "Chat pictures"). Nothing else changes.
+		p, err := parse[struct {
+			ItemIDs []int64 `json:"item_ids"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		marked := 0
+		for _, id := range p.ItemIDs {
+			it, err := c.Store.GetItem(c.ctx, id)
+			if err != nil {
+				return nil, true, err
+			}
+			if it == nil || it.Kind != "email" || it.NativeID == "" {
+				continue
+			}
+			if err = c.Store.SetMeta(c.ctx, remoteImagesOnceKey(it.NativeID), "1"); err != nil {
+				return nil, true, err
+			}
+			marked++
+		}
+		if marked > 0 {
+			c.kickTrackingPictures()
+		}
+		return map[string]any{"marked": marked}, true, nil
 
 	case "email.remote_images_person":
 		// The contact profile's "Remote images: always load" and its Revoke (email.md, Rendering).

@@ -71,9 +71,13 @@ func (c *Core) storeLogo(ctx context.Context, domain string) string {
 }
 
 // picturesAllowed reports whether an email's remote product pictures may be fetched: the user
-// turned on product pictures from shop emails, or approved the sender's remote images.
+// turned on product pictures from shop emails, loaded this email's remote images once, or approved
+// the sender's remote images.
 func (c *Core) picturesAllowed(ctx context.Context, native string) bool {
 	if c.tracking.Settings(ctx).ProductPictures {
+		return true
+	}
+	if v, _ := c.Store.Meta(ctx, remoteImagesOnceKey(native)); v != "" {
 		return true
 	}
 	it, err := c.Store.ItemByNativeID(ctx, native)
@@ -124,6 +128,35 @@ func getPicture(ctx context.Context, u string) ([]byte, error) {
 		return nil, errors.New("too large")
 	}
 	return b, nil
+}
+
+// remoteImagesOnceKey is the meta key of an email whose remote images the user loaded once
+// ("Load once", email.md "Rendering"), so its product pictures may be fetched.
+func remoteImagesOnceKey(native string) string { return "remote_images_once:" + native }
+
+// kickTrackingPictures runs a picture pass now, off the caller's goroutine, after the user allowed
+// remote images: the chats of those emails get their pictures without waiting for the poll. One
+// pass at a time; a kick during a pass runs one more after it.
+func (c *Core) kickTrackingPictures() {
+	if c.tracking == nil {
+		return
+	}
+	if !c.trk.pictures.CompareAndSwap(false, true) {
+		c.trk.picturesAgain.Store(true)
+		return
+	}
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		for {
+			c.trk.picturesAgain.Store(false)
+			c.fetchTrackingPictures(c.ctx)
+			if c.ctx.Err() != nil || !c.trk.picturesAgain.Load() {
+				c.trk.pictures.Store(false)
+				return
+			}
+		}
+	}()
 }
 
 // fetchTrackingPictures reads the allowed remote product pictures, at the sender-logo poll.
