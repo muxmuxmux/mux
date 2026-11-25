@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
  * the row says No to. The core's own test (networks/specs_test.go) checks the IDs against the core's.
  */
 class NetworkSpecsTest {
-    private val yes = { f: (NetworkSpec) -> Feature -> NetworkSpecs.filter { f(it).supported }.map { it.id }.toSet() }
+    private fun yes(f: (NetworkSpec) -> Feature): Set<String> = NetworkSpecs.filter { f(it).supported }.map { it.id }.toSet()
 
     @Test
     fun idsAreUniqueAndReasonsAreGiven() {
