@@ -107,8 +107,8 @@ class ShowMeTest {
     @Test
     fun keptInPrefs() {
         assertEquals("graph.me", ShowMePrefKey)
-        // On by default; off only once turned off.
-        assertTrue(showMeOf(null)); assertTrue(showMeOf("1")); assertFalse(showMeOf("0"))
+        // Off by default, with both explicit choices preserved.
+        assertFalse(showMeOf(null)); assertTrue(showMeOf("1")); assertFalse(showMeOf("0"))
         assertNull(GraphNetwork().me)
         assertEquals(MeAttraction, ForceParams.auto(100).meAttraction)
     }

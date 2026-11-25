@@ -135,11 +135,11 @@ fun forceDataOf(net: GraphNetwork, showMe: Boolean = false, minStrength: Int = 0
 /** The You node's circle: its own, never a real circle's (whose IDs are person IDs or -1). */
 const val MeGroup = Long.MIN_VALUE
 
-/** The Show me switch's key in the app's settings (graph.md "Show me"): "0" for off, on by default. */
+/** The Show me switch's key in the app's settings (graph.md "Show me"): "1" for on, off by default. */
 const val ShowMePrefKey = "graph.me"
 
-/** Show me from its saved value: on unless turned off. */
-fun showMeOf(saved: String?): Boolean = saved != "0"
+/** Show me when it was explicitly turned on. */
+fun showMeOf(saved: String?): Boolean = saved == "1"
 
 /** The rail's Graph: three linked dots. */
 val NetworkGlyph: ImageVector = ImageVector.Builder("graph_network", 24.dp, 24.dp, 24f, 24f).apply {
@@ -176,8 +176,8 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     // The Advanced sliders' changes, kept in the global prefs.
     var overrides by remember { mutableStateOf(ForceOverrides()) }
     var overridesLoaded by remember { mutableStateOf(false) }
-    // Show me (graph.md "Show me"): on by default, kept in the global prefs.
-    var showMe by remember { mutableStateOf(true) }
+    // Show me (graph.md "Show me"): off by default, kept in the global prefs.
+    var showMe by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (net == null) net = runCatching { api.graphNetwork() }.onFailure { failed = true }.getOrNull()?.also { if (it.state == "on") GraphNetworkPrefetch.put(it) }
         // A person marked as the user (or unmarked) leaves or rejoins the network; an unchanged
@@ -388,7 +388,7 @@ fun androidx.compose.foundation.layout.BoxScope.NetworkFilterPanel(net: GraphNet
                 Text(if (advancedOpen) "Hide" else "Show", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
             if (advancedOpen) {
-                // Show me (graph.md "Show me"): the user as one You node, on by default.
+                // Show me (graph.md "Show me"): the user as one You node, off by default.
                 Row(Modifier.fillMaxWidth().clickable(enabled = net.me != null) { onShowMe(!showMe) }, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Show me", style = MaterialTheme.typography.labelLarge)

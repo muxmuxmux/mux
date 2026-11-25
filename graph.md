@@ -785,7 +785,7 @@ picture, for fun and for seeing one's circles at a glance.
   the people drawn and shows its value; a change applies live and wakes the picture gently.
   **Reset to auto** drops every change. Changes are kept in the app's settings (`graph.physics`)
   and survive restarts.
-- **Show me** (a switch in the Advanced group, **on by default**) adds the user to the picture as
+- **Show me** (a switch in the Advanced group, **off by default**) adds the user to the picture as
   one node, **You**. Turned off, the page is exactly as without it. On:
   - there is a single You node with the user's own picture (the self person's, as on their own
     profile; their initial without one), 1.45 times a least connected face, in a double ring in the
@@ -817,8 +817,8 @@ picture, for fun and for seeing one's circles at a glance.
     and off-centre; from 0.3 down the circles are within about 1% of their separation without the
     user, and 0.3 is the strongest factor there, so the user's closest people still sit visibly
     nearer them. Every run settled in the usual 500 steps with no overlaps.
-  Turning the switch off is kept in the app's settings (`graph.me`) and survives restarts; Reset
-  to auto leaves it.
+  The switch is kept in the app's settings (`graph.me`) and survives restarts. Reset to auto
+  leaves it.
 - **Scale.** The push between people is computed with a Barnes–Hut quadtree (θ = 0.9): distant
   groups of people push as one, so a step costs about n·log n and a few thousand people stay smooth.
 - **Selection.** Tapping a person selects them: they and the people they are linked to (first
