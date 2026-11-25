@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -53,6 +55,25 @@ type Part struct {
 	Attempts  int    `json:"attempts"`
 	UpdatedTS int64  `json:"updated_ts"`
 	DoneTS    int64  `json:"done_ts,omitempty"`
+	// Fetched is the bytes a download fetched (only the sidecars in precision mode), for the
+	// progress beside the part's size; Mode is how it was read, for the log.
+	Fetched int64  `json:"fetched,omitempty"`
+	Mode    string `json:"mode,omitempty"`
+}
+
+// Download modes: only the sidecars by Range (precision), or the whole part as a stream.
+const (
+	ModeRanges = "ranges"
+	ModeStream = "stream"
+)
+
+// fetchedScope keeps each download's fetched bytes in the preferences table, by part ID.
+const fetchedScope = "gphotos_fetched"
+
+func setFetched(ctx context.Context, db *sql.DB, partID, fetched int64, mode string) {
+	_, _ = db.ExecContext(ctx, `INSERT INTO most_pref (scope, key, value, updated_ts) VALUES (?, ?, ?, ?)
+		ON CONFLICT (scope, key) DO UPDATE SET value = excluded.value, updated_ts = excluded.updated_ts`,
+		fetchedScope, strconv.FormatInt(partID, 10), mode+":"+strconv.FormatInt(fetched, 10), time.Now().UnixMilli())
 }
 
 // ensurePart returns the part row for (name, size), creating it queued.
@@ -86,7 +107,8 @@ func partBy(ctx context.Context, db *sql.DB, where string, args ...any) (*Part, 
 }
 
 func parts(ctx context.Context, db *sql.DB, where string, args ...any) ([]*Part, error) {
-	q := `SELECT id, name, size, origin, export_id, part_index, state, bytes, sidecars, photos, error, attempts, updated_ts, done_ts
+	q := `SELECT id, name, size, origin, export_id, part_index, state, bytes, sidecars, photos, error, attempts, updated_ts, done_ts,
+		COALESCE((SELECT value FROM most_pref WHERE scope = '` + fetchedScope + `' AND key = CAST(most_gphotos_part.id AS TEXT)), '')
 		FROM most_gphotos_part`
 	if where != "" {
 		q += ` WHERE ` + where
@@ -99,9 +121,14 @@ func parts(ctx context.Context, db *sql.DB, where string, args ...any) ([]*Part,
 	var out []*Part
 	for rows.Next() {
 		p := &Part{}
+		var fetched string
 		if err = rows.Scan(&p.ID, &p.Name, &p.Size, &p.Origin, &p.ExportID, &p.Index, &p.State, &p.Bytes, &p.Sidecars, &p.Photos,
-			&p.Error, &p.Attempts, &p.UpdatedTS, &p.DoneTS); err != nil {
+			&p.Error, &p.Attempts, &p.UpdatedTS, &p.DoneTS, &fetched); err != nil {
 			return nil, err
+		}
+		if mode, n, ok := strings.Cut(fetched, ":"); ok {
+			p.Mode = mode
+			p.Fetched, _ = strconv.ParseInt(n, 10, 64)
 		}
 		out = append(out, p)
 	}
@@ -137,6 +164,9 @@ func setPart(ctx context.Context, db *sql.DB, p *Part, now int64) error {
 	p.UpdatedTS = now
 	_, err := db.ExecContext(ctx, `UPDATE most_gphotos_part SET state = ?, bytes = ?, sidecars = ?, photos = ?, error = ?, attempts = ?,
 		updated_ts = ?, done_ts = ? WHERE id = ?`, p.State, p.Bytes, p.Sidecars, p.Photos, p.Error, p.Attempts, p.UpdatedTS, p.DoneTS, p.ID)
+	if err == nil && p.Mode != "" {
+		setFetched(ctx, db, p.ID, p.Fetched, p.Mode)
+	}
 	return err
 }
 

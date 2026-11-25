@@ -51,6 +51,10 @@ data class GPhotosPart(
     val attempts: Int = 0,
     val updatedTs: Long = 0,
     val doneTs: Long = 0,
+    /** The bytes the download fetched: only the sidecars in precision mode ("ranges"). */
+    val fetched: Long = 0,
+    /** How a download was read: "ranges" (only the sidecars) or "stream". */
+    val mode: String = "",
 )
 
 @Serializable
@@ -68,7 +72,10 @@ data class GPhotosExport(
 )
 
 @Serializable
-data class GPhotosSettings(val wifiOnly: Boolean = true, val deleteAfter: Boolean = false)
+data class GPhotosSettings(val wifiOnly: Boolean = true, val deleteAfter: Boolean = false, val parallel: Int = 3)
+
+/** Parts at once: the next choice, 1 → 2 → 3 → 1. */
+fun nextParallel(n: Int): Int = if (n >= 3) 1 else n + 1
 
 @Serializable
 data class GPhotosDeviceStats(val total: Int = 0, val withPlace: Int = 0, val placeUnread: Int = 0)
@@ -101,10 +108,11 @@ private data class GPhotosAvatars(val photos: List<GPhotosLocalPhoto> = emptyLis
 
 suspend fun Api.gphotosStatus(): GPhotosStatus = client.request("gphotos.status")
 
-suspend fun Api.gphotosSetSettings(wifiOnly: Boolean? = null, deleteAfter: Boolean? = null) {
+suspend fun Api.gphotosSetSettings(wifiOnly: Boolean? = null, deleteAfter: Boolean? = null, parallel: Int? = null) {
     client.call("gphotos.set_settings", buildJsonObject {
         wifiOnly?.let { put("wifi_only", it) }
         deleteAfter?.let { put("delete_after", it) }
+        parallel?.let { put("parallel", it) }
     })
 }
 
@@ -320,6 +328,8 @@ fun GooglePhotosPage(api: Api) {
     SettingsHeader("Downloads")
     SettingsSwitchRow("Wi-Fi only", if (s.metered && s.settings.wifiOnly) "Waiting for Wi-Fi" else "Download exports only on Wi-Fi",
         s.settings.wifiOnly) { want -> act { api.gphotosSetSettings(wifiOnly = want) } }
+    SettingsRow("Parts at once", "Parts of an export download side by side; Google often limits each connection",
+        onClick = { act { api.gphotosSetSettings(parallel = nextParallel(s.settings.parallel)) } }, value = "${s.settings.parallel}")
 
     if (access == GPhotosAccess.Available) {
         SettingsHeader("From a folder or a file")

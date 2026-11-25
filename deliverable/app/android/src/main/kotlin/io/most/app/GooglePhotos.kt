@@ -192,20 +192,23 @@ object GooglePhotos {
     /** The core's Wi-Fi only rule needs to know when the network is metered. */
     private fun watchNetwork(c: Context) {
         val cm = c.getSystemService(ConnectivityManager::class.java) ?: return
-        fun report(caps: NetworkCapabilities?) {
+        // The default network's name goes with it: a change (lost, regained, another one) makes
+        // the core drop its download connections and resume them by Range on the new network.
+        fun report(network: Network?, caps: NetworkCapabilities?) {
             val metered = caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            val name = if (network == null || caps == null) "" else network.toString()
             worker.execute {
                 runCatching {
                     AndroidCore.ensureStarted(c)
-                    AndroidCore.callBlocking("gphotos.network", buildJsonObject { put("metered", metered) })
+                    AndroidCore.callBlocking("gphotos.network", buildJsonObject { put("metered", metered); put("network", name) })
                 }
             }
         }
-        report(cm.getNetworkCapabilities(cm.activeNetwork))
+        cm.activeNetwork.let { report(it, it?.let { n -> cm.getNetworkCapabilities(n) }) }
         runCatching {
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = report(caps)
-                override fun onLost(network: Network) = report(null)
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = report(network, caps)
+                override fun onLost(network: Network) = report(null, null)
             })
         }
     }

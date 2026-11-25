@@ -30,6 +30,14 @@ func (c *Core) gphotosDownloader() *gphotos.Downloader {
 	}
 	return &gphotos.Downloader{Store: c.Store, Net: &c.gphotos.net, Backoff: c.gphotos.backoff, Now: c.now, Transport: transport,
 		WifiOnly: func() bool { return c.gphotosSettings().WifiOnly },
+		// Stalls and retries, counts and offsets only (google-photos.md "Resuming").
+		Note: func(event string, partID int64, fields map[string]int64) {
+			ev := c.log.Info().Str("event", event).Int64("part", partID)
+			for k, v := range fields {
+				ev = ev.Int64(k, v)
+			}
+			ev.Msg("Google Photos download")
+		},
 		Progress: func(*gphotos.Part) { c.publish(map[string]any{"type": "gphotos.changed"}) }}
 }
 
@@ -40,7 +48,7 @@ func (c *Core) gphotosQueueDownload(req gphotos.Request) bool {
 	if name == "" {
 		name = req.ExportID + "#" + strconv.Itoa(req.Index)
 	}
-	return c.gphotosEnqueue(gphotosJob{name: name, exportID: req.ExportID, run: func(ctx context.Context) (*gphotos.Part, gphotos.Counts, error) {
+	return c.gphotosEnqueue(gphotosJob{name: name, exportID: req.ExportID, session: cookieFingerprint(req.Cookies), run: func(ctx context.Context) (*gphotos.Part, gphotos.Counts, error) {
 		return d.Download(ctx, req)
 	}})
 }
@@ -147,6 +155,13 @@ func (c *Core) gphotosJobEnded(job gphotosJob, err error) {
 		pending := false
 		for _, j := range r.queue {
 			if j.exportID == job.exportID {
+				pending = true
+				break
+			}
+		}
+		// Parts of the export still being read, alongside this one, need the sign-in too.
+		for _, run := range r.running {
+			if run.exportID == job.exportID {
 				pending = true
 				break
 			}

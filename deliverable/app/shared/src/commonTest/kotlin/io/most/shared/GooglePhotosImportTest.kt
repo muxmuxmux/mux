@@ -160,4 +160,26 @@ class GooglePhotosImportTest {
 
         assertNull(importNotice(done.copy(parts = listOf(part(0, "done"), part(1, "queued", error = "Stopped"))), lastExport = "fake-archive"))
     }
+
+    @Test
+    fun partsAtOnce() {
+        // Three parts read side by side: the combined bytes and photos, and how many are done.
+        val parts = listOf(part(0, "done", bytes = 50 * gb, size = 50 * gb, sidecars = 1000), part(1, "reading", bytes = 10 * gb, size = 50 * gb, sidecars = 100),
+            part(2, "reading", bytes = 5 * gb, size = 50 * gb, sidecars = 50), part(3, "reading", bytes = 1 * gb, size = 50 * gb, sidecars = 10),
+            part(4, "queued", size = 50 * gb))
+        val p = importProgress(parts, total = 5)
+        assertEquals("3 parts at once · 1 of 5 done · 66 of 250 GB · 1,160 photos", p.label)
+        assertEquals(66f / 250f, p.fraction!!, 0.001f)
+        assertEquals(2, nextParallel(1))
+        assertEquals(1, nextParallel(3))
+    }
+
+    @Test
+    fun precisionShowsFetched() {
+        // Only the sidecars fetched: 40 MB of a 50 GB part, beside the position in it.
+        val p = part(0, "reading", bytes = 20 * gb, size = 50 * gb, sidecars = 1240).copy(mode = "ranges", fetched = 40L * 1024 * 1024)
+        assertEquals("Part 1 of 2 · 20 of 100 GB · 1,240 photos · 40 MB fetched",
+            importProgress(listOf(p, part(1, "queued", size = 50 * gb)), total = 2).label)
+        assertEquals("Part 1 · reading 40% · 1,240 photos · 40 MB fetched", partDetailLine(p))
+    }
 }

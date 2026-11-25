@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,14 +27,19 @@ import (
 
 const gphotosScope = "gphotos"
 
-// gphotosRuntime is the queue of parts to read and the network state.
+// gphotosRuntime is the queue of parts to read and the network state. Up to the Parts at once
+// setting's number of parts run together, each with its own resume offset, watchdog and retries.
 type gphotosRuntime struct {
-	mu      sync.Mutex
-	net     gphotos.NetState
-	queue   []gphotosJob
-	running bool
-	cancel  context.CancelFunc
-	current string
+	mu    sync.Mutex
+	net   gphotos.NetState
+	queue []gphotosJob
+	// workers is how many parts run now; running their cancels and exports, by job name.
+	workers int
+	running map[string]gphotosRunning
+	// paused are exports whose sign-in Google refused, with that sign-in's fingerprint: their
+	// other parts stop, and parts handed over with the same refused sign-in wait too, until a new
+	// sign-in hands them over.
+	paused map[string]string
 	// queued are the part names waiting or running, so a folder scan does not queue one twice.
 	queued map[string]bool
 	// backoff replaces gphotos.DefaultBackoff in tests.
@@ -49,16 +57,46 @@ type gphotosJob struct {
 	run      func(ctx context.Context) (*gphotos.Part, gphotos.Counts, error)
 	// uri is a watched folder's document, deleted after reading when the user turned that on.
 	uri string
+	// session fingerprints a download's cookies, to tell a new sign-in from a refused one.
+	session string
 }
+
+// cookieFingerprint tells two sets of cookies apart without keeping them.
+func cookieFingerprint(cookies map[string]string) string {
+	keys := make([]string, 0, len(cookies))
+	for k := range cookies {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	h := sha256.New()
+	for _, k := range keys {
+		h.Write([]byte(k + "\x00" + cookies[k] + "\x00"))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// gphotosRunning is a part being read.
+type gphotosRunning struct {
+	cancel   context.CancelFunc
+	exportID string
+}
+
+// gphotosParallelMax and gphotosParallelDefault bound the Parts at once setting.
+const (
+	gphotosParallelMax     = 3
+	gphotosParallelDefault = 3
+)
 
 // gphotosSettings are the Google Photos switches.
 type gphotosSettings struct {
 	WifiOnly    bool `json:"wifi_only"`
 	DeleteAfter bool `json:"delete_after"`
+	// Parallel is how many parts download at once (Parts at once), 1 to 3.
+	Parallel int `json:"parallel"`
 }
 
 func (c *Core) gphotosSettings() gphotosSettings {
-	s := gphotosSettings{WifiOnly: true}
+	s := gphotosSettings{WifiOnly: true, Parallel: gphotosParallelDefault}
 	prefs, err := c.Store.Prefs(c.ctx, gphotosScope)
 	if err != nil {
 		return s
@@ -68,6 +106,9 @@ func (c *Core) gphotosSettings() gphotosSettings {
 	}
 	if v, ok := prefs["delete_after"]; ok {
 		s.DeleteAfter = v == "on"
+	}
+	if v, err := strconv.Atoi(prefs["parallel"]); err == nil && v >= 1 && v <= gphotosParallelMax {
+		s.Parallel = v
 	}
 	return s
 }
@@ -93,13 +134,63 @@ func (c *Core) gphotosEnqueue(job gphotosJob) bool {
 	if r.queued[job.name] {
 		return false
 	}
+	// An export paused by a refused sign-in takes no part handed over with that same sign-in.
+	if s, ok := r.paused[job.exportID]; ok && job.exportID != "" && job.session != "" && s == job.session {
+		return false
+	}
 	r.queued[job.name] = true
 	r.queue = append(r.queue, job)
-	if !r.running {
-		r.running = true
+	c.gphotosStartWorkersLocked()
+	return true
+}
+
+// gphotosStartWorkersLocked starts workers up to the Parts at once setting. r.mu is held.
+func (c *Core) gphotosStartWorkersLocked() {
+	r := &c.gphotos
+	limit := c.gphotosSettings().Parallel
+	for r.workers < limit && r.workers < len(r.queue) {
+		r.workers++
 		go c.gphotosWorker()
 	}
-	return true
+}
+
+// gphotosCancelAllLocked stops every running part. r.mu is held.
+func (c *Core) gphotosCancelAllLocked() {
+	for _, run := range c.gphotos.running {
+		run.cancel()
+	}
+}
+
+// gphotosPauseExport stops an export's other parts when Google refused its sign-in: the running
+// ones and the queued ones wait for a new sign-in, as the refused part does.
+func (c *Core) gphotosPauseExport(exportID, session string) {
+	if exportID == "" {
+		return
+	}
+	r := &c.gphotos
+	r.mu.Lock()
+	if r.paused == nil {
+		r.paused = map[string]string{}
+	}
+	r.paused[exportID] = session
+	for _, run := range r.running {
+		if run.exportID == exportID {
+			run.cancel()
+		}
+	}
+	kept := r.queue[:0]
+	for _, j := range r.queue {
+		if j.exportID == exportID {
+			delete(r.queued, j.name)
+			continue
+		}
+		kept = append(kept, j)
+	}
+	r.queue = kept
+	r.mu.Unlock()
+	if err := gphotos.PauseForSignIn(c.ctx, c.Store, exportID, c.now()); err != nil {
+		c.log.Warn().Err(err).Msg("Couldn't pause a Google Photos export for a sign-in")
+	}
 }
 
 func (c *Core) gphotosWorker() {
@@ -107,16 +198,21 @@ func (c *Core) gphotosWorker() {
 	for {
 		r.mu.Lock()
 		if len(r.queue) == 0 || c.ctx.Err() != nil {
-			r.running, r.current, r.cancel = false, "", nil
-			r.queue = nil
-			r.queued = map[string]bool{}
+			r.workers--
+			if r.workers == 0 {
+				r.queue = nil
+				r.queued = map[string]bool{}
+			}
 			r.mu.Unlock()
 			return
 		}
 		job := r.queue[0]
 		r.queue = r.queue[1:]
 		ctx, cancel := context.WithCancel(c.ctx)
-		r.current, r.cancel = job.name, cancel
+		if r.running == nil {
+			r.running = map[string]gphotosRunning{}
+		}
+		r.running[job.name] = gphotosRunning{cancel: cancel, exportID: job.exportID}
 		r.mu.Unlock()
 
 		start := time.Now()
@@ -124,7 +220,16 @@ func (c *Core) gphotosWorker() {
 		cancel()
 		r.mu.Lock()
 		delete(r.queued, job.name)
+		delete(r.running, job.name)
+		_, paused := r.paused[job.exportID]
+		paused = paused && job.exportID != ""
 		r.mu.Unlock()
+		if errors.Is(err, gphotos.ErrSignIn) {
+			c.gphotosPauseExport(job.exportID, job.session)
+		} else if paused && errors.Is(err, context.Canceled) && c.ctx.Err() == nil {
+			// Stopped because another part of its export needs a new sign-in: it waits for it too.
+			_ = gphotos.PauseForSignIn(c.ctx, c.Store, job.exportID, c.now())
+		}
 		c.gphotosJobEnded(job, err)
 		// One line per part, counts and bytes only: never a name, a URL or a cookie.
 		ev := c.log.Info()
@@ -247,12 +352,12 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 			return nil, ok, err
 		}
 		c.gphotos.mu.Lock()
-		current, waiting := c.gphotos.current, len(c.gphotos.queue)
+		busy, waiting := len(c.gphotos.running) > 0, len(c.gphotos.queue)
 		c.gphotos.mu.Unlock()
 		devTotal, devGeo, devUnread, _ := gphotos.DeviceStats(c.ctx, c.Store)
 		return map[string]any{"stats": stats, "parts": parts, "exports": exports, "settings": c.gphotosSettings(),
 			"device":  map[string]int{"total": devTotal, "with_place": devGeo, "place_unread": devUnread},
-			"metered": c.gphotos.net.Metered(), "busy": current != "", "waiting": waiting}, ok, nil
+			"metered": c.gphotos.net.Metered(), "busy": busy, "waiting": waiting}, ok, nil
 
 	case "gphotos.download":
 		p, err := parse[gphotos.Request](params)
@@ -262,12 +367,40 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		if !strings.HasPrefix(p.URL, "https://") {
 			return nil, ok, errors.New("not a download link")
 		}
-		p.Resume = 0
+		// A part stopped half-way (Stop, a refused sign-in) carries on from its stored offset.
+		p.Resume = gphotos.HandOverResume(c.ctx, c.Store, p)
+		// An export paused by a refused sign-in: a part handed over with that same sign-in waits
+		// too; a new sign-in lets the export run again.
+		fp := cookieFingerprint(p.Cookies)
+		c.gphotos.mu.Lock()
+		refused, paused := c.gphotos.paused[p.ExportID]
+		if paused && refused != fp {
+			delete(c.gphotos.paused, p.ExportID)
+		}
+		c.gphotos.mu.Unlock()
+		pauseIt := func() {
+			if _, err := gphotos.QueuePart(c.ctx, c.Store, p, c.now()); err == nil {
+				_ = gphotos.PauseForSignIn(c.ctx, c.Store, p.ExportID, c.now())
+			}
+			c.publish(map[string]any{"type": "gphotos.changed"})
+		}
+		if paused && refused == fp {
+			pauseIt()
+			return map[string]bool{"queued": false}, ok, nil
+		}
 		// Kept for a restart: the cookies and links in the secret store, the queue in the database.
 		if err := c.gphotosStoreHandOver(p); err != nil {
 			c.log.Warn().Str("error", fmt.Sprintf("%T", err)).Msg("Couldn't keep a Takeout part for a restart")
 		}
-		return map[string]bool{"queued": c.gphotosQueueDownload(p)}, ok, nil
+		queued := c.gphotosQueueDownload(p)
+		// Refused meanwhile, by another part with the same sign-in: this one waits too.
+		c.gphotos.mu.Lock()
+		refused, paused = c.gphotos.paused[p.ExportID]
+		c.gphotos.mu.Unlock()
+		if !queued && paused && refused == fp {
+			pauseIt()
+		}
+		return map[string]bool{"queued": queued}, ok, nil
 
 	case "gphotos.import":
 		p, err := parse[struct {
@@ -346,20 +479,28 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 	case "gphotos.network":
 		p, err := parse[struct {
 			Metered bool `json:"metered"`
+			// Network names the default network; a change drops the downloads' connections, which
+			// resume by Range on the new one. Absent from an older app: the network is unchanged.
+			Network *string `json:"network"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		c.gphotos.net.Set(p.Metered)
+		if p.Network != nil {
+			if *p.Network != c.gphotos.net.Network() {
+				c.log.Info().Bool("metered", p.Metered).Bool("connected", *p.Network != "").Msg("Google Photos downloads follow a network change")
+			}
+			c.gphotos.net.SetNetwork(p.Metered, *p.Network)
+		} else {
+			c.gphotos.net.Set(p.Metered)
+		}
 		return map[string]bool{"ok": true}, ok, nil
 
 	case "gphotos.cancel":
 		// Stop (and Stop all): every part stops, the part being read and those waiting, and the
 		// stored sign-ins are deleted (google-photos.md "Stop, and the app stopping").
 		c.gphotos.mu.Lock()
-		if c.gphotos.cancel != nil {
-			c.gphotos.cancel()
-		}
+		c.gphotosCancelAllLocked()
 		for _, j := range c.gphotos.queue {
 			delete(c.gphotos.queued, j.name)
 		}
@@ -376,9 +517,19 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		p, err := parse[struct {
 			WifiOnly    *bool `json:"wifi_only"`
 			DeleteAfter *bool `json:"delete_after"`
+			Parallel    *int  `json:"parallel"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
+		}
+		if p.Parallel != nil {
+			n := min(max(*p.Parallel, 1), gphotosParallelMax)
+			if err = c.Store.SetPref(c.ctx, gphotosScope, "parallel", strconv.Itoa(n)); err != nil {
+				return nil, ok, err
+			}
+			c.gphotos.mu.Lock()
+			c.gphotosStartWorkersLocked()
+			c.gphotos.mu.Unlock()
 		}
 		for key, v := range map[string]*bool{"wifi_only": p.WifiOnly, "delete_after": p.DeleteAfter} {
 			if v != nil {
@@ -605,9 +756,7 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 
 	case "gphotos.forget":
 		c.gphotos.mu.Lock()
-		if c.gphotos.cancel != nil {
-			c.gphotos.cancel()
-		}
+		c.gphotosCancelAllLocked()
 		c.gphotos.queue = nil
 		c.gphotos.mu.Unlock()
 		c.gphotosDropAllTakeouts()

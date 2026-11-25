@@ -63,4 +63,14 @@ class GooglePhotosBarTest {
         assertNull(exportOf(status, listOf(7)))
         assertNull(exportOf(GPhotosStatus(exports = listOf(export.copy(conversationId = 0))), listOf(0)))
     }
+
+    @Test
+    fun stoppedExportResumes() {
+        // Parts 1-10 read, 11 stopped mid-way, 12 and 13 stopped while queued: Resume (fast).
+        val parts = (0 until 13).map { i -> part(i, if (i < 10) "done" else "queued", error = if (i < 10) "" else "Stopped") }
+        val e = export.copy(parts = 13)
+        assertEquals(ExportBarKind.Failed, exportBar(e, parts, stats).kind)
+        kotlin.test.assertTrue(stoppedOnly(e, parts))
+        kotlin.test.assertFalse(stoppedOnly(e, parts.map { if (it.index == 12) it.copy(state = "failed", error = "The connection failed") else it }))
+    }
 }

@@ -73,6 +73,12 @@ func (f *fakeTakeout) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("Content-Type", "application/zip")
 	start := 0
+	if rg := r.Header.Get("Range"); strings.Contains(strings.TrimSuffix(rg, "-"), "-") {
+		// This server serves only open-ended ranges, as a resume asks for; a closed range (most's
+		// sidecar-only reading) is refused, so its parts are streamed.
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
 	if rg := r.Header.Get("Range"); rg != "" {
 		f.mu.Lock()
 		f.ranges = append(f.ranges, rg)
