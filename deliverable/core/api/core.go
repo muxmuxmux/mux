@@ -155,8 +155,10 @@ type Core struct {
 	gmailServers gmailServers
 	sourcesWG    sync.WaitGroup
 	// tracking is the Tracking source (tracking.md); trk its scan and poll state.
-	tracking    *srctracking.Engine
-	trk         trackingState
+	tracking *srctracking.Engine
+	trk      trackingState
+	// liveUpd is the Android Live Updates' tick (tracking.md "How it updates").
+	liveUpd     liveState
 	emailDrafts emailDraftSync
 	// requests remembers when each account's requests are next read (requests.go).
 	requests requestsRuntime

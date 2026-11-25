@@ -16,10 +16,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
+/** A counter that moves each time the screen resumes, so a row reads Android's state again on return. */
 @Composable
-actual fun NotificationPermissionRows() {
-    val context = LocalContext.current
-    // Read again on return from Android's settings.
+private fun resumeTick(): Int {
     var tick by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
@@ -27,6 +26,14 @@ actual fun NotificationPermissionRows() {
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
     }
+    return tick
+}
+
+@Composable
+actual fun NotificationPermissionRows() {
+    val context = LocalContext.current
+    // Read again on return from Android's settings.
+    val tick = resumeTick()
     val allowed = remember(tick) { NotificationManagerCompat.from(context).areNotificationsEnabled() }
     val fullScreen = remember(tick) {
         if (Build.VERSION.SDK_INT >= 34) context.getSystemService(android.app.NotificationManager::class.java)?.canUseFullScreenIntent()
@@ -47,5 +54,28 @@ actual fun NotificationPermissionRows() {
             value = if (fullScreen) "Allowed" else "Off",
             onClick = { start(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + context.packageName))) },
             trailingIcon = SettingsGlyphs.Shortcut)
+    }
+}
+
+@Composable
+actual fun LivePromotionRow() {
+    val context = LocalContext.current
+    val tick = resumeTick()
+    // Android 16 (API 36) added promoted notifications and the per-app switch.
+    val state = remember(tick) {
+        if (Build.VERSION.SDK_INT < 36) LivePromotion.NotAvailable
+        else if (context.getSystemService(android.app.NotificationManager::class.java)?.canPostPromotedNotifications() == true) LivePromotion.Allowed
+        else LivePromotion.Blocked
+    }
+    val (value, note) = livePromotionText(state)
+    if (state == LivePromotion.Blocked) {
+        SettingsRow("Android", "$note · Open Android settings", value = value, onClick = {
+            runCatching {
+                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }, trailingIcon = SettingsGlyphs.Shortcut)
+    } else {
+        SettingsRow("Android", note, value = value)
     }
 }

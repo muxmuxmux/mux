@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Live Updates for deliveries, flights and scheduled rides: a normal permission, required from
+         Android 16 QPR2 (API 36.1) to promote them (tracking.md "Android Live Updates"). -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -126,6 +129,10 @@
 
         <receiver
             android:name=".ReplyReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".LiveDismissReceiver"
             android:exported="false" />
 
         <receiver

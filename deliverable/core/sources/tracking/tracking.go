@@ -110,6 +110,9 @@ type Settings struct {
 	// keeps price-drop alerts as items (shopping.md). Both off by default.
 	ReturnWindowReminder bool `json:"return_window_reminder"`
 	PriceWatch           bool `json:"price_watch"`
+	// The Android Live Update switches (tracking.md "Android Live Updates"): on, deliveries and
+	// flights on, rides off by default.
+	LiveSettings
 }
 
 // Settings reads the settings; Tracking is on by default.
@@ -130,6 +133,8 @@ func (e *Engine) Settings(ctx context.Context) Settings {
 	s.ShowTrackedSeparately = p["show_tracked_separately"] == "1"
 	s.RideReminder = p["ride_reminder"] == "1"
 	s.ReturnWindowReminder, s.PriceWatch = p["return_window_reminder"] == "1", p["price_watch"] == "1"
+	s.LiveUpdates, s.LiveDeliveries, s.LiveFlights = p["live_updates"] != "0", p["live_deliveries"] != "0", p["live_flights"] != "0"
+	s.LiveRides = p["live_rides"] == "1"
 	s.LookbackDays = LookbackDays
 	if n, err := strconv.Atoi(p["lookback_days"]); err == nil && n >= 30 && n <= 3*365 {
 		s.LookbackDays = n
@@ -159,6 +164,10 @@ type Change struct {
 	RideReminder          *bool          `json:"ride_reminder"`
 	ReturnWindowReminder  *bool          `json:"return_window_reminder"`
 	PriceWatch            *bool          `json:"price_watch"`
+	LiveUpdates           *bool          `json:"live_updates"`
+	LiveDeliveries        *bool          `json:"live_deliveries"`
+	LiveFlights           *bool          `json:"live_flights"`
+	LiveRides             *bool          `json:"live_rides"`
 }
 
 // Set applies a settings change.
@@ -209,6 +218,12 @@ func (e *Engine) Set(ctx context.Context, c Change) error {
 	}
 	if c.RideReminder != nil {
 		_ = st.SetPref(ctx, prefScope, "ride_reminder", b(*c.RideReminder))
+	}
+	for key, v := range map[string]*bool{"live_updates": c.LiveUpdates, "live_deliveries": c.LiveDeliveries,
+		"live_flights": c.LiveFlights, "live_rides": c.LiveRides} {
+		if v != nil {
+			_ = st.SetPref(ctx, prefScope, key, b(*v))
+		}
 	}
 	if c.ShowTrackedSeparately != nil {
 		_ = st.SetPref(ctx, prefScope, "show_tracked_separately", b(*c.ShowTrackedSeparately))
