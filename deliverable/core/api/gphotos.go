@@ -143,6 +143,10 @@ func (c *Core) gphotosWorker() {
 				c.graph.MainChanged()
 			}
 		}
+		// The Accounts page's Google Photos entry follows the index (google-photos.md).
+		if err := gphotos.EnsureAccount(c.ctx, c.Store); err == nil {
+			c.publishAccount(gphotos.AccountID)
+		}
 		evt := map[string]any{"type": "gphotos.changed"}
 		// The app matches the phone's photos again after every part read (google-photos.md "When").
 		if err == nil && p != nil {
@@ -195,6 +199,12 @@ func openImport(fd int, path, name string) (*os.File, error) {
 // download needs the user to sign in again, since its cookies lived only in memory; a folder part
 // is read again from the start at the next look. Reading again is idempotent.
 func (c *Core) recoverGPhotos() {
+	// An index read before the Accounts entry existed gets its account now.
+	if s, err := gphotos.IndexStats(c.ctx, c.Store); err == nil && s.Photos > 0 {
+		if gphotos.EnsureAccount(c.ctx, c.Store) == nil {
+			c.publishAccount(gphotos.AccountID)
+		}
+	}
 	n, err := gphotos.RecoverParts(c.ctx, c.Store, c.now())
 	if err != nil {
 		c.log.Warn().Err(err).Msg("Couldn't settle Google Photos parts")
@@ -410,6 +420,14 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		}
 		return map[string]any{"photos": list, "total": total}, ok, err
 
+	case "gphotos.add":
+		// Accounts → Add a network → Google Photos: the account, before any export arrives.
+		if err := gphotos.EnsureAccount(c.ctx, c.Store); err != nil {
+			return nil, ok, err
+		}
+		c.publishAccount(gphotos.AccountID)
+		return map[string]bool{"ok": true}, ok, nil
+
 	case "gphotos.forget":
 		c.gphotos.mu.Lock()
 		if c.gphotos.cancel != nil {
@@ -420,6 +438,10 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		if err := gphotos.Forget(c.ctx, c.Store); err != nil {
 			return nil, ok, err
 		}
+		if err := gphotos.RemoveAccount(c.ctx, c.Store); err != nil {
+			return nil, ok, err
+		}
+		c.publish(map[string]any{"type": "account.removed", "account_id": gphotos.AccountID})
 		c.markPeopleDirty()
 		if c.graph != nil {
 			c.graph.MainChanged()

@@ -92,6 +92,11 @@ class MainActivity : ComponentActivity() {
                 else gphotosMedia.launch(GooglePhotos.mediaPermissions())
             }
             io.most.shared.GPhotosHook.openPhoto = { uri -> GooglePhotos.openPhoto(this, uri) }
+            io.most.shared.GPhotosHook.openSetup = {
+                startActivity(android.content.Intent(this, TakeoutBrowserActivity::class.java)
+                    .putStringArrayListExtra(TakeoutBrowserActivity.EXTRA_LINKS, arrayListOf(io.most.shared.TakeoutStartUrl))
+                    .putExtra(TakeoutBrowserActivity.EXTRA_SETUP, true))
+            }
             GooglePhotos.start(this)
             GooglePhotos.matchDaily(this)
             io.most.shared.CalendarHook.request = { calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) }
