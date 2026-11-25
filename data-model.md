@@ -337,6 +337,8 @@ The index of [google-photos.md](google-photos.md#the-phones-own-photos):
 - `device_photo(id, media_id, uri, taken_ts, mime, folder, city, region, country, lat2, lon2,
   scanned_ts)`: one row per MediaStore item (`media_id` is `i<id>` for a picture, `v<id>` for a
   video). `lat2` and `lon2` are the EXIF location rounded to 0.01°, null without one.
+- `device_photo_geo_read(photo_id)`: the phone photos whose location was read with
+  `ACCESS_MEDIA_LOCATION` granted; the others are read again once it is.
 - `device_photo_person(photo_id, network, native_id, state, decided_ts)`: the user's Accept
   (`accepted`) or Not right (`dismissed`) for a phone photo and a person, by one of the person's
   identities.

@@ -29,6 +29,9 @@ type DevicePhoto struct {
 	HasGeo bool    `json:"has_geo"`
 	Lat    float64 `json:"lat"`
 	Lon    float64 `json:"lon"`
+	// GeoRead is set when the EXIF location was read with ACCESS_MEDIA_LOCATION granted, so a
+	// missing place is final.
+	GeoRead bool `json:"geo_read"`
 }
 
 // DeviceSync takes the phone's complete list of MediaStore IDs: items gone from the phone leave the
@@ -102,15 +105,48 @@ func DeviceAdd(ctx context.Context, st *store.Store, photos []DevicePhoto, now t
 			p.ID, p.URI, p.Taken, p.Mime, p.Folder, city, region, country, lat, lon, now.UnixMilli()); err != nil {
 			return n, err
 		}
+		if p.GeoRead {
+			if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO most_device_photo_geo_read (photo_id)
+				SELECT id FROM most_device_photo WHERE media_id = ?`, p.ID); err != nil {
+				return n, err
+			}
+		}
 		n++
 	}
 	return n, tx.Commit()
 }
 
-// DeviceStats counts the phone's indexed photos and those with a place.
-func DeviceStats(ctx context.Context, st *store.Store) (total, withGeo int, err error) {
-	err = st.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(lat2 IS NOT NULL), 0) FROM most_device_photo`).Scan(&total, &withGeo)
-	return total, withGeo, err
+// DeviceStats counts the phone's indexed photos, those with a place, and the pictures whose
+// location was read without ACCESS_MEDIA_LOCATION (to read again once it is granted).
+func DeviceStats(ctx context.Context, st *store.Store) (total, withGeo, unread int, err error) {
+	err = st.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(lat2 IS NOT NULL), 0),
+		COALESCE(SUM(lat2 IS NULL AND media_id LIKE 'i%' AND NOT EXISTS (SELECT 1 FROM most_device_photo_geo_read g WHERE g.photo_id = d.id)), 0)
+		FROM most_device_photo d`).Scan(&total, &withGeo, &unread)
+	return total, withGeo, unread, err
+}
+
+// NeedsLocation lists pictures whose location was read without ACCESS_MEDIA_LOCATION, oldest
+// scanned first, to read again once it is granted.
+func NeedsLocation(ctx context.Context, st *store.Store, limit int) ([]DevicePhoto, error) {
+	if limit <= 0 {
+		limit = 300
+	}
+	rows, err := st.DB.QueryContext(ctx, `SELECT media_id, uri, taken_ts, mime, folder FROM most_device_photo d
+		WHERE lat2 IS NULL AND media_id LIKE 'i%' AND NOT EXISTS (SELECT 1 FROM most_device_photo_geo_read g WHERE g.photo_id = d.id)
+		ORDER BY id LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []DevicePhoto{}
+	for rows.Next() {
+		var p DevicePhoto
+		if err = rows.Scan(&p.ID, &p.URI, &p.Taken, &p.Mime, &p.Folder); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // deviceMapPhotos are the phone's photos with a place for the Map that are not also Google Photos

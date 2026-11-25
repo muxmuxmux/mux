@@ -239,7 +239,9 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		c.gphotos.mu.Lock()
 		current, waiting := c.gphotos.current, len(c.gphotos.queue)
 		c.gphotos.mu.Unlock()
+		devTotal, devGeo, devUnread, _ := gphotos.DeviceStats(c.ctx, c.Store)
 		return map[string]any{"stats": stats, "parts": parts, "exports": exports, "settings": c.gphotosSettings(),
+			"device":  map[string]int{"total": devTotal, "with_place": devGeo, "place_unread": devUnread},
 			"metered": c.gphotos.net.Metered(), "busy": current != "", "waiting": waiting}, ok, nil
 
 	case "gphotos.download":
@@ -447,10 +449,15 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		if err != nil {
 			return nil, ok, err
 		}
-		total, geo, _ := gphotos.DeviceStats(c.ctx, c.Store)
+		total, geo, unread, _ := gphotos.DeviceStats(c.ctx, c.Store)
 		// Counts only: never a place or a file name.
-		c.log.Info().Int("added", n).Int("indexed", total).Int("with_place", geo).Msg("Indexed the phone's photos")
+		c.log.Info().Int("added", n).Int("indexed", total).Int("with_place", geo).Int("place_unread", unread).Msg("Indexed the phone's photos")
 		return map[string]int{"added": n}, ok, nil
+
+	case "devicephotos.needs_location":
+		// Pictures whose place was read without ACCESS_MEDIA_LOCATION, to read again now it is granted.
+		list, err := gphotos.NeedsLocation(c.ctx, c.Store, 300)
+		return map[string]any{"photos": list}, ok, err
 
 	case "gphotos.suggestions":
 		p, err := parse[struct {

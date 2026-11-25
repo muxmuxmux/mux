@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 25
+const schemaVersion = 26
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -661,6 +661,14 @@ CREATE TABLE IF NOT EXISTS most_device_photo_person (
 	state      TEXT NOT NULL,
 	decided_ts INTEGER NOT NULL,
 	PRIMARY KEY (photo_id, network, native_id)
+);
+`,
+	// v26: the phone photos whose EXIF location was read with ACCESS_MEDIA_LOCATION granted
+	// (google-photos.md "The phone's own photos"), so the others are read again once, after the
+	// permission is granted. A new table only, IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_device_photo_geo_read (
+	photo_id INTEGER PRIMARY KEY REFERENCES most_device_photo(id) ON DELETE CASCADE
 );
 `,
 }
