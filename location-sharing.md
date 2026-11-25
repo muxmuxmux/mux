@@ -3,7 +3,7 @@
 People share where they are in two ways: a **location** (one point, sent once) and a **live
 location** (a point that keeps moving for a chosen time, then stops). `most` shows both in chats,
 shows live positions on the Map, and sends a live location only on a network whose connector can
-really keep one moving. Everywhere else it offers a one-time **Send current location**.
+really keep one moving. Everywhere else it offers one-time locations only.
 
 Static locations, the map picker and the OpenStreetMap tiles are described in
 [chat-networks.md](chat-networks.md#sending-media) and [views.md](views.md#attachments-and-emoji).
@@ -78,13 +78,14 @@ Only the newest position of each live location is kept; earlier points are repla
 
 ## Sending
 
-Sending is offered only where a network's capability says so (`live_location_send`, see
-[networks.md](networks.md#capabilities)); today that is Telegram. Every other chat that takes
-locations offers **Send current location**.
+Live sending is offered only where a network's capability says so (`live_location_send`, see
+[networks.md](networks.md#capabilities)); today that is Telegram.
 
-- The composer's attachment actions add **Share live location**. It opens a sheet with **15
-  minutes**, **1 hour** and **8 hours**, the chat's name, and **Share**. Nothing is sent before
-  Share.
+- The composer has one **Location** entry ([views.md](views.md#attachments-and-emoji)). Its sheet
+  offers **Send current location** and **Share a location** where the network takes locations,
+  and **Share live location** where it keeps one moving, with **15 min**, **1 h** and **8 h** and
+  the primary button **Share for 1 h**. A chat whose network takes neither has no Location entry.
+  Nothing is sent before the primary button.
 - Share asks for the location permission if it is missing, reads the current point and sends the
   live location. A notification stays while it runs: "Sharing live location with Alice", with
   **Stop**. The chat shows its own live card with **Stop sharing**.
@@ -94,8 +95,6 @@ locations offers **Send current location**.
 - It stops at the end time, on **Stop** in the notification or the chat, or when the user signs out
   of the account. Telegram also ends it at the period it was started with, so a phone that dies
   never leaves it running.
-- **Send current location** (where live is not offered) reads the point once and shows it on the
-  map with **Send**, the same as the Location picker's Current location.
 
 ### Android permissions
 

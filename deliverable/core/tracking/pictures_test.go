@@ -54,9 +54,34 @@ func TestPictureAddresses(t *testing.T) {
 			t.Errorf("%s: %v %q", c.src, ok, ref.URL)
 		}
 	}
+	// A known store's email reads pictures from any of the store's own domains.
+	if ref, ok := cleanImage("https://assets.costco.com/images/mug.jpg?w=100", "orders.costco.ca", "costco", nil); !ok ||
+		ref.URL != "https://assets.costco.com/images/mug.jpg" {
+		t.Fatalf("costco.com for a costco.ca email: %v %q", ok, ref.URL)
+	}
+	if _, ok := cleanImage("https://assets.example.com/images/mug.jpg", "orders.costco.ca", "costco", nil); ok {
+		t.Fatal("another domain is not the store's")
+	}
 	// Another shop's email never reads Shopify's CDN unless it is a Shopify email.
 	if _, ok := cleanImage("https://cdn.shopify.com/s/files/1/mug.jpg", "shop.example.com", "", nil); ok {
 		t.Fatal("not this email's host")
+	}
+}
+
+// A fictional Costco-style email: icons and a header on its own order CDN, an open pixel, a banner
+// from its API host, and the one item's picture on the store's other country domain, in the item's
+// row with its alt text.
+func TestAStoresPictureOnItsOtherDomain(t *testing.T) {
+	html := `<table><tr><td><img src="https://cdn.orders.costco.ca/logo-header.png" width="135" alt="Costco"></td></tr>
+	<tr><td><img src="https://cdn.orders.costco.ca/truck.png" width="32" height="32" alt="Shipped"></td><td>Shipped</td></tr>
+	<tr><td><img src="https://ecom-api.costco.com/promo.png?c=1" width="250" height="20"></td></tr>
+	<tr><td><img src="https://gdx-assets.costco.com/is/image/example/1001234?wid=100" width="100" alt="Example Patio Chair, 2-pack"></td>
+	<td>Example Patio Chair, 2-pack<br>Item 1001234<br>Qty 1<br>$199.99</td></tr></table>
+	<img src="https://data.orders.costco.ca/open?u=abc" width="1" height="1">`
+	in := Input{HTML: html, From: "costco@orders.costco.ca", Domain: "orders.costco.ca"}
+	got := ProductImages(&in, []string{"Example Patio Chair, 2-pack"}, nil)
+	if len(got) != 1 || got[0].URL != "https://gdx-assets.costco.com/is/image/example/1001234" {
+		t.Fatalf("the item's picture: %+v", got)
 	}
 }
 
