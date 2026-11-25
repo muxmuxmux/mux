@@ -63,8 +63,11 @@ class LiveUpdatesTest {
         val spec = assertNotNull(liveUpdateFor(out, clock(), on, false))
         assertEquals("Out for delivery · UPS", spec.text)
         assertEquals(75, spec.progress)
-        assertEquals(out.statusTs + LIVE_OUT_FOR_DELIVERY_MS, spec.endsAt)
+        assertEquals(clock().endOfToday, spec.endsAt, "it ends at midnight")
         assertNull(liveUpdateFor(out.copy(statusTs = nine - 20 * hour), clock(), on, false), "a stale out for delivery")
+        // Out for delivery late yesterday, and no delivered message since: it ended quietly at midnight.
+        assertNull(liveUpdateFor(out.copy(statusTs = nine - 10 * hour), clock(), on, false), "yesterday's out for delivery")
+        assertNull(liveUpdateFor(out.copy(statusTs = nine - 10 * hour), clock(), on, showing = true), "no end state either")
         assertEquals("18:00", liveUpdateFor(parcel.copy(expectedBy = "18:00"), clock(), on, false)?.chip)
         assertNull(liveUpdateFor(parcel, clock(), on.copy(deliveries = false), false))
         assertNull(liveUpdateFor(parcel.copy(muted = true), clock(), on, false), "a muted profile shows none")
