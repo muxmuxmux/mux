@@ -179,7 +179,7 @@ var declared = map[string]Capabilities{
 	},
 	"googlechat": {
 		Broadcasts:          No("Google Chat chats never get broadcasts"),
-		Requests:            No(`how a space invitation shows in Requests is [unverified] (chat-networks.md "Google Chat")`),
+		Requests:            Yes(`space invitations, accepted by joining and declined by leaving (InvitesAsRequests, requests.md)`),
 		Wake:                No(ownKeepalive),
 		Directory:           No("the connector lists no contacts and has no user search (directory.md)"),
 		LiveLocationReceive: No(noLiveNetwork),

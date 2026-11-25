@@ -1134,8 +1134,15 @@ store, and it needs nothing `localmx` lacked.
 ### Conversations, identities and capabilities
 
 - **Conversations:** a DM is a `dm` conversation, keyed by the space Google gives it; group DMs and
-  spaces are groups. An invitation to a space arrives as a chat without history; nothing accepts it
-  but the user. How it shows in Requests is **[unverified]**.
+  spaces are groups. An invitation to a space arrives only as a realtime membership change of the
+  user's own (never in the chat list sync); the connector then creates the space's portal with the
+  user invited, not joined, and without history. `most` shows it in Requests as "Invitation to a
+  space" with **Accept** and **Decline** (see [requests.md](requests.md)); nothing accepts it but
+  the user. Accept is the user's join, which the connector answers with Google Chat's
+  `create_membership` and then syncs the space; Decline is the user's leave, answered with
+  `remove_memberships` for the invited membership, and the conversation goes. Invitations Google
+  files as spam are ignored by the connector. An invitation that arrived while `most` was not
+  connected is not seen until Google sends another membership change.
 - **Identities** are Google users, keyed by their Google ID and named by their Google name, without
   the connector's " (Google Chat)" suffix. Each carries the user's email, so Google Chat identities
   join persons by that exact key.

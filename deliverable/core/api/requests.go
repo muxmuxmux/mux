@@ -15,6 +15,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/networks"
 	"most/core/sources/github"
 	"most/core/store"
 )
@@ -116,7 +117,21 @@ func (c *Core) messageRequestView(conv *store.Conversation) *RequestView {
 	if deleteMessageRequest[conv.Network] {
 		v.Decline = "Delete"
 	}
+	if invitesAsRequests(conv.Network) {
+		// A room the user is only invited to (a Google Chat space): joining accepts, leaving declines.
+		v.Context, v.Accept, v.Decline = "Invitation", "Accept", "Decline"
+		if conv.Kind == "group" {
+			v.Context = "Invitation to a space"
+		}
+	}
 	return v
+}
+
+// invitesAsRequests reports whether a network's pending requests are room invitations
+// (networks.Network.InvitesAsRequests).
+func invitesAsRequests(network string) bool {
+	n, err := networks.Get(network)
+	return err == nil && n.InvitesAsRequests
 }
 
 func storedRequestView(r *store.StoredRequest) *RequestView {
@@ -530,6 +545,9 @@ func (c *Core) answerMessageRequest(convID int64, accept bool) error {
 	} else if conv == nil || !conv.Request {
 		return errors.New("this request is no longer pending")
 	}
+	if invitesAsRequests(conv.Network) {
+		return c.answerInvite(conv, accept)
+	}
 	if accept && !acceptMessageRequest[conv.Network] || !accept && !deleteMessageRequest[conv.Network] {
 		return errors.New("open this request in the network's app")
 	}
@@ -579,6 +597,37 @@ func (c *Core) answerMessageRequest(convID int64, accept bool) error {
 		return err
 	}
 	c.publish(map[string]any{"type": "conversation.deleted", "conversation_id": convID})
+	c.publishRequestsChanged()
+	return nil
+}
+
+// answerInvite accepts (joins) or declines (leaves) a room the user is only invited to, through
+// the connector's own invitation answer (requests.md). Accepting keeps the conversation, which the
+// connector then fills; declining removes it here too.
+func (c *Core) answerInvite(conv *store.Conversation, accept bool) error {
+	room, err := c.chatRoom(conv.ID)
+	if err != nil {
+		return err
+	}
+	if room.portal == nil || room.login == nil {
+		return errors.New("this network is not connected right now")
+	}
+	if res := room.h.br.QueueMatrixEvent(c.ctx, localmx.AnswerInviteEvent(room.roomID, accept)); res.Error != nil {
+		return res.Error
+	}
+	if accept {
+		c.log.Info().Int64("conversation", conv.ID).Str("network", conv.Network).Msg("Accepted an invitation")
+		if ch, err := c.Store.SetConversationRequest(c.ctx, conv.ID, false); err == nil && ch {
+			c.requestChanged(c.ctx, conv.ID, false)
+		}
+		(*sink)(c).ConversationChanged(c.ctx, conv.ID)
+		return nil
+	}
+	c.log.Info().Int64("conversation", conv.ID).Str("network", conv.Network).Msg("Declined an invitation")
+	if err = c.Store.DeleteConversation(c.ctx, conv.ID); err != nil {
+		return err
+	}
+	c.publish(map[string]any{"type": "conversation.deleted", "conversation_id": conv.ID})
 	c.publishRequestsChanged()
 	return nil
 }

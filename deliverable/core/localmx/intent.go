@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -373,6 +374,13 @@ func (i *Intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id
 	members = append([]id.UserID{i.mxid}, members...)
 	for _, member := range members {
 		if err := i.join(ctx, roomID, member); err != nil {
+			return "", err
+		}
+	}
+	if !isSpace && i.c.InvitesAsRequests && !slices.Contains(members, OwnerMXID) {
+		// The user is only invited (bridgev2 leaves invites out of the initial members): the room
+		// is a pending invitation until the user accepts it (requests.md).
+		if err := i.c.markInvited(ctx, roomID); err != nil {
 			return "", err
 		}
 	}
