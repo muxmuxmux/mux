@@ -35,7 +35,7 @@ const (
 	// logoIconRulesMeta marks the one-time re-check of cached website icons after the way icons are
 	// found changed; logoIconRulesDone is its value once done.
 	logoIconRulesMeta = "logos.icon_rules"
-	logoIconRulesDone = "2"
+	logoIconRulesDone = "3"
 	// logosOnDelay is how soon a pass runs after a source is turned on.
 	logosOnDelay = 5 * time.Second
 )

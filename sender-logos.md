@@ -116,11 +116,14 @@ to a person for whom the domain heuristic makes the domain a candidate.
   the largest icon it could decode, so a site with only a small `favicon.ico` still gets it.
 - Every request has the same privacy rules: a neutral `User-Agent` (`most-logos/1`), no cookies
   (none are kept or sent), `https` only, tracking query parameters (`utm_…`, `fbclid`, `gclid` and
-  the like) and fragments removed from icon URLs. The home page is read up to 256 KB, an icon up to
-  512 KB, each request with a 5 second timeout and at most three redirects, each staying on
-  `https`; the home page's redirects also stay on the same organisational domain, an icon's may go to
-  another host (`/favicon.ico` redirecting to the site's CDN).
-- PNG, JPEG, GIF and ICO icons (PNG and 32-bit bitmap entries) are decoded and re-encoded as a
+  the like) and fragments removed from icon URLs. Only the first 256 KB of the home page are read
+  (its head comes first), an icon up to 512 KB, each request with a 5 second timeout and at most
+  three redirects, each staying on `https`. A redirect may go to another host, since the domain's own server chose it: a home page
+  that moved to the brand's main domain (a mail domain redirecting to the company's site), or
+  `/favicon.ico` redirecting to the site's CDN. Icons are then read from the page the redirects
+  ended on.
+- PNG, JPEG, GIF and ICO icons (PNG entries, and bitmap entries of 1, 4 or 8 bits per pixel with a
+  palette or of 24 or 32 bits, with their transparency mask) are decoded and re-encoded as a
   PNG, scaled down to at most 256 px. An SVG icon is used only when it passes the same safety
   check as a BIMI logo (see [Rendering the SVG](#rendering-the-svg)) and is rasterised the same
   way, at 256 px; any other SVG is skipped. A mask icon is drawn in the SVG's own colours. Anything
@@ -149,8 +152,8 @@ as one.
     [automated](#automated-senders). `noreply@brand.example` is a brand sender on `brand.example`
     however many other people (`alice@brand.example`, `bob@brand.example`) use it;
   - the person is not personal, and no personal person has an address on the domain: every sender
-    there is a stranger who only sends mail (`service@shop.example`, `orders@shop.example`), the
-    shape of a company's own mail. Once the user has a contact, a chat or a sent email with
+    there is a stranger who only sends mail (`ana@shop.example`, `sam@shop.example`), the shape
+    of a company's own mail. Once the user has a contact, a chat or a sent email with
     someone at the domain, its non-automated strangers no longer count as the brand.
 
   Alice and Bob, when the user knows them, are not candidates on a shared domain and get no logo;
@@ -170,6 +173,15 @@ A sender address is **automated** when either holds:
   `noreply-accounts`); or, split at `.`, `-`, `_` and `+`, one of its pieces is `notification`,
   `notifications`, `notify`, `alert`, `alerts`, `mailer-daemon` (the pieces `mailer` then `daemon`)
   or `postmaster` (`calendar-notification`, `security-alerts`).
+- **Role mailbox.** Split the same way, one of the pieces names a role rather than a person:
+  `support`, `help`, `hello`, `info`, `contact`, `team`, `events`, `news`, `newsletter(s)`,
+  `marketing`, `billing`, `bill(s)`, `ebill`, `invoice(s)`, `invoicing`, `receipt(s)`, `order(s)`,
+  `service(s)`, `customerservice`, `customercare`, `care`, `sales`, `account(s)`, `updates`,
+  `security`, `admin`, `ops`, `feedback`, `community`, `communications`, `notice(s)`,
+  `statement(s)`, `payment(s)`, `rewards`, `offers`, `promo`, `promotions`, `deals`, `shop`,
+  `store`, `digest`, `welcome`, `careers`, `jobs`, `press`, `members`, `membership`, `enquiries`,
+  `inquiries`, `reservations`, `booking(s)` (`support@`, `account-updates@`, `utility.e-bill@`,
+  `support+managers@`). Only whole pieces count: `serviceman@` is not a role.
 - **Bulk mail.** The address's latest message with a Gmail verdict carried `List-Unsubscribe` and no
   `List-Post`, or `Precedence: bulk` or `Precedence: junk`. A post to a discussion list, which a
   person writes, carries `List-Post` and does not count; neither does `Precedence: list`.

@@ -6,9 +6,9 @@ import (
 	"most/core/store"
 )
 
-// TestNoReplyLocal (sender-logos.md "Automated senders"): the no-reply family anywhere in the local
-// part, and the automated pieces only as whole pieces.
-func TestNoReplyLocal(t *testing.T) {
+// TestAutomatedLocal (sender-logos.md "Automated senders"): the no-reply family anywhere in the local
+// part, and the automated and role pieces only as whole pieces.
+func TestAutomatedLocal(t *testing.T) {
 	for addr, want := range map[string]bool{
 		"noreply@brand.example":               true,
 		"no-reply@accounts.brand.example":     true,
@@ -29,9 +29,16 @@ func TestNoReplyLocal(t *testing.T) {
 		"bob@mail.example":                    false,
 		"noreply":                             false,
 		"workspace-external@brand.example":    false,
+		"support@brand.example":               true,
+		"account-updates@brand.example":       true,
+		"utility.e-bill@brand.example":        true,
+		"support+managers@brand.example":      true,
+		"events@brand.example":                true,
+		"kelly@brand.example":                 false,
+		"serviceman@brand.example":            false,
 	} {
-		if got := NoReplyLocal(addr); got != want {
-			t.Errorf("NoReplyLocal(%q) = %v, want %v", addr, got, want)
+		if got := AutomatedLocal(addr); got != want {
+			t.Errorf("AutomatedLocal(%q) = %v, want %v", addr, got, want)
 		}
 	}
 }
@@ -43,7 +50,7 @@ func TestBrandSenderOnSharedDomain(t *testing.T) {
 	pass := func(a string) store.SenderAuth {
 		return store.SenderAuth{Address: a, OrgDomain: "brand.example", Result: "pass", TS: 1}
 	}
-	addrs := []string{"noreply@brand.example", "no-reply@accounts.brand.example", "news@brand.example",
+	addrs := []string{"noreply@brand.example", "no-reply@accounts.brand.example", "brandmail@brand.example",
 		"alice@brand.example", "bob@brand.example", "support-noreply@brand.example"}
 	senders := map[string]store.SenderAuth{}
 	for _, a := range addrs {
@@ -51,7 +58,7 @@ func TestBrandSenderOnSharedDomain(t *testing.T) {
 	}
 	st := &State{
 		Auth: &store.AuthState{Senders: senders, Domains: map[string]store.DomainAuth{},
-			Bulk: map[string]bool{"news@brand.example": true}},
+			Bulk: map[string]bool{"brandmail@brand.example": true}},
 		Logos: map[string]map[string]*store.SenderLogo{
 			store.LogoBIMI:    {"brand.example": {OrgDomain: "brand.example", Kind: store.LogoBIMI, Status: store.LogoOK, Blob: "mxc://x/bimi"}},
 			store.LogoFavicon: {"brand.example": {OrgDomain: "brand.example", Kind: store.LogoFavicon, Status: store.LogoOK, Blob: "mxc://x/icon"}},
@@ -61,7 +68,7 @@ func TestBrandSenderOnSharedDomain(t *testing.T) {
 	persons := map[string][]string{
 		"noreply":  {"noreply@brand.example"},
 		"accounts": {"no-reply@accounts.brand.example"},
-		"news":     {"news@brand.example"},
+		"news":     {"brandmail@brand.example"},
 		"alice":    {"alice@brand.example"},
 		"bob":      {"bob@brand.example"},
 		"mixed":    {"support-noreply@brand.example", "bob@brand.example"},
@@ -108,7 +115,7 @@ func TestStrangerOnBrandDomain(t *testing.T) {
 	}
 	st := &State{
 		Auth: &store.AuthState{Senders: map[string]store.SenderAuth{
-			"service@shop.example": auth("service@shop.example"), "orders@shop.example": auth("orders@shop.example"),
+			"ana@shop.example": auth("ana@shop.example"), "sam@shop.example": auth("sam@shop.example"),
 		}, Domains: map[string]store.DomainAuth{}, Bulk: map[string]bool{}},
 		Logos: map[string]map[string]*store.SenderLogo{store.LogoBIMI: {}, store.LogoFavicon: {
 			"shop.example": {OrgDomain: "shop.example", Kind: store.LogoFavicon, Status: store.LogoOK, Blob: "mxc://x/shop"},
@@ -116,7 +123,7 @@ func TestStrangerOnBrandDomain(t *testing.T) {
 		Settings:      store.LogoSettings{BIMI: true, Favicon: true},
 		DomainPersons: map[string]int{"shop.example": 2},
 	}
-	service := []string{"service@shop.example"}
+	service := []string{"ana@shop.example"}
 	if got := Pick("", "", "", st.ForPerson(service, false), st.Settings); got != "mxc://x/shop" {
 		t.Fatalf("stranger, no personal person on the domain: %q", got)
 	}

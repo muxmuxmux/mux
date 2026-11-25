@@ -58,9 +58,24 @@ var automatedPieces = map[string]bool{
 	"postmaster": true,
 }
 
-// NoReplyLocal reports whether an address's local part is no-reply style (sender-logos.md
-// "Automated senders").
-func NoReplyLocal(addr string) bool {
+// rolePieces are the local-part pieces that name a role mailbox rather than a person
+// (sender-logos.md "Automated senders").
+var rolePieces = map[string]bool{}
+
+func init() {
+	for _, p := range strings.Fields(`support help hello info contact team events news newsletter newsletters
+		marketing billing bill bills ebill invoice invoices invoicing receipt receipts order orders service
+		services customerservice customercare care sales account accounts updates security admin ops
+		feedback community communications notice notices statement statements payment payments rewards
+		offers promo promotions deals shop store digest welcome careers jobs press members membership
+		enquiries inquiries reservations booking bookings`) {
+		rolePieces[p] = true
+	}
+}
+
+// AutomatedLocal reports whether an address's local part is automated (sender-logos.md "Automated
+// senders"): no-reply style, or a role mailbox.
+func AutomatedLocal(addr string) bool {
 	local, _, ok := strings.Cut(strings.ToLower(addr), "@")
 	if !ok || local == "" {
 		return false
@@ -71,18 +86,18 @@ func NoReplyLocal(addr string) bool {
 	}
 	pieces := strings.FieldsFunc(local, func(r rune) bool { return r == '.' || r == '-' || r == '_' || r == '+' })
 	for i, p := range pieces {
-		if automatedPieces[p] || (p == "mailer" && i+1 < len(pieces) && pieces[i+1] == "daemon") {
+		if automatedPieces[p] || rolePieces[p] || (p == "mailer" && i+1 < len(pieces) && pieces[i+1] == "daemon") {
 			return true
 		}
 	}
 	return false
 }
 
-// Automated reports whether a sender address is automated: a no-reply style local part, or its
+// Automated reports whether a sender address is automated: an automated local part, or its
 // latest verdict-bearing message was bulk mail.
 func (s *State) Automated(addr string) bool {
 	addr = strings.ToLower(addr)
-	return NoReplyLocal(addr) || (s.Auth != nil && s.Auth.Bulk[addr])
+	return AutomatedLocal(addr) || (s.Auth != nil && s.Auth.Bulk[addr])
 }
 
 // brandSender reports whether every one of a person's addresses on an organisational domain is

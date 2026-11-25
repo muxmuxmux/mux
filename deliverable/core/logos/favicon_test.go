@@ -3,7 +3,9 @@ package logos
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"image"
+	"image/color"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -153,6 +155,38 @@ func TestFaviconWWWAndPrivacy(t *testing.T) {
 	}
 }
 
+// TestFaviconFollowsHomeRedirect: a mail domain whose home page redirects to the brand's site gets
+// the icons that site's page links, resolved against the page the redirect ended on.
+func TestFaviconFollowsHomeRedirect(t *testing.T) {
+	brand := newFakeSite(t, `<html><head><link rel="apple-touch-icon" href="/apple.png"></head></html>`,
+		map[string][]byte{"/apple.png": rectPNG(180, 180)})
+	mail := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, brand.srv.URL+"/", http.StatusMovedPermanently)
+	}))
+	defer mail.Close()
+	mail.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs.AddCert(brand.srv.Certificate())
+	f := &Fetcher{HTTP: mail.Client(), SiteURL: func(string) string { return mail.URL + "/" }}
+	r := f.Favicon(context.Background(), "mail.example")
+	if r.Status != "ok" || r.Detail != brand.srv.URL+"/apple.png" {
+		t.Fatalf("favicon = %s %s", r.Status, r.Detail)
+	}
+}
+
+// TestFaviconLargeHomePage: a home page larger than the read limit is read up to it; its head's
+// icon links still count, and the well-known paths are tried on the site it redirected to.
+func TestFaviconLargeHomePage(t *testing.T) {
+	home := `<html><head><link rel="icon" sizes="32x32" href="/small.png"></head><body>` +
+		strings.Repeat("<p>lorem ipsum</p>", 30000) + `</body></html>`
+	site := newFakeSite(t, home, map[string][]byte{"/small.png": rectPNG(32, 32), "/apple-touch-icon.png": rectPNG(180, 180)})
+	r := site.fetcher().Favicon(context.Background(), "brand.example")
+	if r.Status != "ok" || !strings.HasSuffix(r.Detail, "/apple-touch-icon.png") {
+		t.Fatalf("favicon = %s %s", r.Status, r.Detail)
+	}
+	if site.requested("/small.png") == nil {
+		t.Fatal("the head's icon link was not read")
+	}
+}
+
 func TestIconCandidatesOrder(t *testing.T) {
 	page := []byte(`<link rel="icon" sizes="16x16 32x32" href="/a.png"><link rel="icon" sizes="200x100" href="/wide.png">` +
 		`<link rel="mask-icon" href="/mask.svg" color="#000"><link rel="apple-touch-icon" sizes="256x256" href="/apple.png">` +
@@ -166,5 +200,63 @@ func TestIconCandidatesOrder(t *testing.T) {
 	want := "/apple.png /mask.svg /a.png https://cdn.other.example/og.png /og.png"
 	if strings.Join(urls, " ") != want {
 		t.Fatalf("candidates = %v, want %s", urls, want)
+	}
+}
+
+// palettedICO is a 48 px ICO with one 8-bit paletted entry: palette colour 1 everywhere, the top
+// row transparent through the AND mask.
+func palettedICO() []byte {
+	const side = 48
+	var dib bytes.Buffer
+	hdr := make([]byte, 40)
+	binary.LittleEndian.PutUint32(hdr[0:], 40)
+	binary.LittleEndian.PutUint32(hdr[4:], side)
+	binary.LittleEndian.PutUint32(hdr[8:], side*2)
+	binary.LittleEndian.PutUint16(hdr[12:], 1)
+	binary.LittleEndian.PutUint16(hdr[14:], 8)
+	binary.LittleEndian.PutUint32(hdr[32:], 2)
+	dib.Write(hdr)
+	dib.Write([]byte{0, 0, 0, 0, 0x30, 0x20, 0xc0, 0}) // palette: black, then B G R of a red
+	for i := 0; i < side*side; i++ {
+		dib.WriteByte(1)
+	}
+	maskStride := (side + 31) / 32 * 4
+	for y := 0; y < side; y++ { // bottom-up: the last mask row is the top image row
+		row := make([]byte, maskStride)
+		if y == side-1 {
+			for i := range row {
+				row[i] = 0xff
+			}
+		}
+		dib.Write(row)
+	}
+	var out bytes.Buffer
+	head := make([]byte, 6+16)
+	binary.LittleEndian.PutUint16(head[2:], 1)
+	binary.LittleEndian.PutUint16(head[4:], 1)
+	head[6], head[7] = side, side
+	binary.LittleEndian.PutUint32(head[6+8:], uint32(dib.Len()))
+	binary.LittleEndian.PutUint32(head[6+12:], 22)
+	out.Write(head)
+	out.Write(dib.Bytes())
+	return out.Bytes()
+}
+
+// TestPalettedICO: an ICO whose only entry is an 8-bit paletted bitmap decodes, with its AND mask's
+// transparency.
+func TestPalettedICO(t *testing.T) {
+	d, err := DecodeAnyIcon(palettedICO())
+	if err != nil || d.Width != 48 || d.Height != 48 {
+		t.Fatalf("decode = %+v, %v", d, err)
+	}
+	img, err := png.Decode(bytes.NewReader(d.PNG))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := color.NRGBAModel.Convert(img.At(10, 10)).(color.NRGBA); c.R != 0xc0 || c.G != 0x20 || c.B != 0x30 || c.A != 0xff {
+		t.Fatalf("pixel = %v", c)
+	}
+	if c := color.NRGBAModel.Convert(img.At(10, 0)).(color.NRGBA); c.A != 0 {
+		t.Fatalf("masked pixel = %v", c)
 	}
 }

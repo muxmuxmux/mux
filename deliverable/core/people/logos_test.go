@@ -162,22 +162,22 @@ func TestBrandSenderLogo(t *testing.T) {
 	ctx := f.ctx
 	now := time.Now().UnixMilli()
 	noreply := f.ident("gmail", "noreply@brand.example", "Brand", "email:noreply@brand.example")
-	news := f.ident("gmail", "news@brand.example", "Brand news", "email:news@brand.example")
+	news := f.ident("gmail", "brandmail@brand.example", "Brand news", "email:brandmail@brand.example")
 	alice := f.ident("gmail", "alice@brand.example", "Alice", "email:alice@brand.example")
 	bob := f.ident("gmail", "bob@brand.example", "Bob", "email:bob@brand.example")
 	// Alice and Bob are in the user's contacts: personal people (sender-logos.md "The domain heuristic").
 	f.ident("androidcontacts", "acct/alice-brand", "Alice", "email:alice@brand.example")
 	f.ident("androidcontacts", "acct/bob-brand", "Bob", "email:bob@brand.example")
-	for _, a := range []string{"noreply@brand.example", "news@brand.example", "alice@brand.example", "bob@brand.example"} {
+	for _, a := range []string{"noreply@brand.example", "brandmail@brand.example", "alice@brand.example", "bob@brand.example"} {
 		if err := f.s.RecordSenderAuth(ctx, a, "brand.example", "brand.example", "pass", now-1000); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := f.s.RecordSenderBulk(ctx, "news@brand.example", true, now-1000); err != nil {
+	if err := f.s.RecordSenderBulk(ctx, "brandmail@brand.example", true, now-1000); err != nil {
 		t.Fatal(err)
 	}
 	// An older message without bulk headers does not replace the latest marker.
-	if err := f.s.RecordSenderBulk(ctx, "news@brand.example", false, now-5000); err != nil {
+	if err := f.s.RecordSenderBulk(ctx, "brandmail@brand.example", false, now-5000); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.s.RecordSenderBulk(ctx, "alice@brand.example", false, now-1000); err != nil {
@@ -201,7 +201,7 @@ func TestBrandSenderLogo(t *testing.T) {
 		}
 	}
 	// A later personal message from the newsletter address makes it a person again.
-	if err := f.s.RecordSenderBulk(ctx, "news@brand.example", false, now); err != nil {
+	if err := f.s.RecordSenderBulk(ctx, "brandmail@brand.example", false, now); err != nil {
 		t.Fatal(err)
 	}
 	f.recompute()
@@ -217,9 +217,9 @@ func TestStrangersShareABrandDomain(t *testing.T) {
 	f := newFixture(t)
 	ctx := f.ctx
 	now := time.Now().UnixMilli()
-	service := f.ident("gmail", "service@shop.example", "Shop", "email:service@shop.example")
-	orders := f.ident("gmail", "orders@shop.example", "Shop orders", "email:orders@shop.example")
-	for _, a := range []string{"service@shop.example", "orders@shop.example"} {
+	service := f.ident("gmail", "ana@shop.example", "Ana", "email:ana@shop.example")
+	orders := f.ident("gmail", "sam@shop.example", "Sam", "email:sam@shop.example")
+	for _, a := range []string{"ana@shop.example", "sam@shop.example"} {
 		if err := f.s.RecordSenderAuth(ctx, a, "shop.example", "shop.example", "pass", now-1000); err != nil {
 			t.Fatal(err)
 		}
@@ -237,7 +237,7 @@ func TestStrangersShareABrandDomain(t *testing.T) {
 			t.Fatalf("stranger %d: avatar = %q", id, got)
 		}
 	}
-	// The user writes to service@: it becomes personal.
+	// The user writes to Ana: she becomes personal.
 	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "gmail:1", Kind: "email", Network: "gmail"})
 	conv, _, err := f.s.EnsureConversation(ctx, "<t@shop.example>", "gmail:1", "email_thread")
 	if err != nil {
@@ -257,7 +257,7 @@ func TestStrangersShareABrandDomain(t *testing.T) {
 	f.recompute()
 	for _, id := range []int64{service, orders} {
 		if got := f.person(f.personOf(id)).Avatar; got != "" {
-			t.Fatalf("after emailing service@, %d: avatar = %q", id, got)
+			t.Fatalf("after emailing Ana, %d: avatar = %q", id, got)
 		}
 	}
 }
