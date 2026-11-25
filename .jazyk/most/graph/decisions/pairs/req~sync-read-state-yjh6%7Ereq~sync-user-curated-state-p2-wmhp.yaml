@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:sync-read-state-yjh6~req:sync-user-curated-state-p2-wmhp
-verdict: consistent
-statements:
-  req:sync-read-state-yjh6: 538385fb3a92b3a2
-  req:sync-user-curated-state-p2-wmhp: 5b5bb4bd3ec03082

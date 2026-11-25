@@ -164,6 +164,8 @@ class MainActivity : ComponentActivity() {
             GooglePhotos.matchDaily(this)
             io.most.shared.CalendarHook.request = { calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) }
             PhoneCalendar.start(this)
+            // Contacts' street addresses, only while Find exact addresses on the map is on (graph.md "Exact addresses").
+            ExactAddresses.start(this)
             // LocalSend needs no runtime permission (localsend.md "Protocol").
             io.most.shared.LocalSendHook.available = true
             io.most.shared.KdeConnectHook.available = true

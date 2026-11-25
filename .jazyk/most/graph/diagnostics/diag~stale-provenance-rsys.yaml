@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:people-the-merge-op-log-6a5k
 message: req:people-the-merge-op-log-6a5k's quote no longer locates in people.md#/people/the-merge-op-log
+lifecycle: resolved

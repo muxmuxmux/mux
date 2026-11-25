@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-1jy1
+statement: Only Noise handshake and Noise encrypted Bitchat packets are padded on air, PKCS#7-style, toward 256, 512, 1024 or 2048 bytes.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    **Padding:** only Noise handshake and Noise encrypted packets are padded on air, PKCS#7-style,
+      toward 256, 512, 1024 or 2048 bytes.

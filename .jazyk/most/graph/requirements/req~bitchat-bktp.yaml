@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-bktp
+statement: Bitchat support is P1, built beside the MVP.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh
+  quote: |-
+    The user asked for it, so it is **P1**,
+    built beside the MVP (see [roadmap.md](roadmap.md#pulled-forward)).

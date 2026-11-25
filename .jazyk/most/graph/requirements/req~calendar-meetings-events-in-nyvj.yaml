@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-events-in-nyvj
+statement: An event's thread is decided by the exact set of other attendees, as persons.
+entities:
+- ent:thread
+- ent:person
+- ent:conversation
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/events-in-threads
+  quote: 'The thread is decided by the **exact set of other attendees**, as persons:'

@@ -271,6 +271,11 @@ func (g *Graph) Forget(ctx context.Context, source string) error {
 			return err
 		}
 	}
+	if source == SourceGeocode {
+		if err = clearGeocodes(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if source == SourceHistory {
 		if _, err = tx.ExecContext(ctx, `DELETE FROM g_meta WHERE key LIKE 'reconnect/%'`); err != nil {
 			return err
@@ -280,6 +285,7 @@ func (g *Graph) Forget(ctx context.Context, source string) error {
 		return err
 	}
 	g.dropRhythm()
+	g.gen.Add(1)
 	return nil
 }
 

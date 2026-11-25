@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-n9ex
+statement: A Bitchat private message to a peer without a session waits in the outbox (up to 100 per peer, 24 hours) and is re-sent when the peer is heard again, until a delivery or read receipt arrives.
+entities:
+- ent:most
+- ent:bitchat-private-message
+- ent:bitchat-peer
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    **Outbox:** a private message to a peer without a session waits in the outbox (100 per peer,
+      24 hours) and is re-sent when the peer is heard again, until a delivery or read receipt arrives.

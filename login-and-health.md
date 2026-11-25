@@ -305,6 +305,10 @@ Each account has a settings screen with:
   **Ignore team-only mentions** and, when GitHub lists the user's teams, a checkbox per team, plus
   **Refresh teams** (see [github.md](github.md#team-mentions)). Ignored team mentions arrive
   silently. A change applies at once.
+- **People from GitHub** (GitHub accounts only): the people pass's status, **Sync people** (Daily,
+  Weekly, Monthly or Manual) with **Sync now**, **Include org members who never contributed with
+  you**, and one switch per organization, on by default, each with **Forget** (see
+  [github.md](github.md#people-settings)). A change applies at once.
 - **Encryption** (Matrix accounts only): the device ID and fingerprint, whether the device is
   verified, the restored key backup, and the recovery key field with **Verify** (see
   [matrix.md](matrix.md#verification-and-key-backup)).
@@ -339,6 +343,9 @@ Each account has a settings screen with:
   the account is logged out or in error. It names the state in words and says since when it holds.
 - A red badge also shows the network's error message, and says when the fix is to log in again.
 - A network that failed to start shows the failure on its Accounts card.
+- An account whose badge is red, or amber for more than 30 minutes, counts as failing: the hub's
+  "…" button shows a red dot and its **Accounts** entry the number of failing accounts (see
+  [views.md](views.md#failing-accounts)).
 - A Google Messages account is titled "Google Messages (SMS/RCS)", with "paired via" and the
   Google account as its subtitle, so it does not read as an email account.
 - A Slack account is named by its workspace, for example "Slack · Acme", without the user's email
@@ -348,9 +355,12 @@ Each account has a settings screen with:
   [chat-networks.md](chat-networks.md#session-renewal-and-health)).
 - A Matrix account is named by its Matrix ID ("Matrix · @name:example.org"). When the homeserver
   signs the device out, it is red with "log in again" (see [matrix.md](matrix.md#login)).
-- A GitHub account is named by its login ("GitHub · matusfaro"). While rate limited it is amber with
+- A GitHub account is named by its login ("GitHub · alice"). While rate limited it is amber with
   "Rate limited until <time>"; a rejected or expired token is red with "sign in again" (see
-  [github.md](github.md#rate-limits)).
+  [github.md](github.md#rate-limits)). A token without the `read:org` or `read:user` scope is red,
+  "Needs new permissions", with "GitHub needs new permissions: Sign in again" and **Log in again**
+  (state `NEEDS_REAUTH`, see [github.md](github.md#new-permissions)), while its inbox keeps syncing
+  and notifying.
 - An IRC account is named "<nick> on <network>". While its connection is closed because `most` is
   not open (see [irc.md](irc.md#battery-and-connection)), it is grey with "Paused while most is
   closed"; a refused password or certificate is red with "log in again".

@@ -5,4 +5,4 @@ rule: doc-too-large
 severity: warning
 subjects:
 - graph.md#/graph
-message: graph.md has 41 sections (cap 40); split the document
+message: graph.md has 43 sections (cap 40); split the document

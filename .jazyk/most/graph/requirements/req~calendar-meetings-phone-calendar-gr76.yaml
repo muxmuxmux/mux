@@ -1,0 +1,18 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-phone-calendar-gr76
+statement: The macOS app reads the macOS Calendar store through EventKit as the `maccalendar` network, the same way and with the same behaviour as the Android calendar source.
+entities:
+- ent:macos-app
+- ent:macos-calendar-source
+- ent:android-calendar-source
+edges:
+- a: ent:macos-app
+  b: ent:macos-calendar-source
+  type: composition
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-macos-p2
+  quote: |-
+    The Mac app reads the macOS Calendar store through EventKit as the `maccalendar` network, the same
+    way and with the same behaviour as the Android source.

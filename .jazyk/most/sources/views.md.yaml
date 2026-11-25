@@ -64,7 +64,15 @@ sections:
         archive or move to Inbox, delete, mark read or unread, star or unstar, label, move to label and
         report spam. Each email bubble has the same actions for its one message behind a "⋯" control, and
         shows a star when the message is starred.
-    hash: a87cdde13594c7f8
+      - When the latest email from the thread's sender offers it and passed the authentication gate (see
+        [email.md](email.md#unsubscribe)), the thread's "⋯" has **Unsubscribe…** (**Unsubscribe again…**
+        once unsubscribed), and the sender line of that sender's latest email in the thread carries a
+        small **Unsubscribe** chip, as Gmail shows it, until the sender is unsubscribed. Both open the
+        same confirmation. Once the sender is
+        unsubscribed, a line at the top of the thread says "Unsubscribed on <date>", or "Still receiving
+        after unsubscribing on <date>" with **Mute** and **Report spam**, and the "⋯" offers **Mute
+        sender** or **Unmute sender**.
+    hash: 92a6a55dce60fba5
   /views/channel-view/albums:
     title: Albums
     kind: heading
@@ -717,7 +725,8 @@ sections:
     raw: |
       ## Graph settings
 
-      - **Map** opens from the rail's top section (see [graph.md](graph.md#in-the-channel-rail));
+      - **Map** opens from the rail's top section (see [graph.md](graph.md#in-the-channel-rail)); how
+        its people, photos and live layers merge is in [graph.md](graph.md#layers);
         Graph's people facts are also found by hub search (see [Hub search](#hub-search)); everything
         else Graph shows is on the contact profile, the person view and the hub (see
         [graph.md](graph.md#on-the-profile)).
@@ -727,6 +736,10 @@ sections:
           Graph's data**;
         - one row per registered source, grouped, with what it reads, "Contacts nothing" or the hosts it
           contacts, what it needs, its switch, and **Forget** (what was learned from it);
+          **Find exact addresses on the map** (Location) is the one source that is off until the user
+          agrees, and its row says that each contact's address text goes to the phone's geocoding
+          service (Google, through Google Play services); the Map asks about it once (see
+          [graph.md](graph.md#exact-addresses));
         - **Your city**, typed or from **Use my location** (see [graph.md](graph.md#in-town-and-trips));
         - the people hidden from Graph, each with **Show again**;
         - **Calendar feeds**: the ICS links the user added, each with its host and last fetch, **Add** and
@@ -738,7 +751,7 @@ sections:
       - While Graph is on, hub rows can be **lifted** by a moment and carry a story ring, the filter
         chips gain **Moments**, and the person view shows moments in its timeline and a story ring on its
         header picture (see [graph.md](graph.md#moments)).
-    hash: 7079db7404d32c6d
+    hash: ce20c630b982c3bb
   /views/hub-list:
     title: Hub list
     kind: heading
@@ -790,7 +803,12 @@ sections:
         alone separates them.
       - A person row shows the person's picture and name; a group or standalone row shows the
         conversation's; a Marketplace row shows the listing as described in
-        [Marketplace threads](#marketplace-threads).
+        [Marketplace threads](#marketplace-threads). An email thread that is not a person's and has no
+        picture of its own (a newsletter, a no-reply notification, a thread with several people) shows
+        the picture of the sender of its newest message not from the user, as their person shows it
+        (contact or network photo, else sender logo, see
+        [sender-logos.md](sender-logos.md#picture-priority)), else letters. The chat view's header
+        shows the same picture.
       - Person names show in full (see [people.md](people.md#person-name-and-picture)) on hub rows, in the
         person view's and channel view's headers and in the contact profile, ellipsized only when the
         space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
@@ -804,7 +822,7 @@ sections:
         [Reminders and snooze](#reminders-and-snooze)).
       - Tapping a row's picture selects the row and starts [multi-select](#multi-select); tapping the
         rest of the row opens it.
-    hash: d898516ec18b2aac
+    hash: dec5a326c122b54a
   /views/hub-list/archive:
     title: Archive
     kind: heading
@@ -1223,6 +1241,10 @@ sections:
           ones from every row and leaves the half-checked ones as they are.
         - **Profile…**, when the user has a custom profile, assigns every selected row to the picked
           profile, or **Automatic** returns them to automatic.
+        - **Unsubscribe…**, while a selected row is an email thread: one confirmation for every distinct
+          sender of the selected email threads that offers Unsubscribe (see
+          [email.md](email.md#several-senders-at-once)); nothing is sent before it is confirmed. Its
+          snackbar says "Unsubscribed from 3 senders", and has no Undo.
         - **Delete chats…**, only when every selected row has Delete chat… on its own menu (a single chat
           conversation). The confirmation states the count, and how many are deleted on their network
           and how many only on this device; nothing is deleted before it is confirmed.
@@ -1233,7 +1255,7 @@ sections:
         For Archive, Unarchive, Mute, Unmute, Pin, Unpin, Unsnooze and Labels the snackbar offers
         **Undo**, which restores each row's previous state. When some rows fail, the snackbar says how
         many.
-    hash: 812a8ab0be6ee71a
+    hash: a12a0907c000f812
   /views/hub-list/network-branding:
     title: Network branding
     kind: heading
@@ -1810,11 +1832,19 @@ sections:
       - **Google Photos**: a Google Photos export email's thread shows an export chip in the hub and an
         import bar pinned at the top of its conversation (see
         [google-photos.md](google-photos.md#in-the-emails-conversation)).
+      - **The Takeout browser** (see [google-photos.md](google-photos.md#the-takeout-browser)): Google's
+        page under a guide panel with four steps (Sign in to Google, Confirm the account, Handing parts to
+        most…, Safe to close), each done, active or still to come; **Confirm account** and **Pick
+        another** inline; the parts handed over as a bar; the overall line "Part 2 of 6 · 1.4 of 50 GB ·
+        1,240 photos" with expandable **Details**; **Cancel**, which asks "Stop importing?" with **Stop
+        all**, **Keep downloading** and **Back**; and, once every part is handed over, **Continue in
+        background**, with **Cancel** in the overflow. The panel shrinks to a slim bar while the keyboard
+        is up.
       - **Google Photos**: opens the Google Photos screen (see
         [google-photos.md](google-photos.md#settings)): the export card when an export is ready, the
         import status, Wi-Fi only, the watched folder, Import now, Import an export file…, Delete after
         reading, Match photos on this phone, Forget Google Photos data and the privacy note.
-    hash: 24bb16f7ea1aa3b5
+    hash: 3bb7d2b2fe3dae0e
   /views/person-view:
     title: Person view
     kind: heading

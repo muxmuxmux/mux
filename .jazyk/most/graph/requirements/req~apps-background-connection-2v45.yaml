@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-background-connection-2v45
+statement: When the phone's network changes, when it leaves Doze and when the screen turns on, the core sends a keepalive on each chat connection that can take one (WhatsApp, Messenger's encrypted chat, Signal's `/v1/keepalive` and Telegram's plain ping).
+entities:
+- ent:core
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/background-connection-android
+  quote: |-
+    - When the phone's network changes, when it leaves Doze and when the screen turns on, the core sends
+      a keepalive on each chat connection that can take one (WhatsApp, Messenger's encrypted chat,
+      Signal's `/v1/keepalive` (see [chat-networks.md](chat-networks.md#signal-p1)) and Telegram's plain
+      ping; see [chat-networks.md](chat-networks.md#telegram-keepalive));

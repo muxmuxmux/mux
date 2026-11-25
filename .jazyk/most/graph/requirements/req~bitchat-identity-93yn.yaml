@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-identity-93yn
+statement: The Bitchat peer ID is the first 8 bytes of the SHA-256 of the Noise static public key, and stays stable for as long as the identity exists.
+entities:
+- ent:bitchat-local-identity
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/identity
+  quote: |-
+    The peer ID is the first 8 bytes of the SHA-256 of the Noise static public key. It is stable for
+      as long as the identity exists.

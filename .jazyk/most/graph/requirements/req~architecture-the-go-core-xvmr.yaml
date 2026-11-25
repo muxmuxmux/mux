@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-the-go-core-xvmr
+statement: The bump script keeps a branch-commit pin's commit, moving it only when given a new one, and rebuilds and tests that connector with the rest.
+entities:
+- ent:bridge-connectors
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core
+  quote: The bump script keeps that commit, or moves it only when given a new one, and rebuilds and tests it with the rest.

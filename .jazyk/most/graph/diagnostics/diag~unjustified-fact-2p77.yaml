@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:outbound-message-blasts-g8sf
 message: 'req:outbound-message-blasts-g8sf is unjustified: its quote names outbound.md#/outbound-features-p2/message-blasts, which no longer exists'
+lifecycle: resolved

@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-what-the-user-sees-ebjr
+statement: A Nearby indicator showing how many peers are in range appears on the Bitchat account and in the header of every Bitchat conversation.
+entities:
+- ent:bitchat
+- ent:account
+- ent:conversation
+- ent:bitchat-peer
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/what-the-user-sees
+  quote: |-
+    - A **Nearby** indicator shows how many peers are in range: on the Bitchat account and in the header
+      of every Bitchat conversation.

@@ -364,3 +364,16 @@ sections:
       way. A poll that waits runs on the next allowed pass; nothing is skipped. The time of the last poll
       pass is kept, so a restart of `most` does not start a pass before the 30 minutes are up.
     hash: 3b995a05285c347c
+coverage:
+  /battery:
+    state: covered
+    note: Opening sentence (wake-ups cost battery) is motivation; req:battery-axc2 (wake policy in core), req:battery-29pa (policy decides per kind with reason), req:battery-zt84 (Settings screen shows policy).
+    claimedBy: g4
+  /battery/kinds-of-wake-up:
+    state: covered
+    note: req:battery-kinds-of-wake-up-0dpe (three kinds), -ga91 (exact schedules), -dy9c (connection check), -wmtp (polls).
+    claimedBy: g4
+  /battery/the-cap:
+    state: covered
+    note: req:battery-the-cap-7nyw (10-minute cap or lower Longest interval), req:battery-the-cap-7xqs (dropped connection catches up within cap).
+    claimedBy: g4

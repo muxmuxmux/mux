@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-events-in-1cd3
+statement: 'Tapping an event''s row opens its thread: the person view, the group, or for a standalone event its channel view.'
+entities:
+- ent:hub-list
+- ent:person-view
+- ent:channel-view
+- ent:thread
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/events-in-threads
+  quote: |-
+    Tapping the row opens that thread: the person view, the group, or for a standalone event its
+      channel view.

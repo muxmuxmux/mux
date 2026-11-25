@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:apps-background-connection-0d9j~req:architecture-the-source-gv84
+verdict: consistent
+statements:
+  req:apps-background-connection-0d9j: 73c520346887a812
+  req:architecture-the-source-gv84: 664d982cdb458b99

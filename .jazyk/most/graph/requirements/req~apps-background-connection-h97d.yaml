@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-background-connection-h97d
+statement: A connection ending in a sign-in error (`BAD_CREDENTIALS`, `LOGGED_OUT`) is not reconnected automatically and waits for the user to log in again.
+entities:
+- ent:core
+sources:
+- doc: apps.md
+  section: /apps/android-app/background-connection-android
+  quote: |-
+    A
+      sign-in error (`BAD_CREDENTIALS`, `LOGGED_OUT`) waits for the user to log in again.

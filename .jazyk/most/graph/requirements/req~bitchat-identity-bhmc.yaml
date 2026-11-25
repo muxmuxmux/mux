@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-identity-bhmc
+statement: Both Bitchat identity keys live only in the secret store.
+entities:
+- ent:bitchat-local-identity
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/identity
+  quote: |-
+    Both live only in the secret store
+      ([data-model.md](data-model.md)).

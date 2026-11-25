@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-battery-mke2
+statement: The battery cost of Bitchat Always mode is measured on the test phone before Always mode is recommended.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/battery
+  quote: The battery cost of Always mode is measured on the test phone before it is recommended.

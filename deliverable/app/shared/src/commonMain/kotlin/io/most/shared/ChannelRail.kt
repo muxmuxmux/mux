@@ -215,7 +215,12 @@ data class RailViewState(
     val requestCount: Int = 0,
     /** Whether any Google Photos person exists. */
     val photos: Boolean = false,
+    /** How many people share a live location with the user now: the Map entry's live dot. */
+    val live: Int = 0,
 )
+
+/** Whether the Map entry carries the green live dot (views.md "Channel rail"). */
+fun railMapLive(s: RailViewState): Boolean = s.graphOn && s.live > 0
 
 /** The rail's top entries that show now, in order (views.md "Channel rail"). */
 fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
@@ -397,8 +402,10 @@ fun ChannelRail(
                     RailView.Requests -> views.requestCount
                     else -> 0 // Archived and Muted never badge the rail
                 }
-                RailEntry(v.label, null, isSelected, badge, icon = railViewIcon(v), modifier = mod, onLongClick = enterEdit,
-                    eye = eye(key), rotation = wiggle, enabled = !editing) {
+                // The Map entry: a green live dot and "Map · 2 live" while anyone shares a live location.
+                val live = v == RailView.Map && railMapLive(views)
+                RailEntry(if (v == RailView.Map) railMapLabel(views.live) else v.label, null, isSelected, badge, icon = railViewIcon(v),
+                    modifier = mod, onLongClick = enterEdit, eye = eye(key), rotation = wiggle, enabled = !editing, live = live) {
                     when {
                         v == RailView.Inbox -> onPick(null)
                         c != null -> onPick(c)
@@ -613,7 +620,7 @@ class RailEye(val hidden: Boolean, val onToggle: () -> Unit)
 fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, color: String? = null,
     icon: ImageVector? = null, tag: String? = null, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null,
     eye: RailEye? = null, rotation: Float = 0f, dim: Boolean = false, enabled: Boolean = true,
-    header: Boolean? = null, small: Boolean = false, slot: Dp = RailWidth, onClick: () -> Unit) {
+    header: Boolean? = null, small: Boolean = false, slot: Dp = RailWidth, live: Boolean = false, onClick: () -> Unit) {
     val tile = if (small) RailMemberTile else RailTile
     val glyph = if (small) 18 else 22
     val corner = RoundedCornerShape(if (small) 10.dp else 12.dp)
@@ -645,6 +652,7 @@ fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, c
                 else NetworkIcon(network, glyph)
             }
             if (unread > 0) RailCount(unread, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
+            else if (live) RailLiveDot(Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-5).dp))
             if (header != null) RailChevron(header, Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 4.dp))
             if (eye != null) {
                 Box(Modifier.align(Alignment.TopStart).offset(x = (-4).dp, y = (-4).dp).size(18.dp).clip(CircleShape)

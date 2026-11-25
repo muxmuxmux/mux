@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-background-connection-3qft
+statement: The core writes the phone's state (screen, Doze, power saving, charging, network) to the diagnostic log each time it changes.
+entities:
+- ent:core
+sources:
+- doc: apps.md
+  section: /apps/android-app/background-connection-android
+  quote: |-
+    - The core writes the phone's state (screen, Doze, power saving, charging, network) to the
+      diagnostic log each time it changes, so a dropped connection can be matched to what the phone was
+      doing (see [login-and-health.md](login-and-health.md)).

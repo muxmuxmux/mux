@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:email-oauth-ck3d
 message: 'req:email-oauth-ck3d is unjustified: its quote names email.md#/email/gmail-p1/oauth, which no longer exists'
+lifecycle: resolved

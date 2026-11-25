@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,8 +80,24 @@ expect fun writeSquareCrop(path: String, left: Float, top: Float, width: Float, 
  */
 data class FaceBox(val cx: Float, val cy: Float, val size: Float)
 
+/**
+ * The face a phone photo gives a Google Photos person as their picture (google-photos.md "Every
+ * Google Photos name is a person"), from the [faces] detection found, largest first, and how many
+ * people are [tagged] in it: alone, the largest face; in a group photo only a single face found
+ * (the others out of the frame), never a guess among several faces.
+ */
+fun faceForPicture(tagged: Int, faces: List<FaceBox>): FaceBox? = when {
+    faces.isEmpty() -> null
+    tagged <= 1 -> faces.first()
+    faces.size == 1 -> faces.single()
+    else -> null
+}
+
 /** The largest face in the upright image at [path], or null when none is found or detection is unavailable. */
 expect suspend fun findFace(path: String): FaceBox?
+
+/** Every face in the upright image at [path], largest first; empty when none is found or detection is unavailable. */
+expect suspend fun findFaces(path: String): List<FaceBox>
 
 /** Copies a picture the app may read by its content URI into the app's cache for cropping; null when it cannot. */
 expect fun copyContentPhoto(uri: String): String?
@@ -131,11 +149,101 @@ private fun maxOffset(imagePx: Int, other: Int, view: Float, zoom: Float): Float
     return ((imagePx * scale - view) / 2f).coerceAtLeast(0f)
 }
 
+/** A face's ring on the crop screen: its centre and radius in viewport px. */
+data class FaceRing(val x: Float, val y: Float, val r: Float)
+
+/** Where [face] of an image of [w]×[h] px shows in a square viewport of [view] px at [zoom], moved by ([ox], [oy]). */
+fun faceRing(w: Int, h: Int, view: Float, zoom: Float, ox: Float, oy: Float, face: FaceBox): FaceRing {
+    val scale = view / minOf(w, h) * zoom
+    val left = view / 2f + ox - w * scale / 2f
+    val top = view / 2f + oy - h * scale / 2f
+    return FaceRing(left + face.cx * w * scale, top + face.cy * h * scale, face.size * minOf(w, h) * scale * 0.6f)
+}
+
+/** The index of the face whose ring holds the tap at ([x], [y]) viewport px, the nearest when rings overlap; null for none. */
+fun faceAt(w: Int, h: Int, view: Float, zoom: Float, ox: Float, oy: Float, faces: List<FaceBox>, x: Float, y: Float): Int? =
+    faces.indices.map { it to faceRing(w, h, view, zoom, ox, oy, faces[it]) }
+        .map { (i, r) -> Triple(i, (r.x - x) * (r.x - x) + (r.y - y) * (r.y - y), r.r * r.r) }
+        .filter { it.second <= it.third }
+        .minByOrNull { it.second }?.first
+
+/**
+ * The crop a group photo of [w]×[h] px gives when the user picks face [chosen] among the [faces]
+ * detection found (views.md "Choose photo"): that face framed with a margin, as with a solo photo;
+ * null when there is no such face. It does not depend on the viewport's size.
+ */
+fun faceCrop(w: Int, h: Int, faces: List<FaceBox>, chosen: Int): CropRect? {
+    val face = faces.getOrNull(chosen) ?: return null
+    val view = 1000f
+    val (zoom, ox, oy) = faceFraming(w, h, view, face)
+    return cropRect(w, h, view, zoom, ox, oy)
+}
+
+/** How many Google Photos photos Choose photo shows before Show all. */
+const val GPHOTOS_SHOWN = 12
+
+/** One tile, header or button of the Choose photo grid. */
+sealed interface PhotoOption {
+    val key: String
+
+    /** A picture the person already has from one of their identities. */
+    data class Network(val candidate: PhotoCandidate) : PhotoOption { override val key get() = candidate.key }
+    /** A sender logo, or Initials. */
+    data class Logo(val tile: LogoTile) : PhotoOption { override val key get() = tile.key }
+    /** The user's own photo, while it is the current choice. */
+    data object Own : PhotoOption { override val key get() = "own" }
+    data object Automatic : PhotoOption { override val key get() = "auto" }
+    data object GooglePhotosHeader : PhotoOption { override val key get() = "gphotos-header" }
+    data class GooglePhoto(val photo: GPhotosLocalPhoto) : PhotoOption { override val key get() = "gp:" + photo.uri }
+    data class ShowAll(val total: Int) : PhotoOption { override val key get() = "gphotos-all" }
+}
+
+/**
+ * The Choose photo grid in order (views.md "Choose photo"): the pictures the person already has
+ * (identity pictures, then sender logos), the user's own photo while it is chosen, Automatic,
+ * Initials, then From Google Photos: solo photos before group photos, each newest first, the first
+ * [GPHOTOS_SHOWN] unless [showAll], then Show all.
+ */
+fun choosePhotoOptions(
+    candidates: List<PhotoCandidate>,
+    logoTiles: List<LogoTile>,
+    ownPhoto: Boolean,
+    googlePhotos: List<GPhotosLocalPhoto>,
+    showAll: Boolean = false,
+): List<PhotoOption> {
+    val initials = logoKey("initials")
+    val out = mutableListOf<PhotoOption>()
+    candidates.mapTo(out) { PhotoOption.Network(it) }
+    logoTiles.filter { it.key != initials }.mapTo(out) { PhotoOption.Logo(it) }
+    if (ownPhoto) out += PhotoOption.Own
+    out += PhotoOption.Automatic
+    logoTiles.filter { it.key == initials }.mapTo(out) { PhotoOption.Logo(it) }
+    val photos = googlePhotos.distinctBy { it.uri }
+        .sortedWith(compareBy<GPhotosLocalPhoto> { it.group }.thenByDescending { it.taken })
+    if (photos.isNotEmpty()) {
+        out += PhotoOption.GooglePhotosHeader
+        val shown = if (showAll) photos else photos.take(GPHOTOS_SHOWN)
+        shown.mapTo(out) { PhotoOption.GooglePhoto(it) }
+        if (shown.size < photos.size) out += PhotoOption.ShowAll(photos.size)
+    }
+    return out
+}
+
+/** A Google Photos tile's label: its city and date, and for a group photo how many people are tagged. */
+fun googlePhotoLabel(g: GPhotosLocalPhoto): String {
+    val line = listOf(g.city, shortDate(g.taken)).filter { it.isNotBlank() }.joinToString(" · ")
+    return if (g.group) "$line\n${g.tagged} people" else line
+}
+
+/** A photo open on the crop screen: the faces found, the one it starts framed on, and whether the faces are ringed. */
+private data class Cropping(val path: String, val faces: List<FaceBox> = emptyList(), val start: FaceBox? = null, val rings: Boolean = false)
+
 /**
  * The Choose photo screen. [current] is the chosen candidate key, "" for Automatic, or null with
  * [ownPhoto] set for a photo of the user's own. [onPick] gets a candidate key, "" for Automatic;
  * [onOwn] gets the cropped file. A person's picker also offers [logoTiles] (sender-logos.md), with
- * the website-icon risk note under the grid when [riskNote].
+ * the website-icon risk note under the grid when [riskNote], and every photo of the person on the phone
+ * from Google Photos, [googlePhotos].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -154,8 +262,8 @@ fun ChoosePhotoDialog(
 ) {
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
-    var cropping by remember { mutableStateOf<String?>(null) }
-    var face by remember { mutableStateOf<FaceBox?>(null) }
+    var cropping by remember { mutableStateOf<Cropping?>(null) }
+    var showAll by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     fun run(block: suspend () -> Unit) {
         if (busy) return
@@ -169,15 +277,15 @@ fun ChoosePhotoDialog(
         when {
             f == null -> {}
             !f.mime.startsWith("image/") -> error = "Pick a photo, not a video."
-            else -> { face = null; cropping = f.path }
+            else -> cropping = Cropping(f.path)
         }
     }, onError = { error = it })
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
-            val path = cropping
-            if (path != null) {
-                CropPhoto(path, face, onCancel = { cropping = null }, onDone = { out -> cropping = null; run { onOwn(out) } }, onError = { error = it; cropping = null })
+            val crop = cropping
+            if (crop != null) {
+                CropPhoto(crop, title, onCancel = { cropping = null }, onDone = { out -> cropping = null; run { onOwn(out) } }, onError = { error = it; cropping = null })
                 return@Surface
             }
             Scaffold(topBar = {
@@ -194,56 +302,38 @@ fun ChoosePhotoDialog(
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 6.dp)) }
                     LazyVerticalGrid(GridCells.Adaptive(96.dp), modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item(key = "auto") {
-                            // The best network picture, whichever it is at the time.
-                            Tile("Automatic", selected = current == "", onClick = { run { onPick("") } }) {
-                                Avatar(title, "", "", api, size = 72)
-                            }
-                        }
-                        if (current == null && ownPhoto.isNotBlank()) {
-                            item(key = "own") {
-                                Tile("Your photo", selected = true, onClick = onDismiss) { Avatar(title, "", ownPhoto, api, size = 72) }
-                            }
-                        }
-                        items(candidates, key = { it.key }) { c ->
-                            Tile(c.label, selected = current == c.key, onClick = { run { onPick(c.key) } }) {
-                                Avatar(c.label, c.network, c.avatar, api, size = 72)
-                            }
-                        }
-                        // A person's solo photos on the phone, from Google Photos (google-photos.md "Avatars"):
-                        // copied for cropping, framed on the face on-device detection finds.
-                        if (googlePhotos.isNotEmpty()) {
-                            item(key = "gphotos-header", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                                Text("From Google Photos", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-                            }
-                        }
-                        items(googlePhotos, key = { "gp:" + it.uri }) { g ->
-                            Tile(listOf(g.city, shortDate(g.taken)).filter { it.isNotBlank() }.joinToString(" · "), selected = false, onClick = {
-                                if (!busy) scope.launch {
-                                    busy = true
-                                    try {
-                                        val copy = withContext(Dispatchers.Default) { copyContentPhoto(g.uri) }
-                                        if (copy == null) error = "Could not open this photo" else {
-                                            face = findFace(copy)
-                                            cropping = copy
-                                        }
-                                    } finally { busy = false }
+                        val options = choosePhotoOptions(candidates, logoTiles, current == null && ownPhoto.isNotBlank(), googlePhotos, showAll)
+                        items(options, key = { it.key }, span = { o ->
+                            GridItemSpan(if (o is PhotoOption.GooglePhotosHeader || o is PhotoOption.ShowAll) maxLineSpan else 1)
+                        }) { o ->
+                            when (o) {
+                                is PhotoOption.Network -> Tile(o.candidate.label, selected = current == o.key, onClick = { run { onPick(o.key) } }) {
+                                    Avatar(o.candidate.label, o.candidate.network, o.candidate.avatar, api, size = 72)
                                 }
-                            }) { Avatar(g.city, "", "mxc://most.local/" + g.uri, api, size = 72) }
-                        }
-                        // Sender logos and initials (views.md "Choose photo").
-                        items(logoTiles, key = { it.key }) { l ->
-                            val label = when (l.state) {
-                                "loading" -> l.label + "\nLoading…"
-                                "none" -> l.label + "\nNo icon"
-                                else -> l.label
-                            }
-                            Tile(label, selected = current == l.key, onClick = { if (l.selectable) run { onPick(l.key) } }) {
-                                Box(contentAlignment = Alignment.BottomEnd) {
-                                    // Initials and an icon still loading show the person's initial.
-                                    Avatar(title, "", l.avatar, api, size = 72)
-                                    if (l.verified) VerifiedBadge(22)
+                                is PhotoOption.Logo -> LogoTileView(api, title, o.tile, current) { run { onPick(o.key) } }
+                                PhotoOption.Own -> Tile("Your photo", selected = true, onClick = onDismiss) { Avatar(title, "", ownPhoto, api, size = 72) }
+                                // The best network picture, whichever it is at the time.
+                                PhotoOption.Automatic -> Tile("Automatic", selected = current == "", onClick = { run { onPick("") } }) {
+                                    Avatar(title, "", "", api, size = 72)
                                 }
+                                PhotoOption.GooglePhotosHeader ->
+                                    Text("From Google Photos", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                                // Every photo of the person on the phone (google-photos.md "Avatars"), copied for
+                                // cropping: a solo photo framed on its face, a group photo's faces ringed to pick from.
+                                is PhotoOption.GooglePhoto -> Tile(googlePhotoLabel(o.photo), selected = false, onClick = {
+                                    if (!busy) scope.launch {
+                                        busy = true
+                                        try {
+                                            val g = o.photo
+                                            val copy = withContext(Dispatchers.Default) { copyContentPhoto(g.uri) }
+                                            if (copy == null) error = "Could not open this photo" else {
+                                                val faces = findFaces(copy)
+                                                cropping = Cropping(copy, faces, faceForPicture(g.tagged, faces), rings = g.group && faces.size > 1)
+                                            }
+                                        } finally { busy = false }
+                                    }
+                                }) { Avatar(o.photo.city, "", "mxc://most.local/" + o.photo.uri, api, size = 72) }
+                                is PhotoOption.ShowAll -> TextButton(onClick = { showAll = true }) { Text("Show all (${o.total})") }
                             }
                         }
                     }
@@ -253,6 +343,23 @@ fun ChoosePhotoDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+/** A sender-logo or Initials tile (views.md "Choose photo"). */
+@Composable
+private fun LogoTileView(api: Api, title: String, l: LogoTile, current: String?, onPick: () -> Unit) {
+    val label = when (l.state) {
+        "loading" -> l.label + "\nLoading…"
+        "none" -> l.label + "\nNo icon"
+        else -> l.label
+    }
+    Tile(label, selected = current == l.key, onClick = { if (l.selectable) onPick() }) {
+        Box(contentAlignment = Alignment.BottomEnd) {
+            // Initials and an icon still loading show the person's initial.
+            Avatar(title, "", l.avatar, api, size = 72)
+            if (l.verified) VerifiedBadge(22)
         }
     }
 }
@@ -272,14 +379,21 @@ private fun Tile(label: String, selected: Boolean, onClick: () -> Unit, picture:
     }
 }
 
-/** The crop screen: drag to move, pinch to zoom, a square frame with a circle guide. */
+/**
+ * The crop screen: drag to move, pinch to zoom, a square frame with a circle guide. It starts framed
+ * on [crop]'s start face; with rings, a group photo's faces are drawn and tapping one frames it.
+ */
 @Composable
-private fun CropPhoto(path: String, face: FaceBox?, onCancel: () -> Unit, onDone: (String) -> Unit, onError: (String) -> Unit) {
+private fun CropPhoto(crop: Cropping, name: String, onCancel: () -> Unit, onDone: (String) -> Unit, onError: (String) -> Unit) {
+    val path = crop.path
+    val face = crop.start
     val image by produceState<ImageBitmap?>(null, path) { value = withContext(Dispatchers.Default) { loadImageUpright(path, 2048) } }
     var zoom by remember { mutableFloatStateOf(1f) }
     var ox by remember { mutableFloatStateOf(0f) }
     var oy by remember { mutableFloatStateOf(0f) }
     var viewPx by remember { mutableFloatStateOf(0f) }
+    var picked by remember(crop) { mutableStateOf(crop.faces.indexOf(face).takeIf { it >= 0 && crop.rings }) }
+    val ringColor = MaterialTheme.colorScheme.primary
     val scope = rememberCoroutineScope()
     PlatformBackHandler(enabled = true, onBack = onCancel)
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -304,6 +418,14 @@ private fun CropPhoto(path: String, face: FaceBox?, onCancel: () -> Unit, onDone
                         ox = (ox + pan.x).coerceIn(-mx, mx)
                         oy = (oy + pan.y).coerceIn(-my, my)
                     }
+                }.pointerInput(img, crop) {
+                    // A group photo: tapping a ringed face frames the crop on it.
+                    if (crop.rings) detectTapGestures { tap ->
+                        val view = size.width.toFloat()
+                        val i = faceAt(img.width, img.height, view, zoom, ox, oy, crop.faces, tap.x, tap.y) ?: return@detectTapGestures
+                        val (z, x, y) = faceFraming(img.width, img.height, view, crop.faces[i])
+                        zoom = z; ox = x; oy = y; picked = i
+                    }
                 }) {
                     viewPx = size.width
                     val scale = size.width / minOf(img.width, img.height) * zoom
@@ -314,10 +436,15 @@ private fun CropPhoto(path: String, face: FaceBox?, onCancel: () -> Unit, onDone
                         dstSize = IntSize(w.toInt(), h.toInt()))
                     // The circle the avatar shows, over a light dim outside it.
                     drawCircle(Color.White, radius = size.width / 2 - 2f, center = Offset(size.width / 2, size.height / 2), style = Stroke(width = 3f))
+                    if (crop.rings) crop.faces.forEachIndexed { i, f ->
+                        val r = faceRing(img.width, img.height, size.width, zoom, ox, oy, f)
+                        drawCircle(if (i == picked) ringColor else Color.White.copy(alpha = 0.8f), radius = r.r, center = Offset(r.x, r.y),
+                            style = Stroke(width = if (i == picked) 5f else 3f))
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Text("Drag to move, pinch to zoom.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (crop.rings) "Tap the face of $name, or drag to move and pinch to zoom." else "Drag to move, pinch to zoom.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

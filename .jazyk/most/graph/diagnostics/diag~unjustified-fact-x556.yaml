@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:email-oauth-8cz9
 message: 'req:email-oauth-8cz9 is unjustified: its quote names email.md#/email/gmail-p1/oauth, which no longer exists'
+lifecycle: resolved

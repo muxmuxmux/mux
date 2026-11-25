@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-privacy-875k
+statement: The Bitchat privacy disclosure states that the peer ID is stable and announcements carry the nickname and public keys in clear text, so a listener can recognise the device across places and times.
+entities:
+- ent:most
+- ent:bitchat
+- ent:bitchat-local-identity
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/privacy
+  quote: |-
+    - The peer ID is stable and announcements carry the nickname and public keys in clear text, so a
+      listener can recognise the device across places and times.

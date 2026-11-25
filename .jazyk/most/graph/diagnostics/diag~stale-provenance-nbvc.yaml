@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:dedup-priority-32gz
 message: req:dedup-priority-32gz's quote no longer locates in dedup.md#/deduplication/priority
+lifecycle: resolved

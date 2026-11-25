@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:data-model-item-2t54~req:data-model-item-xz3r
-verdict: consistent
-statements:
-  req:data-model-item-2t54: 9c96de0a63574afb
-  req:data-model-item-xz3r: add1d17ff610782e

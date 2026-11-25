@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-deqc
+statement: The phone's calendar source is P1, pulled forward at the user's request.
+entities:
+- ent:android-calendar-source
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings
+  quote: The phone's calendar is P1, pulled forward at the user's request.

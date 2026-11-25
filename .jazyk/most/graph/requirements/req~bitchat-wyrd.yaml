@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-wyrd
+statement: most does not touch the Bluetooth radio for Bitchat until the user turns Bitchat on in Accounts.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh
+  quote: |-
+    Nothing touches the radio until the user turns it on in
+    Accounts.

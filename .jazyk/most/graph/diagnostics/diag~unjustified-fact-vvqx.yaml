@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:views-bubbles-and-reply-d0hr
 message: 'req:views-bubbles-and-reply-d0hr is unjustified: its quote names views.md#/views/person-view/bubbles-and-reply, which no longer exists'
+lifecycle: resolved

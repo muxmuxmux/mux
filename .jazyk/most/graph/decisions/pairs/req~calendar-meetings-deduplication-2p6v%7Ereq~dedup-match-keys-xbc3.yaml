@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:calendar-meetings-deduplication-2p6v~req:dedup-match-keys-xbc3
+verdict: consistent
+statements:
+  req:calendar-meetings-deduplication-2p6v: 9d4da32ec34782cc
+  req:dedup-match-keys-xbc3: ad234d8744ae09f8

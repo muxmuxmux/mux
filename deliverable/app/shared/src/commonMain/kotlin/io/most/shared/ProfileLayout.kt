@@ -78,6 +78,24 @@ fun profileSections(c: ProfileContent): List<ProfileSection> = ProfileSection.en
     }
 }
 
+/**
+ * Whether the person can be written to (views.md "Contact profile"): a 1:1 or email thread, one of
+ * their email addresses, or a network where a 1:1 can be started. A person known only from Google
+ * Photos has none of these.
+ */
+fun canMessage(p: PersonDetail, emails: List<EmailAddressOption>): Boolean =
+    !p.isSelf && (p.channels.isNotEmpty() || emails.isNotEmpty() || p.newChats.any { it.available })
+
+/**
+ * Where opening a person lands (views.md "Opening a person"): the person view while there is a way
+ * to message them, else their contact profile, so nobody lands on an empty chat.
+ */
+fun personEntryScreen(p: PersonDetail, emails: List<EmailAddressOption>): Screen =
+    if (canMessage(p, emails)) Screen.Person(p.id) else Screen.Profile(p.id)
+
+/** The person view's state with no chat to show and no way to write: "No chats with Alice yet". */
+fun noChatsLine(name: String): String = "No chats with ${name.substringBefore(' ').ifBlank { "this person" }} yet"
+
 /** An item of the profile's ⋮ menu (views.md "Profile menu"). */
 enum class ProfileAction(val label: String) {
     Pin("Pin"), Unpin("Unpin"), AllActivity("All activity"),

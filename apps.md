@@ -149,7 +149,8 @@ disclaimer.
   drawables generated from the app's glyph set by `deliverable/scripts/gen-network-icons.py`.
 - **Avatars:** the sender's picture is the one the app shows for them: their chosen, contact or
   network photo, else their sender logo (see [sender-logos.md](sender-logos.md#picture-priority)),
-  else the app's letter avatar: the first letter in bold on the theme's secondary container colour,
+  else the app's letter avatar: the first letter (a phone number's last 3 digits, see
+  [views.md](views.md#hub-list)) in bold on the theme's secondary container colour,
   as the in-app avatar draws it, in the phone's light or dark theme. In a one-to-one chat the chat's
   picture is the sender's. A one-time code's notification shows its sender's picture too.
 - The sender's picture and a group's picture carry

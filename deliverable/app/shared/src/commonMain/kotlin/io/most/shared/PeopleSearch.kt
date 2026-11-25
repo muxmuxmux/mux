@@ -330,6 +330,11 @@ fun PeopleResultRow(api: Api, p: PeopleRow, onOpenPerson: (Long) -> Unit, onOpen
                             }) { Text(if (busy) "Starting…" else "Message") }
                         }
                     }
+                    if (d.channels.isEmpty() && d.newChats.isEmpty()) {
+                        // Known only from Google Photos, say: nothing to open, the profile instead.
+                        Text(noChatsLine(d.displayName), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     TextButton(onClick = { onOpenPerson(p.id) }) { Text("View contact") }
                 }
             }
@@ -484,6 +489,10 @@ fun provenanceText(sources: List<IdentitySource>, network: String): String? {
             "friend" -> "$name friend"
             "member" -> "Member of your $name workspace"
             "photo" -> "Named in your Google Photos"
+            // GitHub's people pass (github.md "Who becomes an identity").
+            "collaborator" -> "Co-contributor on GitHub"
+            "team" -> "In your team on GitHub"
+            "org_member" -> "Member of an organization on GitHub"
             else -> "In your $name contacts"
         }
         else -> null

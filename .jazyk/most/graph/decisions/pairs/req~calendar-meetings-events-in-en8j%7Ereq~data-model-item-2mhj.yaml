@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:calendar-meetings-events-in-en8j~req:data-model-item-2mhj
+verdict: consistent
+statements:
+  req:calendar-meetings-events-in-en8j: 42831204bae78108
+  req:data-model-item-2mhj: 816b480e6a40233b

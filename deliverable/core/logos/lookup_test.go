@@ -143,11 +143,12 @@ func testICO(side int) []byte {
 	return out.Bytes()
 }
 
-func TestIconLinksStayOnSite(t *testing.T) {
+// TestIconLinksHTTPSOnly: icon links on any https host count (a site's CDN); plain http never does.
+func TestIconLinksHTTPSOnly(t *testing.T) {
 	page := []byte(`<link rel="apple-touch-icon" href="/apple.png"><link rel="shortcut icon" href="https://cdn.bank.example/f.ico"><link rel="icon" href="https://bank-example.example/x.png"><link rel="icon" href="http://bank.example/insecure.png">`)
 	base, _ := url.Parse("https://www.bank.example/")
 	got := IconLinks(page, base)
-	if len(got) != 2 || got[0] != "https://www.bank.example/apple.png" || got[1] != "https://cdn.bank.example/f.ico" {
+	if len(got) != 3 || got[0] != "https://www.bank.example/apple.png" || got[1] != "https://cdn.bank.example/f.ico" || got[2] != "https://bank-example.example/x.png" {
 		t.Fatalf("links = %v", got)
 	}
 }

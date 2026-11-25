@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-event-x6s3
+statement: 'Event reminders are set on a calendar account''s settings: a global **Event reminders** switch, and a per-calendar **Remind** switch that overrides it.'
+entities:
+- ent:most
+- ent:account
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/event-reminders
+  quote: |-
+    They
+      are set on a calendar account's settings: a global **Event reminders** switch, and a **Remind**
+      switch per calendar that overrides it.

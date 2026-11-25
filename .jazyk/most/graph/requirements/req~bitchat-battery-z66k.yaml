@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-battery-z66k
+statement: Bitchat is off by default, and the default Bitchat mode runs the radio only while the app is open.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/battery
+  quote: Bitchat is off by default, and the default mode runs the radio only while the app is open.

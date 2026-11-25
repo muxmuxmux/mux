@@ -162,6 +162,10 @@ coverage:
     state: covered
     note: 'AGPL-3.0 req:readme-license-mb02; compatible library licences req:readme-license-k8tc; added lines: Settings → About links source and lists components with licences req:readme-license-8mmz; `deliverable/NOTICE` holds the same list req:readme-license-by4k.'
     claimedBy: g95
+  /most/non-goals:
+    state: covered
+    note: 'Hosted backend/relay bullet: req:readme-non-goals-tg0k; default SMS app bullet: req:chat-networks-google-messages-13kw; added broadcast bullet: req:readme-non-goals-kjz6 (revised from ''blast'' to ''broadcast'' with fresh quote).'
+    claimedBy: g104
   /most/priorities:
     state: covered
     note: 'Lead-in and bullets: "Every most feature carries a priority", "P1 features are the MVP", "P3 features are built only if wanted" (P2 value carried in the lead-in requirement). The roadmap.md link line is navigation.'

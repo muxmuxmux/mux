@@ -30,7 +30,7 @@ const (
 	AccountID = Network + ":device"
 	prefScope = "tracking"
 	// backfillVersion is bumped when detection improves enough to read the window again.
-	backfillVersion = "10"
+	backfillVersion = "11"
 	scanBatch       = 400
 )
 
@@ -775,6 +775,10 @@ func (e *Engine) Backfill(ctx context.Context) (*BackfillResult, error) {
 	}
 	keep := map[int]bool{}
 	for root, members := range groups {
+		if len(members) == 1 && all[members[0]].f.Hint != nil {
+			// A text's stage without a number only links: it is no group of its own.
+			continue
+		}
 		var ev []trk.Evidence
 		authed := false
 		var newest int64
@@ -1025,6 +1029,9 @@ func (e *Engine) match(ctx context.Context, kind string, keys []trk.Key) ([]int6
 
 // apply links one finding of one source (tracking.md "Merging"). It reports whether anything changed.
 func (e *Engine) apply(ctx context.Context, s *source, f trk.Finding, authed bool, o applyOpts) (bool, error) {
+	if f.Hint != nil && f.Kind == trk.KindDelivery && len(f.Parcels) == 0 {
+		return e.applyHint(ctx, s, f, authed, o)
+	}
 	keys := f.Keys()
 	if len(keys) == 0 {
 		return false, nil
@@ -1156,6 +1163,107 @@ func (e *Engine) apply(ctx context.Context, s *source, f trk.Finding, authed boo
 	return changed, nil
 }
 
+// applyHint links a text that states a delivery stage without a tracking number into the one
+// delivery it fits, and otherwise leaves it where it is (tracking.md "Texts"): first by a link
+// token equal to a tracking number or, with the link's store, to that store's order number; else,
+// authenticated only, by the carrier and the day. It never creates, merges or adds keys.
+func (e *Engine) applyHint(ctx context.Context, s *source, f trk.Finding, authed bool, o applyOpts) (bool, error) {
+	h := f.Hint
+	var keys []trk.Key
+	for _, t := range h.Tokens {
+		if len(t) >= 10 {
+			keys = append(keys, trk.Key{Type: "tn", Value: t})
+		}
+		if h.StoreKey != "" {
+			keys = append(keys, trk.Key{Type: "order", Value: h.StoreKey + ":" + t})
+		}
+	}
+	var ids []int64
+	if len(keys) > 0 {
+		var err error
+		if ids, err = e.match(ctx, trk.KindDelivery, keys); err != nil {
+			return false, err
+		}
+	}
+	if len(ids) > 1 {
+		// An order shipped in several parcels: only the named carrier's parcels still on their way.
+		var kept []int64
+		for _, id := range ids {
+			r, err := e.loadRow(ctx, id)
+			if err != nil || r == nil || r.card.Status == trk.StageDelivered || r.card.Status == trk.StatusCancelled {
+				continue
+			}
+			if h.Carrier != "" && !hasCarrier(&r.card, h.Carrier) {
+				continue
+			}
+			kept = append(kept, id)
+		}
+		if len(kept) != 1 {
+			return false, nil
+		}
+		ids = kept
+	}
+	if len(ids) == 0 && authed && h.Carrier != "" {
+		ids = e.matchCarrierDay(ctx, h, s.ts)
+	}
+	if len(ids) != 1 {
+		return false, nil
+	}
+	return e.link(ctx, ids[0], s, f, authed, o, false)
+}
+
+func hasCarrier(d *trk.Details, carrier string) bool {
+	for _, p := range d.Parcels {
+		if p.Carrier == carrier {
+			return true
+		}
+	}
+	return false
+}
+
+// matchCarrierDay finds the deliveries by a carrier, and by the hint's store when it names one,
+// expected or delivered on the message's own day; it answers only when exactly one fits.
+func (e *Engine) matchCarrierDay(ctx context.Context, h *trk.TextHint, ts int64) []int64 {
+	loc := e.o.Loc()
+	if loc == nil {
+		loc = time.Local
+	}
+	day := func(ms int64) string { return time.UnixMilli(ms).In(loc).Format("2006-01-02") }
+	on := day(ts)
+	rows, err := e.st().DB.QueryContext(ctx, `SELECT id, card FROM most_tracking WHERE kind = ?`, trk.KindDelivery)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		var cj string
+		if rows.Scan(&id, &cj) != nil {
+			continue
+		}
+		var d trk.Details
+		if json.Unmarshal([]byte(cj), &d) != nil || d.Status == trk.StatusCancelled || !hasCarrier(&d, h.Carrier) {
+			continue
+		}
+		if h.StoreKey != "" && d.StoreKey != h.StoreKey {
+			continue
+		}
+		fits := d.DeliveredTS > 0 && day(d.DeliveredTS) == on
+		if d.ExpectedTS > 0 {
+			end := max(d.ExpectedEnd, d.ExpectedTS)
+			fits = fits || day(d.ExpectedTS) <= on && on <= day(end)
+		}
+		if fits {
+			out = append(out, id)
+		}
+	}
+	if len(out) != 1 {
+		return nil
+	}
+	return out
+}
+
 // matchFlightNumber finds the flights with a number that depart from a day before to three days
 // after a message.
 func (e *Engine) matchFlightNumber(ctx context.Context, fnum string, ts int64) []int64 {
@@ -1277,9 +1385,18 @@ func (e *Engine) link(ctx context.Context, id int64, s *source, f trk.Finding, a
 		return false, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		// Seen before: a finding read again (a rescan) only refreshes its stored form.
-		_, err = st.DB.ExecContext(ctx, `UPDATE most_tracking_source SET finding = ? WHERE tracking_id = ? AND item_native_id = ?`, string(fj), id, s.native)
-		if err == nil && authed {
+		// Seen before: a finding read again (a rescan) only refreshes its stored form and whether
+		// it passes the authentication gate as it reads now.
+		var was bool
+		_ = st.DB.QueryRowContext(ctx, `SELECT authenticated FROM most_tracking_source WHERE tracking_id = ? AND item_native_id = ?`, id, s.native).Scan(&was)
+		_, err = st.DB.ExecContext(ctx, `UPDATE most_tracking_source SET finding = ?, authenticated = ? WHERE tracking_id = ? AND item_native_id = ?`,
+			string(fj), authed, id, s.native)
+		if err == nil && authed != was {
+			// Its item in the chat drops or gains the "Not verified" chip.
+			_, err = st.DB.ExecContext(ctx, `UPDATE most_item SET payload = json_set(payload, '$.authenticated', json(?)) WHERE native_id = ?`,
+				strconv.FormatBool(authed), fmt.Sprintf("trk/%d/%s", id, s.native))
+		}
+		if err == nil && (authed || was) {
 			_, _, err = e.recompute(ctx, id)
 		}
 		if err == nil && authed && pictureKind(f.Kind) {

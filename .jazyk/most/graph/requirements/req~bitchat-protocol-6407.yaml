@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-6407
+statement: Bitchat packets use the big-endian v1 header (14 bytes) or v2 header (16 bytes, with a 32-bit length and an optional source route), carrying the sender ID, an optional recipient ID, the payload and an optional Ed25519 signature.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    **Packets:** the v1 header (14 bytes) and the v2 header (16 bytes, 32-bit length and an optional
+      source route), big-endian, with the sender ID, an optional recipient ID, the payload and an
+      optional Ed25519 signature.

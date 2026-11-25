@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:calendar-meetings-zoom-0hh2
 message: 'req:calendar-meetings-zoom-0hh2 is unjustified: its quote names calendar-meetings.md#/calendar-and-meetings-p2/zoom, which no longer exists'
+lifecycle: resolved

@@ -37,6 +37,9 @@ const (
 	SourceContacts = "androidcontacts"
 	SourceCalendar = "calendar"
 	SourceHistory  = "history"
+	// SourceGitHub is the GitHub people pass (github.md "People from GitHub"): its state lives in
+	// each GitHub account's source state in most.db, which Graph reads.
+	SourceGitHub = "github.people"
 )
 
 // Sources is the source registry.
@@ -49,6 +52,11 @@ var Sources = []Source{
 		Reads: "The events most already holds from your phone calendar, and who attends them.",
 		Gives: "Upcoming events with your people in Today.",
 		Class: "green", Handling: "ingest", Hosts: []string{}, Needs: "Phone calendar on", DefaultOn: true},
+	{ID: SourceGitHub, Name: "GitHub people", Group: "Contacts and calendar",
+		Reads: "Through each GitHub account: your non-fork repositories and who commits, opens pull requests and reviews in them, your organizations, their members and teams, and those people's public profiles and avatars. Paced at a tenth of GitHub's limits.",
+		Gives: "Co-contributors and teammates with their profiles and pictures, and links between them.",
+		Class: "green", Handling: "ingest", Hosts: []string{"api.github.com", "avatars.githubusercontent.com"}, Needs: "GitHub, through a signed-in account",
+		DefaultOn: true, Stored: true},
 	{ID: SourceHistory, Name: "Conversation rhythm", Group: "Your messages and mail",
 		Reads: "When you and each person talked, and who wrote last. Only times and directions, never what was said.",
 		Gives: "Reconnect: people you are drifting apart from.",
@@ -192,6 +200,15 @@ func (g *Graph) SetSourceOn(ctx context.Context, id string, on bool) error {
 		v = "on"
 	}
 	g.dropRhythm()
+	if id == SourceGeocode {
+		// Turning exact addresses off deletes every point found (graph.md "Exact addresses").
+		if !on {
+			if err := clearGeocodes(ctx, db); err != nil {
+				return err
+			}
+		}
+		defer g.gen.Add(1) // the map moves people between their city and their address
+	}
 	return metaSet(ctx, db, "source/"+id, v)
 }
 

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-background-connection-hg5f
+statement: A connection ending in a non-sign-in error (`UNKNOWN_ERROR`) is reconnected automatically after 10 s, 30 s, 2 min, 5 min and then every 10 min, until it connects.
+entities:
+- ent:core
+sources:
+- doc: apps.md
+  section: /apps/android-app/background-connection-android
+  quote: |-
+    - A connection that ends in an error that is not about signing in (`UNKNOWN_ERROR`) is reconnected
+      automatically after 10 s, 30 s, 2 min, 5 min and then every 10 min, until it connects.

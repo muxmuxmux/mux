@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:login-and-health-login-flows-b2qg
 message: req:login-and-health-login-flows-b2qg's quote no longer locates in login-and-health.md#/login-and-health/login-flows
+lifecycle: resolved

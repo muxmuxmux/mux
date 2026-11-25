@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:safety-risks-a9dg
 message: req:safety-risks-a9dg's quote no longer locates in safety.md#/account-safety/risks
+lifecycle: resolved

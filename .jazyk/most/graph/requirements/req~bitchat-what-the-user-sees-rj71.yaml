@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-what-the-user-sees-rj71
+statement: In the Always mode, the Bitchat radio runs in the foreground service with duty-cycled scanning.
+entities:
+- ent:bitchat
+- ent:foreground-service
+edges:
+- a: ent:bitchat
+  b: ent:foreground-service
+  type: dependency
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/what-the-user-sees
+  quote: '- **Always**: the radio runs in the foreground service, with duty-cycled scanning.'

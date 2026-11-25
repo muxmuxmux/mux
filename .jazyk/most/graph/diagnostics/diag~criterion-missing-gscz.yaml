@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:criterion-missing-gscz
+rule: criterion-missing
+severity: warning
+subjects:
+- req:architecture-the-go-core-8yw0
+message: req:architecture-the-go-core-8yw0 has no acceptance criterion; bind waits for one (derive-criteria writes them)

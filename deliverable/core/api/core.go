@@ -120,6 +120,8 @@ type Core struct {
 	blobs    *localmx.Blobs
 	// pictureGet overrides the product-picture fetch, for tests.
 	pictureGet func(ctx context.Context, url string) ([]byte, error)
+	// unsub overrides how unsubscribing reaches the network, for tests (email.md "Unsubscribe").
+	unsub unsubHooks
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -176,6 +178,8 @@ type Core struct {
 	requests requestsRuntime
 	// logos runs the sender-logo lookups (logos.go, sender-logos.md).
 	logos logosRuntime
+	// mosaic batches the email thread mosaics' refreshes (emailmosaic.go).
+	mosaic mosaicRuntime
 	// github holds the running GitHub accounts (github.go).
 	github githubRuntime
 	// bitchat is the opt-in Bluetooth mesh (bitchat.go).

@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-phone-calendar-bqj5
+statement: Each phone account that has calendars `most` reads is one `most` account of kind `calendar` and network `androidcalendar`, named after the phone account.
+entities:
+- ent:account
+- ent:android-calendar-source
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1
+  quote: |-
+    **Accounts.** Each phone account that has calendars `most` reads is one `most` account of kind
+      `calendar` and network `androidcalendar`, named after the phone account (`me@gmail.com`,
+      "My calendar").

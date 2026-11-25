@@ -1,0 +1,20 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-events-in-9d91
+statement: Event attendee identities resolve to persons through their email keys, contact cards and the people graph, so an attendee address lands on the same merged person as that person's other email addresses, chats and Slack.
+entities:
+- ent:identity
+- ent:person
+- ent:contact-card
+- ent:identity-key
+edges:
+- a: ent:person
+  b: ent:identity
+  type: aggregation
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/events-in-threads
+  quote: |-
+    They resolve to persons through their email keys, contact cards and the people graph,
+      so an attendee address lands on the same merged person as that person's other email addresses,
+      chats and Slack.

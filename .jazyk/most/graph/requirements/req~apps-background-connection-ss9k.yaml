@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-background-connection-ss9k
+statement: WhatsApp and Messenger's encrypted chat reconnect their own socket; any other reconnect loads a fresh client and connects it, because a disconnected client cannot always connect again.
+entities:
+- ent:core
+sources:
+- doc: apps.md
+  section: /apps/android-app/background-connection-android
+  quote: |-
+    WhatsApp and Messenger's encrypted chat reconnect their own socket; any
+      other reconnect loads a fresh client and connects it, because a client that was disconnected
+      cannot always connect again (Telegram's cannot).

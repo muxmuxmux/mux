@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:data-model-thread-classification-jxmz
 message: req:data-model-thread-classification-jxmz's quote no longer locates in data-model.md#/data-model/thread-classification
+lifecycle: resolved

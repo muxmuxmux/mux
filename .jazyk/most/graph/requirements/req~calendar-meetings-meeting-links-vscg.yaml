@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-meeting-links-vscg
+statement: The first meeting link found is the event's join link.
+entities:
+- ent:most
+- ent:item
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/meeting-links-and-join
+  quote: |-
+    The first one found is the
+      event's join link.

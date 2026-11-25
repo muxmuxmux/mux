@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:readme-goals-53yt
 message: req:readme-goals-53yt's quote no longer locates in README.md#/most/goals
+lifecycle: resolved

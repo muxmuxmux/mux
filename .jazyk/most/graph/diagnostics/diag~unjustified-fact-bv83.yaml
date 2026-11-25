@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:outbound-4fm0
 message: 'req:outbound-4fm0 is unjustified: its quote names outbound.md#/outbound-features-p2, which no longer exists'
+lifecycle: resolved

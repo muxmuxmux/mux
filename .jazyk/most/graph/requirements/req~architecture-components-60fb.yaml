@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-components-60fb
+statement: '`sources/` holds `bitchat`, the Bluetooth mesh peer, whose protocol runs in Go while the platform''s radio helper only carries its frames.'
+entities:
+- ent:sources
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/components
+  quote: '`bitchat` is the Bluetooth mesh peer (see [bitchat.md](bitchat.md)): the protocol runs in Go, and the platform''s radio helper only carries its frames.'

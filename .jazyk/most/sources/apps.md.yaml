@@ -27,7 +27,8 @@ sections:
       - Notifications use MessagingStyle, one notification per conversation (see Android notifications
         below).
       - The app is sideloaded for personal use; Play Store policy does not apply.
-      - The APK ships `libc++_shared.so` in `jniLibs/arm64-v8a`.
+      - The C++ runtime is linked statically into `libmost.so`, so the APK ships no `libc++_shared.so`
+        (see [chat-networks.md](chat-networks.md#building-connectors)).
       - The launcher icon is `most`'s existing logo in `plan/logo/` ("most" is Slovak for "bridge"): a
         bridge deck over two arches above water, white on a teal-to-blue background. It shows no
         third-party brand.
@@ -41,7 +42,7 @@ sections:
       - Quick Share arrivals (see [nearby-share.md](nearby-share.md)) read one folder through a
         persisted Storage Access Framework grant, and optionally Quick Share's own notifications through
         a `NotificationListenerService` that ignores every other app's notifications.
-    hash: 2d7138bd44ab7895
+    hash: 74398c235184e59f
   /apps/android-app/android-incoming-calls:
     title: Android incoming calls
     kind: heading
@@ -201,7 +202,13 @@ sections:
       - **Live Updates** (see [tracking.md](tracking.md#android-live-updates)): deliveries, flights and
         scheduled rides post on the silent "Live updates" channel, one ongoing notification per tracking
         chat, promoted on Android 16 and later when Android allows it.
-    hash: 8d8d7a3af222aac2
+      - **Google Photos import** (see [google-photos.md](google-photos.md#the-import-notification)): while
+        an export is downloaded or read, one ongoing progress notification on its own "Google Photos
+        import" channel (low importance, silent, alerting once): "Importing Google Photos", "Part 2 of 6 ·
+        1.4 of 50 GB · 1,240 photos", with **Stop**. Its waiting, sign-in and error states and the final
+        "Imported · …" are dismissible. It is a standard progress notification, not a promoted Live
+        Update.
+    hash: 617eac779b4ac383
   /apps/android-app/background-connection-android:
     title: Background connection (Android)
     kind: heading
@@ -521,11 +528,23 @@ sections:
       [core-api.md](core-api.md)).
     hash: 2733b102a619fead
 coverage:
+  /apps/android-app/background-connection-android:
+    state: covered
+    note: 'Every bullet yields requirements: service start triggers; keepalive on phone-state changes; Matrix long-poll interrupt; wake lock; 15 s unanswered-keepalive rule; no racing with network reconnect; per-account serialized reconnect; own-socket vs fresh-client reconnect; UNKNOWN_ERROR backoff schedule; sign-in errors wait for login; wake-policy inputs reported; phone state logged on change; dropped connections logged at info.'
+    claimedBy: g105
   /apps/macos-app:
     state: covered
     note: 'One requirement per bullet: login-item helper, Swift helper, native menus, notifications.'
     claimedBy: g6
+  /apps/network-marks:
+    state: covered
+    note: 'Each sentence carries one requirement on most: marks shown per network; one-colour marks from Simple Icons; colour marks from official brand files; Instagram/Telegram gradients; LinkedIn/Slack own glyph; Outlook own glyph both styles; trademark disclaimer; app icon bridge logo; NOTICE records sources.'
+    claimedBy: g105
   /apps/push-fallback:
     state: covered
     note: Both sentences in "If Android background execution fails the Phase 0 exit criteria...".
     claimedBy: g7
+  /apps/shared-ui:
+    state: covered
+    note: req:apps-shared-ui-7p78 (Compose Multiplatform codebase), req:apps-shared-ui-v89t (screens built once, re-anchored to the list including the added line "- the hub list" with the Agenda strip dropped), req:apps-shared-ui-pyyw (renders core output over the C ABI).
+    claimedBy: g105

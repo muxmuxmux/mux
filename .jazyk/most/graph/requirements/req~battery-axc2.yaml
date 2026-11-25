@@ -1,0 +1,18 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-axc2
+statement: most keeps its wake-up decisions in one place, the wake policy, a pure function in the core at `deliverable/core/wakepolicy`.
+entities:
+- ent:most
+- ent:wake-policy
+- ent:core
+edges:
+- a: ent:core
+  b: ent:wake-policy
+  type: composition
+sources:
+- doc: battery.md
+  section: /battery
+  quote: |-
+    `most` keeps its wake-ups in one place, the **wake
+    policy**, a pure function in the core (`deliverable/core/wakepolicy`).

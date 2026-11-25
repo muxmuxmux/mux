@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-phone-calendar-wj8f
+statement: Each phone calendar sync reads every event instance from 30 days ago to 14 days ahead.
+entities:
+- ent:android-calendar-source
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1
+  quote: '**Window.** Each sync reads every event instance from 30 days ago to 14 days ahead.'

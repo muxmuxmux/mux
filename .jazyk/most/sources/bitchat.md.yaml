@@ -196,3 +196,40 @@ sections:
       - Sent private messages show sent, delivered and read, from Bitchat's delivery and read receipts.
         Opening a DM sends read receipts unless Incognito is on.
     hash: 190ffcdf4ccc8b05
+coverage:
+  /bitchat-nearby-mesh:
+    state: covered
+    note: 'All five sentences extracted: native peer; nearby exchange without internet; P1 beside MVP; opt-in off by default; radio untouched until turned on in Accounts.'
+    claimedBy: g108
+  /bitchat-nearby-mesh/battery:
+    state: covered
+    note: Off by default and default mode (z66k), scan duty cycle (gr3b), low-power advertising (tgsm), at most 6 links (4ryc), frames never logged (j9bm), battery measurement before recommending Always mode (mke2).
+    claimedBy: g2
+  /bitchat-nearby-mesh/identity:
+    state: covered
+    note: 'Every sentence extracted: new local identity keys (r6rg), secret store only (bhmc), unrelated to other accounts (9gdy), peer ID derivation and stability (93yn), nickname limit and clear text (1hwv), off keeps identity and conversations (mfrw), removal deletes conversations, keys only on Forget identity (svpk).'
+    claimedBy: g108
+  /bitchat-nearby-mesh/permissions:
+    state: covered
+    note: Android 12+ Bluetooth permissions (zt11), Android 10/11 fine location (qyw3), no permission before the switch (zyk9), connectedDevice foreground service type (cx3a).
+    claimedBy: g2
+  /bitchat-nearby-mesh/phase-2-not-built:
+    state: covered
+    note: Bullets -> req:bitchat-phase-2-not-built-g8vd (couriers, relay-only), -x7sh (Nostr fallback), -tee8 (gossip/routing/favourites/QR), -vxcn (files/voice/Wi-Fi Aware/geohash), -abmk (macOS CoreBluetooth peer in Swift helper).
+    claimedBy: g3
+  /bitchat-nearby-mesh/privacy:
+    state: covered
+    note: Lead-in -> req:bitchat-privacy-5kyp; bullets -> req:bitchat-privacy-tf4b (service UUID), req:bitchat-privacy-875k (stable peer ID), req:bitchat-privacy-dx99 (public chat), req:bitchat-privacy-d927 (private message metadata).
+    claimedBy: g3
+  /bitchat-nearby-mesh/protocol:
+    state: covered
+    note: 'Every sentence and bullet extracted: intro (9s3w, vp37), Transport (y9t4, jyzt, 5g6s), Packets (6407, a3kf), Signatures (70s0, c6q9), Padding (1jy1), Compression (vjd5, x397), Relay (89d6, 1523, wg0x, 3xhm), Fragments (ytgy, drpa), Presence (a054, 4whe, 6v19, xdqn), Private sessions (3b62, 44tb, j0vt, g2t8), Private payloads (ps9n, a4hs), Outbox (n9ex, kcdj, r98a).'
+    claimedBy: g2
+  /bitchat-nearby-mesh/tests:
+    state: covered
+    note: Bullet 1 -> req:bitchat-tests-96ac (codec golden vectors); bullet 2 -> req:bitchat-tests-as75 (in-memory mesh).
+    claimedBy: g3
+  /bitchat-nearby-mesh/what-the-user-sees:
+    state: covered
+    note: 'Each bullet extracted: Accounts row/setup (f1dp), Add permissions (97zb), at most one account (9b71), settings page (hq4c), Modes lead-in via its two items: only while open (y37z) and Always (rj71), one account named after nickname (a9st), public mesh chat (mhpg), private DMs/peer identity (n4f0), nickname claim/fingerprint (awge), Nearby indicator (ebjr), notification channel (svpn), receipts (hny8).'
+    claimedBy: g108

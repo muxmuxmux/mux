@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:data-model-account-8tqa
 message: req:data-model-account-8tqa's quote no longer locates in data-model.md#/data-model/account
+lifecycle: resolved

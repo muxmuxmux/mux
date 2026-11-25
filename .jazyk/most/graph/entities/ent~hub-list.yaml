@@ -9,3 +9,7 @@ not_about:
 - req:roadmap-priorities-c5r1
 definition: 'The first screen: one list of threads mixing chats, email threads, events and meetings.'
 parent: ent:ui
+mentions:
+- doc: apps.md
+  section: /apps/shared-ui
+  quote: 'Every screen is built once:'

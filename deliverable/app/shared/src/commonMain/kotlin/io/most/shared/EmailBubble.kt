@@ -119,6 +119,8 @@ fun EmailBubble(api: Api, item: Item, threadSubject: String = "", onLeave: () ->
                 Text(if (mine) "You" else email.from.label.ifBlank { item.senderName }, style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f, fill = false))
                 if (email.starred) Text(" ★", style = MaterialTheme.typography.labelMedium, color = Color(0xFFE0A100))
+                // The sender's latest email in the thread carries the Unsubscribe chip (views.md "Channel view").
+                LocalUnsubscribeChip.current?.takeIf { it.first == item.id && !mine }?.let { (_, ask) -> UnsubscribeChip(ask) }
                 EmailActionsMenu(api, item.conversationId, item.id, starred = email.starred,
                     archived = "\\Inbox" !in email.labels, labelsOfTarget = email.labels, onLeave = onLeave,
                     onReply = { all ->

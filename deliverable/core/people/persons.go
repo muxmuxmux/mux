@@ -391,9 +391,9 @@ func TierRank(p *PersonSummary) int { return tierRank(p) }
 
 func relationStrength(relation string) int {
 	switch relation {
-	case "friend", "connection", "contact", "address_book":
+	case "friend", "connection", "contact", "address_book", "collaborator", "team":
 		return 2
-	case "member", "correspondent":
+	case "member", "correspondent", "org_member":
 		return 1
 	}
 	return 0

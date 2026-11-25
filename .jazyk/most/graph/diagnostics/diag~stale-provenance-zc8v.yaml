@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:chat-networks-networks-and-9y8f
 message: req:chat-networks-networks-and-9y8f's quote no longer locates in chat-networks.md#/chat-networks/networks-and-priorities
+lifecycle: resolved

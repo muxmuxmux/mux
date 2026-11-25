@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:architecture-repository-layout-8g30~req:sync-user-curated-state-p2-5jtp
-verdict: consistent
-statements:
-  req:architecture-repository-layout-8g30: c86c9ba5466b7a7f
-  req:sync-user-curated-state-p2-5jtp: 48361c87b3139d62

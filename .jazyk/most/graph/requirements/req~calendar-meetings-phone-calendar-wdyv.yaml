@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-phone-calendar-wdyv
+statement: 'The `androidcalendar` source reads the phone''s own calendar provider (`CalendarContract`): calendars, event instances, attendees and reminders.'
+entities:
+- ent:android-calendar-source
+- ent:most
+edges:
+- a: ent:most
+  b: ent:android-calendar-source
+  type: composition
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1
+  quote: |-
+    The `androidcalendar` source reads the phone's own calendar provider (`CalendarContract`: calendars,
+    event instances, attendees and reminders).

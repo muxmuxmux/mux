@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-phone-calendar-p7ca
+statement: The macOS calendar source gives the Mac every account the Mac's Calendar app syncs, without Google sign-in.
+entities:
+- ent:macos-calendar-source
+- ent:macos-app
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-macos-p2
+  quote: |-
+    This gives the Mac every account the Mac's
+    Calendar app syncs, without Google sign-in.

@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:contacts-google-contacts-p1-jvk9
 message: 'req:contacts-google-contacts-p1-jvk9 is unjustified: its quote names contacts.md#/contacts/google-contacts-p1, which no longer exists'
+lifecycle: resolved

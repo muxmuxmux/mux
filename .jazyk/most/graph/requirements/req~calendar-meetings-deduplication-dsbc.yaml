@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-deduplication-dsbc
+statement: An event item carries a `zoom_id` key plus the instance start for every Zoom meeting id in its location and description.
+entities:
+- ent:android-calendar-source
+- ent:activity-key
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/deduplication
+  quote: '- `zoom_id` plus the instance start, for every Zoom meeting id in the location and description.'

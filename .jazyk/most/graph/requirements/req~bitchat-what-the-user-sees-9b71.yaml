@@ -1,0 +1,16 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-what-the-user-sees-9b71
+statement: Bitchat has at most one account; once it exists its card has no Add account.
+entities:
+- ent:bitchat
+- ent:account
+edges:
+- a: ent:bitchat
+  b: ent:account
+  type: association
+  cardinality: 0..1
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/what-the-user-sees
+  quote: '- Bitchat has at most one account. Once it exists its card has no **Add account**.'

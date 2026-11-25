@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-components-4t73~req:battery-kinds-of-wake-up-wmtp
+verdict: consistent
+statements:
+  req:architecture-components-4t73: 605dc3b39fac9d1c
+  req:battery-kinds-of-wake-up-wmtp: f4697e05f982b376

@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-a3kf
+statement: Bitchat packet flags are has-recipient, has-signature, is-compressed, has-route and is-RSR.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    The flags are has-recipient, has-signature, is-compressed, has-route
+      and is-RSR.

@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:calendar-meetings-google-j7vd
 message: 'req:calendar-meetings-google-j7vd is unjustified: its quote names calendar-meetings.md#/calendar-and-meetings-p2/google-calendar, which no longer exists'
+lifecycle: resolved

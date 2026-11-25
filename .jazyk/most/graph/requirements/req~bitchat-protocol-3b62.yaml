@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-3b62
+statement: Bitchat private sessions use `Noise_XX_25519_ChaChaPoly_SHA256` with an empty prologue, started when the first private payload to a peer needs one.
+entities:
+- ent:most
+- ent:bitchat-peer
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    **Private sessions:** `Noise_XX_25519_ChaChaPoly_SHA256` with an empty prologue, started when
+      the first private payload needs one.

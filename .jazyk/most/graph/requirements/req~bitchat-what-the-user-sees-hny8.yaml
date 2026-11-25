@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-what-the-user-sees-hny8
+statement: Sent Bitchat private messages show sent, delivered and read status from Bitchat's delivery and read receipts; opening a DM sends read receipts unless Incognito is on.
+entities:
+- ent:bitchat
+- ent:conversation
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/what-the-user-sees
+  quote: |-
+    - Sent private messages show sent, delivered and read, from Bitchat's delivery and read receipts.
+      Opening a DM sends read receipts unless Incognito is on.

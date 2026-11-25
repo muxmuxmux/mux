@@ -1,0 +1,16 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-events-in-bnha
+statement: Each event instance in the sync window is one `event` item whose `ts` is its start.
+entities:
+- ent:item
+- ent:conversation
+edges:
+- a: ent:conversation
+  b: ent:item
+  type: composition
+  cardinality: '*'
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/events-in-threads
+  quote: Each instance in the window is one `event` item whose `ts` is its start.

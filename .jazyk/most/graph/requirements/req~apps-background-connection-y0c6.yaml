@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-background-connection-y0c6
+statement: 'Reconnecting is serialized per account: while one reconnect runs, another request for the same account does nothing.'
+entities:
+- ent:core
+- ent:account
+sources:
+- doc: apps.md
+  section: /apps/android-app/background-connection-android
+  quote: |-
+    - Reconnecting is serialized per account: while one reconnect runs, another request for the same
+      account does nothing.

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-network-marks-weqc
+statement: A brand that asked Simple Icons to remove its mark (LinkedIn, Slack) keeps the app's own glyph in the one-colour icons.
+entities:
+- ent:most
+sources:
+- doc: apps.md
+  section: /apps/network-marks
+  quote: |-
+    A brand that asked Simple Icons to remove its mark (LinkedIn, Slack) keeps the
+    app's own glyph in the one-colour icons.

@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-9s3w
+statement: most implements the Bitchat protocol following the Bitchat protocol whitepaper v2.0, written from the whitepaper and the public-domain (Unlicense) iOS code.
+entities:
+- ent:most
+- ent:bitchat
+edges:
+- a: ent:most
+  b: ent:bitchat
+  type: dependency
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    `most` follows the Bitchat protocol whitepaper v2.0 and is written from the whitepaper and the
+    public-domain (Unlicense) iOS code.

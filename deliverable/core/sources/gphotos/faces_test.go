@@ -7,8 +7,10 @@ import (
 	"most/core/people"
 )
 
-// TestFacesNeeded: a person with no picture is offered their newest phone photo in which they are
-// alone; a photo with several people tagged never is; once they have a picture they are not offered.
+// TestFacesNeeded: a person with no picture is offered their phone photos where they are alone
+// first, then group photos; photos already tried are not offered again, a group photo gives at most
+// one person a picture, and once a person has a picture they are not offered. The counts say who
+// has solo photos, only group photos or none on the phone.
 func TestFacesNeeded(t *testing.T) {
 	ctx := context.Background()
 	st := newStore(t)
@@ -19,29 +21,51 @@ func TestFacesNeeded(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := people.NewEngine(st).Recompute(ctx); err != nil {
+	recompute := func() {
+		t.Helper()
+		if _, err := people.NewEngine(st).Recompute(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recompute()
+	jobs, stats, err := FacesNeeded(ctx, st, 0)
+	if err != nil {
 		t.Fatal(err)
 	}
-	jobs, err := FacesNeeded(ctx, st, 0, nil)
-	// Alice is alone in IMG_0003; Bob and Carol are only in photos with others.
-	if err != nil || len(jobs) != 1 || jobs[0].NativeID != "alice ford" || jobs[0].URI != "content://media/external/images/media/3" {
-		t.Fatalf("%+v %v", jobs, err)
+	// Alice is alone in IMG_0003 and with Bob in IMG_0001; Bob is only in group photos; Carol's
+	// photo is not on the phone.
+	if stats != (FaceStats{NoPicture: 3, Solo: 1, MultiOnly: 1, NoLocal: 1}) {
+		t.Errorf("stats %+v", stats)
 	}
-	// A person the app tried already in this run is left out, so its next batch moves on.
-	if skipped, _ := FacesNeeded(ctx, st, 0, map[string]bool{"alice ford": true}); len(skipped) != 0 {
-		t.Errorf("a tried person offered again: %+v", skipped)
+	byName := map[string]FaceJob{}
+	for _, j := range jobs {
+		byName[j.NativeID] = j
 	}
-	ok, err := SetFace(ctx, st, "alice ford", "mxc://most.local/face")
+	alice, bob := byName["alice ford"], byName["bob roe"]
+	if len(jobs) != 2 || alice.URI != "content://media/external/images/media/3" || len(alice.Candidates) != 2 ||
+		alice.Candidates[0].Tagged != 1 || alice.Candidates[1].Tagged != 2 ||
+		len(bob.Candidates) != 1 || bob.Candidates[0].URI != "content://media/external/images/media/1" {
+		t.Fatalf("%+v", jobs)
+	}
+	group := bob.Candidates[0].PhotoID
+	// No usable face in Alice's solo photo: it is not offered again.
+	if err = FacesTried(ctx, st, "alice ford", []int64{alice.Candidates[0].PhotoID}); err != nil {
+		t.Fatal(err)
+	}
+	// Bob's picture is cut from the group photo, which then gives nobody else one.
+	ok, err := SetFace(ctx, st, "bob roe", "mxc://most.local/face", group)
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	if ok, _ = SetFace(ctx, st, "alice ford", "mxc://most.local/other"); ok {
+	if ok, _ = SetFace(ctx, st, "bob roe", "mxc://most.local/other", 0); ok {
 		t.Error("a picture replaced")
 	}
-	if _, err = people.NewEngine(st).Recompute(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if jobs, _ = FacesNeeded(ctx, st, 0, nil); len(jobs) != 0 {
+	recompute()
+	jobs, stats, _ = FacesNeeded(ctx, st, 0)
+	if len(jobs) != 0 {
 		t.Errorf("offered again: %+v", jobs)
+	}
+	if stats != (FaceStats{NoPicture: 2, Solo: 1, NoLocal: 1, Exhausted: 1}) {
+		t.Errorf("stats after %+v", stats)
 	}
 }

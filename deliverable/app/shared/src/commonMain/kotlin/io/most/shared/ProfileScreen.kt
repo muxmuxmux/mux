@@ -238,7 +238,7 @@ fun ProfileScreen(
         LazyColumn(Modifier.padding(padding).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             item(key = "header") {
                 Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
-                    ProfileHeader(api, p, summary, stories, onStory = { storyAt = it }, onReload = { scope.launch { load() } },
+                    ProfileHeader(api, p, emails, summary, stories, onStory = { storyAt = it }, onReload = { scope.launch { load() } },
                         onMessage = { onMessage(p.id) }, onOpenConversation = onOpenConversation)
                     GraphStoriesStrip(api, stories) { storyAt = it }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
@@ -259,6 +259,7 @@ fun ProfileScreen(
                             }
                             ProfileSection.About -> ProfileCard(section) {
                                 GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate != "photo_place" })
+                                GraphGitHub(api, p.id)
                                 GraphLifeEvents(api, p.id, onOpenConversation)
                                 GraphKeepRow(api, p.id)
                             }
@@ -329,6 +330,7 @@ private fun ProfileMenuButton(groups: List<List<ProfileAction>>, onAction: (Prof
 private fun ProfileHeader(
     api: Api,
     p: PersonDetail,
+    emails: List<EmailAddressOption>,
     summary: String,
     stories: List<GraphStory>,
     onStory: (Int) -> Unit,
@@ -359,7 +361,8 @@ private fun ProfileHeader(
         }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.Top) {
-            if (!p.isSelf) MessageAction(p, onMessage, onOpenConversation)
+            // No Message without a way to write: a person known only from Google Photos has none.
+            if (canMessage(p, emails)) MessageAction(p, onMessage, onOpenConversation)
             val options = remember(p.identities) { callOptions(p.identities) }
             val dial = rememberDialer()
             if (options.any { it.link.isNotBlank() || (it.dial.isNotBlank() && dial != null) }) {

@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:roadmap-priorities-ekez
 message: req:roadmap-priorities-ekez's quote no longer locates in roadmap.md#/roadmap/priorities
+lifecycle: resolved

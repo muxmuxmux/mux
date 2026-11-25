@@ -186,7 +186,27 @@ The hub list is the first screen.
   alone separates them.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
-  [Marketplace threads](#marketplace-threads).
+  [Marketplace threads](#marketplace-threads). An email thread that is not a person's and has no
+  picture of its own takes its picture from its senders other than the user, each pictured as
+  their person shows them (contact or network photo, else sender logo, see
+  [sender-logos.md](sender-logos.md#picture-priority)):
+  - with one such sender (a newsletter, a no-reply notification), that sender's picture, else
+    letters;
+  - with several, a **mosaic** of up to four of them, newest sender first, in the layout of the
+    product mosaics of [shopping.md](shopping.md#chat-pictures) (one fills the square, two split
+    it, three are a half and two quarters, four a 2×2 grid). A sender without a readable picture
+    is a tile with their initial (a phone number's last 3 digits, as below) on a pale colour that
+    stays the same for that sender. The mosaic is made once and kept, and made again when the
+    thread's senders or one of their pictures change.
+
+  The chat view's header shows the same picture.
+- An avatar without a picture is a **letter avatar**: the title's first letter or digit, upper-cased,
+  in bold. When the title is a phone number (only digits, spaces, `+`, `-`, `(`, `)` and `.`, with at
+  least 7 digits, such as "+1 613-555-0123"), it shows the number's **last 3 digits** ("123")
+  instead, in a smaller font so the three fit inside the circle at every size. A short code such as
+  "69877" has fewer than 7 digits and keeps its first character. Every letter avatar follows this
+  rule: hub rows, pins, chat and person headers, map faces, Android notification avatars (see
+  [apps.md](apps.md#android-notifications)) and the initial tiles of an email thread's mosaic.
 - Person names show in full (see [people.md](people.md#person-name-and-picture)) on hub rows, in the
   person view's and channel view's headers and in the contact profile, ellipsized only when the
   space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
@@ -238,11 +258,36 @@ Everything the hub shows is stored on the device, so opening the app never waits
   - **Incognito**, a toggle (below);
   - **Scheduled**, only while messages are scheduled (see
     [outbound.md](outbound.md#send-later));
-  - **Merge suggestions**, with their number ("Merge suggestions · 3"), only while there are open
-    merge suggestions (the same count as the suggestion cards on the [Merge suggestions page](#merge-suggestions-page)).
+  - **Merge suggestions**, only while there are open merge suggestions, with a green badge after
+    its name holding their number (the same count as the suggestion cards on the
+    [Merge suggestions page](#merge-suggestions-page)).
     Its icon is two lines joining into one. It opens the suggestion cards on their own page;
+  - **Accounts**, always, with the Accounts icon (two linked rings). It opens the
+    [Accounts page](login-and-health.md#accounts-page) directly, the same screen as Settings →
+    Accounts. While any account is [failing](#failing-accounts), it shows a red badge after its name
+    with the number of failing accounts;
   - **Settings** (see [Settings](#settings)).
-- The overflow button shows a small dot while suggestions are open.
+- The overflow button shows a small dot: red (the error colour) while any account is
+  [failing](#failing-accounts), otherwise green (the app's accent colour) while merge suggestions
+  are open. Red wins when both apply. Inside the menu each entry shows its own badge, in the
+  colour of the dot it explains: the red count on Accounts, the green count on Merge suggestions.
+
+#### Failing accounts
+
+An account is **failing** when the user has to act for it to work again, following the health
+badges of [login-and-health.md](login-and-health.md#account-health):
+
+- its badge is red: logged out, logged out by the network ("log in again" or "sign in again"), in
+  error, or its access off;
+- its badge has been amber (connecting, reconnecting or waiting for the network) for more than 30
+  minutes without a change, so a connection that stays down is not hidden;
+- it is Google Photos and an export that has not expired has a part waiting for the user to sign in
+  again (see [google-photos.md](google-photos.md#surviving-a-restart)).
+
+Only an account the user added counts. A network with no account, such as a bridge that is
+installed but never logged in and reports itself not set up, is not failing. A short connecting or
+reconnecting spell, as when the network changes, is not failing, and neither is a green or grey
+badge (IRC paused while most is closed).
 - **Incognito** switches between the user's chosen receipt mode (Incognito or Manual) and Normal
   (see [Incognito](#incognito)). It is the word "Incognito" alone, after the app's incognito icon, a
   figure's hat and glasses, with a check mark at the end while it is on. What the chosen mode does is
@@ -300,12 +345,17 @@ list) is narrowed to the space beside it.
   2. **Drafts**, while any draft exists, with a count badge: filters the hub to the threads with a
      draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
   3. **Map**, while Graph is on (see [graph.md](graph.md#in-the-channel-rail)), drawn as a folded
-     map: opens the world map. It is absent while Graph is off or paused.
+     map: opens the world map. It is absent while Graph is off or paused. While anyone in the
+     active profile is sharing a live location with the user, it carries a small green **live
+     dot** where other entries have their count badge, with a gently pulsing ring (a still dot
+     with the system's reduced-motion setting); at the labels stage its name reads "Map · 2 live".
+     The dot goes as soon as no live share remains, whether a share was stopped or ran out.
   4. **Graph**, while Graph is on (see [graph.md](graph.md#graph-page)), drawn as three linked dots:
      opens the Graph page, a live picture of everyone and their links. It is absent while Graph is
      off or paused.
   - **Google Photos**, while any Google Photos person exists: opens the list of Google Photos
-     people, each opening their photo timeline (see
+     people, each opening their [contact profile](#contact-profile), whose Photos card's **See
+     all** opens their photo timeline (see
      [google-photos.md](google-photos.md#photos-with-a-person)).
   5. **Send later**, while messages are scheduled, with the number of pending ones: opens the
      Scheduled screen (see [outbound.md](outbound.md#send-later)).
@@ -713,6 +763,10 @@ The user acts on many hub rows at once.
     ones from every row and leaves the half-checked ones as they are.
   - **Profile…**, when the user has a custom profile, assigns every selected row to the picked
     profile, or **Automatic** returns them to automatic.
+  - **Unsubscribe…**, while a selected row is an email thread: one confirmation for every distinct
+    sender of the selected email threads that offers Unsubscribe (see
+    [email.md](email.md#several-senders-at-once)); nothing is sent before it is confirmed. Its
+    snackbar says "Unsubscribed from 3 senders", and has no Undo.
   - **Delete chats…**, only when every selected row has Delete chat… on its own menu (a single chat
     conversation). The confirmation states the count, and how many are deleted on their network
     and how many only on this device; nothing is deleted before it is confirmed.
@@ -735,8 +789,11 @@ does it.
   [Search](#search). With an empty query, the screen lists the user's contacts by recent activity,
   then their groups, and a **Browse all people** row opens the [People directory](#people-directory).
 - Tapping a group opens its channel view. Tapping a message opens its conversation.
-- Tapping a contact shows the networks the contact can be reached on, one row per network with the
-  contact's handle there:
+- Tapping a contact with no way to write to them (no chat, no email address and no network a chat
+  can be started on, such as a person known only from Google Photos) opens their
+  [contact profile](#contact-profile) instead (see [Opening a person](#opening-a-person)).
+- Tapping any other contact shows the networks the contact can be reached on, one row per network
+  with the contact's handle there:
   - a network that already has a 1:1 chat with the contact offers **Open**, which opens it;
   - a network where the contact has an identity, the user has a logged-in account, and the connector
     can start chats offers **Start chat**, labelled "no conversation yet" with how the identity is
@@ -780,12 +837,12 @@ The user pins the chats and groups they care about to the top of the hub.
     tap selects it instead.
   - The strip follows the active profile and rail filter as the rows do: it shows the pinned chats
     among the hub's current rows, and is absent when none is pinned.
-  - The strip is laid out for the width the hub has with the channel rail open: the rail's width
-    is always kept free at its right edge, so opening, closing or sliding the rail never changes
-    how many avatars fit or where they sit. Each pin takes a fixed 72 dp slot.
-  - With more pins than fit, the strip scrolls sideways, with a fade at the edge where more pins
-    are hidden; it never wraps to a second row, so its height never changes and the pins read in
-    one order left to right.
+  - The strip fills the width beside the channel rail, like the rows below it: when the rail opens,
+    closes or widens, the strip narrows or widens with the hub. Its first avatar lines up with the
+    rows' avatars.
+  - With more pins than fit, the strip scrolls sideways, with a subtle fade at its end while more
+    pins are hidden there; it never wraps to a second row, so its height never changes and the pins
+    read in one order left to right.
 - Unpinned rows keep sorting by last activity.
 - A pin belongs to the thread, not to one conversation. A pinned person thread stays pinned when the
   person's identities are merged with another person or split: after a split, the pin stays with
@@ -1106,6 +1163,24 @@ into one chat.
 - It never shows group chats, group email threads or group events. Those are in the contact
   profile's shared groups and in [All activity](#all-activity).
 
+### Opening a person
+
+A person can be written to when they have a 1:1 chat or email thread, an email address, or a
+network where a 1:1 can be started. A person with none of these, such as one known only from
+Google Photos (a name the user gave a face, with no chat channel), never lands on an empty chat or
+a composer:
+
+- Every place that opens a person opens the person view only when the person can be written to,
+  and their [contact profile](#contact-profile) otherwise: the rail's Google Photos list, hub
+  search's people and live results, the [Merge suggestions page](#merge-suggestions-page), a merge
+  or **Add to…** that finishes, the Graph page and the Map, the photo viewer's and the photo
+  timeline's people, and [New conversation](#new-conversation).
+- If the person view is opened anyway (a notification, or the person's last channel went away),
+  it shows its header and, in place of the conversation, "No chats with Alice yet · **View
+  profile**", with no composer.
+- In search results and New conversation, a person with nothing to open says "No chats with Alice
+  yet" above **View contact**.
+
 ### Header
 
 The header shows the person's picture and name, a **Call** button (see [Call](#call)) and a "…"
@@ -1389,7 +1464,10 @@ and a short, fixed list of titled sections.
 - **Actions**: round tonal icon buttons with a word under each, only the ones used most:
   - **Message** opens the person view. When the person has more than one channel, a small ▾ beside
     it opens a picker of their channels (network glyph, network and account), and picking one opens
-    that channel view. The user's own profile has no Message.
+    that channel view. A person with no chat yet but a network where one can be started gets
+    Message too: the person view's composer starts the chat on that network on Send. The user's own
+    profile, and a person who cannot be written to at all (see [Opening a person](#opening-a-person)),
+    have no Message.
   - **Call** (see [Call](#call)), when there is a way to call them.
 - The stories strip, when there are stories, sits right under the actions.
 
@@ -1467,33 +1545,53 @@ while the app runs. A section with nothing to show is not there at all.
 [people.md](people.md#person-name-and-picture)). It opens from the picture on the contact profile,
 and from the picture on a group's profile for that group.
 
-- A grid shows every candidate: each identity's picture (WhatsApp, Telegram, Signal, Messenger,
-  Instagram, the phone's contact card and so on), each with its network glyph as a badge, and the
-  current choice marked. For a group, the candidates are its conversations' pictures.
-- **Automatic** at the top restores the default: the best available network picture, then a sender
-  logo (see [sender-logos.md](sender-logos.md#picture-priority)), then initials. A person's grid
-  also offers, besides the network pictures:
-  - the person's **BIMI logo**, when one of their authenticated domains has a valid one, labelled
-    "Brand logo", with a ✓ when it comes from a Verified Mark Certificate. It is offered for a
-    shared domain too, where it is never shown without this pin unless the person is a brand sender
-    on it;
-  - **Website icon from <domain>**, when the person has exactly one email domain, it is a candidate
-    for the person (used by no other person, or the person is a brand sender on it, see
-    [sender-logos.md](sender-logos.md#the-domain-heuristic)) and it has an authenticated sender. The icon is fetched when the screen opens, even
-    while Settings' website icons are off (within the daily cache of
-    [sender-logos.md](sender-logos.md#lookups-and-caching)); the tile shows "Loading…" until then,
-    or "No icon" when the site has none. A risk note sits under the grid: "Any website can use
-    another company's logo as its icon; a lookalike domain could show a familiar logo. Only use this
-    if you're comfortable with that.";
-  - **Initials**, which keeps the person's initials whatever pictures appear later.
+- At the top, **Choose from gallery…** and **Take photo**. Below them a grid of every candidate, in
+  this order, with the current choice marked:
+  1. **The network pictures the person already has**, one tile each: each identity's picture
+     (WhatsApp, Telegram, Signal, Messenger, Instagram, the phone's contact card and so on) with its
+     network glyph as a badge, then the person's sender logos:
+     - the person's **BIMI logo**, when one of their authenticated domains has a valid one, labelled
+       "Brand logo", with a ✓ when it comes from a Verified Mark Certificate. It is offered for a
+       shared domain too, where it is never shown without this pin unless the person is a brand
+       sender on it;
+     - **Website icon from <domain>**, when the person has exactly one email domain, it is a
+       candidate for the person (used by no other person, or the person is a brand sender on it,
+       see [sender-logos.md](sender-logos.md#the-domain-heuristic)) and it has an authenticated
+       sender. The icon is fetched when the screen opens, even while Settings' website icons are
+       off (within the daily cache of [sender-logos.md](sender-logos.md#lookups-and-caching)); the
+       tile shows "Loading…" until then, or "No icon" when the site has none. A risk note sits under
+       the grid: "Any website can use another company's logo as its icon; a lookalike domain could
+       show a familiar logo. Only use this if you're comfortable with that."
+  2. **Your photo**, while the current choice is a photo of the user's own.
+  3. **Automatic**, which restores the default: the best available network picture, then a sender
+     logo (see [sender-logos.md](sender-logos.md#picture-priority)), then initials (see
+     [people.md](people.md#person-name-and-picture)).
+  4. **Initials**, which keeps the person's initials whatever pictures appear later.
+  5. **From Google Photos**, a headed section at the bottom, while the person has a Google Photos
+     identity with photos on this phone: every photo on the phone they are tagged in (see
+     [google-photos.md](google-photos.md#avatars)), each as its own thumbnail labelled with its city
+     and date. Photos where they are the only person tagged come first, then group photos, each
+     newest first. A group photo's label says how many people are tagged ("4 people"). The first
+     12 show, then **Show all (N)** shows the rest.
+
+  A Google Photos-only person has no network pictures, so the grid starts with Automatic and
+  Initials and the Google Photos section follows right after them. For a group, the candidates are
+  its conversations' pictures, followed by Automatic.
 - **Choose from gallery…** opens the system photo picker (no storage permission is needed), then a
   simple crop screen: the photo with a square frame and a circle preview, dragged to move and
   pinched to zoom, with **Use photo** and **Cancel**. The square crop is stored on the device as a
   local media file and never uploaded.
 - **Take photo** takes one with the camera, then the same crop screen.
-- **From Google Photos**: the person's photos on the phone in which they are the only person tagged
-  in Google Photos, newest first (see [google-photos.md](google-photos.md#avatars)). Picking one
-  opens the same crop screen, framed on the face that on-device face detection finds.
+- **A Google Photos photo** opens the same crop screen after on-device face detection:
+  - for a photo where the person is the only one tagged, the crop starts framed on the largest
+    face found;
+  - for a group photo, every face found is drawn as a ring, and the hint reads "Tap the face of
+    <name>, or drag to move and pinch to zoom." Tapping a ring frames the crop on that face; the
+    user can still drag and pinch. A group photo in which detection finds exactly one face starts
+    framed on it;
+  - with no face found, the crop starts centred.
+
+  **Use photo** stores the crop as the person's own photo, which wins over every other picture.
 - Tapping a candidate, or Use photo, applies at once and closes the screen.
 
 ### All activity
@@ -1549,6 +1647,14 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   archive or move to Inbox, delete, mark read or unread, star or unstar, label, move to label and
   report spam. Each email bubble has the same actions for its one message behind a "⋯" control, and
   shows a star when the message is starred.
+- When the latest email from the thread's sender offers it and passed the authentication gate (see
+  [email.md](email.md#unsubscribe)), the thread's "⋯" has **Unsubscribe…** (**Unsubscribe again…**
+  once unsubscribed), and the sender line of that sender's latest email in the thread carries a
+  small **Unsubscribe** chip, as Gmail shows it, until the sender is unsubscribed. Both open the
+  same confirmation. Once the sender is
+  unsubscribed, a line at the top of the thread says "Unsubscribed on <date>", or "Still receiving
+  after unsubscribing on <date>" with **Mute** and **Report spam**, and the "⋯" offers **Mute
+  sender** or **Unmute sender**.
 
 ### Message bubbles
 
@@ -1735,8 +1841,13 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
 
 - A black screen with the picture fitted to it. Pinch zooms up to 5×; while zoomed, dragging pans,
   and a double tap zooms in or back out.
-- It shows the picture already in the bubble at once, then the full-resolution file when it has
-  loaded.
+- It shows the picture already in the bubble (or the strip's or grid's thumbnail) at once, then
+  crossfades to the picture decoded from the file or the phone's photo at the screen's size, upright
+  as its EXIF orientation says. Zoomed in past that size, the visible part is decoded again at full
+  detail once the gesture settles. A decoded copy never holds more than about 12 MP, so a 50 MP
+  photo cannot run the phone out of memory. The pictures beside the shown one are decoded ahead,
+  at screen size only, and a picture's copies are let go once it is swiped away. Videos play
+  inline. This holds for chat pictures, email attachments, search results and phone photos alike.
 - GIFs and stickers move, as they do in the network's app.
 - Swiping left and right goes through the conversation's pictures, oldest first, newest last; from
   an album, through the album's photos and videos.
@@ -2324,7 +2435,8 @@ all people** opens the People directory.
 
 ## Graph settings
 
-- **Map** opens from the rail's top section (see [graph.md](graph.md#in-the-channel-rail));
+- **Map** opens from the rail's top section (see [graph.md](graph.md#in-the-channel-rail)); how
+  its people, photos and live layers merge is in [graph.md](graph.md#layers);
   Graph's people facts are also found by hub search (see [Hub search](#hub-search)); everything
   else Graph shows is on the contact profile, the person view and the hub (see
   [graph.md](graph.md#on-the-profile)).
@@ -2334,6 +2446,10 @@ all people** opens the People directory.
     Graph's data**;
   - one row per registered source, grouped, with what it reads, "Contacts nothing" or the hosts it
     contacts, what it needs, its switch, and **Forget** (what was learned from it);
+    **Find exact addresses on the map** (Location) is the one source that is off until the user
+    agrees, and its row says that each contact's address text goes to the phone's geocoding
+    service (Google, through Google Play services); the Map asks about it once (see
+    [graph.md](graph.md#exact-addresses));
   - **Your city**, typed or from **Use my location** (see [graph.md](graph.md#in-town-and-trips));
   - the people hidden from Graph, each with **Show again**;
   - **Calendar feeds**: the ICS links the user added, each with its host and last fetch, **Add** and

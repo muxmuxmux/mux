@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-network-marks-4gc7
+statement: Outlook keeps the app's own glyph in both the one-colour and colour icon styles, since its marks are not in Simple Icons and its official logo is not bundled.
+entities:
+- ent:most
+sources:
+- doc: apps.md
+  section: /apps/network-marks
+  quote: |-
+    Outlook's owner's marks are not in Simple Icons and its
+    official logo is not bundled, so Outlook keeps the app's own glyph in both styles.

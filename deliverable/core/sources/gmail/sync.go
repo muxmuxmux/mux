@@ -640,7 +640,9 @@ type identityCache map[string]int64
 // email key.
 func (a *Account) identity(ctx context.Context, cache identityCache, addr Address) (int64, error) {
 	norm := people.NormalizeEmail(addr.Addr)
-	if norm == "" {
+	if norm == "" || people.IsGitHubSystemAddress(norm) {
+		// A GitHub repository, reason or notification address is the thread, not a person
+		// (github.md "GitHub addresses are not people").
 		return 0, nil
 	}
 	if id, ok := cache[norm]; ok {

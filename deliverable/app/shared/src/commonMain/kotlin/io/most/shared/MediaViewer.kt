@@ -40,8 +40,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // The full-screen media viewer (views.md "Media viewer").
 
@@ -112,8 +126,10 @@ fun MediaViewerHost(api: Api) {
             var zoomed by remember { mutableStateOf(false) }
             // A new list (the conversation loaded) starts at the opened picture.
             androidx.compose.runtime.LaunchedEffect(all.size) { if (pager.currentPage != startIndex) pager.scrollToPage(startIndex) }
-            HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, key = { all[it].key }) { page ->
-                ViewerPage(api, all[page], onZoom = { if (page == pager.currentPage) zoomed = it }, onDismiss = { MediaViewerState.close() })
+            // The neighbours are composed too, so they are decoded at screen size before a swipe reaches them.
+            HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, key = { all[it].key }, beyondViewportPageCount = 1) { page ->
+                ViewerPage(api, all[page], active = page == pager.currentPage,
+                    onZoom = { if (page == pager.currentPage) zoomed = it }, onDismiss = { MediaViewerState.close() })
             }
             all.getOrNull(pager.currentPage)?.let { ViewerTopBar(api, it) }
         }
@@ -171,17 +187,75 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia) {
     }
 }
 
-/** One picture: the bubble's copy first, then the full file; pinch, pan, double tap, swipe down. */
+/** A decoded copy of a picture: the whole of it at [sample], or the part [rect] of it. */
+private class ViewerBitmap(val image: ImageBitmap, val sample: Int, val rect: SourceRect? = null)
+
+/**
+ * One picture: the thumbnail at once, then the picture decoded at the screen's size (crossfading
+ * in), then, zoomed past that, the visible part at full detail; pinch, pan, double tap, swipe down.
+ * Only the [active] page loads detail; every bitmap is let go when the page leaves.
+ */
 @Composable
-private fun ViewerPage(api: Api, media: ViewerMedia, onZoom: (Boolean) -> Unit, onDismiss: () -> Unit) {
+private fun ViewerPage(api: Api, media: ViewerMedia, active: Boolean, onZoom: (Boolean) -> Unit, onDismiss: () -> Unit) {
     val path by produceState(media.path.ifBlank { null }, media.key) {
         if (value == null && media.blobRef.isNotBlank()) value = runCatching { api.mediaPath("mxc://most.local/${media.blobRef}") }.getOrNull()
     }
-    val preview by produceState<ImageBitmap?>(null, path) { value = path?.takeIf { !media.isVideo }?.let { loadImageFile(it, 720) } }
-    val full by produceState<ImageBitmap?>(null, path) { value = path?.takeIf { !media.isVideo }?.let { loadImageFile(it, 4096) } }
+    val still = !media.isVideo && !media.animated
+    // The thumbnail the strip or grid already shows (the same cache), else a small copy of the file.
+    val thumb by produceState<ImageBitmap?>(null, path) {
+        if (!still) return@produceState
+        val uri = media.photo?.uri?.takeIf { it.isNotBlank() }
+        value = if (uri != null) avatarBitmap(api, "mxc://most.local/$uri", 288)
+        else path?.let { p -> withContext(Dispatchers.Default) { loadImageUpright(p, 360) ?: loadImageFile(p, 360) } }
+    }
+    var viewSize by remember { mutableStateOf(IntSize.Zero) }
+    var info by remember(media.key) { mutableStateOf<ViewerImageInfo?>(null) }
+    var base by remember(media.key) { mutableStateOf<ViewerBitmap?>(null) }
+    var detail by remember(media.key) { mutableStateOf<ViewerBitmap?>(null) }
+    val regions = remember(media.key) { arrayOfNulls<ViewerRegionSource>(1) }
+    val baseAlpha = remember(media.key) { Animatable(0f) }
+    DisposableEffect(media.key) {
+        onDispose {
+            // Swiped away: the bitmaps and the region decoder go.
+            regions[0]?.close(); regions[0] = null
+            base = null; detail = null
+        }
+    }
+    LaunchedEffect(path, viewSize) {
+        val p = path ?: return@LaunchedEffect
+        if (!still || viewSize.width <= 0) return@LaunchedEffect
+        val i = info ?: withContext(Dispatchers.Default) { viewerImageInfo(p) } ?: return@LaunchedEffect
+        info = i
+        val sample = fitSampleSize(i.width, i.height, viewSize.width, viewSize.height)
+        if (base?.sample == sample) return@LaunchedEffect
+        base = withContext(Dispatchers.Default) { decodeViewerImage(p, i, sample) }?.let { ViewerBitmap(it, sample) }
+    }
+    LaunchedEffect(base != null) { if (base != null) baseAlpha.animateTo(1f, tween(220)) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var drop by remember { mutableFloatStateOf(0f) }
+    // Zoomed past what the screen-size copy holds: the visible part, decoded sharper, once the gesture settles.
+    LaunchedEffect(active, info, base, viewSize, path) {
+        val p = path ?: return@LaunchedEffect
+        val i = info ?: return@LaunchedEffect
+        val b = base ?: return@LaunchedEffect
+        if (!active) { detail = null; return@LaunchedEffect }
+        val fit = fitScale(i.width, i.height, viewSize.width, viewSize.height)
+        snapshotFlow { scale to offset }.collectLatest { (sc, off) ->
+            val shown = fit * sc
+            if (!needsDetail(b.sample, shown)) { detail = null; return@collectLatest }
+            delay(150)
+            val visible = visibleSourceRect(i.width, i.height, viewSize.width, viewSize.height, sc, off.x, off.y) ?: return@collectLatest
+            val want = detailSampleSize(shown)
+            val cur = detail
+            if (cur?.rect != null && cur.sample == want && cur.rect.contains(visible)) return@collectLatest
+            val rect = expandRect(visible, 0.25f, i.width, i.height)
+            val sample = cappedSample(rect, want)
+            val source = regions[0] ?: withContext(Dispatchers.Default) { openViewerRegionSource(p) }?.also { regions[0] = it } ?: return@collectLatest
+            val img = withContext(Dispatchers.Default) { source.decode(i, rect, sample) } ?: return@collectLatest
+            detail = ViewerBitmap(img, sample, rect)
+        }
+    }
     fun setScale(s: Float, o: Offset) {
         scale = s.coerceIn(1f, 5f)
         offset = if (scale == 1f) Offset.Zero else o
@@ -189,6 +263,7 @@ private fun ViewerPage(api: Api, media: ViewerMedia, onZoom: (Boolean) -> Unit, 
     }
     Box(
         Modifier.fillMaxSize()
+            .onSizeChanged { viewSize = it }
             .pointerInput(media.key) {
                 detectTapGestures(onDoubleTap = { at ->
                     if (scale > 1f) setScale(1f, Offset.Zero)
@@ -231,7 +306,27 @@ private fun ViewerPage(api: Api, media: ViewerMedia, onZoom: (Boolean) -> Unit, 
         when {
             p != null && media.animated -> AnimatedMedia(p, media.isVideo, Modifier.fillMaxSize())
             p != null && media.isVideo -> VideoPlayer(p, Modifier.fillMaxSize())
-            (full ?: preview) != null -> Image((full ?: preview)!!, contentDescription = media.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            info != null && (thumb != null || base != null) -> {
+                val i = info!!
+                val t = thumb
+                val b = base
+                val d = detail
+                Canvas(Modifier.fillMaxSize()) {
+                    val fit = fitScale(i.width, i.height, size.width.toInt(), size.height.toInt())
+                    val left = (size.width - i.width * fit) / 2f
+                    val top = (size.height - i.height * fit) / 2f
+                    val whole = IntSize((i.width * fit).roundToInt(), (i.height * fit).roundToInt())
+                    val at = IntOffset(left.roundToInt(), top.roundToInt())
+                    if (t != null && (b == null || baseAlpha.value < 1f)) drawImage(t, dstOffset = at, dstSize = whole)
+                    if (b != null) drawImage(b.image, dstOffset = at, dstSize = whole, alpha = baseAlpha.value)
+                    val r = d?.rect
+                    if (d != null && r != null) drawImage(d.image,
+                        dstOffset = IntOffset((left + r.left * fit).roundToInt(), (top + r.top * fit).roundToInt()),
+                        dstSize = IntSize((r.width * fit).roundToInt(), (r.height * fit).roundToInt()))
+                }
+            }
+            // Not read yet, or not a picture the platform decodes: the thumbnail, fitted.
+            thumb != null -> Image(thumb!!, contentDescription = media.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             else -> Text("Loading…", color = Color.White)
         }
     }

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-privacy-tf4b
+statement: The Bitchat privacy disclosure states that the fixed service UUID makes a Bitchat user detectable by anyone nearby with a Bluetooth scanner.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/privacy
+  quote: '- The fixed service UUID makes a Bitchat user detectable by anyone nearby with a Bluetooth scanner.'

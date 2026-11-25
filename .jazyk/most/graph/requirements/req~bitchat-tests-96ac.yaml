@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-tests-96ac
+statement: 'Go unit tests check the Bitchat codec against the published golden vectors: the courier envelope, its recipient tag, the signing pre-image and an Ed25519 signature over it.'
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/tests
+  quote: |-
+    - Go unit tests check the codec against the published golden vectors: the courier envelope, its
+      recipient tag, the signing pre-image and an Ed25519 signature over it.

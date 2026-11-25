@@ -574,26 +574,33 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		return map[string]any{"photos": list, "total": total}, ok, err
 
 	case "gphotos.faces_needed":
-		// People with a Google Photos name and no picture, with a phone photo where they are alone.
-		// The app's batches pass the identities they already tried, so the next batch moves on.
+		// People with a Google Photos name and no picture, with the phone photos still to try. The
+		// log line has counts only: who has a solo photo, only group photos, or none on the phone.
+		jobs, stats, err := gphotos.FacesNeeded(c.ctx, c.Store, 20)
+		if err == nil {
+			c.log.Info().Int("no_picture", stats.NoPicture).Int("solo", stats.Solo).Int("multi_only", stats.MultiOnly).
+				Int("no_local", stats.NoLocal).Int("exhausted", stats.Exhausted).Int("jobs", len(jobs)).
+				Msg("Google Photos people without a picture")
+		}
+		return map[string]any{"jobs": jobs, "stats": stats}, ok, err
+
+	case "gphotos.faces_tried":
+		// Photos the app found no usable face in, for a person: not offered for them again.
 		p, err := parse[struct {
-			Skip []string `json:"skip"`
+			NativeID string  `json:"native_id"`
+			PhotoIDs []int64 `json:"photo_ids"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		skip := map[string]bool{}
-		for _, s := range p.Skip {
-			skip[s] = true
-		}
-		jobs, err := gphotos.FacesNeeded(c.ctx, c.Store, 20, skip)
-		return map[string]any{"jobs": jobs}, ok, err
+		return nil, ok, gphotos.FacesTried(c.ctx, c.Store, p.NativeID, p.PhotoIDs)
 
 	case "gphotos.set_face":
 		// A face the app cropped on the device becomes the Google Photos identity's picture.
 		p, err := parse[struct {
 			NativeID string `json:"native_id"`
 			Path     string `json:"path"`
+			PhotoID  int64  `json:"photo_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
@@ -605,7 +612,7 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		if err != nil {
 			return nil, ok, err
 		}
-		set, err := gphotos.SetFace(c.ctx, c.Store, p.NativeID, string(c.blobs.URI(hash)))
+		set, err := gphotos.SetFace(c.ctx, c.Store, p.NativeID, string(c.blobs.URI(hash)), p.PhotoID)
 		if err != nil {
 			return nil, ok, err
 		}

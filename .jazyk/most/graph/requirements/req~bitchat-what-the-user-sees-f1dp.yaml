@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-what-the-user-sees-f1dp
+statement: Accounts lists Bitchat like any other network; while it has no account it is a row under Add a network, and its Add account opens a setup step that explains the privacy and battery costs, asks for a nickname and the mode, and ends with Add.
+entities:
+- ent:most
+- ent:bitchat
+- ent:account
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/what-the-user-sees
+  quote: |-
+    - **Accounts** lists Bitchat like any other network. While it has no account it is a row under
+      **Add a network**; its **Add account** opens a setup step that explains the privacy and battery
+      costs below, then asks for a nickname and the mode, and ends with **Add**.

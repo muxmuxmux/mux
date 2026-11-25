@@ -207,7 +207,8 @@ func PhotoIdentity(ref string) (network, nativeID string, ok bool) {
 }
 
 // ChatPicture is a conversation's picture as the hub shows it: the photo the user chose for the
-// chat, else its own picture (a tracking chat's product pictures or store logo).
+// chat, else its own picture (a tracking chat's product pictures or store logo), else, for an email
+// thread, its newest sender's picture (views.md "Hub rows").
 func (s *Store) ChatPicture(ctx context.Context, c *Conversation) string {
 	if c == nil {
 		return ""
@@ -219,5 +220,41 @@ func (s *Store) ChatPicture(ctx context.Context, c *Conversation) string {
 	if pp, ok := photos["conv:"+c.NativeID]; ok {
 		return GroupAvatar(&pp.Choice, []*Conversation{c}, c.Avatar)
 	}
+	if c.Avatar == "" && c.Kind == "email_thread" {
+		if pics, err := s.emailSenderPictures(ctx, c.ID); err == nil {
+			return pics[c.ID]
+		}
+	}
 	return c.Avatar
+}
+
+// emailSenderPictures returns, for email threads without their own picture, the picture of the
+// sender of their newest message not from the user: the sender's person's picture (a chosen photo,
+// a contact or network photo, or a sender logo), else the identity's. With conversationID 0 it
+// covers every such thread, else that one. Threads whose sender has no picture are absent.
+func (s *Store) emailSenderPictures(ctx context.Context, conversationID int64) (map[int64]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT c.id, COALESCE(NULLIF(p.avatar, ''), i.avatar, '') FROM most_conversation c
+		JOIN most_item it ON it.id = (SELECT x.id FROM most_item x WHERE x.conversation_id = c.id
+			AND x.from_me = 0 AND x.sender_identity_id IS NOT NULL ORDER BY x.ts DESC, x.id DESC LIMIT 1)
+		JOIN most_identity i ON i.id = it.sender_identity_id
+		LEFT JOIN most_person_identity pi ON pi.identity_id = i.id
+		LEFT JOIN most_person p ON p.id = pi.person_id
+		WHERE c.kind = 'email_thread' AND c.avatar = '' AND (? = 0 OR c.id = ?)`, conversationID, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var avatar string
+		if err = rows.Scan(&id, &avatar); err != nil {
+			return nil, err
+		}
+		if avatar != "" {
+			out[id] = avatar
+		}
+	}
+	return out, rows.Err()
 }

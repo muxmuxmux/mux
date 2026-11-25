@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:contacts-google-photos-names-1a2z
+statement: most ingests the names the user gave face groups in Google Photos from Takeout exports as Identities on the `gphotos` network, not as Contact Cards.
+entities:
+- ent:most
+- ent:identity
+- ent:contact-card
+sources:
+- doc: contacts.md
+  section: /contacts/google-photos-names
+  quote: |-
+    The names the user gave face groups in Google Photos arrive from Takeout exports as identities on
+    the `gphotos` network, not as contact cards

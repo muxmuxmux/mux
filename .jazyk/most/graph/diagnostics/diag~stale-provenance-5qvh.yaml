@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:dedup-priority-qwd6
 message: req:dedup-priority-qwd6's quote no longer locates in dedup.md#/deduplication/priority
+lifecycle: resolved

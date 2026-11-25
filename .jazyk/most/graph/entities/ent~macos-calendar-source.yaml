@@ -1,0 +1,8 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:macos-calendar-source
+name: macOS Calendar Source
+aliases:
+- maccalendar
+definition: The Mac app's source that reads the macOS Calendar store through EventKit as the maccalendar network.
+stereotype: source

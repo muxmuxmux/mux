@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-deduplication-qnfb
+statement: An event item carries a `meet_code` key for a Meet link only when the event does not repeat.
+entities:
+- ent:android-calendar-source
+- ent:activity-key
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/deduplication
+  quote: '- `meet_code`, for a Meet link of an event that does not repeat (a recurring event reuses its code).'

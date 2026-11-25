@@ -1,0 +1,23 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-what-the-user-sees-n4f0
+statement: Bitchat private messages are DMs, one per peer, titled with the peer's nickname; each peer is an identity on network `bitchat` and so joins a person like any other identity.
+entities:
+- ent:bitchat
+- ent:bitchat-peer
+- ent:conversation
+- ent:identity
+edges:
+- a: ent:bitchat-peer
+  b: ent:identity
+  type: association
+- a: ent:bitchat-peer
+  b: ent:conversation
+  type: association
+  cardinality: '1'
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/what-the-user-sees
+  quote: |-
+    - **Private messages** are DMs, one per peer, titled with the peer's nickname. Each peer is an
+      identity on network `bitchat`, so it joins a person like any other identity.

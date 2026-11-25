@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-events-in-68ss
+statement: An event follows its calendar account's profile, so a person's thread in one profile does not show events of a calendar account that is in another profile.
+entities:
+- ent:conversation
+- ent:account
+- ent:thread
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/events-in-threads
+  quote: |-
+    Profiles apply as to any conversation: an event follows its calendar account's profile, so a
+      person's thread in one profile does not show events of a calendar account that is in another.

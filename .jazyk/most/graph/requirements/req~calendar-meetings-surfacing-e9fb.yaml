@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-surfacing-e9fb
+statement: Each event item stores the instance's title, start, end, all-day flag, time zone, location, description (up to 2,000 characters), organizer, attendees with their RSVP, the user's own RSVP, the calendar's name and colour, the reminder minutes, whether it is cancelled, its iCalendar UID, and its meeting link.
+entities:
+- ent:item
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/surfacing
+  quote: |-
+    Each item stores the instance's title, start, end, all-day flag, time zone, location, description
+      (up to 2,000 characters), organizer, attendees with their RSVP, the user's own RSVP, the
+      calendar's name and colour, the reminder minutes, whether it is cancelled, its iCalendar UID, and
+      its meeting link.

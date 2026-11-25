@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-deduplication-9rpf
+statement: The first instance of a recurring series also carries the bare `ical_uid`, so the series' invitation email joins it.
+entities:
+- ent:android-calendar-source
+- ent:activity-key
+- ent:activity
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/deduplication
+  quote: |-
+    The first instance of a series also carries the bare UID, so
+      the series' invitation email joins it.

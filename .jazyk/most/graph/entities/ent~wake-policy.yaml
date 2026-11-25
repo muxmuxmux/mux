@@ -1,0 +1,6 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:wake-policy
+name: Wake Policy
+definition: A pure function in the core that decides how often each kind of background work may wake the phone, with a reason for each decision.
+parent: ent:core

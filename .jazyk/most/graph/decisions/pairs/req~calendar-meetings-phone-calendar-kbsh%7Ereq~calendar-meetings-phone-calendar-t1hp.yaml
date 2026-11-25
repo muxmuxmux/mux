@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:calendar-meetings-phone-calendar-kbsh~req:calendar-meetings-phone-calendar-t1hp
+verdict: consistent
+statements:
+  req:calendar-meetings-phone-calendar-kbsh: 5d6a6ec6aee52db0
+  req:calendar-meetings-phone-calendar-t1hp: 73a9b8eaea250e61

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-background-connection-b379
+statement: The foreground service starts with the app, after the phone boots and after the app is updated.
+entities:
+- ent:foreground-service
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/background-connection-android
+  quote: '- The foreground service starts with the app, after the phone boots and after the app is updated.'

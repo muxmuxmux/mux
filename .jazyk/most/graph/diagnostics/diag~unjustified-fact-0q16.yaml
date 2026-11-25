@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:outbound-ban-safety-60ze
 message: 'req:outbound-ban-safety-60ze is unjustified: its quote names outbound.md#/outbound-features-p2/message-blasts/ban-safety, which no longer exists'
+lifecycle: resolved

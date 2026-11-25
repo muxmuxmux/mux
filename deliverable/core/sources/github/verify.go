@@ -78,7 +78,7 @@ func (e *VerifyError) Error() string { return e.Message }
 
 const fineGrainedHelp = "This is a fine-grained token (github_pat_…). GitHub's notifications API refuses fine-grained tokens, " +
 	"so most cannot read your inbox with it. Create a classic token instead: Settings → Developer settings → " +
-	"Personal access tokens → Tokens (classic) → Generate new token (classic), with the notifications and repo scopes."
+	"Personal access tokens → Tokens (classic) → Generate new token (classic), with the notifications, repo, read:org and read:user scopes."
 
 // Verify checks a token the way the source will use it: GET /user, then one page of the
 // notifications inbox. It reports the token's user or a VerifyError saying what to fix.
@@ -147,7 +147,7 @@ func Verify(ctx context.Context, api, token string) (*VerifyResult, error) {
 				return fail("fine_grained", fineGrainedHelp)
 			}
 			return fail("missing_scopes", "GitHub refused to show this token the notifications inbox ("+strconv.Itoa(resp.StatusCode)+
-				"). Edit the token on GitHub and tick the notifications and repo scopes.", "notifications")
+				"). Edit the token on GitHub and tick the notifications, repo, read:org and read:user scopes.", "notifications")
 		}
 		text := fmt.Sprintf("GitHub answered %d while checking the token", resp.StatusCode)
 		if msg != "" {
@@ -175,21 +175,15 @@ func Verify(ctx context.Context, api, token string) (*VerifyResult, error) {
 	res.Login, res.Name = u.Login, u.Name
 	// Classic and OAuth tokens list their scopes: say exactly which are missing.
 	if _, listed := resp.Header["X-Oauth-Scopes"]; listed || res.TokenKind == TokenClassic || res.TokenKind == TokenOAuth {
-		var missing []string
-		if !hasScope(res.Scopes, "notifications") && !hasScope(res.Scopes, "repo") {
-			missing = append(missing, "notifications")
-		}
-		if !hasScope(res.Scopes, "repo") && !hasScope(res.Scopes, "public_repo") {
-			missing = append(missing, "repo")
-		}
+		missing := MissingScopes(res.Scopes)
 		if len(missing) > 0 {
 			has := res.Scopes
 			if strings.TrimSpace(has) == "" {
 				has = "none"
 			}
-			return fail("missing_scopes", "The token is missing the scope"+plural(len(missing))+" "+strings.Join(missing, " and ")+
+			return fail("missing_scopes", "The token is missing the scope"+plural(len(missing))+" "+joinAnd(missing)+
 				" (it has: "+has+"). On GitHub open Settings → Developer settings → Tokens (classic), open this token, tick "+
-				strings.Join(missing, " and ")+", and choose Update token; the token itself stays the same. Then tap Continue again.", missing...)
+				joinAnd(missing)+", and choose Update token; the token itself stays the same. Then tap Continue again.", missing...)
 		}
 	}
 	// The inbox itself: the call the source makes, so a token that cannot read it is caught now.
@@ -203,6 +197,14 @@ func Verify(ctx context.Context, api, token string) (*VerifyResult, error) {
 	}
 	res.Kind = "ok"
 	return res, nil
+}
+
+// joinAnd lists words as "a, b and c".
+func joinAnd(words []string) string {
+	if len(words) <= 1 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
 }
 
 func plural(n int) string {
@@ -220,6 +222,33 @@ func ssoURL(h string) string {
 		}
 	}
 	return ""
+}
+
+// MissingScopes lists the scopes a token needs and lacks (github.md "Accounts and login"):
+// notifications, repo (or public_repo), read:org and read:user, a broader scope counting for the
+// narrower one.
+func MissingScopes(scopes string) []string {
+	var missing []string
+	if !hasScope(scopes, "notifications") && !hasScope(scopes, "repo") {
+		missing = append(missing, "notifications")
+	}
+	if !hasScope(scopes, "repo") && !hasScope(scopes, "public_repo") {
+		missing = append(missing, "repo")
+	}
+	return append(missing, MissingPeopleScopes(scopes)...)
+}
+
+// MissingPeopleScopes lists the people pass's scopes a token lacks: read:org (or write:org,
+// admin:org) and read:user (or user) (github.md "New permissions").
+func MissingPeopleScopes(scopes string) []string {
+	var missing []string
+	if !hasScope(scopes, "read:org") && !hasScope(scopes, "write:org") && !hasScope(scopes, "admin:org") {
+		missing = append(missing, "read:org")
+	}
+	if !hasScope(scopes, "read:user") && !hasScope(scopes, "user") {
+		missing = append(missing, "read:user")
+	}
+	return missing
 }
 
 func hasScope(list, want string) bool {

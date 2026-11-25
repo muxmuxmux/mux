@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-what-the-user-sees-97zb
+statement: Add asks for the Bluetooth permissions and turns Bitchat on with the chosen nickname and mode; if the user declines, Bitchat stays off and no account is added.
+entities:
+- ent:most
+- ent:bitchat
+- ent:account
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/what-the-user-sees
+  quote: |-
+    - **Add** asks for the Bluetooth permissions (see [Permissions](#permissions)) and turns Bitchat on
+      with that nickname and mode. If the user declines, Bitchat stays off and no account is added.

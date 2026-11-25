@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-event-06gt
+statement: Event reminders use the core's timer and the platform's exact alarm, like chat reminders.
+entities:
+- ent:most
+- ent:core
+edges:
+- a: ent:most
+  b: ent:core
+  type: dependency
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/event-reminders
+  quote: |-
+    Reminders use the core's timer and the platform's exact alarm, like chat reminders (see
+      [views.md](views.md#reminders-and-snooze)).

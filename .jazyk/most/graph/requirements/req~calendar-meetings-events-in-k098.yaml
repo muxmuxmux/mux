@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-events-in-k098
+statement: A single group an event joins becomes the anchor of its own thread, so the group's timeline holds the chat and the event.
+entities:
+- ent:thread
+- ent:conversation
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/events-in-threads
+  quote: |-
+    A single group an event joins becomes the anchor of its own thread, so the
+        group's timeline holds the chat and the event;

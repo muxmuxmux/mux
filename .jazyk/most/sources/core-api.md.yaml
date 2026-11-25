@@ -213,7 +213,9 @@ sections:
         sources, life events, Keep in touch (star, cadence, rhythm, snooze, fine as it is), moments and
         connections with their evidence; acting on a signal (dismiss, snooze, fine as it is, confirm, not
         right); the hub's lifts, moment lines and story rings; the map's clusters per zoom band, with a
-        cluster's people; the user's city (set from a name or a point); the whole network for the Graph page (everyone with a link, each with their circle, networks, tier, star, city and profiles, the named circles, and the links; with `unlinked`, also the people with no link, in a "No links" circle); the circles with their bridges
+        cluster's people, each with their exact point when exact addresses found one; exact addresses
+        (see [graph.md](graph.md#exact-addresses)): the next street addresses to look up, by key, the
+        results the app found, the switch, the answer to the Map's one question and progress; the user's city (set from a name or a point); the whole network for the Graph page (everyone with a link, each with their circle, networks, tier, star, city and profiles, the named circles, and the links; with `unlinked`, also the people with no link, in a "No links" circle); the circles with their bridges
         and Who do I know at… (which hub search also uses); the ICS feeds (add, remove, list); hiding a person from Graph and showing
         them again; and the notification switches, with a `graph.notify` event per birthday or visitor
         announced. The core pushes `graph.changed` when Graph's state or what it shows may have changed,
@@ -278,7 +280,7 @@ sections:
       event.
 
       Every change these actions cause reaches the UI as events, like any other change.
-    hash: 31189baeaacb2372
+    hash: 51b9f4cfe51bc6b0
   /core-api/the-ingest-api:
     title: The `ingest` API
     kind: heading

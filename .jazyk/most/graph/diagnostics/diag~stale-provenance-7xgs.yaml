@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:readme-non-goals-kjz6
 message: req:readme-non-goals-kjz6's quote no longer locates in README.md#/most/non-goals
+lifecycle: resolved

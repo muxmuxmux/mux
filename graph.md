@@ -41,10 +41,13 @@ Graph has three states, set in **Settings → Graph**:
 | **Paused** | Nothing | Nothing but the Graph settings | Kept as it was |
 | **Off** | Nothing | Nothing; the app is exactly as without Graph | None: `graph.db` does not exist |
 
-- Graph is on by default, with every source on (the user's decision): it starts the first time the
-  core runs. Settings → Graph says what each source reads and that nothing leaves the device.
-- A source's switch is stored only when the user flips it; a source with no stored switch is on.
-  So a source added in a later version is on in an install whose Graph already ran.
+- Graph is on by default, with every source on (the user's decision) except **Find exact
+  addresses on the map**, which sends contacts' addresses to the phone's geocoder and so waits
+  for the user's yes (see [Exact addresses](#exact-addresses)): it starts the first time the core
+  runs. Settings → Graph says what each source reads and which hosts it contacts.
+- A source's switch is stored only when the user flips it; a source with no stored switch has its
+  default, on for every source but exact addresses. So a source added in a later version is on in
+  an install whose Graph already ran.
 - Turning it off asks one question: **Keep Graph's data** (paused; turning it on again catches up)
   or **Delete Graph's data** (off; the file is deleted).
 - **Delete Graph's data** is also a button of its own while Graph is on or paused. It deletes
@@ -162,13 +165,17 @@ can audit there, not a promise.
 ## Sources
 
 Every source built so far is green: local or sanctioned, and adding no account risk. Every source
-is on by default; each has its own switch. The only hosts Graph contacts are Telegram's (through
-the connection the Telegram account already holds), the ICS feeds the user adds, and map tiles.
+is on by default except **Find exact addresses on the map**, which waits for the user's yes; each
+has its own switch. The only hosts Graph contacts are Telegram's (through the connection the
+Telegram account already holds), GitHub's (`api.github.com` and `avatars.githubusercontent.com`,
+through the token the GitHub account already holds), the ICS feeds the user adds, map tiles, and,
+only while exact addresses are on, the phone's geocoder.
 
 | Source | Group | Reads | Gives | Needs | Default |
 |---|---|---|---|---|---|
 | **Phone contacts** (`androidcontacts`) | Contacts and calendar | The birthday, anniversary and other dates, postal addresses, company and job title on each phone contact card | `born_on`, `anniversary_on`, `lives_at`, `works_at` claims | Phone contacts on (see [contacts.md](contacts.md)) | On |
 | **Phone calendar** (`calendar`) | Contacts and calendar | The events `most` already holds from the phone calendar, and their attendees | Upcoming events with people | Phone calendar on (see [calendar-meetings.md](calendar-meetings.md)) | On |
+| **Find exact addresses on the map** (`geocode`) | Location | The street addresses on phone contact cards (the address text only), each sent once to the phone's geocoder (see [Exact addresses](#exact-addresses)) | People at their own address on the Map's closer zooms | **Android's Geocoder** (Google, through Google Play services) | Off, asked once |
 | **Your city** (`nearby`) | Location | The city you set (Settings → Graph), typed or from one on-demand coarse location read | In town, trips | Nothing, or location once when you tap Use my location | On |
 | **Facts from your messages** (`text.messages`) | Your messages and mail | The text of 1:1 and small-group (up to 10 people) messages people send you, read by on-device rules | Moves, new jobs, engagements and weddings, birthdays | Nothing | On |
 | **Facts from your emails** (`text.email`) | Your messages and mail | The subject and text of emails people send you, read by the same rules | The same | Nothing | On |
@@ -179,6 +186,7 @@ the connection the Telegram account already holds), the ICS feeds the user adds,
 | **Event emails** (`mail.events`) | Event feeds | Registration and ticket emails from Luma, Eventbrite, Meetup and Partiful already in Gmail, and the invitations of Facebook events | Events you are going to, and who else is | Nothing | On |
 | **Calendar feeds** (`ics`) | Event feeds | The ICS feeds you subscribe to by pasting their link (a Luma calendar, a Meetup group) | Events with the people who attend them | **The feed's host**, hourly, only for feeds you added | On |
 | **Google Photos** (`gphotos`) | Photos | The photo index of the Google Photos exports you imported: when each photo was taken, its city and the names you gave the people in it (see [google-photos.md](google-photos.md)) | Photo links, places together, known since, last seen together | A Google Photos export imported | On |
+| **GitHub people** (`github.people`) | Contacts and calendar | Through each GitHub account's token: the user's non-fork repositories and who commits, opens pull requests and reviews in them, the user's organizations, their members and teams, and those people's public profiles and avatars (see [github.md](github.md#people-from-github)), paced at a tenth of GitHub's limits | Co-contributors, teammates and their profiles; `gh_*` links | **GitHub**, through a signed-in account | On |
 | **Conversation rhythm** (`history`) | Your messages and mail | When the user and each person talked, and who wrote last. It reads times and directions only, never message text | Fading and reconnect | Nothing | On |
 
 - Each source has its own switch under the main one. A source that is switched off is not read and
@@ -200,7 +208,8 @@ the connection the Telegram account already holds), the ICS feeds the user adds,
 - A card's **anniversary** gives an `anniversary_on` claim; other dated events (custom labels) give
   an `anniversary_on` claim with their label as a qualifier.
 - A card's **postal address** gives a `lives_at` claim with the formatted address, city, region
-  and country as written on the card. It is not geocoded.
+  and country as written on the card. It is geocoded only while exact addresses are on (see
+  [Exact addresses](#exact-addresses)).
 - A card's **company** gives a `works_at` claim with an `org` entity and the job title.
 - Every card claim is `stated`, with confidence 1.
 
@@ -319,7 +328,9 @@ it is there.
 
 - People in the `directory` tier (see [people.md](people.md#tiers-and-directory-identities)) and
   the user's own person get no Graph sections, except About on the user's own profile. A person
-  with a Google Photos name is the exception: it gets them, merged or not.
+  with a Google Photos name is the exception: it gets them, merged or not; so is a GitHub
+  co-contributor or teammate (relation `collaborator` or `team`, see
+  [github.md](github.md#who-becomes-an-identity)).
 
 ### Stories and statuses
 
@@ -360,6 +371,26 @@ photos themselves (see [google-photos.md](google-photos.md#photos-with-a-person)
 no address may show **Probably lives in <city>**, inferred from their photo days, with **Accept** and
 **Not right** (see [google-photos.md](google-photos.md#where-they-probably-live)). A city row also says when it matches the
 person's city from a contact card ("also where they live"), which confirms it.
+
+### GitHub
+
+For a person with a GitHub identity, while Graph and the **GitHub people** source are on, the
+profile's About section has a **GitHub** block, computed from the people pass's state when the
+profile is drawn (see [github.md](github.md#people-from-github)):
+
+- **alice** · Alice Example: the login and the profile name, opening their GitHub profile in the
+  browser after confirming, as links do.
+- **Together**: one row per non-fork repository both have activity in, most activity first, at most
+  5 with **See all**: "example-org/api · you 12 commits, Alice 34 · 2022–2025" (commits from the
+  contributor counts; pull requests when there are no commits; the years from pull request dates
+  when known).
+- **Reviews**: "Reviewed 5 of your pull requests · you reviewed 3 of theirs".
+- **Teams and orgs**: "Both in @example-org/platform", "Member of example-org".
+- **Profile**: bio, company, location, website, Twitter and social accounts, each sourced "GitHub
+  profile".
+
+With Graph off, the identity row on the profile still shows the login, the avatar and how the
+identity is known ("Co-contributor on GitHub").
 
 ### Life events
 
@@ -453,15 +484,20 @@ main store.
 While Graph is on, the channel rail's top section (see [views.md](views.md#channel-rail)) has a
 **Map** entry right below Drafts, and a **Graph** entry right below Map (see
 [Graph page](#graph-page)). Both are destinations, not filters: tapping one opens its screen. With
-Graph off or paused both entries are absent. Circles and Who do I know at… have no screen of their own:
+Graph off or paused both entries are absent. While anyone is sharing a live location with the user
+(see [location-sharing.md](location-sharing.md#on-the-map)), the Map entry shows a green live dot,
+and "Map · 2 live" at the rail's labels stage (see [views.md](views.md#channel-rail)); it is read
+again when a live share starts, updates or stops, and when the soonest one runs out. Circles and Who do I know at… have no screen of their own:
 they are part of hub search (see [In search](#in-search)).
 
 ## Map
 
 A world map of where people live.
 
-- **Data.** Each person's places are their card addresses: the city on a card is matched to the on-device [gazetteer](#the-gazetteer), else a city from a fact. Only the city's
-  centroid is used, never a precise point.
+- **Data.** Each person's places are their card addresses: the city on a card is matched to the
+  on-device [gazetteer](#the-gazetteer), else a city from a fact. The city's centroid places
+  them, unless [exact addresses](#exact-addresses) are on and found the street address, in which
+  case closer zooms show them at that point.
 - **The map.** OpenStreetMap raster tiles, as location messages draw them (see
   [chat-networks.md](chat-networks.md#maps)): pan with a drag and zoom with a pinch or a double tap,
   from the whole world to a street. **Zoom is smooth**: a pinch zooms by any fraction around the
@@ -478,8 +514,11 @@ A world map of where people live.
 - **Clusters by zoom.** People are grouped by the map's zoom (its whole level): zoomed out (zoom 1–3) by **country**,
   at mid zoom (4–6) by **region** (the gazetteer's first-level division, such as a state or a
   Slovak kraj), closer (7–10) by **city**, and from zoom 11 by **person**: the people who share a
-  city form one blob at that city, in which each face is that person. The core builds the four
-  groupings once per change, so moving the map only picks a grouping and draws it.
+  city form one blob at that city, in which each face is that person, and a person whose exact
+  address was found is a pin of their own at that address (see [Layers](#layers)). The country,
+  region and city groupings always use the city, so zoomed out the map shows city-level counts
+  whether or not addresses are exact. The core builds the four groupings once per change, so
+  moving the map only picks a grouping and draws it.
 - **Clusters are blobs of faces.** A cluster is drawn at its members' mean position as a round
   blob of **every** member's picture; nobody is left out and there is no "+N". The pictures are
   packed in concentric rings: one in the middle, then rings outward, each ring as full as its
@@ -493,12 +532,15 @@ A world map of where people live.
   pictures are loaded once, cut round once and kept while the map is open, so a blob of 200
   people stays smooth.
 - **Tapping a cluster zooms into it.** Tapping a country, region or city blob moves the map so all
-  its people fit on screen, at least one level closer than now (never past 19), with the same
+  its people fit on screen, at least the next whole level closer than now (never past 19), with the same
   glide. From zoom 11, where faces are people, tapping a face opens that person's profile. A
   blob tapped while the map is already at its closest zoom (19) lists its people in a sheet
-  (name, city, the address's source), and a person there opens their profile.
+  (name, city, the address's source), and a person there opens their profile. A blob that carries
+  photos opens its sheet instead (see [Layers](#layers)).
 - **Floating controls.** Over the map's bottom right corner, a vertical stack of round buttons on a
   translucent surface that follows the light or dark theme, top to bottom:
+  - **Photos**: shows or hides the photos (see [Layers](#layers)); tinted in the theme's primary
+    container colour while on;
   - **Search**: shows the place search field at the top of the map, focused with the keyboard
     open, ready to type; it finds a city, region or
     country ("Portugal") and moves the map there. The field is hidden otherwise and closes with its
@@ -507,7 +549,10 @@ A world map of where people live.
     zoom. With no city set, it offers **Set your city** (typed) and **Use my location**, the same
     one coarse location read as in Settings, which keeps only the nearest city; no new permission
     is asked for beyond that one;
-  - **Zoom in** (+) and **Zoom out** (−), one level each, disabled at 19 and at 1.
+  - **Zoom in** (+) and **Zoom out** (−), one whole level each tap, disabled at 19 and at 1. From
+    a fractional zoom (after a pinch) a tap goes to the next whole level that way, and a tap while
+    the map is still gliding steps on from where the glide is heading, so quick taps add up. A
+    double tap likewise zooms in to the next whole level.
   - **Share**: see [Sharing a picture](#sharing-a-picture).
   The stack stays inside the map, clear of the system bars and the rail, with tap targets of at
   least 48 dp.
@@ -517,6 +562,96 @@ A world map of where people live.
   exactly as it was: centre, zoom, the search field and its text, and an open people sheet. The
   map only starts afresh when it is opened again from the rail or from a profile's city (closing
   the map forgets it).
+
+### Layers
+
+The Map draws up to three layers: **people** (where they live), **photos** (see
+[google-photos.md](google-photos.md#photos-on-the-map)) and **live** locations (see
+[location-sharing.md](location-sharing.md#on-the-map)). People are the subject and photos are
+context, so the layers merge instead of piling up.
+
+- **People and live locations always show**; they have no switch.
+- **Photos** is a round button at the top of the floating controls (see below), off by default
+  and tinted while on. The choice is remembered for the next time the Map opens. Opening the Map
+  from a profile's places, or from a photo's Show on map, shows Photos for that visit without
+  changing the remembered choice.
+- **Photo chips.** Only while Photos is on, chips over the map's top left: the person filter
+  (**Photos with Alice ✕**, while the Map was opened for a person; tapping it clears the filter)
+  and the time range (**All time**, **Last 12 months**, **Last 5 years**).
+- **Drawing order**, bottom to top: tiles, photos, people, live rings, then the controls. A person
+  is never under a photo.
+- **Combined clusters.** Photos that fall on a people blob (within the blob plus half a thumbnail)
+  join it instead of being drawn on their own: the blob keeps its ring of faces and gains a small
+  photo-stack badge at its lower right, "📷 34", with the newest photo as the stack's top card.
+  Tapping the badge, or a blob that has one (outside a face at person zoom), opens one sheet with
+  two sections: **People here** (as in the people sheet, each opening the profile) and **Photos
+  here** (a grid, each photo opening the viewer). The sheet's title is the place and both counts
+  ("Vienna · 3 people · 34 photos"), with **Zoom in** while the map is not at its closest zoom.
+- **Photos on their own** are grouped by where they fall on screen, as before, into a thumbnail
+  with a count.
+- **Zoomed out** (country, region and city groupings) both layers aggregate: people blobs by
+  place, photo groups by screen cell, with counts.
+- **Zoomed in** (from zoom 11): people are individual pins, at their exact address when it is
+  known; from zoom 15, a photo group of up to 9 photos opens into its individual thumbnails.
+  Pins or thumbnails that would sit on top of each other fan out in concentric rings around their
+  shared spot (pins with a thin line back to their true point), so every one can be seen and
+  tapped.
+- **Smooth transitions.** When the zoom crosses into another grouping, the new blobs fade in over
+  about a fifth of a second (no fade with the system's reduced-motion setting). Photo thumbnails
+  grow and become opaque gradually with zoom rather than in steps.
+- **Styles**, in light and dark themes alike, with soft edges and no hard outlines:
+  - **people**: round face pictures with a thin white ring and a subtle shadow;
+  - **an exact home**: a pin: the face in its ring with a short pointer below it, whose tip is the
+    address;
+  - **photos**: rounded-square thumbnails, smaller than faces (22 dp zoomed out, growing to 32 dp
+    from zoom 15), slightly translucent at low zoom (80% opaque up to zoom 8, fully opaque from
+    zoom 12), with a hairline edge in the surface colour and a subtle shadow;
+  - **an inferred home** (google-photos.md "Where they probably live"): a dashed ring around the
+    face;
+  - **a live location**: a pulsing ring (see location-sharing.md).
+- A shared picture of the Map shows people only, each at their city: never photos, live rings or
+  exact homes, so a picture never says where someone lives.
+
+### Exact addresses
+
+Contact addresses are placed at their city by the on-device gazetteer. **Find exact addresses on
+the map** places them at the street address instead, by asking the phone's geocoding service. It
+is off until the user turns it on.
+
+- **Who receives the addresses.** Android's built-in geocoder (`android.location.Geocoder`), which
+  on a phone with Google Play services is Google's geocoding service. It receives the text of each
+  address (street, city, postcode, country as written on the contact card), never the person's name
+  or anything else from the card. It is free and needs no key or account. No other service is used:
+  OpenStreetMap's Nominatim asks its users not to send personal data, so it is not used for
+  contacts' addresses.
+- **Asked once.** The first time the Map shows people from contact addresses with a street part,
+  while the setting is off and was never answered, a dialog asks: "Find exact addresses on the
+  map?", with the text "Right now people are placed at their city. To place them at their street
+  address, most sends each contact's address, once, to your phone's geocoding service (Google,
+  through Google Play services). Only the address text is sent, never names. The points found stay
+  on this phone." and the buttons **Find exact addresses** and **Not now**. Either answer is kept,
+  and the dialog never shows again. The setting is the **Find exact addresses on the map** source
+  in Settings → Graph (see [Sources](#sources)).
+- **Which addresses.** Only a card address with more than a city: one whose written text is more
+  than its city, region and country. A city alone stays on the gazetteer.
+- **Once per address.** Each distinct address is looked up once. Its result, found or not found,
+  is kept in `graph.db` under a key that is the SHA-256 of the normalised address (lowercase,
+  whitespace and line breaks collapsed to single spaces, separators unified), so two contacts at
+  the same address share one lookup. An address is looked up again only when its text changes;
+  a result no current address needs any more is deleted.
+- **In the background, gently.** The app looks addresses up while it is open, when the Map opens
+  and when the setting is turned on: only on an unmetered network (Wi-Fi), in batches of 10, at
+  most one request every 1.5 seconds, with a pause between batches. A lookup that fails (no
+  network, a timeout, no geocoder on the phone) is not recorded and is tried at the next run.
+- **Kept precisely, and only for this.** A found point is kept at full precision, because it is
+  where the person lives as their own card says. This is unlike photos, whose places are rounded.
+  Only contacts' own addresses are geocoded: never photos, the user's own city, or calendar
+  places.
+- **Never logged.** Addresses and points never appear in the log.
+- **Fallback.** While the setting is off, or for an address not found yet or not found at all, the
+  person stays at their city as before.
+- **Turning it off** deletes every point found and every lookup result; **Forget what was learned
+  from it** does the same. **Delete Graph's data** deletes them with the rest of `graph.db`.
 
 ### The gazetteer
 
@@ -699,7 +834,9 @@ The Graph page and the Map each have **Share**. It opens a **framing mode** over
   wordmark "most" in the bottom right corner, sized to the picture (the mark about a fifteenth of
   its shorter side, between 32 and 160 pixels), with no box behind them; a soft shadow keeps them
   readable on any picture. There is no other footer. A shared Map picture also carries the small
-  "© OpenStreetMap contributors" attribution at its bottom left, as the tile licence asks.
+  "© OpenStreetMap contributors" attribution at its bottom left, as the tile licence asks. While
+  framing the Map, people are drawn at their city and photos, live rings and exact homes are hidden
+  (see [Layers](#layers)).
 - Nothing is uploaded by `most`; what the user shares it with is up to them.
 
 ## Connections
@@ -719,15 +856,33 @@ is sent anywhere.
 | `org` | Both work at the same `org` (card company) | 1.5 |
 | `photo` | Both are tagged in the same Google Photos photo (at most 20 people tagged in it) | 0.25 per photo, at most 3 |
 | `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 1 |
+| `gh_review` | One reviewed the other's pull request on GitHub (approved, changes requested or commented), either way | 0.5 per pull request, at most 3 |
+| `gh_repo` | Both are co-contributors (a commit or a pull request each) in the same non-fork GitHub repository of n contributors, n ≤ 100 | 2 ÷ log₂(n + 1) per repository, at most 1.5 each (n = 3 gives 1, n = 15 gives 0.5, n = 100 gives 0.3), at most 3 summed |
+| `gh_team` | Both are in the same GitHub team of n members, 2 ≤ n ≤ 50 | 2 ÷ log₂(max(n, 4)) per team (1 up to 4 people, 0.5 at 16, 0.35 at 50), at most 1.5 summed |
+| `gh_org` | Both are members of the same GitHub organization of n members, n ≤ 1,000 | 3 ÷ log₂(max(n, 8)) per organization (1 up to 8 people, 0.75 at 16, 0.53 at 50, 0.3 at 1,000), at most 1 summed |
+| `gh_thread` | Both wrote in the same GitHub issue or pull request thread `most` holds (at most 10 writers) | 0.25 per thread, at most 1.5 |
 
-- Only persons in the `engaged` or `card` tier count, and every person with a Google Photos name
-  (see [google-photos.md](google-photos.md#every-google-photos-name-is-a-person)), never the user, people hidden from Graph, or
-  group chats the user archived. A pair's weight is the sum over its kinds. "The user" includes
+- Only persons in the `engaged` or `card` tier count, every person with a Google Photos name
+  (see [google-photos.md](google-photos.md#every-google-photos-name-is-a-person)), and every person
+  the GitHub people pass imported (relation `collaborator`, `team`, or `org_member` while the
+  include setting is on, see [github.md](github.md#who-becomes-an-identity)); never the user, people
+  hidden from Graph, or group chats the user archived. Nodes are only people: a repository, an
+  organization or a team is evidence on a link, never a node. A pair's weight is the sum over its kinds. "The user" includes
   every self person, so an address the user marked as their own (see
   [people.md](people.md#marking-yourself)) is never a node, and its links are the user's own.
 - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
-  the event's title, the org's name, the photos' cities), so **how they know each other** can be
-  said in words. A `photo` link says how many photos and the month of the last: "12 photos
+  the event's title, the org's name, the photos' cities, the repository, team or organization), so
+  **how they know each other** can be said in words: "Both contributed to example-org/api", "Bob
+  reviewed 4 of Alice's pull requests", "Both in @example-org/platform", "Both in example-org",
+  "Both wrote in example-org/api#212".
+- **GitHub weights.** `gh_repo` and `gh_team` fall with size like `group`, so a repository or team of
+  three counts like a small group chat and a crowd counts little. A repository with more than 100
+  contributors gives no `gh_repo` link at all (being among hundreds of contributors says nothing
+  about knowing each other), only `gh_review`. Being in the same organization is a medium link,
+  close to a small team's: 1 up to 8 members, damped by size, since an organization is a workplace
+  (compare `org`, 1.5, for the same employer on contact cards) but a big one holds many strangers.
+  A `gh_repo` link whose two people's activity in the repository (pull request dates, where known)
+  is more than 3 years apart counts half. All years count. A `photo` link says how many photos and the month of the last: "12 photos
   together, last in Aug 2026".
 
 ### Circles
@@ -763,11 +918,20 @@ knows, which answers "Who do I know at…":
 ## Privacy
 
 - Graph's data about other people lives only in `graph.db`, is never logged (the log never
-  holds names, dates or addresses from Graph), is never sent anywhere, and is deleted whole with
+  holds names, dates or addresses from Graph), is never sent anywhere except contacts' address
+  text to the phone's geocoder while exact addresses are on, and is deleted whole with
   **Delete Graph's data**, per source with **Forget**, or per person with **Hide from Graph**.
 - Graph keeps no track of where anyone is and polls no presence or last-seen. Places are city
-  centroids from the gazetteer, never a precise point; the Google Photos index keeps a photo's city
-  and its location rounded to about 10 km, never the precise point.
+  centroids from the gazetteer; the one precise point Graph keeps is a contact card's own address,
+  geocoded only while the user has turned on [exact addresses](#exact-addresses). The Google
+  Photos index keeps a photo's city and its location rounded to about 10 km, never the precise
+  point.
 - Graph's only requests are Telegram's story and birthday calls on the Telegram connection, within
-  the limits above, the ICS feeds the user adds, and map tiles. It never sends, reacts, follows or
+  the limits above, the GitHub people pass on each GitHub account's token (paced at a tenth of
+  GitHub's limits, see [github.md](github.md#pacing)), the ICS feeds the user adds, map tiles, and,
+  while exact addresses are on, contact addresses sent to the phone's geocoder.
+- The GitHub people pass keeps its sync state (each repository's contributors and reviews, the
+  organizations' members and teams, cursors and ETags) in the GitHub account's source state in
+  `most.db`, as every source keeps its cursors; Graph reads it from there. Forgetting the source,
+  Delete Graph's data and removing the account delete it. It never sends, reacts, follows or
   marks anything seen unless the user taps Mark seen.

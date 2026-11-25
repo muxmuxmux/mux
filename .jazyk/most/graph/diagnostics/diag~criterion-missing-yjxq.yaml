@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:criterion-missing-yjxq
+rule: criterion-missing
+severity: warning
+subjects:
+- req:architecture-components-60fb
+message: req:architecture-components-60fb has no acceptance criterion; bind waits for one (derive-criteria writes them)

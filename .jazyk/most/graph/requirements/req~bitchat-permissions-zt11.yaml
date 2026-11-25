@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-permissions-zt11
+statement: On Android 12 and later, turning Bitchat on asks for `BLUETOOTH_SCAN` (declared `neverForLocation`), `BLUETOOTH_ADVERTISE` and `BLUETOOTH_CONNECT`.
+entities:
+- ent:android-app
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/permissions
+  quote: |-
+    On Android 12 and later, turning Bitchat on asks for `BLUETOOTH_SCAN` (declared
+    `neverForLocation`), `BLUETOOTH_ADVERTISE` and `BLUETOOTH_CONNECT`.

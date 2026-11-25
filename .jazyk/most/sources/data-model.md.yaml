@@ -204,7 +204,7 @@ sections:
   /data-model/google-photos:
     title: Google Photos
     kind: heading
-    order: 15
+    order: 16
     parent: /data-model
     raw: |
       ## Google Photos
@@ -227,7 +227,7 @@ sections:
   /data-model/graph-database:
     title: Graph database
     kind: heading
-    order: 23
+    order: 24
     parent: /data-model
     raw: |
       ## Graph database
@@ -377,7 +377,7 @@ sections:
   /data-model/item-texts:
     title: Item texts
     kind: heading
-    order: 18
+    order: 19
     parent: /data-model
     raw: |
       ## Item texts
@@ -417,7 +417,7 @@ sections:
   /data-model/one-time-codes:
     title: One-time codes
     kind: heading
-    order: 17
+    order: 18
     parent: /data-model
     raw: |
       ## One-time codes
@@ -437,7 +437,7 @@ sections:
   /data-model/outbound-tables-p2:
     title: Outbound tables (P2)
     kind: heading
-    order: 22
+    order: 23
     parent: /data-model
     raw: |
       ## Outbound tables (P2)
@@ -514,7 +514,7 @@ sections:
   /data-model/preferences:
     title: Preferences
     kind: heading
-    order: 19
+    order: 20
     parent: /data-model
     raw: |
       ## Preferences
@@ -552,7 +552,7 @@ sections:
   /data-model/profiles:
     title: Profiles
     kind: heading
-    order: 21
+    order: 22
     parent: /data-model
     raw: |
       ## Profiles
@@ -592,7 +592,7 @@ sections:
   /data-model/reply-bank:
     title: Reply bank
     kind: heading
-    order: 20
+    order: 21
     parent: /data-model
     raw: |
       ## Reply bank
@@ -632,7 +632,7 @@ sections:
   /data-model/secrets:
     title: Secrets
     kind: heading
-    order: 25
+    order: 26
     parent: /data-model
     raw: |-
       ## Secrets
@@ -701,7 +701,7 @@ sections:
   /data-model/storage-layout:
     title: Storage layout
     kind: heading
-    order: 24
+    order: 25
     parent: /data-model
     raw: |
       ## Storage layout
@@ -747,7 +747,7 @@ sections:
   /data-model/the-phone-s-own-photos:
     title: The phone's own photos
     kind: heading
-    order: 16
+    order: 17
     parent: /data-model
     raw: |
       ## The phone's own photos
@@ -784,7 +784,7 @@ sections:
   /data-model/tracking:
     title: Tracking
     kind: heading
-    order: 14
+    order: 15
     parent: /data-model
     raw: |
       ## Tracking
@@ -816,6 +816,24 @@ sections:
       results, the services' monthly usage and backoff) is in `most_source_state` under the account
       `tracking:device`; its settings are preferences of scope `tracking`.
     hash: 333e5858fc6ff310
+  /data-model/unsubscribed-senders:
+    title: Unsubscribed senders
+    kind: heading
+    order: 14
+    parent: /data-model
+    raw: |
+      ## Unsubscribed senders
+
+      Unsubscribing (see [email.md](email.md#unsubscribe)) is user-curated state, keyed by the sender's
+      lowercased address so it can later sync between devices:
+
+      - `unsubscribe(address, account_id, method, ts, muted)`: one row per sender the user unsubscribed
+        from. `account_id` is the account that received the email; `method` is `one_click`, `mailto` or
+        `browser` (the way used, see [email.md](email.md#the-ways-in-order)); `ts` is when; `muted = 1`
+        while the sender's new emails do not notify. Unsubscribing again replaces the row and keeps
+        `muted` unless the user checks Mute.
+      - No unsubscribe URI or address is stored: they are read from the cached email when needed.
+    hash: 9081e3fba7b31015
 coverage:
   /data-model:
     state: covered

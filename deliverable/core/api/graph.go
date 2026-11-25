@@ -153,6 +153,13 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 			return nil, ok, err
 		}
 		c.log.Info().Str("from", was).Str("to", c.graph.State()).Msg("Graph state changed")
+		if c.graph.State() == graph.StateOff {
+			// Delete Graph's data also deletes what the GitHub people pass learned.
+			if err = c.forgetGitHubPeople(); err != nil {
+				c.log.Warn().Err(err).Msg("Failed to forget GitHub people")
+			}
+		}
+		c.kickGitHubPeople()
 		if p.State == graph.StateOn && was != graph.StateOn {
 			// Card facts arrive at once instead of at the next address-book change (graph.md "On and off").
 			c.publish(map[string]any{"type": "graph.reread_contacts"})
@@ -176,6 +183,9 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		if p.On && p.ID == graph.SourceContacts {
 			c.publish(map[string]any{"type": "graph.reread_contacts"})
 		}
+		if p.ID == graph.SourceGitHub {
+			c.kickGitHubPeople()
+		}
 		c.graphChanged()
 		st, err := c.graphStatus()
 		return st, ok, err
@@ -189,6 +199,12 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		}
 		if err = c.graph.Forget(ctx, p.Source); err != nil {
 			return nil, ok, err
+		}
+		if p.Source == graph.SourceGitHub {
+			// The people pass keeps its state with each GitHub account (graph.md "Privacy").
+			if err = c.forgetGitHubPeople(); err != nil {
+				return nil, ok, err
+			}
 		}
 		c.log.Info().Str("source", p.Source).Msg("Graph forgot a source")
 		c.graphChanged()
@@ -285,6 +301,17 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		c.graphChanged()
 		n, err := c.graph.Nearby(ctx)
 		return n, ok, err
+
+	case "graph.github":
+		// The profile's GitHub block (graph.md "GitHub").
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		secs, err := c.graph.GitHub(ctx, p.PersonID)
+		return secs, ok, err
 
 	case "graph.connections":
 		p, err := parse[struct {
@@ -413,6 +440,55 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 	case "graph.map":
 		m, err := c.graph.Map(ctx)
 		return m, ok, err
+
+	case "graph.map.photos":
+		// The Map's Photos button, remembered (graph.md "Layers").
+		p, err := parse[struct {
+			On bool `json:"on"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.graph.SetMapPhotosOn(ctx, p.On); err != nil {
+			return nil, ok, err
+		}
+		return map[string]bool{"photos_on": c.graph.MapPhotosOn(ctx)}, ok, nil
+
+	case "graph.geocode.pending":
+		// Exact addresses (graph.md "Exact addresses"): the next addresses for the phone's
+		// geocoder. Neither the addresses nor the points are ever logged.
+		reqs, err := c.graph.GeocodePending(ctx, graph.GeocodeBatch)
+		return map[string]any{"addresses": reqs}, ok, err
+
+	case "graph.geocode.put":
+		p, err := parse[struct {
+			Results []graph.GeocodeResult `json:"results"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.graph.GeocodePut(ctx, p.Results); err != nil {
+			return nil, ok, err
+		}
+		c.publish(map[string]any{"type": "graph.changed"})
+		return c.graph.GeocodeState(ctx), ok, nil
+
+	case "graph.geocode.status":
+		return c.graph.GeocodeState(ctx), ok, nil
+
+	case "graph.geocode.answer":
+		// The Map's one question: Find exact addresses or Not now.
+		p, err := parse[struct {
+			On bool `json:"on"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.graph.AnswerGeocode(ctx, p.On); err != nil {
+			return nil, ok, err
+		}
+		c.graphChanged()
+		return c.graph.GeocodeState(ctx), ok, nil
 
 	case "graph.map.search":
 		p, err := parse[struct {

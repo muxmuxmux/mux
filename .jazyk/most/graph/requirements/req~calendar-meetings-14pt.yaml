@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-14pt
+statement: A calendar event appears in the conversation with the people in it.
+entities:
+- ent:most
+- ent:conversation
+- ent:person
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings
+  quote: |-
+    an event appears in
+    the conversation with the people in it

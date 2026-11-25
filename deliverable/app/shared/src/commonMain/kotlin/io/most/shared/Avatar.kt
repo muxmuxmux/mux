@@ -42,9 +42,39 @@ private object AvatarCache {
 suspend fun avatarBitmap(api: Api, uri: String, px: Int): ImageBitmap? = if (uri.isBlank()) null else AvatarCache.get(api, uri, px)
 
 /**
- * A round avatar: the picture the network provides when there is one, otherwise the first letter of
- * the title. Its badge shows the network's icon, or the network cluster when [networks] has more than
- * one network (views.md "Network branding", "Avatar badges"); an empty network shows no badge.
+ * Whether [title] is a phone number: only digits, spaces, `+`, `-`, `(`, `)` and `.`, with at least
+ * 7 digits. A short code such as "69877" is not one (views.md "Hub list", letter avatar).
+ */
+fun isPhoneTitle(title: String): Boolean {
+    var digits = 0
+    for (c in title) {
+        when {
+            c in '0'..'9' -> digits++
+            c.isWhitespace() || c in "+-().\u2010\u2011\u2012\u2013" -> {}
+            else -> return false
+        }
+    }
+    return digits >= 7
+}
+
+/**
+ * The text a letter avatar shows: a phone number's last 3 digits, else the title's first letter or
+ * digit, upper-cased, else "?".
+ */
+fun avatarLetter(name: String): String =
+    if (isPhoneTitle(name)) name.filter { it in '0'..'9' }.takeLast(3)
+    else name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+
+/**
+ * The font size of a letter avatar's [text] on a circle [size] across, in the circle's unit: size / 2.4
+ * for one character; three digits get size / 4.2 so they fit inside the circle.
+ */
+fun avatarTextSize(size: Float, text: String): Float = if (text.length > 1) size / 4.2f else size / 2.4f
+
+/**
+ * A round avatar: the picture the network provides when there is one, otherwise the letter avatar
+ * ([avatarLetter]): the title's first letter, or a phone number's last 3 digits. Its badge shows the
+ * network's icon, or the network cluster when [networks] has more than one network (views.md "Network branding", "Avatar badges"); an empty network shows no badge.
  */
 @Composable
 fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = null, size: Int = 44,
@@ -62,7 +92,8 @@ fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = n
             if (img != null) {
                 Image(img, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.size(size.dp))
             } else {
-                Text(title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?", fontSize = (size / 2.4).sp, fontWeight = FontWeight.Bold)
+                val letter = avatarLetter(title)
+                Text(letter, fontSize = avatarTextSize(size.toFloat(), letter).sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
         }
         AvatarBadges(if (networks.filter { it.isNotBlank() }.distinct().size > 1) networks else listOf(network), size)

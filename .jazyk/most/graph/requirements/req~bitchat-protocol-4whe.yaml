@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-4whe
+statement: most sends a Bitchat announcement when a link comes up and every 15–30 seconds while it has links, and sends a signed leave when Bitchat is turned off.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    `most` announces when a link comes up and every 15–30 seconds while it has
+      links, and sends a signed leave when Bitchat is turned off.
