@@ -91,14 +91,14 @@ sections:
       | LocalSend, KDE Connect | Y | N | N | – | N | N | – | – |
       | Quick Share | Y | N | N | – | N | – | – | – |
       | Gmail, Outlook | Y | N (email chip) | N (mailto) | – | – | Y | Y | Y (correspondents) |
-      | GitHub | Y | Y | Y | Y | – | – | – | – |
+      | GitHub | Y | Y | Y | Y | – | – | – | Y (people pass) |
       | Phone (call history) | Y | N (phone chip) | N (tel) | – | N (dialer) | – | – | – |
 
       Message actions (replies, reactions, edits, deletes, typing, receipts, attachments, voice notes)
       come from each connector's room features at run time (see
       [chat-networks.md](chat-networks.md#message-features)), so they need no table; the Open in app links
       come from the core with the conversation (see [requests.md](requests.md#open-in-app)).
-    hash: c0ddbc8dc99af8d7
+    hash: 09e1df9505ad84a8
   /networks/capabilities:
     title: Capabilities
     kind: heading

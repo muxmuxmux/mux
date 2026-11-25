@@ -67,17 +67,35 @@ sections:
       | `org` | Both work at the same `org` (card company) | 1.5 |
       | `photo` | Both are tagged in the same Google Photos photo (at most 20 people tagged in it) | 0.25 per photo, at most 3 |
       | `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 1 |
+      | `gh_review` | One reviewed the other's pull request on GitHub (approved, changes requested or commented), either way | 0.5 per pull request, at most 3 |
+      | `gh_repo` | Both are co-contributors (a commit or a pull request each) in the same non-fork GitHub repository of n contributors, n ≤ 100 | 2 ÷ log₂(n + 1) per repository, at most 1.5 each (n = 3 gives 1, n = 15 gives 0.5, n = 100 gives 0.3), at most 3 summed |
+      | `gh_team` | Both are in the same GitHub team of n members, 2 ≤ n ≤ 50 | 2 ÷ log₂(max(n, 4)) per team (1 up to 4 people, 0.5 at 16, 0.35 at 50), at most 1.5 summed |
+      | `gh_org` | Both are members of the same GitHub organization of n members, n ≤ 1,000 | 3 ÷ log₂(max(n, 8)) per organization (1 up to 8 people, 0.75 at 16, 0.53 at 50, 0.3 at 1,000), at most 1 summed |
+      | `gh_thread` | Both wrote in the same GitHub issue or pull request thread `most` holds (at most 10 writers) | 0.25 per thread, at most 1.5 |
 
-      - Only persons in the `engaged` or `card` tier count, and every person with a Google Photos name
-        (see [google-photos.md](google-photos.md#every-google-photos-name-is-a-person)), never the user, people hidden from Graph, or
-        group chats the user archived. A pair's weight is the sum over its kinds. "The user" includes
+      - Only persons in the `engaged` or `card` tier count, every person with a Google Photos name
+        (see [google-photos.md](google-photos.md#every-google-photos-name-is-a-person)), and every person
+        the GitHub people pass imported (relation `collaborator`, `team`, or `org_member` while the
+        include setting is on, see [github.md](github.md#who-becomes-an-identity)); never the user, people
+        hidden from Graph, or group chats the user archived. Nodes are only people: a repository, an
+        organization or a team is evidence on a link, never a node. A pair's weight is the sum over its kinds. "The user" includes
         every self person, so an address the user marked as their own (see
         [people.md](people.md#marking-yourself)) is never a node, and its links are the user's own.
       - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
-        the event's title, the org's name, the photos' cities), so **how they know each other** can be
-        said in words. A `photo` link says how many photos and the month of the last: "12 photos
+        the event's title, the org's name, the photos' cities, the repository, team or organization), so
+        **how they know each other** can be said in words: "Both contributed to example-org/api", "Bob
+        reviewed 4 of Alice's pull requests", "Both in @example-org/platform", "Both in example-org",
+        "Both wrote in example-org/api#212".
+      - **GitHub weights.** `gh_repo` and `gh_team` fall with size like `group`, so a repository or team of
+        three counts like a small group chat and a crowd counts little. A repository with more than 100
+        contributors gives no `gh_repo` link at all (being among hundreds of contributors says nothing
+        about knowing each other), only `gh_review`. Being in the same organization is a medium link,
+        close to a small team's: 1 up to 8 members, damped by size, since an organization is a workplace
+        (compare `org`, 1.5, for the same employer on contact cards) but a big one holds many strangers.
+        A `gh_repo` link whose two people's activity in the repository (pull request dates, where known)
+        is more than 3 years apart counts half. All years count. A `photo` link says how many photos and the month of the last: "12 photos
         together, last in Aug 2026".
-    hash: 814608c530999668
+    hash: c4901666e3425586
   /graph/connections/in-search:
     title: In search
     kind: heading
@@ -340,9 +358,10 @@ sections:
         people stays smooth.
       - **Tapping a cluster zooms into it.** Tapping a country, region or city blob moves the map so all
         its people fit on screen, at least the next whole level closer than now (never past 19), with the same
-        glide. From zoom 11, where faces are people, tapping a face opens that person's profile. A
+        glide. From zoom 11, where faces are people, tapping a face opens that person's card (see
+        [Directions](#directions)). A
         blob tapped while the map is already at its closest zoom (19) lists its people in a sheet
-        (name, city, the address's source), and a person there opens their profile. A blob that carries
+        (name, city, the address's source, and **Directions**), and a person there opens their profile. A blob that carries
         photos opens its sheet instead (see [Layers](#layers)).
       - **Floating controls.** Over the map's bottom right corner, a vertical stack of round buttons on a
         translucent surface that follows the light or dark theme, top to bottom:
@@ -369,7 +388,35 @@ sections:
         exactly as it was: centre, zoom, the search field and its text, and an open people sheet. The
         map only starts afresh when it is opened again from the rail or from a profile's city (closing
         the map forgets it).
-    hash: 01a77676aa272e91
+    hash: 878924b914943377
+  /graph/map/directions:
+    title: Directions
+    kind: heading
+    order: 2
+    parent: /graph/map
+    raw: |
+      ### Directions
+
+      Places open in the device's maps app, which the user chooses; `most` hands over the place as an
+      intent and sends nothing anywhere itself.
+
+      - **A person's card.** Tapping a face on the Map, or a live ring, opens a small card: the picture,
+        the name, the address (or "Probably lives in Vienna", or "Live · updated 2 min ago"), and
+        **Directions**, **Open in maps** and **Profile**. The people sheets of a cluster and of a
+        combined cluster have **Directions** on each row.
+      - **The profile.** The address row (and a city row), the inferred home and each Places row in About
+        have **Directions** beside **On the map**.
+      - **Where to.** The card's address as written when there is one (the exact address when it was
+        found), else the point; a live location goes to its current point. An inferred home ("Probably
+        lives in") goes to its city and says "Approximate: city only".
+      - **Open in maps** sends `geo:0,0?q=<address>`, or `geo:0,0?q=<lat>,<lng>(<name>)` when there is
+        no address, so any maps app can show it.
+      - **Directions** opens Google Maps' navigation (`google.navigation:q=…`) when Google Maps is
+        installed, else the `geo:` intent for any maps app, else Google Maps on the web
+        (`https://www.google.com/maps/dir/?api=1&destination=…`). On macOS it is Apple Maps
+        (`maps://?daddr=…`).
+      - With no maps app at all, a short note says so.
+    hash: 8b12bb42fb40a464
   /graph/map/exact-addresses:
     title: Exact addresses
     kind: heading
@@ -420,7 +467,7 @@ sections:
   /graph/map/in-town-and-trips:
     title: In town and trips
     kind: heading
-    order: 3
+    order: 4
     parent: /graph/map
     raw: |
       ### In town and trips
@@ -454,6 +501,16 @@ sections:
         and tinted while on. The choice is remembered for the next time the Map opens. Opening the Map
         from a profile's places, or from a photo's Show on map, shows Photos for that visit without
         changing the remembered choice.
+      - **Loading photos.** Turning Photos on, or changing its person filter or time range, shows its
+        progress at once: a progress ring around the Photos button and a thin progress line along the
+        top of the map, until the first photos are drawn. If they cannot be read, a short "Couldn't
+        load photos" shows for a few seconds, and the next move of the map tries again.
+      - **Only what is on screen.** The core counts the photos per cell of a grid that follows the zoom
+        (a quarter of a map tile, never finer than a hundredth of a degree) and returns only the cells in
+        the view and half a screen around it, each with its count, its mean point and its newest photo as
+        the cover; panning within those cells asks for nothing new. The counts per zoom are kept until
+        the photo index changes. Thumbnails load only for the groups on screen. A tapped group reads its
+        photos from the core then (see [google-photos.md](google-photos.md#photos-on-the-map)).
       - **Photo chips.** Only while Photos is on, chips over the map's top left: the person filter
         (**Photos with Alice ✕**, while the Map was opened for a person; tapping it clears the filter)
         and the time range (**All time**, **Last 12 months**, **Last 5 years**).
@@ -490,11 +547,11 @@ sections:
         - **a live location**: a pulsing ring (see location-sharing.md).
       - A shared picture of the Map shows people only, each at their city: never photos, live rings or
         exact homes, so a picture never says where someone lives.
-    hash: 21784628de36e000
+    hash: a55b00b2fe1952ee
   /graph/map/the-gazetteer:
     title: The gazetteer
     kind: heading
-    order: 2
+    order: 3
     parent: /graph/map
     raw: |
       ### The gazetteer
@@ -760,8 +817,10 @@ sections:
 
       - People in the `directory` tier (see [people.md](people.md#tiers-and-directory-identities)) and
         the user's own person get no Graph sections, except About on the user's own profile. A person
-        with a Google Photos name is the exception: it gets them, merged or not.
-    hash: c81ff0144c974768
+        with a Google Photos name is the exception: it gets them, merged or not; so is a GitHub
+        co-contributor or teammate (relation `collaborator` or `team`, see
+        [github.md](github.md#who-becomes-an-identity)).
+    hash: bde786912723f59c
   /graph/on-the-profile/about:
     title: About
     kind: heading
@@ -778,7 +837,7 @@ sections:
   /graph/on-the-profile/connections:
     title: Connections
     kind: heading
-    order: 5
+    order: 6
     parent: /graph/on-the-profile
     raw: |
       ### Connections
@@ -820,10 +879,36 @@ sections:
       **Not right** (see [google-photos.md](google-photos.md#where-they-probably-live)). A city row also says when it matches the
       person's city from a contact card ("also where they live"), which confirms it.
     hash: df1e4bb010f04da9
+  /graph/on-the-profile/github:
+    title: GitHub
+    kind: heading
+    order: 3
+    parent: /graph/on-the-profile
+    raw: |
+      ### GitHub
+
+      For a person with a GitHub identity, while Graph and the **GitHub people** source are on, the
+      profile's About section has a **GitHub** block, computed from the people pass's state when the
+      profile is drawn (see [github.md](github.md#people-from-github)):
+
+      - **alice** · Alice Example: the login and the profile name, opening their GitHub profile in the
+        browser after confirming, as links do.
+      - **Together**: one row per non-fork repository both have activity in, most activity first, at most
+        5 with **See all**: "example-org/api · you 12 commits, Alice 34 · 2022–2025" (commits from the
+        contributor counts; pull requests when there are no commits; the years from pull request dates
+        when known).
+      - **Reviews**: "Reviewed 5 of your pull requests · you reviewed 3 of theirs".
+      - **Teams and orgs**: "Both in @example-org/platform", "Member of example-org".
+      - **Profile**: bio, company, location, website, Twitter and social accounts, each sourced "GitHub
+        profile".
+
+      With Graph off, the identity row on the profile still shows the login, the avatar and how the
+      identity is known ("Co-contributor on GitHub").
+    hash: 6068a875ecf49a6a
   /graph/on-the-profile/keep-in-touch:
     title: Keep in touch
     kind: heading
-    order: 4
+    order: 5
     parent: /graph/on-the-profile
     raw: |
       ### Keep in touch
@@ -849,7 +934,7 @@ sections:
   /graph/on-the-profile/life-events:
     title: Life events
     kind: heading
-    order: 3
+    order: 4
     parent: /graph/on-the-profile
     raw: |
       ### Life events
@@ -925,10 +1010,15 @@ sections:
         Photos index keeps a photo's city and its location rounded to about 10 km, never the precise
         point.
       - Graph's only requests are Telegram's story and birthday calls on the Telegram connection, within
-        the limits above, the ICS feeds the user adds, map tiles, and, while exact addresses are on,
-        contact addresses sent to the phone's geocoder. It never sends, reacts, follows or
+        the limits above, the GitHub people pass on each GitHub account's token (paced at a tenth of
+        GitHub's limits, see [github.md](github.md#pacing)), the ICS feeds the user adds, map tiles, and,
+        while exact addresses are on, contact addresses sent to the phone's geocoder.
+      - The GitHub people pass keeps its sync state (each repository's contributors and reviews, the
+        organizations' members and teams, cursors and ETags) in the GitHub account's source state in
+        `most.db`, as every source keeps its cursors; Graph reads it from there. Forgetting the source,
+        Delete Graph's data and removing the account delete it. It never sends, reacts, follows or
         marks anything seen unless the user taps Mark seen.
-    hash: dbff39a4701bc180
+    hash: 45b8ebb609c6a07c
   /graph/sharing-a-picture:
     title: Sharing a picture
     kind: heading
@@ -974,8 +1064,9 @@ sections:
       Every source built so far is green: local or sanctioned, and adding no account risk. Every source
       is on by default except **Find exact addresses on the map**, which waits for the user's yes; each
       has its own switch. The only hosts Graph contacts are Telegram's (through the connection the
-      Telegram account already holds), the ICS feeds the user adds, map tiles, and, only while exact
-      addresses are on, the phone's geocoder.
+      Telegram account already holds), GitHub's (`api.github.com` and `avatars.githubusercontent.com`,
+      through the token the GitHub account already holds), the ICS feeds the user adds, map tiles, and,
+      only while exact addresses are on, the phone's geocoder.
 
       | Source | Group | Reads | Gives | Needs | Default |
       |---|---|---|---|---|---|
@@ -992,6 +1083,7 @@ sections:
       | **Event emails** (`mail.events`) | Event feeds | Registration and ticket emails from Luma, Eventbrite, Meetup and Partiful already in Gmail, and the invitations of Facebook events | Events you are going to, and who else is | Nothing | On |
       | **Calendar feeds** (`ics`) | Event feeds | The ICS feeds you subscribe to by pasting their link (a Luma calendar, a Meetup group) | Events with the people who attend them | **The feed's host**, hourly, only for feeds you added | On |
       | **Google Photos** (`gphotos`) | Photos | The photo index of the Google Photos exports you imported: when each photo was taken, its city and the names you gave the people in it (see [google-photos.md](google-photos.md)) | Photo links, places together, known since, last seen together | A Google Photos export imported | On |
+      | **GitHub people** (`github.people`) | Contacts and calendar | Through each GitHub account's token: the user's non-fork repositories and who commits, opens pull requests and reviews in them, the user's organizations, their members and teams, and those people's public profiles and avatars (see [github.md](github.md#people-from-github)), paced at a tenth of GitHub's limits | Co-contributors, teammates and their profiles; `gh_*` links | **GitHub**, through a signed-in account | On |
       | **Conversation rhythm** (`history`) | Your messages and mail | When the user and each person talked, and who wrote last. It reads times and directions only, never message text | Fading and reconnect | Nothing | On |
 
       - Each source has its own switch under the main one. A source that is switched off is not read and
@@ -1002,7 +1094,7 @@ sections:
         [Facts from text](#facts-from-text)).
       - A source that would contact a host (ICS feeds, a geocoder) must list it in the registry before it
         is built, and it is shown under the source in the settings screen.
-    hash: 8b0d8452e8439db8
+    hash: 393c025df2206d73
   /graph/sources/card-facts:
     title: Card facts
     kind: heading

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-txgc
+statement: The Wake Policy multiplies the connection check factors together before capping.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: |-
+    - The factors multiply: screen off for 3 h at night with Do Not Disturb on is 60 s × 4 × 2 × 2 = 16
+      min, capped to 10 min.

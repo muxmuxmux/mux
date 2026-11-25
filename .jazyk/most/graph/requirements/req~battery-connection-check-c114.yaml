@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-c114
+statement: When the phone is in Doze, the Wake Policy multiplies the connection check interval by 2 and shows the reason "Doze → ×2".
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: '| 15 | Doze | ×2 | Doze → ×2 |'

@@ -1,0 +1,12 @@
+# Jazyk criterion: how one would observe a requirement is met. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/criterion.json
+id: crit:battery-connection-check-ba71
+requirement: req:battery-connection-check-4xbc
+statement: Given the screen off for 3 h at night with Do Not Disturb on at the Balanced level, the connection check interval is 60 s × 4 × 2 × 2 = 16 min, capped to 10 min.
+kind: positive
+source:
+  doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: |-
+    - The factors multiply: screen off for 3 h at night with Do Not Disturb on is 60 s × 4 × 2 × 2 = 16
+      min, capped to 10 min.

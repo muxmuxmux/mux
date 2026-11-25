@@ -142,7 +142,8 @@ sections:
         drawables generated from the app's glyph set by `deliverable/scripts/gen-network-icons.py`.
       - **Avatars:** the sender's picture is the one the app shows for them: their chosen, contact or
         network photo, else their sender logo (see [sender-logos.md](sender-logos.md#picture-priority)),
-        else the app's letter avatar: the first letter in bold on the theme's secondary container colour,
+        else the app's letter avatar: the first letter (a phone number's last 3 digits, see
+        [views.md](views.md#hub-list)) in bold on the theme's secondary container colour,
         as the in-app avatar draws it, in the phone's light or dark theme. In a one-to-one chat the chat's
         picture is the sender's. A one-time code's notification shows its sender's picture too.
       - The sender's picture and a group's picture carry
@@ -208,7 +209,7 @@ sections:
         1.4 of 50 GB · 1,240 photos", with **Stop**. Its waiting, sign-in and error states and the final
         "Imported · …" are dismissible. It is a standard progress notification, not a promoted Live
         Update.
-    hash: 617eac779b4ac383
+    hash: a8222896854c3833
   /apps/android-app/background-connection-android:
     title: Background connection (Android)
     kind: heading
@@ -538,8 +539,8 @@ coverage:
     claimedBy: g5
   /apps/android-app/android-notifications:
     state: covered
-    note: 'Per-conversation MessagingStyle: frhk, 4snm; email: zgmk, 9mx1; channels: zt69, h3zr, z30n, herb, rr7s (migration); summary stack: zagf; actions: 34b5, gk6c, qsxx, sfb0, bs21, vh82, er3s, vxk9, h873; dismissal: 0rf3; tapping: 5knh, wg5a, paj7; pictures: 0x17, aajq, gm2s; lock screen: 27ck; network icon: 4bgy, thxs; avatars/badge: jbw9, 6cgj, cjtf, 8k20, r2j8; profiles: vfcq, 34g8, m7h2, zd90, ng6k, k97d, tve1, ecd1, k87s; time zone: n2cn; core decides/app shows: wfy2, vn24; one-time codes: 4fw4, qk3m, fs8g, 4df1, 784v, 7nh7, saap; Live Updates: tg2x; Google Photos import: h09j, 05j7. Not extracted as obligations: the [unverified on One UI] notes on accent colour and shade collapse, and "Writing the clipboard from the background is allowed on Android 10 and later, where only reading is restricted" — platform facts/verification notes, not behaviour of most.'
-    claimedBy: g4
+    note: Both added lines (letter avatar uses the first letter or a phone number's last 3 digits, in bold on the secondary container colour) are carried by revised req:apps-android-notifications-jbw9 with a fresh quote; all other sentences remain covered by the 55 existing requirements sourced here, unchanged.
+    claimedBy: g14
   /apps/android-app/background-connection-android:
     state: covered
     note: 'Every bullet yields requirements: service start triggers; keepalive on phone-state changes; Matrix long-poll interrupt; wake lock; 15 s unanswered-keepalive rule; no racing with network reconnect; per-account serialized reconnect; own-socket vs fresh-client reconnect; UNKNOWN_ERROR backoff schedule; sign-in errors wait for login; wake-policy inputs reported; phone state logged on change; dropped connections logged at info.'

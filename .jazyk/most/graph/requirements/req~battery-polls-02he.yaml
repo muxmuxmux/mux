@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-polls-02he
+statement: A poll that waits runs on the next allowed pass; no poll is skipped.
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/the-policy/polls
+  quote: A poll that waits runs on the next allowed pass; nothing is skipped.

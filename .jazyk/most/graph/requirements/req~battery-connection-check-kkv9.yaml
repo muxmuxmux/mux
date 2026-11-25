@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-kkv9
+statement: On a metered network, the Wake Policy multiplies the connection check interval by 1, since each check is one small packet, with a reason such as "Mobile data → no change".
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: '| 16 | Metered network | ×1 (each check is one small packet) | Mobile data → no change |'

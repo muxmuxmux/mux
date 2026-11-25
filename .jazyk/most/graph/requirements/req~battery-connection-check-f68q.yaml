@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-f68q
+statement: The Wake Policy takes last use as the later of the last unlock and the screen going off, and when last use was under 15 min ago it multiplies the interval by 1, with a reason such as "Screen off for 5 min → no stretch".
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: '| 7 | Last use (the later of the last unlock and the screen going off) under 15 min ago | ×1 | Screen off for 5 min → no stretch |'

@@ -574,14 +574,17 @@ sections:
              show a familiar logo. Only use this if you're comfortable with that."
         2. **Your photo**, while the current choice is a photo of the user's own.
         3. **Automatic**, which restores the default: the best available network picture, then a sender
-           logo (see [sender-logos.md](sender-logos.md#picture-priority)), then initials (see
-           [people.md](people.md#person-name-and-picture)).
+           logo (see [sender-logos.md](sender-logos.md#picture-priority)), then the Google Photos
+           picture (see [google-photos.md](google-photos.md#every-google-photos-name-is-a-person)), then
+           initials (see [people.md](people.md#person-name-and-picture)). The tile shows the picture
+           Automatic gives: the person's picture while Automatic is the choice, otherwise the best
+           identity picture, and the person's initials only when there is none.
         4. **Initials**, which keeps the person's initials whatever pictures appear later.
         5. **From Google Photos**, a headed section at the bottom, while the person has a Google Photos
            identity with photos on this phone: every photo on the phone they are tagged in (see
            [google-photos.md](google-photos.md#avatars)), each as its own thumbnail labelled with its city
-           and date. Photos where they are the only person tagged come first, then group photos, each
-           newest first. A group photo's label says how many people are tagged ("4 people"). The first
+           and date. Photos where they are the only person tagged come first, then group photos by
+           fewest people tagged (3 people before 5 before 13), each newest first. A group photo's label says how many people are tagged ("4 people"). The first
            12 show, then **Show all (N)** shows the rest.
 
         A Google Photos-only person has no network pictures, so the grid starts with Automatic and
@@ -603,7 +606,7 @@ sections:
 
         **Use photo** stores the crop as the person's own photo, which wins over every other picture.
       - Tapping a candidate, or Use photo, applies at once and closes the screen.
-    hash: 09dd6e7c05651d31
+    hash: b24d958a455cf6c0
   /views/contact-profile/header:
     title: Header
     kind: heading
@@ -708,8 +711,9 @@ sections:
          events** and **Keep in touch** (see [graph.md](graph.md#on-the-profile)).
       4. **Photos**: the strip of photos with the person (see
          [google-photos.md](google-photos.md#photos-with-a-person)).
-      5. **Places**: the places together, each with **On the map** (see
-         [graph.md](graph.md#from-google-photos)).
+      5. **Places**: the places together, each with **On the map** and **Directions** (see
+         [graph.md](graph.md#from-google-photos) and [graph.md](graph.md#directions)). The address row
+         in About has **Directions** too; an inferred home's says "Approximate: city only".
       6. **Connections**: the connections graph (see [graph.md](graph.md#connections)) and **Shared
          groups**: the group threads the person takes part in, most recent first, the five newest with
          **See all**. Tapping one opens its channel view.
@@ -717,7 +721,7 @@ sections:
       8. **Preferences**, collapsed at first: **Remote images: always load** with **Revoke** when the
          person is approved for remote images in emails (see [email.md](email.md#rendering)), and
          [Translation](#per-conversation-translation-settings).
-    hash: 3222f5f414bb51ab
+    hash: 2d1acbe0858369a5
   /views/edit-screen:
     title: Edit screen
     kind: heading
@@ -840,11 +844,18 @@ sections:
         - with several, a **mosaic** of up to four of them, newest sender first, in the layout of the
           product mosaics of [shopping.md](shopping.md#chat-pictures) (one fills the square, two split
           it, three are a half and two quarters, four a 2×2 grid). A sender without a readable picture
-          is a tile with their initial on a pale colour that stays the same for that sender. The mosaic
-          is made once and kept, and made again when the thread's senders or one of their pictures
-          change.
+          is a tile with their initial (a phone number's last 3 digits, as below) on a pale colour that
+          stays the same for that sender. The mosaic is made once and kept, and made again when the
+          thread's senders or one of their pictures change.
 
         The chat view's header shows the same picture.
+      - An avatar without a picture is a **letter avatar**: the title's first letter or digit, upper-cased,
+        in bold. When the title is a phone number (only digits, spaces, `+`, `-`, `(`, `)` and `.`, with at
+        least 7 digits, such as "+1 613-555-0123"), it shows the number's **last 3 digits** ("123")
+        instead, in a smaller font so the three fit inside the circle at every size. A short code such as
+        "69877" has fewer than 7 digits and keeps its first character. Every letter avatar follows this
+        rule: hub rows, pins, chat and person headers, map faces, Android notification avatars (see
+        [apps.md](apps.md#android-notifications)) and the initial tiles of an email thread's mosaic.
       - Person names show in full (see [people.md](people.md#person-name-and-picture)) on hub rows, in the
         person view's and channel view's headers and in the contact profile, ellipsized only when the
         space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
@@ -858,7 +869,7 @@ sections:
         [Reminders and snooze](#reminders-and-snooze)).
       - Tapping a row's picture selects the row and starts [multi-select](#multi-select); tapping the
         rest of the row opens it.
-    hash: 373839d98530b837
+    hash: d565b6997e295a59
   /views/hub-list/archive:
     title: Archive
     kind: heading
@@ -1472,12 +1483,12 @@ sections:
           tap selects it instead.
         - The strip follows the active profile and rail filter as the rows do: it shows the pinned chats
           among the hub's current rows, and is absent when none is pinned.
-        - The strip is laid out for the width the hub has with the channel rail open: the rail's width
-          is always kept free at its right edge, so opening, closing or sliding the rail never changes
-          how many avatars fit or where they sit. Each pin takes a fixed 72 dp slot.
-        - With more pins than fit, the strip scrolls sideways, with a fade at the edge where more pins
-          are hidden; it never wraps to a second row, so its height never changes and the pins read in
-          one order left to right.
+        - The strip fills the width beside the channel rail, like the rows below it: when the rail opens,
+          closes or widens, the strip narrows or widens with the hub. Its first avatar lines up with the
+          rows' avatars.
+        - With more pins than fit, the strip scrolls sideways, with a subtle fade at its end while more
+          pins are hidden there; it never wraps to a second row, so its height never changes and the pins
+          read in one order left to right.
       - Unpinned rows keep sorting by last activity.
       - A pin belongs to the thread, not to one conversation. A pinned person thread stays pinned when the
         person's identities are merged with another person or split: after a split, the pin stays with
@@ -1487,7 +1498,7 @@ sections:
       - A network's own pinned or favourite flag on a chat is kept on the conversation, but it does not
         pin the hub row. The first time pins are introduced on a device, the chats the networks marked as
         pinned become the initial hub pins.
-    hash: 209e647f439dad49
+    hash: 6156169a19f73761
   /views/hub-list/reminders-and-snooze:
     title: Reminders and snooze
     kind: heading
@@ -1675,26 +1686,17 @@ sections:
     raw: |
       #### Failing accounts
 
-      An account is **failing** when the user has to act for it to work again, following the health
-      badges of [login-and-health.md](login-and-health.md#account-health):
-
-      - its badge is red: logged out, logged out by the network ("log in again" or "sign in again"), in
-        error, or its access off;
-      - its badge has been amber (connecting, reconnecting or waiting for the network) for more than 30
-        minutes without a change, so a connection that stays down is not hidden;
-      - it is Google Photos and an export that has not expired has a part waiting for the user to sign in
-        again (see [google-photos.md](google-photos.md#surviving-a-restart)).
-
-      Only an account the user added counts. A network with no account, such as a bridge that is
-      installed but never logged in and reports itself not set up, is not failing. A short connecting or
-      reconnecting spell, as when the network changes, is not failing, and neither is a green or grey
-      badge (IRC paused while most is closed).
+      An account is **failing** while it [needs attention](login-and-health.md#needs-attention). The core
+      decides it with one rule and sends it with each account, so the hub's count and the Accounts page
+      always agree: every account counted here is red on the Accounts page, with its reason and its fix.
+      The hub reads the accounts again whenever one changes, whenever Google Photos changes, every five
+      minutes, and each time the hub shows again, such as back from Accounts.
       - **Incognito** switches between the user's chosen receipt mode (Incognito or Manual) and Normal
         (see [Incognito](#incognito)). It is the word "Incognito" alone, after the app's incognito icon, a
         figure's hat and glasses, with a check mark at the end while it is on. What the chosen mode does is
         explained in Settings → Privacy & security, not in the menu. While it is on, the top bar shows a small
         "Incognito" or "Manual" label.
-    hash: a692f4054ba3988f
+    hash: c43fd5b9b7c54e4d
   /views/merge-suggestions-page:
     title: Merge suggestions page
     kind: heading
@@ -1916,10 +1918,16 @@ sections:
         background**, with **Cancel** in the overflow. The panel shrinks to a slim bar while the keyboard
         is up.
       - **Google Photos**: opens the Google Photos screen (see
-        [google-photos.md](google-photos.md#settings)): the export card when an export is ready, the
-        import status, Wi-Fi only, the watched folder, Import now, Import an export file…, Delete after
-        reading, Match photos on this phone, Forget Google Photos data and the privacy note.
-    hash: 3bb7d2b2fe3dae0e
+        [google-photos.md](google-photos.md#settings)). Before Setup it shows only what Google Photos in
+        most does and a large **Set up**, which starts the Setup wizard (what this does, permissions, then
+        the Takeout browser that signs in and creates the export; see
+        [google-photos.md](google-photos.md#setup)). After Setup it is a simple status page: photos,
+        people and places, the last import, the next export expected and any import in progress; the
+        Google account ("Signed in until …" with **Sign out**, or "Needs sign-in" with **Sign in
+        again**); **Name people**; **Forget Google Photos data** and the privacy note; and a collapsed
+        **Advanced** section with Wi-Fi only, the watched folder, Import an export file…, Delete after
+        reading and Match photos now.
+    hash: fc26362c3eb30492
   /views/person-view:
     title: Person view
     kind: heading
@@ -2811,9 +2819,9 @@ sections:
 
       The groups, in order, and what each page holds:
 
-      - **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the network cards (Bitchat,
-        LocalSend and KDE Connect among them), any inline issues, the phone calendar and call history
-        sources, and each account's and network's settings.
+      - **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the accounts that need
+        attention, every account as one row in its network group, any inline issues, **Add an account**
+        (with the phone calendar and call history sources), and each account's and network's settings.
       - **Notifications:** the [notification settings](#notification-settings) page: everything that
         decides what notifies, on one page.
       - **Messaging:**
@@ -2869,7 +2877,7 @@ sections:
         across restarts.
       - **Logs:** the Logs screen, which also holds the debug level.
       - **About:** the app's name and what it is, and its licences (see [About](#about)).
-    hash: 88cf1c1bee86eb00
+    hash: 44ab494976fa7e28
   /views/settings/where-the-old-menu-items-went:
     title: Where the old menu items went
     kind: heading

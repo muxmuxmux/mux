@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-etde
+statement: An account whose network is muted is not kept alive between checks; the Wake Policy gives it the cap as its own interval, with a reason such as "All Telegram chats muted → Telegram checked every 10 min".
+entities:
+- ent:wake-policy
+- ent:account
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: |-
+    an account whose network is muted (see Inputs) is not kept alive between
+      checks: its own interval is the cap ("All Telegram chats muted → Telegram checked every 10 min").

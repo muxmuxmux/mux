@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-gg0n
+statement: When Do Not Disturb is on and no message channel of `most` may bypass it, the Wake Policy multiplies the connection check interval by 2 and shows the reason "Do Not Disturb on → ×2".
+entities:
+- ent:wake-policy
+- ent:most
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: '| 12 | Do Not Disturb on, and no message channel of `most` may bypass it | ×2 | Do Not Disturb on → ×2 |'

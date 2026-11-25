@@ -23,9 +23,8 @@ sections:
         the account is logged out or in error. It names the state in words and says since when it holds.
       - A red badge also shows the network's error message, and says when the fix is to log in again.
       - A network that failed to start shows the failure on its Accounts card.
-      - An account whose badge is red, or amber for more than 30 minutes, counts as failing: the hub's
-        "…" button shows a red dot and its **Accounts** entry the number of failing accounts (see
-        [views.md](views.md#failing-accounts)).
+      - The badge is red exactly while the account [needs attention](#needs-attention), with its reason
+        in a few words; a red state the rule does not count (a network installed with no login) is grey.
       - A Google Messages account is titled "Google Messages (SMS/RCS)", with "paired via" and the
         Google account as its subtitle, so it does not read as an email account.
       - A Slack account is named by its workspace, for example "Slack · Acme", without the user's email
@@ -35,13 +34,16 @@ sections:
         [chat-networks.md](chat-networks.md#session-renewal-and-health)).
       - A Matrix account is named by its Matrix ID ("Matrix · @name:example.org"). When the homeserver
         signs the device out, it is red with "log in again" (see [matrix.md](matrix.md#login)).
-      - A GitHub account is named by its login ("GitHub · matusfaro"). While rate limited it is amber with
+      - A GitHub account is named by its login ("GitHub · alice"). While rate limited it is amber with
         "Rate limited until <time>"; a rejected or expired token is red with "sign in again" (see
-        [github.md](github.md#rate-limits)).
+        [github.md](github.md#rate-limits)). A token without the `read:org` or `read:user` scope is red,
+        "Needs new permissions", with "GitHub needs new permissions: Sign in again" and **Log in again**
+        (state `NEEDS_REAUTH`, see [github.md](github.md#new-permissions)), while its inbox keeps syncing
+        and notifying.
       - An IRC account is named "<nick> on <network>". While its connection is closed because `most` is
         not open (see [irc.md](irc.md#battery-and-connection)), it is grey with "Paused while most is
         closed"; a refused password or certificate is red with "log in again".
-    hash: d783e6245d70833d
+    hash: ee5bde3a9a2fb70d
   /login-and-health/accounts-page:
     title: Accounts page
     kind: heading
@@ -50,30 +52,50 @@ sections:
     raw: |
       ## Accounts page
 
-      The Accounts page (reached from Settings → Accounts and from the channel rail's **+**) is grouped by
-      network.
+      The Accounts page (reached from Settings → Accounts, the hub's "…" menu and the channel rail's **+**)
+      is a short list that scans at a glance: one tight row per account, grouped like the channel rail.
 
-      - Each network that has an account is a card. Its header shows the network's icon and name in a
-        larger size, and opens the network's settings. Then each account with its health badge, its label
-        (the user's name for it, or the network's account name) and how long the state has held in
-        friendly words ("Connected · 2 hours"). The card ends with a small, plain **Add account** row in
-        the text colour, not a coloured button. Tapping an account opens its settings.
-      - Networks without an account are listed compactly at the bottom under **Add a network**, one row
-        each; tapping a row opens its sign-in methods.
-      - **Google Photos** is a card of its own once its account exists, and **Google Photos (Takeout
-        exports)** under **Add a network** before that, which starts the guided export setup instead of a
-        sign-in; its account's line is the photo index in numbers, and tapping it opens the Google Photos
-        page (see [google-photos.md](google-photos.md#on-the-accounts-page)).
+      - **One row per account**, about 56 dp, with no card around it: the network's logo, the account's
+        name (the user's label, else the network's account name or handle), a short status (a green,
+        amber, red or grey dot and a few words, such as "Connected", "Reconnecting" or "Logged out by the
+        network"), and a chevron. Tapping the row opens the account's settings, which also link to the
+        network's settings; Google Photos opens its own page (see
+        [google-photos.md](google-photos.md#on-the-accounts-page)).
+      - **Groups** follow the rail's network groups, in its order: Phone (call history, phone contacts,
+        scanned codes and calendars), Chats, Social, Email, GitHub, Nearby, then Photos and Tracking. Each
+        is a section header with its count ("Chats · 7") and a summary dot: red while one of its accounts
+        [needs attention](#needs-attention), amber while one is connecting, otherwise green (grey when
+        every account in it is). Tapping the header folds or unfolds the group. A group with an account
+        that needs attention starts unfolded, the others folded; the user's choice for each group is
+        remembered.
+      - **Needs attention** is pinned above every group while any account needs it: "Needs attention ·
+        2", then each of those accounts' rows with its one-tap fix in place of the chevron (**Log in
+        again**, **Reconnect**, **Use phone contacts**, **Sign in again**). Those accounts also stay in
+        their group, red. The count is the same as the hub's **Accounts** badge.
+      - **Add an account** is a folded section at the bottom, also opened by the **+** in the top bar. It
+        lists every network one signs in to (one with an account already adds another), then Bitchat,
+        LocalSend, KDE Connect, Google Photos (Takeout exports) and Tracking while they have no account,
+        and the phone's own sources to opt in to (call history, Quick Share arrivals, phone calendar).
+        Tapping a network opens its sign-in methods; Google Photos starts the guided export setup.
+        Networks without an account never mix with the real accounts.
+      - **Search**: once there are more than 8 accounts, a small field above the list filters them by
+        name, label or network, and unfolds every group with a match.
+      - **Google Photos sign-in.** When a new export waits because Google wants a new sign-in (the stored
+        session expired, or Google asks for the password again), the Google Photos account is in the usual
+        red "needs sign-in" state with **Sign in again**, which opens the Takeout browser at Google's
+        sign-in for that account with its address prefilled; once signed in, the stored session is
+        replaced and the export resumes by itself (see
+        [google-photos.md](google-photos.md#the-stored-google-session)). There is no separate
+        notification or reminder for it.
       - The Logs action stays in the top bar.
       - **Issues are shown inline, only when there is one.** There is no connection doctor entry or page.
-        - An account in trouble (a red badge) shows its error text under its row, with the fix as a small
-          button on the row: **Log in again** when the fix is to sign in again (it opens the sign-in
-          methods), otherwise **Reconnect** where the account can reconnect.
-        - A network that failed to start shows the failure on its card with **View logs**.
+        - A network that failed to start shows a warning row at the top with **View logs**.
         - The phone's background checks (see [Background checks](#background-checks-android)) that fail
           each show at the top as a short warning row: what is wrong, one line on why it matters, and the
           button that opens the setting that fixes it. Nothing shows while every check passes.
-    hash: 0b9f0263e3588ad7
+      - The page uses the theme's colours in light and dark, and fits a 360 dp wide phone without
+        horizontal scrolling: long names end in an ellipsis.
+    hash: bb13f84097d19a37
   /login-and-health/accounts-page/account-settings:
     title: Account settings
     kind: heading
@@ -102,6 +124,10 @@ sections:
         **Ignore team-only mentions** and, when GitHub lists the user's teams, a checkbox per team, plus
         **Refresh teams** (see [github.md](github.md#team-mentions)). Ignored team mentions arrive
         silently. A change applies at once.
+      - **People from GitHub** (GitHub accounts only): the people pass's status, **Sync people** (Daily,
+        Weekly, Monthly or Manual) with **Sync now**, **Include org members who never contributed with
+        you**, and one switch per organization, on by default, each with **Forget** (see
+        [github.md](github.md#people-settings)). A change applies at once.
       - **Encryption** (Matrix accounts only): the device ID and fingerprint, whether the device is
         verified, the restored key backup, and the recovery key field with **Verify** (see
         [matrix.md](matrix.md#verification-and-key-backup)).
@@ -126,7 +152,7 @@ sections:
           example under WhatsApp's Linked devices) until the user removes it there. The account's
           conversations and messages are deleted from this device. The user confirms twice, and the
           second confirmation says plainly what happens and what does not.
-    hash: daacf997231e5fea
+    hash: 366b85c2c1ac451f
   /login-and-health/accounts-page/network-settings:
     title: Network settings
     kind: heading
@@ -157,7 +183,7 @@ sections:
     raw: |
       ### Sign-in methods
 
-      **Add account** never shows the methods inline. It opens a sheet listing the network's methods with
+      Adding an account never shows the methods inline. It opens a sheet listing the network's methods with
       the recommended one first, marked **Recommended**, with a one-line reason. The recommendation comes
       from the core's network list (each flow has `recommended` and `reason`):
 
@@ -191,11 +217,11 @@ sections:
       secondary account if there is one)
       and, when the network already has an account, that logging in the same account again replaces this
       device's link to it.
-    hash: 234559457b4fd6e3
+    hash: 61d52747b2820fc7
   /login-and-health/background-checks-android:
     title: Background checks (Android)
     kind: heading
-    order: 6
+    order: 7
     parent: /login-and-health
     raw: |-
       ## Background checks (Android)
@@ -250,7 +276,7 @@ sections:
   /login-and-health/diagnostic-log:
     title: Diagnostic log
     kind: heading
-    order: 5
+    order: 6
     parent: /login-and-health
     raw: |
       ## Diagnostic log
@@ -285,13 +311,28 @@ sections:
         network added to the step's text in `error` (for example "That token was refused"). When the
         network added nothing, the block says "That didn't work. The network didn't say why. Check the
         value and try again.";
-      - a cookie step whose submit fails, above the web page, and an `extract_js` error inside it.
+      - a cookie step whose submit fails, and an `extract_js` error inside it. The login browser covers
+        the login screen, so a failed submit is shown in the login browser itself, between the address
+        line and the page: "<Network> didn't accept this sign-in." followed by what the network said, such
+        as Google Chat's diagnosed cause. It stays until the user acts. Under it, **Try again** loads the
+        step's page again and asks to confirm once every value is there, and a network with another way
+        to sign in offers it as a second button, which leaves this login and starts that one: Google
+        Chat's **Paste from desktop** opens "Paste from a desktop browser". The core names that flow in
+        the step's response (`fallback`). While the failure is shown, the step does not ask to confirm
+        by itself. A failed submit ends the login in the core, so Try
+        again, and Continue while the failure is shown, start a new login of the same flow before
+        submitting. This holds for every network with a cookie step.
+      - With a cookie step's submit, the webview sends the names, never the values, of the cookies it
+        holds for each of the step's cookie domains and for the page's host, in a field of its own
+        (`io.most.cookie_names`). The core logs them with the submit and removes the field before the
+        network sees the values, so a failed sign-in shows which cookies were missing or on the wrong
+        domain.
 
       The block's **Details** shows the raw text behind the message (the full error or the step's
       instructions), **Copy** copies both, and **View logs** opens the diagnostic log filtered to the
       network. A call that takes more than 45 seconds says it is taking longer than usual, with the same
       link to the logs.
-    hash: f68b57cdb4276011
+    hash: f9b813a4b67ded7d
   /login-and-health/login-flows:
     title: Login flows
     kind: heading
@@ -377,8 +418,10 @@ sections:
         or app may not be secure" page at `/signin/rejected`), the step says so and suggests going back
         and signing in another way, such as with an email address, or for Google Chat, Paste from a
         desktop browser.
-      - A field read from the `User-Agent` request header gets the user agent the page was loaded with,
-        because the webview may not show that header to the app.
+      - A field read from the `User-Agent` request header gets the user agent the current page was
+        loaded with, read when the values are read, because the webview may not show that header to the
+        app. It is never taken from a request seen earlier: a step that loads some pages as a desktop site
+        would otherwise keep the user agent of its first page, such as a phone sign-in page.
       - A network can name the pages of its cookie step that load as a desktop site, with a desktop user
         agent and matching client hints, while every other page keeps the webview's own: Google Chat's
         `chat.google.com`, which shows phones an app download page, while sign-in on
@@ -425,7 +468,7 @@ sections:
         no error.
       - When a phone site leaves required values missing, a note under the count suggests the desktop
         site.
-    hash: c74e22f9f9c5ddee
+    hash: cb18ef9f2c6d3f3c
   /login-and-health/login-flows/confirming-the-account:
     title: Confirming the account
     kind: heading
@@ -452,13 +495,42 @@ sections:
         and the Meta networks sign the browser in to one account at a time.
       - **Cancel** closes the dialog and keeps the page, so the user can switch accounts on it; the same
         values are not asked about again, and changed ones are. Cancel above the page leaves the login.
-      - **Confirm** submits the values once. If the network refuses them, the error shows and Continue
-        can confirm again.
+      - **Confirm** submits the values once. If the network refuses them, the error shows in the login
+        browser (see [Login errors](#login-errors)), and Try again or Continue can confirm again.
       - A network can run its step in its own webview profile (Google Chat does), so it starts signed out
         and holds none of the sign-ins of the user's other steps or in-app browsers, and its cookies are
         cleared from that profile when the step closes. Without the webview's profile support, it shares
         the login browser's cookies, and its account switch signs the login browser out of Google.
-    hash: ce6d1802f5c87717
+    hash: 4b46cc7aff6f303a
+  /login-and-health/needs-attention:
+    title: Needs attention
+    kind: heading
+    order: 5
+    parent: /login-and-health
+    raw: |
+      ## Needs attention
+
+      An account **needs attention** when the user has to act for it to work again. The core decides it,
+      one rule for every screen, and sends it with the account: a reason in a few words and the one fix
+      the row offers. The hub's "…" dot and its **Accounts** count (see
+      [views.md](views.md#failing-accounts)) and the Accounts page's red rows all show the same accounts.
+
+      - **Logged out** or **logged out by the network**: fix **Log in again**.
+      - **Error**: fix **Reconnect**, where the account can reconnect.
+      - **Contacts access off**: fix **Use phone contacts**. **Access off** has no button.
+      - **Not connected for 2 h**: connecting, reconnecting or waiting for the network for more than 30
+        minutes, timed from when the core first saw that state since it started; fix **Reconnect**. A
+        rate limit is not counted: it ends by itself at the time it names.
+      - **Google Photos · Sign in to continue the export**: a downloaded part waits for a new sign-in, in
+        an export whose links have not expired, and the user did not stop it; fix **Sign in again**,
+        which opens the Takeout browser on that export (see
+        [google-photos.md](google-photos.md#surviving-a-restart)).
+
+      Only an account the user added counts. A network with no account, such as a bridge installed but
+      never logged in that reports itself not set up, never needs attention. A short reconnect, a green
+      badge and a grey one (IRC paused) do not either. Each time the set changes, the log lists the
+      accounts that need attention by account ID, network and reason code.
+    hash: a244b3079ef36f8d
   /login-and-health/several-accounts-per-network:
     title: Several accounts per network
     kind: heading

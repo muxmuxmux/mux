@@ -290,13 +290,20 @@ sections:
           - **Cookies:** the connector needs `chat.google.com`'s `/mole/world` page and five cookies:
             `COMPASS` and `OSID` from `chat.google.com`, `SID`, `HSID` and `SSID` from `.google.com`. The
             step also reads `APISID`, `SAPISID` and the `__Secure-` `PSID` and `PAPISID` cookies when
-            present, so the connector's cookie jar starts like the browser's; none of them is required. The
+            present; none of them is required. The connector upper-cases every cookie name it is given, so
+            the `__Secure-` cookies reach Google as `__SECURE-…`, names Google does not read: only the
+            five required cookies, `APISID` and `SAPISID` count. The
             step submits as soon as every required cookie is there on a signed-in page (`chat.google.com`
             or `mail.google.com`), whether or not Chat's web client renders. `mail.google.com/chat` alone
             is not enough: `COMPASS` belongs to `chat.google.com`.
           - The webview passes the user agent of the page that collected the cookies, the desktop one, as
             the connector's optional `user_agent` field, so the connector's requests present the same
-            browser as the page that last used the session.
+            browser as the page that last used the session. It reads it from the page's own settings, never
+            from a request seen earlier, such as the sign-in page's with the phone's user agent. The core
+            also replaces a phone or webview user agent in that field (one naming `Android`, `Mobile`,
+            `iPhone` or the webview's `wv`) with the desktop one before the connector sees it:
+            `chat.google.com` answers a phone's user agent with its app download page, which has none of
+            the data `/mole/world` must return. The paste flow's user agent is passed unchanged.
           - **Which account:** the connector always uses account 0, the first Google account signed in:
             its API, event stream and token URLs are fixed to `chat.google.com/u/0`, and the override is
             not exported, so `most` cannot point it at `/u/N` without changing it. So the step runs in its
@@ -308,8 +315,24 @@ sections:
           - Seen on the phone with ceeb088, before the confirmation: the login webview was already signed
             in to three Google accounts, so the step submitted at once, a second after it started, with
             the cookies of the whole three-account session; the connector's `/mole/world` request for
-            account 0 came back without its `WIZ_global_data`, and the login failed. Why account 0's page
-            had no data is **[unverified]**.
+            account 0 came back without its `WIZ_global_data`, and the login failed. The same failure came
+            again with the confirmation and the isolated profile, a second after Confirm. The likeliest
+            cause is the user agent: the webview recorded the `User-Agent` header of the first request it
+            saw, the sign-in page's phone user agent, and handed that to the connector, so its
+            `/mole/world` request looked like a phone and got the app download page **[unverified]**. The
+            diagnosis below shows it on the next attempt.
+          - **When the check fails**, the core logs what it can without values: the names of the
+            submitted cookies, never their values; the kind of user agent passed (desktop, mobile, webview
+            or none) and whether it was replaced; and a diagnosis from one more `GET` of the same
+            `/mole/world` request with the same cookies and user agent, sent only after a failed check:
+            the HTTP status, each redirect's host and path, the final host and path (never a query), the
+            page title with any email address masked, the page's `qwAQke` UI name, and which markers it
+            held (`WIZ_global_data` and whether it is in the form the connector reads,
+            `AccountsSignInUi`, a sign-in form, a consent page, the app download page, "Chat isn't
+            available", an unsupported browser, unusual traffic). The step's error names the likeliest
+            cause in one sentence, such as "Google sent its app download page instead of Chat, as it does
+            for phones." The connector itself only says "Failed to log into Google Chat with the provided
+            cookies".
         - **Paste from a desktop browser**: `most`'s own step, for when Google refuses the webview. On a
           computer, the user opens a private window, signs in at `chat.google.com`, copies any request to
           it from the developer tools with **Copy as cURL (bash)**, and closes the window without signing
@@ -334,8 +357,10 @@ sections:
         account if the user has one.
       - The connector checks the cookies with Google (`/mole/world` for the XSRF token, then
         `get_self_user_status`) and keys the login by the account's Google ID. A refused cookie set comes
-        back as the connector's "Those cookies don't seem to be valid" on the step, and a missing cookie
-        is named before anything is sent.
+        back on the step as "Google Chat didn't accept this sign-in." with the diagnosis's one-sentence
+        cause, and a missing cookie is named before anything is sent. The login screen offers **Try
+        again** and **Paste from a desktop browser** (see
+        [login-and-health.md](login-and-health.md#login-errors)).
       - **The cookies are kept only in the secret store**, under `googlechat/<login ID>/cookies` (see
         [data-model.md](data-model.md#secrets)). The connector keeps them in its login metadata, which
         bridgev2 writes to the database, so the core's database connection seals every `user_login`
@@ -352,7 +377,7 @@ sections:
         so the session stays valid at Google until it expires or the user signs it out in the Google
         Account under Security → Your devices; the network settings page says how.
       - **Several accounts** are several logins, one per Google account.
-    hash: 18e04cbd12625d97
+    hash: 5eb374a6740ccd71
   /chat-networks/google-chat-p1/sync-history-and-pacing:
     title: Sync, history and pacing
     kind: heading

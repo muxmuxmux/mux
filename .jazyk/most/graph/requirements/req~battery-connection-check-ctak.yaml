@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-ctak
+statement: The Wake Policy caps the product of the connection check factors at the cap, with a reason such as "Capped at 10 min".
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: '| 17 | The product, capped | at most the cap | Capped at 10 min |'

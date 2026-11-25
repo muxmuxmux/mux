@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-vt26
+statement: The phone wakes at the shortest interval among the accounts that need a check, and each check reaches every connection.
+entities:
+- ent:wake-policy
+- ent:account
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: |-
+    The phone wakes at the shortest interval of the accounts that need
+      a check; each check reaches every connection.

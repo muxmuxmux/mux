@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-polls-pf3c
+statement: When the level is Instant, the app is open, the screen is on or the phone is charging, the Wake Policy runs polls when due, with a reason such as "Screen on → polls when due".
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy/polls
+  quote: '| Level is Instant, app open, screen on or charging | when due | Screen on → polls when due |'
