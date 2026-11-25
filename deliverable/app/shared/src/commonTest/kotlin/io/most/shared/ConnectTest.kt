@@ -286,4 +286,58 @@ class ConnectTest {
         assertTrue(messageTargets(scan("https://discord.gg/abc"), caps).isEmpty())
         assertTrue(messageTargets(scan("https://www.linkedin.com/in/nadja-bell"), caps).isEmpty())
     }
+
+    @Test
+    fun googleChatCodeIsTheAccountEmail() {
+        val codes = selfQrCodes(SelfCodes(accounts = listOf(
+            SelfAccount("googlechat", "googlechat:1001", nativeId = "1001", email = "Alice@Example.com"))))
+        val gc = codes.first { it.network == "googlechat" }
+        assertEquals("alice@example.com", gc.content, "the bare address: Google Chat has no link to a person")
+        assertEquals("alice@example.com", gc.handle)
+        assertEquals("Google Chat", gc.label)
+        assertEquals("", gc.note)
+        assertEquals("mailto:alice@example.com", codes.first { it.network == "email" }.content, "the email chip stays its own code")
+        assertEquals("Start a chat with me in Google Chat", codeCaption(gc, own = true))
+        assertEquals("Start a chat with them in Google Chat", codeCaption(gc, own = false))
+        assertEquals("Start a chat with me in Google Chat: alice@example.com", shareText(gc, "Alice Example", own = true))
+        assertEquals("Start a chat with Alice Example in Google Chat: alice@example.com", shareText(gc, "Alice Example", own = false))
+        assertEquals("alice@example.com", copyValue(gc))
+        assertEquals("Copy address", copyLabel(gc))
+        // Scanned back, the code is an email that offers Message on Google Chat.
+        assertEquals("email", scan(gc.content).network)
+    }
+
+    @Test
+    fun googleChatIsListedWithoutAnAddress() {
+        val codes = selfQrCodes(SelfCodes(accounts = listOf(SelfAccount("googlechat", "googlechat:1001", nativeId = "1001"))))
+        val gc = codes.single { it.network == "googlechat" }
+        assertEquals("", gc.content, "no code without the address")
+        assertEquals(GoogleChatNoAddress, gc.note)
+        assertNull(codeCaption(gc, own = true))
+    }
+
+    @Test
+    fun contactsGoogleChatCode() {
+        val p = PersonDetail(id = 8, displayName = "Bob Example", identities = listOf(
+            IdentityInfo(1, "googlechat", "2002", emails = listOf("bob@example.com"))))
+        assertEquals("bob@example.com", personQrCodes(p).first { it.network == "googlechat" }.content)
+        val noEmail = PersonDetail(id = 9, displayName = "Bob", identities = listOf(IdentityInfo(1, "googlechat", "2002")))
+        assertTrue(personQrCodes(noEmail).none { it.network == "googlechat" }, "a contact's identity without an email has no code")
+    }
+
+    @Test
+    fun emailsOfferMessageOnGoogleChat() {
+        val caps = listOf(
+            NetworkChatCaps("googlechat", accountId = "googlechat:1001", startChat = true),
+            NetworkChatCaps("whatsapp", accountId = "whatsapp:1", startChat = true),
+        )
+        val target = MessageTarget("googlechat", "googlechat:1001", identifier = "bob@example.com")
+        assertEquals(listOf(target), messageTargets(scan("mailto:Bob@Example.com"), caps))
+        assertEquals(listOf(target), messageTargets(scan("bob@example.com"), caps), "a bare address, as a Google Chat code holds")
+        val card = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Bob\r\nTEL:+16135550123\r\nEMAIL:bob@example.com\r\nEND:VCARD"
+        assertEquals(listOf("whatsapp", "googlechat"), messageTargets(scan(card), caps).map { it.network })
+        val cannot = listOf(NetworkChatCaps("googlechat", accountId = "googlechat:1001", startChat = false))
+        assertTrue(messageTargets(scan("mailto:bob@example.com"), cannot).isEmpty(), "only where the connector starts chats")
+        assertTrue(messageTargets(scan("mailto:bob@example.com"), emptyList()).isEmpty(), "only with a logged-in account")
+    }
 }

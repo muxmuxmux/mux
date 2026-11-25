@@ -40,7 +40,10 @@ class NetworkSpecsTest {
         }
     }
 
-    /** One identity per network whose Connect code is a profile link: phone, username, network ID, and the link. */
+    /**
+     * One identity per network with a Connect code: phone, username, network ID, the code, and the
+     * email when the code is built from one (Google Chat's is the bare address).
+     */
     private val codeSamples = mapOf(
         "whatsapp" to listOf("+16135550101", "", "16135550101", "https://wa.me/16135550101"),
         "messenger" to listOf("", "alice.example", "100004", "https://m.me/alice.example"),
@@ -54,6 +57,7 @@ class NetworkSpecsTest {
         "x" to listOf("", "alice_example", "12345", "https://x.com/alice_example"),
         "xmpp" to listOf("", "", "alice@example.org", "xmpp:alice@example.org"),
         "github" to listOf("", "alice-example", "alice-example", "https://github.com/alice-example"),
+        "googlechat" to listOf("", "", "1001", "alice@example.com", "alice@example.com"),
     )
 
     @Test
@@ -61,13 +65,14 @@ class NetworkSpecsTest {
         // Bitchat's code is its signed verification code (SelfCodes.bitchatVerify), not a profile link.
         assertEquals(yes { it.connectCode } - "bitchat", codeSamples.keys, "NetworkSpecs.connectCode and the samples here disagree")
         for ((network, s) in codeSamples) {
-            assertEquals(s[3], profileLink(network, s[0], s[1], s[2]), network)
-            val own = selfQrCodes(SelfCodes(accounts = listOf(SelfAccount(network, "$network:1", nativeId = s[2], phone = s[0], username = s[1]))))
+            val email = s.getOrElse(4) { "" }
+            assertEquals(s[3], profileLink(network, s[0], s[1], s[2], email), network)
+            val own = selfQrCodes(SelfCodes(accounts = listOf(SelfAccount(network, "$network:1", nativeId = s[2], phone = s[0], username = s[1], email = email))))
             assertEquals(s[3], own.firstOrNull { it.network == network }?.content, "$network has no chip on the Connect page")
         }
         for (spec in NetworkSpecs.filter { !it.connectCode.supported }) {
             for (id in listOf("alice", "@alice:example.org", "alice@example.org", "16135550101")) {
-                assertNull(profileLink(spec.id, "+16135550101", "alice", id), "${spec.id} makes a code its spec says it has none")
+                assertNull(profileLink(spec.id, "+16135550101", "alice", id, "alice@example.org"), "${spec.id} makes a code its spec says it has none")
             }
         }
         assertTrue(selfQrCodes(SelfCodes(bitchatVerify = "bitchat://verify?v=1")).any { it.network == "bitchat" })

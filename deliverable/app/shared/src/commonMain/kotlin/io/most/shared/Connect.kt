@@ -77,8 +77,12 @@ suspend fun Api.connectMessage(t: MessageTarget): Conversation = client.request(
     put("network", t.network); put("account_id", t.accountId); put("native_id", t.nativeId); put("identifier", t.identifier)
 })
 
-/** One code the screen can show: [network] picks the chip glyph, [content] is what the QR encodes. */
-data class QrCode(val key: String, val network: String, val label: String, val handle: String, val content: String)
+/**
+ * One code the screen can show: [network] picks the chip glyph, [content] is what the QR encodes.
+ * A chip whose code can't be built yet has no [content] and a [note] saying why; its card shows the
+ * note instead of a code, with no Share or Copy.
+ */
+data class QrCode(val key: String, val network: String, val label: String, val handle: String, val content: String, val note: String = "")
 
 private fun digitsOf(s: String) = s.filter { it.isDigit() }
 
@@ -132,7 +136,18 @@ private class CodeList {
         if (content.isBlank() || codes.any { it.content == content }) return
         codes += QrCode(key, network, networkLabelOf(network), handle, content)
     }
+    /** A chip without a code, listed so the network is never left out silently. */
+    fun addNote(key: String, network: String, note: String) {
+        if (codes.any { it.key == key }) return
+        codes += QrCode(key, network, networkLabelOf(network), "", "", note)
+    }
 }
+
+/** What a Google Chat chip says while the connector hasn't learned the account's address. */
+const val GoogleChatNoAddress = "Your Google Chat address shows here once Google Chat has connected."
+
+/** A Google Chat code: the bare address (Google Chat has no link to a person), or "". */
+fun googleChatCode(email: String): String = email.trim().removePrefix("mailto:").lowercase().takeIf { emailRegex.matches(it) }.orEmpty()
 
 private fun networkLabelOf(network: String) = when (network) {
     "phone" -> "Phone"
@@ -142,8 +157,11 @@ private fun networkLabelOf(network: String) = when (network) {
     else -> networkLabel(network)
 }
 
-/** The profile link one network's identity gives, from its phone, username or network ID, or null. */
-fun profileLink(network: String, phone: String, username: String, nativeId: String): String? {
+/**
+ * The code one network's identity gives, from its phone, username, network ID or (Google Chat)
+ * email, or null. It is a profile link everywhere but Google Chat, whose code is the bare address.
+ */
+fun profileLink(network: String, phone: String, username: String, nativeId: String, email: String = ""): String? {
     val user = username.trim().removePrefix("@")
     val ph = e164(phone)
     val id = nativeId.trim()
@@ -175,12 +193,16 @@ fun profileLink(network: String, phone: String, username: String, nativeId: Stri
         "xmpp" -> (user.ifBlank { id }).takeIf { it.contains('@') && !it.startsWith("occ:") }?.let { xmppLink(it) }
         // The login and ghost IDs are the full Matrix ID; a username may have lost its "@".
         "matrix" -> matrixId(id).ifBlank { matrixId(user) }.takeIf { it.isNotEmpty() }?.let { matrixLink(it) }
+        // Google documents no link that opens a chat by email, and a DM link names a space that may
+        // not exist yet; the address itself is what the other person types into New chat.
+        "googlechat" -> googleChatCode(email).ifBlank { null }
         else -> null // Slack has no profile link outside a workspace; email and phone get their own chips.
     }
 }
 
-private fun handleOf(network: String, phone: String, username: String, nativeId: String, fallback: String): String {
+private fun handleOf(network: String, phone: String, username: String, nativeId: String, fallback: String, email: String = ""): String {
     val user = username.trim().removePrefix("@")
+    if (network == "googlechat") googleChatCode(email).takeIf { it.isNotEmpty() }?.let { return it }
     if (network == "matrix") matrixId(nativeId).ifBlank { matrixId(user) }.takeIf { it.isNotEmpty() }?.let { return it }
     return when {
         user.isNotEmpty() && network != "github" && network != "reddit" && network != "xmpp" -> "@$user"
@@ -196,8 +218,13 @@ fun selfQrCodes(s: SelfCodes): List<QrCode> {
     val l = CodeList()
     for (a in s.accounts) {
         // The network's own link first: Signal's username link works without phone-number discovery.
-        val link = a.link.takeIf { it.startsWith("https://") } ?: profileLink(a.network, a.phone, a.username, a.nativeId) ?: continue
-        l.add("${a.network}:${a.accountId}", a.network, handleOf(a.network, a.phone, a.username, a.nativeId, a.accountName), link)
+        val link = a.link.takeIf { it.startsWith("https://") } ?: profileLink(a.network, a.phone, a.username, a.nativeId, a.email)
+        if (link == null) {
+            // Google Chat's code is the account's address, which the connector learns after login.
+            if (a.network == "googlechat") l.addNote("${a.network}:${a.accountId}", a.network, GoogleChatNoAddress)
+            continue
+        }
+        l.add("${a.network}:${a.accountId}", a.network, handleOf(a.network, a.phone, a.username, a.nativeId, a.accountName, a.email), link)
     }
     if (s.bitchatVerify.isNotBlank()) l.add("bitchat", "bitchat", "Verify on Bitchat", s.bitchatVerify)
     val phones = (s.phones + s.accounts.map { it.phone }).map { e164(it) }.filter { it.isNotBlank() }.distinct()
@@ -212,8 +239,9 @@ fun personQrCodes(p: PersonDetail): List<QrCode> {
     val l = CodeList()
     for (ii in p.identities.sortedBy { it.network }) {
         val phone = ii.phones.firstOrNull().orEmpty()
-        val link = profileLink(ii.network, phone, ii.username, ii.nativeId) ?: continue
-        l.add("${ii.network}:${ii.id}", ii.network, handleOf(ii.network, phone, ii.username, ii.nativeId, ii.displayName), link)
+        val email = ii.emails.firstOrNull().orEmpty()
+        val link = profileLink(ii.network, phone, ii.username, ii.nativeId, email) ?: continue
+        l.add("${ii.network}:${ii.id}", ii.network, handleOf(ii.network, phone, ii.username, ii.nativeId, ii.displayName, email), link)
     }
     val phones = p.identities.flatMap { it.phones }.map { e164(it) }.filter { it.isNotBlank() }.distinct()
     val emails = p.identities.flatMap { it.emails }.map { it.trim().lowercase() }.filter { it.contains('@') }.distinct()
@@ -232,6 +260,7 @@ fun codeCaption(code: QrCode, own: Boolean): String? {
         c.startsWith("https://t.me/+") -> if (own) "Works if they can find you by phone number" else "Works if they can be found by phone number"
         c.startsWith("https://signal.me/#p/") -> if (own) "Works if your number is findable on Signal" else "Works if their number is findable on Signal"
         code.network == "bitchat" -> "Scan with Bitchat to verify"
+        code.network == "googlechat" && c.isNotEmpty() -> if (own) "Start a chat with me in Google Chat" else "Start a chat with them in Google Chat"
         else -> null
     }
 }
@@ -243,6 +272,8 @@ fun shareText(code: QrCode, ownerName: String, own: Boolean): String {
         "phone" -> if (own) "My phone number: ${code.handle}" else if (who.isBlank()) "Phone number: ${code.handle}" else "$who's phone number: ${code.handle}"
         "email" -> if (own) "My email: ${code.handle}" else if (who.isBlank()) "Email: ${code.handle}" else "$who's email: ${code.handle}"
         "bitchat" -> if (own) "Verify me on Bitchat: ${code.content}" else "Verify on Bitchat: ${code.content}"
+        "googlechat" -> if (own) "Start a chat with me in Google Chat: ${code.content}"
+            else if (who.isBlank()) "Google Chat: ${code.content}" else "Start a chat with $who in Google Chat: ${code.content}"
         else -> if (own) "Add me on ${code.label}: ${code.content}"
             else if (who.isBlank()) "${code.label}: ${code.content}" else "$who on ${code.label}: ${code.content}"
     }
@@ -257,7 +288,7 @@ fun copyValue(code: QrCode): String = when (code.network) {
 /** The Copy button's label for a code. */
 fun copyLabel(code: QrCode): String = when (code.network) {
     "phone" -> "Copy number"
-    "email" -> "Copy address"
+    "email", "googlechat" -> "Copy address"
     "bitchat" -> "Copy code"
     else -> "Copy link"
 }
@@ -584,9 +615,15 @@ data class MessageTarget(val network: String, val accountId: String, val nativeI
 private val phoneNetworks = listOf("whatsapp", "signal", "telegram", "gmessages")
 
 /**
+ * Networks whose connector starts a 1:1 from an email address: the core's start_by_email
+ * capability (networks/capabilities.go), which TestAppEmailNetworksFollowTheCore checks this against.
+ */
+internal val emailChatNetworks = listOf("googlechat")
+
+/**
  * The "Message on <network>" choices for a scan (views.md "Connect"): its own network when that can
- * start chats from what the code carries, and for a phone number each logged-in network that starts
- * chats by phone.
+ * start chats from what the code carries, for a phone number each logged-in network that starts
+ * chats by phone, and for an email address each that starts chats by email.
  */
 fun messageTargets(s: Scanned, caps: List<NetworkChatCaps>): List<MessageTarget> {
     val can = caps.filter { it.startChat }.associateBy { it.network }
@@ -608,6 +645,10 @@ fun messageTargets(s: Scanned, caps: List<NetworkChatCaps>): List<MessageTarget>
     if (s.kind == ScanKind.Contact || s.network == "phone") {
         val phone = s.phones.firstOrNull { it.startsWith("+") }
         if (phone != null) for (n in phoneNetworks) can[n]?.let { add(MessageTarget(n, it.accountId, identifier = phone)) }
+    }
+    if (s.kind == ScanKind.Contact || s.network == "email") {
+        val email = s.emails.firstOrNull { emailRegex.matches(it) }
+        if (email != null) for (n in emailChatNetworks) can[n]?.let { add(MessageTarget(n, it.accountId, identifier = email)) }
     }
     return out
 }

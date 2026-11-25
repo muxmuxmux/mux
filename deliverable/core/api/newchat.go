@@ -337,16 +337,34 @@ func (c *Core) startChat(identityID int64, accountID string) (*store.Conversatio
 			return nil, errors.New("no phone number for this contact on Messages")
 		}
 	}
+	c.log.Info().Str("network", ident.Network).Int64("identity_id", identityID).Msg("Starting a chat the user asked for")
+	return c.openDM(ident.Network, login, identifier)
+}
+
+// startChatByEmail starts (or finds) the 1:1 with an email address on a network whose connector
+// opens a DM from one (Capabilities.StartByEmail, views.md "Connect"). It runs only on the user's
+// tap; the connector's create call is its only lookup.
+func (c *Core) startChatByEmail(network, accountID, email string) (*store.Conversation, error) {
+	_, login, err := c.chatLogin(network, accountID)
+	if err != nil {
+		return nil, err
+	}
+	c.log.Info().Str("network", network).Msg("Starting a chat by email the user asked for")
+	return c.openDM(network, login, email)
+}
+
+// openDM resolves identifier through the login's connector with createChat and returns the DM's
+// conversation.
+func (c *Core) openDM(network string, login *bridgev2.UserLogin, identifier string) (*store.Conversation, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, 90*time.Second)
 	defer cancel()
-	c.log.Info().Str("network", ident.Network).Int64("identity_id", identityID).Msg("Starting a chat the user asked for")
 	resp, err := provisionutil.ResolveIdentifier(ctx, login, identifier, true)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't start the chat: %w", err)
 	} else if resp == nil || resp.DMRoomID == "" {
 		return nil, errors.New("the network didn't return a chat for this contact")
 	}
-	return c.conversationForRoom(string(resp.DMRoomID), localmx.AccountID(ident.Network, login.ID), "dm")
+	return c.conversationForRoom(string(resp.DMRoomID), localmx.AccountID(network, login.ID), "dm")
 }
 
 // createGroup creates a group with identities on one network and returns its conversation.

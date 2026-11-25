@@ -4,6 +4,7 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -81,6 +82,40 @@ func TestBroadcastRefusal(t *testing.T) {
 	}
 	if BroadcastRefusal("whatsapp") != "" || BroadcastRefusal("gmail") != "" {
 		t.Error("WhatsApp and email take broadcasts")
+	}
+}
+
+// The app offers Message on <network> for an email (Connect.kt emailChatNetworks) exactly where the
+// core starts a chat by email (start_by_email), and only Google Chat's connector does.
+func TestAppEmailNetworksFollowTheCore(t *testing.T) {
+	var core []string
+	for _, id := range IDs() {
+		if StartsByEmail(id) {
+			core = append(core, id)
+		}
+	}
+	sort.Strings(core)
+	if len(core) != 1 || core[0] != "googlechat" {
+		t.Errorf("start_by_email is Yes for %v; only Google Chat's connector opens a DM from an email", core)
+	}
+	if StartsByEmail("gmail") || StartsByEmail("nope") {
+		t.Error("only bridge networks start chats by email")
+	}
+	raw, err := os.ReadFile("../../app/shared/src/commonMain/kotlin/io/most/shared/Connect.kt")
+	if err != nil {
+		t.Skipf("no app sources beside the core: %v", err)
+	}
+	m := regexp.MustCompile(`val emailChatNetworks = listOf\(([^)]*)\)`).FindStringSubmatch(string(raw))
+	if m == nil {
+		t.Fatal("Connect.kt has no emailChatNetworks list")
+	}
+	var app []string
+	for _, q := range regexp.MustCompile(`"([a-z]+)"`).FindAllStringSubmatch(m[1], -1) {
+		app = append(app, q[1])
+	}
+	sort.Strings(app)
+	if strings.Join(app, ",") != strings.Join(core, ",") {
+		t.Errorf("Connect.kt emailChatNetworks = %v, core start_by_email = %v", app, core)
 	}
 }
 

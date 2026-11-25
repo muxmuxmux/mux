@@ -386,6 +386,13 @@ private fun CodeCard(
                 }
                 Spacer(Modifier.height(8.dp))
             }
+            if (code.content.isEmpty()) {
+                // A network listed without a code yet (Google Chat before its address is known) says why.
+                Text(code.label, style = MaterialTheme.typography.labelLarge, color = Color(0xFF1A56DB))
+                Text(code.note, style = MaterialTheme.typography.bodyMedium, color = Color(0xFF333333), textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 4.dp))
+                return@Column
+            }
             BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 QrImage(code.content, Modifier.size(minOf(maxWidth, qrMax)))
             }
