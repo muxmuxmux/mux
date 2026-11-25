@@ -186,7 +186,12 @@ The hub list is the first screen.
   alone separates them.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
-  [Marketplace threads](#marketplace-threads).
+  [Marketplace threads](#marketplace-threads). An email thread that is not a person's and has no
+  picture of its own (a newsletter, a no-reply notification, a thread with several people) shows
+  the picture of the sender of its newest message not from the user, as their person shows it
+  (contact or network photo, else sender logo, see
+  [sender-logos.md](sender-logos.md#picture-priority)), else letters. The chat view's header
+  shows the same picture.
 - Person names show in full (see [people.md](people.md#person-name-and-picture)) on hub rows, in the
   person view's and channel view's headers and in the contact profile, ellipsized only when the
   space runs out. Only a group row's preview sender ("Dave: …") may be shortened to the first word.
