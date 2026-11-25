@@ -2274,13 +2274,21 @@ in the hub's top bar, beside the "…" menu (one tap).
   - GitHub: `https://github.com/<login>`;
   - XMPP: `xmpp:<bare JID>` (RFC 5122), which XMPP apps open as a chat; a group's anonymous occupant
     has no code. Bonjour chat has none: its names are local to the Wi-Fi;
+  - Matrix: `https://matrix.to/#/<Matrix ID>`, the account's full Matrix ID
+    (`@name:example.org`), the link Matrix clients share and open as the user (see
+    [matrix.md](matrix.md#connect));
   - email: `mailto:<address>`, one chip per address;
   - phone: `tel:<number>`;
   - Bitchat: Bitchat's own verification code, `bitchat://verify?…`, signed by the device's Bitchat
     key, so a Bitchat app can verify the peer (see [bitchat.md](bitchat.md)). It shows only while
     Bitchat has an identity.
   There is no all-in-one code: each code shares one way to reach the person, the one the user picks.
-  Slack has no profile link that works outside a workspace, so it has no code.
+  Slack has no profile link that works outside a workspace, so it has no code. Google Messages is
+  reached by phone number, so its code is the phone chip. IRC nicks belong to one server and are
+  not reserved, LINE's add-friend link needs the LINE ID the connector doesn't know, and Google Chat
+  has no link to a person (its people are found by email, the email chip), so none of them has a
+  code. LocalSend, KDE Connect and Quick Share find devices on the Wi-Fi and have no address to
+  share. Which networks have a code is listed in [networks.md](networks.md).
 - **Captions.** A code that only works when the other person can do something about it has one
   line under the handle on the card: "Works if they can find you by phone number" (a Telegram phone
   link), "Works if your number is findable on Signal" (a Signal phone link) and "Scan with Bitchat
@@ -2315,6 +2323,7 @@ in the hub's top bar, beside the "…" menu (one tap).
   | X `x.com/<username>`, `x.com/intent/user?user_id=` | opens X | X has no scanner | the profile | none | intent link: docs |
   | Discord `discord.com/users/<id>` | opens Discord | the scanner is for signing in | the profile | Profile Privacy can hide details from non-friends | privacy: docs; link: unverified |
   | GitHub, Reddit profile links | opens the browser or app | none | the profile | none | unverified |
+  | Matrix `matrix.to/#/<Matrix ID>` | opens a Matrix client that claims matrix.to links, else matrix.to's page listing clients | not documented | the user | none | unverified |
   | `tel:`, `mailto:` | offers to call or write | none | the dialer or a draft | never dials or sends by itself | unverified |
 - **Sharing a contact.** **Share** on a contact profile opens the same screen in share mode: its
   title is the person's name, and the chips and codes are built the same way from that person's
@@ -2335,7 +2344,9 @@ in the hub's top bar, beside the "…" menu (one tap).
     `discord.com/users/<id>`: Discord, and
     `discord.gg/<code>` or `discord.com/invite/<code>`: a Discord invite;
     `facebook.com/profile.php?id=`, `m.me/<id>`: Messenger; `github.com/<login>`: GitHub;
-    `reddit.com/user/<name>`: Reddit;
+    `reddit.com/user/<name>`: Reddit; `matrix.to/#/@<user>:<server>` and the Matrix URI
+    `matrix:u/<user>:<server>`: a Matrix user, and `matrix.to/#/#<alias>`, `matrix.to/#/!<room>`,
+    `matrix:r/…` or `matrix:roomid/…`: a Matrix room invite; `xmpp:<address>`: an XMPP address;
   - `mailto:`, `tel:`, `sms:` and `smsto:`: an email address or a phone number;
   - vCard (2.1, 3.0, 4.0) and MECARD: a contact with a name, phones, emails and URLs;
   - `bitchat://verify?…`: a Bitchat peer, with its fingerprint; the core checks the signature and

@@ -175,6 +175,16 @@ The account's settings show, under **Encryption**: the device ID and its fingerp
 device is verified, whether a key backup was restored and how many keys it held, and the recovery
 key field with **Verify**.
 
+## Connect
+
+- The user's Matrix code on [Connect](views.md#connect) is `https://matrix.to/#/<Matrix ID>`, built
+  from the account's full Matrix ID (`@name:example.org`), with the Matrix ID as its handle. A
+  contact's Matrix identity gives the same code in share mode.
+- A scanned `matrix.to` link or `matrix:u/` URI naming a user reads as that Matrix user: the card
+  matches an existing identity by its Matrix ID and offers **Add to contact…**. It offers no
+  **Message on Matrix**, because `most` starts no Matrix chats (see [Messages](#messages)). A
+  room link (`#alias`, `!room`, `matrix:r/`) reads as a Matrix invite, which `most` does not join.
+
 ## Network settings
 
 The Matrix network settings screen (see [login-and-health.md](login-and-health.md#network-settings))

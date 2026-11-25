@@ -46,11 +46,24 @@ func networkDisplayName(network string) string {
 	if n, err := networks.Get(network); err == nil {
 		return n.DisplayName
 	}
+	// The sources that are not bridge networks, named as the app names them (NetworkSpecs.kt).
 	switch network {
 	case "gmail":
 		return "Gmail"
 	case "outlook":
 		return "Outlook"
+	case "github":
+		return "GitHub"
+	case "bitchat":
+		return "Bitchat"
+	case "localsend":
+		return "LocalSend"
+	case "kdeconnect":
+		return "KDE Connect"
+	case "quickshare":
+		return "Quick Share"
+	case "androidcalllog":
+		return "Phone"
 	}
 	return network
 }

@@ -435,7 +435,7 @@ private fun SendButton(
         if (choices < 2 && modeEntries.isEmpty() && otherEntries.isEmpty()) return@Row
         Box {
             // Just the network icon: compact, no chevron, still opening the menu (views.md "Composer").
-            val network = if (replyingToEmail) "gmail" else selected.network
+            val network = if (replyingToEmail) selected.network.takeIf { it in EmailNetworks } ?: "gmail" else selected.network
             val channelName = if (replyingToEmail) "Email" else replyLabel(p, selected)
             Box(Modifier.size(width = 34.dp, height = 44.dp)
                 .clickable(onClickLabel = "Change channel") { menu = true }

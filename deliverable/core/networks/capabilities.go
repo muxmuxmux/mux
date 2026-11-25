@@ -1,0 +1,162 @@
+package networks
+
+// Capability is one optional per-network feature the core decides (networks.md "Capabilities"):
+// supported, or not with the reason. Reason says how when it is supported and why not when it is
+// not; an unsupported broadcast's reason is shown to the user.
+type Capability struct {
+	Supported bool   `json:"supported"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+// Yes is a supported capability; how says what makes it work, for the docs and tests.
+func Yes(how string) Capability { return Capability{Supported: true, Reason: how} }
+
+// No is an unsupported capability with its documented reason.
+func No(reason string) Capability { return Capability{Reason: reason} }
+
+// Capabilities declares, for one network, every per-network feature the core decides. Every
+// field must be set, Yes or No with a reason: TestEveryNetworkDeclaresEveryCapability fails on a
+// network that leaves one out, so a new network can't silently miss a surface. networks.list
+// passes them to the app.
+type Capabilities struct {
+	// Broadcasts: whether a broadcast may send on the network (outbound.md "Ban safety"). The
+	// reason of a refusal is what the review shows for its chats.
+	Broadcasts Capability `json:"broadcasts"`
+	// Requests: whether the network's pending requests reach the Requests view (requests.md),
+	// from the connector's message-request flag, a polled list (Requests) or "Not in contacts".
+	Requests Capability `json:"requests"`
+	// Wake: whether the core checks the connection after the phone wakes (Wake, battery.md), or
+	// why the connector needs none.
+	Wake Capability `json:"wake"`
+	// Directory: whether the account's contacts or a user search feed the directory
+	// (directory.md "Directory sources").
+	Directory Capability `json:"directory"`
+}
+
+// fields lists the capabilities by name, for the tests and the docs.
+func (c Capabilities) fields() map[string]Capability {
+	return map[string]Capability{"broadcasts": c.Broadcasts, "requests": c.Requests, "wake": c.Wake, "directory": c.Directory}
+}
+
+// BroadcastRefusal returns why broadcasts never send on a network, or "" when they may. Sources
+// that are not bridge networks (email, GitHub, the nearby exchanges) decide in the broadcast code.
+func BroadcastRefusal(network string) string {
+	n, ok := registry[network]
+	if !ok || n.Caps.Broadcasts.Supported {
+		return ""
+	}
+	return n.Caps.Broadcasts.Reason
+}
+
+// Reasons shared by several networks.
+const (
+	ownKeepalive = "the connector keeps its connection alive and reconnects itself (chat-networks.md)"
+	chatsOnly    = "no directory source: people become identities as their chats sync (directory.md)"
+)
+
+// declared is every network's capabilities, in one table so a new network's row is reviewed
+// beside the others (networks.md). register attaches each row to its network.
+var declared = map[string]Capabilities{
+	"whatsapp": {
+		Broadcasts: Yes("throttled, with the Meta hourly cap (outbound.md)"),
+		Requests:   Yes(`"Not in contacts" chats (requests.md)`),
+		Wake:       Yes("wakeWhatsApp"),
+		Directory:  Yes("the address book WhatsApp synced, search, phone lookup"),
+	},
+	"telegram": {
+		Broadcasts: Yes("throttled"),
+		Requests:   Yes(`"Not in contacts" chats (requests.md)`),
+		Wake:       Yes(`wakeTelegram (chat-networks.md "Telegram keepalive")`),
+		Directory:  Yes("contacts, search, phone and username lookup"),
+	},
+	"messenger": {
+		Broadcasts: Yes("throttled, with the Meta hourly cap (outbound.md)"),
+		Requests:   Yes("message requests, accept and delete"),
+		Wake:       Yes("wakeMessenger"),
+		Directory:  Yes("search while typing, the friends export"),
+	},
+	"instagram": {
+		Broadcasts: Yes("throttled, with the Meta hourly cap (outbound.md)"),
+		Requests:   Yes("message requests, accept and delete"),
+		Wake:       No(ownKeepalive),
+		Directory:  Yes("search while typing, on the strict default limits"),
+	},
+	"gmessages": {
+		Broadcasts: Yes("throttled"),
+		Requests:   No("Google Messages has no request concept (requests.md)"),
+		Wake:       No(ownKeepalive),
+		Directory:  Yes("the paired phone's contacts, phone and email lookup"),
+	},
+	"signal": {
+		Broadcasts: Yes("throttled"),
+		Requests:   Yes("message requests, accept and delete"),
+		Wake:       No(`signalmeow keeps its websockets alive (chat-networks.md "Signal")`),
+		Directory:  No(`contacts arrive from the phone's sync after linking (chat-networks.md "Signal")`),
+	},
+	"linkedin": {
+		Broadcasts: Yes("throttled"),
+		Requests:   Yes("message requests, accepted by most's own call"),
+		Wake:       No(ownKeepalive),
+		Directory:  Yes("typeahead search while typing, the Connections.csv export"),
+	},
+	"slack": {
+		Broadcasts: Yes("throttled"),
+		Requests:   No("the client library has no Slack Connect invitation call (requests.md)"),
+		Wake:       No(ownKeepalive),
+		Directory:  Yes("workspace members (Directory), email lookup"),
+	},
+	"discord": {
+		Broadcasts: No("Discord chats never get broadcasts"),
+		Requests:   Yes("message and friend requests (Requests, AnswerRequest)"),
+		Wake:       No(ownKeepalive),
+		Directory:  No(chatsOnly),
+	},
+	"reddit": {
+		Broadcasts: Yes("throttled"),
+		Requests:   Yes("chat requests (Requests, AnswerRequest)"),
+		Wake:       No(`the connector keeps a long-poll /sync running (chat-networks.md "Reddit")`),
+		Directory:  No(chatsOnly),
+	},
+	"x": {
+		Broadcasts: No("X chats never get broadcasts"),
+		Requests:   Yes("message requests, accept and delete"),
+		Wake:       No(ownKeepalive),
+		Directory:  Yes("@handle lookup"),
+	},
+	"line": {
+		Broadcasts: No("LINE chats never get broadcasts"),
+		Requests:   Yes(`group invitations arrive as message requests (chat-networks.md "LINE")`),
+		Wake:       No(ownKeepalive),
+		Directory:  No("no directory sync and no live search (directory.md)"),
+	},
+	"googlechat": {
+		Broadcasts: No("Google Chat chats never get broadcasts"),
+		Requests:   No(`how a space invitation shows in Requests is [unverified] (chat-networks.md "Google Chat")`),
+		Wake:       No(ownKeepalive),
+		Directory:  No("the connector lists no contacts and has no user search (directory.md)"),
+	},
+	"matrix": {
+		Broadcasts: Yes("throttled"),
+		Requests:   No("invites stay on the server; most neither accepts nor declines them (matrix.md)"),
+		Wake:       Yes(`wakeMatrix (matrix.md "Sync and battery")`),
+		Directory:  No("most never queries an identity server (matrix.md)"),
+	},
+	"irc": {
+		Broadcasts: No("IRC chats never get broadcasts"),
+		Requests:   No("a query from anyone opens as a chat; IRC has no requests"),
+		Wake:       Yes("wakeIRC, while a connection is open (irc.md)"),
+		Directory:  No(chatsOnly),
+	},
+	"xmpp": {
+		Broadcasts: Yes("throttled"),
+		Requests:   No("subscription requests are not answered (xmpp.md)"),
+		Wake:       No(ownKeepalive),
+		Directory:  No(chatsOnly),
+	},
+	"bonjour": {
+		Broadcasts: Yes("throttled"),
+		Requests:   No("peers on the Wi-Fi have no requests"),
+		Wake:       No(`runs on the Wi-Fi link only while the app wants it (xmpp.md "Bonjour chat")`),
+		Directory:  No("peers appear as the Wi-Fi announces them"),
+	},
+}

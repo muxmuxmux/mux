@@ -139,6 +139,9 @@ type Network struct {
 	// AppVisible, when set, tells the network's connector whether the app is on screen
 	// (core-api.md "app.visible"), for connections kept only while the app is open (irc.md).
 	AppVisible func(br *bridgev2.Bridge, visible bool)
+	// Caps is the network's row in the capabilities table (capabilities.go, networks.md),
+	// attached by register.
+	Caps Capabilities
 }
 
 // BenignErrors lists every linked network's benign error lines, each with its network's ID first.
@@ -253,6 +256,7 @@ func register(n *Network) {
 	if n.NeedsConfig == nil {
 		n.NeedsConfig = func(*Settings) string { return "" }
 	}
+	n.Caps = declared[n.ID] // TestEveryNetworkDeclaresEveryCapability checks every network has a row
 	registry[n.ID] = n
 }
 

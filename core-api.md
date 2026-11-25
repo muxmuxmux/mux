@@ -99,6 +99,9 @@ It also offers the actions the hub, person view and merge screens need:
 - new conversations (see [views.md](views.md#new-conversation)): the start-chat and group-creation
   capabilities of each network, starting a 1:1 with an identity, and creating a group from
   identities on one network
+- networks (see [networks.md](networks.md#capabilities)): `networks.list` gives each network its
+  login flows and state, and for each bridge network its `capabilities`: broadcasts, requests, wake
+  check and directory, each `supported` or not, with a `reason` that says how or why not
 
 - the person timeline, All activity and a merged group's timeline take optional networks, accounts
   and a full-text query, and a page can end before or start at a time, so the views filter and jump

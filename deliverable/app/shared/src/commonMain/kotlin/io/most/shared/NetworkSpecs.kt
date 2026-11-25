@@ -1,0 +1,167 @@
+package io.most.shared
+
+import androidx.compose.ui.graphics.Color
+
+// The one table of every network the app shows (networks.md). Each row names the network, its
+// colour and rail group, and says for every optional per-network feature of the UI whether it has
+// it and, when it doesn't, why. NetworkSpecsTest checks each per-network table in the app against
+// this one, so a new network that is missing from a surface fails a test instead of being forgotten.
+
+/** One optional per-network feature: supported, with how, or not, with the documented reason. */
+sealed interface Feature {
+    /** Supported; [how] names the link format or mechanism. */
+    data class Yes(val how: String) : Feature
+
+    /** Not supported; [reason] says why, as the docs do. */
+    data class No(val reason: String) : Feature
+}
+
+val Feature.supported: Boolean get() = this is Feature.Yes
+
+/** What kind of source a network is, for the checklist in networks.md. */
+enum class NetworkKind { Chat, Email, Code, Nearby, Phone }
+
+/**
+ * One network's row. Every field is required, so adding a network means deciding every one of
+ * them; the Feature fields say No with a reason rather than leaving a surface out by omission.
+ */
+data class NetworkSpec(
+    /** The network ID: the core's network name, the account ID's prefix. */
+    val id: String,
+    /** The name the UI shows (networkLabel). */
+    val label: String,
+    val kind: NetworkKind,
+    /** The accent colour of its rows in Logs and other one-colour places (networkColor). */
+    val colour: Color,
+    /** The channel rail group its channel joins (views.md "Channel rail"); RailGroups.kt places it. */
+    val group: RailGroup,
+    /** The user's own and a contact's code on the Connect page (views.md "Connect"). */
+    val connectCode: Feature,
+    /** Reading the network's own profile links from a scanned code (views.md "Connect"). */
+    val connectScan: Feature,
+    /** A Call option that opens the person's chat in the network's app (views.md "Call"). */
+    val callApp: Feature,
+    /** What the Incognito page says the network reveals whatever the mode (chat-networks.md "Incognito"). */
+    val receiptNote: String,
+)
+
+private const val FollowsMode = "Follows the mode."
+private val NoCallLink = Feature.No("no documented link opens the person's chat with its call button (views.md \"Call\")")
+private val NotAChat = Feature.No("not a chat network")
+
+/**
+ * Every network, in the order a person's profile lists their identities (ProfileScreen.kt). The
+ * address books come first there; they are sources, not networks, and are named in [sourceLabel].
+ */
+val NetworkSpecs: List<NetworkSpec> = listOf(
+    NetworkSpec("whatsapp", "WhatsApp", NetworkKind.Chat, Color(0xFF25D366), RailGroup.Chats,
+        connectCode = Feature.Yes("https://wa.me/<number>"), connectScan = Feature.Yes("wa.me, api.whatsapp.com/send?phone="),
+        callApp = Feature.Yes("https://wa.me/<number>"),
+        receiptNote = "Marks the chat read whenever you send anything in it."),
+    NetworkSpec("messenger", "Messenger", NetworkKind.Chat, Color(0xFF8A5CF6), RailGroup.Chats,
+        connectCode = Feature.Yes("https://m.me/<username or id>"), connectScan = Feature.Yes("m.me, messenger.com/t, facebook.com/profile.php?id="),
+        callApp = Feature.Yes("https://m.me/<username or id>"),
+        receiptNote = "Marks end-to-end encrypted chats read when you send in them."),
+    NetworkSpec("instagram", "Instagram", NetworkKind.Chat, Color(0xFFD62976), RailGroup.Social,
+        connectCode = Feature.Yes("https://www.instagram.com/<username>"), connectScan = Feature.Yes("instagram.com/<username>"),
+        callApp = NoCallLink,
+        receiptNote = "Marks the chat read whenever you send anything in it."),
+    NetworkSpec("telegram", "Telegram", NetworkKind.Chat, Color(0xFF2AABEE), RailGroup.Chats,
+        connectCode = Feature.Yes("https://t.me/<username>, https://t.me/+<number>"), connectScan = Feature.Yes("t.me, tg://resolve"),
+        callApp = Feature.Yes("https://t.me/<username>, tg://openmessage?user_id="),
+        receiptNote = "Shows you online and your last seen while most is connected."),
+    NetworkSpec("gmessages", "Messages", NetworkKind.Chat, Color(0xFF1A73E8), RailGroup.Chats,
+        connectCode = Feature.No("reached by phone number: the phone chip is its code"),
+        connectScan = Feature.No("phone numbers (tel:, sms:) offer Message on Messages"),
+        callApp = Feature.No("its numbers are already the Phone options"),
+        receiptNote = "Reads go only through receipts, so every mode covers it."),
+    NetworkSpec("signal", "Signal", NetworkKind.Chat, Color(0xFF3A76F0), RailGroup.Chats,
+        connectCode = Feature.Yes("https://signal.me/#eu/… username link, else https://signal.me/#p/<number>"),
+        connectScan = Feature.Yes("signal.me/#p/, signal.me/#eu/"),
+        callApp = Feature.Yes("https://signal.me/#p/<number>"),
+        receiptNote = "Marks the chat read whenever you send anything in it."),
+    NetworkSpec("linkedin", "LinkedIn", NetworkKind.Chat, Color(0xFF0A66C2), RailGroup.Social,
+        connectCode = Feature.Yes("https://www.linkedin.com/in/<slug>?fromQR=1"), connectScan = Feature.Yes("linkedin.com/in/<slug>"),
+        callApp = NoCallLink, receiptNote = FollowsMode),
+    NetworkSpec("slack", "Slack", NetworkKind.Chat, Color(0xFF611F69), RailGroup.Chats,
+        connectCode = Feature.No("Slack has no profile link that works outside a workspace (views.md \"Connect\")"),
+        connectScan = Feature.No("no profile link outside a workspace"),
+        callApp = NoCallLink, receiptNote = FollowsMode),
+    NetworkSpec("reddit", "Reddit", NetworkKind.Chat, Color(0xFFFF4500), RailGroup.Social,
+        connectCode = Feature.Yes("https://www.reddit.com/user/<username>"), connectScan = Feature.Yes("reddit.com/user/, reddit.com/u/"),
+        callApp = Feature.No("Reddit chat has no calls"),
+        receiptNote = FollowsMode),
+    NetworkSpec("matrix", "Matrix", NetworkKind.Chat, Color(0xFF000000), RailGroup.Chats,
+        connectCode = Feature.Yes("https://matrix.to/#/<Matrix ID>"), connectScan = Feature.Yes("matrix.to/#/@…, matrix:u/…"),
+        callApp = NoCallLink,
+        receiptNote = "Reads go only through receipts, so every mode covers it."),
+    NetworkSpec("discord", "Discord", NetworkKind.Chat, Color(0xFF5865F2), RailGroup.Chats,
+        connectCode = Feature.Yes("https://discord.com/users/<id>"), connectScan = Feature.Yes("discord.com/users/<id>, discord.gg invites"),
+        callApp = NoCallLink, receiptNote = FollowsMode),
+    NetworkSpec("x", "X", NetworkKind.Chat, Color(0xFF14171A), RailGroup.Social,
+        connectCode = Feature.Yes("https://x.com/<username>, https://x.com/intent/user?user_id=<id>"),
+        connectScan = Feature.Yes("x.com, twitter.com, x.com/intent/user"),
+        callApp = NoCallLink, receiptNote = FollowsMode),
+    NetworkSpec("irc", "IRC", NetworkKind.Chat, Color(0xFF00897B), RailGroup.Chats,
+        connectCode = Feature.No("a nick belongs to one server and anyone can take it once it is free (irc.md)"),
+        connectScan = Feature.No("no profile links"),
+        callApp = Feature.No("IRC has no calls"), receiptNote = FollowsMode),
+    NetworkSpec("line", "LINE", NetworkKind.Chat, Color(0xFF00C300), RailGroup.Chats,
+        connectCode = Feature.No("LINE's add-friend link needs the LINE ID, which the connector doesn't know (chat-networks.md \"LINE\")"),
+        connectScan = Feature.No("line.me links name a LINE ID, which no identity carries"),
+        callApp = NoCallLink, receiptNote = FollowsMode),
+    NetworkSpec("googlechat", "Google Chat", NetworkKind.Chat, Color(0xFF34A853), RailGroup.Chats,
+        connectCode = Feature.No("Google Chat has no link to a person; its people are found by email, and the email chip is the code"),
+        connectScan = Feature.No("no profile links"),
+        callApp = NoCallLink,
+        receiptNote = "May show you active while most is connected, and may mark a chat read when you post in it."),
+    NetworkSpec("xmpp", "XMPP", NetworkKind.Chat, Color(0xFF002B5C), RailGroup.Chats,
+        connectCode = Feature.Yes("xmpp:<bare JID>"),
+        connectScan = Feature.Yes("xmpp:<bare JID>"),
+        callApp = Feature.No("the XMPP connector has no calls"), receiptNote = FollowsMode),
+    NetworkSpec("bonjour", "Bonjour", NetworkKind.Nearby, Color(0xFFF57C00), RailGroup.Nearby,
+        connectCode = Feature.No("its names are local to the Wi-Fi (views.md \"Connect\")"),
+        connectScan = Feature.No("no links"),
+        callApp = Feature.No("no calls"), receiptNote = FollowsMode),
+    NetworkSpec("bitchat", "Bitchat", NetworkKind.Nearby, Color(0xFF2FB872), RailGroup.Nearby,
+        connectCode = Feature.Yes("bitchat://verify?… signed verification code"), connectScan = Feature.Yes("bitchat://verify"),
+        callApp = Feature.No("no calls"), receiptNote = FollowsMode),
+    NetworkSpec("localsend", "LocalSend", NetworkKind.Nearby, Color(0xFF008080), RailGroup.Nearby,
+        connectCode = Feature.No("devices find each other on the Wi-Fi; there is no address to share"),
+        connectScan = Feature.No("no links"),
+        callApp = Feature.No("file sharing, no calls"), receiptNote = FollowsMode),
+    NetworkSpec("kdeconnect", "KDE Connect", NetworkKind.Nearby, Color(0xFF1D99F3), RailGroup.Nearby,
+        connectCode = Feature.No("pairs with the user's own computers on the Wi-Fi"),
+        connectScan = Feature.No("no links"),
+        callApp = Feature.No("no calls"), receiptNote = FollowsMode),
+    NetworkSpec(ArrivalsNetwork, "Quick Share", NetworkKind.Nearby, Color(0xFF1E88E5), RailGroup.Nearby,
+        connectCode = Feature.No("arrivals only; most sends nothing by Quick Share (nearby-share.md)"),
+        connectScan = Feature.No("no links"),
+        callApp = Feature.No("no calls"), receiptNote = FollowsMode),
+    NetworkSpec("gmail", "Gmail", NetworkKind.Email, Color(0xFFD93025), RailGroup.Email,
+        connectCode = Feature.No("the address is its own email chip"), connectScan = Feature.No("mailto: reads as an email address"),
+        callApp = NotAChat, receiptNote = FollowsMode),
+    NetworkSpec("outlook", "Outlook", NetworkKind.Email, Color(0xFF0078D4), RailGroup.Email,
+        connectCode = Feature.No("the address is its own email chip"), connectScan = Feature.No("mailto: reads as an email address"),
+        callApp = NotAChat, receiptNote = FollowsMode),
+    NetworkSpec("github", "GitHub", NetworkKind.Code, Color(0xFF181717), RailGroup.GitHub,
+        connectCode = Feature.Yes("https://github.com/<login>"), connectScan = Feature.Yes("github.com/<login>"),
+        callApp = NotAChat, receiptNote = FollowsMode),
+    NetworkSpec(PhoneNetwork, "Phone", NetworkKind.Phone, Color(0xFF34A853), RailGroup.Phone,
+        connectCode = Feature.No("the number is its own phone chip"), connectScan = Feature.No("tel: reads as a phone number"),
+        callApp = Feature.No("its numbers are the Phone options"), receiptNote = FollowsMode),
+)
+
+/** The networks by ID. */
+val NetworkSpecsById: Map<String, NetworkSpec> = NetworkSpecs.associateBy { it.id }
+
+/** A network's row, or null for a source that is not a network (contacts, calendars, Tracking). */
+fun networkSpec(network: String): NetworkSpec? = NetworkSpecsById[network]
+
+/** The name of a source that is not a network, or null. */
+fun sourceLabel(source: String): String? = when (source) {
+    "androidcontacts", "maccontacts", "qrcontacts" -> "Contacts"
+    TrackingNetwork -> "Tracking"
+    "androidcalendar", "maccalendar", "gcal" -> "Calendar"
+    else -> null
+}
