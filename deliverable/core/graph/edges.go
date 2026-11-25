@@ -40,6 +40,9 @@ type EdgeKind struct {
 	Weight   float64  `json:"weight"`
 	Count    int      `json:"count"`
 	Evidence []string `json:"evidence"`
+	// Last is the newest piece of evidence's time, in Unix milliseconds, when the kind has one
+	// (a photo link's newest photo).
+	Last int64 `json:"last,omitempty"`
 }
 
 type edge struct {
@@ -209,6 +212,10 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 	}); err != nil {
 		return nil, err
 	}
+	// Photos: tagged together in the same Google Photos photo.
+	if err = g.linkPhotos(ctx, n, link); err != nil {
+		return nil, err
+	}
 	// Employers: the same org entity.
 	if g.SourceOn(ctx, SourceContacts) {
 		claims, err := g.activeClaims(ctx, []string{PredWorksAt}, nil)
@@ -307,7 +314,7 @@ type Connection struct {
 	Why    []Evidence `json:"why"`
 }
 
-var kindOrderEdge = []string{EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgeOrg, EdgeThread}
+var kindOrderEdge = []string{EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgePhoto, EdgeOrg, EdgeThread}
 
 func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
 	var parts []string
@@ -340,6 +347,18 @@ func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
 			parts = append(parts, plural(k.Count, "meeting", "meetings"))
 			for _, ev := range k.Evidence {
 				why = append(why, Evidence{Source: SourceCalendar, Label: "Both at the event '" + ev + "'"})
+			}
+		case EdgePhoto:
+			line := plural(k.Count, "photo", "photos") + " together"
+			if k.Last > 0 {
+				line += ", last in " + time.UnixMilli(k.Last).Format("Jan 2006")
+			}
+			parts = append(parts, line)
+			for _, ev := range k.Evidence {
+				why = append(why, Evidence{Source: SourceGPhotos, Label: "Together in your photos in " + ev})
+			}
+			if len(k.Evidence) == 0 {
+				why = append(why, Evidence{Source: SourceGPhotos, Label: "Tagged together in your Google Photos"})
 			}
 		case EdgeOrg:
 			parts = append(parts, "both at "+strings.Join(k.Evidence, ", "))

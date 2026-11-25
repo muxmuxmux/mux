@@ -1,0 +1,360 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"most/core/sources/gphotos"
+)
+
+// Google Photos (google-photos.md): parts downloaded in the core with the in-app browser's cookies,
+// or read from a file the app opened, one at a time; the photo index, the export emails and the
+// settings. Cookies, URLs, file names and people's names are never logged.
+
+const gphotosScope = "gphotos"
+
+// gphotosRuntime is the queue of parts to read and the network state.
+type gphotosRuntime struct {
+	mu      sync.Mutex
+	net     gphotos.NetState
+	queue   []gphotosJob
+	running bool
+	cancel  context.CancelFunc
+	current string
+	// queued are the part names waiting or running, so a folder scan does not queue one twice.
+	queued map[string]bool
+	// backoff replaces gphotos.DefaultBackoff in tests.
+	backoff []time.Duration
+}
+
+type gphotosJob struct {
+	name string
+	run  func(ctx context.Context) (*gphotos.Part, gphotos.Counts, error)
+	// uri is a watched folder's document, deleted after reading when the user turned that on.
+	uri string
+}
+
+// gphotosSettings are the Google Photos switches.
+type gphotosSettings struct {
+	WifiOnly    bool `json:"wifi_only"`
+	DeleteAfter bool `json:"delete_after"`
+}
+
+func (c *Core) gphotosSettings() gphotosSettings {
+	s := gphotosSettings{WifiOnly: true}
+	prefs, err := c.Store.Prefs(c.ctx, gphotosScope)
+	if err != nil {
+		return s
+	}
+	if v, ok := prefs["wifi_only"]; ok {
+		s.WifiOnly = v == "on"
+	}
+	if v, ok := prefs["delete_after"]; ok {
+		s.DeleteAfter = v == "on"
+	}
+	return s
+}
+
+func gpOnOff(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
+}
+
+// takeoutName matches an export part's file name: takeout-*.zip or .tgz, multi-part or not.
+var takeoutName = regexp.MustCompile(`(?i)^takeout-[^/]*\.(zip|tgz|tar\.gz)$`)
+
+// gphotosEnqueue adds a part to the queue and starts the worker.
+func (c *Core) gphotosEnqueue(job gphotosJob) bool {
+	r := &c.gphotos
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.queued == nil {
+		r.queued = map[string]bool{}
+	}
+	if r.queued[job.name] {
+		return false
+	}
+	r.queued[job.name] = true
+	r.queue = append(r.queue, job)
+	if !r.running {
+		r.running = true
+		go c.gphotosWorker()
+	}
+	return true
+}
+
+func (c *Core) gphotosWorker() {
+	r := &c.gphotos
+	for {
+		r.mu.Lock()
+		if len(r.queue) == 0 || c.ctx.Err() != nil {
+			r.running, r.current, r.cancel = false, "", nil
+			r.queue = nil
+			r.queued = map[string]bool{}
+			r.mu.Unlock()
+			return
+		}
+		job := r.queue[0]
+		r.queue = r.queue[1:]
+		ctx, cancel := context.WithCancel(c.ctx)
+		r.current, r.cancel = job.name, cancel
+		r.mu.Unlock()
+
+		start := time.Now()
+		p, counts, err := job.run(ctx)
+		cancel()
+		r.mu.Lock()
+		delete(r.queued, job.name)
+		r.mu.Unlock()
+		// Counts only: never a name, a URL or a cookie.
+		ev := c.log.Info()
+		if err != nil {
+			ev = c.log.Warn().Str("error", gphotosErrKind(err))
+		}
+		ev.Int("sidecars", counts.Sidecars).Int("new", counts.New).Int("updated", counts.Updated).Int("unchanged", counts.Unchanged).
+			Int("skipped", counts.Skipped).Int("people", counts.People).Int("with_geo", counts.WithGeo).
+			Dur("took", time.Since(start)).Msg("Read a Google Photos part")
+		if counts.New+counts.Updated > 0 || counts.People > 0 {
+			c.markPeopleDirty()
+			if c.graph != nil {
+				c.graph.MainChanged()
+			}
+		}
+		evt := map[string]any{"type": "gphotos.changed"}
+		if err == nil && p != nil && job.uri != "" && c.gphotosSettings().DeleteAfter {
+			evt["delete_uri"] = job.uri
+		}
+		c.publish(evt)
+	}
+}
+
+// gphotosErrKind names an error for the log without its text, which might hold a URL.
+func gphotosErrKind(err error) string {
+	switch {
+	case errors.Is(err, gphotos.ErrSignIn):
+		return "sign_in"
+	case errors.Is(err, gphotos.ErrExpired):
+		return "expired"
+	case errors.Is(err, gphotos.ErrNotArchive):
+		return "not_archive"
+	case errors.Is(err, gphotos.ErrNotStreamable):
+		return "not_streamable"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	}
+	return fmt.Sprintf("%T", err)
+}
+
+func (c *Core) gphotosBlobs(ref string) ([]byte, error) {
+	if c.blobs == nil || len(ref) < 3 || strings.ContainsAny(ref, `/\.`) {
+		return nil, errors.New("no blob")
+	}
+	return os.ReadFile(filepath.Join(c.blobs.Dir, ref[:2], ref))
+}
+
+func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any, ok bool, err error) {
+	ok = true
+	switch method {
+	case "gphotos.status":
+		stats, err := gphotos.IndexStats(c.ctx, c.Store)
+		if err != nil {
+			return nil, ok, err
+		}
+		parts, err := gphotos.Parts(c.ctx, c.Store)
+		if err != nil {
+			return nil, ok, err
+		}
+		exports, err := gphotos.Exports(c.ctx, c.Store, c.now().In(c.location()), c.gphotosBlobs)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.gphotos.mu.Lock()
+		current, waiting := c.gphotos.current, len(c.gphotos.queue)
+		c.gphotos.mu.Unlock()
+		return map[string]any{"stats": stats, "parts": parts, "exports": exports, "settings": c.gphotosSettings(),
+			"metered": c.gphotos.net.Metered(), "busy": current != "", "waiting": waiting}, ok, nil
+
+	case "gphotos.download":
+		p, err := parse[gphotos.Request](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if !strings.HasPrefix(p.URL, "https://") {
+			return nil, ok, errors.New("not a download link")
+		}
+		d := &gphotos.Downloader{Store: c.Store, Net: &c.gphotos.net, Backoff: c.gphotos.backoff, Now: c.now,
+			WifiOnly: func() bool { return c.gphotosSettings().WifiOnly },
+			Progress: func(*gphotos.Part) { c.publish(map[string]any{"type": "gphotos.changed"}) }}
+		req := p
+		name := p.Name
+		if name == "" {
+			name = fmt.Sprintf("%s#%d", p.ExportID, p.Index)
+		}
+		queued := c.gphotosEnqueue(gphotosJob{name: name, run: func(ctx context.Context) (*gphotos.Part, gphotos.Counts, error) {
+			return d.Download(ctx, req)
+		}})
+		return map[string]bool{"queued": queued}, ok, nil
+
+	case "gphotos.import":
+		p, err := parse[struct {
+			Path   string `json:"path"`
+			Name   string `json:"name"`
+			Origin string `json:"origin"` // folder or file
+			URI    string `json:"uri"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		// Opened before answering, so the app may close a /proc/self/fd path once this returns.
+		f, err := os.Open(p.Path)
+		if err != nil {
+			return nil, ok, fmt.Errorf("couldn't open the file: %w", err)
+		}
+		origin := gphotos.OriginFile
+		if p.Origin == gphotos.OriginFolder {
+			origin = gphotos.OriginFolder
+		}
+		name := p.Name
+		if name == "" {
+			name = filepath.Base(p.Path)
+		}
+		progress := func(*gphotos.Part) { c.publish(map[string]any{"type": "gphotos.changed"}) }
+		queued := c.gphotosEnqueue(gphotosJob{name: name, uri: p.URI, run: func(ctx context.Context) (*gphotos.Part, gphotos.Counts, error) {
+			return gphotos.ImportFile(ctx, c.Store, f, name, origin, c.now, progress)
+		}})
+		if !queued {
+			f.Close()
+		}
+		return map[string]bool{"queued": queued}, ok, nil
+
+	case "gphotos.folder":
+		p, err := parse[struct {
+			Files []struct {
+				URI  string `json:"uri"`
+				Name string `json:"name"`
+				Size int64  `json:"size"`
+			} `json:"files"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		parts, err := gphotos.Parts(c.ctx, c.Store)
+		if err != nil {
+			return nil, ok, err
+		}
+		done := map[string]bool{}
+		for _, pt := range parts {
+			if pt.State == gphotos.StateDone {
+				done[strings.ToLower(pt.Name)+"|"+fmt.Sprint(pt.Size)] = true
+			}
+		}
+		c.gphotos.mu.Lock()
+		queued := map[string]bool{}
+		for k := range c.gphotos.queued {
+			queued[k] = true
+		}
+		c.gphotos.mu.Unlock()
+		read := []string{}
+		for _, f := range p.Files {
+			low := strings.ToLower(f.Name)
+			if !takeoutName.MatchString(f.Name) || f.Size <= 0 || done[low+"|"+fmt.Sprint(f.Size)] || queued[f.Name] {
+				continue
+			}
+			read = append(read, f.URI)
+		}
+		return map[string]any{"read": read}, ok, nil
+
+	case "gphotos.network":
+		p, err := parse[struct {
+			Metered bool `json:"metered"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.gphotos.net.Set(p.Metered)
+		return map[string]bool{"ok": true}, ok, nil
+
+	case "gphotos.cancel":
+		c.gphotos.mu.Lock()
+		if c.gphotos.cancel != nil {
+			c.gphotos.cancel()
+		}
+		for _, j := range c.gphotos.queue {
+			delete(c.gphotos.queued, j.name)
+		}
+		c.gphotos.queue = nil
+		c.gphotos.mu.Unlock()
+		return map[string]bool{"ok": true}, ok, nil
+
+	case "gphotos.set_settings":
+		p, err := parse[struct {
+			WifiOnly    *bool `json:"wifi_only"`
+			DeleteAfter *bool `json:"delete_after"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		for key, v := range map[string]*bool{"wifi_only": p.WifiOnly, "delete_after": p.DeleteAfter} {
+			if v != nil {
+				if err = c.Store.SetPref(c.ctx, gphotosScope, key, gpOnOff(*v)); err != nil {
+					return nil, ok, err
+				}
+			}
+		}
+		// A download waiting for Wi-Fi checks again.
+		c.gphotos.net.Set(c.gphotos.net.Metered())
+		return c.gphotosSettings(), ok, nil
+
+	case "gphotos.match_local":
+		p, err := parse[struct {
+			Images []gphotos.LocalImage `json:"images"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		n, err := gphotos.MatchLocal(c.ctx, c.Store, p.Images)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.log.Info().Int("images", len(p.Images)).Int("matched", n).Msg("Matched Google Photos to the phone's photos")
+		return map[string]int{"matched": n}, ok, nil
+
+	case "gphotos.avatars":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		list, err := gphotos.Avatars(c.ctx, c.Store, p.PersonID)
+		return map[string]any{"photos": list}, ok, err
+
+	case "gphotos.forget":
+		c.gphotos.mu.Lock()
+		if c.gphotos.cancel != nil {
+			c.gphotos.cancel()
+		}
+		c.gphotos.queue = nil
+		c.gphotos.mu.Unlock()
+		if err := gphotos.Forget(c.ctx, c.Store); err != nil {
+			return nil, ok, err
+		}
+		c.markPeopleDirty()
+		if c.graph != nil {
+			c.graph.MainChanged()
+		}
+		c.publish(map[string]any{"type": "gphotos.changed"})
+		return map[string]bool{"ok": true}, ok, nil
+	}
+	return nil, false, nil
+}

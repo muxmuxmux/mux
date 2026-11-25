@@ -1,0 +1,160 @@
+package gphotos
+
+import (
+	"context"
+	"regexp"
+	"strings"
+
+	"most/core/store"
+)
+
+// Photos on this phone (google-photos.md "Photos on this phone") and avatar candidates
+// (google-photos.md "Avatars").
+
+// LocalImage is one MediaStore image as the app lists it.
+type LocalImage struct {
+	ID   string `json:"id"`
+	URI  string `json:"uri"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	// Taken is DATE_TAKEN in Unix milliseconds, 0 when unknown.
+	Taken int64 `json:"taken"`
+}
+
+var localCounter = regexp.MustCompile(`\(\d+\)(\.[^.]*)?$`)
+
+// localName folds a file name for matching: lower case, a "(1)" counter dropped.
+func localName(n string) string {
+	n = strings.ToLower(strings.TrimSpace(n))
+	if m := localCounter.FindStringSubmatchIndex(n); m != nil {
+		ext := ""
+		if m[2] >= 0 {
+			ext = n[m[2]:m[3]]
+		}
+		n = n[:m[0]] + ext
+	}
+	return n
+}
+
+// MatchLocal matches the phone's images to the index: the same name and a taken time within 2
+// seconds, or the same name and the same size. A name with several candidate photos, or a photo
+// with several candidate images, matches none. Earlier matches are replaced. It reports how many
+// photos matched.
+func MatchLocal(ctx context.Context, st *store.Store, images []LocalImage) (int, error) {
+	byName := map[string][]int{}
+	for i := range images {
+		byName[localName(images[i].Name)] = append(byName[localName(images[i].Name)], i)
+	}
+	rows, err := st.DB.QueryContext(ctx, `SELECT id, title, taken_ts, size FROM most_gphotos_photo`)
+	if err != nil {
+		return 0, err
+	}
+	type photo struct {
+		id, taken, size int64
+		title           string
+	}
+	var ps []photo
+	for rows.Next() {
+		var p photo
+		if err = rows.Scan(&p.id, &p.title, &p.taken, &p.size); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		ps = append(ps, p)
+	}
+	rows.Close()
+	match := map[int64]int{}     // photo → image
+	claimed := map[int][]int64{} // image → photos
+	for _, p := range ps {
+		var hits []int
+		for _, i := range byName[localName(p.title)] {
+			im := images[i]
+			d := im.Taken - p.taken
+			if (im.Taken > 0 && d >= -2000 && d <= 2000) || (p.size > 0 && im.Size == p.size) {
+				hits = append(hits, i)
+			}
+		}
+		if len(hits) == 1 {
+			match[p.id] = hits[0]
+			claimed[hits[0]] = append(claimed[hits[0]], p.id)
+		}
+	}
+	tx, err := st.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err = tx.ExecContext(ctx, `UPDATE most_gphotos_photo SET local_id = '', local_uri = '' WHERE local_id <> ''`); err != nil {
+		return 0, err
+	}
+	n := 0
+	for pid, i := range match {
+		if len(claimed[i]) != 1 {
+			continue
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE most_gphotos_photo SET local_id = ?, local_uri = ? WHERE id = ?`, images[i].ID, images[i].URI, pid); err != nil {
+			return 0, err
+		}
+		n++
+	}
+	return n, tx.Commit()
+}
+
+// LocalPhoto is a photo on the phone.
+type LocalPhoto struct {
+	URI   string `json:"uri"`
+	Taken int64  `json:"taken"`
+	City  string `json:"city,omitempty"`
+}
+
+// maxAvatars is how many avatar candidates a person gets.
+const maxAvatars = 12
+
+// Avatars lists a person's photos on the phone in which they are the only person tagged, newest
+// first.
+func Avatars(ctx context.Context, st *store.Store, personID int64) ([]LocalPhoto, error) {
+	rows, err := st.DB.QueryContext(ctx, `SELECT p.local_uri, p.taken_ts, p.city FROM most_gphotos_photo p
+		JOIN most_gphotos_tag t ON t.photo_id = p.id
+		JOIN most_identity i ON i.network = ? AND i.native_id = t.name_key
+		JOIN most_person_identity pi ON pi.identity_id = i.id
+		WHERE pi.person_id = ? AND p.local_uri <> ''
+		AND (SELECT COUNT(*) FROM most_gphotos_tag t2 WHERE t2.photo_id = p.id) = 1
+		ORDER BY p.taken_ts DESC LIMIT ?`, Network, personID, maxAvatars)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []LocalPhoto{}
+	for rows.Next() {
+		var p LocalPhoto
+		if err = rows.Scan(&p.URI, &p.Taken, &p.City); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// Stats is the photo index in numbers, for the settings screen.
+type Stats struct {
+	Photos  int   `json:"photos"`
+	People  int   `json:"people"`
+	WithGeo int   `json:"with_geo"`
+	Local   int   `json:"local"`
+	LastTS  int64 `json:"last_ts"`
+}
+
+// IndexStats counts the index.
+func IndexStats(ctx context.Context, st *store.Store) (Stats, error) {
+	var s Stats
+	err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(lat1 IS NOT NULL), 0), COALESCE(SUM(local_id <> ''), 0) FROM most_gphotos_photo`).
+		Scan(&s.Photos, &s.WithGeo, &s.Local)
+	if err != nil {
+		return s, err
+	}
+	if err = st.DB.QueryRowContext(ctx, `SELECT COUNT(DISTINCT name_key) FROM most_gphotos_tag`).Scan(&s.People); err != nil {
+		return s, err
+	}
+	err = st.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(done_ts), 0) FROM most_gphotos_part WHERE state = ?`, StateDone).Scan(&s.LastTS)
+	return s, err
+}
