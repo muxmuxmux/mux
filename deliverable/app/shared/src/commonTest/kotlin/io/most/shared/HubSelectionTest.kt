@@ -186,6 +186,9 @@ class HubSelectionTest {
         assertTrue(listOf(BulkAction.Unarchive, BulkAction.Unmute, BulkAction.Archive, BulkAction.Mute).all { it in mixed.overflow })
         // Email rows have no Mute.
         assertFalse(BulkAction.Mute in actions(mail).overflow)
+        // Unsubscribe… only while an email thread is selected (email.md "Several senders at once").
+        assertTrue(BulkAction.Unsubscribe in actions(mail, a).overflow)
+        assertFalse(BulkAction.Unsubscribe in actions(a, person).overflow)
     }
 
     @Test

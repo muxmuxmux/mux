@@ -120,6 +120,8 @@ type Core struct {
 	blobs    *localmx.Blobs
 	// pictureGet overrides the product-picture fetch, for tests.
 	pictureGet func(ctx context.Context, url string) ([]byte, error)
+	// unsub overrides how unsubscribing reaches the network, for tests (email.md "Unsubscribe").
+	unsub unsubHooks
 
 	ctx    context.Context
 	cancel context.CancelFunc

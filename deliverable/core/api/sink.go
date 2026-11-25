@@ -27,7 +27,7 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		// and a network-side archive was just cleared by localmx (chat-networks.md "Notifications").
 		// An email thread out of the Inbox (archived on the server) stays silent.
 		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && isEmailNetwork(conv.Network)) &&
-			!c.accountMuted(ctx, it.AccountID),
+			!c.accountMuted(ctx, it.AccountID) && !c.emailSenderMuted(ctx, it),
 	}
 	// A pending message request does not notify as a message; its first message announces the
 	// request instead (requests.md "Notifications").

@@ -713,6 +713,10 @@ The user acts on many hub rows at once.
     ones from every row and leaves the half-checked ones as they are.
   - **Profile…**, when the user has a custom profile, assigns every selected row to the picked
     profile, or **Automatic** returns them to automatic.
+  - **Unsubscribe…**, while a selected row is an email thread: one confirmation for every distinct
+    sender of the selected email threads that offers Unsubscribe (see
+    [email.md](email.md#several-senders-at-once)); nothing is sent before it is confirmed. Its
+    snackbar says "Unsubscribed from 3 senders", and has no Undo.
   - **Delete chats…**, only when every selected row has Delete chat… on its own menu (a single chat
     conversation). The confirmation states the count, and how many are deleted on their network
     and how many only on this device; nothing is deleted before it is confirmed.
@@ -1549,6 +1553,14 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   archive or move to Inbox, delete, mark read or unread, star or unstar, label, move to label and
   report spam. Each email bubble has the same actions for its one message behind a "⋯" control, and
   shows a star when the message is starred.
+- When the latest email from the thread's sender offers it and passed the authentication gate (see
+  [email.md](email.md#unsubscribe)), the thread's "⋯" has **Unsubscribe…** (**Unsubscribe again…**
+  once unsubscribed), and the sender line of that sender's latest email in the thread carries a
+  small **Unsubscribe** chip, as Gmail shows it, until the sender is unsubscribed. Both open the
+  same confirmation. Once the sender is
+  unsubscribed, a line at the top of the thread says "Unsubscribed on <date>", or "Still receiving
+  after unsubscribing on <date>" with **Mute** and **Report spam**, and the "⋯" offers **Mute
+  sender** or **Unmute sender**.
 
 ### Message bubbles
 
