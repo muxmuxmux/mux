@@ -2040,6 +2040,8 @@ The groups, in order, and what each page holds:
     page (see [people.md](people.md#suggestions)). This is the one place for merging and splitting
     people.
   - **Search everyone** opens the [People directory](#people-directory).
+  - **My addresses** lists the user's own identities and the "Is this you?" candidates (see
+    [people.md](people.md#marking-yourself)).
   - Under **Contacts**, the [contact settings](#contact-settings): **Phone contacts**, the global
     **Search networks while typing** switch and each account's directory status. Each account's
     own contacts sync is in that account's settings.
