@@ -11,7 +11,7 @@ file and never touches the radio: the phone's own Quick Share keeps receiving ex
 ## What the user sees
 
 - **Accounts** has a **Quick Share** card, under the network's header with its icon, like Phone's
-  (see [phone.md](phone.md#in-the-hub)). While the source is off it holds the opt-in: "Files you
+  (see [phone.md](phone.md#in-the-hub)). While the source is off, **+ Add** opens the opt-in: "Files you
   receive by Quick Share (and AirDrop, where the phone supports it) show up in most, one thread per
   device." with **Use Quick Share arrivals**; once on, it lists the account.
 - That tap opens Android's folder picker at `Download/Quick Share`, the folder the phone's Quick

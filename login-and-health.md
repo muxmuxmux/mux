@@ -218,11 +218,10 @@ Telegram accounts.
 ## Accounts page
 
 The Accounts page (reached from Settings → Accounts, the hub's "…" menu and the channel rail's **+**)
-is a short list that scans at a glance: one folding row per network that has accounts, with its
-accounts under it.
+shows one folding row per available network or phone source, with its accounts under it.
 
-- **One row per network** with accounts, about 56 dp, with no card around it: the network's logo,
-  its name with the number of its accounts ("Gmail · 3"), and a chevron. While one of its accounts
+- **One row per network**, about 56 dp, with no card around it: the network's logo,
+  its name with the number of its accounts ("Gmail · 3" or "Signal · 0"), and a chevron. While one of its accounts
   is red or amber it also shows a dot in the worst of those colours (red wins); a network whose
   accounts are all fine shows no dot. Networks follow the rail's group order (Phone, Chats, Social,
   Email, GitHub, Nearby, then Photos and Tracking), and by name within it.
@@ -238,17 +237,14 @@ accounts under it.
   not gathered into a section of their own: each stays under its network. Tapping the row opens the
   account's settings, whose top bar links to the network's settings; Google Photos opens its own
   page (see [google-photos.md](google-photos.md#on-the-accounts-page)).
-- **An open network ends with "+ Add another <network> account"**, which opens its sign-in methods,
-  for the networks one signs in to. Sources with one account at most (Bitchat, LocalSend, KDE
-  Connect, Google Photos, Tracking, the phone's own) have no such row.
-- **Add an account** is a folded section at the bottom, also reached with the **+** in the top bar.
-  It lists only what has no account yet: the networks one signs in to, then Bitchat, LocalSend, KDE
-  Connect, Google Photos (Takeout exports) and Tracking, and the phone's own sources to opt in to
-  (call history, Quick Share arrivals, phone calendar). Tapping a network opens its sign-in methods;
-  Google Photos starts the guided export setup. A network without an account is never in the list
-  above.
-- **Search**: once there are more than 8 accounts, a small field above the list filters them by
-  name, label or network, and opens every network with a match.
+- **+ Add** appears in the regular text colour under a network that can add an account. It is
+  the only row shown when the network has zero accounts. It opens the sign-in methods, or the
+  source's setup, such as Google Photos, Phone, Quick Share or Calendar. Sources with one account
+  at most offer it only until the account is set up.
+- **Network settings** opens settings for the whole network directly from an expanded row with
+  accounts. Network-specific settings for Google Photos and Tracking open their own pages.
+- **Search**: once there are more than 8 accounts, a small field above the list filters by
+  account name, label or network, including networks with zero accounts, and opens the matches.
 - **Google Photos sign-in.** When a new export waits because Google wants a new sign-in (the stored
   session expired, or Google asks for the password again), the Google Photos account is in the usual
   red "needs sign-in" state with **Sign in again**, which opens the Takeout browser at Google's

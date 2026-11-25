@@ -32,7 +32,7 @@ class AccountsLayoutTest {
         assertEquals("Gmail · 3", l.first { it.network == "gmail" }.title)
         assertEquals("Telegram · 2", l.first { it.network == "telegram" }.title)
         assertEquals(listOf("Bob", "Carol"), l.first { it.network == "telegram" }.accounts.map { accountDisplayName(it) })
-        assertEquals("Add another Gmail account", addAnotherLabel("gmail"))
+        assertEquals("IRC · 0", l.first { it.network == "irc" }.title)
     }
 
     @Test
@@ -89,4 +89,23 @@ class AccountsLayoutTest {
         assertEquals(listOf("telegram"), accountsLayout(accounts, query = "telegram").map { it.network })
         assertTrue(accountsLayout(accounts, query = "nobody").isEmpty())
     }
+    @Test
+    fun availableNetworksWithoutAccountsFoldAndRemainSearchable() {
+        val available = setOf("signal", "gmail", "androidcalendar", ArrivalsNetwork, GPhotosNetwork, TrackingNetwork)
+        val rows = accountsLayout(accounts, available = available)
+        for (network in listOf("androidcalendar", ArrivalsNetwork, GPhotosNetwork, TrackingNetwork)) {
+            val row = rows.single { it.network == network }
+            assertEquals(0, row.accountCount)
+            assertTrue(row.accounts.isEmpty())
+            assertNull(row.indicator)
+            assertFalse(row.expanded)
+        }
+        val matching = accountsLayout(accounts, available = available, query = "quick share").single()
+        assertEquals("Quick Share · 0", matching.title)
+        assertTrue(matching.expanded)
+        val filtered = accountsLayout(accounts, available = available, query = "alice@example.com").single()
+        assertEquals("Gmail · 3", filtered.title)
+        assertEquals(1, filtered.accounts.size)
+    }
+
 }
