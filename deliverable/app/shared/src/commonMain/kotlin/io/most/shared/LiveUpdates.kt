@@ -142,6 +142,8 @@ data class LiveSpec(
     val avatar: String = "",
     /** The bar's colour, see [liveColor]. */
     val tone: LiveTone = LiveTone.Normal,
+    /** Offers Mark delivered: an ongoing delivery update (tracking.md "Delivery", Mark delivered). */
+    val markDelivered: Boolean = false,
 )
 
 /** The progress bar's length (Android's ProgressStyle takes the sum of its segments). */
@@ -258,7 +260,8 @@ private fun deliveryUpdate(e: LiveEntry, clock: LiveClock, showing: Boolean): Li
     val out = e.status == "out_for_delivery"
     val stageText = if (out) "Out for delivery" else listOf("Arriving today", e.statusLabel).filter { it.isNotBlank() }.joinToString(" · ")
     val chip = if (e.expectedDay == clock.today && e.expectedBy.isNotBlank()) e.expectedBy else "Today"
-    return base.copy(text = listOf(stageText, e.carrier).filter { it.isNotBlank() }.joinToString(" · "), chip = chip, endsAt = clock.endOfToday)
+    return base.copy(text = listOf(stageText, e.carrier).filter { it.isNotBlank() }.joinToString(" · "), chip = chip, endsAt = clock.endOfToday,
+        markDelivered = true)
 }
 
 private fun flightUpdate(e: LiveEntry, clock: LiveClock, showing: Boolean): LiveSpec? {

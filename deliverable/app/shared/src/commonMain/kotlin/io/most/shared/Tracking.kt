@@ -261,6 +261,10 @@ data class TrackingCard(
     val replyConversationId: Long = 0,
     val canRefresh: Boolean = false,
     val serviceNote: String = "",
+    /** Delivered only because the user marked it so (tracking.md "Delivery", Mark delivered). */
+    val markedDelivered: Boolean = false,
+    /** An active delivery not yet delivered or cancelled: the menu offers Mark delivered. */
+    val canMarkDelivered: Boolean = false,
 )
 
 /** The payload of a "tracking" item: one update and where it came from. */
@@ -341,6 +345,13 @@ suspend fun Api.trackingRescan(): TrackingStatus = client.request("tracking.resc
 /** The status card of a tracking chat, or null when it has none. */
 suspend fun Api.trackingCard(conversationId: Long): TrackingCard? =
     client.request("tracking.card", buildJsonObject { put("conversation_id", conversationId) })
+
+/**
+ * Marks a delivery Delivered as the user's own statement, when no message says it arrived, and
+ * answers the new card (tracking.md "Delivery", Mark delivered).
+ */
+suspend fun Api.trackingMarkDelivered(conversationId: Long): TrackingCard? =
+    client.request("tracking.mark_delivered", buildJsonObject { put("conversation_id", conversationId) })
 
 /** Polls the chat's live-update service now, within the budget, and answers the new card. */
 suspend fun Api.trackingRefresh(conversationId: Long): TrackingCard? =
@@ -437,6 +448,18 @@ class TrackingCardState internal constructor(private val api: Api, private val s
     var refreshing by mutableStateOf(false)
         private set
 
+    /** Mark delivered, on the user's tap. */
+    fun markDelivered(conversationId: Long, onError: (String?) -> Unit) {
+        scope.launch {
+            try {
+                api.trackingMarkDelivered(conversationId)?.let { card = it }
+                onError(null)
+            } catch (e: Exception) {
+                e.rethrowCancellation(); onError(e.message)
+            }
+        }
+    }
+
     /** One live poll, on the user's tap. */
     fun refresh(conversationId: Long, onError: (String?) -> Unit) {
         refreshing = true
@@ -478,12 +501,18 @@ fun rememberTrackingCard(api: Api, conv: Conversation?): TrackingCardState {
     return state
 }
 
-/** The header menu's Refresh, only while the chat's service can poll (tracking.md "What the user sees"). */
+/**
+ * The header menu's Refresh, only while the chat's service can poll, and Mark delivered on a delivery
+ * not yet delivered (tracking.md "What the user sees").
+ */
 @Composable
 fun TrackingMenuItems(state: TrackingCardState, conv: Conversation?, dismiss: () -> Unit, onError: (String?) -> Unit) {
-    if (conv?.network != TrackingNetwork || state.card?.canRefresh != true) return
-    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Refresh), text = { Text("Refresh") }, enabled = !state.refreshing,
+    if (conv?.network != TrackingNetwork) return
+    val card = state.card ?: return
+    if (card.canRefresh) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Refresh), text = { Text("Refresh") }, enabled = !state.refreshing,
         onClick = { dismiss(); state.refresh(conv.id, onError) })
+    if (card.canMarkDelivered) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Check), text = { Text("Mark delivered") },
+        onClick = { dismiss(); state.markDelivered(conv.id, onError) })
 }
 
 /**

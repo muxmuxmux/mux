@@ -31,7 +31,12 @@ import io.most.shared.LiveTracker
 import io.most.shared.MostJson
 import io.most.shared.TrackingLive
 import io.most.shared.liveUpdates
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -46,6 +51,7 @@ object LiveUpdates {
     const val CHANNEL = "live_updates"
     private const val ACTION_DISMISSED = "io.most.app.LIVE_DISMISSED"
     private const val EXTRA_ENDS = "io.most.app.LIVE_ENDS"
+    private const val MARK_DELIVERED = "Mark delivered"
 
     /** The extras key behind Notification.EXTRA_REQUEST_PROMOTED_ONGOING and setRequestPromotedOngoing (API 36.1). */
     private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
@@ -174,6 +180,11 @@ object LiveUpdates {
                 .putExtra(CodeNotifications.EXTRA_LABEL, s.copyLabel.ifBlank { "Code" }), flags) else null
         val track = if (s.trackUrl.isNotBlank()) PendingIntent.getActivity(context, id * 4 + 3,
             Intent(Intent.ACTION_VIEW, Uri.parse(s.trackUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags) else null
+        // Mark delivered runs in the background: the core marks it, and the refresh turns this update
+        // into the 10-minute Delivered notice (tracking.md "Delivery", Mark delivered).
+        val mark = if (s.markDelivered) PendingIntent.getBroadcast(context, id * 4 + 2, Intent(context, LiveMarkDeliveredReceiver::class.java)
+            .setData(Uri.parse("most://live-mark-delivered/${s.conversationId}"))
+            .putExtra(Notifications.EXTRA_CONVERSATION, s.conversationId), flags) else null
         val copyTitle = if (s.copyLabel.isNotBlank()) "Copy ${s.copyLabel.lowercase()}" else "Copy"
         val icon = trackerIcon(s.tracker)
         val public = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(icon).setContentTitle(s.publicTitle.ifBlank { "most" }).build()
@@ -219,6 +230,7 @@ object LiveUpdates {
             if (timeout > 0) b.setTimeoutAfter(timeout)
             if (copy != null) b.addAction(Notification.Action.Builder(null as Icon?, copyTitle, copy).build())
             if (track != null) b.addAction(Notification.Action.Builder(null as Icon?, "Track", track).build())
+            if (mark != null) b.addAction(Notification.Action.Builder(null as Icon?, MARK_DELIVERED, mark).build())
             return b.build()
         }
 
@@ -248,6 +260,7 @@ object LiveUpdates {
         if (timeout > 0) b.setTimeoutAfter(timeout)
         if (copy != null) b.addAction(0, copyTitle, copy)
         if (track != null) b.addAction(0, "Track", track)
+        if (mark != null) b.addAction(0, MARK_DELIVERED, mark)
         return b.build()
     }
 
@@ -282,5 +295,28 @@ class LiveDismissReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getLongExtra(Notifications.EXTRA_CONVERSATION, 0)
         if (id != 0L) LiveUpdates.onDismissed(context, id, intent.getLongExtra("io.most.app.LIVE_ENDS", 0))
+    }
+}
+
+/**
+ * Mark delivered on a delivery's Live Update (tracking.md "Delivery", Mark delivered): the core marks
+ * it, then the refresh shows the 10-minute Delivered notice in its place.
+ */
+class LiveMarkDeliveredReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getLongExtra(Notifications.EXTRA_CONVERSATION, 0)
+        if (id == 0L) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                AndroidCore.ensureStarted(context)
+                AndroidCore.call("tracking.mark_delivered", buildJsonObject { put("conversation_id", id) })
+                LiveUpdates.refresh(context)
+            } catch (e: Exception) {
+                Log.w("most", "Mark delivered failed", e)
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }

@@ -1776,6 +1776,7 @@ func (e *Engine) Card(ctx context.Context, convID int64) (*trk.Card, error) {
 	c := trk.BuildCard(convID, &r.card, e.o.Loc())
 	c.TripTitle, c.TripConversationID, c.Trip = e.trip(ctx, id)
 	c.GroupedAutomatically = len(e.autoSources(ctx, id)) > 0
+	c.CanMarkDelivered = e.canMarkDelivered(ctx, r)
 	e.decorateOrder(ctx, id, r, c)
 	set := e.Settings(ctx)
 	svc := set.DeliveryService

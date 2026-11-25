@@ -188,6 +188,7 @@ class TrackingTest {
         val core = RecordingCore(mapOf(
             "tracking.status" to json(status), "tracking.set" to json(status), "tracking.set_key" to json(status),
             "tracking.rescan" to json(status), "tracking.card" to json(fullCard), "tracking.refresh" to json(fullCard),
+            "tracking.mark_delivered" to json(fullCard),
         ))
         val api = Api(core)
         assertEquals(3, api.trackingStatus().active)
@@ -197,8 +198,10 @@ class TrackingTest {
         api.trackingRescan()
         assertEquals(7, api.trackingCard(7)?.conversationId)
         assertEquals("ABC123", api.trackingRefresh(7)?.rows?.first()?.value)
-        assertEquals(listOf("tracking.status", "tracking.set", "tracking.set", "tracking.set_key", "tracking.rescan", "tracking.card", "tracking.refresh"),
-            core.calls.map { it.first })
+        assertEquals(7, api.trackingMarkDelivered(7)?.conversationId)
+        assertEquals(listOf("tracking.status", "tracking.set", "tracking.set", "tracking.set_key", "tracking.rescan", "tracking.card", "tracking.refresh",
+            "tracking.mark_delivered"), core.calls.map { it.first })
+        assertEquals(json("""{"conversation_id":7}"""), core.calls.last().second)
         assertEquals(json("""{"enabled":false,"leave_minutes":240,"budgets":{"aftership":80}}"""), core.calls[1].second)
         assertEquals(json("""{"delivery_service":"ship24","flight_service":"aeroapi","checkin_reminder":false,"leave_reminder":true}"""),
             core.calls[2].second)
@@ -319,6 +322,9 @@ class TrackingTest {
         val card = MostJson.decodeFromString<TrackingCard>("""{"kind":"delivery","grouped_automatically":true}""")
         assertTrue(card.groupedAutomatically)
         assertFalse(MostJson.decodeFromString<TrackingCard>("""{"kind":"delivery"}""").groupedAutomatically)
+        val marked = MostJson.decodeFromString<TrackingCard>("""{"kind":"delivery","marked_delivered":true,"can_mark_delivered":false}""")
+        assertTrue(marked.markedDelivered && !marked.canMarkDelivered)
+        assertTrue(MostJson.decodeFromString<TrackingCard>("""{"kind":"delivery","can_mark_delivered":true}""").canMarkDelivered)
         val st = MostJson.decodeFromString<TrackingStatus>("""{"enabled":true}""")
         assertFalse(st.showTrackedSeparately, "tracked emails fold into their chat by default")
         assertTrue(MostJson.decodeFromString<TrackingStatus>("""{"show_tracked_separately":true}""").showTrackedSeparately)
