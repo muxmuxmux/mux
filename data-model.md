@@ -330,6 +330,17 @@ The photo index of [google-photos.md](google-photos.md#the-photo-index):
   `origin` is `download`, `folder` or `file`, and a downloaded part keeps its export's ID and its
   index among the export's links.
 
+## The phone's own photos
+
+The index of [google-photos.md](google-photos.md#the-phones-own-photos):
+
+- `device_photo(id, media_id, uri, taken_ts, mime, folder, city, region, country, lat2, lon2,
+  scanned_ts)`: one row per MediaStore item (`media_id` is `i<id>` for a picture, `v<id>` for a
+  video). `lat2` and `lon2` are the EXIF location rounded to 0.01°, null without one.
+- `device_photo_person(photo_id, network, native_id, state, decided_ts)`: the user's Accept
+  (`accepted`) or Not right (`dismissed`) for a phone photo and a person, by one of the person's
+  identities.
+
 ## One-time codes
 
 [One-time code](views.md#one-time-codes) state is user-curated and local, in two tables:

@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 24
+const schemaVersion = 25
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -632,6 +632,36 @@ CREATE TABLE IF NOT EXISTS most_self_mail (
 	item_native_id TEXT PRIMARY KEY
 );
 CREATE INDEX IF NOT EXISTS most_item_sender_idx ON most_item(sender_identity_id);
+`,
+	// v25: the phone's own photos (google-photos.md "The phone's own photos"): each MediaStore item's
+	// time, folder and place (a gazetteer city and the location rounded to 0.01°), and the people the
+	// user accepted or dismissed for a photo. New tables only, IF NOT EXISTS, so it may be renumbered
+	// at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_device_photo (
+	id         INTEGER PRIMARY KEY,
+	media_id   TEXT NOT NULL UNIQUE,
+	uri        TEXT NOT NULL,
+	taken_ts   INTEGER NOT NULL,
+	mime       TEXT NOT NULL DEFAULT '',
+	folder     TEXT NOT NULL DEFAULT '',
+	city       TEXT NOT NULL DEFAULT '',
+	region     TEXT NOT NULL DEFAULT '',
+	country    TEXT NOT NULL DEFAULT '',
+	lat2       REAL,
+	lon2       REAL,
+	scanned_ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS most_device_photo_taken_idx ON most_device_photo(taken_ts);
+CREATE INDEX IF NOT EXISTS most_device_photo_uri_idx ON most_device_photo(uri);
+CREATE TABLE IF NOT EXISTS most_device_photo_person (
+	photo_id   INTEGER NOT NULL REFERENCES most_device_photo(id) ON DELETE CASCADE,
+	network    TEXT NOT NULL,
+	native_id  TEXT NOT NULL,
+	state      TEXT NOT NULL,
+	decided_ts INTEGER NOT NULL,
+	PRIMARY KEY (photo_id, network, native_id)
+);
 `,
 }
 

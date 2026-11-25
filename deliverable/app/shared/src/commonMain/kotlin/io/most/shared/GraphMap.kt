@@ -99,7 +99,9 @@ data class GraphMapCluster(val key: String, val label: String = "", val lat: Dou
 @Serializable
 data class GraphMapPerson(val id: Long = 0, val name: String = "", val avatar: String = "", val lat: Double = 0.0, val lon: Double = 0.0,
     val city: String = "", val country: String = "",
-    val address: String = "", val why: List<GraphEvidence> = emptyList())
+    val address: String = "", val why: List<GraphEvidence> = emptyList(),
+    /** A city inferred from photos, not yet accepted: the face gets a dashed ring (google-photos.md). */
+    val inferred: Boolean = false)
 
 @Serializable
 data class GraphMapData(
@@ -310,6 +312,11 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
                     if (p.x < -face || p.y < -face || p.x > this.size.width + face || p.y > this.size.height + face) continue
                     val id = b.people[k]
                     drawCircle(Color.White, face / 2 + 1.5f, p)
+                    // An inferred home: a dashed ring around the face.
+                    if (data.people[id.toString()]?.inferred == true) {
+                        drawCircle(accent, face / 2 + 3.5f, p, style = Stroke(width = 2f,
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5f, 4f))))
+                    }
                     val img = faces[id]
                     if (img != null) {
                         drawImage(img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),

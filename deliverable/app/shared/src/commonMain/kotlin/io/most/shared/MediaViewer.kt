@@ -158,6 +158,8 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia) {
         }
         // A photo's place, and the people tagged in it, each opening their profile.
         media.photo?.let { ph -> PhotoInfoRow(api, ph) }
+        // Nobody tagged: who may be in it, to accept or dismiss (google-photos.md "May be in this photo").
+        media.photo?.takeIf { it.people.isEmpty() && it.uri.isNotBlank() }?.let { ph -> PhotoSuggestionsRow(api, ph.uri) }
         note?.let { Text(it, color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.labelMedium, modifier = Modifier.padding(8.dp)) }
     }
     val item = media.item

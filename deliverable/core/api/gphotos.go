@@ -421,6 +421,68 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		}
 		return map[string]any{"photos": list, "total": total}, ok, err
 
+	case "devicephotos.sync":
+		// The phone's MediaStore IDs: gone ones leave the index, new ones are read next.
+		p, err := parse[struct {
+			IDs []string `json:"ids"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		fresh, removed, err := gphotos.DeviceSync(c.ctx, c.Store, p.IDs)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.log.Info().Int("items", len(p.IDs)).Int("new", len(fresh)).Int("removed", removed).Msg("Synced the phone's photos")
+		return map[string]any{"new": fresh}, ok, nil
+
+	case "devicephotos.add":
+		p, err := parse[struct {
+			Photos []gphotos.DevicePhoto `json:"photos"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		n, err := gphotos.DeviceAdd(c.ctx, c.Store, p.Photos, c.now())
+		if err != nil {
+			return nil, ok, err
+		}
+		total, geo, _ := gphotos.DeviceStats(c.ctx, c.Store)
+		// Counts only: never a place or a file name.
+		c.log.Info().Int("added", n).Int("indexed", total).Int("with_place", geo).Msg("Indexed the phone's photos")
+		return map[string]int{"added": n}, ok, nil
+
+	case "gphotos.suggestions":
+		p, err := parse[struct {
+			PersonID int64  `json:"person_id"`
+			URI      string `json:"uri"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		var list []gphotos.Suggestion
+		if p.URI != "" {
+			list, err = gphotos.SuggestionsFor(c.ctx, c.Store, p.URI, c.location())
+		} else {
+			list, err = gphotos.Suggestions(c.ctx, c.Store, p.PersonID, 30, c.location())
+		}
+		return map[string]any{"suggestions": list}, ok, err
+
+	case "gphotos.decide":
+		p, err := parse[struct {
+			URI      string `json:"uri"`
+			PersonID int64  `json:"person_id"`
+			Accept   bool   `json:"accept"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = gphotos.Decide(c.ctx, c.Store, p.URI, p.PersonID, p.Accept, c.now()); err != nil {
+			return nil, ok, err
+		}
+		c.publish(map[string]any{"type": "gphotos.changed"})
+		return map[string]bool{"ok": true}, ok, nil
+
 	case "gphotos.people":
 		p, err := parse[struct {
 			Sort string `json:"sort"`

@@ -56,6 +56,14 @@ func TestPhotoHome(t *testing.T) {
 	if facts, _ = f.g.PersonFacts(f.ctx, eve); factText(facts, "photo_home") != "" {
 		t.Errorf("one trip inferred a home")
 	}
+	// On the Map at the inferred city, marked inferred.
+	m, err := f.g.Map(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mp, ok := m.People[fmt.Sprint(dan)]; !ok || mp.City != "Vienna" || !mp.Inferred {
+		t.Errorf("dan on the map: %+v", mp)
+	}
 	if err = f.g.SetPhotoHome(f.ctx, dan, "Vienna", false); err != nil {
 		t.Fatal(err)
 	}
@@ -67,5 +75,8 @@ func TestPhotoHome(t *testing.T) {
 	}
 	if facts, _ = f.g.PersonFacts(f.ctx, dan); factText(facts, PredLivesIn) != "Vienna" || factText(facts, "photo_home") != "" {
 		t.Errorf("accepted: %+v", facts)
+	}
+	if m, _ = f.g.Map(f.ctx); m.People[fmt.Sprint(dan)].Inferred || m.People[fmt.Sprint(dan)].City != "Vienna" {
+		t.Errorf("accepted on the map: %+v", m.People[fmt.Sprint(dan)])
 	}
 }
