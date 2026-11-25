@@ -542,12 +542,15 @@ them and crop avatars from them.
 ## Photos on the Map
 
 - The [Map](graph.md#map) has a **Photos** chip: the photos of the index that have a place, drawn
-  at their coarse location (a tenth of a degree) as thumbnails, those close together on screen
-  grouped into one with a count, newest on top. The people's blobs of faces stay, so the user sees
-  where people live and the photos taken with them together. A second chip picks the time: **All
+  at their coarse location (a tenth of a degree) as small rounded-square thumbnails, those close
+  together on screen grouped into one with a count, newest on top. Photos are drawn under the
+  people's blobs of faces, never over them, and photos that fall on a blob join it as its photo
+  badge ("📷 34") instead of covering it (see [graph.md](graph.md#layers)), so the user sees where
+  people live and the photos taken with them together. A second chip picks the time: **All
   time**, **Last 12 months** or **Last 5 years**.
-- Tapping a cluster lists its photos in a sheet ("Vienna · 14 photos"), each opening the in-app
-  viewer; a photo not on the phone is a card with its date, place and people.
+- Tapping a group of photos on its own lists its photos in a sheet ("Vienna · 14 photos"), each
+  opening the in-app viewer; a blob with a photo badge opens the combined sheet, People here and
+  Photos here. A photo not on the phone is a card with its date, place and people.
 - **From a profile**, a "Places together" row shows 2 to 4 of its photos (opening the viewer), and
   its **On the map** opens the Map centred on that city with the Photos layer on and filtered to
   the person: a **Photos with Alice ✕** chip says so, and clearing it shows everyone's photos.

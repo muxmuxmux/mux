@@ -192,6 +192,15 @@ func (g *Graph) SetSourceOn(ctx context.Context, id string, on bool) error {
 		v = "on"
 	}
 	g.dropRhythm()
+	if id == SourceGeocode {
+		// Turning exact addresses off deletes every point found (graph.md "Exact addresses").
+		if !on {
+			if err := clearGeocodes(ctx, db); err != nil {
+				return err
+			}
+		}
+		defer g.gen.Add(1) // the map moves people between their city and their address
+	}
 	return metaSet(ctx, db, "source/"+id, v)
 }
 

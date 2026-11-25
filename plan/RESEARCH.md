@@ -246,3 +246,23 @@ exact files gave "Би чамайг хайрладаг." for "I love you." and "
 but "Will you be a part of this future?" for "Сайн байна уу? Маргааш уулзъя." (translated as one
 input); sentence by sentence it gave "Is it okay?" and "See you in the next article." Hence the
 low-quality label.
+
+## 9. Geocoding contacts' street addresses (2026-11-25)
+
+The Map placed contacts at their city's centroid (the GeoNames gazetteer). Free options to place
+them at their street address:
+
+| Option | Cost and key | Terms checked | Personal data | Fit |
+|---|---|---|---|---|
+| Android `android.location.Geocoder` (`getFromLocationName`, async listener from API 33) | Free, no key | Android reference: "Geocoding services may provide no guarantees on availability or accuracy"; `isPresent()` says whether a backend exists; "This API may hit the network". The backend is the platform's, Google's through Google Play services on Play phones. No published quota **[unverified]**; Google's handling of the query text falls under Google's own privacy terms **[unverified]** | Google receives the address text | **Chosen** |
+| OSM Nominatim (`nominatim.openstreetmap.org`) | Free, no key | OSMF usage policy: "an absolute maximum of 1 request per second", a User-Agent "identifying the application", results "must be cached", bulk geocoding "not encouraged", periodic scripts "restricted to 4 requests per minute", and under Privacy: "Please do not submit personal data or other confidential material to any of our services." | Asked not to receive it | Rejected for contacts' addresses (still used for the user's own typed place search, chat-networks.md "Maps") |
+| Photon (`photon.komoot.io`) | Free, no key | README: use is fine "in a reasonable limit", heavy use may be throttled or blocked, no availability guarantee. No privacy statement found for the public instance **[unverified]**; data is OpenStreetMap (ODbL) **[unverified]** | Unclear | Not used |
+| Offline (a full address database on the phone) | Free | — | Stays on the phone | Too large for a phone (street-level OSM extracts are gigabytes) **[unverified]** |
+
+Sources: https://developer.android.com/reference/android/location/Geocoder,
+https://operations.osmfoundation.org/policies/nominatim/, https://github.com/komoot/photon.
+
+Conclusion: Android's Geocoder only, behind an explicit opt-in that names Google as the receiver
+(graph.md "Exact addresses"). The brief suggested Nominatim as a fallback, but its usage policy
+asks clients not to send personal data, which a contact's home address is, so there is no
+fallback; an address the Geocoder does not find stays at its city.

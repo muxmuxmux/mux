@@ -44,6 +44,11 @@ type MapPerson struct {
 	// Inferred is set for a city inferred from photos, not yet accepted (google-photos.md "Where
 	// they probably live"): the map marks the face with a dashed ring.
 	Inferred bool `json:"inferred,omitempty"`
+	// Exact is set when the person's address was geocoded (graph.md "Exact addresses"); ExactLat
+	// and ExactLon are that point, which closer zooms show as a pin. Lat and Lon stay the city.
+	Exact    bool    `json:"exact,omitempty"`
+	ExactLat float64 `json:"exact_lat,omitempty"`
+	ExactLon float64 `json:"exact_lon,omitempty"`
 }
 
 // MapResult is the map's data.
@@ -54,6 +59,8 @@ type MapResult struct {
 	// Unplaced are people whose city the gazetteer does not know, by country.
 	Unplaced []MapPerson `json:"unplaced"`
 	MyCity   *City       `json:"my_city,omitempty"`
+	// Geocode is the exact addresses switch and progress, for the Map's one question.
+	Geocode GeocodeStatus `json:"geocode"`
 }
 
 type mapCache struct {
@@ -113,6 +120,7 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 	for _, h := range inferred {
 		homesAt = append(homesAt, h.home)
 	}
+	exact := g.geocodedPoints(ctx)
 	isInferred := map[int64]bool{}
 	for _, h := range inferred {
 		isInferred[h.home.person.ID] = h.inferred
@@ -121,8 +129,14 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 		pid := h.person.ID
 		key := fmt.Sprint(pid)
 		if _, ok := res.People[key]; !ok {
-			res.People[key] = MapPerson{Person: *h.person, Lat: h.place.Lat, Lon: h.place.Lon, City: h.place.Name, Country: h.place.Country,
+			mp := MapPerson{Person: *h.person, Lat: h.place.Lat, Lon: h.place.Lon, City: h.place.Name, Country: h.place.Country,
 				Address: h.address, Why: h.why, Inferred: isInferred[pid]}
+			if h.query != "" {
+				if pt := exact[AddressKey(h.query)]; pt != nil {
+					mp.Exact, mp.ExactLat, mp.ExactLon = true, pt.lat, pt.lon
+				}
+			}
+			res.People[key] = mp
 		}
 		country := geo.CountryName(h.place.Country)
 		if country == "" {
@@ -188,6 +202,7 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 			res.Unplaced = append(res.Unplaced, MapPerson{Person: *p, City: c.str("city"), Country: c.str("country"), Address: claimText(c, today)})
 		}
 	}
+	res.Geocode = g.GeocodeState(ctx)
 	g.mapC = &mapCache{at: g.now(), gen: gen, res: res}
 	out := *res
 	out.MyCity = g.MyCity(ctx)
