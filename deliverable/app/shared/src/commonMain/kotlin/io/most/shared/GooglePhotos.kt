@@ -226,9 +226,10 @@ fun partLine(p: GPhotosPart): String {
 
 /** The sign-in explanation shown before the in-app browser opens (google-photos.md step 3). */
 const val GPhotosSignInText = "Takeout's links need you to be signed in to Google. most opens Google's own page in an in-app " +
-    "browser; you sign in there. While the download runs, most holds that browser's Google cookies in memory to fetch " +
-    "the files. They are a full sign-in to your Google account, so most never saves them, never logs them, and forgets " +
-    "them when the download ends or the app stops. You may need to sign in again for each monthly export."
+    "browser; you sign in there. Until the export is downloaded, most keeps that browser's Google cookies encrypted on " +
+    "this phone, so the import carries on after a restart. They are a full sign-in to your Google account: most never " +
+    "logs them and deletes them when the import ends, when you stop it, or when the links expire. You may need to sign " +
+    "in again for each monthly export."
 
 /** Why unnamed faces don't come in, and what to do (google-photos.md "People without a name"). */
 const val NamePeopleText = "Google Takeout exports only the people you have named in Google Photos: faces you haven't " +

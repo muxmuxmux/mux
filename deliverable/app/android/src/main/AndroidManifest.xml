@@ -152,6 +152,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".ImportStopReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".AlarmReceiver"
             android:exported="false" />
 
@@ -174,8 +178,7 @@
             android:name=".TakeoutBrowserActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".IncomingCallActivity"
