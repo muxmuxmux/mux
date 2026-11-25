@@ -15,6 +15,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 
 	"most/core/localmx"
+	"most/core/networks"
 )
 
 // loginTimeout drops a login nobody finished.
@@ -60,6 +61,9 @@ type LoginStepResponse struct {
 	// "Login errors").
 	Repeated bool   `json:"repeated,omitempty"`
 	Error    string `json:"error,omitempty"`
+	// Desktop names the pages of a cookie step the web view loads as a desktop site
+	// (login-and-health.md), such as Google Chat's chat page; nil for none.
+	Desktop *networks.DesktopPages `json:"desktop,omitempty"`
 }
 
 // stepProblem is the text a network added to a step it showed again: the new instructions without
@@ -321,6 +325,11 @@ func (c *Core) afterStep(s *loginSession, step *bridgev2.LoginStep, err error) (
 	}
 	logEvt.Msg("Login step")
 	resp := &LoginStepResponse{LoginID: s.id, Network: s.network, Step: step}
+	if step.Type == bridgev2.LoginStepTypeCookies && !s.native {
+		if n, err := networks.Get(s.network); err == nil {
+			resp.Desktop = n.CookieDesktop
+		}
+	}
 	if step.Type == bridgev2.LoginStepTypeComplete {
 		resp.Done = true
 		if step.CompleteParams != nil && !s.native {

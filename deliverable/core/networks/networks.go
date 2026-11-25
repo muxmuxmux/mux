@@ -97,6 +97,10 @@ type Network struct {
 	// AdjustLoginStep, when set, adds most's own hints or defaults to a connector's login step
 	// before the UI sees it (login-and-health.md). It must still collect the same fields.
 	AdjustLoginStep func(step *bridgev2.LoginStep)
+	// CookieDesktop, when set, names the pages of the network's cookie steps that the web view
+	// loads as a desktop site; every other page keeps the web view's own user agent
+	// (login-and-health.md).
+	CookieDesktop *DesktopPages
 	// AccountName, when set, turns a login's remote name into the account's name
 	// (login-and-health.md "Several accounts per network").
 	AccountName func(remoteName string) string
@@ -142,6 +146,16 @@ type Network struct {
 	// Caps is the network's row in the capabilities table (capabilities.go, networks.md),
 	// attached by register.
 	Caps Capabilities
+}
+
+// DesktopPages are the pages of a cookie step the web view loads as a desktop site with
+// UserAgent: those whose URL matches URLPattern. When a page offers the network's phone app instead
+// of its web client (AppPagePattern matches its text), the web view loads URL as a desktop site.
+type DesktopPages struct {
+	URLPattern     string `json:"url_pattern"`
+	UserAgent      string `json:"user_agent"`
+	URL            string `json:"url"`
+	AppPagePattern string `json:"app_page_pattern,omitempty"`
 }
 
 // BenignErrors lists every linked network's benign error lines, each with its network's ID first.
