@@ -27,9 +27,12 @@ offer them. Two sign-in methods, both through the generic login UI (see
 - **Personal access token** (recommended): one user input step. Its instructions:
   1. On GitHub, open Settings → Developer settings → Personal access tokens → **Tokens (classic)**,
      or go to `github.com/settings/tokens/new`.
-  2. Name it "most", choose an expiration, and tick the scopes **notifications** and **repo** (or
-     only **public_repo** if `most` should see public repositories only). `repo` covers reading and
-     commenting on issues, pull requests and discussions, and reacting.
+  2. Name it "most", choose an expiration, and tick the scopes **notifications**, **repo** (or
+     only **public_repo** if `most` should see public repositories only), **read:org** and
+     **read:user**. `repo` covers reading and commenting on issues, pull requests and discussions,
+     and reacting; `read:org` lets `most` read the user's organizations, their members and teams;
+     `read:user` adds the user's private contributions (see [People from GitHub](#people-from-github)).
+     All four are read-only except `repo`'s commenting, which `most` uses only on the user's tap.
   3. Choose **Generate token**, copy the token (it starts with `ghp_`) and paste it into the field.
   4. For an organisation that uses SAML single sign-on, choose **Configure SSO** next to the token
      and authorise it for that organisation.
@@ -41,8 +44,10 @@ offer them. Two sign-in methods, both through the generic login UI (see
   is shown again with the reason at the top of its instructions and as the note under the field,
   next to Continue:
   - **401:** GitHub rejected the token; copy it again, or it expired or was revoked;
-  - **missing scopes:** which of `notifications` and `repo` are missing (from `X-OAuth-Scopes`),
-    what the token has, and how to add them without making a new token;
+  - **missing scopes:** which of `notifications`, `repo`, `read:org` and `read:user` are missing
+    (from `X-OAuth-Scopes`), what the token has, and how to add them without making a new token. A
+    broader scope counts for the narrower one: `admin:org` or `write:org` for `read:org`, `user`
+    for `read:user`, `repo` for `public_repo`;
   - **fine-grained token** (`github_pat_`) that the inbox refuses: why, and how to make a classic one;
   - **single sign-on:** a 403 with `X-GitHub-SSO`: authorise the token for the organisation, with
     GitHub's authorisation link;
@@ -58,7 +63,8 @@ offer them. Two sign-in methods, both through the generic login UI (see
   3. After **Register application**, tick **Enable Device Flow** and save.
   4. Copy the **Client ID** into the field. No client secret is needed.
 
-  The core then asks GitHub for a device code with the scopes `notifications repo`, and the next
+  The core then asks GitHub for a device code with the scopes `notifications repo read:org
+  read:user`, and the next
   step shows the user code with **Open github.com/login/device**. The user enters the code there and
   approves; the core polls at GitHub's interval (slowing down when told to) until the token arrives,
   the code expires or the user declines. The client ID is kept for later sign-ins.
@@ -70,6 +76,25 @@ never revokes it on GitHub, which the confirmation says.
 
 A token GitHub rejects (401) marks the account `BAD_CREDENTIALS` ("GitHub rejected the token; sign in
 again"), and polling stops until the user signs in again. An expired classic token reads the same.
+
+### New permissions
+
+An account signed in before `most` asked for `read:org` and `read:user` keeps a token without them.
+GitHub names a token's scopes in `X-OAuth-Scopes` on every answer, and the account reads it from
+each inbox poll:
+
+- While `read:org` or `read:user` is missing (counting the broader scopes above), the account's
+  health is red, state `NEEDS_REAUTH`, with "GitHub needs new permissions: Sign in again" (see
+  [login-and-health.md](login-and-health.md#account-health)). Nothing else changes: the inbox keeps
+  polling, threads keep syncing and notifying, and actions keep working. The
+  [people pass](#people-from-github) runs only the steps the token allows: without `read:org` no
+  organization, member or team is read, and without `read:user` private contributions are missing.
+- Signing in again (either method) replaces the token. Adding the scopes to the same classic token
+  on GitHub (Edit → tick → Update token) also works: the next poll sees them and the account turns
+  green.
+- A classic personal access token is accepted whenever it has the four scopes; it never has to be
+  replaced by a device-flow sign-in.
+- The change is logged at INFO once each way, with the missing scope names, never the token.
 
 ## Sync
 
@@ -107,8 +132,12 @@ again"), and polling stops until the user signs in again. An expired classic tok
 - **Authors** are identities on the `github` network keyed by the lowercased login, named by the
   login (or the profile name when GitHub returns one). Each yields a `github:<login>` key and, when
   the user's public profile shows an email, an `email` key, so a colleague's GitHub and email merge
-  into one person. Public emails are read once per login per week at most, and only for authors of
-  threads the user takes part in.
+  into one person. Profiles (with the public email) are read once per login per week at most, and
+  only for authors of threads the user takes part in and the people the
+  [people pass](#people-from-github) finds.
+- **Apps are not authors.** A comment by a bot or app (a login ending in `[bot]`, or GitHub's
+  `type: "Bot"`) keeps its author's login in the item and shows it, but creates no identity: a bot
+  is never a person (see [GitHub addresses are not people](#github-addresses-are-not-people)).
 - **Thread classification:** GitHub threads are **standalone threads** (see
   [views.md](views.md#threads)): one hub row each, never merged into a person or group thread.
 - **State:** the pull request's or issue's state (open, closed, merged, draft) and, for an open pull
@@ -231,8 +260,9 @@ bursts and content creation. `most` stays far below them:
   minute, doubling on each repeat up to one hour. The account shows "Rate limited until 14:05" in
   amber and recovers by itself.
 - `5xx` answers and network errors retry at the next poll with the same doubling backoff.
-- The GitHub row of the per-network policy table (see [directory.md](directory.md#rate-limits)) has
-  no directory sync and no live people search: GitHub logins are found only through threads.
+- The [people pass](#people-from-github) has its own pacing, at most a tenth of GitHub's limits,
+  and never delays the inbox (see [Pacing](#pacing)). GitHub has no live people search (see
+  [directory.md](directory.md#rate-limits)).
 
 ## Repositories
 
@@ -246,3 +276,190 @@ bursts and content creation. `most` stays far below them:
   for the profile editor and the channel rail.
 - The hub can be filtered to one organization (`repo:<account id>/<owner>/*`) or one repository
   (`repo:<account id>/<owner>/<name>`).
+
+## GitHub addresses are not people
+
+A repository, an organization or an app is never a person or an identity. GitHub's notification
+email comes from `notifications@github.com` (named after whoever acted), is addressed to the
+repository (`api@noreply.github.com`, named "example-org/api") with reason addresses such as
+`mention@noreply.github.com` or `author@noreply.github.com` in Cc, and replies go to
+`reply+…@reply.github.com`. These addresses stand for the repository or the thread, so:
+
+- **GitHub system addresses** are every address on `noreply.github.com` (the repository and reason
+  forms), on `reply.github.com`, and `notifications@github.com` and `noreply@github.com`, matched
+  case-insensitively. A user's commit address on `users.noreply.github.com` is not one of them: it
+  belongs to a person, but is never used as a key (see [Matching](#matching)).
+- No source makes an identity of a system address: an email's sender, recipients and Cc keep it in
+  the message's headers and show it there, but it gets no identity, no `email` key, no person and no
+  Graph node. An email thread whose only other participants are system addresses is a standalone
+  thread (see [views.md](views.md#threads)), titled by its subject.
+- A contact card never gets a system address as a key.
+- The GitHub source's bots and apps are the same (see [Sync](#sync), "Apps are not authors").
+- **Upgrade.** Once, at the first start of this version, `most` removes what earlier versions stored:
+  every identity whose address is a system address, on any email network, and every `github`
+  identity of a bot. Their items stay with their text and headers and lose only the link to the
+  identity (sender and participant rows); a contact card's system-address key is removed; merge
+  ops that name them are kept and match nothing. Persons left with no identity disappear, and their
+  threads are classified again. The log records how many identities were removed, never the
+  addresses.
+- A repository appears instead where it means something: as the thread's repository (see
+  [Repositories](#repositories)), and as the shared context of two people on their profiles and
+  links (see [People from GitHub](#people-from-github)).
+
+## People from GitHub
+
+GitHub knows who the user works with: the people who commit, open pull requests and review in the
+same repositories, and the members and teams of the user's organizations. A **people pass** per
+GitHub account reads that, adds those people as identities and links them to each other in
+[Graph](graph.md#connections). It is a Graph source, **GitHub people** (`github.people`), on by
+default with Graph, with the hosts `api.github.com` and `avatars.githubusercontent.com`. While
+Graph is off or paused, or the source is off, the pass does not run; the inbox and the profile
+lookup of thread authors are not affected. It only reads: nothing is posted, starred, followed or
+watched.
+
+### What it reads
+
+1. **The user's repositories.** GraphQL `viewer.contributionsCollection` for every year in
+   `contributionYears` (all years): the repositories with the user's commits, pull requests and
+   reviews, with counts and `isFork`; and `GET /user/repos?affiliation=owner`, the user's own. Past
+   years are read on the first pass and again every 30 days, the current year on every pass.
+   Without `read:user` the private ones are missing.
+2. **Forks are dropped entirely.** A repository with `fork: true` (`isFork`) is ignored completely:
+   its contributors, commits, pull requests and reviews never count, whoever made them, and it never
+   appears anywhere. Only non-fork repositories count. (GitHub itself never counts commits in a fork
+   as contributions.)
+3. **Per repository** (non-fork, owned by the user or by an organization that is on, see
+   [People settings](#people-settings)):
+   - **contributors**, `GET /repos/{o}/{r}/contributors` (100 per page, at most 2 pages), with the
+     commit count per login. Bots (`[bot]`, `type: "Bot"`) and anonymous contributors are skipped
+     before counting. A repository with more than **100** contributors is **big**;
+   - **pull requests** through GraphQL, newest-updated first, stopping at the newest one the last
+     pass saw: author, creation time, and the authors of its reviews (approved, changes requested
+     or commented). A small repository reads all of them; a big one only those involving the user
+     (`search`, `repo:<o>/<r> is:pr involves:<login>`).
+4. **Organizations** (needs `read:org`): `GET /user/orgs`; for each organization that is on, its
+   members, `GET /orgs/{org}/members` (100 per page, at most 10 pages: an organization of more than
+   1,000 members is not listed, and gives only repository and team links); the user's teams
+   (`GET /user/teams`, as for [team mentions](#team-mentions)) and each team's members
+   (`GET /orgs/{org}/teams/{slug}/members`, one page: a team of more than 100 is not read).
+5. **Profiles** of every login found, 50 per GraphQL query (`user(login:)` aliases), at most once
+   a week each: name, public email, avatar URL, company, location, website, bio, Twitter username,
+   social accounts and when the account was created.
+6. **Commit emails** (see [Matching](#matching)): for each co-contributor in a small repository,
+   one page of `GET /repos/{o}/{r}/commits?author=<login>&per_page=100`, once per login and
+   repository.
+
+### Who becomes an identity
+
+Every login found is an identity on the `github` network, keyed by the lowercased login, with
+`directory` provenance on the GitHub account (see [directory.md](directory.md#provenance)) and one
+relation, the strongest that applies:
+
+| Relation | Who | Shown as |
+|---|---|---|
+| `collaborator` | A **co-contributor**: someone with at least one commit or pull request in a non-fork repository where the user has one too; or someone who reviewed the user's pull request, or whose pull request the user reviewed | "Co-contributor on GitHub" |
+| `team` | In one of the user's teams | "In your team on GitHub" |
+| `org_member` | A member of an organization that is on, who is neither of the above; only while **Include org members who never contributed with you** is on | "Member of an organization on GitHub" |
+
+- A member of an organization who co-contributed, shares a team or reviewed is always added, with
+  that relation, whatever the include setting.
+- Bots and apps are never identities.
+- `collaborator` and `team` make a person someone the user knows (see
+  [people.md](people.md#suggestions)); `org_member` does not, like a Slack workspace member.
+- A pass that finishes removes the account's GitHub directory rows it did not see, and identities
+  left with nothing are deleted, as for every directory.
+
+### Profiles and pictures
+
+- The profile's name fills the identity's name when GitHub has one; otherwise the login is the name.
+- The company, location, website, bio, Twitter username and social accounts are kept on the
+  identity and shown in the profile's GitHub section (see [graph.md](graph.md#github)).
+- **The avatar** is downloaded from `avatars.githubusercontent.com` at 2× the profile picture size
+  (the `s=` parameter) into the blob store, once per avatar URL (GitHub changes its `v=` when the
+  user uploads a new picture), and becomes the identity's picture.
+- **Default identicons are skipped.** A user who never uploaded a picture has a generated identicon,
+  worse than initials. An avatar that decodes to a light background plus a single other colour in a
+  left-right symmetric 5 × 5 block pattern is treated as no picture.
+- A GitHub avatar ranks after the Messenger and Google Messages pictures in the person's picture
+  order (see [people.md](people.md#person-name-and-picture)).
+
+### Matching
+
+- **Strong, linking automatically** (an `email` key on the GitHub identity, so people.md's rule 1
+  merges it with every identity and card that has that email: Gmail senders, contacts, address
+  books):
+  - the **public profile email**;
+  - a **commit email GitHub linked to the login**: in the commits list, a commit whose top-level
+    `author.login` is that login and whose `commit.author.email` is the email. GitHub links a
+    commit only to the account the email is verified on. An email that appears only in the Git
+    author text, with no linked login, is never used.
+- **Never used**: any `noreply` address (`*@users.noreply.github.com` in both forms and the
+  [system addresses](#github-addresses-are-not-people)), addresses on `localhost`, `.local` or other
+  non-routable hosts, and any email that GitHub linked to two different logins (a shared address):
+  it is a key of neither. Emails are never logged.
+- **Suggestions only**, never linking automatically (see [people.md](people.md#suggestions)):
+  similar names; "Similar names, both at Example Inc" when the profile's company also equals the
+  other person's; and "Same X account on GitHub" when the profile's Twitter username or a social
+  account equals another identity's handle on that network.
+- People.md's rule 3 (a unique full name equal to a contact card's links automatically) does not
+  apply to identities the people pass imported: GitHub names are free text, and big organizations
+  have namesakes.
+- Merges follow people.md as ever: a split the user made is never re-merged, and manual merges win.
+
+### Links between people
+
+Repositories, teams and organizations link the people who share them, never the user, who is the
+centre (see [graph.md](graph.md#edge-kinds) for the weights): `gh_review`, `gh_repo` (only in
+repositories of at most 100 contributors), `gh_team`, `gh_org` and `gh_thread`. A repository or an
+organization is never a node: Graph's nodes are only people. The user's own tie to a person is the
+**Together** summary on their profile: "example-org/api · you 12 commits, Alice 34 · 2022–2025".
+
+### People settings
+
+GitHub accounts have a **People from GitHub** block in their account settings (see
+[login-and-health.md](login-and-health.md#account-settings)):
+
+- **Status**: the last finished pass, whether one is running, the people found, and the requests
+  used this hour out of the pass's allowance; "Waiting for Graph" while Graph or the source is off.
+- **Sync people**: **Daily**, **Weekly** (default), **Monthly** or **Manual**, and **Sync now**,
+  which starts a pass at once (still paced).
+- **Include org members who never contributed with you**, off by default.
+- **Organizations**, one switch per organization `GET /user/orgs` lists, **on by default**, with
+  its member count when known, and "Needs read:org" or "Authorise single sign-on" (a 403 with
+  `X-GitHub-SSO`) where that blocks it. **Forget** next to an organization turns it off and
+  deletes what was learned from it at once: its repositories, members and teams, and the GitHub
+  provenance they gave (identities with nothing else are deleted). Turning one off without Forget
+  stops reading it, and the next finished pass drops it the same way.
+- The Graph source's own **Forget what was learned from GitHub people** (Settings → Graph) deletes
+  the pass's state and the provenance of every account, and starts again from nothing at the next
+  pass.
+
+### Schedule
+
+- A full pass is due one interval after the last finished one (Daily, Weekly or Monthly), and runs
+  whenever the account is connected, Graph and the source are on, and the [pacer](#pacing) has
+  budget. **Manual** runs only on **Sync now**. A new account, or the source turned on, starts a
+  pass at once.
+- The pass is incremental and resumable: every REST read is conditional (ETags; a `304` costs
+  nothing), pull request lists stop at the last pass's cursor, profiles and commit emails are not
+  read again within their interval, and the pass's progress is saved after every step in the
+  account's source state, so a pass that pauses for budget or a restart continues where it stopped.
+- Each step is logged at INFO with its counts (requests, `304`s, people), never logins or names.
+
+### Pacing
+
+The people pass uses at most a tenth of what GitHub allows, and never competes with the inbox:
+
+- **Token buckets.** One for REST requests and one for GraphQL points, each refilled at 10% of the
+  hourly limit GitHub reports in `X-RateLimit-Limit` for that resource: about 500 REST requests and
+  500 GraphQL points an hour at GitHub's usual 5,000. Each holds at most 10 minutes' refill and
+  starts with a quarter of that. A REST request takes one token, a GraphQL query one point per
+  query (GitHub's cost for the pass's queries, which ask for at most 100 nodes per connection);
+  a `304` gives its token back, since GitHub does not count it.
+- **A tenth of what is left.** Within one rate-limit window (until `X-RateLimit-Reset`), the pass
+  never uses more than 10% of the `X-RateLimit-Remaining` GitHub reported when the pass first saw
+  that window, so other clients of the same account are never squeezed either.
+- **The inbox first.** The notification poll is never paced and never waits for the pass beyond the
+  one request in flight (requests of an account run one at a time). The pass pauses whenever the
+  inbox's own rule stops thread fetches (fewer than 100 requests left) or the account is rate
+  limited, and continues after the reset.
