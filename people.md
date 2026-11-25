@@ -53,6 +53,8 @@ and names the person.
   - Google Photos: none. A name the user gave a face group in Google Photos is an identity on
     `gphotos` that joins a person only by a suggestion the user accepts or a manual merge (see
     [google-photos.md](google-photos.md#people)).
+    A person's photos and the city their photos suggest show on their profile (see
+    [google-photos.md](google-photos.md#photos-with-a-person)).
   - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost. An
     identifier in the network's own scheme (`instagram:<username>`, `telegram:<username>`) is not a
     key; it becomes the identity's handle, which search matches.
