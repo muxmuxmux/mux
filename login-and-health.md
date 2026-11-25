@@ -328,8 +328,9 @@ Each account has a settings screen with:
   arrive), and a shortcut to the account's Android notification channel where it has one.
 - **Contacts sync**:
   - chat accounts: the account's directory sync, Off, On demand or Weekly, with its status, budget
-    use, **Remove synced contacts** and, for LinkedIn and Messenger, the file imports (see
-    [directory.md](directory.md#sync-modes) and [views.md](views.md#contact-settings));
+    use and **Remove synced contacts** (see [directory.md](directory.md#sync-modes) and
+    [views.md](views.md#contact-settings)). The LinkedIn and Messenger file imports have separate
+    entries under their networks in Accounts (see [Data exports](data-exports.md));
   - address-book accounts: Off, On demand or Weekly, once the core offers it; until then the row
     says it syncs automatically.
 - **Servers** (Discord accounts only): the account's guilds, by name, each with a switch that

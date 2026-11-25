@@ -51,6 +51,7 @@ fetches from every source itself, the way Beeper's on-device mode does.
   as threads per sending device; AirDrop arrivals on the Mac later.
 - [google-photos.md](google-photos.md): Google Photos Takeout exports, downloaded and read as a
   stream for their metadata only: people's names, when and where, for suggestions and Graph.
+- [data-exports.md](data-exports.md): optional account import setup and the data read from a provider export.
 - [directory.md](directory.md): each chat account's contact directory, provenance, sync limits and
   people search across networks.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.

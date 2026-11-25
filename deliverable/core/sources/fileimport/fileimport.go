@@ -1,10 +1,9 @@
-// Package fileimport reads the contact exports a user downloads from a network (directory.md "File
-// imports"): LinkedIn's Connections.csv and Facebook's friends JSON. Each becomes contact cards on its
-// own contacts network, through the same path as the phone's address book, so the cards glue
-// identities by name and email like phone contacts.
+// Package fileimport reads the LinkedIn and Facebook directory exports the user picks.
 package fileimport
 
 import (
+	"archive/zip"
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/csv"
@@ -12,49 +11,59 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/mail"
+	"net/url"
+	"path"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
-	"most/core/sources/devicecontacts"
 	"most/core/store"
 )
 
-// Kinds of export and their contacts networks.
 const (
 	LinkedIn = "linkedin_csv"
 	Facebook = "facebook_json"
 
-	LinkedInNetwork = "linkedinexport"
-	FacebookNetwork = "fbexport"
+	LinkedInNetwork = store.LinkedInExportNetwork
+	FacebookNetwork = store.FacebookExportNetwork
 )
 
-// NetworkOf returns the contacts network of an export kind.
-func NetworkOf(kind string) (network, title string, err error) {
-	switch kind {
-	case LinkedIn:
-		return LinkedInNetwork, "LinkedIn connections (file)", nil
-	case Facebook:
-		return FacebookNetwork, "Facebook friends (file)", nil
-	}
-	return "", "", fmt.Errorf("unknown export %q", kind)
+// Record is one person in an export. Date is a calendar date without a time zone.
+type Record struct {
+	Key, Name, URL, Company, Position, Date string
+	Emails                                  []string
 }
 
-// ParseLinkedIn reads Connections.csv: optional "Notes" lines, then a header with First Name,
-// Last Name, URL, Email Address, Company, Position and Connected On.
-func ParseLinkedIn(data []byte) ([]devicecontacts.Contact, error) {
-	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
-	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
-	start := -1
-	for i, l := range lines {
-		if strings.HasPrefix(strings.TrimSpace(l), "First Name,") {
-			start = i
+func NetworkOf(kind string) (network, relation string, err error) {
+	switch kind {
+	case LinkedIn:
+		return LinkedInNetwork, "connection", nil
+	case Facebook:
+		return FacebookNetwork, "friend", nil
+	default:
+		return "", "", errors.New("Unknown file import")
+	}
+}
+
+func ParseLinkedIn(data []byte) ([]Record, error) { return readLinkedIn(bytes.NewReader(data)) }
+
+func readLinkedIn(input io.Reader) ([]Record, error) {
+	// Find the header after LinkedIn's Notes preamble without altering the CSV records.
+	br := bufio.NewReader(input)
+	for {
+		line, err := br.ReadString('\n')
+		line = strings.TrimPrefix(line, "\xef\xbb\xbf")
+		if strings.HasPrefix(strings.TrimSpace(line), "First Name,") {
+			br = bufio.NewReader(io.MultiReader(strings.NewReader(line), br))
 			break
 		}
+		if err != nil {
+			return nil, errors.New("This file has no LinkedIn connections header")
+		}
 	}
-	if start < 0 {
-		return nil, errors.New("this isn't LinkedIn's Connections.csv: no First Name column")
-	}
-	r := csv.NewReader(strings.NewReader(strings.Join(lines[start:], "\n")))
+	r := csv.NewReader(br)
 	r.FieldsPerRecord = -1
 	header, err := r.Read()
 	if err != nil {
@@ -64,72 +73,103 @@ func ParseLinkedIn(data []byte) ([]devicecontacts.Contact, error) {
 	for i, h := range header {
 		col[strings.TrimSpace(h)] = i
 	}
+	if _, ok := col["Last Name"]; !ok {
+		return nil, errors.New("This file has no LinkedIn connections header")
+	}
 	get := func(rec []string, name string) string {
 		if i, ok := col[name]; ok && i < len(rec) {
 			return strings.TrimSpace(rec[i])
 		}
 		return ""
 	}
-	var out []devicecontacts.Contact
+	out := []Record{}
+	seen := map[string]int{}
 	for {
 		rec, err := r.Read()
 		if err == io.EOF {
-			break
-		} else if err != nil {
+			return out, nil
+		}
+		if err != nil {
 			return nil, err
 		}
 		name := strings.TrimSpace(get(rec, "First Name") + " " + get(rec, "Last Name"))
 		if name == "" {
 			continue
 		}
-		key := strings.TrimSuffix(get(rec, "URL"), "/")
-		if i := strings.LastIndex(key, "/in/"); i >= 0 {
-			key = key[i+len("/in/"):]
+		row := Record{Name: name, URL: get(rec, "URL"), Company: get(rec, "Company"), Position: get(rec, "Position")}
+		if email := get(rec, "Email Address"); email != "" {
+			if addr, err := mail.ParseAddress(email); err == nil && addr.Address == email {
+				row.Emails = []string{strings.ToLower(email)}
+			}
 		}
-		if key == "" {
-			key = "name/" + strings.ToLower(name)
+		if date := get(rec, "Connected On"); date != "" {
+			for _, format := range []string{"2 Jan 2006", time.DateOnly} {
+				if t, err := time.Parse(format, date); err == nil {
+					row.Date = t.Format(time.DateOnly)
+					break
+				}
+			}
 		}
-		c := devicecontacts.Contact{Key: key, Name: name}
-		if email := get(rec, "Email Address"); strings.Contains(email, "@") {
-			c.Emails = []string{email}
+		if u, err := url.Parse(row.URL); err == nil && strings.HasPrefix(u.Path, "/in/") {
+			row.Key = strings.ToLower(strings.Trim(u.Path[len("/in/"):], "/"))
 		}
-		out = append(out, c)
+		if row.Key == "" {
+			row.Key = "name/" + name + "/" + row.Date
+		}
+		row.Key = distinctKey(row.Key, seen)
+		out = append(out, row)
+	}
+}
+
+func ParseFacebook(data []byte) ([]Record, error) { return readFacebook(bytes.NewReader(data)) }
+
+func readFacebook(input io.Reader) ([]Record, error) {
+	type friend struct {
+		Name      string `json:"name"`
+		Timestamp int64  `json:"timestamp"`
+	}
+	var doc struct {
+		FriendsV2 []friend `json:"friends_v2"`
+		Friends   []friend `json:"friends"`
+	}
+	d := json.NewDecoder(input)
+	if err := d.Decode(&doc); err != nil {
+		return nil, err
+	}
+	if err := d.Decode(new(any)); err != io.EOF {
+		return nil, errors.New("The Facebook friends file ends unexpectedly")
+	}
+	list := doc.FriendsV2
+	if list == nil {
+		list = doc.Friends
+	}
+	if list == nil {
+		return nil, errors.New("This file has no Facebook friends list")
+	}
+	out := make([]Record, 0, len(list))
+	seen := map[string]int{}
+	for _, f := range list {
+		name := strings.TrimSpace(repairMojibake(f.Name))
+		if name == "" {
+			continue
+		}
+		row := Record{Name: name}
+		if f.Timestamp > 0 {
+			row.Date = time.Unix(f.Timestamp, 0).UTC().Format(time.DateOnly)
+		}
+		row.Key = distinctKey("name/"+name+"/"+strconv.FormatInt(f.Timestamp, 10), seen)
+		out = append(out, row)
 	}
 	return out, nil
 }
 
-// ParseFacebook reads the friends JSON of Facebook's "Download your information" (friends_v2 or
-// the older friends list). Facebook writes UTF-8 bytes as \u00XX escapes, which are repaired.
-func ParseFacebook(data []byte) ([]devicecontacts.Contact, error) {
-	var doc struct {
-		FriendsV2 []struct {
-			Name string `json:"name"`
-		} `json:"friends_v2"`
-		Friends []struct {
-			Name string `json:"name"`
-		} `json:"friends"`
+func distinctKey(base string, seen map[string]int) string {
+	n := seen[base]
+	seen[base] = n + 1
+	if n == 0 {
+		return base
 	}
-	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("this isn't Facebook's friends file: %w", err)
-	}
-	list := doc.FriendsV2
-	if len(list) == 0 {
-		list = doc.Friends
-	}
-	if len(list) == 0 {
-		return nil, errors.New("no friends in this file")
-	}
-	seen := map[string]bool{}
-	var out []devicecontacts.Contact
-	for _, f := range list {
-		name := strings.TrimSpace(repairMojibake(f.Name))
-		if name == "" || seen[name] {
-			continue
-		}
-		seen[name] = true
-		out = append(out, devicecontacts.Contact{Key: "name/" + strings.ToLower(name), Name: name})
-	}
-	return out, nil
+	return base + "/" + strconv.Itoa(n)
 }
 
 // repairMojibake turns UTF-8 bytes escaped as Latin-1 code points back into text.
@@ -147,36 +187,92 @@ func repairMojibake(s string) string {
 	return s
 }
 
-// Import parses an export file and makes its contacts network's cards match it exactly.
-func Import(ctx context.Context, st *store.Store, kind string, data []byte) (*devicecontacts.Result, error) {
-	network, title, err := NetworkOf(kind)
+// archive uses the ZIP directory to find only the entry the import needs. No entry is extracted
+// and all other ZIP data, including media and message history, is skipped.
+func archive(r io.ReaderAt, size int64, kind string) ([]Record, error) {
+	z, err := zip.NewReader(r, size)
 	if err != nil {
 		return nil, err
 	}
-	var contacts []devicecontacts.Contact
-	switch kind {
-	case LinkedIn:
-		contacts, err = ParseLinkedIn(data)
-	case Facebook:
-		contacts, err = ParseFacebook(data)
+	var match *zip.File
+	for _, file := range z.File {
+		if file.FileInfo().IsDir() {
+			continue
+		}
+		name := strings.ToLower(path.Base(file.Name))
+		wanted := (kind == LinkedIn && name == "connections.csv") ||
+			(kind == Facebook && (name == "friends.json" || name == "your_friends.json"))
+		if !wanted {
+			continue
+		}
+		if match != nil {
+			return nil, errors.New("This ZIP contains more than one matching directory file")
+		}
+		match = file
 	}
+	if match == nil {
+		return nil, errors.New("This ZIP does not contain the requested directory file")
+	}
+	rc, err := match.Open()
 	if err != nil {
 		return nil, err
 	}
-	res, err := devicecontacts.Sync(ctx, devicecontacts.Options{Network: network, Store: st}, "", contacts)
-	if err != nil {
-		return res, err
-	}
-	_, err = st.SetAccountState(ctx, devicecontacts.AccountID(network), devicecontacts.StateSynced, "",
-		fmt.Sprintf("Imported %d people", res.Cards), title)
-	return res, err
+	defer rc.Close()
+	return readDirectory(rc, kind)
 }
 
-// Remove deletes an import's cards.
-func Remove(ctx context.Context, st *store.Store, kind string) (*devicecontacts.Result, error) {
-	network, _, err := NetworkOf(kind)
-	if err != nil {
+const maxDirectoryBytes = 32 << 20
+
+func readDirectory(src io.Reader, kind string) ([]Record, error) {
+	r := &io.LimitedReader{R: src, N: maxDirectoryBytes + 1}
+	read := readLinkedIn
+	if kind == Facebook {
+		read = readFacebook
+	}
+	out, err := read(r)
+	if r.N == 0 {
+		return nil, errors.New("The directory file is too large")
+	}
+	return out, err
+}
+
+// Read accepts an extracted directory file or the provider's ZIP.
+func Read(file io.ReadSeeker, kind string) ([]Record, error) {
+	if _, _, err := NetworkOf(kind); err != nil {
 		return nil, err
 	}
-	return devicecontacts.Sync(ctx, devicecontacts.Options{Network: network, Store: st}, "", nil)
+	r := bufio.NewReader(file)
+	head, _ := r.Peek(4)
+	if bytes.HasPrefix(head, []byte("PK\x03\x04")) || bytes.HasPrefix(head, []byte("PK\x05\x06")) {
+		size, err := file.Seek(0, io.SeekEnd)
+		if err != nil {
+			return nil, errors.New("Save the ZIP locally and pick it again")
+		}
+		if ra, ok := file.(io.ReaderAt); ok {
+			return archive(ra, size, kind)
+		}
+		return nil, errors.New("This ZIP can't be opened as a local file")
+	}
+	return readDirectory(r, kind)
+}
+
+// Import applies a complete parsed file to one owner's directory.
+func Import(ctx context.Context, st *store.Store, kind, owner string, records []Record) (store.FileImportStatus, error) {
+	network, relation, err := NetworkOf(kind)
+	if err != nil {
+		return store.FileImportStatus{}, err
+	}
+	entries := make([]store.DirectoryEntry, 0, len(records))
+	for _, row := range records {
+		var keys [][2]string
+		for _, email := range row.Emails {
+			keys = append(keys, [2]string{"email", email})
+		}
+		entries = append(entries, store.DirectoryEntry{
+			Network: network, NativeID: fmt.Sprintf("owner/%d:%s/%s", len(owner), owner, row.Key), Name: row.Name,
+			Keys: keys, Relation: relation,
+			Extra: map[string]string{"export_date": row.Date, "export_company": row.Company, "export_position": row.Position, "export_url": row.URL},
+		})
+	}
+	return st.ReplaceFileImport(ctx, owner, entries)
 }

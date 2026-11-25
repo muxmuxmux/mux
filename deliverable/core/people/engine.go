@@ -17,11 +17,11 @@ import (
 
 // Contact-card networks (data-model.md). A card glues identities and names the person; it never
 // takes part in a conversation.
-var contactNetworks = map[string]int{"androidcontacts": 1, "maccontacts": 2, "linkedinexport": 3, "fbexport": 4, "qrcontacts": 5}
+var contactNetworks = map[string]int{"androidcontacts": 1, "maccontacts": 2, "qrcontacts": 5}
 
 // nameOnlyNetworks hold identities that are only a name, such as a face the user named in Google
 // Photos (google-photos.md "People"): they never link by rule 3's unique full name.
-var nameOnlyNetworks = map[string]bool{"gphotos": true}
+var nameOnlyNetworks = map[string]bool{"gphotos": true, store.LinkedInExportNetwork: true, store.FacebookExportNetwork: true}
 
 // IsContactNetwork reports whether network holds contact cards.
 func IsContactNetwork(network string) bool {
@@ -253,6 +253,7 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 		return nil, err
 	}
 	addNameKeys(snap.idents)
+	addFacebookNameKeys(snap.idents)
 	snap.members = make([]member, len(snap.idents))
 	for i := range snap.idents {
 		snap.members[i] = snap.idents[i].member
@@ -419,6 +420,37 @@ func addNameKeys(idents []identRow) {
 		for _, i := range linked {
 			idents[i].Keys = append(idents[i].Keys, key)
 		}
+	}
+}
+
+// addFacebookNameKeys links a unique exact full name on Facebook and Messenger alone.
+func addFacebookNameKeys(idents []identRow) {
+	friends := map[string][]int{}
+	messenger := map[string][]int{}
+	for i, id := range idents {
+		if id.Ref.Network != store.FacebookExportNetwork && id.Ref.Network != "messenger" {
+			continue
+		}
+		n := strings.TrimSpace(id.Name)
+		if fullName(n) == "" {
+			continue
+		}
+		if id.Ref.Network == store.FacebookExportNetwork {
+			if id.relation == 2 {
+				friends[n] = append(friends[n], i)
+			}
+		} else {
+			messenger[n] = append(messenger[n], i)
+		}
+	}
+	for name, ids := range friends {
+		matches := messenger[name]
+		if len(ids) != 1 || len(matches) != 1 {
+			continue
+		}
+		key := nameKeyPrefix + "facebook/" + name
+		idents[ids[0]].Keys = append(idents[ids[0]].Keys, key)
+		idents[matches[0]].Keys = append(idents[matches[0]].Keys, key)
 	}
 }
 

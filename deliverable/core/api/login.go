@@ -52,11 +52,12 @@ type loginSession struct {
 // LoginStepResponse is what the UI renders: the bridgev2 step (login-step.schema.json) plus, for QR
 // steps, a ready-made PNG of the code.
 type LoginStepResponse struct {
-	LoginID string              `json:"login_id"`
-	Network string              `json:"network"`
-	Step    *bridgev2.LoginStep `json:"step"`
-	QRPNG   string              `json:"qr_png,omitempty"`
-	Done    bool                `json:"done"`
+	LoginID   string              `json:"login_id"`
+	AccountID string              `json:"account_id,omitempty"`
+	Network   string              `json:"network"`
+	Step      *bridgev2.LoginStep `json:"step"`
+	QRPNG     string              `json:"qr_png,omitempty"`
+	Done      bool                `json:"done"`
 	// Repeated is set when a submit came back with the same step, which means it did not work;
 	// Error is what the network said about it, when it said anything (login-and-health.md
 	// "Login errors").
@@ -371,6 +372,7 @@ func (c *Core) afterStep(s *loginSession, step *bridgev2.LoginStep, err error) (
 				name = step.CompleteParams.UserLogin.RemoteName
 			}
 			c.upsertLoginAccount(s.network, step.CompleteParams.UserLoginID, name)
+			resp.AccountID = localmx.AccountID(s.network, step.CompleteParams.UserLoginID)
 			zerolog.Ctx(s.ctx).Info().Str("user_login_id", string(step.CompleteParams.UserLoginID)).Msg("Logged in")
 		}
 		s.done = resp

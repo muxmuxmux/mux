@@ -214,16 +214,7 @@ Starting a chat with any result goes through the existing start-chat request (se
 
 ## File imports
 
-Exports the user downloads from a network are imported as contact cards on their own contacts
-network, so they glue by name and email exactly like phone contacts (see
-[people.md](people.md#merge-rules)):
-
-- **LinkedIn `Connections.csv`** (LinkedIn → Settings → Data privacy → Get a copy of your data →
-  Connections): first and last name, profile URL, email address when the connection shares it,
-  company and position. Network `linkedinexport`, one account per import file's owner.
-- **Facebook friends** (Facebook → Settings → Download your information → Friends, JSON): names.
-  Network `fbexport`.
-- Importing a file again replaces that account's cards with the file's.
-- **Google Photos** Takeout exports are not contact cards: each name the user gave a face group is
-  a directory identity on `gphotos` with relation `photo`, "Named in your Google Photos" (see
-  [google-photos.md](google-photos.md)).
+LinkedIn connections and Facebook friends from a user's own export are directory identities with
+relation `connection` or `friend`. See [Data exports](data-exports.md) for account setup, supported
+files and the data each import keeps. Google Photos names are directory identities on `gphotos`
+with relation `photo` (see [Google Photos Takeout](google-photos.md)).

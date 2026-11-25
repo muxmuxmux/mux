@@ -70,10 +70,11 @@ A contact card is an identity on a contacts network: `androidcontacts` (P1) or
 - Its display name and avatar are the card's name and photo.
 - Its identity keys are the card's phones (E.164) and emails.
 - A card is never a participant in a conversation.
-- File imports (see [directory.md](directory.md#file-imports)) are cards on the contacts networks
-  `linkedinexport` and `fbexport`. Codes saved from
-  [Connect](views.md#connect) are cards on the contacts network `qrcontacts` (see
+- Codes saved from [Connect](views.md#connect) are cards on the contacts network `qrcontacts` (see
   [people.md](people.md#connect-codes)).
+- Provider file imports are directory identities scoped to the owner of the export. They keep
+  dates and profile fields on the imported identity, with the import as their source (see
+  [Data exports](data-exports.md)).
 
 ### Identity sources
 

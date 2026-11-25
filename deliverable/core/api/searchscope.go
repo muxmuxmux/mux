@@ -82,10 +82,13 @@ func (c *Core) railScopeOf(rail store.HubFilter, profileID string) (*railScope, 
 				return nil, err
 			}
 		}
-		if len(rail.AccountIDs) > 0 {
-			args := make([]any, len(rail.AccountIDs))
-			for i, a := range rail.AccountIDs {
-				args[i] = a
+		if len(sc.accounts) > 0 {
+			args := make([]any, 0, 2*len(sc.accounts))
+			for a := range sc.accounts {
+				if containsStr(rail.AccountIDs, a) {
+					args = append(args, a)
+				}
+				args = append(args, store.FileImportAccountID(a))
 			}
 			if err = c.collectPersons(sc.persons, `SELECT DISTINCT pi.person_id FROM most_person_identity pi
 				JOIN most_identity_source s ON s.identity_id = pi.identity_id WHERE s.account_id IN (`+placeholders(len(args))+`)`, args...); err != nil {

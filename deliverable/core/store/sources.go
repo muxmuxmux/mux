@@ -212,6 +212,13 @@ func (s *Store) DeleteAccountData(ctx context.Context, accountID string) error {
 			return err
 		}
 	}
+	importID := FileImportAccountID(accountID)
+	if err = deleteFileImportRows(ctx, tx, importID, 1<<63-1); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM most_source_state WHERE account_id = ? AND key = 'file_import'`, importID); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

@@ -22,7 +22,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -93,11 +92,6 @@ suspend fun Api.liveSearchOn(): Boolean = client.request<LiveSwitch>("directory.
 
 suspend fun Api.setLiveSearch(on: Boolean) {
     client.call("directory.set_live", buildJsonObject { put("on", on) })
-}
-
-/** Imports an export file the user picked: "linkedin_csv" or "facebook_json". */
-suspend fun Api.importContacts(kind: String, path: String) {
-    client.call("directory.import", buildJsonObject { put("kind", kind); put("path", path) })
 }
 
 suspend fun Api.peopleDirectory(
@@ -287,14 +281,13 @@ fun ContactDirectoriesCard(api: Api) {
 /**
  * One chat account's contact directory on its settings page: Sync contacts (Off / On demand /
  * Weekly, through the account's contacts-sync setting), its status and budget use, Remove synced
- * contacts, and the LinkedIn and Facebook file imports.
+ * contacts.
  */
 @Composable
 fun AccountDirectorySection(api: Api, accountId: String, network: String, mode: String, onMode: (String) -> Unit) {
     var status by remember { mutableStateOf<DirectoryStatus?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
-    var importKind by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(reload, mode) {
         status = try { api.directoryStatus().firstOrNull { it.accountId == accountId } } catch (e: Exception) { e.rethrowCancellation(); null }
@@ -303,11 +296,6 @@ fun AccountDirectorySection(api: Api, accountId: String, network: String, mode: 
     fun act(block: suspend () -> Unit) {
         scope.launch { try { block(); error = null; reload++ } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
     }
-    val pick = rememberPicker(onPicked = { _, file ->
-        val kind = importKind
-        importKind = null
-        if (file != null && kind != null) act { api.importContacts(kind, file.path) }
-    }, onError = { error = it })
     val s = status
     Column {
         if (s?.canList == true) {
@@ -326,15 +314,7 @@ fun AccountDirectorySection(api: Api, accountId: String, network: String, mode: 
             if (s.lastError.isNotBlank()) Text(s.lastError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2)
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TextButton(onClick = { act { api.removeDirectory(accountId) } }) { Text("Remove synced contacts") }
-            if (network == "linkedin") OutlinedButton(onClick = { importKind = "linkedin_csv"; pick(PickSource.File) }) { Text("Import connections") }
-            if (network == "messenger") OutlinedButton(onClick = { importKind = "facebook_json"; pick(PickSource.File) }) { Text("Import friends") }
-        }
-        if (network == "linkedin") Text("LinkedIn → Settings → Data privacy → Get a copy of your data → Connections. Pick Connections.csv from the download.",
-            style = MaterialTheme.typography.bodySmall)
-        if (network == "messenger") Text("Facebook → Settings → Download your information → Friends (JSON). Pick your_friends.json from the download.",
-            style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { act { api.removeDirectory(accountId) } }) { Text("Remove synced contacts") }
     }
 }
 
