@@ -307,6 +307,17 @@ func (s *Store) identityExtra(ctx context.Context, id int64, field string, dst a
 	return nil
 }
 
+// IdentityExtraField decodes one field of an identity's extras into dst (left as it is when
+// missing).
+func (s *Store) IdentityExtraField(ctx context.Context, id int64, field string, dst any) error {
+	return s.identityExtra(ctx, id, field, dst)
+}
+
+// SetIdentityExtraField writes one field of an identity's extras; a nil value removes it.
+func (s *Store) SetIdentityExtraField(ctx context.Context, id int64, field string, value any) error {
+	return s.setIdentityExtra(ctx, id, field, value, value == nil)
+}
+
 // setIdentityExtra writes one field of an identity's extras, or removes it.
 func (s *Store) setIdentityExtra(ctx context.Context, id int64, field string, value any, remove bool) error {
 	if remove {

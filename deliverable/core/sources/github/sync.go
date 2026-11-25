@@ -47,6 +47,12 @@ type Options struct {
 	Log       zerolog.Logger
 	// API is GitHub's API base; tests point it at a fake server.
 	API string
+	// Avatar stores a fetched avatar in the blob store and returns its URI (github.md "Profiles
+	// and pictures"); nil keeps identities without pictures.
+	Avatar func(ctx context.Context, data []byte) (string, error)
+	// PeopleOn reports whether the people pass may run: Graph and its GitHub people source are on
+	// (github.md "People from GitHub"). Nil means never.
+	PeopleOn func() bool
 	// Polled is called after each poll, so the core can re-arm its shared timer.
 	Polled func()
 	// Hold, when it reports true, holds a timed poll until the next Kick: the core's wake policy
@@ -81,6 +87,15 @@ type Account struct {
 
 	// synced, when set, is called after each poll (tests).
 	synced func(error)
+
+	// The people pass (github.md "People from GitHub"): its pacer, its runner's kick, the lock of
+	// a running pass and of its state, the running pass's counts, and a sleep tests replace.
+	pacer      *Pacer
+	peopleKick chan struct{}
+	passMu     sync.Mutex
+	stateMu    sync.Mutex
+	pass       *passState
+	sleep      func(context.Context, time.Duration) error
 }
 
 // New returns an account; Run starts polling.
@@ -94,7 +109,9 @@ func New(opts Options) *Account {
 	}
 	c := NewClient(opts.API, opts.Token)
 	c.Now = opts.Now
-	return &Account{opts: opts, client: c, kick: make(chan struct{}, 1), pollEvery: time.Minute,
+	pacer := NewPacer(opts.Now)
+	c.Observe = pacer.Observe
+	return &Account{opts: opts, client: c, kick: make(chan struct{}, 1), pollEvery: time.Minute, pacer: pacer, peopleKick: make(chan struct{}, 1),
 		log: opts.Log.With().Str("source", Network).Str("account", opts.AccountID).Logger()}
 }
 
@@ -979,15 +996,11 @@ func (a *Account) lookupEmails(ctx context.Context, users map[string]bool) {
 			continue
 		}
 		_ = st.SetSourceState(ctx, a.opts.AccountID, key, strconv.FormatInt(now.UnixMilli(), 10))
-		id, _, err := st.EnsureIdentity(ctx, Network, login, "")
-		if err != nil {
-			continue
+		if u.Login == "" {
+			u.Login = login
 		}
-		if u.Name != "" {
-			_ = st.SetIdentityName(ctx, id, u.Name)
-		}
-		if email := people.NormalizeEmail(u.Email); email != "" {
-			_ = st.AddIdentityKey(ctx, id, "email", email)
+		if err := a.applyProfile(ctx, u.profile()); err != nil {
+			a.log.Warn().Err(err).Msg("GitHub profile not kept")
 		}
 	}
 }

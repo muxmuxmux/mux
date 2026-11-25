@@ -692,7 +692,13 @@ func pickAvatar(snap *snapshot, ids []int) string {
 		if id.Avatar == "" {
 			continue
 		}
-		if r := rank(avatarOrder, id.Ref.Network); r < bestRank {
+		r := rank(avatarOrder, id.Ref.Network)
+		if id.Ref.Network == "github" {
+			// A GitHub avatar is often a logo or a cartoon: after every other network's picture
+			// (people.md "Person name and picture").
+			r = len(avatarOrder) + 1
+		}
+		if r < bestRank {
 			best, bestRank = id.Avatar, r
 		}
 	}

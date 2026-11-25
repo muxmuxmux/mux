@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"most/core/store"
@@ -13,6 +14,7 @@ import (
 // person keeps their identity.
 func TestGitHubSystemIdentitiesRemovedOnUpgrade(t *testing.T) {
 	ctx := context.Background()
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
 	c, err := New(Config{DataDir: t.TempDir(), LogLevel: "debug", Networks: []string{"none"}})
 	if err != nil {
 		t.Fatal(err)

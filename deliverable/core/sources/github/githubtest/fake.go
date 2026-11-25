@@ -102,6 +102,12 @@ type Server struct {
 	// for a token without the scope to list them.
 	Teams          []string
 	TeamsForbidden bool
+	// People is the people pass's data (people.go).
+	People *PeopleData
+	// Remaining and Reset are the rate limit every answer reports (limit − 10 and an hour from
+	// the first request when unset).
+	Remaining int
+	Reset     time.Time
 }
 
 // RepoInvite is one pending repository invitation.
@@ -249,6 +255,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.serveDevice(w, r)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/avatars/") {
+		s.serveAvatar(w, r)
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Requests = append(s.Requests, r.Method+" "+r.URL.Path)
@@ -259,8 +269,25 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if s.Scopes != "-" {
 		w.Header().Set("X-OAuth-Scopes", s.Scopes)
 	}
-	w.Header().Set("X-RateLimit-Remaining", "4990")
-	w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+	limit := s.people().Limit
+	if limit == 0 {
+		limit = 5000
+	}
+	resource := "core"
+	if r.URL.Path == "/graphql" {
+		resource = "graphql"
+	}
+	w.Header().Set("X-RateLimit-Resource", resource)
+	w.Header().Set("X-RateLimit-Limit", strconv.Itoa(limit))
+	remaining := limit - 10
+	if s.Remaining > 0 {
+		remaining = s.Remaining
+	}
+	w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(remaining))
+	if s.Reset.IsZero() {
+		s.Reset = time.Now().Add(time.Hour).Truncate(time.Second)
+	}
+	w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(s.Reset.Unix(), 10))
 	if s.RateLimited > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(s.RateLimited))
 		s.RateLimited = 0
@@ -269,6 +296,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	body, _ := io.ReadAll(r.Body)
 	p := r.URL.Path
+	if p == "/graphql" && strings.Contains(string(body), "#people") {
+		s.servePeopleGraphQL(w, body)
+		return
+	}
+	if s.servePeople(w, r, p) {
+		return
+	}
 	switch {
 	case p == "/user":
 		if s.Login != "" {
@@ -313,7 +347,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			org, slug, _ := strings.Cut(t, "/")
 			out = append(out, map[string]any{"slug": slug, "name": strings.ToUpper(slug[:1]) + slug[1:], "organization": map[string]any{"login": org}})
 		}
-		writeJSON(w, 200, out)
+		etag(w, r, out)
 	case p == "/user/memberships/orgs" && r.Method == http.MethodGet:
 		out := []any{}
 		for _, org := range s.OrgInvites {

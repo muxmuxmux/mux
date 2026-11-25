@@ -12,6 +12,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
+	"most/core/graph"
 	"most/core/people"
 	"most/core/secrets"
 	"most/core/sources"
@@ -82,17 +83,34 @@ func (c *Core) startGitHub(accountID, login, token string) {
 	}
 	ctx, cancel := context.WithCancel(c.ctx)
 	acc := github.New(github.Options{AccountID: accountID, Login: login, Token: token, Store: c.Store, Sink: (*sink)(c), Log: c.log, API: testGitHub.api,
-		Polled: c.publishNextTimer, Hold: func() bool { return !c.pollsAllowed() }})
+		Polled: c.publishNextTimer, Hold: func() bool { return !c.pollsAllowed() },
+		Avatar: func(_ context.Context, data []byte) (string, error) {
+			hash, err := c.blobs.Put(data)
+			if err != nil {
+				return "", err
+			}
+			return string(c.blobs.URI(hash)), nil
+		},
+		PeopleOn: c.githubPeopleOn})
 	acc.SetForeground(fg)
 	h := &githubHandle{acc: acc, cancel: cancel, done: make(chan struct{})}
 	g.mu.Lock()
 	g.accounts[accountID] = h
 	g.mu.Unlock()
-	c.sourcesWG.Add(1)
+	c.sourcesWG.Add(2)
+	people := make(chan struct{})
+	go func() {
+		defer c.sourcesWG.Done()
+		defer close(people)
+		// The people pass runs beside the inbox, paced, and only while Graph's source is on
+		// (github.md "People from GitHub").
+		acc.RunPeople(ctx)
+	}()
 	go func() {
 		defer c.sourcesWG.Done()
 		defer close(h.done)
 		acc.Run(ctx)
+		<-people
 	}()
 	c.publishNextTimer()
 }
@@ -510,6 +528,42 @@ func (c *Core) handleGitHub(method string, params json.RawMessage) (any, bool, e
 		tm, err := acc.TeamMentions(c.ctx, p.Refresh)
 		return tm, true, err
 
+	case "github.people", "github.people.set", "github.people.sync_now", "github.people.org", "github.people.forget_org":
+		// People from GitHub (github.md "People settings"), only on the user's tap.
+		p, err := parse[struct {
+			AccountID      string  `json:"account_id"`
+			Every          *string `json:"every"`
+			IncludeMembers *bool   `json:"include_members"`
+			Org            string  `json:"org"`
+			On             bool    `json:"on"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		acc := c.githubAccountByID(p.AccountID)
+		if acc == nil {
+			return nil, true, errors.New("this GitHub account is not signed in")
+		}
+		switch method {
+		case "github.people.set":
+			err = acc.SetPeople(c.ctx, p.Every, p.IncludeMembers)
+		case "github.people.sync_now":
+			err = acc.SyncPeopleNow(c.ctx)
+		case "github.people.org":
+			err = acc.SetOrgOn(c.ctx, p.Org, p.On)
+		case "github.people.forget_org":
+			err = acc.ForgetOrg(c.ctx, p.Org)
+		}
+		if err != nil {
+			return nil, true, err
+		}
+		if method != "github.people" {
+			c.markPeopleDirty()
+			c.graphChanged()
+		}
+		v, err := acc.People(c.ctx)
+		return v, true, err
+
 	case "github.repos":
 		p, err := parse[struct {
 			AccountID string `json:"account_id"`
@@ -605,4 +659,29 @@ func (c *Core) removeGitHubSystemIdentities() {
 		c.markPeopleDirty()
 	}
 	_ = c.Store.SetMeta(ctx, key, "1")
+}
+
+// githubPeopleOn reports whether GitHub's people pass may run: Graph and its GitHub people source
+// are on (github.md "People from GitHub").
+func (c *Core) githubPeopleOn() bool {
+	return c.graph != nil && c.graph.State() == graph.StateOn && c.graph.SourceOn(c.ctx, graph.SourceGitHub)
+}
+
+// kickGitHubPeople asks every account's people pass to look again (Graph or its source changed).
+func (c *Core) kickGitHubPeople() {
+	for _, a := range c.githubAccounts() {
+		a.KickPeople()
+	}
+}
+
+// forgetGitHubPeople deletes what the people pass learned on every account (Forget, or Delete
+// Graph's data).
+func (c *Core) forgetGitHubPeople() error {
+	for _, a := range c.githubAccounts() {
+		if err := a.ForgetPeople(c.ctx); err != nil {
+			return err
+		}
+	}
+	c.markPeopleDirty()
+	return nil
 }

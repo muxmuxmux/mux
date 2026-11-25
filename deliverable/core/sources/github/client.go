@@ -62,6 +62,8 @@ type Client struct {
 	HTTP  *http.Client
 	// Now is the clock, for tests.
 	Now func() time.Time
+	// Observe, when set, receives each answer's rate limit per resource (the people pass's pacer).
+	Observe func(resource string, limit, remaining int, reset time.Time)
 
 	mu        sync.Mutex
 	lastWrite time.Time
@@ -245,17 +247,37 @@ func apiMessage(data []byte) string {
 	return ""
 }
 
-// noteLimits keeps the primary rate limit GitHub reports.
+// noteLimits keeps the primary REST rate limit GitHub reports, and hands every resource's limit to
+// the pacer. GraphQL and search have their own budgets, which never mark the inbox's as low.
 func (c *Client) noteLimits(h http.Header) {
+	resource := h.Get("X-RateLimit-Resource")
+	limit, remaining := -1, -1
+	var reset time.Time
+	if v := h.Get("X-RateLimit-Limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			limit = n
+		}
+	}
 	if v := h.Get("X-RateLimit-Remaining"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
-			c.remaining = n
+			remaining = n
 		}
 	}
 	if v := h.Get("X-RateLimit-Reset"); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-			c.reset = time.Unix(n, 0)
+			reset = time.Unix(n, 0)
 		}
+	}
+	if resource == "" || resource == ResourceREST {
+		if remaining >= 0 {
+			c.remaining = remaining
+		}
+		if !reset.IsZero() {
+			c.reset = reset
+		}
+	}
+	if c.Observe != nil && (remaining >= 0 || limit > 0) {
+		c.Observe(resource, limit, remaining, reset)
 	}
 }
 

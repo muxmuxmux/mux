@@ -153,6 +153,13 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 			return nil, ok, err
 		}
 		c.log.Info().Str("from", was).Str("to", c.graph.State()).Msg("Graph state changed")
+		if c.graph.State() == graph.StateOff {
+			// Delete Graph's data also deletes what the GitHub people pass learned.
+			if err = c.forgetGitHubPeople(); err != nil {
+				c.log.Warn().Err(err).Msg("Failed to forget GitHub people")
+			}
+		}
+		c.kickGitHubPeople()
 		if p.State == graph.StateOn && was != graph.StateOn {
 			// Card facts arrive at once instead of at the next address-book change (graph.md "On and off").
 			c.publish(map[string]any{"type": "graph.reread_contacts"})
@@ -176,6 +183,9 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		if p.On && p.ID == graph.SourceContacts {
 			c.publish(map[string]any{"type": "graph.reread_contacts"})
 		}
+		if p.ID == graph.SourceGitHub {
+			c.kickGitHubPeople()
+		}
 		c.graphChanged()
 		st, err := c.graphStatus()
 		return st, ok, err
@@ -189,6 +199,12 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		}
 		if err = c.graph.Forget(ctx, p.Source); err != nil {
 			return nil, ok, err
+		}
+		if p.Source == graph.SourceGitHub {
+			// The people pass keeps its state with each GitHub account (graph.md "Privacy").
+			if err = c.forgetGitHubPeople(); err != nil {
+				return nil, ok, err
+			}
 		}
 		c.log.Info().Str("source", p.Source).Msg("Graph forgot a source")
 		c.graphChanged()
