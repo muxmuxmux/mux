@@ -16,7 +16,10 @@ import android.os.Bundle
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import io.most.shared.LiveActive
 import io.most.shared.LiveClock
+import io.most.shared.liveLogLine
+import io.most.shared.liveShowingFrom
 import io.most.shared.LiveSpec
 import io.most.shared.LiveTracker
 import io.most.shared.MostJson
@@ -47,6 +50,9 @@ object LiveUpdates {
     /** Conversations whose end state was posted, so it is not posted again. */
     private val finals = HashSet<Long>()
     private var lastLog = ""
+    private var restored = false
+    /** The chat a Live Update stands for, kept in its extras so the shade can be read back. */
+    private const val EXTRA_CONV = "io.most.app.LIVE_CONVERSATION"
 
     fun notificationId(conversationId: Long) = 600_000 + (conversationId and 0xfffff).toInt()
 
@@ -76,6 +82,14 @@ object LiveUpdates {
         val nm = context.getSystemService(NotificationManager::class.java)
         if (!canPost(context)) return@synchronized
         createChannel(context)
+        // After a restart, what is still in the shade counts as showing (liveShowingFrom).
+        if (!restored) {
+            restored = true
+            showing += liveShowingFrom(runCatching { nm.activeNotifications.toList() }.getOrDefault(emptyList()).map {
+                LiveActive(it.notification.channelId.orEmpty(), (it.notification.flags and Notification.FLAG_ONGOING_EVENT) != 0,
+                    it.notification.extras.getLong(EXTRA_CONV, 0))
+            }, CHANNEL)
+        }
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
@@ -98,12 +112,11 @@ object LiveUpdates {
         showing.clear()
         showing += up
         finals.retainAll(live.entries.map { it.conversationId }.toSet())
-        val counts = "${specs.count { it.kind == "delivery" }}/${specs.count { it.kind == "flight" }}/${specs.count { it.kind == "ride" }}"
-        if (counts != lastLog) {
-            lastLog = counts
-            val (d, f, r) = counts.split('/')
-            Log.i("most", "Live updates: $d deliveries, $f flights, $r rides" +
-                if (Build.VERSION.SDK_INT >= 36) ", promotion " + (if (nm.canPostPromotedNotifications()) "allowed" else "blocked") else "")
+        val line = liveLogLine(live, specs) +
+            if (Build.VERSION.SDK_INT >= 36) ", promotion " + (if (nm.canPostPromotedNotifications()) "allowed" else "blocked") else ""
+        if (line != lastLog) {
+            lastLog = line
+            Log.i("most", line)
         }
     }
 
@@ -162,6 +175,7 @@ object LiveUpdates {
                 else -> b.setShowWhen(false)
             }
             // Promotion is asked for only while the update is ongoing; an end state is an ordinary one.
+            b.addExtras(Bundle().apply { putLong(EXTRA_CONV, s.conversationId) })
             if (s.ongoing) b.addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
             if (timeout > 0) b.setTimeoutAfter(timeout)
             if (copy != null) b.addAction(Notification.Action.Builder(null as Icon?, copyTitle, copy).build())
@@ -184,6 +198,7 @@ object LiveUpdates {
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
+            .addExtras(Bundle().apply { putLong(EXTRA_CONV, s.conversationId) })
         when {
             s.countdownTo > now -> b.setWhen(s.countdownTo).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
             s.whenTs > now -> b.setWhen(s.whenTs).setShowWhen(true)

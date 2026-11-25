@@ -209,6 +209,29 @@ func clockLocal(local string) string {
 	return local
 }
 
+// LiveEndState reports whether a candidate is in its end state (a delivered, failed or cancelled
+// parcel, a cancelled flight). Such a candidate changes only with Tracking, never with time, so it
+// keeps no live tick due.
+func LiveEndState(kind, status string) bool {
+	switch kind {
+	case KindDelivery:
+		return status == StageDelivered || status == StageException || status == StatusCancelled
+	case KindFlight:
+		return status == StatusCancelled
+	}
+	return false
+}
+
+// LiveNeedsTicks reports whether any candidate changes with time alone.
+func LiveNeedsTicks(entries []LiveEntry) bool {
+	for _, e := range entries {
+		if !LiveEndState(e.Kind, e.Status) {
+			return true
+		}
+	}
+	return false
+}
+
 // NextLiveTick is when the next live tick is due: LiveTick after the last one, now when none ran
 // yet, and 0 when nothing is in or near its window.
 func NextLiveTick(now, last int64, candidates bool) int64 {

@@ -173,6 +173,37 @@ class LiveUpdatesTest {
         assertEquals(emptyList(), liveUpdates(live.copy(liveUpdates = false), clock(), emptySet()))
     }
 
+    /**
+     * The phone's report: one candidate, nothing posted. The candidate was a parcel already delivered
+     * before any Live Update showed (the core keeps it a candidate for its short Delivered state), and
+     * the other parcel was expected two days later. Neither shows, and the log line says why.
+     */
+    @Test
+    fun deliveredBeforeAnyShowedPostsNothingAndTheLogSaysWhy() {
+        val delivered = parcel.copy(status = "delivered", stage = 4, expectedDay = "2026-12-12")
+        val live = TrackingLive(entries = listOf(delivered))
+        val specs = liveUpdates(live, clock(), showing = emptySet())
+        assertEquals(emptyList(), specs)
+        val line = liveLogLine(live, specs)
+        assertTrue("1 candidates (1 deliveries, 0 flights, 0 rides), 0 shown" in line, line)
+        assertTrue("1 ended before one showed" in line, line)
+        assertTrue("1Z" !in line && "Example" !in line, "counts only: $line")
+        assertEquals(1, liveUpdates(live, clock(), showing = setOf(3L)).size, "with its Live Update up, Delivered shows")
+        val later = TrackingLive(entries = listOf(parcel.copy(expectedDay = "2026-12-14")))
+        assertTrue("1 outside their window" in liveLogLine(later, liveUpdates(later, clock(), emptySet())))
+    }
+
+    /** After a restart the shade is read back, so an update left up still gets its end state. */
+    @Test
+    fun showingIsRestoredFromTheShade() {
+        val shade = listOf(LiveActive("live_updates", true, 3), LiveActive("live_updates", false, 4),
+            LiveActive("msg2_gmail", true, 5), LiveActive("live_updates", true, 0))
+        val showing = liveShowingFrom(shade, "live_updates")
+        assertEquals(setOf(3L), showing)
+        val delivered = TrackingLive(entries = listOf(parcel.copy(status = "delivered", stage = 4)))
+        assertEquals(false, liveUpdates(delivered, clock(), showing).single().ongoing)
+    }
+
     @Test
     fun promotionRowWords() {
         assertEquals("Allowed", livePromotionText(LivePromotion.Allowed).first)
