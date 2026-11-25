@@ -88,7 +88,7 @@ deliberately not supported with the reason in `NetworkSpecs`, `Capabilities` or 
 | Instagram | Y | Y | Y | Y | N | Y | N | Y (search) |
 | Telegram | Y | Y | Y | Y (Not in contacts) | Y | Y | Y | Y |
 | Google Messages | Y | N (phone chip) | N (phone) | N | N (phone) | Y | N | Y |
-| Signal | Y | Y | Y | Y | Y | Y | Y | N |
+| Signal | Y | Y | Y | Y | Y | Y | Y | Y (phone lookup) |
 | LinkedIn | Y | Y | Y | Y | N | Y | N | Y (search) |
 | Slack | Y | N | N | N | N | Y | N | Y |
 | Reddit | Y | Y | Y | Y | N | Y | N | N |
@@ -116,10 +116,6 @@ come from the core with the conversation (see [requests.md](requests.md#open-in-
 
 Found by the audit and not yet fixed:
 
-- **Message on Signal for a scanned phone number fails.** [views.md](views.md#connect) offers it,
-  but the core's identifier lookup (`resolvable`) has no Signal entry, and
-  [directory.md](directory.md#people-search) does not list Signal among the networks looked up by
-  phone. Which is intended needs a decision, since each lookup is a Signal contact discovery request.
 - **Google Messages has no recommended login flow.**
 - **Calls on other networks** (Discord, Matrix, Instagram, LinkedIn…): no documented link opens the
   chat with its call button, so they have no Call option.

@@ -2415,7 +2415,10 @@ in the hub's top bar, beside the "…" menu (one tap).
   - **Message on <network>** starts the 1:1 on that network (see
     [New conversation](#new-conversation)), only when the user taps it, and opens the chat. For a
     phone number (a `tel:` or `sms:` code, or a contact card) it is offered on each logged-in
-    network that starts chats by phone: WhatsApp, Signal, Telegram and Messages. A profile link
+    network that starts chats by phone: WhatsApp, Signal, Telegram and Messages. The tap looks the
+    number up on that network; when it has no account there the card says so ("Not on Signal").
+    Signal's lookup is one contact discovery request (see
+    [directory.md](directory.md#signal-contact-discovery)). A profile link
     that names only a username the network can't look up (a LinkedIn or Instagram profile) offers
     no **Message on**;
   - **Open link** opens a URL in the browser;
