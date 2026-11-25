@@ -504,6 +504,22 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		}
 		facts, err := c.graph.PersonFacts(ctx, p.PersonID)
 		return facts, ok, err
+
+	case "graph.photo_home":
+		// Accept or Not right on a person's city inferred from photos (google-photos.md).
+		p, err := parse[struct {
+			PersonID int64  `json:"person_id"`
+			City     string `json:"city"`
+			Accept   bool   `json:"accept"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.graph.SetPhotoHome(ctx, p.PersonID, p.City, p.Accept); err != nil {
+			return nil, ok, err
+		}
+		c.publish(map[string]any{"type": "graph.changed"})
+		return map[string]bool{"ok": true}, ok, nil
 	}
 	return nil, false, nil
 }
