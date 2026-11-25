@@ -183,3 +183,46 @@ func TestLetterTile(t *testing.T) {
 		t.Fatal("initials")
 	}
 }
+
+func TestPhoneNumberInitials(t *testing.T) {
+	for name, want := range map[string]string{
+		"+1 613-555-0123":   "123",
+		"(613) 555.0147":    "147",
+		"+16135550199":      "199",
+		"69877":             "6",
+		"123456":            "1",
+		"Alice 6135550123":  "A",
+		"+1 613-555-0123 x": "1",
+	} {
+		if got := initialOf(name); got != want {
+			t.Errorf("initialOf(%q) = %q, want %q", name, got, want)
+		}
+	}
+	if !isPhoneTitle("+1 613-555-0123") || isPhoneTitle("69877") || isPhoneTitle("Bob") {
+		t.Fatal("isPhoneTitle")
+	}
+	// Three digits fit the tile: dark pixels drawn, none near the edges.
+	data, err := letterTile("+1 613-555-0188", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dark, edge := 0, 0
+	for y := 0; y < letterTilePixels; y++ {
+		for x := 0; x < letterTilePixels; x++ {
+			if r, _, _, _ := img.At(x, y).RGBA(); r>>8 < 0x80 {
+				if x < letterTilePixels/8 || x >= letterTilePixels*7/8 || y < letterTilePixels/8 || y >= letterTilePixels*7/8 {
+					edge++
+				} else {
+					dark++
+				}
+			}
+		}
+	}
+	if dark < 200 || edge > 0 {
+		t.Fatalf("digit pixels: %d inside, %d at the edges", dark, edge)
+	}
+}

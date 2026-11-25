@@ -47,9 +47,6 @@ data class NotificationAvatar(val uri: String, val letterName: String) {
 fun notificationAvatar(senderAvatar: String, senderName: String, convKind: String, convAvatar: String, convTitle: String): NotificationAvatar =
     NotificationAvatar(senderAvatar.ifBlank { if (convKind == "dm") convAvatar else "" }, senderName.ifBlank { convTitle })
 
-/** The letter an avatar without a picture shows, as [Avatar] draws it. */
-fun avatarLetter(name: String): String = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
-
 /** The letter avatar's fill and letter colours, as [Avatar] draws it in the app's light or [dark] theme (ARGB). */
 fun letterAvatarColours(dark: Boolean): Pair<Int, Int> = mostColorScheme(dark).let { s ->
     s.secondaryContainer.toArgb() to s.onBackground.toArgb()

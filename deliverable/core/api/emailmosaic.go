@@ -191,8 +191,34 @@ func mosaicReadable(d []byte) bool {
 	return err == nil && cfg.Width >= 32 && cfg.Height >= 32 && cfg.Width*cfg.Height <= 4096*4096
 }
 
-// initialOf is the letter a letter tile shows: the name's first letter or digit, upper-cased.
+// isPhoneTitle reports whether a name is a phone number: only digits, spaces, '+', '-', '(', ')' and
+// '.', with at least 7 digits. A short code such as "69877" is not one.
+func isPhoneTitle(name string) bool {
+	digits := 0
+	for _, r := range name {
+		switch {
+		case r >= '0' && r <= '9':
+			digits++
+		case unicode.IsSpace(r) || strings.ContainsRune("+-().‐‑‒–", r):
+		default:
+			return false
+		}
+	}
+	return digits >= 7
+}
+
+// initialOf is the text a letter tile shows: a phone number's last 3 digits, else the name's first
+// letter or digit, upper-cased.
 func initialOf(name string) string {
+	if isPhoneTitle(name) {
+		var ds []rune
+		for _, r := range name {
+			if r >= '0' && r <= '9' {
+				ds = append(ds, r)
+			}
+		}
+		return string(ds[len(ds)-3:])
+	}
 	for _, r := range name {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			return strings.ToUpper(string(r))
@@ -213,13 +239,19 @@ var (
 	tileFontErr  error
 )
 
-// letterTile draws a sender's initial, bold and centred, on a pale square.
+// letterTile draws a sender's initial (a phone number's last 3 digits, smaller), bold and centred,
+// on a pale square.
 func letterTile(name string, key int64) ([]byte, error) {
 	tileFontOnce.Do(func() { tileFont, tileFontErr = opentype.Parse(gobold.TTF) })
 	if tileFontErr != nil {
 		return nil, tileFontErr
 	}
-	face, err := opentype.NewFace(tileFont, &opentype.FaceOptions{Size: letterTilePixels * 0.5, DPI: 72, Hinting: font.HintingFull})
+	letter := initialOf(name)
+	em := 0.5
+	if len(letter) > 1 {
+		em = 0.3
+	}
+	face, err := opentype.NewFace(tileFont, &opentype.FaceOptions{Size: letterTilePixels * em, DPI: 72, Hinting: font.HintingFull})
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +262,6 @@ func letterTile(name string, key int64) ([]byte, error) {
 	}
 	img := image.NewRGBA(image.Rect(0, 0, s, s))
 	draw.Draw(img, img.Bounds(), image.NewUniform(tilePalette[key%int64(len(tilePalette))]), image.Point{}, draw.Src)
-	letter := initialOf(name)
 	d := &font.Drawer{Dst: img, Src: image.NewUniform(color.RGBA{0x33, 0x3a, 0x4a, 0xff}), Face: face}
 	bounds, _ := d.BoundString(letter)
 	w, h := (bounds.Max.X - bounds.Min.X).Ceil(), (bounds.Max.Y - bounds.Min.Y).Ceil()

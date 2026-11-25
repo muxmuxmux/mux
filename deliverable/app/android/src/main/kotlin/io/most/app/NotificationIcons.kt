@@ -83,7 +83,8 @@ object NotificationIcons {
 
     /**
      * A round letter avatar for a sender without a picture, drawn as the app's Avatar draws it: the
-     * first letter in bold, at the same size, in the theme's colours ([dark] or light).
+     * first letter, or a phone number's last 3 digits, in bold at the same size, in the theme's
+     * colours ([dark] or light).
      */
     fun letterAvatar(name: String, size: Int, dark: Boolean): Bitmap {
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -93,8 +94,7 @@ object NotificationIcons {
         val letter = io.most.shared.avatarLetter(name)
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ink
-            // Avatar's letter is size / 2.4 sp on a size dp circle.
-            textSize = size / 2.4f
+            textSize = io.most.shared.avatarTextSize(size.toFloat(), letter)
             typeface = Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.CENTER
         }
