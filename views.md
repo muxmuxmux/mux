@@ -1513,33 +1513,53 @@ while the app runs. A section with nothing to show is not there at all.
 [people.md](people.md#person-name-and-picture)). It opens from the picture on the contact profile,
 and from the picture on a group's profile for that group.
 
-- A grid shows every candidate: each identity's picture (WhatsApp, Telegram, Signal, Messenger,
-  Instagram, the phone's contact card and so on), each with its network glyph as a badge, and the
-  current choice marked. For a group, the candidates are its conversations' pictures.
-- **Automatic** at the top restores the default: the best available network picture, then a sender
-  logo (see [sender-logos.md](sender-logos.md#picture-priority)), then initials. A person's grid
-  also offers, besides the network pictures:
-  - the person's **BIMI logo**, when one of their authenticated domains has a valid one, labelled
-    "Brand logo", with a ✓ when it comes from a Verified Mark Certificate. It is offered for a
-    shared domain too, where it is never shown without this pin unless the person is a brand sender
-    on it;
-  - **Website icon from <domain>**, when the person has exactly one email domain, it is a candidate
-    for the person (used by no other person, or the person is a brand sender on it, see
-    [sender-logos.md](sender-logos.md#the-domain-heuristic)) and it has an authenticated sender. The icon is fetched when the screen opens, even
-    while Settings' website icons are off (within the daily cache of
-    [sender-logos.md](sender-logos.md#lookups-and-caching)); the tile shows "Loading…" until then,
-    or "No icon" when the site has none. A risk note sits under the grid: "Any website can use
-    another company's logo as its icon; a lookalike domain could show a familiar logo. Only use this
-    if you're comfortable with that.";
-  - **Initials**, which keeps the person's initials whatever pictures appear later.
+- At the top, **Choose from gallery…** and **Take photo**. Below them a grid of every candidate, in
+  this order, with the current choice marked:
+  1. **The network pictures the person already has**, one tile each: each identity's picture
+     (WhatsApp, Telegram, Signal, Messenger, Instagram, the phone's contact card and so on) with its
+     network glyph as a badge, then the person's sender logos:
+     - the person's **BIMI logo**, when one of their authenticated domains has a valid one, labelled
+       "Brand logo", with a ✓ when it comes from a Verified Mark Certificate. It is offered for a
+       shared domain too, where it is never shown without this pin unless the person is a brand
+       sender on it;
+     - **Website icon from <domain>**, when the person has exactly one email domain, it is a
+       candidate for the person (used by no other person, or the person is a brand sender on it,
+       see [sender-logos.md](sender-logos.md#the-domain-heuristic)) and it has an authenticated
+       sender. The icon is fetched when the screen opens, even while Settings' website icons are
+       off (within the daily cache of [sender-logos.md](sender-logos.md#lookups-and-caching)); the
+       tile shows "Loading…" until then, or "No icon" when the site has none. A risk note sits under
+       the grid: "Any website can use another company's logo as its icon; a lookalike domain could
+       show a familiar logo. Only use this if you're comfortable with that."
+  2. **Your photo**, while the current choice is a photo of the user's own.
+  3. **Automatic**, which restores the default: the best available network picture, then a sender
+     logo (see [sender-logos.md](sender-logos.md#picture-priority)), then initials (see
+     [people.md](people.md#person-name-and-picture)).
+  4. **Initials**, which keeps the person's initials whatever pictures appear later.
+  5. **From Google Photos**, a headed section at the bottom, while the person has a Google Photos
+     identity with photos on this phone: every photo on the phone they are tagged in (see
+     [google-photos.md](google-photos.md#avatars)), each as its own thumbnail labelled with its city
+     and date. Photos where they are the only person tagged come first, then group photos, each
+     newest first. A group photo's label says how many people are tagged ("4 people"). The first
+     12 show, then **Show all (N)** shows the rest.
+
+  A Google Photos-only person has no network pictures, so the grid starts with Automatic and
+  Initials and the Google Photos section follows right after them. For a group, the candidates are
+  its conversations' pictures, followed by Automatic.
 - **Choose from gallery…** opens the system photo picker (no storage permission is needed), then a
   simple crop screen: the photo with a square frame and a circle preview, dragged to move and
   pinched to zoom, with **Use photo** and **Cancel**. The square crop is stored on the device as a
   local media file and never uploaded.
 - **Take photo** takes one with the camera, then the same crop screen.
-- **From Google Photos**: the person's photos on the phone in which they are the only person tagged
-  in Google Photos, newest first (see [google-photos.md](google-photos.md#avatars)). Picking one
-  opens the same crop screen, framed on the face that on-device face detection finds.
+- **A Google Photos photo** opens the same crop screen after on-device face detection:
+  - for a photo where the person is the only one tagged, the crop starts framed on the largest
+    face found;
+  - for a group photo, every face found is drawn as a ring, and the hint reads "Tap the face of
+    <name>, or drag to move and pinch to zoom." Tapping a ring frames the crop on that face; the
+    user can still drag and pinch. A group photo in which detection finds exactly one face starts
+    framed on it;
+  - with no face found, the crop starts centred.
+
+  **Use photo** stores the crop as the person's own photo, which wins over every other picture.
 - Tapping a candidate, or Use photo, applies at once and closes the screen.
 
 ### All activity

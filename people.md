@@ -221,7 +221,8 @@ the same with Graph off.
   when the user allows it, its website icon (see [sender-logos.md](sender-logos.md#picture-priority)); otherwise initials. This
   is the **Automatic** choice.
 - **A chosen photo wins.** On the contact profile the user can pick the photo of one of the
-  person's identities, a photo of their own, the person's BIMI logo or website icon, or initials
+  person's identities, a photo of their own (from the gallery, the camera or a Google Photos photo
+  the person is tagged in), the person's BIMI logo or website icon, or initials
   (see [views.md](views.md#choose-photo)). A chosen
   identity photo follows that identity's picture as it changes, but no other identity's picture
   replaces it; a photo of the user's own never changes. If the chosen identity leaves the person

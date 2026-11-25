@@ -558,8 +558,10 @@ func TestLocalAndAvatars(t *testing.T) {
 	_ = st.DB.QueryRow(`SELECT pi.person_id FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
 		WHERE i.network = 'gphotos' AND i.native_id = 'alice ford'`).Scan(&alice)
 	list, err := Avatars(ctx, st, alice)
-	// IMG_0003 is Alice alone and on the phone; IMG_0001 has Bob too.
-	if err != nil || len(list) != 1 || list[0].URI != "content://media/3" || list[0].City != "Lisbon" {
+	// IMG_0003 is Alice alone and on the phone, so it comes first; IMG_0001 has Bob too and
+	// follows as a group photo.
+	if err != nil || len(list) != 2 || list[0].URI != "content://media/3" || list[0].City != "Lisbon" || list[0].Tagged != 1 ||
+		list[1].URI != "content://media/1" || list[1].Tagged < 2 {
 		t.Errorf("%+v %v", list, err)
 	}
 }
