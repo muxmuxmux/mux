@@ -139,6 +139,23 @@ those accounts.
     continues. `most` never retries a refused login on its own; at the pinned commit the connector
     itself signs in again with a stored password after a failed token refresh, which only the
     email-and-password flow stores (see [chat-networks.md](chat-networks.md#the-pin)).
+- Google Chat is logged in only by the user, after a warning on the sign-in sheet and on both
+  steps: the cookies are the session of the whole Google account (Gmail, Drive and everything
+  else), and Google may sign the session out, ask for verification or lock the account; a secondary
+  Google account is recommended (see [chat-networks.md](chat-networks.md#google-chat-p1)). The user
+  went ahead knowing this. `most` is an unofficial client of Google Chat's private web API, from
+  Go's HTTP stack under a browser user agent, with cookies created in another client; how strictly
+  Google watches that for Chat traffic is **[unverified]**. So `most` keeps Google Chat quiet:
+  - the cookies are kept only in the secret store, never in the database or the log, and no login
+    starts without the secret store;
+  - no automation: every send, reaction, edit and delete is a tap or a send later the user
+    scheduled, and broadcasts never send on Google Chat (see [outbound.md](outbound.md#ban-safety));
+  - a smaller sync than other networks: 10 chats at login, 20 messages of history each, 100 to
+    catch up, no thread or background backfill; the connector backs off on rate limits and errors;
+  - no searching and no directory sync; space invitations are accepted only by the user;
+  - no account actions: `most` never changes Google settings and never signs out or touches the
+    account's other sessions. It never retries a refused login on its own;
+  - receipts and typing follow the receipt policy.
 - Google Messages is paired only after the user approves it, because pairing may disconnect another
   session.
 - Voice-note transcription and translation run on the device. Message text and audio are never
@@ -268,6 +285,7 @@ those accounts.
 | Messenger, Instagram | Each new session raises checkpoint risk; add one device at a time, days apart |
 | Google Messages | Likely a single active web pairing **[unverified]** |
 | LINE | A single session |
+| Google Chat | No session limit **[unverified]**; each `most` login is one more signed-in browser of the Google account, listed under Security → Your devices. A browser session from which pasted cookies were copied rotates them if it stays in use, which signs `most` out; Google may also end cookie sessions early. Either way the account turns red with "log in again" |
 | LinkedIn | Several browser sessions are allowed **[unverified]**; each `most` login is one more signed-in browser, listed under LinkedIn's "Where you're signed in". Add one device at a time |
 | GitHub | No session limit; each token or OAuth grant is independent, and removing it from `most` leaves it valid on GitHub until the user revokes it or it expires |
 | Bitchat | No account; one local identity per device, kept until the user forgets it |
@@ -318,6 +336,9 @@ Beeper keeps running in parallel until the user decides to switch.
 | X rate limits | Sends, history or lookups fail for a while | X caps DMs per account per day (lower for unverified accounts; the exact numbers are **[unverified]**) and rate-limits its web APIs, sometimes through Cloudflare. The connector reports X's rate-limit answers and stops instead of retrying in a loop; `most` sends only what the user sends and looks users up only on request |
 | X Chat locks after wrong passcodes | Older encrypted X Chat history lost after a reset | The passcode is tried only on the user's submit, never automatically; the step shows the guesses left |
 | The X connector's pin is a `main` commit | A bump or an X change breaks X in `most` | The pinned commit builds unmodified on the release set and is rebuilt with every bump; moving it is a deliberate step with its own build and tests |
+| Google locks or signs out the Google account | Losing Gmail, Drive and everything else of that account, not just Chat, or a forced verification | The Google Chat session is the whole account's. The login warns and recommends a secondary account; no automation, no broadcasts, a small sync, the connector's backoff on rate limits and errors, the webview's own user agent replayed, logins only by the user. The user accepts the remaining risk for this account |
+| Google Chat's cookies are stolen | Whoever holds them can use the whole Google account without the password or second factor | Kept only in the secret store (encrypted with a Keystore-wrapped key on Android), never in the database or the log; the paste flow's text is masked and the step asks to clear the clipboard. Removing the account deletes them on the device; the session itself ends only when Google expires it or the user signs it out in the Google Account |
+| The Google Chat connector is a young single-author project | A bug, a hostile update or Google's changes break Google Chat in `most`, or leak the session | One reviewed `main` commit is pinned and used unmodified; moving it is a deliberate step with its own build and tests. Its traffic goes only to Google's hosts, link-chip media only with link previews on |
 | Broadcasts look like spam to Meta | Account flagged or banned | Mandatory throttle and cap, existing conversations only, warnings for large broadcasts |
 | Send later misses its time (device off, Doze) | A late message | Network-native scheduling first; exact alarms; a "sent late" marker |
 | Binary size and RAM | A large APK | Strip; drop connectors with build tags; measure |

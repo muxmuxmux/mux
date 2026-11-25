@@ -834,6 +834,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "discord" -> BrandMarks.Discord
     "x" -> BrandMarks.X
     "line" -> BrandMarks.Line
+    "googlechat" -> BrandMarks.GoogleChat
     "github" -> BrandMarks.GitHub
     "gmail" -> BrandMarks.Gmail
     "matrix" -> BrandMarks.Matrix

@@ -67,7 +67,12 @@ class MostService : Service() {
                             Notifications.onAccountsChanged()
                             LocalNetwork.refresh()
                         }
-                        "core.ready", "account.removed" -> LocalNetwork.refresh()
+                        "core.ready", "account.removed" -> {
+                            LocalNetwork.refresh()
+                            if (evt.type() == "core.ready") launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
+                        }
+                        // Live Updates follow Tracking's changes and its live ticks (tracking.md "How it updates").
+                        "tracking.live" -> launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
                         "reminder.fired" -> Notifications.onReminder(this@MostService, evt)
                         "event.reminder" -> Notifications.onEventReminder(this@MostService, evt)
                         "graph.notify" -> Notifications.onGraphBirthday(this@MostService, evt)
@@ -93,6 +98,7 @@ class MostService : Service() {
                 }
             }
             scope.launch { Alarms.refresh(this@MostService) }
+            scope.launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
             scope.launch(Dispatchers.IO) { LocalSendAndroid.sync(this@MostService) }
             // The call history syncs on change, at start and every six hours (phone.md).
             scope.launch {

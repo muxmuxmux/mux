@@ -546,6 +546,10 @@ The store has at least these indexes:
   `github/oauth_client_id`. The key that encrypts the Matrix crypto store at rest is kept under
   `matrix/pickle_key`. Outlook refresh tokens are kept under `<account>/refresh_token`, and the
   client ID of the user's own Entra app registration under `outlook/oauth_client_id`.
+- Google Chat's session cookies are kept under `googlechat/<login ID>/cookies`, never in the
+  database: the core's database connection takes them out of every write of a Google Chat login's
+  bridgev2 metadata and puts them back when the login loads (see
+  [chat-networks.md](chat-networks.md#google-chat-p1)). Deleting the login deletes the entry.
 - KDE Connect's device identity (its device ID, private key and certificate) is kept under
   `kdeconnect/identity`. Its settings and the paired devices' pinned certificates, which are not
   secret, are the `kdeconnect.config` meta value (see [kdeconnect.md](kdeconnect.md)).

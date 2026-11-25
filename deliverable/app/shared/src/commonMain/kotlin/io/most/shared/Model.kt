@@ -211,6 +211,7 @@ fun networkLabel(network: String): String = when (network) {
     "discord" -> "Discord"
     "x" -> "X"
     "line" -> "LINE"
+    "googlechat" -> "Google Chat"
     "bitchat" -> "Bitchat"
     "localsend" -> "LocalSend"
     "kdeconnect" -> "KDE Connect"

@@ -16,7 +16,7 @@ enum class SettingsSection(
     val parent: String? = null,
 ) {
     Accounts("accounts", "Accounts", "Networks, sign-ins, calendars and call history, and anything that needs fixing", Screen.Accounts),
-    Notifications("notifications", "Notifications", "Android permission, quiet hours, profiles, accounts, requests, codes and Graph"),
+    Notifications("notifications", "Notifications", "Android permission, live updates, quiet hours, profiles, accounts, requests, codes and Graph"),
     Messaging("messaging", "Messaging", "Scheduled, broadcasts, drafts, suggested replies, voice and translation, labels"),
     /** People and contacts: merging, Search everyone, and the contact sources (its key is "people"). */
     Contacts("people", "People & contacts", "Merge suggestions, Search everyone, phone contacts and each account's directory"),
@@ -152,6 +152,8 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     // Notifications.
     si("notification-permission", "Android notification settings", onNotifications,
         keywords = "permission, allow notifications, blocked, system, full screen, calls, lock screen, sound, importance, channel"),
+    si("live-updates", "Live updates", onNotifications,
+        keywords = "ongoing, now bar, status bar chip, promoted, live notifications, delivery, parcel, flight, gate, ride, uber"),
     si("quiet-hours", "Quiet hours", onNotifications, keywords = "do not disturb, night, silent, summarised, sleep"),
     si("profile-notifications", "Profile notifications", onNotifications, keywords = "profile, schedule, business hours, mute for, silent, work"),
     si("account-notifications", "Account notifications", onNotifications,
@@ -206,6 +208,7 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     si("incognito", "Incognito", onPrivacy, keywords = "read receipts, typing, invisible, manual read, seen"),
     si("links", "Links", onPrivacy, keywords = "safe browsing, suspicious, warn, browser, redirect, unwrap, phishing"),
     si("remote-images", "Remote images", onPrivacy, keywords = "email pictures, tracking pixels"),
+    si("product-pictures", "Product pictures from shop emails", onPrivacy, keywords = "order, parcel, chat picture, shopping, images"),
     si("sender-logos", "Sender logos", onPrivacy, keywords = "bimi, favicon, website icons, brand"),
     si("codes-privacy", "One-time codes", onPrivacy, SettingsTarget.Page(SettingsSection.Codes),
         keywords = "otp, copy, clipboard", shortcutTo = SettingsSection.Codes.path),

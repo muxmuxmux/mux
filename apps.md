@@ -98,7 +98,7 @@ disclaimer.
 
 - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
   messages with each sender's name and picture. A group shows its title and picture.
-- Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, LINE, each email source) has its own
+- Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, LINE, Google Chat, each email source) has its own
   notification channel, so its sound and importance are set in Android's settings per source. A
   network with several accounts has one channel per account (see
   [login-and-health.md](login-and-health.md#several-accounts-per-network)).
@@ -188,6 +188,10 @@ disclaimer.
     if the keyguard is not locked. The core leaves out codes below the threshold and those a
     user rule rules out, so neither is ever copied. Writing the clipboard from the background is allowed on Android
     10 and later, where only reading is restricted **[unverified on Android 16 and One UI]**.
+
+- **Live Updates** (see [tracking.md](tracking.md#android-live-updates)): deliveries, flights and
+  scheduled rides post on the silent "Live updates" channel, one ongoing notification per tracking
+  chat, promoted on Android 16 and later when Android allows it.
 
 ### Reminders and alarms (Android)
 
