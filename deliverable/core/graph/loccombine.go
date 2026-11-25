@@ -346,14 +346,14 @@ func placeOfPoint(lat, lon float64) (LocationPlace, string, bool) {
 	return LocationPlace{}, "", false
 }
 
-// MapGuessesOn reports whether the Map shows guesses (graph.md "Map"): on until turned off.
+// MapGuessesOn reports whether the Map shows guesses (graph.md "Map"): off until turned on.
 func (g *Graph) MapGuessesOn(ctx context.Context) bool {
 	db, err := g.conn(true)
 	if err != nil {
-		return true
+		return false
 	}
 	v, _ := metaGet(ctx, db, "map/guesses")
-	return v != "off"
+	return v == "on"
 }
 
 // SetMapGuessesOn remembers the Map's Guesses button.

@@ -69,7 +69,7 @@ type MapResult struct {
 	Geocode GeocodeStatus `json:"geocode"`
 	// PhotosOn is the Photos button's remembered state (graph.md "Layers"); off until turned on.
 	PhotosOn bool `json:"photos_on"`
-	// GuessesOn is the Guesses button's remembered state (graph.md "Map"); on until turned off.
+	// GuessesOn is the Guesses button's remembered state (graph.md "Map"); off until turned on.
 	GuessesOn bool `json:"guesses_on"`
 }
 

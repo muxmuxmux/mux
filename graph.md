@@ -560,7 +560,7 @@ A world map of where people live.
   - **Photos**: shows or hides the photos (see [Layers](#layers)); tinted in the theme's primary
     container colour while on;
   - **Guesses**: shows or hides the people whose place is only a guess (see
-    [Where people live](#where-people-live)); on by default, tinted the same way while on, and
+    [Where people live](#where-people-live)); off by default, tinted the same way while on, and
     remembered for the next time the Map opens;
   - **Search**: shows the place search field at the top of the map, focused with the keyboard
     open, ready to type; it finds a city, region or
@@ -647,7 +647,7 @@ the source. The candidates are then combined into one place per person with one 
   - **guess**: the face slightly faded inside a wide, soft halo.
 
   A region or country place is drawn at its point like a city, with the same styling, and the
-  [Guesses](#map) button hides the guesses. A shared picture of the Map shows people at their city
+  [Guesses](#map) button shows the guesses when turned on. A shared picture of the Map shows people at their city
   or coarser place, never an exact one.
 - **On the profile**, About's **Lives in** row shows the place, its tier and its source ("Ottawa ·
   likely · From their GitHub profile"). Tapping it opens the **location picker**, a sheet like

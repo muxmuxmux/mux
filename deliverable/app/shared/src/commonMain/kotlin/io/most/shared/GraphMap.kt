@@ -127,8 +127,8 @@ data class GraphMapData(
     val geocode: GeocodeStatus = GeocodeStatus(),
     /** The Photos button's remembered state: off until turned on (graph.md "Layers"). */
     val photosOn: Boolean = false,
-    /** The Guesses button's remembered state: on until turned off (graph.md "Map"). */
-    val guessesOn: Boolean = true,
+    /** The Guesses button's remembered state: off until turned on (graph.md "Map"). */
+    val guessesOn: Boolean = false,
 )
 
 @Serializable
@@ -580,7 +580,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     var photoFilter by rememberSaveable { mutableStateOf(photoPerson) }
     // The Guesses button (graph.md "Map"): this screen's tap, else the remembered choice.
     var guessesChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val guessesOn = guessesChoice ?: (data?.guessesOn ?: true)
+    val guessesOn = guessesChoice ?: (data?.guessesOn ?: false)
     var photoRange by rememberSaveable { mutableStateOf(0) }
     var photoSheet by remember { mutableStateOf<List<GPhotosPersonPhoto>?>(null) }
     // A combined cluster's sheet.
@@ -995,7 +995,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
 @Composable
 fun MapControls(zoom: Double, modifier: Modifier, onSearch: () -> Unit, onMyLocation: () -> Unit, onZoom: (Int) -> Unit,
     onShare: (() -> Unit)? = null, photosOn: Boolean = false, onPhotos: (() -> Unit)? = null, photosLoading: Boolean = false,
-    guessesOn: Boolean = true, onGuesses: (() -> Unit)? = null) {
+    guessesOn: Boolean = false, onGuesses: (() -> Unit)? = null) {
     val state = zoomControls(zoom)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
         // Photos, on top of the stack: tinted while on (graph.md "Layers").
