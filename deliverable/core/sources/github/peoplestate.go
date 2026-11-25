@@ -84,7 +84,8 @@ type Activity struct {
 	Last  int64 `json:"l,omitempty"`
 }
 
-func (a *Activity) any() bool { return a != nil && a.Commits+a.PRs+a.Reviews > 0 }
+// Any reports whether there is any activity.
+func (a *Activity) Any() bool { return a != nil && a.Commits+a.PRs+a.Reviews > 0 }
 
 func (a *Activity) date(ts int64) {
 	if ts <= 0 {

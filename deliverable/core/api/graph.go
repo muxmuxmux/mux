@@ -302,6 +302,17 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		n, err := c.graph.Nearby(ctx)
 		return n, ok, err
 
+	case "graph.github":
+		// The profile's GitHub block (graph.md "GitHub").
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		secs, err := c.graph.GitHub(ctx, p.PersonID)
+		return secs, ok, err
+
 	case "graph.connections":
 		p, err := parse[struct {
 			PersonID int64 `json:"person_id"`

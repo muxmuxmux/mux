@@ -148,12 +148,10 @@ old address, their own contact card. Until marked, each shows up as another pers
   never appear as suggestions.
 - Every suggestion says why, in plain words: "Similar names", or "Name in your contacts" when the
   matching name is a contact card's.
-- **GitHub profiles.** A GitHub identity's profile adds two suggestions, never an automatic link:
-  "Similar names, both at Example Inc" when the names are similar and the profile's company equals
-  the other person's company (compared without a leading `@` and legal suffixes such as Inc or Ltd),
-  and "Same X account on GitHub" (or the network's name) when the profile's Twitter username or a
-  social account equals an identity's handle on X, LinkedIn, Instagram, Reddit or another network,
-  even without similar names.
+- **GitHub profiles.** A GitHub identity's profile adds a suggestion, never an automatic link:
+  "Same X account on GitHub" (or LinkedIn, Instagram, Reddit) when the profile's Twitter username
+  or a social account URL names an identity's handle on that network, even without similar names.
+  Both persons must be people the user knows, as for every suggestion.
 - Persons the user split apart are never suggested again.
 - **Only people the user knows.** Both persons of a suggestion, and so every member of a
   suggestion card, must be people the user has a real relationship with. A person counts when one

@@ -121,9 +121,14 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 	}
 	n := &network{at: now, gen: gen, persons: map[int64]*Person{}, edges: map[pair]*edge{}, adj: map[int64][]*edge{},
 		orgs: map[string][]int64{}}
-	// People the user knows, and every Google Photos name, merged or not (google-photos.md).
+	// People the user knows, every Google Photos name, merged or not (google-photos.md), and the
+	// people GitHub's people pass imported (github.md "Who becomes an identity").
+	ghNodes := ""
+	if g.SourceOn(ctx, SourceGitHub) {
+		ghNodes = githubNodesQuery
+	}
 	rows, err := g.main.QueryContext(ctx, `SELECT id FROM most_person WHERE is_self = 0 AND (tier IN ('engaged', 'card')
-		OR id IN (SELECT pi.person_id FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id WHERE i.network = 'gphotos'))`)
+		OR id IN (SELECT pi.person_id FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id WHERE i.network = 'gphotos')`+ghNodes+`)`)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +147,9 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 		return nil, err
 	}
 	for id, p := range ps.byID {
-		if p.shown(hidden) {
+		// The query above chose the tiers: engaged and card people, Google Photos names and the
+		// people GitHub's pass imported, who are directory tier.
+		if p != nil && !p.self && !p.hidden(hidden) {
 			n.persons[id] = p
 		}
 	}
@@ -216,6 +223,10 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 	}
 	// Photos: tagged together in the same Google Photos photo.
 	if err = g.linkPhotos(ctx, n, link); err != nil {
+		return nil, err
+	}
+	// GitHub: repositories, reviews, teams, organizations and threads shared.
+	if err = g.linkGitHub(ctx, n, link); err != nil {
 		return nil, err
 	}
 	// Employers: the same org entity.
@@ -316,7 +327,7 @@ type Connection struct {
 	Why    []Evidence `json:"why"`
 }
 
-var kindOrderEdge = []string{EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgePhoto, EdgeOrg, EdgeThread}
+var kindOrderEdge = []string{EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgePhoto, EdgeOrg, EdgeGHReview, EdgeGHRepo, EdgeGHTeam, EdgeGHOrg, EdgeThread, EdgeGHThread}
 
 func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
 	var parts []string
@@ -367,6 +378,10 @@ func describeEdge(e *edge) (string, []EdgeKind, []Evidence) {
 			for _, ev := range k.Evidence {
 				why = append(why, Evidence{Source: SourceContacts, Label: "Both work at " + ev + " (their contact cards)"})
 			}
+		case EdgeGHReview, EdgeGHRepo, EdgeGHTeam, EdgeGHOrg, EdgeGHThread:
+			line, ev := describeGitHub(k, plural)
+			parts = append(parts, line)
+			why = append(why, ev...)
 		case EdgeIntroduced:
 			parts = append(parts, "introduced by email")
 			for _, ev := range k.Evidence {

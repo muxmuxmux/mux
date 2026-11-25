@@ -357,7 +357,7 @@ relation, the strongest that applies:
 
 | Relation | Who | Shown as |
 |---|---|---|
-| `collaborator` | A **co-contributor**: someone with at least one commit or pull request in a non-fork repository where the user has one too; or someone who reviewed the user's pull request, or whose pull request the user reviewed | "Co-contributor on GitHub" |
+| `collaborator` | A **co-contributor**: someone with at least one commit or pull request in a non-fork repository of at most 100 contributors where the user has one too; or someone who reviewed the user's pull request, or whose pull request the user reviewed, in any non-fork repository | "Co-contributor on GitHub" |
 | `team` | In one of the user's teams | "In your team on GitHub" |
 | `org_member` | A member of an organization that is on, who is neither of the above; only while **Include org members who never contributed with you** is on | "Member of an organization on GitHub" |
 
@@ -398,9 +398,10 @@ relation, the strongest that applies:
   non-routable hosts, and any email that GitHub linked to two different logins (a shared address):
   it is a key of neither. Emails are never logged.
 - **Suggestions only**, never linking automatically (see [people.md](people.md#suggestions)):
-  similar names; "Similar names, both at Example Inc" when the profile's company also equals the
-  other person's; and "Same X account on GitHub" when the profile's Twitter username or a social
-  account equals another identity's handle on that network.
+  similar names, as for every identity the user knows; and "Same X account on GitHub" (or
+  LinkedIn, Instagram, Reddit) when the profile's Twitter username or a social account equals
+  another identity's handle on that network. The company is shown on the profile but does not
+  match anyone: contact cards' companies live only in Graph, which people grouping never reads.
 - People.md's rule 3 (a unique full name equal to a contact card's links automatically) does not
   apply to identities the people pass imported: GitHub names are free text, and big organizations
   have namesakes.
