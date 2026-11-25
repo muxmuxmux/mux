@@ -2,6 +2,8 @@ package io.most.shared
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class SelfAddressesTest {
     @Test
@@ -14,18 +16,17 @@ class SelfAddressesTest {
 
     @Test
     fun profileMenuMarksAndUnmarks() {
-        val other = PersonDetail(id = 5, identities = listOf(IdentityInfo(id = 50)))
-        assertEquals(listOf(ProfileMenuItem("This is me", ProfileMenuAction.MarkSelf(5))), profileSelfMenuItems(other))
-
-        val marked = PersonDetail(id = 6, isSelf = true, identities = listOf(IdentityInfo(id = 60), IdentityInfo(id = 61)), selfMarked = listOf(60, 61))
-        assertEquals(listOf(ProfileMenuItem("This isn't me", ProfileMenuAction.UnmarkSelf(listOf(60, 61)))), profileSelfMenuItems(marked))
-
-        // Marks from accounts cannot be undone, and the menu says so.
-        val account = PersonDetail(id = 7, isSelf = true, identities = listOf(IdentityInfo(id = 70)))
-        assertEquals(listOf(ProfileMenuItem("You, from your accounts: this can't be undone", null)), profileSelfMenuItems(account))
-        val mixed = PersonDetail(id = 8, isSelf = true, identities = listOf(IdentityInfo(id = 80), IdentityInfo(id = 81)), selfMarked = listOf(81))
-        assertEquals(listOf(ProfileMenuItem("This isn't me", ProfileMenuAction.UnmarkSelf(listOf(81))),
-            ProfileMenuItem("Addresses from your accounts stay yours", null)), profileSelfMenuItems(mixed))
+        fun selfGroup(s: ProfileMenuState) = profileMenu(s).flatten().filter {
+            it in listOf(ProfileAction.ThisIsMe, ProfileAction.ThisIsntMe, ProfileAction.FromAccounts)
+        }
+        assertEquals(listOf(ProfileAction.ThisIsMe), selfGroup(ProfileMenuState()))
+        assertEquals(listOf(ProfileAction.ThisIsntMe), selfGroup(ProfileMenuState(isSelf = true, hasThread = false, selfMarked = 2)))
+        // Marks from accounts cannot be undone, and the menu says so in an item that never acts.
+        assertEquals(listOf(ProfileAction.FromAccounts), selfGroup(ProfileMenuState(isSelf = true, hasThread = false, selfFromAccounts = true)))
+        assertEquals(listOf(ProfileAction.ThisIsntMe, ProfileAction.FromAccounts),
+            selfGroup(ProfileMenuState(isSelf = true, hasThread = false, selfMarked = 1, selfFromAccounts = true)))
+        assertFalse(profileActionEnabled(ProfileAction.FromAccounts))
+        assertTrue(profileActionEnabled(ProfileAction.ThisIsntMe))
     }
 
     @Test

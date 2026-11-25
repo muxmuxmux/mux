@@ -72,35 +72,6 @@ suspend fun Api.answerSelfCandidate(c: SelfAddress, mine: Boolean) {
     })
 }
 
-/** What a profile ⋮ item does (people.md "Marking yourself"). */
-sealed interface ProfileMenuAction {
-    data class MarkSelf(val personId: Long) : ProfileMenuAction
-    data class UnmarkSelf(val identityIds: List<Long>) : ProfileMenuAction
-}
-
-/** One item of the profile's ⋮ menu; an item with no [action] is a note, shown disabled. */
-data class ProfileMenuItem(val label: String, val action: ProfileMenuAction?)
-
-/**
- * The self items of a profile's ⋮ menu: This is me on someone else; This isn't me on the user's
- * own person, undoing the user's marks; marks from accounts cannot be undone, and the menu says so.
- */
-fun profileSelfMenuItems(p: PersonDetail): List<ProfileMenuItem> = when {
-    !p.isSelf -> listOf(ProfileMenuItem("This is me", ProfileMenuAction.MarkSelf(p.id)))
-    p.selfMarked.isEmpty() -> listOf(ProfileMenuItem("You, from your accounts: this can't be undone", null))
-    p.identities.any { it.id !in p.selfMarked } -> listOf(
-        ProfileMenuItem("This isn't me", ProfileMenuAction.UnmarkSelf(p.selfMarked)),
-        ProfileMenuItem("Addresses from your accounts stay yours", null),
-    )
-    else -> listOf(ProfileMenuItem("This isn't me", ProfileMenuAction.UnmarkSelf(p.selfMarked)))
-}
-
-/** Runs a profile ⋮ item's action. */
-suspend fun Api.runProfileMenuAction(a: ProfileMenuAction) = when (a) {
-    is ProfileMenuAction.MarkSelf -> markSelf(personId = a.personId)
-    is ProfileMenuAction.UnmarkSelf -> unmarkSelf(a.identityIds)
-}
-
 /** The line under an address in My addresses. */
 fun selfAddressNote(a: SelfAddress): String = when {
     a.marked -> "Marked by you"

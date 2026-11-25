@@ -312,8 +312,10 @@ through a connection it holds, and the profile plays them.
 ## On the profile
 
 Graph has no feed of its own. What it knows about a person shows on their contact profile (see
-[views.md](views.md#contact-profile)), under the header, in this order, while Graph is on. With
-Graph off or paused, or the person hidden from Graph, none of it is there.
+[views.md](views.md#sections)) while Graph is on: the stories strip under the header; About, Life
+events and Keep in touch in the profile's About section; the places together in Places; and the
+connections graph in Connections. With Graph off or paused, or the person hidden from Graph, none of
+it is there.
 
 - People in the `directory` tier (see [people.md](people.md#tiers-and-directory-identities)) and
   the user's own person get no Graph sections, except About on the user's own profile.

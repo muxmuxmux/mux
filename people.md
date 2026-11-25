@@ -99,9 +99,8 @@ old address, their own contact card. Until marked, each shows up as another pers
   so the rest of the person stays someone else. Marking is never automatic.
 - **Unmark.** On the user's own person, the profile ⋮ menu has **This isn't me**, which removes the
   marks on that person's marked identities, as Remove does in My addresses. Identities that come
-  from accounts cannot be unmarked: the menu says "You, from your accounts: this can't be undone"
-  when the person has no marked identity, and "Addresses from your accounts stay yours" next to
-  This isn't me when it has both.
+  from accounts cannot be unmarked: when the person holds any, the menu shows "From your accounts:
+  can't be undone" as an item that cannot be tapped, next to This isn't me when it has both.
 - **What a mark does.** A marked identity counts as the user's own, like an account's login: the
   person holding it is a self person (`is_self`). So it is never in the hub as a person thread,
   never in merge suggestions, never offered in the directory or a new conversation as someone to
