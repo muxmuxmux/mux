@@ -1,5 +1,6 @@
 package io.most.shared
 
+import androidx.compose.ui.graphics.toArgb
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -37,6 +38,31 @@ class NotificationContentTest {
         assertEquals(networkColours("telegram"), notificationBadgeColours("telegram", "colour-dark"))
         // The generic glyph keeps the neutral chip in either look.
         assertNull(notificationBadgeColours("somethingelse", "colour"))
+    }
+
+    @Test
+    fun avatarIsTheSendersPictureElseTheirLetter() {
+        // The core's sender picture (photo, else sender logo) comes first.
+        assertEquals(NotificationAvatar("mxc://example.com/alice", "Alice"),
+            notificationAvatar("mxc://example.com/alice", "Alice", "email_thread", "mxc://example.com/thread", "Lunch"))
+        // A one-to-one chat's picture is the other person's.
+        assertEquals("mxc://example.com/bob", notificationAvatar("", "Bob", "dm", "mxc://example.com/bob", "Bob").uri)
+        // An email thread's or group's picture is never the sender's: the letter avatar instead.
+        val noPicture = notificationAvatar("", "Alice", "email_thread", "mxc://example.com/thread", "Lunch")
+        assertEquals("", noPicture.uri)
+        assertEquals("A", noPicture.letter)
+        assertEquals("", notificationAvatar("", "Carol", "group", "mxc://example.com/group", "Team").uri)
+        // Without a sender name the title gives the letter.
+        assertEquals("L", notificationAvatar("", "", "email_thread", "", "lunch").letter)
+        assertEquals("?", avatarLetter("  "))
+        assertEquals("B", avatarLetter("(bob)"))
+    }
+
+    @Test
+    fun letterAvatarTakesTheAppThemeColours() {
+        assertEquals(mostColorScheme(false).secondaryContainer.toArgb() to mostColorScheme(false).onBackground.toArgb(), letterAvatarColours(false))
+        assertEquals(mostColorScheme(true).secondaryContainer.toArgb() to mostColorScheme(true).onBackground.toArgb(), letterAvatarColours(true))
+        assertNotEquals(letterAvatarColours(false), letterAvatarColours(true))
     }
 
     private fun email(name: String, addr: String, subject: String, text: String, summary: String = "") = Item(
