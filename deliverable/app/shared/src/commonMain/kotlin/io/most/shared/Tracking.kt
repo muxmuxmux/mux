@@ -154,6 +154,13 @@ data class TrackingStatus(
     val returnWindowReminder: Boolean = false,
     /** Keeps price-drop alerts as Price watch items; off by default (shopping.md). */
     val priceWatch: Boolean = false,
+    /** Fetches shop emails' remote product pictures for order chats; off by default (shopping.md "Chat pictures"). */
+    val productPictures: Boolean = false,
+    /** The Android Live Update switches (tracking.md "Android Live Updates"): deliveries and flights on, rides off. */
+    val liveUpdates: Boolean = true,
+    val liveDeliveries: Boolean = true,
+    val liveFlights: Boolean = true,
+    val liveRides: Boolean = false,
 )
 
 /** A label and value of the card, with Copy when [copy] (tracking numbers, booking codes). */
@@ -297,7 +304,17 @@ suspend fun Api.trackingSet(
     rideReminder: Boolean? = null,
     returnWindowReminder: Boolean? = null,
     priceWatch: Boolean? = null,
+    productPictures: Boolean? = null,
+    liveUpdates: Boolean? = null,
+    liveDeliveries: Boolean? = null,
+    liveFlights: Boolean? = null,
+    liveRides: Boolean? = null,
 ): TrackingStatus = client.request("tracking.set", buildJsonObject {
+    productPictures?.let { put("product_pictures", it) }
+    liveUpdates?.let { put("live_updates", it) }
+    liveDeliveries?.let { put("live_deliveries", it) }
+    liveFlights?.let { put("live_flights", it) }
+    liveRides?.let { put("live_rides", it) }
     rideReminder?.let { put("ride_reminder", it) }
     returnWindowReminder?.let { put("return_window_reminder", it) }
     priceWatch?.let { put("price_watch", it) }

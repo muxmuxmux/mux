@@ -93,6 +93,45 @@ Fixtures for every store are fictional.
   email** (it opens the email thread, where the user writes), and a site link offers **Reply in
   <site>**. Nothing is sent automatically.
 
+## Chat pictures
+
+An order's, a parcel's and a listing's chat, and its row in the hub, show the product pictures of
+its emails, from email only:
+
+- **Which pictures:** the schema.org items' `image` first, then the pictures in the item rows: an
+  image whose alt text names an item, or whose nearest enclosing block with text (its cell, row or
+  list item) holds an item's name or a price, and is short enough to be one item's row rather than
+  the whole email's layout. Logos, banners, spacers, social icons, buttons, rating stars and tracking pixels never
+  count: an image smaller than 48 px or wider than 600 px is none, and neither is one whose address,
+  alt text, class or id says logo, banner, spacer, pixel, icon and the like.
+- **One item** fills the picture. **Two** split it, **three** are one half and two quarters, and
+  **four or more** are a 2×2 mosaic of the first four.
+- A parcel with no pictures of its own shows its order's, and an order with none shows its
+  parcels'.
+- **Fallback:** the store's logo from [sender logos](sender-logos.md) (its BIMI logo while BIMI is
+  on, else its website icon while website icons are on), else initials. The sender-logo poll looks
+  up the stores' domains too.
+- **The user's choice wins:** a photo chosen for the chat stays, as for any group chat (see
+  [data-model.md](data-model.md#chosen-photo)).
+
+**Privacy:**
+
+- Only emails that passed the [authentication gate](tracking.md#the-authentication-gate) give
+  pictures.
+- Embedded (`cid:`) pictures are read from the email at once.
+- A remote picture is fetched only while **Product pictures from shop emails** is on (Settings →
+  Privacy & security → Email, off by default) or the sender is approved for remote images (see
+  [email.md](email.md#rendering)). Off, the chat uses the embedded pictures or the fallback.
+- It is fetched only from the email's own image hosts: the sender's domain, or the store's known
+  image hosts (for example Amazon's `media-amazon.com`, eBay's `ebayimg.com`, Shopify's
+  `cdn.shopify.com` in a Shopify email) **[unverified: the stores' image hosts]**. The fetch is one
+  plain https GET with no cookies, a neutral client name, at most 2 MB, an image type.
+- The address's query and fragment are dropped before the fetch. An address whose path carries a
+  recipient's address or a long opaque token (a per-recipient tracking path) is never fetched.
+- Remote pictures are fetched at the sender-logo poll, never on their own wake-up (see
+  [battery.md](battery.md)), at most 40 a poll. Each is read once and kept locally; one that fails is
+  not tried again.
+
 ## Sidebar and search
 
 - The rail's **Shopping** group holds **Orders**, **Returns**, **Price watch** and **Marketplace**

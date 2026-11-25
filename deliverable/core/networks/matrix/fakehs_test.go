@@ -40,6 +40,12 @@ type fakeHS struct {
 	sent      []map[string]any          // events clients sent, in order
 	readMarks []map[string]any
 	nextID    int
+
+	// thirdParty links emails and phone numbers to users (medium|address -> user); noThirdParty
+	// makes the server refuse third-party identifiers, as a server without email login does.
+	thirdParty   map[string]string
+	noThirdParty bool
+	identifiers  []map[string]any // the identifiers of password logins, in order
 }
 
 type fakeRoom struct {
@@ -61,6 +67,7 @@ func newFakeHS(t *testing.T) *fakeHS {
 		fallback: map[string]map[string]map[string]any{}, xsign: map[string]map[string]map[string]any{},
 		toDevice: map[string][]map[string]any{}, account: map[string]map[string]json.RawMessage{},
 		rooms: map[string]*fakeRoom{}, media: map[string][]byte{}, backup: map[string]map[string]any{},
+		thirdParty: map[string]string{},
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -250,9 +257,24 @@ func (f *fakeHS) login(w http.ResponseWriter, body map[string]any) {
 	switch body["type"] {
 	case "m.login.password":
 		ident, _ := body["identifier"].(map[string]any)
+		f.identifiers = append(f.identifiers, ident)
 		name, _ := ident["user"].(string)
-		if !strings.HasPrefix(name, "@") {
-			name = "@" + name + ":" + fakeServer
+		switch ident["type"] {
+		case "m.id.user":
+			if !strings.HasPrefix(name, "@") {
+				name = "@" + name + ":" + fakeServer
+			}
+		case "m.id.thirdparty":
+			if f.noThirdParty {
+				f.errorJSON(w, 400, "M_UNRECOGNIZED", "Unsupported identifier type")
+				return
+			}
+			medium, _ := ident["medium"].(string)
+			address, _ := ident["address"].(string)
+			name = f.thirdParty[medium+"|"+strings.ToLower(address)]
+		default:
+			f.errorJSON(w, 400, "M_UNKNOWN", "bad identifier")
+			return
 		}
 		if pw, ok := f.passwords[name]; !ok || pw != body["password"] {
 			f.errorJSON(w, 403, "M_FORBIDDEN", "Invalid username or password")

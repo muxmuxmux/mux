@@ -55,7 +55,10 @@ var secretPatterns = []struct {
 	repl string
 }{
 	// Cookie header strings and single name=value pairs of known session cookies.
-	{regexp.MustCompile(`(?i)\b(c_user|xs|datr|fr|sb|lsd|sessionid|ds_user_id|csrftoken|SAPISID|__Secure-[\w-]+|__Host-[\w-]+|SID|HSID|SSID|APISID|OSID|LSID|SIDCC|COMPASS)=[^;\s"&]+`), "$1=" + redacted},
+	{regexp.MustCompile(`(?i)\b(c_user|xs|datr|fr|sb|lsd|sessionid|ds_user_id|csrftoken|SAPISID|__Secure-[\w-]+|__Host-[\w-]+|SID|HSID|SSID|APISID|OSID|LSID|SIDCC|COMPASS|li_at|JSESSIONID|li_rm|auth_token|ct0|kdt|twid|d|reddit_session|token_v2|loid)=[^;\s"&]+`), "$1=" + redacted},
+	// Slack tokens (xoxc-, xoxd-, xoxp-…) and GitHub tokens (ghp_, gho_, github_pat_…).
+	{regexp.MustCompile(`\bxox[a-z]-[A-Za-z0-9%-]{8,}`), redacted},
+	{regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`), redacted},
 	{regexp.MustCompile(`(?i)\b(bearer|oauth)\s+[A-Za-z0-9._~+/=-]{8,}`), "$1 " + redacted},
 	{regexp.MustCompile(`(?i)([?&](?:access_token|token|key|fb_dtsg|jazoest|sig|signature|code|auth)=)[^&\s"]+`), "$1" + redacted},
 	// Telegram bot tokens.

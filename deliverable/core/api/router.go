@@ -75,6 +75,9 @@ type NetworkInfo struct {
 	StartError  string      `json:"start_error,omitempty"`
 	State       string      `json:"state,omitempty"`
 	Flows       []LoginFlow `json:"flows"`
+	// Capabilities is the network's row in the core's capabilities table (networks.md
+	// "Capabilities"); nil for the email and GitHub sources.
+	Capabilities *networks.Capabilities `json:"capabilities,omitempty"`
 }
 
 type LoginFlow struct {
@@ -96,6 +99,8 @@ func (c *Core) networkInfo(networkID string) *NetworkInfo {
 	}
 	info := &NetworkInfo{ID: networkID, DisplayName: h.net.DisplayName, Running: h.running, StartError: h.startErr,
 		State: h.state, NeedsConfig: h.net.NeedsConfig(&c.settings), Flows: []LoginFlow{}}
+	caps := h.net.Caps
+	info.Capabilities = &caps
 	if h.running {
 		for _, f := range h.net.Flows(h.br.Network) {
 			lf := LoginFlow{ID: f.ID, Name: f.Name, Description: f.Description}
@@ -390,6 +395,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			return result, err
 		}
 		if result, ok, err := c.handleArrivals(method, params); ok {
+			return result, err
+		}
+		if result, ok, err := c.handleGPhotos(method, params); ok {
 			return result, err
 		}
 		if result, ok, err := c.handleReceipts(method, params); ok {

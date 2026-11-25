@@ -168,7 +168,10 @@ func (c *Core) selfCodesOf(ctx context.Context, accounts []*store.Account, profi
 		}
 	}
 	for _, a := range accounts {
+		// Only accounts the user is reached at: not the device's own sources (call history, Quick
+		// Share arrivals, Tracking), whose login ID is the device, nor the nearby exchanges.
 		if a.Kind == "contacts" || a.Kind == "calendar" || a.Network == bitchat.Network || a.Network == kdeconnect.Network || a.Network == localsend.Network || a.Network == "bonjour" ||
+			a.Network == "androidcalllog" || a.Network == "quickshare" || a.Network == "tracking" ||
 			a.State == "LOGGED_OUT" || a.State == "BAD_CREDENTIALS" || a.LoginID == "" {
 			continue
 		}

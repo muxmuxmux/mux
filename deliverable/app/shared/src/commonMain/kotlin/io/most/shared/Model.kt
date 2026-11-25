@@ -223,35 +223,6 @@ val EmailNetworks = setOf("gmail", "outlook")
 /** The email network of an account ID ("outlook:…" or "gmail:…"), Gmail when it names neither. */
 fun emailNetworkOf(accountId: String): String = accountId.substringBefore(':').takeIf { it in EmailNetworks } ?: "gmail"
 
-fun networkLabel(network: String): String = when (network) {
-    "whatsapp" -> "WhatsApp"
-    "telegram" -> "Telegram"
-    "messenger" -> "Messenger"
-    "gmessages" -> "Messages"
-    "linkedin" -> "LinkedIn"
-    "slack" -> "Slack"
-    "reddit" -> "Reddit"
-    "matrix" -> "Matrix"
-    "instagram" -> "Instagram"
-    "signal" -> "Signal"
-    "discord" -> "Discord"
-    "x" -> "X"
-    "line" -> "LINE"
-    "googlechat" -> "Google Chat"
-    "bitchat" -> "Bitchat"
-    "localsend" -> "LocalSend"
-    "kdeconnect" -> "KDE Connect"
-    "irc" -> "IRC"
-    "xmpp" -> "XMPP"
-    "bonjour" -> "Bonjour"
-    "androidcontacts", "maccontacts", "qrcontacts" -> "Contacts"
-    "androidcalllog" -> "Phone"
-    "quickshare" -> "Quick Share"
-    TrackingNetwork -> "Tracking"
-    "androidcalendar", "maccalendar", "gcal" -> "Calendar"
-    "gmail" -> "Gmail"
-    "outlook" -> "Outlook"
-    "github" -> "GitHub"
-    "discord" -> "Discord"
-    else -> network.replaceFirstChar { it.uppercase() }
-}
+/** The name the UI shows for a network or source (NetworkSpecs.kt). */
+fun networkLabel(network: String): String =
+    networkSpec(network)?.label ?: sourceLabel(network) ?: network.replaceFirstChar { it.uppercase() }

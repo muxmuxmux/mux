@@ -291,31 +291,8 @@ fun MostTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
-fun networkColor(network: String): Color = when (network) {
-    "whatsapp" -> Color(0xFF25D366)
-    "telegram" -> Color(0xFF2AABEE)
-    "messenger" -> Color(0xFF8A5CF6)
-    "gmessages" -> Color(0xFF1A73E8)
-    "linkedin" -> Color(0xFF0A66C2)
-    "slack" -> Color(0xFF611F69)
-    "reddit" -> Color(0xFFFF4500)
-    "matrix" -> Color(0xFF000000)
-    "instagram" -> Color(0xFFD62976)
-    "signal" -> Color(0xFF3A76F0)
-    "discord" -> Color(0xFF5865F2)
-    "x" -> Color(0xFF14171A)
-    "line" -> Color(0xFF00C300)
-    "googlechat" -> Color(0xFF34A853)
-    "bitchat" -> Color(0xFF2FB872)
-    "localsend" -> Color(0xFF008080)
-    "kdeconnect" -> Color(0xFF1D99F3)
-    "irc" -> Color(0xFF00897B)
-    "xmpp" -> Color(0xFF002B5C)
-    "bonjour" -> Color(0xFFF57C00)
-    "gmail" -> Color(0xFFD93025)
-    "outlook" -> Color(0xFF0078D4)
-    else -> Color(0xFF888888)
-}
+/** A network's accent colour (NetworkSpecs.kt), grey for a source that is not a network. */
+fun networkColor(network: String): Color = networkSpec(network)?.colour ?: Color(0xFF888888)
 
 /** The screen a hub row opens: the person view, a merged group, or the channel view. */
 fun threadScreen(t: Thread, networks: List<String> = emptyList()): Screen {

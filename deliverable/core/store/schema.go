@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 20
+const schemaVersion = 21
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -540,6 +540,55 @@ CREATE TABLE IF NOT EXISTS most_otp_detection (
 	`
 CREATE TABLE IF NOT EXISTS most_tracking_folded (
 	conversation_id INTEGER PRIMARY KEY REFERENCES most_conversation(id) ON DELETE CASCADE
+);
+`,
+	// v21: the Google Photos photo index (google-photos.md, data-model.md "Google Photos"): one row
+	// per photo, its tagged names, the media entries seen and each archive part's progress. New
+	// tables only, IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_gphotos_photo (
+	id         INTEGER PRIMARY KEY,
+	photo_key  TEXT NOT NULL UNIQUE,
+	title      TEXT NOT NULL,
+	taken_ts   INTEGER NOT NULL,
+	size       INTEGER NOT NULL DEFAULT 0,
+	media_path TEXT NOT NULL DEFAULT '',
+	city       TEXT NOT NULL DEFAULT '',
+	region     TEXT NOT NULL DEFAULT '',
+	country    TEXT NOT NULL DEFAULT '',
+	lat1       REAL,
+	lon1       REAL,
+	local_id   TEXT NOT NULL DEFAULT '',
+	local_uri  TEXT NOT NULL DEFAULT '',
+	updated_ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS most_gphotos_photo_taken_idx ON most_gphotos_photo(taken_ts);
+CREATE TABLE IF NOT EXISTS most_gphotos_tag (
+	photo_id INTEGER NOT NULL REFERENCES most_gphotos_photo(id) ON DELETE CASCADE,
+	name_key TEXT NOT NULL,
+	PRIMARY KEY (photo_id, name_key)
+);
+CREATE INDEX IF NOT EXISTS most_gphotos_tag_name_idx ON most_gphotos_tag(name_key, photo_id);
+CREATE TABLE IF NOT EXISTS most_gphotos_media (
+	path TEXT PRIMARY KEY,
+	size INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_gphotos_part (
+	id         INTEGER PRIMARY KEY,
+	name       TEXT NOT NULL,
+	size       INTEGER NOT NULL DEFAULT 0,
+	origin     TEXT NOT NULL,
+	export_id  TEXT NOT NULL DEFAULT '',
+	part_index INTEGER NOT NULL DEFAULT -1,
+	state      TEXT NOT NULL,
+	bytes      INTEGER NOT NULL DEFAULT 0,
+	sidecars   INTEGER NOT NULL DEFAULT 0,
+	photos     INTEGER NOT NULL DEFAULT 0,
+	error      TEXT NOT NULL DEFAULT '',
+	attempts   INTEGER NOT NULL DEFAULT 0,
+	updated_ts INTEGER NOT NULL,
+	done_ts    INTEGER NOT NULL DEFAULT 0,
+	UNIQUE (name, size)
 );
 `,
 }

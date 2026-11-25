@@ -38,6 +38,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [views.md](views.md): threads, the hub list, the person view and the channel view.
 - [chat-networks.md](chat-networks.md): bridge networks through mautrix bridgev2 and `localmx`,
   including Google Messages.
+- [networks.md](networks.md): every network's surfaces and capabilities, the two tables that
+  declare them, the checklist for adding a network, the audit and its known gaps.
 - [email.md](email.md): Gmail and Outlook, and later generic IMAP and POP3.
 - [sender-logos.md](sender-logos.md): company logos as email senders' pictures: Gmail's DMARC
   verdict, BIMI with mark certificates, opt-in website icons and the domain heuristic.
@@ -47,6 +49,8 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - [phone.md](phone.md): the phone's own call history on Android, in each person's timeline.
 - [nearby-share.md](nearby-share.md): files received by Quick Share (and AirDrop through Quick Share)
   as threads per sending device; AirDrop arrivals on the Mac later.
+- [google-photos.md](google-photos.md): Google Photos Takeout exports, downloaded and read as a
+  stream for their metadata only: people's names, when and where, for suggestions and Graph.
 - [directory.md](directory.md): each chat account's contact directory, provenance, sync limits and
   people search across networks.
 - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.

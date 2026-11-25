@@ -189,6 +189,10 @@ disclaimer.
     user rule rules out, so neither is ever copied. Writing the clipboard from the background is allowed on Android
     10 and later, where only reading is restricted **[unverified on Android 16 and One UI]**.
 
+- **Live Updates** (see [tracking.md](tracking.md#android-live-updates)): deliveries, flights and
+  scheduled rides post on the silent "Live updates" channel, one ongoing notification per tracking
+  chat, promoted on Android 16 and later when Android allows it.
+
 ### Reminders and alarms (Android)
 
 - The core tells the app its next exact due time: the earliest snooze, send-later message,

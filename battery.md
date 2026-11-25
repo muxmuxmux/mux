@@ -19,7 +19,8 @@ The core's schedules fall into three kinds (see
   [chat-networks.md](chat-networks.md#telegram-keepalive)). The policy sets its interval, between
   60 s and the cap.
 - **Polls** (GitHub's inbox, message requests, the contact directory's steps, Graph's Telegram
-  stories and birthdays, sender-logo lookups, Tracking's lookback and live updates) never wake the phone
+  stories and birthdays, sender-logo lookups, Tracking's lookback, live updates and Android Live
+  Update ticks) never wake the phone
   themselves. The policy decides whether they run at
   the passes the phone makes anyway, at most every 30 minutes, or only when the phone wakes for the
   user.
@@ -220,8 +221,9 @@ reads `battery.status` every 3 seconds, so it updates live.
      [sender-logos.md](sender-logos.md#lookups-and-caching));
    - Tracking: reading new emails and texts (when they arrive), the one-time server lookback (a
      poll, never in Doze), live updates (polls at the cadence in
-     [tracking.md](tracking.md#live-updates), shown only while a service is set) and reminders
-     (exact);
+     [tracking.md](tracking.md#live-updates), shown only while a service is set), Android Live
+     Update ticks (a poll every 3 minutes while an item is near its window, see
+     [tracking.md](tracking.md#how-it-updates)) and reminders (exact);
    - Transcription and translation: only when asked, never in the background.
    - Suggested replies: computed only when a notification is posted or a chat is opened, the bank
      updated once per sent message, and Rebuild only when asked (see

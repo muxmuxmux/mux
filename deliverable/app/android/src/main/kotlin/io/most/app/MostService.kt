@@ -67,7 +67,12 @@ class MostService : Service() {
                             Notifications.onAccountsChanged()
                             LocalNetwork.refresh()
                         }
-                        "core.ready", "account.removed" -> LocalNetwork.refresh()
+                        "core.ready", "account.removed" -> {
+                            LocalNetwork.refresh()
+                            if (evt.type() == "core.ready") launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
+                        }
+                        // Live Updates follow Tracking's changes and its live ticks (tracking.md "How it updates").
+                        "tracking.live" -> launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
                         "reminder.fired" -> Notifications.onReminder(this@MostService, evt)
                         "event.reminder" -> Notifications.onEventReminder(this@MostService, evt)
                         "graph.notify" -> Notifications.onGraphBirthday(this@MostService, evt)
@@ -93,6 +98,7 @@ class MostService : Service() {
                 }
             }
             scope.launch { Alarms.refresh(this@MostService) }
+            scope.launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
             scope.launch(Dispatchers.IO) { LocalSendAndroid.sync(this@MostService) }
             // The call history syncs on change, at start and every six hours (phone.md).
             scope.launch {
@@ -100,6 +106,14 @@ class MostService : Service() {
                 while (true) {
                     kotlinx.coroutines.delay(CallHistory.PERIOD_MS)
                     CallHistory.periodic(this@MostService)
+                }
+            }
+            // Google Photos' watched folder: on change, at start and every 15 minutes (google-photos.md).
+            GooglePhotos.start(this)
+            scope.launch {
+                while (true) {
+                    kotlinx.coroutines.delay(GooglePhotos.PERIOD_MS)
+                    GooglePhotos.periodic(this@MostService)
                 }
             }
             // Quick Share arrivals scan on change, at start and every 15 minutes (nearby-share.md).

@@ -58,6 +58,9 @@ func TestCoreStartsLinkedNetworks(t *testing.T) {
 			t.Errorf("%s not running with login flows: %+v", id, n)
 		}
 	}
+	if d := byID["discord"]; d.Capabilities == nil || d.Capabilities.Broadcasts.Supported || d.Capabilities.Broadcasts.Reason == "" {
+		t.Errorf("networks.list must carry Discord's capabilities with its broadcast refusal: %+v", d.Capabilities)
+	}
 	if tg := byID["telegram"]; tg.Running || tg.NeedsConfig != "telegram_api_keys" {
 		t.Errorf("telegram should wait for API keys: %+v", tg)
 	}
