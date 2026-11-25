@@ -259,6 +259,7 @@ fun ProfileScreen(
                             }
                             ProfileSection.About -> ProfileCard(section) {
                                 GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate != "photo_place" })
+                                GraphGitHub(api, p.id)
                                 GraphLifeEvents(api, p.id, onOpenConversation)
                                 GraphKeepRow(api, p.id)
                             }

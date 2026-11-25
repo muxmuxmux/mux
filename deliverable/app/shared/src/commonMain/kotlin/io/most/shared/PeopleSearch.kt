@@ -484,6 +484,10 @@ fun provenanceText(sources: List<IdentitySource>, network: String): String? {
             "friend" -> "$name friend"
             "member" -> "Member of your $name workspace"
             "photo" -> "Named in your Google Photos"
+            // GitHub's people pass (github.md "Who becomes an identity").
+            "collaborator" -> "Co-contributor on GitHub"
+            "team" -> "In your team on GitHub"
+            "org_member" -> "Member of an organization on GitHub"
             else -> "In your $name contacts"
         }
         else -> null
