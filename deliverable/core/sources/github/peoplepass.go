@@ -194,6 +194,18 @@ func (a *Account) peopleReady() bool {
 
 // RunPeople runs the people pass whenever it is due and allowed, until ctx ends.
 func (a *Account) RunPeople(ctx context.Context) {
+	// Not in the startup burst: the bridges write their databases then, and a resumed or due pass
+	// would contend with them (github.md "Schedule").
+	if peopleStartDelay > 0 {
+		a.log.Debug().Dur("delay", peopleStartDelay).Msg("GitHub people pass waits for the startup to settle")
+		t := time.NewTimer(peopleStartDelay)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+	}
 	retry := time.Duration(0)
 	for ctx.Err() == nil {
 		wait := max(a.peopleWait(ctx), retry)
@@ -223,9 +235,15 @@ func (a *Account) RunPeople(ctx context.Context) {
 		case ctx.Err() != nil:
 			return
 		default:
-			// Only the status and kind: an error text may name a repository (github.md "Pass log").
-			a.log.Warn().Int("status", statusOf(err)).Str("kind", fmt.Sprintf("%T", errors.Unwrap(err))).Str("retry", "in an hour").Msg("GitHub people pass failed; trying again later")
+			// Only the class and a short message: an error text may name a repository (github.md
+			// "Pass log"). A local failure is tried again soon, anything else in an hour.
+			class, msg := errClass(err)
 			retry = recheckEvery
+			if class == ErrClassDBLocked {
+				retry = localRetryAfter
+			}
+			a.log.Warn().Int("status", statusOf(err)).Str("class", class).Str("error", msg).Dur("retry_in", retry).
+				Msg("GitHub people pass failed; trying again later")
 		}
 	}
 }
@@ -270,7 +288,7 @@ func (a *Account) PeoplePass(ctx context.Context) error {
 		a.log.Info().Str("trigger", p.Trigger).Str("step", step).Int("index", p.Index).Msg("GitHub people pass resumed after a restart")
 	}
 	a.passSeen = true
-	err := a.save(ctx, passKey, &p)
+	err := a.retryLocal(ctx, func() error { return a.save(ctx, passKey, &p) })
 	a.stateMu.Unlock()
 	if err != nil {
 		return err
@@ -282,16 +300,32 @@ func (a *Account) PeoplePass(ctx context.Context) error {
 		defer a.stateMu.Unlock()
 		cur := a.loadPass(ctx)
 		p.Requested = p.Requested && cur.Requested
-		return a.save(ctx, passKey, &p)
+		return a.retryLocal(ctx, func() error { return a.save(ctx, passKey, &p) })
 	}
 	for p.Step < stepDone {
 		if s := a.cur(); s == nil || s.Step != stepNames[p.Step] {
 			p.Steps = append(p.Steps, StepStat{Step: stepNames[p.Step], Started: a.opts.Now().UnixMilli()})
 			a.log.Info().Str("step", stepNames[p.Step]).Msg("GitHub people pass step started")
 		}
-		err := a.runStep(ctx, &p, saveProgress)
-		if serr := saveProgress(); serr != nil && err == nil {
-			err = serr
+		var err error
+		for attempt := 0; ; attempt++ {
+			err = a.runStep(ctx, &p, saveProgress)
+			if serr := saveProgress(); serr != nil && err == nil {
+				err = serr
+			}
+			// The local database busy (bridges writing at startup): the step continues from its
+			// saved index after a short wait, a few times, before the pass gives up for now.
+			if !isDBLocked(err) || attempt >= len(localRetries) {
+				break
+			}
+			wait := localRetries[attempt]
+			a.log.Info().Str("step", stepNames[p.Step]).Str("class", ErrClassDBLocked).Int("attempt", attempt+1).Dur("retry_in", wait).
+				Msg("GitHub people pass step hit a busy database; retrying")
+			a.setWait("the database is busy", a.opts.Now().Add(wait))
+			if serr := a.sleepFor(ctx, wait); serr != nil {
+				err = serr
+				break
+			}
 		}
 		s := a.cur()
 		if err != nil {
@@ -299,7 +333,9 @@ func (a *Account) PeoplePass(ctx context.Context) error {
 				a.log.Info().Str("step", s.Step).Int("index", p.Index).Int("total", p.Total).Int("requests", s.Requests).
 					Str("reason", a.waitState().Reason).Msg("GitHub people pass paused; continues where it stopped")
 			} else if ctx.Err() == nil {
-				a.log.Warn().Str("step", s.Step).Int("status", statusOf(err)).Str("retry", retryPlan(err)).Msg("GitHub people pass step failed")
+				class, msg := errClass(err)
+				a.log.Warn().Str("step", s.Step).Int("index", p.Index).Int("status", statusOf(err)).Str("class", class).Str("error", msg).
+					Str("retry", retryPlan(err)).Msg("GitHub people pass step failed")
 			}
 			return err
 		}
@@ -1476,8 +1512,11 @@ func (a *Account) stepCommits(ctx context.Context, p *passState, save func() err
 		if err != nil {
 			a.skipped(fmt.Sprint(statusOf(err)), 1)
 		}
-		id, _, ierr := a.opts.Store.EnsureIdentity(ctx, Network, j.login, "")
-		if ierr != nil {
+		var id int64
+		if ierr := a.retryLocal(ctx, func() (err error) {
+			id, _, err = a.opts.Store.EnsureIdentity(ctx, Network, j.login, "")
+			return err
+		}); ierr != nil {
 			return ierr
 		}
 		seen := map[string]bool{}
@@ -1500,8 +1539,11 @@ func (a *Account) stepCommits(ctx context.Context, p *passState, save func() err
 				continue
 			}
 			seen[email] = true
-			linked, err := a.addEmailKey(ctx, id, j.login, email)
-			if err != nil {
+			var linked bool
+			if err := a.retryLocal(ctx, func() (err error) {
+				linked, err = a.addEmailKey(ctx, id, j.login, email)
+				return err
+			}); err != nil {
 				return err
 			}
 			if linked {
@@ -1512,15 +1554,43 @@ func (a *Account) stepCommits(ctx context.Context, p *passState, save func() err
 		}
 		a.items(0, 1)
 		done[j.repo+"|"+j.login] = a.opts.Now().UnixMilli()
-		if err = a.save(ctx, commitsKey, done); err != nil {
-			return err
-		}
 		p.Index++
-		if err = save(); err != nil {
-			return err
+		// Progress is written in batches: fewer, shorter transactions beside the bridges' writes.
+		if p.Index%matchingBatch == 0 {
+			if err = a.saveMatching(ctx, done, save); err != nil {
+				return err
+			}
 		}
 	}
-	return nil
+	return a.saveMatching(ctx, done, save)
+}
+
+// matchingBatch is how many commit-email reads the matching step does between saves.
+const matchingBatch = 20
+
+func (a *Account) saveMatching(ctx context.Context, done map[string]int64, save func() error) error {
+	return a.retryLocal(ctx, func() error {
+		if err := a.save(ctx, commitsKey, done); err != nil {
+			return err
+		}
+		return save()
+	})
+}
+
+// retryLocal runs a local write again when the database is busy, with a short backoff (100 ms
+// doubling to 3 s, about 10 s in all), on top of the store's busy timeout.
+func (a *Account) retryLocal(ctx context.Context, f func() error) error {
+	wait := 100 * time.Millisecond
+	for attempt := 0; ; attempt++ {
+		err := f()
+		if !isDBLocked(err) || attempt >= 6 {
+			return err
+		}
+		if serr := a.sleepFor(ctx, wait); serr != nil {
+			return serr
+		}
+		wait = min(2*wait, 3*time.Second)
+	}
 }
 
 // ---- step 8: repositories GitHub was still computing ----

@@ -448,7 +448,9 @@ GitHub accounts have a **People from GitHub** block in their account settings (s
 - A full pass is due one interval after the last finished one (Daily, Weekly or Monthly), and runs
   whenever the account is connected, Graph and the source are on, and the [pacer](#pacing) has
   budget. **Manual** runs only on **Sync now**. A new account, or the source turned on, starts a
-  pass at once, and so does a token that just gained `read:org` and `read:user`.
+  pass at once, and so does a token that just gained `read:org` and `read:user`. After the core
+  starts, the runner first waits 90 seconds, so a resumed or due pass never joins the startup
+  burst of the bridges' database writes.
 - **Sync now** while a pass is running asks for nothing more: the running pass serves it, and the
   log says so. A settings change never cancels a running pass; it continues with the new settings.
 - The pass is incremental and resumable: every REST read is conditional (ETags; a `304` costs
@@ -478,7 +480,14 @@ name (the first 8 hex digits of a SHA-256).
   tenth, or the window's tenth) and how much of it is used; shorter waits are summed in the step.
   A rate limit below a fifth of its hourly limit is logged once per window.
 - **Errors:** every failed request with its HTTP status, its endpoint kind (`repo.contributors`,
-  `org.members`, `graphql`) and the retry plan.
+  `org.members`, `graphql`) and the retry plan; a failed step or pass with its error class
+  (`db_locked`, `ctx_canceled`, `http`, `network`, `decode` or `other`) and a short message that
+  names no one ("status 502", "bad JSON repo.commits", "database is locked").
+- **A busy database** (another writer, such as a bridge at startup, holding `most.db` past the busy
+  timeout) is local and passing: each write of the pass is retried a few times within about 10
+  seconds, a step that still fails continues from its saved place after 2 s, 5 s, 15 s, 30 s, 1 and
+  2 minutes, and only then does the pass stop, to be tried again 2 minutes later rather than in an
+  hour. The matching step saves its progress every 20 commit-email reads, in short transactions.
 - **State changes:** a pass queued, already running, paused (with why) and continued, resumed after
   a restart, and settings changed during a running pass.
 - The pass keeps the same summaries with its state, for the settings' **Details**.
