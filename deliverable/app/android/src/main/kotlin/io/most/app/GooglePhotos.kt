@@ -91,6 +91,56 @@ object GooglePhotos {
     }
 
     private var mediaObserver: ContentObserver? = null
+    private val indexedThisStart = AtomicBoolean(false)
+    private val indexing = AtomicBoolean(false)
+    /** A first pass that stopped with items left (the app went to the background, not charging). */
+    @Volatile private var indexPending = false
+    private val reindex = Runnable { app?.let { indexNow(it) } }
+
+    /**
+     * New photos on the phone (google-photos.md "When"): indexed 30 seconds after the last change
+     * while the app runs, and matched to Google Photos again while charging, 10 minutes after.
+     * Registered once photo access is granted.
+     */
+    fun watchMedia(context: Context) {
+        val c = context.applicationContext
+        if (mediaObserver != null || !mediaGranted(c)) return
+        mediaObserver = object : ContentObserver(main) {
+            override fun onChange(selfChange: Boolean) {
+                main.removeCallbacks(rematch)
+                main.postDelayed(rematch, 10 * 60_000L)
+                main.removeCallbacks(reindex)
+                main.postDelayed(reindex, 30_000L)
+            }
+        }.also {
+            c.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, it)
+            c.contentResolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, it)
+        }
+    }
+
+    /**
+     * One pass of the phone's own photo index, on the worker; does nothing without photo access or
+     * while a pass runs. A pass reads at most 300 new items; while more remain and the app is open
+     * or the phone charging, the next batch follows a few seconds later, so the first full pass
+     * finishes in the background of normal use without draining the battery (battery.md).
+     */
+    fun indexNow(context: Context) {
+        val c = context.applicationContext
+        app = c
+        if (!mediaGranted(c) || !indexing.compareAndSet(false, true)) return
+        worker.execute {
+            try {
+                val more = indexDevicePhotos(c)
+                val carryOn = more && (Notifications.appResumed || charging(c))
+                indexPending = more && !carryOn
+                if (carryOn) main.post { main.removeCallbacks(reindex); main.postDelayed(reindex, 5_000L) }
+            } catch (e: Exception) {
+                Log.w(TAG, "Indexing the phone's photos failed: ${e.javaClass.simpleName}")
+            } finally {
+                indexing.set(false)
+            }
+        }
+    }
     private val rematch = Runnable { app?.let { if (charging(it)) matchPhotos(it) } }
 
     private fun charging(c: Context): Boolean =
@@ -115,19 +165,10 @@ object GooglePhotos {
                     if ((e["imported"] as? JsonPrimitive)?.content == "true") matchPhotos(c)
                 }
             }
-            // New photos on the phone: matched again while charging, 10 minutes after the last change.
-            if (mediaGranted(c)) {
-                mediaObserver = object : ContentObserver(main) {
-                    override fun onChange(selfChange: Boolean) {
-                        main.removeCallbacks(rematch)
-                        main.postDelayed(rematch, 10 * 60_000L)
-                    }
-                }.also {
-                    c.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, it)
-                    c.contentResolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, it)
-                }
-            }
         }
+        watchMedia(c)
+        // The phone's own photos, whether or not Google Photos is set up: one pass per start.
+        if (indexedThisStart.compareAndSet(false, true) || indexPending) indexNow(c)
         if (t != null && observer == null) {
             observer = object : ContentObserver(main) {
                 override fun onChange(selfChange: Boolean) = schedule(10_000)
@@ -367,7 +408,6 @@ object GooglePhotos {
                 AndroidCore.ensureStarted(c)
                 AndroidCore.callBlocking("gphotos.match_local", buildJsonObject { put("images", JsonArray(images)) })
                 cropFaces(c)
-                indexDevicePhotos(c)
             } catch (e: Exception) {
                 Log.w(TAG, "Matching the phone's photos failed: ${e.javaClass.simpleName}")
             }
@@ -412,7 +452,8 @@ object GooglePhotos {
      * time, type, folder and, for pictures, the EXIF location (needs ACCESS_MEDIA_LOCATION). The
      * core rounds the location; nothing is copied and no place is logged.
      */
-    private fun indexDevicePhotos(c: Context) {
+    /** Reads one batch of new items; true when more remain. */
+    private fun indexDevicePhotos(c: Context): Boolean {
         val all = LinkedHashMap<String, Pair<Uri, Array<Any?>>>()
         for ((base, prefix) in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "i", MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "v")) {
             val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.MIME_TYPE,
@@ -429,8 +470,9 @@ object GooglePhotos {
         }
         val res = runCatching {
             AndroidCore.callBlocking("devicephotos.sync", buildJsonObject { put("ids", JsonArray(all.keys.map { JsonPrimitive(it) })) }) as? JsonObject
-        }.getOrNull() ?: return
-        val fresh = (res["new"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.take(300)
+        }.getOrNull() ?: return false
+        val pending = (res["new"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
+        val fresh = pending.take(300)
         val withLocation = ContextCompat.checkSelfPermission(c, Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
         val batch = ArrayList<JsonObject>()
         for (id in fresh) {
@@ -457,8 +499,7 @@ object GooglePhotos {
             }
         }
         if (batch.isNotEmpty()) runCatching { AndroidCore.callBlocking("devicephotos.add", buildJsonObject { put("photos", JsonArray(batch)) }) }
-        // More to read: the next run, while charging, carries on.
-        if (fresh.size >= 300) main.post { main.removeCallbacks(rematch); main.postDelayed(rematch, 60_000L) }
+        return pending.size > fresh.size
     }
 
     /** Matches again at most once a day, at start, when the user allowed photos. */

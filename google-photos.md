@@ -463,9 +463,14 @@ the Map and the suggestions below cover photos Google never tagged.
   is enough to place a photo on the map and to say two people were in the same place, and a precise
   point would say where the user lives. Nothing is copied, nothing leaves the phone, and no
   location is ever logged.
-- **When.** Incrementally in the background while the phone is charging: the app lists MediaStore,
-  the core says which items are new, and the app reads the EXIF of at most 300 new photos per run;
-  photos gone from the phone leave the index. Videos are indexed with their time and folder only.
+- **When.** Incrementally, on its own, whether or not Google Photos is set up: once each time the
+  app starts, as soon as photo access is granted, and 30 seconds after MediaStore reports new items
+  while the app runs. The app lists MediaStore, the core says which items are new, and the app reads
+  the EXIF of at most 300 new photos per batch; while more remain and the app is open or the phone
+  charging, the next batch follows a few seconds later, so the first full pass finishes without
+  running on battery in the background (a pass that stopped carries on at the next start or
+  return to the app). Photos gone from the phone leave the index. Videos are indexed with their time
+  and folder only.
 - **On the Map**, the Photos layer shows these photos too (once each: a phone photo that is also a
   Google Photos photo shows as the latter, with its people). The person filter keeps the photos the
   person is tagged in or was linked to.

@@ -44,7 +44,12 @@ class MainActivity : ComponentActivity() {
     private val gphotosFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> GooglePhotos.onFolderPicked(this, uri) }
     private val gphotosFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> GooglePhotos.onFilePicked(this, uri) }
     private val gphotosMedia = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (GooglePhotos.mediaGranted(this)) GooglePhotos.matchPhotos(this) else io.most.shared.CallHistoryHook.openAppSettings?.invoke()
+        if (GooglePhotos.mediaGranted(this)) {
+            // Access just granted: watch for new photos, index the phone's photos, match Google Photos.
+            GooglePhotos.watchMedia(this)
+            GooglePhotos.indexNow(this)
+            GooglePhotos.matchPhotos(this)
+        } else io.most.shared.CallHistoryHook.openAppSettings?.invoke()
     }
     // Asked only after a "Use phone calendar" tap (calendar-meetings.md).
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneCalendar.start(this) }
