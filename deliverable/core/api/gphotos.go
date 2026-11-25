@@ -421,6 +421,16 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		}
 		return map[string]any{"photos": list, "total": total}, ok, err
 
+	case "gphotos.people":
+		p, err := parse[struct {
+			Sort string `json:"sort"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		list, err := gphotos.PhotoPeople(c.ctx, c.Store, p.Sort)
+		return map[string]any{"people": list}, ok, err
+
 	case "gphotos.map_photos":
 		p, err := parse[struct {
 			PersonID int64 `json:"person_id"`

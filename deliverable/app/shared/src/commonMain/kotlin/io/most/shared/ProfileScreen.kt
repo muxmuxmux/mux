@@ -119,6 +119,8 @@ fun ProfileScreen(
     /** Opens Graph's map at a city, from About's On the map (graph.md "Map"). */
     onOpenMap: (String) -> Unit = {},
     onOpenPhotoMap: (city: String, personId: Long, name: String) -> Unit = { c, _, _ -> onOpenMap(c) },
+    /** Opens the person's photo timeline (google-photos.md "Photos with a person"). */
+    onOpenPhotos: (personId: Long, name: String) -> Unit = { _, _ -> },
 ) {
     var person by remember { mutableStateOf<PersonDetail?>(null) }
     var groups by remember { mutableStateOf<List<Conversation>>(emptyList()) }
@@ -257,7 +259,9 @@ fun ProfileScreen(
                                 GraphKeepRow(api, p.id)
                             }
                             // Photos with <name> (google-photos.md "Photos with a person").
-                            ProfileSection.Photos -> ProfileCard(section) { GPhotosPersonStrip(api, p.id, p.displayName) }
+                            ProfileSection.Photos -> ProfileCard(section, action = {
+                                TextButton(onClick = { onOpenPhotos(p.id, p.displayName) }) { Text("See all") }
+                            }) { GPhotosPersonStrip(api, p.id, p.displayName) }
                             ProfileSection.Places -> ProfileCard(section) {
                                 GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate == "photo_place" },
                                     onPhotoMap = { city -> onOpenPhotoMap(city, p.id, p.displayName) })
