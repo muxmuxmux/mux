@@ -246,8 +246,7 @@ fun importNotice(s: GPhotosStatus, passwordPart: Int = -1, passwordTotal: Int = 
             else -> base
         }
     }
-    val expired = s.exports.filter { it.expired }.map { it.id }.toSet()
-    s.parts.firstOrNull { it.state == "sign_in" && it.exportId.isNotBlank() && it.exportId !in expired }?.let {
+    gphotosSignInPart(s)?.let {
         return ImportNotice(ImportNoticeKind.SignIn, "Google Photos import paused", "Sign in again to continue", ongoing = false,
             exportId = it.exportId, conversationId = convOf(it.exportId), opensBrowser = true)
     }

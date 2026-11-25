@@ -333,6 +333,9 @@ Each account has a settings screen with:
   the account is logged out or in error. It names the state in words and says since when it holds.
 - A red badge also shows the network's error message, and says when the fix is to log in again.
 - A network that failed to start shows the failure on its Accounts card.
+- An account whose badge is red, or amber for more than 30 minutes, counts as failing: the hub's
+  "…" button shows a red dot and its **Accounts** entry the number of failing accounts (see
+  [views.md](views.md#failing-accounts)).
 - A Google Messages account is titled "Google Messages (SMS/RCS)", with "paired via" and the
   Google account as its subtitle, so it does not read as an email account.
 - A Slack account is named by its workspace, for example "Slack · Acme", without the user's email

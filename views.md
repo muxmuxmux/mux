@@ -243,11 +243,34 @@ Everything the hub shows is stored on the device, so opening the app never waits
   - **Incognito**, a toggle (below);
   - **Scheduled**, only while messages are scheduled (see
     [outbound.md](outbound.md#send-later));
-  - **Merge suggestions**, with their number ("Merge suggestions · 3"), only while there are open
-    merge suggestions (the same count as the suggestion cards on the [Merge suggestions page](#merge-suggestions-page)).
+  - **Merge suggestions**, only while there are open merge suggestions, with a green badge after
+    its name holding their number (the same count as the suggestion cards on the
+    [Merge suggestions page](#merge-suggestions-page)).
     Its icon is two lines joining into one. It opens the suggestion cards on their own page;
+  - **Accounts**, always, with the Accounts icon (two linked rings). It opens the
+    [Accounts page](login-and-health.md#accounts-page) directly, the same screen as Settings →
+    Accounts. While any account is [failing](#failing-accounts), it shows a red badge after its name
+    with the number of failing accounts;
   - **Settings** (see [Settings](#settings)).
-- The overflow button shows a small dot while suggestions are open.
+- The overflow button shows a small dot: red (the error colour) while any account is
+  [failing](#failing-accounts), otherwise green (the app's accent colour) while merge suggestions
+  are open. Red wins when both apply. Inside the menu each entry shows its own badge, in the
+  colour of the dot it explains: the red count on Accounts, the green count on Merge suggestions.
+
+#### Failing accounts
+
+An account is **failing** when the user has to act for it to work again, following the health
+badges of [login-and-health.md](login-and-health.md#account-health):
+
+- its badge is red: logged out, logged out by the network ("log in again" or "sign in again"), in
+  error, not set up, or its access off;
+- its badge has been amber (connecting, reconnecting or waiting for the network) for more than 30
+  minutes without a change, so a connection that stays down is not hidden;
+- it is Google Photos and an export that has not expired has a part waiting for the user to sign in
+  again (see [google-photos.md](google-photos.md#surviving-a-restart)).
+
+A short connecting or reconnecting spell, as when the network changes, is not failing, and neither
+is a green or grey badge (IRC paused while most is closed).
 - **Incognito** switches between the user's chosen receipt mode (Incognito or Manual) and Normal
   (see [Incognito](#incognito)). It is the word "Incognito" alone, after the app's incognito icon, a
   figure's hat and glasses, with a check mark at the end while it is on. What the chosen mode does is
