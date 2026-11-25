@@ -51,7 +51,11 @@ The login UI renders every part of a step that `most`'s connectors use:
   step on instagram.com, and hides its two username-and-password flows (see
   [chat-networks.md](chat-networks.md#instagram-p1)). LINE offers "QR code" first, then "Email and
   password", each followed by a PIN typed into the LINE app (see
-  [chat-networks.md](chat-networks.md#line-p1)). A network can also give a flow its own name, such
+  [chat-networks.md](chat-networks.md#line-p1)). Google Chat offers "Browser" first, a cookie step on
+  `chat.google.com`, then `most`'s own "Paste from a desktop browser", a masked step that takes a
+  request copied from a desktop browser's developer tools, a `Cookie` header or a JSON object of the
+  cookies; both carry its account warning (see [chat-networks.md](chat-networks.md#google-chat-p1)).
+  A network can also give a flow its own name, such
   as Slack's "Browser" for the connector's "Auth token & cookie".
 - A network can add a hint to one of its connector's steps, such as LinkedIn's note on its
   password step that LinkedIn may ask the user to verify it's them, or X's note on its passcode
@@ -69,8 +73,12 @@ The login UI renders every part of a step that `most`'s connectors use:
   body, because scripts are injected before the page exists. The values its promise resolves to fill
   their fields, which is how `special` sources such as a reCAPTCHA or OAuth token are read. If the
   promise rejects, the login shows the error until the next page starts loading.
-- When Google refuses to sign in inside the webview ("disallowed_useragent"), the step says so and
-  suggests going back and signing in another way, such as with an email address.
+- When Google refuses to sign in inside the webview ("disallowed_useragent", or its "This browser
+  or app may not be secure" page at `/signin/rejected`), the step says so and suggests going back
+  and signing in another way, such as with an email address, or for Google Chat, Paste from a
+  desktop browser.
+- A field read from the `User-Agent` request header gets the webview's own user agent, the one the
+  page was loaded with, because the webview may not show that header to the app.
 - A cookie step's `initial_cookies` are set before its URL loads.
 - When a cookie step asks for a desktop user agent, the webview also sends desktop client hints
   that match it: not mobile, the user agent's platform, and its Chrome version.
@@ -89,7 +97,8 @@ The login UI renders every part of a step that `most`'s connectors use:
   the phone site, with the webview's own user agent, or back as the desktop site. Switching drops
   the browser headers collected so far.
 - A cookie step shows `most`'s own one-line hint above the webview instead of the connector's
-  instructions, which bridges write for pasting cookies by hand.
+  instructions, which bridges write for pasting cookies by hand. A network's warning is shown there
+  too, such as Google Chat's that the session is the whole Google account's.
 - A cookie step is submitted once every required field has a value and the page URL matches
   `wait_for_url_pattern`. The user can also submit it by hand once every required field is present.
 - A step is submitted once at a time. While a submit is in flight, Continue is off and a second
@@ -183,6 +192,7 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Discord | QR code; Browser is listed second and Token (advanced) last | No password typed here; you approve it in the Discord app |
 | X | Browser, the only method, then the X Chat passcode | Signs in on x.com itself; nothing to copy |
 | LINE | QR code; Email and password is listed second | No password typed here; you approve it in the LINE app |
+| Google Chat | Browser; Paste from a desktop browser is listed second | Nothing to copy; you sign in on Google's own page |
 | Instagram | Browser (sign in on instagram.com), the only method | Least likely to be flagged; Instagram's own checks run on its page |
 | Gmail | App password, the only method | No Google Cloud project needed |
 | IRC | Bouncer (soju, ZNC); then Libera.Chat, OFTC and Other server | Keeps history while the phone sleeps |
@@ -194,7 +204,8 @@ from the core's network list (each flow has `recommended` and `reason`):
 The sheet repeats the network's warnings and notes (the Meta pacing rule for WhatsApp, Messenger and
 Instagram, the Google Messages
 pairing note, Signal's linking steps: Signal → Settings → Linked devices → Link a new device, up to 5
-linked devices)
+linked devices, Google Chat's warning that the session is the whole Google account's and to use a
+secondary account if there is one)
 and, when the network already has an account, that logging in the same account again replaces this
 device's link to it.
 

@@ -31,6 +31,7 @@ NETWORKS = {
     "discord": "discord",
     "x": "x",
     "line": "line",
+    "googlechat": "googlechat",
     "github": "github",
     "bitchat": "bitchat",
     "localsend": "localsend",

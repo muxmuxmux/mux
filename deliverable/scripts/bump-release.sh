@@ -5,14 +5,17 @@
 # branch-commit pin outside the release set: it keeps its pinned megadiscord commit, or moves to
 # DISCORD_COMMIT when given, and is rebuilt and tested with the rest. mautrix-twitter (X) is a
 # main-commit pin the same way: it keeps its pinned commit, or moves to TWITTER_COMMIT when given, and
-# so is Beeper's LINE connector (github.com/beeper/line), with LINE_COMMIT.
-# Usage: [DISCORD_COMMIT=<megadiscord commit>] [TWITTER_COMMIT=<main commit>] [LINE_COMMIT=<main commit>] bump-release.sh v0.2612.0
+# so are Beeper's LINE connector (github.com/beeper/line), with LINE_COMMIT, and the community Google
+# Chat connector (github.com/Deniel9204/mautrix-googlechat), with GOOGLECHAT_COMMIT.
+# Usage: [DISCORD_COMMIT=<megadiscord commit>] [TWITTER_COMMIT=<main commit>] [LINE_COMMIT=<main commit>]
+#        [GOOGLECHAT_COMMIT=<main commit>] bump-release.sh v0.2612.0
 set -eu
 TAG=${1:?usage: bump-release.sh <tag, e.g. v0.2612.0>}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DISCORD=${DISCORD_COMMIT:-$(sed -n 's#^go.mau.fi/mautrix-discord  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 TWITTER=${TWITTER_COMMIT:-$(sed -n 's#^go.mau.fi/mautrix-twitter  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 LINE=${LINE_COMMIT:-$(sed -n 's#^github.com/beeper/line  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
+GOOGLECHAT=${GOOGLECHAT_COMMIT:-$(sed -n 's#^github.com/Deniel9204/mautrix-googlechat  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")}
 cd "$ROOT/core"
 for r in whatsapp telegram meta gmessages linkedin slack signal; do
   go mod edit -require "go.mau.fi/mautrix-$r@$TAG"
@@ -40,6 +43,10 @@ fi
 # And Beeper's LINE connector's pinned main commit.
 if [ -n "$LINE" ]; then
   go get "github.com/beeper/line@$LINE"
+fi
+# And the community Google Chat connector's pinned main commit.
+if [ -n "$GOOGLECHAT" ]; then
+  go get "github.com/Deniel9204/mautrix-googlechat@$GOOGLECHAT"
 fi
 go mod tidy
 # mautrix-signal pins an exact libsignal release; build-libsignal.sh and the native section of
@@ -101,6 +108,12 @@ info() {
   echo "# names another."
   echo "# branch_pin: github.com/beeper/line main"
   info github.com/beeper/line
+  echo
+  echo "# Community connector, main-commit pin outside the release set (chat-networks.md \"Google Chat\"):"
+  echo "# Deniel9204/mautrix-googlechat (AGPL-3.0, pre-alpha). Its logins' cookies are kept in the secret"
+  echo "# store by most's core (core/loginseal). bump-release.sh keeps it unless GOOGLECHAT_COMMIT names another."
+  echo "# branch_pin: github.com/Deniel9204/mautrix-googlechat main"
+  info github.com/Deniel9204/mautrix-googlechat
   echo
   echo "# Community connector, outside the release set (xmpp.md \"XMPP\"): keplersj/mautrix-xmpp, kept at its"
   echo "# go.mod version; moving it is a deliberate step with its own build and tests. Its XMPP stack:"

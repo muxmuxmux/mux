@@ -29,6 +29,7 @@ import (
 	"most/core/graph"
 	"most/core/links"
 	"most/core/localmx"
+	"most/core/loginseal"
 	"most/core/networks"
 	"most/core/outbound"
 	"most/core/people"
@@ -98,7 +99,9 @@ type Core struct {
 	baseLevel zerolog.Level
 	logLevel  atomic.Int32 // the lowest zerolog.Level written to the log
 	db        *dbutil.Database
-	Store     *store.Store
+	// sealers keep sealed networks' login secrets out of db (data-model.md "Secrets").
+	sealers *loginseal.Registry
+	Store   *store.Store
 	// reads is the store over readDB, the read-only pool the hub's first-screen queries use, so
 	// writers queued on the shared pool (bridges catching up after a start) never delay them
 	// (architecture.md "The UI's reads").
@@ -237,15 +240,8 @@ func New(cfg Config) (*Core, error) {
 	}
 
 	var err error
-	c.db, err = dbutil.NewFromConfig("most", dbutil.Config{
-		PoolConfig: dbutil.PoolConfig{
-			// FULL sync: this file holds the networks' session keys, which must never be lost.
-			Type:         "sqlite3-fk-wal-fullsync",
-			URI:          "file:" + filepath.Join(cfg.DataDir, "most.db") + "?_txlock=immediate",
-			MaxOpenConns: 5,
-			MaxIdleConns: 2,
-		},
-	}, dbutil.ZeroLogger(c.log.With().Str("component", "db").Logger()))
+	c.sealers = loginseal.NewRegistry()
+	c.db, err = openDB(filepath.Join(cfg.DataDir, "most.db"), c.sealers, dbutil.ZeroLogger(c.log.With().Str("component", "db").Logger()))
 	if err != nil {
 		c.closeLog()
 		return nil, fmt.Errorf("open database: %w", err)
@@ -336,6 +332,28 @@ func (c *Core) openLog() error {
 // openReadPool opens the read-only pool on most.db that the UI's waited-on reads use
 // (architecture.md "The UI's reads"). In WAL mode its readers never wait for a writer, and having
 // their own connections they never queue behind writers waiting for the write lock.
+// openDB opens the shared database. Its connections pass user_login writes through sealers, which
+// keep sealed networks' login secrets in the secret store (data-model.md "Secrets").
+func openDB(path string, sealers *loginseal.Registry, logger dbutil.DatabaseLogger) (*dbutil.Database, error) {
+	// FULL sync: this file holds the networks' session keys, which must never be lost.
+	const driver = "sqlite3-fk-wal-fullsync"
+	raw, err := loginseal.Open(driver, "file:"+path+"?_txlock=immediate", sealers)
+	if err != nil {
+		return nil, err
+	}
+	db, err := dbutil.NewWithDB(raw, driver)
+	if err != nil {
+		_ = raw.Close()
+		return nil, err
+	}
+	db.Owner, db.Log = "most", logger
+	if err = db.Configure(dbutil.Config{PoolConfig: dbutil.PoolConfig{MaxOpenConns: 5, MaxIdleConns: 2}}); err != nil {
+		_ = raw.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
 func openReadPool(path string) (*sql.DB, error) {
 	db, err := sql.Open("sqlite3-fk-wal", "file:"+path+"?_query_only=true")
 	if err != nil {
@@ -490,6 +508,7 @@ func (c *Core) startBridge(networkID string) error {
 	settings := c.settings
 	c.mu.Unlock()
 	settings.MatrixPickleKey = c.matrixPickleKey
+	settings.Secrets = c.secrets
 
 	if need := h.net.NeedsConfig(&settings); need != "" {
 		c.setStartErr(h, "")
@@ -500,6 +519,11 @@ func (c *Core) startBridge(networkID string) error {
 	if err != nil {
 		c.setStartErr(h, err.Error())
 		return err
+	}
+	// A connector that seals its logins keeps their secrets in the secret store (data-model.md
+	// "Secrets"), from before the bridge first writes a login.
+	if s, ok := connector.(loginseal.Sealer); ok {
+		c.sealers.Set(networkID, s)
 	}
 	log := c.log.With().Str("network", networkID).Logger()
 	mx := localmx.New(networkID, networkID, c.Store, c.blobs, (*sink)(c), log)

@@ -62,6 +62,9 @@ Every identity records, per account, how `most` knows it (`identity_source`, see
 - LINE has no directory sync and is never searched live: its connector looks every search query up
   as a LINE ID and reloads the whole friends list, and LINE limits ID searches (see
   [chat-networks.md](chat-networks.md#line-p1)). LINE friends become identities as their chats sync.
+- Google Chat has no directory sync and no live search: its connector lists no contacts and has no
+  user search (see [chat-networks.md](chat-networks.md#google-chat-p1)). Google Chat users become
+  identities, with their email, as their chats sync.
 
 ## Sync modes
 

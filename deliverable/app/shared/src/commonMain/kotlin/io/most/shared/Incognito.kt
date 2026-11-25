@@ -269,6 +269,7 @@ fun networkReceiptNote(network: String): String = when (network) {
     "messenger" -> "Marks end-to-end encrypted chats read when you send in them."
     "telegram" -> "Shows you online and your last seen while most is connected."
     "gmessages", "matrix" -> "Reads go only through receipts, so every mode covers it."
+    "googlechat" -> "May show you active while most is connected, and may mark a chat read when you post in it."
     else -> "Follows the mode."
 }
 

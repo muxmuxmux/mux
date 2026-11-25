@@ -350,6 +350,9 @@ fun SignInSheet(net: NetworkInfo, hasAccount: Boolean, onDismiss: () -> Unit, on
                     "Only pair after you decided where Google Messages should run.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
             )
+            if (net.id == "googlechat") Text(
+                GoogleChatAccountWarning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            )
             if (net.id == "signal") Text(
                 "most links as one of your Signal devices, like Signal Desktop; Signal stays on your phone. " +
                     "On your phone, open Signal → Settings → Linked devices → Link a new device, and scan the code. " +

@@ -34,3 +34,10 @@ dir="$ROOT/third_party/beeper-line"
 git -C "$dir" fetch -q origin main
 git -C "$dir" -c advice.detachedHead=false checkout -q "$LINE"
 echo "beeper-line $(git -C "$dir" rev-parse HEAD)"
+# Google Chat is a main-commit pin (deps.lock "branch_pin"), not part of the release set.
+GOOGLECHAT=$(sed -n 's#^github.com/Deniel9204/mautrix-googlechat  *[^ ]*  *\([0-9a-f]\{40\}\) .*#\1#p' "$ROOT/deps.lock")
+dir="$ROOT/third_party/mautrix-googlechat"
+[ -d "$dir" ] || git clone -q "https://github.com/Deniel9204/mautrix-googlechat" "$dir"
+git -C "$dir" fetch -q origin main
+git -C "$dir" -c advice.detachedHead=false checkout -q "$GOOGLECHAT"
+echo "mautrix-googlechat $(git -C "$dir" rev-parse HEAD)"

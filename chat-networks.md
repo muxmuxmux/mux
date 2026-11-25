@@ -254,6 +254,9 @@ Some networks reveal activity on their own, and the Incognito page says so next 
 - **Google Messages** sends reads only through receipts, so the modes cover it fully.
 - **Matrix** reveals reads only through receipts too (public `m.read`, or `m.read.private` with
   Private read receipts on; see [matrix.md](matrix.md#messages)).
+- **Google Chat**'s connector does not declare implicit receipts, so bridgev2 sends none. Whether
+  Google Chat marks a chat read when the user posts in it, and shows the user as active while the
+  connector's event stream is open, is **[unverified]** (see [Google Chat](#google-chat-p1)).
 
 ## Networks and priorities
 
@@ -273,10 +276,10 @@ Some networks reveal activity on their own, and the Incognito page says so next 
 | **P1** | Instagram (DMs) | mautrix-meta's `igconnector` (mautrix-instagram) | Pure Go, in the module Messenger already uses; P1 at the user's request. Meta checkpoint risk, no E2EE. See below |
 | **P1** | IRC | `most`'s own `irc` connector (ergochat/irc-go) | Direct servers (Libera.Chat, OFTC, any other) or the user's bouncer (soju, ZNC); P1 at the user's request. See [irc.md](irc.md) |
 | **P1** | LINE | Beeper's `beeper/line` (one pinned `main` commit) | Pure Go, MIT; pulled forward from P3 at the user's request. One desktop-class session, unofficial-client risk. See below |
+| **P1** | Google Chat | Deniel9204/mautrix-googlechat (community, one pinned `main` commit) | Pure Go, AGPL; pulled forward from P3 at the user's request. The cookies are the whole Google account's session, kept only in the secret store; account-lock risk. See below |
 | **P1** | XMPP (Jabber) | keplersj/mautrix-xmpp (community, one pinned release) | Pure Go on mellium.im/xmpp; P1 at the user's request. No OMEMO yet. See [xmpp.md](xmpp.md) |
 | **P1** | Bonjour chat (link-local XMPP) | `most`'s own `bonjour` connector | mDNS and direct streams on the Wi-Fi, only while the app is open by default; P1 at the user's request. See [xmpp.md](xmpp.md#bonjour-chat) |
 | P3 | Google Voice | mautrix-gvoice | Needs Electron; maybe Mac-only with a bundled runtime |
-| P3 | Google Chat | — (not built) | No maintained connector; the account risk is too high. See below |
 | P3 | Teams | beeper/teams | Personal accounts only |
 
 ## Starting chats and groups
@@ -970,74 +973,138 @@ terms (see [safety.md](safety.md)).
 - Whether x.com signs in and stays signed in inside the phone's webview with the desktop user agent,
   and whether X asks for extra checks there, is **[unverified]** until the first login on the phone.
 
-## Google Chat (P3, not built)
+## Google Chat (P1)
 
-`most` has no Google Chat connector. A Google Chat login would hand a little-known connector the
-session of the user's main Google account, which also holds Gmail, Drive and everything else, and
-there is no maintained connector to justify that. This section records the options, checked on
-2026-11-24, and what would change the decision.
+Google Chat runs through a community connector, `github.com/Deniel9204/mautrix-googlechat`, a Go
+bridgev2 port of mautrix-googlechat under the AGPL-3.0, pulled forward from P3 at the user's
+request after he was told the account risks. `most`'s network ID is `googlechat` and its label is
+"Google Chat". The connector talks to Google Chat's private web API the way `chat.google.com` does
+(protobuf requests to its `/api/` endpoints and its WebChannel event stream), with the cookies of a
+signed-in browser session. Google offers no API for a personal account's chats: the official Google
+Chat API needs an OAuth client in the user's own Google Cloud project and serves Google Workspace
+accounts **[unverified for consumer accounts]**, so there is no sanctioned path. Those cookies are
+the session of the **whole Google account**, not just Chat, which is why the login warns and the
+cookies live only in the secret store.
 
-### Options
+### Why this connector
 
-| Option | State | Login | Embeddable? | Verdict |
-|---|---|---|---|---|
-| mautrix/googlechat `master` | Python (hangups-style client of the internal web API); last release v0.5.2 (2024-07), last commit 2025-07. A Beeper fix branch to the Python code was pushed 2026-04 | Cookies | No: Python | Not usable |
-| mautrix/googlechat `megabridge` | Go bridgev2 port, unreleased, stale since 2025-04-30. Its licence exceptions cover only Beeper and Element | Cookies | Would build, but abandoned | Not usable |
-| Deniel9204/mautrix-googlechat | Go bridgev2, AGPL-3.0, one main author (215 of 245 commits), started 2026-07-14, release v0.2609.2, last push 2026-10-28, self-described "pre-alpha". Not a mautrix or Beeper project | Five cookies from `chat.google.com` (`COMPASS`, `SSID`, `SID`, `OSID`, `HSID`) through bridgev2's cookie step, plus the browser's User-Agent | Yes: its packages build unchanged on `most`'s mautrix-go v0.33.0 and go.mau.fi/util v0.11.1 with `-tags goolm` (one test file does not compile against v0.33.0) | Technically possible; rejected for account risk and maintenance, below |
-| Google Chat API (official) | Supported REST API | OAuth client in the user's own Google Cloud project; per Google's documentation it serves Google Workspace (Business or Enterprise) accounts, not consumer Gmail **[unverified for consumer accounts]**; live events need the Workspace Events API with Pub/Sub, or polling | n/a | Rejected: `most` has no Google OAuth (see [email.md](email.md)), it needs a cloud project the user creates, and it likely cannot see a consumer account at all |
-| Gmail notification emails | Google Chat can email unread messages to the account's Gmail, which `most` already syncs | None beyond Gmail | n/a | The only zero-risk path; see below |
+Checked again on 2026-11-24:
 
-### Why the community connector is not embedded
+| Option | State | Verdict |
+|---|---|---|
+| mautrix/googlechat `master` | Python (a hangups-style client); last release v0.5.2 (2024-07), last commit 2025-07 | Not usable: Python cannot run in the core |
+| mautrix/googlechat `megabridge` | Go bridgev2 port, unreleased, no commit since 2025-04-30 | Abandoned |
+| Deniel9204/mautrix-googlechat | Go bridgev2, AGPL-3.0, one main author, started 2026-07; release v0.2609.2 (2026-09-30), last commit 2026-10-28; self-described pre-alpha; 17 stars, one fork with no commits of its own, two open feature requests (presence, slash commands) and no open bug reports. Not a mautrix or Beeper project | **Chosen**: the only maintained Go connector, and it builds unchanged on the release set |
+| Beeper | Google Chat only in Beeper's cloud (see [plan/beeper-chesly-features.md](plan/beeper-chesly-features.md)); no published connector | Not available |
+| Gmail notification emails | Google Chat can email unread messages to Gmail | Read-only, no replies; not built |
 
-- **Blast radius.** `SID`, `HSID`, `SSID` and `OSID` are `.google.com` session cookies: whoever
-  holds them can act as the whole Google account, not just Chat. The connector would keep them in
-  its login metadata, and 65,000 lines of young, single-author code would run with them. A bad
-  release, a bug that logs them, or a compromise of the author's repository would expose the user's
-  main account. Pinning a commit limits sudden changes but not that exposure, and reviewing the
-  code is a large job.
-- **Ban and lock risk.** The connector talks to Google's private web API from Go's HTTP stack, with
-  Go's TLS fingerprint, under a Chrome User-Agent, from cookies minted in a different client (the
-  webview). Google watches for session cookies replayed from another client and may sign the
-  session out, ask for re-verification or lock the account **[unverified how strictly for Chat
-  traffic]**. Losing or locking this account would cost far more than Chat is worth. The connector's
-  own guide warns that Google can invalidate cookie logins early and that a browser session still
-  in use rotates the cookies and logs the bridge out.
-- **The webview login is doubtful.** Google blocks sign-in in some embedded browsers ("This browser
-  or app may not be secure"); the connector's own code notes that forcing a desktop User-Agent onto
-  a webview trips that block. Whether `accounts.google.com` signs in inside the phone's webview, as
-  the Meta and LinkedIn cookie steps do, is **[unverified]**, and the test would need a real login to
-  the main account.
-- **Maintenance.** The upstream mautrix port is abandoned; Beeper runs Google Chat only in its
-  cloud (see [plan/beeper-chesly-features.md](plan/beeper-chesly-features.md)). The community port
-  is three months old, pre-alpha and depends on one person. Every other connector in `most` comes
-  from mautrix's monthly release set or a pinned mautrix branch commit.
-- `most` does not reverse-engineer Google's private protocol itself.
+### The pin
 
-### Recommendation
+`deps.lock` pins one commit of `main` beside the monthly release set, like LINE's (see
+[architecture.md](architecture.md)): `5eeada1` (2026-10-28), which is release v0.2609.2 plus three
+commits that change only docs and comments. It
+asks for mautrix-go v0.31.0 and go.mau.fi/util v0.10.1 and builds unmodified on the release set's
+v0.33.0 and v0.11.1 with `-tags goolm`; it adds no other module. `bump-release.sh` keeps it unless
+`GOOGLECHAT_COMMIT` names another, and `fetch-sources.sh` checks it out for reading. The connector is
+used unmodified; `most` wraps it in its own `GoogleChatConnector` for the paste flow and the secret
+store, and it needs nothing `localmx` lacked.
 
-- Do not build a Google Chat connector now.
-- If Google Chat matters to the user, the next step is the read-only Gmail path below, which needs
-  no new login and touches no Google API beyond the Gmail IMAP `most` already uses.
-- Revisit a connector only if mautrix or Beeper publishes a maintained Go bridgev2 Google Chat
-  connector (for example a released `megabridge`), and then only with a separate Google account the
-  user can afford to lose, never the main one, after the user approves a first login test.
+### Login
 
-### Read-only path through Gmail (proposed, not built)
+- **Flows**, in this order:
+  - **Browser** (recommended): the connector's cookie step on `chat.google.com` in the webview. The
+    user signs in on Google's own page; when `chat.google.com` opens, the step reads the five
+    session cookies the connector needs (`COMPASS` and `OSID` from `chat.google.com`, `SID`, `HSID`
+    and `SSID` from `.google.com`) and submits. The step sets no user agent, so the webview keeps
+    its own: the connector's author found that a forced desktop user agent on a webview is the
+    fingerprint mismatch that trips Google's "This browser or app may not be secure" block, and
+    mautrix-gmessages leaves its Google step the same way. The webview passes its own user agent as
+    the connector's optional `user_agent` field, so the connector replays the session under the
+    browser that created it (it rewrites the Chrome version to a current one). `most` does nothing
+    else to hide that it is a webview beyond what every cookie step does (no `X-Requested-With`
+    header).
+  - **Paste from a desktop browser**: `most`'s own step, for when Google refuses the webview. On a
+    computer, the user opens a private window, signs in at `chat.google.com`, copies any request to
+    it from the developer tools with **Copy as cURL (bash)**, and closes the window without signing
+    out; a browser session that stays in use rotates the cookies and signs `most` out. The step
+    takes the copied command, a `Cookie` header, or a JSON object of the cookies (also a cookie
+    editor's array of names and values), plus an optional user agent, which a cURL command already
+    carries. The text is masked like a password. The step asks the user to move it to the phone
+    without leaving a copy in a chat or a cloud clipboard, and to clear the clipboard afterwards. It
+    hands the cookies to the connector's own cookie login unchanged.
+- **Whether Google lets the phone's webview sign in is [unverified]**: Google refuses sign-in in
+  embedded browsers it detects, and Android's webview names itself in its user agent. When Google
+  shows its "This browser or app may not be secure" page (`/signin/rejected`) or
+  `disallowed_useragent`, the step says so above the page and suggests going back to the paste
+  flow. Whether `chat.google.com` serves its web client to a phone's user agent, rather than a page
+  pointing to the app, is also **[unverified]**; when every cookie is present but the page never
+  reaches `chat.google.com`, Continue submits by hand.
+- **The warning:** the sign-in sheet and both steps say that signing in gives `most` the session of
+  the whole Google account, that whoever holds these cookies can use Gmail, Drive and everything
+  else, that `most` keeps them only on this device in its secret store, that Google may sign the
+  session out, ask the user to verify it's them, or lock the account, and to use a secondary Google
+  account if the user has one.
+- The connector checks the cookies with Google (`/mole/world` for the XSRF token, then
+  `get_self_user_status`) and keys the login by the account's Google ID. A refused cookie set comes
+  back as the connector's "Those cookies don't seem to be valid" on the step, and a missing cookie
+  is named before anything is sent.
+- **The cookies are kept only in the secret store**, under `googlechat/<login ID>/cookies` (see
+  [data-model.md](data-model.md#secrets)). The connector keeps them in its login metadata, which
+  bridgev2 writes to the database, so the core's database connection seals every `user_login`
+  write of Google Chat (`core/loginseal`): the cookies are taken out of the metadata and written to
+  the secret store, and the row is written without them. A write of an unknown shape to a sealed
+  network's login is refused rather than written. When the login loads, the cookies are put back
+  in memory before the connector reads them. The connector saves its login on every event (its
+  catch-up watermark) and its full cookie jar after every connect, so the secret store is written
+  only when the cookies change. Deleting the login deletes its entry. Without an open secret store,
+  no Google Chat login starts. The diagnostic log never holds the cookies: the redactor masks
+  Google's session cookies by name (`SID`, `HSID`, `SSID`, `OSID`, `APISID`, `SAPISID`, `LSID`,
+  `SIDCC`, `COMPASS`, `__Secure-*`, `__Host-*`) in cookie strings and as keys.
+- **Removing the account** deletes the cookies on this device. The connector has no remote logout,
+  so the session stays valid at Google until it expires or the user signs it out in the Google
+  Account under Security → Your devices; the network settings page says how.
+- **Several accounts** are several logins, one per Google account.
 
-Google Chat sends email notifications for messages left unread for a while, when the account's
-Chat notification settings allow it **[unverified: sender, subject, delay and body format]**. These
-arrive in a Gmail account `most` already syncs. `most` could show them as Google Chat
-conversations, pointer-only:
+### Sync, history and pacing
 
-- a notification email from Google Chat's sender becomes an item in a Google Chat conversation keyed
-  by the space or person it names, not an email thread;
-- the item shows the sender and the text the email carries, and an **Open in Google Chat** action
-  that opens the link in the email (the Google Chat app or `chat.google.com`);
-- there is no reply, reaction or read sync: replying needs Google Chat itself.
+- At login the connector syncs the **10** most recently active chats (its default is 20), and each
+  new chat loads at most **20** messages of history (the shared limit is 50). After a reconnect it
+  replays what it missed through `catch_up_user` from its stored watermark, at most 100 pages, and
+  bridgev2 catches up at most **100** messages per chat (shared: 500). Thread replies get no
+  history of their own and there is no background backfill queue.
+- The connector has no request pacing of its own, and `most` cannot add one without changing it.
+  It retries rate limits (HTTP 429, honouring `Retry-After`) and server errors with an exponential
+  backoff, never retries a message create after a server error, backs a broken event stream off
+  from 4 seconds to 60, and after a fatal session error waits 5 minutes, growing to an hour, before
+  trying again. `most` sends only what the user sends.
+- Link chips' media (a GIF, a preview image) come from third-party sites, so the connector fetches
+  them only with **Fetch link previews** on (see [Link previews](#link-previews)).
+- **Health:** the connector keeps its own event stream and reports a dead session as bad
+  credentials, so it has no wake check. When Google ends the session, the account turns red with
+  "log in again". Whether the session survives Android's Doze and network changes without a wake
+  check is **[unverified]** until the first login on the phone.
 
-Before any code depends on it, the user forwards or exports one such notification email (with the
-content removed) so its sender, headers, link format and body structure can be checked; the parser
-is then tested with fakes built from that structure, never with real messages.
+### Conversations, identities and capabilities
+
+- **Conversations:** a DM is a `dm` conversation, keyed by the space Google gives it; group DMs and
+  spaces are groups. An invitation to a space arrives as a chat without history; nothing accepts it
+  but the user. How it shows in Requests is **[unverified]**.
+- **Identities** are Google users, keyed by their Google ID and named by their Google name, without
+  the connector's " (Google Chat)" suffix. Each carries the user's email, so Google Chat identities
+  join persons by that exact key.
+- **Directory and search:** the connector lists no contacts and has no user search, so there is no
+  directory sync and people search never reaches it. New 1:1 chats start only on the user's tap,
+  with identities `most` already has.
+- **Capabilities** come from the connector: text with formatting and mentions, replies, edits,
+  deletes, reactions, read receipts, typing, media both ways, renaming spaces and changing their
+  description, and per-chat mute, which reaches Google Chat. **Delete chat leaves the space** (or
+  hides the DM) on Google Chat, then removes it here; deleting it for everyone is refused.
+- **Blasts and broadcasts never send on Google Chat** (see [outbound.md](outbound.md#ban-safety)).
+- **Receipts and typing** follow the receipt policy (see [Incognito](#incognito)). Whether Google
+  Chat shows the user as active while the event stream is open, and whether sending a message marks
+  the chat read, is **[unverified]**.
+- **Cost on the phone:** the connector grows the arm64 `libmost.so` by about 2.3 MB (139.9 MB to
+  142.2 MB in the first build with it).
 
 ## LINE (P1)
 
