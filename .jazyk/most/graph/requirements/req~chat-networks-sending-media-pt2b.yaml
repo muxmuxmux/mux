@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-pt2b
+statement: A received GIF is recognized as a looping video marked `fi.mau.gif`, `fi.mau.loop` or `fi.mau.autoplay`, or an image of type `image/gif`.
+entities:
+- ent:core
+- ent:item
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: A received GIF is a looping video marked `fi.mau.gif`, `fi.mau.loop` or `fi.mau.autoplay`, or an image of type `image/gif`.

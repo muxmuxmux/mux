@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-albums-yj19
+statement: A caption on the first or the last photo or video does not break an album, and nor does a WhatsApp album notice just before it.
+entities:
+- ent:most
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/albums
+  quote: |-
+    A caption on
+    the first or the last does not break an album, and nor does a WhatsApp album notice just before it.

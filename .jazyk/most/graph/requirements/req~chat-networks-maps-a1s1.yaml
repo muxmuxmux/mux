@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-maps-a1s1
+statement: The map picker and the location previews draw OpenStreetMap's standard raster tiles (`tile.openstreetmap.org`) in the app's own small map view.
+entities:
+- ent:ui
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/maps
+  quote: The map picker and the location previews draw OpenStreetMap's standard raster tiles (`tile.openstreetmap.org`) in the app's own small map view.

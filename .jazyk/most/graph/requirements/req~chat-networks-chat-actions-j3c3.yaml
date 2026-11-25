@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-chat-actions-j3c3
+statement: Delete chat uses `com.beeper.delete_chat` and reaches the network on WhatsApp, Telegram, Messenger, Google Messages and LinkedIn, and stays on this device on Slack and Discord.
+entities:
+- ent:most
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/chat-actions
+  quote: '| Delete chat | `com.beeper.delete_chat` | network | network | network | network | network | this device | this device |'

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-albums-mkk8
+statement: The pinned WhatsApp connector passes an album on as a notice ("Sent an album with 3 images:") followed by the photos and videos as separate messages, without bridging the link from each to the album.
+entities:
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/albums
+  quote: |-
+    **WhatsApp** sends an album as a notice ("Sent an album with 3 images:") followed by the photos and
+      videos as separate messages; the link from each to the album is not bridged.

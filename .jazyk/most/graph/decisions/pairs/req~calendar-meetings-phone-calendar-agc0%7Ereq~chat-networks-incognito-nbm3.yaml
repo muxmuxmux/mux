@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:calendar-meetings-phone-calendar-agc0~req:chat-networks-incognito-nbm3
+verdict: consistent
+statements:
+  req:calendar-meetings-phone-calendar-agc0: 17c1243c081974a6
+  req:chat-networks-incognito-nbm3: 40b5bf6e29889690

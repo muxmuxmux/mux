@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-incognito-n7pj
+statement: '**Send read receipt now**, from the chat''s banner, sends a receipt for that chat once, whatever the mode, and only on an explicit tap.'
+entities:
+- ent:ui
+- ent:conversation
+- ent:incognito-mode
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/incognito
+  quote: '**Send read receipt now**, from the chat''s banner, sends a receipt for that chat once, whatever the mode. It is always an explicit tap.'

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-networks-and-cyt9
+statement: Bonjour chat (link-local XMPP) is a P1 chat network through `most`'s own `bonjour` connector, using mDNS and direct streams on the Wi-Fi, only while the app is open by default.
+entities:
+- ent:bridge-connectors
+- ent:most
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/networks-and-priorities
+  quote: '| **P1** | Bonjour chat (link-local XMPP) | `most`''s own `bonjour` connector | mDNS and direct streams on the Wi-Fi, only while the app is open by default; P1 at the user''s request. See [xmpp.md](xmpp.md#bonjour-chat) |'

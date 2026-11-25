@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-w7xt
+statement: Right now shows, for each account that needs a connection check, its network, account and interval with its reason.
+entities:
+- ent:battery-background-page
+- ent:account
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '- Per account that needs a check: its network, account and interval with its reason.'

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-incognito-v5x0
+statement: In Manual read receipt mode, opening a chat leaves it unread and the read receipt is sent only with **Mark as read**.
+entities:
+- ent:incognito-mode
+- ent:conversation
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/incognito
+  quote: '| **Manual** | leaves it unread | sent only with **Mark as read** |'

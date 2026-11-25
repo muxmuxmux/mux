@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-pdtp
+statement: A GIF is sent as `m.video` with `fi.mau.gif` (MP4), or as `m.image` (`image/gif`) where the network takes it, with the picked file.
+entities:
+- ent:core
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: '| GIF | `m.video` with `fi.mau.gif` (MP4), or `m.image` (`image/gif`) where the network takes it | the picked file |'

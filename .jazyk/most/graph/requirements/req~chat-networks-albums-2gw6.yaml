@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-albums-2gw6
+statement: '`most` groups albums itself: at least two photos or videos in a row in one conversation, from one sender, each within 60 seconds of the one before, with no other message between them.'
+entities:
+- ent:most
+- ent:conversation
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/albums
+  quote: |-
+    So `most` groups them itself: at least two photos or videos in a row in one conversation, from one
+    sender, each within 60 seconds of the one before, with no other message between them.

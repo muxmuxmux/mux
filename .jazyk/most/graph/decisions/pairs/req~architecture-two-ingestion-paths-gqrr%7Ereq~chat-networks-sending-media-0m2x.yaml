@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-two-ingestion-paths-gqrr~req:chat-networks-sending-media-0m2x
+verdict: consistent
+statements:
+  req:architecture-two-ingestion-paths-gqrr: 9f4235ba3cd0196e
+  req:chat-networks-sending-media-0m2x: 579fb9926941390e

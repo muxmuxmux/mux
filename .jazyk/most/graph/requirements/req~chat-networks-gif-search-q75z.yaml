@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-gif-search-q75z
+statement: The user obtains a Giphy key themselves by signing in at developers.giphy.com, creating an "API" app and copying its key; the free tier is enough for one person.
+entities:
+- ent:most
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/gif-search
+  quote: |-
+    To get a key, the user signs in at developers.giphy.com, creates an "API" app, and
+    copies its key; the free tier is enough for one person.

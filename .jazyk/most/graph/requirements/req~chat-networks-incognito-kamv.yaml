@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-incognito-kamv
+statement: Whether Google Chat marks a chat read when the user posts in it, and shows the user as active while the connector's event stream is open, is unverified and must be checked before code depends on it.
+entities:
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/incognito
+  quote: Whether Google Chat marks a chat read when the user posts in it, and shows the user as active while the connector's event stream is open, is **[unverified]** (see [Google Chat](#google-chat-p1)).

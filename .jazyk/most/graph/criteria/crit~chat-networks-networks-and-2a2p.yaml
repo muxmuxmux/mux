@@ -9,3 +9,4 @@ provenance:
     from:
     - req:chat-networks-networks-and-ky11
     reasoning: P2 absent from MVP.
+stale: true

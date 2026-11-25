@@ -1,0 +1,19 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-70x9
+statement: Where no usable mautrix connector exists for a network, most writes its own bridgev2 connector in the core, such as those for Reddit, IRC, Matrix and Bonjour chat.
+entities:
+- ent:most
+- ent:core
+- ent:bridge-connectors
+edges:
+- a: ent:core
+  b: ent:bridge-connectors
+  type: composition
+sources:
+- doc: chat-networks.md
+  section: /chat-networks
+  quote: |-
+    Where no usable connector exists,
+    `most` writes its own bridgev2 connector in the core, such as Reddit's (see [Reddit](#reddit-p1)) and
+    IRC's (see [irc.md](irc.md)), Matrix's (see [matrix.md](matrix.md)) and Bonjour chat's (see [xmpp.md](xmpp.md#bonjour-chat)).

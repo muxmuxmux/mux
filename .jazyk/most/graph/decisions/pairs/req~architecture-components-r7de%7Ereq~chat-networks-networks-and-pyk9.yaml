@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-components-r7de~req:chat-networks-networks-and-pyk9
+verdict: consistent
+statements:
+  req:architecture-components-r7de: 5c9b63c825d4ec67
+  req:chat-networks-networks-and-pyk9: 58a481e72f1d1c26

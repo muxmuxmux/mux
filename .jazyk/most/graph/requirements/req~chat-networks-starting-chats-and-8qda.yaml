@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-starting-chats-and-8qda
+statement: For Google Messages the 1:1 chat identifier is the identity's phone number, because Google Messages user IDs are per-login participant IDs.
+entities:
+- ent:core
+- ent:google-messages-connector
+- ent:identity
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/starting-chats-and-groups
+  quote: Google Messages user IDs are per-login participant IDs, so for Google Messages the identifier is the identity's phone number.

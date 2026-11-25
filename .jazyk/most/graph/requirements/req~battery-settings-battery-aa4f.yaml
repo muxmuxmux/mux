@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-aa4f
+statement: The System part shows the background checks with their state, passing ones included, such as the battery exemption and Samsung's Never sleeping apps.
+entities:
+- ent:battery-background-page
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '4. **System:** the background checks (see [login-and-health.md](login-and-health.md#background-checks-android)) with their state, passing ones included: the battery exemption, Samsung''s Never sleeping apps and the rest.'

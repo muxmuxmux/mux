@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-gif-search-c3pr
+statement: Without a Giphy key, the picker's GIFs tab offers the GIFs the user has received.
+entities:
+- ent:most
+- ent:ui
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/gif-search
+  quote: |-
+    Without a key, the tab offers the GIFs the user
+    has received.

@@ -1,7 +1,7 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:chat-networks-networks-and-s436
-statement: X (P3, mautrix-twitter) supports XChat E2EE.
+statement: X (Twitter) DMs are a P1 chat network through mautrix-twitter at one pinned `main` commit, pure Go with X Chat end-to-end encryption, pulled forward from P3 at the user's request, with suspension risk.
 entities:
 - ent:bridge-connectors
 sources:

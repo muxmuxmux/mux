@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-7v6e
+statement: On a network that allows one reaction per person, a new reaction replaces the user's previous one, and bridgev2 redacts the old reaction itself.
+entities:
+- ent:most
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: |-
+    - On a network that allows one reaction per person, a new reaction replaces the user's previous
+      one; bridgev2 redacts the old reaction itself.

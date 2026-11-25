@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-32qe
+statement: Background features lists GitHub, message requests and the contact directory, as polls.
+entities:
+- ent:battery-background-page
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '- GitHub, message requests and the contact directory (polls);'

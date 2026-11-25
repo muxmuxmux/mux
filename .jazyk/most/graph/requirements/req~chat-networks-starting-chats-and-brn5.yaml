@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-starting-chats-and-brn5
+statement: 'What each network supports for starting chats and groups comes from the connector: whether its login client implements the interface, and the `Provisioning` capabilities in `GetCapabilities()` (`CreateDM`, and per group type the participant minimum and maximum and whether a name is required).'
+entities:
+- ent:core
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/starting-chats-and-groups
+  quote: 'What each network supports comes from the connector: whether its login client implements the interface, and the `Provisioning` capabilities in `GetCapabilities()` (`CreateDM`, and per group type the participant minimum and maximum and whether a name is required).'

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-hf4w
+statement: Background features lists Graph's Telegram stories (every 45 min) and birthdays (every 7 h).
+entities:
+- ent:battery-background-page
+- ent:graph
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '- Graph''s Telegram stories (every 45 min) and birthdays (every 7 h);'

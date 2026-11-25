@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-incognito-b7gz
+statement: Messenger marks a chat read when the user sends anything in end-to-end encrypted chats, but not in normal chats.
+entities:
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/incognito
+  quote: '**Messenger** does the same in end-to-end encrypted chats, but not in normal chats.'

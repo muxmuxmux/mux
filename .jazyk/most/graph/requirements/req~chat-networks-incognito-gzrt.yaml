@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-incognito-gzrt
+statement: In Manual mode a chat stays unread until the user taps **Mark as read**, which clears the unread count and sends the receipt together.
+entities:
+- ent:incognito-mode
+- ent:conversation
+transition:
+  subject: ent:conversation
+  from: unread
+  to: read
+  trigger: user taps Mark as read
+  guard: Manual mode
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/incognito
+  quote: In **Manual** mode a chat stays unread until the user taps **Mark as read**, which clears the unread count and sends the receipt together.

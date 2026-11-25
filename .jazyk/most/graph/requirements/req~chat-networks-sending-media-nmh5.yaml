@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-nmh5
+statement: A photo (camera or gallery) is sent as `m.image` with the caption in `body` and a `filename`, as JPEG or the picked file.
+entities:
+- ent:core
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: '| Photo (camera or gallery) | `m.image`, caption in `body` with `filename` | JPEG or the picked file |'

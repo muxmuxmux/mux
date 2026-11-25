@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-live-location-972t
+statement: Sharing a live location is the only feature that reads the phone's position repeatedly, and it does so only while the user has a share running.
+entities:
+- ent:most
+sources:
+- doc: battery.md
+  section: /battery/live-location
+  quote: 'Sharing a live location ([location-sharing.md](location-sharing.md#sending)) is the one feature that reads the phone''s position repeatedly, and only while the user has a share running:'

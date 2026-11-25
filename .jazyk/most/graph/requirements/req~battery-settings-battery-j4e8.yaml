@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-j4e8
+statement: Right now shows Nearby features status, either a countdown such as "App closed 1 min ago → nearby features stop in 2 min" or whether they are on or off.
+entities:
+- ent:battery-background-page
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '- **Nearby features:** "App closed 1 min ago → nearby features stop in 2 min", or whether they are on or off.'

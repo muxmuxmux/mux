@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-bg1v
+statement: A chat whose own room features are unavailable (its account is not connected) or list nothing falls back to the network's 1:1 features the same way.
+entities:
+- ent:core
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: The same applies to a chat whose own features are unavailable (its account is not connected) or list nothing.

@@ -233,6 +233,10 @@ coverage:
     state: covered
     note: Not a calendar app (req:calendar-meetings-9www); event appears in conversation with its people (14pt); enters inbox shortly before start (gwc6); no agenda/upcoming/day grid/RSVP screens (1mhy); items deduplicate into activities (b3pe); phone calendar P1 (deqc); Google Calendar API and Zoom P2 (1htg); Zoom plan on hold (tfpf).
     claimedBy: g6
+  /calendar-and-meetings/google-calendar-api-deferred:
+    state: covered
+    note: 'Deferral: new requirement (deferred indefinitely); phone provider: new requirement on Android Calendar Source; worth-building condition: req:calendar-meetings-google-ardd; "When it is built:" lead-in is carried by the item requirements; several accounts: v1me; own project/OAuth client: v8gs; scopes: f0d8; consent screen steps: 0xzg; sync: j29f; recurrence window: j7vd; storage: 4g3b.'
+    claimedBy: g21
   /calendar-and-meetings/phone-calendar-on-android-p1:
     state: covered
     note: 'Every sentence extracted: intro (wdyv, mwj7), Access (t1hp, kbsh, aak1), Accounts (bqj5, 2m2d, 5ymy), Which calendars (p3d8, 62ww, 5pth), Window (wj8f, qgq7, 1jsg), When it syncs (ekp5 and the core-dedup requirement).'
@@ -265,3 +269,7 @@ coverage:
     state: covered
     note: 'EventKit maccalendar source behaving like Android: req:calendar-meetings-phone-calendar-gr76; every Mac Calendar account without Google sign-in: -p7ca.'
     claimedBy: g1
+  /calendar-and-meetings/zoom-p2:
+    state: covered
+    note: 'Several accounts: 39q1; OAuth app per account: 4b9p; not on Marketplace: trrt; polling: y65v; paid plan unverified: p1sd; dedup: 0hh2. The plan/zoom.md sentence is navigation only.'
+    claimedBy: g21

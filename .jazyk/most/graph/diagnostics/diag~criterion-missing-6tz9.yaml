@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:criterion-missing-6tz9
+rule: criterion-missing
+severity: warning
+subjects:
+- req:chat-networks-starting-chats-and-rjqm
+message: req:chat-networks-starting-chats-and-rjqm has no acceptance criterion; bind waits for one (derive-criteria writes them)

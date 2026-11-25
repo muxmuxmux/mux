@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-70t3
+statement: Because Telegram's connector reports no edit age limit but Telegram allows edits for 48 hours, the core applies a 48-hour edit limit on Telegram.
+entities:
+- ent:core
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: |-
+    Telegram's
+      connector reports no age limit, but Telegram lets users edit their messages for 48 hours, so the
+      core applies 48 hours there.

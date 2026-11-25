@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-incognito-wagz
+statement: The receipt policy is set on the Incognito page and kept in the core's settings.
+entities:
+- ent:incognito-mode
+- ent:ui
+- ent:core
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/incognito
+  quote: It is set on the Incognito page (see [views.md](views.md#incognito)) and kept in the core's settings.

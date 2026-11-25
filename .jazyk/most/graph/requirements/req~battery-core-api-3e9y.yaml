@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-core-api-3e9y
+statement: The core publishes a `nearby.visible` event carrying the shared nearby signal.
+entities:
+- ent:api
+sources:
+- doc: battery.md
+  section: /battery/core-api
+  quote: '- `nearby.visible` (event) carries the shared nearby signal.'

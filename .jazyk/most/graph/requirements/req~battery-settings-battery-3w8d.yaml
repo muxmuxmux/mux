@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-3w8d
+statement: 'Background features lists Tracking: reading new emails and texts (when they arrive), the one-time server lookback (a poll, never in Doze), live updates (polls at the tracking cadence, shown only while a service is set), Android Live Update ticks (a poll every 3 minutes while an item is near its window) and reminders (exact).'
+entities:
+- ent:battery-background-page
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '- Tracking: reading new emails and texts (when they arrive), the one-time server lookback (a poll, never in Doze), live updates (polls at the cadence in [tracking.md](tracking.md#live-updates), shown only while a service is set), Android Live Update ticks (a poll every 3 minutes while an item is near its window, see [tracking.md](tracking.md#how-it-updates)) and reminders (exact);'

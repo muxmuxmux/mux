@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-ngt9
+statement: 'Editing follows the connector''s room features: whether the chat takes edits, the maximum age of the edited message and the maximum number of edits.'
+entities:
+- ent:core
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: |-
+    - **Editing** follows the connector's room features: whether the chat takes edits, the maximum age
+      of the edited message and the maximum number of edits.

@@ -1,0 +1,23 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-te09
+statement: 'The UI offers a message action only where the conversation''s connector supports it: the core reads the connector''s room features (`GetCapabilities` for the portal) and its optional interfaces, and passes them to the UI with the conversation.'
+entities:
+- ent:ui
+- ent:core
+- ent:bridge-connectors
+- ent:conversation
+edges:
+- a: ent:core
+  b: ent:bridge-connectors
+  type: dependency
+- a: ent:ui
+  b: ent:core
+  type: dependency
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: |-
+    - The UI offers an action only where the conversation's connector supports it: the core reads the
+      connector's room features (`GetCapabilities` for the portal) and its optional interfaces, and
+      passes them to the UI with the conversation (see [core-api.md](core-api.md)).

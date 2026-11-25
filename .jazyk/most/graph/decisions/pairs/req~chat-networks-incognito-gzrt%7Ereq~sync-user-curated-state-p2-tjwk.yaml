@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-incognito-gzrt~req:sync-user-curated-state-p2-tjwk
+verdict: consistent
+statements:
+  req:chat-networks-incognito-gzrt: 0513db1e03f8d02f
+  req:sync-user-curated-state-p2-tjwk: 319b869b1f35ef60

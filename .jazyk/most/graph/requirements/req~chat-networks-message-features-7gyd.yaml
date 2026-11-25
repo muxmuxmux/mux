@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-7gyd
+statement: Inbound typing arrives as `MarkTyping` from a ghost; it is not stored, and the core passes it to the UI as an event that expires after the connector's timeout.
+entities:
+- ent:localmx
+- ent:core
+- ent:ui
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: |-
+    - **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
+      as an event that expires after the connector's timeout.

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-9sr1
+statement: Background features lists Bitchat, with Bluetooth and its run mode.
+entities:
+- ent:battery-background-page
+- ent:bitchat
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '- Bitchat (Bluetooth, its run mode);'

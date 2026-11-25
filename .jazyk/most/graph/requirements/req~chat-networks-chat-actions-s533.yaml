@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-chat-actions-s533
+statement: Archive is a local hub action and never reaches a network.
+entities:
+- ent:most
+- ent:hub-list
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/chat-actions
+  quote: Archive is local and belongs to the hub (see [views.md](views.md)); it never reaches a network.

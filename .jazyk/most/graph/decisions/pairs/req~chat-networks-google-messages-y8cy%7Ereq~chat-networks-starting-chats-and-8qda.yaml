@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-google-messages-y8cy~req:chat-networks-starting-chats-and-8qda
+verdict: consistent
+statements:
+  req:chat-networks-google-messages-y8cy: fe2d36680ad302cd
+  req:chat-networks-starting-chats-and-8qda: f98a29cc130d56f2

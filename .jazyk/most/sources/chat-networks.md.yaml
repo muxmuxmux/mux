@@ -1693,6 +1693,14 @@ sections:
         and whether X asks for extra checks there, is **[unverified]** until the first login on the phone.
     hash: e2bd5e8fa8eebea9
 coverage:
+  /chat-networks:
+    state: covered
+    note: req:chat-networks-4dtj (connectors embedded in core), req:chat-networks-qmve (most replaces only Matrix side), plus new "Where no usable mautrix connector exists..." (own connectors for Reddit, IRC, Matrix, Bonjour chat).
+    claimedBy: g22
+  /chat-networks/chat-actions:
+    state: covered
+    note: Every sentence, table row and bullet carried by req:chat-networks-chat-actions-* (m47n, egmt, vetr, v15v, j3c3, 8mvt, gjb0, nt2t, epd6, 6dn6, hgyd, eaqh, 3z0f, rrh5, s533, 5rbh, s2ps, 43vs, rpe7). The lead-in "Message actions that stay on this device:" is carried by the item requirements (5rbh, s2ps, 43vs, rpe7).
+    claimedBy: g23
   /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-read-fallback-p3-android:
     state: covered
     note: Three sentences, three requirements.
@@ -1701,3 +1709,43 @@ coverage:
     state: covered
     note: Lead-in plus both outcome bullets.
     claimedBy: g13
+  /chat-networks/incognito:
+    state: covered
+    note: Receipt policy (5tf4, wagz); mode table rows Normal/Incognito/Manual (39w4, p6h6, v5x0) under the "**Read receipt modes:**" label and header row, which only name the table; Manual Mark as read (gzrt); hub toggle (j6m9); per network (z7q5); per chat (r1nn, gg5p); Send read receipt now (n7pj, nbm3, 1jye); typing (s4mb, jthz); email \Seen (cz47); ChatViewing (eg5a); nothing automatic (0rpy); Incognito page network notes (jb9q); WhatsApp/Signal/Instagram (h2jy, 6twa); Messenger (b7gz); Telegram (vjgh); Google Messages (b3h7); Matrix (kfh7); Google Chat (nb7h, kamv).
+    claimedBy: g25
+  /chat-networks/localmx:
+    state: covered
+    note: Existing 9af5, vx96, eg2q, exs5, 3rxy, 5gxs unchanged; new "Every event localmx hands to QueueMatrixEvent names the owner..." The tuimessenger prior-art sentence is a reference to outside work, no obligation.
+    claimedBy: g22
+  /chat-networks/message-features:
+    state: covered
+    note: 'Staged: actions become Matrix events; sent only on tap; action→Matrix event table; per-network support table; UI offers actions per room features; one-reaction replacement; edit room features; core passes/rechecks edit limits; Telegram 48h; pinned connector edit limits table; text-only edits; related items stored at once; rejected marked failed; inbound replies, delivery, read receipts, Telegram/Google Messages receipt limits, typing, network edits event IDs, dont_render_edited. "Inbound, localmx keeps what the connectors report:" is the lead-in carried by its items.'
+    claimedBy: g22
+  /chat-networks/networks-and-priorities:
+    state: covered
+    note: 'Rows: Messenger c2h5, WhatsApp t3m5, Telegram pxf4, Google Messages xtks (unchanged); LinkedIn ky11, Slack zz0h, Signal tbzk, Discord y3ed, X s436, Instagram 9y8f, LINE 5wn5, Google Chat pn9j (revised to P1); Reddit dfmk, Matrix pyk9 and 8j17, IRC a24n, XMPP nx25, Bonjour cyt9 (new); Google Voice arvq, Teams yx66 (unchanged). The header row only names the columns.'
+    claimedBy: g25
+  /chat-networks/sending-media:
+    state: covered
+    note: Sentences, bullets and every table row carried by req:chat-networks-sending-media-* (ehm7, nk8r, 0m2x, y6fy, m0ne, w4xm, rg1y, abn0, bg1v, 5kpm, nmh5, j9b2, pdtp, k0fz, 8dha, b3dy, y32k, gt5b, q46c, rhcd, sh9x, v6en, zqse, 6nb6, mh7c, pt2b). The closing "Live locations ... are in [location-sharing.md]" sentence is navigation only.
+    claimedBy: g23
+  /chat-networks/sending-media/albums:
+    state: covered
+    note: Album display req:chat-networks-albums-986h; WhatsApp notice/separate messages mkk8, notice shown as part dsbx; Signal/Messenger ht73; Telegram 5n3r; grouping rule 2gw6; captions/notice yj19; stickers/GIFs 0bda. The lead-in "What the pinned connectors pass on:" introduces the connector bullets carried by mkk8, ht73, 5n3r.
+    claimedBy: g24
+  /chat-networks/sending-media/gif-search:
+    state: covered
+    note: Optional GIFs tab with Giphy key 5cy1; key in core settings nn2r; received GIFs without key c3pr; user obtains key q75z; core never creates one 1f40; voice-note duration limit za8n.
+    claimedBy: g24
+  /chat-networks/sending-media/link-previews:
+    state: covered
+    note: Bridged previews e3e9, shown as-is s1b9; OpenGraph fetch fb98; off by default xha1; Privacy setting fj97; Incognito/Manual/Bitchat exclusion zv3m; http/https, User-Agent, 256 KB 8drf; week cache jr58; YouTube card nj3p.
+    claimedBy: g24
+  /chat-networks/sending-media/maps:
+    state: covered
+    note: Lead-in and bullets carried by seven requirements staged this session (Locations use OpenStreetMap; map picker draws OSM raster tiles; tile usage policy; no keyed tile provider used; Android Geocoder; Nominatim fallback; Google Maps SDK not used). "This suits one person's use." is rationale with no separate obligation.
+    claimedBy: g23
+  /chat-networks/starting-chats-and-groups:
+    state: covered
+    note: User-initiated only (x3at); provisioning paths (qdf4); 1:1 chats (6bcm, vc7k, 8qda); groups (94nj); portal to localmx (rjqm); contact list and search (51f5, 7zsm); capabilities (brn5); UI hides unsupported (adzg); seven P1 connectors (92ay); group limits (shhp, 371g, 90wx, nbb4, 8vn2); no Slack channels (3amq); Reddit (2c1n); Discord (9j8v); LINE (g2pf).
+    claimedBy: g25

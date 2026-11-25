@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-0m2x
+statement: To send a file, the app copies the picked file into the core's blob store and the core sends a Matrix event whose `url` is that blob (`mxc://most.local/…`).
+entities:
+- ent:core
+- ent:ui
+- ent:store
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: The app copies the picked file into the core's blob store, and the core sends a Matrix event whose `url` is that blob (`mxc://most.local/…`).

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-networks-and-dfmk
+statement: Reddit is a P1 chat network through `most`'s own `reddit` connector, a Matrix client, because Reddit Chat is Matrix.
+entities:
+- ent:bridge-connectors
+- ent:most
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/networks-and-priorities
+  quote: '| **P1** | Reddit | `most`''s own `reddit` connector (Matrix client) | Reddit Chat is Matrix; P1 at the user''s request. See below |'

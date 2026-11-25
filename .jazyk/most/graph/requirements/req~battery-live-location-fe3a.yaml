@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-live-location-fe3a
+statement: Live-location sharing requests the platform's fused location provider at balanced power (network and Wi-Fi first, GPS only when those are not enough) with a minimum distance of 25 m and a minimum interval of 30 s, so a still phone requests nothing.
+entities:
+- ent:android-app
+- ent:most
+sources:
+- doc: battery.md
+  section: /battery/live-location
+  quote: '- It asks the platform''s fused location provider for balanced power (network and Wi-Fi first, GPS only when those are not enough), with a minimum distance of 25 m and a minimum interval of 30 s, so a phone lying still asks for nothing.'

@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-evj9
+statement: The core passes the edit limits to the UI with the network's name, and checks them again before it hands the edit to the connector.
+entities:
+- ent:core
+- ent:ui
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: |-
+    The core passes them to the UI with the
+      network's name, and checks them again before it hands the edit to the connector.

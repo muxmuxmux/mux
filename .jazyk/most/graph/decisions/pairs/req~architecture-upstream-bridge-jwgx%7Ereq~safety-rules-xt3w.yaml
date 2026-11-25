@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:architecture-upstream-bridge-jwgx~req:safety-rules-xt3w
-verdict: consistent
-statements:
-  req:architecture-upstream-bridge-jwgx: 2ec0f07b3db159e9
-  req:safety-rules-xt3w: 9e3a83c958151615

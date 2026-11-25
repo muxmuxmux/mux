@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-incognito-gg5p
+statement: The per-chat receipt choice is kept by the chat's stable thread key in `most_pref`, so it survives a re-created portal.
+entities:
+- ent:incognito-mode
+- ent:conversation
+- ent:store
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/incognito
+  quote: The choice is kept by the chat's stable thread key in `most_pref`, so it survives a re-created portal.

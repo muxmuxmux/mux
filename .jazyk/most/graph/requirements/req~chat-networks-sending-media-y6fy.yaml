@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-y6fy
+statement: bridgev2 hands the connector the sent file through `localmx`'s `DownloadMedia`, the same path forwarding uses.
+entities:
+- ent:localmx
+- ent:bridge-connectors
+edges:
+- a: ent:bridge-connectors
+  b: ent:localmx
+  type: dependency
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: bridgev2 hands the connector the file through `localmx`'s `DownloadMedia`, the same path forwarding uses.

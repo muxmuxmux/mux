@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-z1q2
+statement: While the Battery & background page is open it reads `battery.status` every 3 seconds so it updates live.
+entities:
+- ent:battery-background-page
+- ent:api
+edges:
+- a: ent:battery-background-page
+  b: ent:api
+  type: dependency
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: While it is open it reads `battery.status` every 3 seconds, so it updates live.

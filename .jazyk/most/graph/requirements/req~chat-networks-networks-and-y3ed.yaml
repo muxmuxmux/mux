@@ -1,7 +1,7 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:chat-networks-networks-and-y3ed
-statement: Discord is a P2 chat network through the mautrix-discord `megadiscord` bridgev2 port, which carries ToS risk and is unfinished.
+statement: Discord is a P1 chat network through mautrix-discord (the `megadiscord` bridgev2 port at one pinned commit), pure Go, pulled forward from P2 at the user's request, with ToS risk and an unreleased port.
 entities:
 - ent:bridge-connectors
 sources:

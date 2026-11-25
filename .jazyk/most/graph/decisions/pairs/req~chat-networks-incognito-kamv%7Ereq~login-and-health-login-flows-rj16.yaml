@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-incognito-kamv~req:login-and-health-login-flows-rj16
+verdict: consistent
+statements:
+  req:chat-networks-incognito-kamv: 25ff3731e706c94a
+  req:login-and-health-login-flows-rj16: 9fe7ed8938a2713d

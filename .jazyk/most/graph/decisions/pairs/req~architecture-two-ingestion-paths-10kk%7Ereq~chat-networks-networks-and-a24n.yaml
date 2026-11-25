@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-two-ingestion-paths-10kk~req:chat-networks-networks-and-a24n
+verdict: consistent
+statements:
+  req:architecture-two-ingestion-paths-10kk: b23c7fce4f73bb8d
+  req:chat-networks-networks-and-a24n: ac9b776ee2b4b4ae

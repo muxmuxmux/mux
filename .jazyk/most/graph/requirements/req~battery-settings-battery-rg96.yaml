@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-rg96
+statement: The core keeps the last 200 wake-ups since it started in memory only, never stored, as the wake history.
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: 3. **Wake history:** the core keeps the last 200 wake-ups since it started, in memory only (never stored).

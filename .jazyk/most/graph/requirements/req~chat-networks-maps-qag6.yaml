@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-maps-qag6
+statement: Address search and the address of a picked point use Android's built-in `Geocoder` (on the device, through Google Play services, free).
+entities:
+- ent:android-app
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/maps
+  quote: Address search and the address of a picked point use Android's built-in `Geocoder` (on the device, through Google Play services, free).

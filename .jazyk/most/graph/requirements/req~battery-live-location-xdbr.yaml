@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-live-location-xdbr
+statement: 'Receiving live locations costs no extra work: Telegram''s location updates arrive on the already-open connection, and the Map and chat cards redraw only while on screen.'
+entities:
+- ent:most
+- ent:ui
+sources:
+- doc: battery.md
+  section: /battery/live-location
+  quote: '- Receiving live locations costs nothing extra: Telegram''s updates arrive on the connection that is already open, and the Map and chat cards redraw only while on screen.'

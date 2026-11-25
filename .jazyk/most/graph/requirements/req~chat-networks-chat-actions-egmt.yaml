@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-chat-actions-egmt
+statement: A chat action reaches the network where the connector supports it; otherwise it stays on this device and the UI says so.
+entities:
+- ent:most
+- ent:bridge-connectors
+- ent:ui
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/chat-actions
+  quote: They reach the network where the connector supports them; otherwise they stay on this device, and the UI says so.

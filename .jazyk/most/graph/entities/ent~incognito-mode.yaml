@@ -4,6 +4,7 @@ id: ent:incognito-mode
 name: Incognito Mode
 aliases:
 - incognito
+- Receipt Policy
 not_about:
 - req:roadmap-priorities-ekez
 definition: A global toggle with per-conversation overrides that withholds read receipts and typing notifications.

@@ -9,3 +9,4 @@ provenance:
     from:
     - req:chat-networks-networks-and-5wn5
     reasoning: Single session fact.
+stale: true

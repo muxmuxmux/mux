@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-incognito-5tf4
+statement: The core's receipt policy decides, for every chat, whether opening it marks it read and whether a read receipt goes to the network.
+entities:
+- ent:core
+- ent:incognito-mode
+- ent:conversation
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/incognito
+  quote: The core's receipt policy decides, for every chat, whether opening it marks it read and whether a read receipt goes to the network.

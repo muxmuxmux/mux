@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-link-previews-xha1
+statement: On-device link preview fetching is off by default, because fetching tells the site the phone's IP address and that someone received the link.
+entities:
+- ent:most
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/link-previews
+  quote: |-
+    This is **off by default**: fetching tells the site
+      this phone's IP address and that someone received the link.

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-3pbj
+statement: 'Message actions map to Matrix events: quoted reply is `m.room.message` with `m.in_reply_to`; react is `m.reaction` and removing it redacts the reaction; edit own message is `m.room.message` with `m.replace`; delete for everyone is `m.room.redaction` of the message; read receipt is ephemeral `m.receipt`; typing is ephemeral `m.typing`.'
+entities:
+- ent:localmx
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: '| Action | Matrix event | WhatsApp | Telegram | Messenger | Google Messages |'

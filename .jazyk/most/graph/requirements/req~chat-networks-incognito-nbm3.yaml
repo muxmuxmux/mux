@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-incognito-nbm3
+statement: The receipt from **Send read receipt now** is for the newest message someone else sent in the chat.
+entities:
+- ent:core
+- ent:conversation
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/incognito
+  quote: The receipt is for the newest message someone else sent

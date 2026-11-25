@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-ag08
+statement: The Background features part shows one row per feature with its state, how often it runs, when it last ran, when it runs next, and a link to its settings.
+entities:
+- ent:battery-background-page
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '2. **Background features**, one row each with its state, how often it runs, when it last ran and when it runs next, and a link to its settings:'

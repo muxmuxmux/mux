@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-message-features-wp6c~req:data-model-item-5bfa
+verdict: consistent
+statements:
+  req:chat-networks-message-features-wp6c: 00804beb8edf8457
+  req:data-model-item-5bfa: b19bba016a3f882d

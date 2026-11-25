@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-maps-x2bg
+statement: Following the OpenStreetMap tile usage policy, every tile request sends a `User-Agent` naming the app, tiles are cached on the device for at least seven days, and nothing is downloaded ahead of what is on screen.
+entities:
+- ent:ui
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/maps
+  quote: Following the tile usage policy, every request sends a `User-Agent` naming the app, tiles are cached on the device for at least seven days, and nothing is downloaded ahead of what is on screen.

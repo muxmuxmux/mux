@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-incognito-p6h6
+statement: In Incognito read receipt mode, opening a chat marks it read on this device only and the read receipt is never sent.
+entities:
+- ent:incognito-mode
+- ent:conversation
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/incognito
+  quote: '| **Incognito** | marks it read on this device only | never sent |'

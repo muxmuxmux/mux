@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-link-previews-zv3m
+statement: Even with link preview fetching on, nothing is fetched in chats whose receipt mode is Incognito or Manual, or in Bitchat chats.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/link-previews
+  quote: |-
+    Even when it is on, nothing is fetched in chats whose receipt mode is Incognito or Manual, or in
+      Bitchat chats.
