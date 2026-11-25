@@ -410,31 +410,43 @@ func (c *Core) rebuildReplies(ctx context.Context) (int, int, error) {
 }
 
 // suggestForConversation ranks the suggestions for a conversation's latest message from someone
-// else; none when the latest message is the user's.
-func (c *Core) suggestForConversation(ctx context.Context, s replySettings, convID int64) ([]replies.Suggestion, string, error) {
+// else; none when the latest message is the user's. When any show, the message is noted as shown on
+// surface ("chat" or "notification"; suggested-replies.md "Shown this week").
+func (c *Core) suggestForConversation(ctx context.Context, s replySettings, convID int64, surface string) ([]replies.Suggestion, string, error) {
+	out, in, err := c.rankConversation(ctx, s, convID)
+	if err == nil && len(out) > 0 && surface != "" {
+		if nerr := c.Store.NoteReplyShown(ctx, in.NativeID, surface, c.now()); nerr != nil {
+			c.log.Debug().Err(nerr).Msg("Reply bank: noting a shown suggestion failed")
+		}
+	}
+	return out, in.Lang, err
+}
+
+func (c *Core) rankConversation(ctx context.Context, s replySettings, convID int64) ([]replies.Suggestion, replies.Incoming, error) {
+	var none replies.Incoming
 	rows, err := c.Store.RecentChatMessages(ctx, convID, c.now().UnixMilli()+60_000, 30)
 	if err != nil {
-		return nil, "", err
+		return nil, none, err
 	}
 	key, err := c.Store.ConversationKey(ctx, convID)
 	if err != nil {
-		return nil, "", err
+		return nil, none, err
 	}
 	in, rctx, ok := replies.Latest(msgsOf(rows), key, c.location())
 	if !ok {
-		return []replies.Suggestion{}, in.Lang, nil
+		return []replies.Suggestion{}, in, nil
 	}
 	c.replies.mu.Lock()
 	defer c.replies.mu.Unlock()
 	m, err := c.modelLocked(ctx, s)
 	if err != nil {
-		return nil, "", err
+		return nil, none, err
 	}
 	out := m.Rank(in, rctx, c.now(), s.options(false))
 	if out == nil {
 		out = []replies.Suggestion{}
 	}
-	return out, in.Lang, nil
+	return out, in, nil
 }
 
 // notificationReplies adds the reply fields to an item.added event that notifies (chat-networks.md
@@ -448,7 +460,7 @@ func (c *Core) notificationReplies(ctx context.Context, conv *store.Conversation
 		return
 	}
 	start := time.Now()
-	sugg, _, err := c.suggestForConversation(ctx, s, conv.ID)
+	sugg, _, err := c.suggestForConversation(ctx, s, conv.ID, "notification")
 	if err != nil {
 		c.log.Debug().Err(err).Msg("Reply suggestions failed")
 		return
@@ -569,6 +581,14 @@ func (c *Core) replyStatus(ctx context.Context) map[string]any {
 		out["eligible"] = counts[replies.StateCandidate]
 		out["pinned"] = counts[replies.StatePinned]
 		out["deleted"] = counts[replies.StateDeleted]
+		out["learned_from"] = len(c.replies.bank.Uses)
+	}
+	// What the Settings page shows to prove it works (suggested-replies.md "Settings").
+	if by, err := c.Store.ReplyUsesByNetwork(ctx); err == nil {
+		out["learned_by_network"] = by
+	}
+	if n, err := c.Store.ReplyShownSince(ctx, c.now().Add(-7*24*time.Hour)); err == nil {
+		out["shown_week"] = n
 	}
 	return out
 }
@@ -648,7 +668,7 @@ func (c *Core) handleReplies(method string, params json.RawMessage) (result any,
 			return empty, ok, nil
 		}
 		if p.ConvID != 0 {
-			sugg, lang, err := c.suggestForConversation(ctx, s, p.ConvID)
+			sugg, lang, err := c.suggestForConversation(ctx, s, p.ConvID, "chat")
 			if err != nil {
 				return nil, ok, err
 			}

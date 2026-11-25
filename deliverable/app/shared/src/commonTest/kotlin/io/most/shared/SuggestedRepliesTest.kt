@@ -21,6 +21,16 @@ class SuggestedRepliesTest {
     private val mine = theirs + Item(id = 3, summary = "Yes", fromMe = true)
 
     @Test
+    fun diagnosticSaysWhatItLearnedFromAndHowOftenItShowed() {
+        val st = ReplyStatus(settings = ReplySettings(minConfidence = 25), learnedFrom = 160,
+            learnedByNetwork = listOf(ReplyNetworkUses("whatsapp", 120), ReplyNetworkUses("telegram", 40)), shownWeek = 7)
+        assertEquals(listOf("Learned from 160 of your replies across: WhatsApp 120, Telegram 40", "Shown 7 times this week",
+            "Showing suggestions at least 25% sure"), replyDiagnosticLines(st))
+        assertEquals(listOf("Learned from 1 of your replies", "Shown 1 time this week", "Showing suggestions at least 40% sure"),
+            replyDiagnosticLines(ReplyStatus(learnedFrom = 1, shownWeek = 1)))
+    }
+
+    @Test
     fun chipRowShowsOnlyWhenTheLastMessageIsTheirs() {
         assertTrue(replyChipsShown(on, dm, theirs, draft = "", replying = false, editing = false))
         assertFalse(replyChipsShown(on, dm, mine, "", false, false), "after the user's own message")

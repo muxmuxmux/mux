@@ -155,9 +155,10 @@ func Latest(msgs []Msg, contact string, loc *time.Location) (Incoming, Context, 
 		}
 	}
 	if their != nil {
-		in = Incoming{Text: their.Text, MsgType: their.MsgType, TS: their.TS.In(loc)}
+		in = Incoming{Text: their.Text, MsgType: their.MsgType, TS: their.TS.In(loc), NativeID: their.NativeID}
 	} else {
-		in = Incoming{TS: msgs[len(msgs)-1].TS.In(loc)}
+		last := msgs[len(msgs)-1]
+		in = Incoming{TS: last.TS.In(loc), NativeID: last.NativeID}
 	}
 	in.Reaction = reacted
 	in.Lang = ConvLang(msgs)

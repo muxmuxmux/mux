@@ -394,7 +394,7 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
 ## Reply bank
 
 The learned suggested replies (see [suggested-replies.md](suggested-replies.md)) are user-curated
-state in five tables. They hold raw text only for eligible short replies, never whole messages,
+state in six tables. They hold raw text only for eligible short replies, never whole messages,
 and no foreign key to conversations or accounts, so deleting a chat or account leaves them intact.
 
 - `reply_group(id, norm, intent, lang, uses, score, score_ts, last_ts, pinned, pin_text,
@@ -411,7 +411,10 @@ and no foreign key to conversations or accounts, so deleting a chat or account l
 - `reply_context(key, uses)`: the baseline over every message the user answered, whatever the
   reply: key `""` is how many, and each other key a feature with its count (the contact features
   name a conversation key). No text.
-- Clear all learned data deletes every row of the five tables. The settings stay in `pref`.
+- `reply_shown(item_native_id, surface, ts)`: each incoming message learned suggestions showed
+  for, by native ID, where (`chat` or `notification`) and when; rows older than 30 days are
+  dropped. No text. It feeds "Shown N times this week" on the Settings page.
+- Clear all learned data deletes every row of the six tables. The settings stay in `pref`.
 
 ## Profiles
 

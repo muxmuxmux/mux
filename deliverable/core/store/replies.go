@@ -311,7 +311,65 @@ func (s *Store) ClearReplyBank(ctx context.Context) error {
 	if err = clearReplyTables(ctx, tx); err != nil {
 		return err
 	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM most_reply_shown`); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// replyShownKeep is how long the shown notes are kept.
+const replyShownKeep = 30 * 24 * time.Hour
+
+// NoteReplyShown notes that learned suggestions showed for an incoming message on a surface
+// ("chat" or "notification"), once per message and surface, and drops notes older than 30 days.
+func (s *Store) NoteReplyShown(ctx context.Context, itemNativeID, surface string, at time.Time) error {
+	if itemNativeID == "" {
+		return nil
+	}
+	if _, err := s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO most_reply_shown (item_native_id, surface, ts) VALUES (?, ?, ?)`,
+		itemNativeID, surface, at.UnixMilli()); err != nil {
+		return err
+	}
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM most_reply_shown WHERE ts < ?`, at.Add(-replyShownKeep).UnixMilli())
+	return err
+}
+
+// ReplyShownSince counts the incoming messages learned suggestions showed for since a time, on any
+// surface.
+func (s *Store) ReplyShownSince(ctx context.Context, since time.Time) (int, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(DISTINCT item_native_id) FROM most_reply_shown WHERE ts >= ?`, since.UnixMilli()).Scan(&n)
+	return n, err
+}
+
+// ReplyNetworkUses is how many of the bank's counted messages came from one network.
+type ReplyNetworkUses struct {
+	Network string `json:"network"`
+	Uses    int    `json:"uses"`
+}
+
+// ReplyUsesByNetwork counts the bank's counted messages by the network of the stored message,
+// largest first. A message no longer stored (its chat deleted) is not counted here.
+func (s *Store) ReplyUsesByNetwork(ctx context.Context) ([]ReplyNetworkUses, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT COALESCE(a.network, CASE WHEN instr(i.account_id, ':') > 0 THEN substr(i.account_id, 1, instr(i.account_id, ':') - 1)
+			ELSE i.account_id END) AS net, COUNT(*) FROM most_reply_use u
+		JOIN most_item i ON i.native_id = u.item_native_id
+		LEFT JOIN most_account a ON a.id = i.account_id
+		GROUP BY net ORDER BY COUNT(*) DESC, net`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ReplyNetworkUses{}
+	for rows.Next() {
+		var r ReplyNetworkUses
+		if err = rows.Scan(&r.Network, &r.Uses); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // SentMessage is one of the user's messages, or one they answered, as the reply backfill reads it.

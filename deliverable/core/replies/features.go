@@ -20,6 +20,8 @@ type Incoming struct {
 	SinceMyLast time.Duration
 	// Lang is the conversation's language, or "".
 	Lang string
+	// NativeID names the message, for the shown notes; "" for a typed one (Try a message).
+	NativeID string
 }
 
 // Feature names (also the keys of the learned counts).

@@ -203,6 +203,15 @@ about ten features, from an in-memory copy of the bank that is re-read after eac
   (Signal, Instagram) in Incognito, where those networks mark a chat read whenever the user sends
   (see [chat-networks.md](chat-networks.md#incognito)). **Show in notifications** turns it off.
 
+### Shown this week
+
+Each time learned suggestions show for an incoming message, in a chat's chip row or as a
+notification's choices, the core notes that message's native ID, where it showed (`chat` or
+`notification`) and when; a message counts once however often its chat is opened. Only those three
+fields are kept, never the text or the suggestions, and notes older than 30 days are dropped. The
+Settings page counts the messages of the last 7 days. Like the bank, the notes stay on the device
+and **Clear all learned data** deletes them.
+
 ### Battery
 
 Suggestions are computed only when a message notification is posted or a chat is opened (and when
@@ -232,6 +241,11 @@ notifications** shortcut to it.
 
 The page says at the top: "Everything here is learned and kept on this device. It never leaves it."
 
+- **What it learned:** shown while learned suggestions are on, so the user can see the model
+  working: "Learned from 277 of your replies across: WhatsApp 76, Slack 60, Messenger 51, …" (the
+  bank's counted messages, by the network of each sent message, largest first; a message whose chat
+  was deleted counts in the total only), "Shown 12 times this week" (below), and the current
+  threshold ("Showing suggestions at least 40% sure").
 - **System suggestions in notifications:** on by default.
 - **Learned suggestions:** on by default. Under it, shown while it is on:
   - **Show in chats** (on);
@@ -266,7 +280,9 @@ The page says at the top: "Everything here is learned and kept on this device. I
   `chats`, `notifications`, `candidates`, `half_life_days` and `min_confidence` (5 to 80),
   and answers the settings. Turning `learned` on when the bank was never built starts the backfill.
 - `replies.status` answers the settings, the rebuild's progress (`running`, `scanned`, `total`,
-  `built_ts`) and the counts (`groups`, `candidates`, `pinned`, `deleted`).
+  `built_ts`), the counts (`groups`, `candidates`, `pinned`, `deleted`), `learned_from` (how many
+  of the user's messages the bank counted) with `learned_by_network` (`network`, `uses`, largest
+  first), and `shown_week`, the incoming messages that got learned suggestions in the last 7 days.
 - `replies.list` answers the groups, the candidates only or (`all`) every group, each with `id`,
   `text`, `intent`, `lang`, `uses`, `last_ts`, `score`, `pinned`, `deleted`, `state` and
   `variants` (`text`, `uses`).
