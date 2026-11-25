@@ -673,7 +673,12 @@ type searchResult struct {
 }
 
 func (c *Core) search(q string, limit int) ([]*searchResult, error) {
-	hits, err := c.Store.Search(c.ctx, q, limit)
+	return c.searchIn(c.Store, q, limit)
+}
+
+// searchIn runs the full-text search over st (the read pool for hub search).
+func (c *Core) searchIn(st *store.Store, q string, limit int) ([]*searchResult, error) {
+	hits, err := st.Search(c.ctx, q, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -681,7 +686,7 @@ func (c *Core) search(q string, limit int) ([]*searchResult, error) {
 	for _, h := range hits {
 		r := &searchResult{SearchHit: h}
 		if h.Kind == "item" {
-			r.Item, _ = c.Store.GetItem(c.ctx, h.Ref)
+			r.Item, _ = st.GetItem(c.ctx, h.Ref)
 		}
 		out = append(out, r)
 	}
