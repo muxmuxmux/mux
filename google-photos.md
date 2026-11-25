@@ -203,8 +203,10 @@ For when the in-app sign-in is refused, or the user prefers to download in a bro
   a document grant. A descriptor that cannot seek is read as a stream (a zip by its local headers).
 - **Errors say what failed**: "This file isn't a Takeout zip or tgz", "Android didn't give most
   access to this folder — pick it again", or "The file couldn't be read: <reason>".
-- Either way, a part read before (the same name and size) is not read again unless its earlier read
-  failed or stopped half-way.
+- Either way, a part read before (the same name and size) is not read again unless it stopped
+  half-way. A part that failed, to open or to read, is not tried again on every look: it is tried
+  again once its size or change time differs, or when the user taps **Import now**. Its error shows
+  once in the status.
 - **Delete after reading** (off by default): once a part is read in full, `most` deletes the file
   from the watched folder. A part from the file picker is never deleted.
 
