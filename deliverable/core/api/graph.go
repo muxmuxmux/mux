@@ -327,7 +327,7 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 	case "graph.network":
 		p, err := parse[struct {
 			Limit int `json:"limit"` // 0 for everyone with a link, else the most connected
-			// Also the people with no link (the page's minimum link strength of 0).
+			// Also the people with no link, when the page asks to show them.
 			Unlinked bool `json:"unlinked"`
 		}](params)
 		if err != nil {

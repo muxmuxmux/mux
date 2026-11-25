@@ -44,8 +44,13 @@ import kotlin.math.sqrt
 // people push each other apart, links pull them together like springs, and the picture settles.
 // Dragging a person pulls their links along and wakes the picture up again.
 
-/** One person on a force graph. [group] picks their colour (their circle); [weight] their size. */
-data class ForceNode(val id: Long, val name: String, val avatar: String = "", val group: Long = 0, val weight: Float = 1f)
+/**
+ * One person on a force graph. [group] picks their colour (their circle); [weight] their size. [me]
+ * marks the user's You node (graph.md "Show me"): larger, pinned to the centre like a profile's person, its links
+ * pulling with [MeAttraction] of the usual stiffness.
+ */
+data class ForceNode(val id: Long, val name: String, val avatar: String = "", val group: Long = 0, val weight: Float = 1f,
+    val me: Boolean = false)
 
 /** A link between two people, [weight] its strength (thicker and shorter when stronger). */
 data class ForceLink(val a: Long, val b: Long, val weight: Float = 1f)
@@ -68,6 +73,8 @@ data class ForceParams(
     val friction: Float,
     val cooling: Float,
     val connection: Float = DefaultConnection,
+    /** The You node's links' share of a link's usual stiffness (graph.md "Show me"). */
+    val meAttraction: Float = MeAttraction,
 ) {
     /** Steps from a fresh start until the picture stops. */
     val settleTicks: Int get() = kotlin.math.ceil(kotlin.math.ln(ForceSim.AlphaMin.toDouble()) / kotlin.math.ln(1.0 - cooling)).toInt()
@@ -111,9 +118,18 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
     val linkA: IntArray
     val linkB: IntArray
     val linkW: FloatArray
-    /** Each link's strength from 0 to 1 by rank ([linkStrengths]), which sets its spring. */
+    /**
+     * Each link's strength from 0 to 1 by rank ([linkStrengths]), which sets its spring. The user's
+     * links are ranked among themselves, so the links between people keep their own ranks.
+     */
     val linkS: FloatArray
+    /** Whether a link is one of the user's (it touches the You node). */
+    val linkMine: BooleanArray
+    /** The You node's index, or -1. */
+    val meIndex: Int = nodes.indexOfFirst { it.me }
+    /** Each person's links, the user's not counted (so adding the user leaves everyone's springs alone). */
     private val degree = IntArray(n)
+    private var meDegree = 0
     /** Each person's circle as 0..groups-1, for the circle pull. */
     private val groupOf: IntArray
     private val groups: Int
@@ -143,10 +159,20 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
         val ls = links.mapNotNull { l -> val a = index[l.a]; val b = index[l.b]; if (a == null || b == null || a == b) null else Triple(a, b, l.weight) }
         linkA = IntArray(ls.size) { ls[it].first }
         linkB = IntArray(ls.size) { ls[it].second }
-        val maxW = ls.maxOfOrNull { it.third }?.coerceAtLeast(0.01f) ?: 1f
-        linkW = FloatArray(ls.size) { (ls[it].third / maxW).coerceIn(0.05f, 1f) }
-        linkS = linkStrengths(FloatArray(ls.size) { ls[it].third })
-        for (i in ls.indices) { degree[linkA[i]]++; degree[linkB[i]]++ }
+        linkMine = BooleanArray(ls.size) { meIndex >= 0 && (ls[it].first == meIndex || ls[it].second == meIndex) }
+        // Widths and strengths: the user's links and the people's, each among their own.
+        linkW = FloatArray(ls.size)
+        linkS = FloatArray(ls.size)
+        for (mine in listOf(false, true)) {
+            val ks = ls.indices.filter { linkMine[it] == mine }
+            if (ks.isEmpty()) continue
+            val maxW = ks.maxOf { ls[it].third }.coerceAtLeast(0.01f)
+            val ranks = linkStrengths(FloatArray(ks.size) { ls[ks[it]].third })
+            ks.forEachIndexed { j, k -> linkW[k] = (ls[k].third / maxW).coerceIn(0.05f, 1f); linkS[k] = ranks[j] }
+        }
+        for (i in ls.indices) {
+            if (linkMine[i]) meDegree++ else { degree[linkA[i]]++; degree[linkB[i]]++ }
+        }
         val groupIds = HashMap<Long, Int>()
         groupOf = IntArray(n) { groupIds.getOrPut(nodes[it].group) { groupIds.size } }
         groups = groupIds.size
@@ -185,6 +211,8 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
             }
         }
         pinnedId?.let { id -> index[id]?.let { x[it] = 0f; y[it] = 0f } }
+        // The You node is at the centre, like a profile's person.
+        if (meIndex >= 0) { x[meIndex] = 0f; y[meIndex] = 0f }
         x.copyInto(px); y.copyInto(py)
     }
 
@@ -209,8 +237,14 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
 
     fun indexOf(id: Long): Int = index[id] ?: -1
 
-    /** A person's face radius in world units (not selected). */
-    fun radiusOf(i: Int): Float = forceRadius(nodes[i].weight, false, params.radius)
+    /**
+     * Whether a person is held at the centre: [pinnedId] (a profile's person) and the You node
+     * (graph.md "Show me"). Dragged, they follow the finger; let go, they spring back to the centre.
+     */
+    fun pinned(i: Int): Boolean = i == meIndex || (pinnedId != null && nodes[i].id == pinnedId)
+
+    /** A person's face radius in world units (not selected); the You node's is [MeScale] times the base. */
+    fun radiusOf(i: Int): Float = nodeRadius(nodes[i], false, params.radius)
 
     /** A person's position a fraction [t] (0..1) of the way through the last step. */
     fun drawX(i: Int, t: Float): Float = px[i] + (x[i] - px[i]) * t
@@ -234,9 +268,20 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
             val dy = y[b] + vy[b] - y[a] - vy[a]
             val d = sqrt(dx * dx + dy * dy).coerceAtLeast(0.01f)
             val rest = p.linkLength * spacing * springRest(linkS[k], p.connection)
-            val strength = springStiffness(linkS[k], p.connection) / min(degree[a], degree[b]).coerceAtLeast(1)
-            val f = (d - rest) / d * alpha * strength
-            val bias = degree[a].toFloat() / (degree[a] + degree[b])
+            val f: Float
+            val bias: Float
+            if (linkMine[k]) {
+                // The user's links pull softly, as a person's link would with their own links,
+                // and move the user little: they are linked to almost everyone.
+                val other = if (a == meIndex) b else a
+                f = (d - rest) / d * alpha * springStiffness(linkS[k], p.connection) * p.meAttraction / degree[other].coerceAtLeast(1)
+                val da = if (a == meIndex) meDegree else degree[a] + 1
+                val db = if (b == meIndex) meDegree else degree[b] + 1
+                bias = da.toFloat() / (da + db)
+            } else {
+                f = (d - rest) / d * alpha * springStiffness(linkS[k], p.connection) / min(degree[a], degree[b]).coerceAtLeast(1)
+                bias = degree[a].toFloat() / (degree[a] + degree[b])
+            }
             vx[b] -= dx * f * bias; vy[b] -= dy * f * bias
             vx[a] += dx * f * (1 - bias); vy[a] += dy * f * (1 - bias)
         }
@@ -257,7 +302,7 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
         for (i in 0 until n) {
             when {
                 i == held -> { x[i] = heldX; y[i] = heldY; vx[i] = 0f; vy[i] = 0f }
-                pinnedId != null && nodes[i].id == pinnedId -> { x[i] = 0f; y[i] = 0f; vx[i] = 0f; vy[i] = 0f }
+                pinned(i) -> { x[i] = 0f; y[i] = 0f; vx[i] = 0f; vy[i] = 0f }
                 else -> {
                     vx[i] *= p.friction; vy[i] *= p.friction
                     // A speed limit keeps the first steps of a tangle from flinging people away.
@@ -301,8 +346,8 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
                         if (d2 < 1e-4f) { dx = (j - i) * 0.01f + 0.5f; dy = 0.5f; d2 = dx * dx + dy * dy }
                         val d = sqrt(d2)
                         val push = (need - d) / d
-                        val fixedI = i == held || nodes[i].id == pinnedId
-                        val fixedJ = j == held || nodes[j].id == pinnedId
+                        val fixedI = i == held || pinned(i)
+                        val fixedJ = j == held || pinned(j)
                         val si = if (fixedI) 0f else if (fixedJ) 1f else 0.5f
                         val sj = if (fixedJ) 0f else if (fixedI) 1f else 0.5f
                         x[i] -= dx * push * si; y[i] -= dy * push * si
@@ -646,6 +691,15 @@ fun springRest(s: Float, k: Float): Float = (1f - k * 0.25f * (2f * s.coerceIn(0
 /** A link's spring stiffness for strength [s] and factor [k]: 0.25 × (1 + k·s), at most [MaxStiffness]. */
 fun springStiffness(s: Float, k: Float): Float = (BaseStiffness * (1f + k.coerceAtLeast(0f) * s.coerceIn(0f, 1f))).coerceAtMost(MaxStiffness)
 
+/**
+ * The You node's links pull with this share of a link's usual stiffness (graph.md "Show me"), so
+ * the circles around the user stay apart; chosen by experiment (MeAttractionTest).
+ */
+const val MeAttraction = 0.3f
+
+/** The You node's face, as a share of the base radius: a little larger than the most connected (1.3125). */
+const val MeScale = 1.45f
+
 const val MinRest = 0.45f
 const val MaxRest = 1.75f
 const val BaseStiffness = 0.25f
@@ -667,6 +721,10 @@ fun neighbourhood(links: List<ForceLink>, id: Long?): Set<Long> {
 fun forceRadius(weight: Float, picked: Boolean, base: Float = 32f): Float =
     if (picked) base * 1.5f else base * (1f + 0.3125f * weight.coerceIn(0f, 1f))
 
+/** A node's drawn radius: as [forceRadius], the You node [MeScale] times the base (1.6 times when picked). */
+fun nodeRadius(node: ForceNode, picked: Boolean, base: Float): Float =
+    if (node.me) base * (if (picked) 1.6f else MeScale) else forceRadius(node.weight, picked, base)
+
 /**
  * The zoom from which a person's name shows (graph.md "Graph page"): the most connected from 0.45,
  * the least from 0.8, so names fill in as the user zooms closer.
@@ -674,6 +732,12 @@ fun forceRadius(weight: Float, picked: Boolean, base: Float = 32f): Float =
 fun nameScaleFor(weight: Float): Float = 0.8f - 0.35f * weight.coerceIn(0f, 1f)
 
 fun nameShown(weight: Float, scale: Float): Boolean = scale >= nameScaleFor(weight)
+
+/** The name under a face: the first name, or "You" for the user's node. */
+fun nodeLabel(node: ForceNode): String = if (node.me) "You" else node.name.substringBefore(' ').take(14)
+
+/** A face's ring colour: its circle's, or the text colour [text] for the You node. */
+fun ringColour(node: ForceNode, text: Color): Color = if (node.me) text else forceGroupColour(node.group)
 
 /**
  * A live force graph. Drag a person to pull them and their links around; drag the background to
@@ -769,7 +833,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                 val dy = sim.y[i] - w.y
                 val d = sqrt(dx * dx + dy * dy)
                 val node = sim.nodes[i]
-                val r = forceRadius(node.weight, node.id == pinnedId || node.id == highlightId, sim.params.radius) + 10f / controller.scale
+                val r = nodeRadius(node, node.id == pinnedId || node.id == highlightId, sim.params.radius) + 10f / controller.scale
                 if (d <= r && d < best) { best = d; hit = i }
             }
             var moved = 0f
@@ -817,9 +881,11 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
             val na = sim.nodes[a]; val nb = sim.nodes[b]
             val mine = selecting && !searching && (na.id == highlightId || nb.id == highlightId)
             val same = na.group == nb.group
-            var c = if (same) forceGroupColour(na.group).copy(alpha = 0.45f) else lineColour.copy(alpha = 0.18f)
+            // The user's links (Show me) are fainter than any other: they reach almost everyone.
+            var c = if (sim.linkMine[k]) lineColour.copy(alpha = 0.1f)
+                else if (same) forceGroupColour(na.group).copy(alpha = 0.45f) else lineColour.copy(alpha = 0.18f)
             var width = (1f + 3.5f * sim.linkW[k]) * scale.coerceIn(0.5f, 1.5f)
-            if (mine) { c = forceGroupColour(sim.nodes[sim.indexOf(highlightId!!)].group).copy(alpha = 0.95f); width *= 2.2f }
+            if (mine) { c = ringColour(sim.nodes[sim.indexOf(highlightId!!)], lineColour).copy(alpha = 0.95f); width *= 2.2f }
             else if (selecting) c = c.copy(alpha = c.alpha * 0.2f)
             drawLine(c, at(a), at(b), strokeWidth = width)
         }
@@ -828,11 +894,17 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         for (i in 0 until sim.n) {
             val node = sim.nodes[i]
             val big = node.id == pinnedId || (!searching && node.id == highlightId)
-            val r = forceRadius(node.weight, big, sim.params.radius) * scale
+            val r = nodeRadius(node, big, sim.params.radius) * scale
             val p = at(i)
             if (p.x < -r || p.y < -r || p.x > size.width + r || p.y > size.height + r) continue
             val dim = if (selecting && node.id !in prominent) 0.2f else 1f
-            val ring = forceGroupColour(node.group)
+            val ring = ringColour(node, lineColour)
+            if (node.me) {
+                // The You node: a double ring in the text colour, set apart from every circle's.
+                drawCircle(ring.copy(alpha = dim), r + 7f, p, style = Stroke(width = 2.5f))
+                drawCircle(surface.copy(alpha = dim), r + 4.5f, p)
+                drawCircle(ring.copy(alpha = dim), r + 3f, p)
+            }
             drawCircle(surface.copy(alpha = dim), r + 2.5f, p)
             drawCircle(ring.copy(alpha = dim), r + 1.5f, p)
             val pic = pictures[node.id]
@@ -854,7 +926,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
             val named = !hideNames && (big || (selecting && node.id in prominent) || (!selecting && nameShown(node.weight, scale)))
             if (named) {
                 val label = labels.getOrPut(node.id) {
-                    measurer.measure(node.name.substringBefore(' ').take(14), TextStyle(color = labelColour, fontSize = 11.sp, fontWeight = FontWeight.Medium))
+                    measurer.measure(nodeLabel(node), TextStyle(color = labelColour, fontSize = 11.sp, fontWeight = FontWeight.Medium))
                 }
                 val tl = Offset(p.x - label.size.width / 2f, p.y + r + 3f)
                 val pad = 3f * density

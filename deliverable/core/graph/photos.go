@@ -122,6 +122,15 @@ func (g *Graph) linkPhotos(ctx context.Context, n *network, link func(x, y int64
 				}
 			}
 		}
+		// The user tagged in it (graph.md "Links to the user"), once however many self names.
+		if self, others := n.splitSelf(members); self {
+			for _, o := range others {
+				n.linkMe(o, EdgePhoto, 0.25, 3, city)
+				if e := n.meEdges[o]; e != nil && taken > e.kinds[EdgePhoto].Last {
+					e.kinds[EdgePhoto].Last = taken
+				}
+			}
+		}
 	}
 	seen := map[int64]bool{}
 	for rows.Next() {

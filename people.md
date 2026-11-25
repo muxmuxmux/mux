@@ -118,7 +118,8 @@ old address, their own contact card. Until marked, each shows up as another pers
 - **What a mark does.** A marked identity counts as the user's own, like an account's login: the
   person holding it is a self person (`is_self`). So it is never in the hub as a person thread,
   never in merge suggestions, never offered in the directory or a new conversation as someone to
-  message, not a node in [Graph](graph.md) (whose people are the non-self persons), and not counted
+  message, not a person node in [Graph](graph.md) (whose people are the non-self persons; with Show
+  me on, every self person is the one You node), and not counted
   in people counts or statistics. Email from a marked address counts as sent by the user (see
   [email.md](email.md)); email to it counts as to the user.
 - **My addresses.** Settings → People & contacts → **My addresses** lists every identity of the
@@ -136,7 +137,8 @@ old address, their own contact card. Until marked, each shows up as another pers
   identity matches a mark by the same normalised key, whatever the case of its stored native ID.
 - **Graph follows at once.** Marking or unmarking drops Graph's cached network, in the core and in
   the app, and an open Graph page refetches it, so a marked person leaves the page without waiting
-  for a cache to expire. Graph has no node for the user.
+  for a cache to expire. Graph has no node for the user, except the one You node of Show me (see
+  [graph.md](graph.md#graph-page)).
 
 ### Suggestions
 

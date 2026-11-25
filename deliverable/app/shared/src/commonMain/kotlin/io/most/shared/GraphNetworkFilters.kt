@@ -3,7 +3,6 @@ package io.most.shared
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import kotlin.math.max
-import kotlin.math.min
 
 // The Graph page's filters and sliders (graph.md "Graph page"), as plain functions over the
 // network the core sends, so they are cheap to test and never touch the simulation's code.
@@ -22,8 +21,8 @@ data class NetworkFilters(
     val place: String? = null,
     /** At most this many people, the most connected first (capped at how many there are). */
     val maxPeople: Int = DefaultMaxPeople,
-    /** Links weaker than this are hidden, and people left with none; 0 also shows people with no link. */
-    val minStrength: Int = DefaultMinStrength,
+    /** Null means any positive link, 0 also keeps people with no links, positive values set a minimum. */
+    val minStrength: Int? = null,
     /** Link length and push, 1 by default. */
     val spacing: Float = 1f,
 ) {
@@ -33,12 +32,11 @@ data class NetworkFilters(
     /** Whether anything narrows the picture (spacing only spreads it). */
     val narrowing: Boolean get() = people != NetworkFilters()
 
-    /** Whether the page needs the people with no link (a minimum strength of 0). */
-    val wantsUnlinked: Boolean get() = minStrength <= 0
+    /** Whether to also fetch the people with no links in the full graph. */
+    val wantsUnlinked: Boolean get() = minStrength == 0
 
     companion object {
-        const val DefaultMaxPeople = 1000
-        const val DefaultMinStrength = 1
+        const val DefaultMaxPeople = 300
     }
 }
 
@@ -48,8 +46,21 @@ fun <T> exclusiveChoice(current: T?, tapped: T): T? = if (current == tapped) nul
 /** The Max people slider's top: how many people there are (at least 1). */
 fun maxPeopleCap(total: Int): Int = max(1, total)
 
-/** The Minimum link strength slider's top: the strongest link's whole strength, so the top still shows someone (at least 1). */
-fun minStrengthCap(net: GraphNetwork): Int = max(1, kotlin.math.floor(net.links.maxOfOrNull { it.weight } ?: 0.0).toInt())
+/** The highest whole minimum that still leaves a link, or zero if none reaches 1. */
+fun minStrengthCap(net: GraphNetwork): Int = (net.links.maxOfOrNull { it.weight } ?: 0.0).toInt().coerceAtLeast(0)
+
+/** From left to right: people without links, any positive link, then the whole minimum strengths. */
+fun strengthStep(minStrength: Int?): Int = when (minStrength) {
+    0 -> 0
+    null -> 1
+    else -> minStrength + 1
+}
+
+fun minStrengthAt(step: Int): Int? = when (step) {
+    0 -> 0
+    1 -> null
+    else -> step - 1
+}
 
 /** Where the filter panel goes (graph.md "The filter panel"): docked at the bottom, or at the side. */
 sealed interface FilterPanelPlace {
@@ -111,8 +122,8 @@ fun filterChoices(net: GraphNetwork): FilterChoices {
 
 /**
  * The network as filtered: people who pass every chip, the links among them at least the minimum
- * strength, then (for a minimum of 1 or more) without people left with no link, then the most
- * connected [NetworkFilters.maxPeople]. A minimum of 0 keeps everyone, people with no link included.
+ * strength, then the most connected [NetworkFilters.maxPeople]. The result's total counts the
+ * eligible people before the cap. Only the lowest slider step keeps people without a qualifying link.
  */
 fun applyNetworkFilters(net: GraphNetwork, f: NetworkFilters): GraphNetwork {
     var nodes = net.nodes.filter { n ->
@@ -121,18 +132,21 @@ fun applyNetworkFilters(net: GraphNetwork, f: NetworkFilters): GraphNetwork {
             (f.profile == null || f.profile in n.profiles) &&
             (f.place == null || f.place == "city:${n.city}" || f.place == "country:${n.country}")
     }
-    var ids = nodes.mapTo(HashSet()) { it.person.id }
-    var links = net.links.filter { it.a in ids && it.b in ids && it.weight >= f.minStrength }
-    if (f.minStrength > 0) {
+    val ids = nodes.mapTo(HashSet()) { it.person.id }
+    val minimum = f.minStrength ?: 0
+    val links = net.links.filter { it.a in ids && it.b in ids && it.weight > 0 && it.weight >= minimum }
+    if (!f.wantsUnlinked) {
         val linked = HashSet<Long>()
         for (l in links) { linked.add(l.a); linked.add(l.b) }
         nodes = nodes.filter { it.person.id in linked }
     }
-    val most = min(f.maxPeople, maxPeopleCap(nodes.size)).coerceAtLeast(1)
-    if (nodes.size > most) nodes = nodes.sortedByDescending { it.strength }.take(most)
-    ids = nodes.mapTo(HashSet()) { it.person.id }
-    links = links.filter { it.a in ids && it.b in ids }
-    return net.copy(nodes = nodes, links = links)
+    val eligible = nodes.size
+    val most = f.maxPeople.coerceAtLeast(1)
+    if (eligible <= most) return net.copy(nodes = nodes, links = links, total = eligible)
+
+    val shown = nodes.sortedWith(compareByDescending<GraphNetworkNode> { it.strength }.thenBy { it.person.id }).take(most)
+    val shownIds = shown.mapTo(HashSet()) { it.person.id }
+    return net.copy(nodes = shown, links = links.filter { it.a in shownIds && it.b in shownIds }, total = eligible)
 }
 
 private const val Accented = "áàâäãåāăąçćčďđéèêëēěęíìîïīľĺłñńňóòôöõøōőŕřśšşťúùûüūůűýÿžźż"
