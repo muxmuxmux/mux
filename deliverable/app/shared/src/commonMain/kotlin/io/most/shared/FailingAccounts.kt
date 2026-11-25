@@ -42,18 +42,14 @@ fun attentionFixLabel(fix: String): String? = when (fix) {
     else -> null
 }
 
-/** The first part waiting for a new sign-in in an export that has not expired. */
-fun gphotosSignInPart(s: GPhotosStatus): GPhotosPart? {
-    val expired = s.exports.filter { it.expired }.map { it.id }.toSet()
-    return s.parts.firstOrNull { it.state == "sign_in" && it.exportId.isNotBlank() && it.exportId !in expired }
+/** Opens the export in Takeout. */
+fun openTakeoutExport(export: GPhotosExport) {
+    GPhotosHook.openExport?.invoke(export.links, export.id)
 }
 
-/** Sign in again for Google Photos: opens the Takeout browser on the export that waits for it. */
+/** Sign in again for Google Photos, using the current export status. */
 suspend fun Api.gphotosSignInAgain() {
-    val s = gphotosStatus()
-    val part = gphotosSignInPart(s) ?: return
-    val export = s.exports.firstOrNull { it.id == part.exportId } ?: return
-    GPhotosHook.openExport?.invoke(export.links, export.id)
+    signInExport(gphotosStatus())?.let(::openTakeoutExport)
 }
 
 /** The dot on the hub's "…" button (views.md "Top bar"). */

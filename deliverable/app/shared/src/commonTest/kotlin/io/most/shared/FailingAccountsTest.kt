@@ -48,12 +48,17 @@ class FailingAccountsTest {
     }
 
     @Test
-    fun googlePhotosSignInPartSkipsExpiredExports() {
+    fun googlePhotosSignInSkipsExpiredAndCompletedExports() {
         val live = GPhotosExport(id = "x1")
         val old = GPhotosExport(id = "x0", expired = true)
         fun part(export: String, state: String) = GPhotosPart(exportId = export, state = state)
-        assertEquals("x1", gphotosSignInPart(GPhotosStatus(exports = listOf(live, old), parts = listOf(part("x0", "sign_in"), part("x1", "sign_in"))))?.exportId)
-        assertEquals(null, gphotosSignInPart(GPhotosStatus(exports = listOf(live, old), parts = listOf(part("x0", "sign_in"), part("x1", "queued")))))
+        assertEquals("x1", signInExport(GPhotosStatus(exports = listOf(live, old), parts = listOf(part("x0", "sign_in"), part("x1", "sign_in"))))?.id)
+        assertEquals(null, signInExport(GPhotosStatus(exports = listOf(live, old), parts = listOf(part("x0", "sign_in"), part("x1", "queued")))))
+        assertEquals(null, signInExport(GPhotosStatus(
+            exports = listOf(live.copy(parts = 2, done = 2)),
+            parts = listOf(part("x1", "sign_in")),
+            auto = mapOf("x1" to "sign_in"),
+        )))
     }
 
     @Test

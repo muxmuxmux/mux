@@ -18,6 +18,7 @@ class GooglePhotosBarTest {
         assertEquals(ExportBarKind.Ready, bar.kind)
         assertTrue(bar.title.startsWith("Google Photos export · expires "), bar.title)
         assertEquals("Export ready", bar.chip)
+        assertEquals(ExportBarKind.Ready, exportBar(export, emptyList(), stats, auto = "browser").kind)
         assertTrue(exportBar(export.copy(parts = 6), emptyList(), stats).title.startsWith("Google Photos export · 6 parts · expires "))
     }
 
@@ -36,6 +37,8 @@ class GooglePhotosBarTest {
         val bar = exportBar(export, listOf(part(0, "done"), part(1, "done")), stats)
         assertEquals(ExportBarKind.Imported, bar.kind)
         assertEquals("Imported · 8412 photos · 96 people · 41 places", bar.title)
+        val stale = exportBar(export.copy(parts = 2, done = 2), listOf(part(0, "sign_in")), stats, auto = "sign_in")
+        assertEquals(ExportBarKind.Imported, stale.kind)
         // An email that lists 3 parts is not imported with 2 read.
         assertEquals(ExportBarKind.Ready, exportBar(export.copy(parts = 3), listOf(part(0, "done"), part(1, "done")), stats).kind)
     }
@@ -62,6 +65,18 @@ class GooglePhotosBarTest {
         assertEquals(export, exportOf(status, listOf(1, 42)))
         assertNull(exportOf(status, listOf(7)))
         assertNull(exportOf(GPhotosStatus(exports = listOf(export.copy(conversationId = 0))), listOf(0)))
+    }
+
+    @Test
+    fun anInterruptedExportCanResumeWithoutASignInWarning() {
+        val done = part(0, "done")
+        val paused = part(1, "sign_in").copy(resumeInBrowser = true)
+        val e = export.copy(parts = 2, done = 1)
+        val status = GPhotosStatus(exports = listOf(e), parts = listOf(done, paused))
+        assertNull(signInExport(status))
+        assertEquals(ExportBarKind.Paused, exportBar(e, status.parts, stats).kind)
+        assertEquals("Resume (fast)", gphotosStatusBar(e, status).primary?.label)
+        assertEquals("ready to resume", gphotosPartRow(1, paused).state)
     }
 
     @Test

@@ -263,7 +263,7 @@ func TestAutoStartResumesAfterSignIn(t *testing.T) {
 		t.Errorf("%d parts", n)
 	}
 	// The Accounts entry needs a sign-in, as any network's login trouble shows.
-	if st := accountState(t, c); st != gphotos.SignInState {
+	if st := accountState(t, c); st != gphotos.SignInState || !c.gphotosNeedsSignIn(c.ctx, c.Store) {
 		t.Errorf("account state %q", st)
 	}
 	// The browser's sign-in hands the parts over with the new cookies.
@@ -282,6 +282,51 @@ func TestAutoStartResumesAfterSignIn(t *testing.T) {
 	e.waitDone(c, 2)
 	if st := accountState(t, c); st != gphotos.AccountState {
 		t.Errorf("account state after the sign-in %q", st)
+	}
+}
+
+// A Manage page without links still opens manually; it does not imply a sign-in failure.
+func TestBrowserExportDoesNotNeedSignIn(t *testing.T) {
+	e := newSessionEnv(t)
+	e.fake.parts = nil
+	c := e.core()
+	e.saveSession(c, "SID=new", true)
+	e.addExportEmail(c)
+	if err := gphotos.EnsureAccount(c.ctx, c.Store); err != nil {
+		t.Fatal(err)
+	}
+	if n := c.gphotosAutoStart(); n != 0 {
+		t.Fatalf("queued %d parts for a Manage page without links", n)
+	}
+	if auto, _ := e.status(c)["auto"].(map[string]any); auto[fakeArchive] != "browser" {
+		t.Fatalf("auto %v", auto)
+	}
+	if st := accountState(t, c); st != gphotos.AccountState || c.gphotosNeedsSignIn(c.ctx, c.Store) {
+		t.Errorf("browser fallback looks like sign-in trouble, state = %q", st)
+	}
+}
+
+func TestInterruptedExportCanResumeWithoutSignInWarning(t *testing.T) {
+	e := newSessionEnv(t)
+	c := e.core()
+	e.saveSession(c, "SID=new", true)
+	e.addExportEmail(c)
+	p, err := gphotos.QueuePart(c.ctx, c.Store, gphotos.Request{ExportID: fakeArchive, Index: 0, Name: "takeout-fake-001.zip"}, c.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gphotos.RecoverParts(c.ctx, c.Store, c.now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := gphotos.EnsureAccount(c.ctx, c.Store); err != nil {
+		t.Fatal(err)
+	}
+	ps, err := gphotos.Parts(c.ctx, c.Store)
+	if err != nil || len(ps) != 1 || ps[0].ID != p.ID || !ps[0].ResumeInBrowser {
+		t.Fatalf("interrupted part not available to resume: %+v, %v", ps, err)
+	}
+	if c.gphotosSession() == nil || accountState(t, c) != gphotos.AccountState || c.gphotosNeedsSignIn(c.ctx, c.Store) {
+		t.Error("the interrupted part made the saved sign-in look invalid")
 	}
 }
 

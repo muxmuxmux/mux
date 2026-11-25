@@ -198,7 +198,8 @@ export download with no tap.
   Photos export" with **Sign in again**. Otherwise it is started with the stored session: its part links come from the email when it lists them, else from its
   Manage page, fetched with the session's cookies, user agent and account. That the Manage page's
   HTML carries the part links, rather than drawing them with script, is **[unverified]**; when it
-  lists none, the export waits for **Download in most** as before. The parts are queued like a
+  lists none, the export waits for **Download in most**. Opening an export manually is its own
+  step and carries no sign-in warning. The parts are queued like a
   hand-over from the browser, under the Wi-Fi only rule, with the progress notification. Waiting
   for the phone to charge or to be idle is not done.
 - **When Google wants a sign-in.** Google expires sessions and often asks for the password again
@@ -206,8 +207,9 @@ export download with no tap.
   `accounts.google.com`, `401` or `403`, on the Manage page or on a part, pauses that export. most
   never tries to get around it. The Google Photos account then shows the usual "needs sign-in"
   state on the Accounts page and the channel rail (see
-  [login-and-health.md](login-and-health.md#accounts-page)), with **Sign in again**; Settings and
-  the export email's bar say the same with the same action. The progress notification ends quietly
+  [login-and-health.md](login-and-health.md#accounts-page)), with **Sign in again**. Settings and
+  the export email show the warning for that export. An export with all of its listed parts read
+  has no warning, even if a stale sign-in state is still stored. The progress notification ends quietly
   instead of staying up, and there is no separate notification or reminder.
 - **Sign in again** opens the Takeout browser on the export, at Google's sign-in for the stored
   account with its address prefilled (Google's `Email` parameter on the account chooser,
@@ -472,9 +474,9 @@ the export's bar then offers **Resume (fast)**, which opens the browser for one 
 over only the parts not yet read; a part stopped half-way carries on from its stored offset, in
 precision mode for a `.zip` (see [Only the sidecars](#only-the-sidecars)). When the app stops
 mid-part, the next start resumes the downloaded parts (see
-[Surviving a restart](#surviving-a-restart)); a part with no stored sign-in is marked "Stopped when
-the app closed; open the export in most again to continue", and a folder part is read again at the
-next look. Reading a part again from the start writes no duplicate rows. A part handed over without a size takes the server's length, and is the same part when
+[Surviving a restart](#surviving-a-restart)). If the part's download links or per-export sign-in
+were lost, the export shows **Resume** and opens the Takeout browser again. This does not mark the
+saved Google account as needing sign-in. A folder part is read again at the next look. Reading a part again from the start writes no duplicate rows. A part handed over without a size takes the server's length, and is the same part when
 handed over again.
 
 **The log.** Each part read writes one line: its origin, index, state, bytes read and size,
@@ -956,11 +958,13 @@ Settings → People & contacts → **Google Photos** is a simple status page.
   expected (a month after the newest export email, else a month after Setup; not shown when signed
   out); while an import runs, its progress bar and line ("Part 2 of 6 · 1.4 of 50 GB · 1,240
   photos", "Waiting for Wi-Fi · …") with **Stop**. An export that could not start by itself (its
-  page listed no part links) has a row with **Download**.
-- **Google account**: "Signed in until 24 Nov 2027", the account's address and **Sign out**; or
-  "Needs sign-in" with **Sign in again** while an export waits for one (see
-  [The stored Google session](#the-stored-google-session)); or "Signed out" with **Set up**. When
-  the schedule has ended, a card above says so with **Set up** and **Dismiss**.
+  page listed no part links) has a row with **Download**. An export interrupted by an app restart
+  that cannot resume by itself has a **Resume** row.
+- **Google account**: "Sign-in saved until 24 Nov 2027", the account's address and **Sign out**,
+  or "Signed out" with **Set up**. An unfinished export waiting for sign-in has its own row in
+  **Status**, with the export date and **Sign in again** (see
+  [The stored Google session](#the-stored-google-session)). When the schedule has ended, a card
+  above says so with **Set up** and **Dismiss**.
 - **Name people** (see [People without a name](#people-without-a-name)).
 - **Forget Google Photos data**, which asks first and deletes the photo index, the part progress,
   the stored sign-in and every Google Photos identity's provenance, so identities nobody merged

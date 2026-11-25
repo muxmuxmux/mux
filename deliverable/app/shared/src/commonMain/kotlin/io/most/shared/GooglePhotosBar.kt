@@ -60,7 +60,7 @@ fun GPhotosStatusSync(api: Api) {
 const val GPhotosSignInError = "Sign in to download the new Google Photos export"
 
 /** What an export's bar says. */
-enum class ExportBarKind { Ready, Downloading, Imported, Failed, Expired }
+enum class ExportBarKind { Ready, Downloading, Imported, Paused, Failed, Expired }
 
 data class ExportBar(
     val kind: ExportBarKind,
@@ -82,16 +82,20 @@ fun exportBar(e: GPhotosExport, parts: List<GPhotosPart>, stats: GPhotosStats, a
     val failed = mine.filter { it.state == "failed" || it.state == "sign_in" || (it.state == "queued" && it.error.isNotBlank()) }
     val done = mine.count { it.state == "done" }
     fun lineOf(p: GPhotosPart): String = "Part ${p.index + 1} · " + io.most.shared.partLine(p).substringAfter(" · ")
+    val imported = ExportBar(ExportBarKind.Imported,
+        "Imported · ${stats.photos} photos · ${stats.people} people · ${stats.places} places", emptyList(), "Imported")
     return when {
+        e.complete -> imported
         active.isNotEmpty() -> ExportBar(ExportBarKind.Downloading, "Google Photos export · importing" +
             (if (done > 0) " · $done read" else ""), mine.filter { it.state != "done" }.map(::lineOf), "Importing")
-        !e.expired && (auto == "sign_in" || auto == "browser" || failed.isNotEmpty() && failed.all { it.state == "sign_in" }) ->
+        !e.expired && (auto == "sign_in" || failed.any { it.state == "sign_in" && !it.resumeInBrowser }) ->
             ExportBar(ExportBarKind.Failed, "Sign in to Google to download this export", listOf(GPhotosSignInError), "Needs attention",
                 signIn = true)
+        !e.expired && failed.isNotEmpty() && failed.all { it.resumeInBrowser } ->
+            ExportBar(ExportBarKind.Paused, "Google Photos export paused", failed.map(::lineOf), "Paused")
         failed.isNotEmpty() && !e.expired -> ExportBar(ExportBarKind.Failed, "Google Photos export · a part needs attention",
             failed.map(::lineOf), "Needs attention")
-        done > 0 && (e.parts == 0 || done >= e.parts) -> ExportBar(ExportBarKind.Imported,
-            "Imported · ${stats.photos} photos · ${stats.people} people · ${stats.places} places", emptyList(), "Imported")
+        done > 0 && (e.parts == 0 || done >= e.parts) -> imported
         e.expired -> ExportBar(ExportBarKind.Expired, "Links expired — request a new export", emptyList(), "Expired")
         else -> ExportBar(ExportBarKind.Ready, "Google Photos export" + (if (e.parts > 0) " · ${e.parts} parts" else "") +
             (if (done > 0) " · $done read" else "") + " · expires ${shortDate(e.expires)}", emptyList(), "Export ready")
@@ -136,7 +140,7 @@ fun gphotosPartRow(index: Int, p: GPhotosPart?): StatusRow {
         "reading" -> (if (p.mode == "ranges") "precision" else "streaming") to StatusTone.Normal
         "waiting" -> p.error.ifBlank { "waiting" } to StatusTone.Warning
         "queued" -> if (p.error.isNotBlank()) "stopped" to StatusTone.Warning else "queued" to StatusTone.Normal
-        "sign_in" -> "needs sign-in" to StatusTone.Error
+        "sign_in" -> if (p.resumeInBrowser) "ready to resume" to StatusTone.Warning else "needs sign-in" to StatusTone.Error
         "failed" -> "failed: ${p.error}" to StatusTone.Error
         else -> p.state to StatusTone.Normal
     }
@@ -187,6 +191,8 @@ fun gphotosStatusBar(e: GPhotosExport, s: GPhotosStatus, actions: GPhotosBarActi
         ExportBarKind.Downloading -> base.copy(title = "Importing", summary = (if (n > 0) "$done of $n · " else "") + "$pct%" +
             (if (s.metered && s.settings.wifiOnly) " · waiting for Wi-Fi" else ""),
             progress = StatusProgress(if (n > 0) fraction else null), actions = listOf(StatusAction("Stop", actions.stop), settings))
+        ExportBarKind.Paused -> base.copy(tone = StatusTone.Warning, summary = if (n > 0) "$done of $n" else "",
+            primary = if (canOpen) StatusAction("Resume (fast)", actions.open) else null)
         ExportBarKind.Failed -> base.copy(tone = StatusTone.Error, summary = if (n > 0) "$done of $n" else "",
             primary = if (canOpen) StatusAction(if (bar.signIn) "Sign in again" else if (stoppedOnly(e, s.parts)) "Resume (fast)" else "Retry", actions.open) else null)
         ExportBarKind.Imported -> base.copy(done = true, dismissKey = "gphotos-done:${e.id}", tone = StatusTone.Success, rows = emptyList(), actions = emptyList())

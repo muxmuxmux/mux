@@ -30,9 +30,9 @@ const AutoPrefix = "auto:"
 func SignInNeeded(ctx context.Context, st *store.Store) bool {
 	var n int
 	if err := st.DB.QueryRowContext(ctx, `SELECT
-		(SELECT COUNT(*) FROM most_pref WHERE scope = 'gphotos' AND key LIKE 'auto:%' AND value IN ('sign_in', 'browser')) +
-		(SELECT COUNT(*) FROM most_gphotos_part WHERE state = ? AND origin = ? AND export_id <> '')`,
-		StateSignIn, OriginDownload).Scan(&n); err != nil {
+		(SELECT COUNT(*) FROM most_pref WHERE scope = 'gphotos' AND key LIKE 'auto:%' AND value = 'sign_in') +
+		(SELECT COUNT(*) FROM most_gphotos_part WHERE state = ? AND origin = ? AND export_id <> '' AND error <> ?)`,
+		StateSignIn, OriginDownload, RestartHandoverError).Scan(&n); err != nil {
 		return false
 	}
 	return n > 0
@@ -107,14 +107,20 @@ func StatusLine(s Stats, parts []*Part) string {
 		return "No export read yet"
 	}
 	line := plural(s.Photos, "photo", "photos") + " · " + plural(s.People, "person", "people") + " · " + plural(s.Places, "place", "places")
-	var reading, waiting, failed, done int
+	var reading, waiting, paused, failed, done int
 	for _, p := range parts {
 		switch p.State {
 		case StateReading:
 			reading++
 		case StateWaiting, StateQueued:
 			waiting++
-		case StateFailed, StateSignIn:
+		case StateSignIn:
+			if p.ResumeInBrowser {
+				paused++
+			} else {
+				failed++
+			}
+		case StateFailed:
 			failed++
 		case StateDone:
 			done++
@@ -123,6 +129,9 @@ func StatusLine(s Stats, parts []*Part) string {
 	var extra []string
 	if reading+waiting > 0 {
 		extra = append(extra, fmt.Sprintf("reading %d of %d parts", done+1, done+reading+waiting))
+	}
+	if paused > 0 {
+		extra = append(extra, fmt.Sprintf("%d to resume", paused))
 	}
 	if failed > 0 {
 		extra = append(extra, fmt.Sprintf("%d need attention", failed))

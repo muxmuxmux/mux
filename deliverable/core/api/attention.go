@@ -88,7 +88,6 @@ func roughDuration(d time.Duration) string {
 	return strconv.Itoa(int(d/(24*time.Hour))) + " days"
 }
 
-
 // stateWatch remembers when the core first saw each account in its current state. The stored
 // updated_ts is not used: a state left from before the core started looks old, and a connector
 // repeating its state rewrites it.
@@ -118,8 +117,7 @@ func (w *stateWatch) since(id, state string, now time.Time) time.Time {
 	return s.since
 }
 
-// gphotosNeedsSignIn reports whether a downloaded part waits for a new sign-in, in an export whose
-// links still work. A part the user stopped is not waiting (google-photos.md "Surviving a restart").
+// gphotosNeedsSignIn reports whether a live, incomplete export or any of its parts needs a sign-in.
 func (c *Core) gphotosNeedsSignIn(ctx context.Context, st *store.Store) bool {
 	ps, err := gphotos.Parts(ctx, st)
 	if err != nil {
@@ -127,8 +125,14 @@ func (c *Core) gphotosNeedsSignIn(ctx context.Context, st *store.Store) bool {
 	}
 	waiting := map[string]bool{}
 	for _, p := range ps {
-		if p.State == gphotos.StateSignIn && p.ExportID != "" {
+		if p.State == gphotos.StateSignIn && !p.ResumeInBrowser && p.ExportID != "" {
 			waiting[p.ExportID] = true
+		}
+	}
+	prefs, _ := st.Prefs(ctx, gphotosScope)
+	for key, value := range prefs {
+		if id, ok := strings.CutPrefix(key, gphotos.AutoPrefix); ok && value == "sign_in" {
+			waiting[id] = true
 		}
 	}
 	if len(waiting) == 0 {
@@ -139,7 +143,7 @@ func (c *Core) gphotosNeedsSignIn(ctx context.Context, st *store.Store) bool {
 		return false
 	}
 	for _, e := range exports {
-		if waiting[e.ID] && !e.Expired {
+		if waiting[e.ID] && !e.Expired && (e.Parts == 0 || e.Done < e.Parts) {
 			return true
 		}
 	}

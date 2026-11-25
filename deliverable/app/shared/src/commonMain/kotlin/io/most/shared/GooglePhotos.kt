@@ -57,6 +57,7 @@ data class GPhotosPart(
     val mode: String = "",
     /** In precision mode, how many sidecars the part holds: its progress is [sidecars] of these. */
     val sidecarsTotal: Int = 0,
+    val resumeInBrowser: Boolean = false,
 )
 
 @Serializable
@@ -71,7 +72,9 @@ data class GPhotosExport(
     val manage: String = "",
     val parts: Int = 0,
     val done: Int = 0,
-)
+) {
+    val complete: Boolean get() = parts > 0 && done >= parts
+}
 
 @Serializable
 data class GPhotosSettings(val wifiOnly: Boolean = true, val deleteAfter: Boolean = false, val parallel: Int = 3)
@@ -115,7 +118,8 @@ data class GPhotosStatus(
 fun signInExport(s: GPhotosStatus?): GPhotosExport? {
     s ?: return null
     return s.exports.firstOrNull { e ->
-        !e.expired && (s.auto[e.id] == "sign_in" || s.auto[e.id] == "browser" || s.parts.any { it.exportId == e.id && it.state == "sign_in" })
+        !e.expired && !e.complete &&
+            (s.auto[e.id] == "sign_in" || s.parts.any { it.exportId == e.id && it.state == "sign_in" && !it.resumeInBrowser })
     }
 }
 
@@ -139,8 +143,8 @@ fun nextExportExpected(s: GPhotosStatus): Long? {
     return from + month
 }
 
-/** Settings' line for the stored session: "Signed in for exports until 24 Nov 2027". */
-fun sessionLine(s: GPhotosSession): String = "Signed in until ${shortDate(s.endsTs)} ${localParts(s.endsTs).year}"
+/** Settings' line for the stored session: "Sign-in saved until 24 Nov 2027". */
+fun sessionLine(s: GPhotosSession): String = "Sign-in saved until ${shortDate(s.endsTs)} ${localParts(s.endsTs).year}"
 
 const val ScheduleEndedText = "Your Google Photos export schedule has ended. Set up again to keep importing."
 
@@ -175,17 +179,6 @@ suspend fun Api.gphotosDismissScheduleEnded() { client.call("gphotos.schedule.di
 suspend fun Api.gphotosDismissTgzTip() { client.call("gphotos.tgz_tip.dismiss") }
 
 const val TgzTipText = "Tip: choose .zip for future exports so downloads can resume"
-
-/**
- * Sign in again, from the Accounts badge, Settings or the email's bar: the Takeout browser on the
- * export waiting for it, at Google's sign-in for the stored account.
- */
-fun gphotosSignInAgain(): Boolean {
-    val e = signInExport(GPhotosState.status.value) ?: return false
-    val open = GPhotosHook.openExport ?: return false
-    open(e.links, e.id)
-    return true
-}
 
 /** Every photo on the phone a person is tagged in, solo photos first, each newest first (google-photos.md "Avatars"). */
 suspend fun Api.gphotosAvatars(personId: Long): List<GPhotosLocalPhoto> =
@@ -316,7 +309,7 @@ fun partLine(p: GPhotosPart): String {
         "done" -> "read"
         "reading" -> if (p.size > 0 && p.bytes > 0) "reading ${(p.bytes * 100 / p.size).coerceIn(0, 100)}%" else "reading"
         "waiting" -> p.error.ifBlank { "waiting" }
-        "sign_in" -> "sign in again"
+        "sign_in" -> if (p.resumeInBrowser) "ready to resume" else "sign in again"
         "failed" -> "failed: ${p.error}"
         "queued" -> if (p.error.isNotBlank()) p.error else "queued"
         else -> p.state
@@ -422,8 +415,19 @@ fun GooglePhotosPage(api: Api) {
                 value = if (showParts) "Hide" else "Show")
             if (showParts) StatusRows(rows, Modifier.padding(horizontal = 16.dp))
         }
+    signInExport(s)?.let { e ->
+        SettingsRow("Export needs sign-in", exportLine(e, now),
+            onClick = { openTakeoutExport(e) }, value = "Sign in again")
+    }
+    for (e in s.exports.filter {
+        exportBar(it, s.parts, s.stats, s.auto[it.id].orEmpty()).kind == ExportBarKind.Paused
+    }) {
+        val count = s.parts.count { it.exportId == e.id && it.resumeInBrowser }
+        SettingsRow("Export paused", "${exportLine(e, now)} · $count to resume",
+            onClick = { openTakeoutExport(e) }, value = "Resume")
+    }
     // An export that the core could not start by itself (no part links on its page): one tap.
-    for (e in s.exports.filter { !it.expired && (it.parts == 0 || it.done < it.parts) && s.auto[it.id] == "browser" &&
+    for (e in s.exports.filter { !it.expired && !it.complete && s.auto[it.id] == "browser" &&
         s.parts.none { p -> p.exportId == it.id } }) {
         SettingsRow(exportLine(e, now), "Open it in most to download", onClick = { GPhotosHook.openExport?.invoke(e.links, e.id) },
             value = "Download")
@@ -434,10 +438,9 @@ fun GooglePhotosPage(api: Api) {
             value = "Close")
     }
 
-    // The account: signed in until the schedule ends, or needs a new sign-in.
+    // The saved account is shown independently of any export waiting for a new sign-in.
     SettingsHeader("Google account")
     when {
-        signInExport(s) != null -> SettingsRow("Needs sign-in", GPhotosSignInError, onClick = { gphotosSignInAgain() }, value = "Sign in again")
         s.session != null -> SettingsRow(sessionLine(s.session), s.session.account.ifBlank { "Your Google account" },
             onClick = { act { api.gphotosSignOut() } }, value = "Sign out")
         else -> SettingsRow("Signed out", "New exports wait until you sign in again", onClick = { settingUp = true }, value = "Set up")
