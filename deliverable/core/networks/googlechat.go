@@ -105,8 +105,10 @@ func init() {
 		RecommendReason: "Nothing to copy; you sign in on Google's own page",
 		AdjustLoginStep: adjustGoogleChatStep,
 		AdjustBridge:    adjustGoogleChatBridge,
-		CookieDesktop:   GoogleChatDesktop,
-		CookieAccounts:  GoogleChatAccounts,
+		// A space invitation is a request in Requests, accepted or declined there (requests.md).
+		InvitesAsRequests: true,
+		CookieDesktop:     GoogleChatDesktop,
+		CookieAccounts:    GoogleChatAccounts,
 	})
 }
 
@@ -175,6 +177,9 @@ func adjustGoogleChatBridge(cfg *bridgeconfig.BridgeConfig) {
 	cfg.Backfill.MaxCatchupMessages = GoogleChatCatchupMessages
 	cfg.Backfill.Threads.MaxInitialMessages = 0
 	cfg.Backfill.Queue.Enabled = false
+	// Declining a space invitation is the user's own leave of the invited room (requests.md);
+	// most sends no other leave, so this reaches the connector only for a Decline.
+	cfg.BridgeMatrixLeave = true
 }
 
 func newGoogleChat(s *Settings) (bridgev2.NetworkConnector, error) {

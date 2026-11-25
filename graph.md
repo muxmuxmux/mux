@@ -312,8 +312,10 @@ through a connection it holds, and the profile plays them.
 ## On the profile
 
 Graph has no feed of its own. What it knows about a person shows on their contact profile (see
-[views.md](views.md#contact-profile)), under the header, in this order, while Graph is on. With
-Graph off or paused, or the person hidden from Graph, none of it is there.
+[views.md](views.md#sections)) while Graph is on: the stories strip under the header; About, Life
+events and Keep in touch in the profile's About section; the places together in Places; and the
+connections graph in Connections. With Graph off or paused, or the person hidden from Graph, none of
+it is there.
 
 - People in the `directory` tier (see [people.md](people.md#tiers-and-directory-identities)) and
   the user's own person get no Graph sections, except About on the user's own profile.
@@ -352,7 +354,10 @@ copied into `graph.db`:
 - **Places together**: one row per city, most photos first, at most 5: "Vienna · 14 photos · Aug
   2026"; the first place together is marked "first".
 
-Each row's source is "Your Google Photos export". A city row also says when it matches the
+Each row's source is "Your Google Photos export". Under them, **Photos with <name>** shows the
+photos themselves (see [google-photos.md](google-photos.md#photos-with-a-person)), and a person with
+no address may show **Probably lives in <city>**, inferred from their photo days, with **Accept** and
+**Not right** (see [google-photos.md](google-photos.md#where-they-probably-live)). A city row also says when it matches the
 person's city from a contact card ("also where they live"), which confirms it.
 
 ### Life events
@@ -391,7 +396,9 @@ A small interactive graph of the person's links (see [Connections](#connections-
 - The person is pinned in the centre; their strongest linked people (at most 14) are around them,
   each as their picture with their first name; each line's thickness shows the link's weight, and
   a stronger link is shorter. It is the same live picture as the [Graph page](#graph-page): people
-  can be dragged about and spring back as it settles, and a pinch zooms.
+  can be dragged about and spring back as it settles. The picture itself stays put: it does not
+  pan or zoom and is kept fitted and centred in its box, and a drag that starts on empty space
+  (not on a person) scrolls the profile page as anywhere else on it.
 - Tapping someone in the graph opens **How they're connected**: every piece of evidence (shared
   groups, emails together, meetings, the employer, an introduction), and **Open profile**, which
   opens that person's profile with their own graph, so the user can walk from person to person.
@@ -566,14 +573,32 @@ picture, for fun and for seeing one's circles at a glance.
   view follows it so everyone stays on screen, until the user pans or zooms (**Fit all** follows
   again). Dragging a person pulls
   them and, through their links, their neighbours along; letting go lets the picture settle again.
-  Dragging the background pans, and a pinch zooms around the fingers. With the system's
+  Dragging the background pans, and a pinch zooms around the fingers (on this page; the small
+  graph on a profile neither pans nor zooms, see [On the profile](#on-the-profile)). With the system's
   reduced-motion setting on, the picture is laid out at once and only moves while dragged.
 - **Sizing.** Faces and forces follow how many people are drawn (n, with g = log10 n), so a few
   people and a thousand both look right:
   - a face's radius is 34 − 3.5·g world units, kept between 22 and 32 (about 30 for 10 people,
     28 for 50, 25 for 400, 23.5 for 1,000);
-  - a link's rest length is 2.8 radii (shorter for stronger links, down to 0.7 of it), and the push
-    between people 0.2 link lengths squared;
+  - a link's rest length is 2.8 radii and the push between people 0.2 link lengths squared;
+  - **connection strength**: how strongly two people are linked moves them closer or further
+    apart. A link's weight becomes a strength s from 0 to 1 by its rank among the links drawn (the
+    weakest 0, the strongest 1, equal weights share their middle rank), so one huge chat does not
+    squash every other link to the weak end. With the factor k (the **Connection strength** slider,
+    0 to 3, 1 by default), the rest length is the base × (1 − k·0.25·(2s − 1)), kept between 0.45
+    and 1.75 of it, and the spring's stiffness 0.25 × (1 + k·s), at most 0.9 (each divided by the
+    smaller of the two people's link counts, so a hub is not yanked about). At k = 0 every link is
+    the same spring; at 1 the strongest sit at 0.75 of the base and the weakest at 1.25; the
+    no-overlap rule still holds however short a link gets. The default of 1 comes from settling
+    made-up pictures (40 people in 2 circles; 300 in 3 and 600 in 4 with hubs, mostly weight-1
+    links, a few much stronger ones and one huge chat), three starts each. The settled length of
+    the strongest quarter of links over the weakest quarter, and the circles' separation (mean
+    distance between circle centres over the mean distance of people to their own centre), for
+    300 people: k = 0: 0.95 and 2.72; 0.5: 0.84 and 2.86; 1: 0.76 and 3.00; 2: 0.66 and 3.20;
+    3: 0.62 and 3.43 (40 and 600 people follow the same trend). Every run settled in the usual
+    500 steps with no overlaps and the separation varied by at most 0.07 between starts; past 2
+    the length bounds make each step count for less. At 1 strong ties are visibly closer and
+    circles a little clearer, while a circle's weak members stay near it;
   - everyone is pulled softly to the middle (0.03 + 0.015·g), and each circle as a whole is pulled
     to the middle by its centre (0.006·g, at most 0.016): the pull moves a circle without squashing
     it, so in a big picture circles sit close to each other while their insides keep their spacing.
@@ -584,7 +609,8 @@ picture, for fun and for seeing one's circles at a glance.
   - the view never fits closer than 0.8 dp per world unit, so a handful of people is not blown up
     to fill the page.
 - **Advanced** (in the filter panel, folded by default and marked experimental): a playground of
-  live sliders over these values: **avatar size**, **link distance**, **repulsion**
+  live sliders over these values: **avatar size**, **link distance**, **connection strength**
+  (how much a link's strength sets its length and stiffness, 0 for all alike), **repulsion**
   ("magnetism"), **gravity** (centre pull), **cluster pull**, **collision padding**, **fluidity**
   (the share of speed kept per step) and **cooling speed**. Each starts at the automatic value for
   the people drawn and shows its value; a change applies live and wakes the picture gently.
@@ -694,7 +720,9 @@ is sent anywhere.
 | `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 1 |
 
 - Only persons in the `engaged` or `card` tier count, never the user, people hidden from Graph, or
-  group chats the user archived. A pair's weight is the sum over its kinds.
+  group chats the user archived. A pair's weight is the sum over its kinds. "The user" includes
+  every self person, so an address the user marked as their own (see
+  [people.md](people.md#marking-yourself)) is never a node, and its links are the user's own.
 - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
   the event's title, the org's name, the photos' cities), so **how they know each other** can be
   said in words. A `photo` link says how many photos and the month of the last: "12 photos

@@ -170,6 +170,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 // In a 1:1, the header opens the other person's contact profile (views.md).
                 val dmPerson = conv?.takeIf { it.kind == "dm" }?.threadPersonId
                 val isGroup = conv?.kind == "group" && conv?.threadKind == "group"
+                // A tracking chat shows its picture as its hub row does: the product pictures, the
+                // store's logo, else the same fallback (shopping.md "Chat pictures").
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                conv?.let { c -> chatHeaderPicture(c)?.let { uri ->
+                    Avatar(c.title.ifBlank { title }, c.network, uri, api, size = 34)
+                    Spacer(Modifier.width(8.dp))
+                } }
                 Column(when {
                     dmPerson != null -> Modifier.clickable { onOpenProfile(dmPerson) }
                     isGroup -> Modifier.clickable { onOpenGroup(conversationId) }
@@ -191,6 +198,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         if (it.network == "localsend") LocalSendHeaderChip(api, it.id, it.nativeId)
                     }
                 }
+                }
             },
             navigationIcon = { BackIconButton(onBack) },
             actions = {
@@ -199,15 +207,17 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 val callee by produceState<PersonDetail?>(null, dmPerson) {
                     value = dmPerson?.let { id -> runCatching { api.person(id) }.getOrNull() }
                 }
-                callee?.let { pd ->
-                    CallButton(pd.displayName, remember(pd.identities, conv?.network) { callOptions(pd.identities, conv?.network.orEmpty()) })
-                }
-                // Pin and Unpin live in the "…" menu (views.md "Pinning"); email threads keep the
-                // button, as their menu is the email actions.
                 // Open in <Network>: the chat or email thread in its own app (views.md "Open in app").
                 val openInApp = conv?.let { c ->
                     openInAppEntries(listOf(OpenInAppSource(c.network, c.accountId, c.lastActivityTs, features.openUrl)))
                 }.orEmpty()
+                callee?.let { pd ->
+                    CallButton(pd.displayName, remember(pd.identities, conv?.network, openInApp) {
+                        callOptions(pd.identities, conv?.network.orEmpty(), chatLinks = openInApp)
+                    })
+                }
+                // Pin and Unpin live in the "…" menu (views.md "Pinning"); email threads keep the
+                // button, as their menu is the email actions.
                 val openUrl = rememberUrlOpener { error = it }
                 if (conv?.kind == "email_thread" || conv?.network == "github") ThreadPinButton(api, conversationId)
                 else ThreadMenuButton(api, conversationId = conversationId,
@@ -396,3 +406,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         }
     }
 }
+
+/**
+ * The picture a chat's top bar shows, the one its hub row shows: for a tracking chat its picture
+ * (the product pictures, else the store's logo, else "" for the fallback); null for a chat whose
+ * top bar shows none.
+ */
+fun chatHeaderPicture(c: Conversation): String? = if (c.network == TrackingNetwork) c.avatar else null

@@ -137,6 +137,12 @@ object GPhotosHook {
 
     /** Asks for the photo permission and matches the phone's photos. */
     var matchPhotos: (() -> Unit)? = null
+
+    /** Opens the Takeout browser on Takeout's start page with the setup guide (google-photos.md "Guided export setup"). */
+    var openSetup: (() -> Unit)? = null
+
+    /** Opens a photo on the phone full screen, in the phone's photo viewer. */
+    var openPhoto: ((uri: String) -> Unit)? = null
 }
 
 /**
@@ -214,6 +220,7 @@ fun GooglePhotosPage(api: Api) {
     var reload by remember { mutableStateOf(0) }
     var signIn by remember { mutableStateOf<GPhotosExport?>(null) }
     var confirmForget by remember { mutableStateOf(false) }
+    var settingUp by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val access by GPhotosHook.access.collectAsState()
     val folder by GPhotosHook.folder.collectAsState()
@@ -247,6 +254,12 @@ fun GooglePhotosPage(api: Api) {
             }
         }
     }
+
+    if (GPhotosHook.openSetup != null) {
+        SettingsRow("Set up export", "Ask Google Takeout for a scheduled Google Photos export, step by step",
+            onClick = { settingUp = true })
+    }
+    if (settingUp) GPhotosSetupSheet(api, onDismiss = { settingUp = false })
 
     SettingsHeader("Status")
     val last = if (s.stats.lastTs > 0) "Last import " + friendlyTime(s.stats.lastTs, now) else "Nothing imported yet"

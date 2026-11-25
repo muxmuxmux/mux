@@ -65,6 +65,15 @@
     },
     {
       "group": "data",
+      "name": "blink-multilingual-64M static embedding model",
+      "version": "minishlab/blink-multilingual-64M a7198ef",
+      "license": "MIT",
+      "url": "https://huggingface.co/minishlab/blink-multilingual-64M",
+      "note": "Minish's multilingual static embedding table for suggested replies, downloaded on Wi-Fi when the user turns Language model on and trimmed on the device; not in the APK. The model card states MIT; the repository has no licence file, so the MIT text is shown with Minish as the holder.",
+      "texts": ["licenses/texts/blink-MIT.txt"]
+    },
+    {
+      "group": "data",
       "name": "OPUS-MT translation models (mul-en, en-mul)",
       "version": "Xenova/opus-mt-mul-en 72a05e4, Xenova/opus-mt-en-mul e57f975",
       "license": "Apache-2.0",

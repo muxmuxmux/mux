@@ -119,6 +119,9 @@ its emails, from email only:
   up the stores' domains too.
 - **The user's choice wins:** a photo chosen for the chat stays, as for any group chat (see
   [data-model.md](data-model.md#chosen-photo)).
+- **Everywhere the chat shows:** the same picture as the hub row is in the chat's top bar, its
+  message notifications' large icon and its [Android Live Update](tracking.md#android-live-updates)'s
+  large icon; none of them falls back to the kind's glyph while the chat has a picture.
 
 **Privacy:**
 
@@ -133,16 +136,32 @@ its emails, from email only:
   - the user tapped **Always for this contact** for its sender.
 
   Otherwise the chat uses the embedded pictures or the fallback.
-- It is fetched only from the email's own image hosts: the sender's domain, or the store's known
+- It is fetched only from the email's own image hosts: the sender's domain, any of a known
+  store's own domains (a `costco.ca` email shows pictures from `costco.com`), or the store's known
   image hosts (for example Amazon's `media-amazon.com`, eBay's `ebayimg.com`, Shopify's
   `cdn.shopify.com` in a Shopify email) **[unverified: the stores' image hosts]**. The fetch is one
   plain https GET with no cookies, a neutral client name, at most 2 MB, an image type.
-- The address's query and fragment are dropped before the fetch. An address whose path carries a
-  recipient's address or a long opaque token (a per-recipient tracking path) is never fetched.
+- The address's fragment is dropped before the fetch, and its query too, except, for a known
+  store's image hosts, the size and format parameters an image CDN may need (`width`, `w`, `wid`,
+  `height`, `format`, `fmt`, `auto`, `fit`, `canvas`, `quality` and the like) with short plain values. A
+  parameter that names a recipient or looks like a token is never kept. An address whose path
+  carries a recipient's address or a long opaque token (a per-recipient tracking path) is never
+  fetched.
 - Remote pictures are fetched at the sender-logo poll, never on their own wake-up (see
   [battery.md](battery.md)), at most 40 a poll, and once right after the user taps **Load once** or
   **Always for this contact**, while the app is in use. Each is read once and kept locally; one that
-  fails is not tried again.
+  fails is not tried again, unless it failed under an older version of the fetch, which gets one
+  more try.
+- A failed fetch is logged with its host, never its path or query: the HTTP status, the content
+  type, the host a redirect led to, and whether the 2 MB cap cut it off, or that the picture could
+  not be read and its format by its first bytes. Each poll also logs, per host, how many pictures
+  were fetched and how many failed.
+- **Formats:** the request accepts PNG, JPEG, WebP and GIF first, so an image CDN that negotiates
+  sends one of them. A picture is read by its first bytes, never its content type. PNG, JPEG, GIF
+  and WebP make the mosaic; an AVIF or HEIC picture is kept as it is and, when it is the chat's
+  only one, is the chat picture itself, which Android decodes (AVIF from Android 12, HEIC from
+  Android 9). A host that refuses the plain request (an HTTP 403 to a bot) is not retried with a
+  browser's identity: the chat shows the store's logo.
 
 ## Sidebar and search
 

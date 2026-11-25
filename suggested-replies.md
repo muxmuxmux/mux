@@ -187,11 +187,39 @@ phrase). For an incoming message it finds the most similar answered ones and let
   more similar answered messages also count as the message's support, and add the reason "you
   answered 6 similar messages with this".
 - **Regression:** a softmax regression over the same vectors and features learns online from each
-  answered message. On the replay it did not beat the vote, so its weight is 0; it stays for a
-  sentence-embedding model (plan/reply-models.md).
+  answered message. On the replay it did not beat the vote, with the lexical vectors or with the
+  language model's, so its weight is 0.
 - **Live and rebuilt:** each answered message is added when the user's reply is stored, once by
   the reply's native ID; Rebuild and the backfill recompute all of them. Clear all learned data
   deletes them.
+
+### Language model
+
+**Language model** (off by default) adds meaning to the vectors: a static multilingual embedding
+table, [minishlab/blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M)
+(MIT, 100+ languages, Slovak and English among them). There is no ML runtime and no LLM: a text is
+split into the model's WordPiece tokens in the core, in Go, and its vector is the normalised mean of
+its tokens' rows, 256 numbers.
+
+- **Download:** when the user turns it on, the core fetches the model's two files (its
+  `tokenizer.json`, 8 MB, and `model.safetensors`, 256 MB) once, from the revision pinned in
+  `deps.lock`, and checks each size and SHA-256. On Android it downloads only while the phone is on
+  Wi-Fi or Ethernet; it waits for Wi-Fi, stops when the phone leaves it and starts over on the next
+  Wi-Fi. On macOS it downloads at once.
+- **Trimmed:** the core keeps only the tokens written in Latin (with its extensions), Cyrillic,
+  symbols and emoji, about 115,000 of 250,000, each row as 8-bit integers with a scale, in one file
+  of about 31 MB (`models/blink-multilingual-64M.most` in the data folder), and deletes the
+  downloaded files. Words in other scripts are unknown to it and add nothing. While it is on, the
+  core keeps the table in memory, about 40 MB.
+- **Joined, not replacing:** with the model ready, a message's vector is the lexical vector and the
+  model's side by side, weighted so that the similarity of two messages is 0.7 times the lexical
+  similarity plus 0.3 times the model's. The lexical vectors catch the user's own spellings and
+  typos; the model adds paraphrases and other languages ("Prídeš večer?" near "Coming tonight?").
+- **Until it is ready** (not downloaded, waiting for Wi-Fi, or failed), the lexical vectors serve
+  alone, as before. When it becomes ready, the core rebuilds the bank once in the background, so
+  every stored vector comes from the same embedder; the stored vectors name it (data-model.md
+  "Reply bank").
+- **Turning it off** deletes the model's file and rebuilds the vectors with the lexical ones alone.
 
 **Calibration.** The default threshold comes from replaying the user's own history in time order:
 for each message he answered, the model ranks with only what it had learned before it, and a shown
@@ -214,7 +242,25 @@ Naive Bayes alone, on the same replay, showed a suggestion for 24 % of the messa
 bank already held as a candidate, so no model reaches more than about 10 % of all answered
 messages on this history. The default of 10 % shows chips for about one answered message in six,
 right about one time in seven, the best hit rate of the thresholds that still show regularly.
-`replies.Calibrate` runs the replay, `replies.CalibrateWith` with the similar messages.
+`replies.Calibrate` runs the replay, `replies.CalibrateWith` with the similar messages and a
+chosen embedder.
+
+The language model was chosen on a second replay of 2026-11-25 (319 replayed messages): shown
+messages and hits (a shown chip was his reply), at three thresholds.
+
+| Model | 5 % | 10 % | 20 % |
+|---|---|---|---|
+| Naive Bayes alone | 127 shown, 8 hits | 76, 7 | 32, 2 |
+| + lexical vectors (the default) | 102, 12 | 47, 8 | 21, 2 |
+| + language model vectors alone | 98, 10 | 47, 4 | 19, 2 |
+| + both, 0.7 lexical and 0.3 model (Language model on) | 97, 11 | 45, 7 | 19, 2 |
+| + language model vectors and the regression (0.5 and 0.2) | 74, 8 | 35, 5 | 18, 4 |
+
+On this history, which is mostly English and short, the model's vectors alone do worse than the
+lexical ones and joined with them about the same; differences of one or two hits are within
+chance. That is why the model is joined rather than replacing, and off by default: it costs a
+264 MB download and 31 MB of storage for paraphrases and other languages the replay barely
+contains.
 
 The model takes well under 5 ms per message on a phone: it scores at most 30 candidates against
 about ten features and compares one vector with each answered message, from an in-memory copy of the bank that is re-read after each change.
@@ -296,6 +342,10 @@ The page says at the top: "Everything here is learned and kept on this device. I
     with every candidate's confidence, and the page applies the slider itself. They are the
     user's own messages, shown only on his device, and never logged.
   - **Fading half-life:** 7, 14, 30, 60, 90, 180 or 365 days (60).
+  - **Language model** (off): "Compares messages by meaning, in 100+ languages. Downloads 264 MB
+    once on Wi-Fi and keeps 31 MB." Under it, while it is on, its state: "Waiting for Wi-Fi",
+    "Downloading… 45%", "Preparing…", "Ready · 31 MB" or "Download failed: …" (it tries again
+    when turned off and on, or at the next start).
 - **Rebuild from my messages**, with progress, and **Clear all learned data**, which asks first.
 - **Try a message:** a field for an incoming message; it lists the candidates the model would
   consider, each with its confidence and reasons ("Yes · 62%"). The ones that would not show are
@@ -310,12 +360,14 @@ The page says at the top: "Everything here is learned and kept on this device. I
 ## Core API
 
 - `replies.settings` answers the settings; `replies.set` changes any of `system`, `learned`,
-  `chats`, `notifications`, `candidates`, `half_life_days` and `min_confidence` (5 to 80),
-  and answers the settings. Turning `learned` on when the bank was never built starts the backfill.
+  `chats`, `notifications`, `candidates`, `half_life_days`, `min_confidence` (5 to 80) and
+  `language_model`, and answers the settings. Turning `learned` on when the bank was never built starts the backfill.
 - `replies.status` answers the settings, the rebuild's progress (`running`, `scanned`, `total`,
   `built_ts`), the counts (`groups`, `candidates`, `pinned`, `deleted`), `learned_from` (how many
   of the user's messages the bank counted) with `learned_by_network` (`network`, `uses`, largest
-  first), and `shown_week`, the incoming messages that got learned suggestions in the last 7 days.
+  first), `shown_week`, the incoming messages that got learned suggestions in the last 7 days, and
+  `language_model`: its `state` (`off`, `waiting_wifi`, `downloading`, `preparing`, `ready` or
+  `failed`), the bytes `done` of `total`, the kept file's `size` and the last `error`.
 - `replies.list` answers the groups, the candidates only or (`all`) every group, each with `id`,
   `text`, `intent`, `lang`, `uses`, `last_ts`, `score`, `pinned`, `deleted`, `state` and
   `variants` (`text`, `uses`).

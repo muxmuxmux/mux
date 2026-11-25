@@ -125,7 +125,7 @@ var declared = map[string]Capabilities{
 		Broadcasts:          Yes("throttled"),
 		Requests:            Yes("message requests, accept and delete"),
 		Wake:                Yes(`wakeSignal, one /v1/keepalive on the websocket (chat-networks.md "Signal")`),
-		Directory:           No(`contacts arrive from the phone's sync after linking (chat-networks.md "Signal")`),
+		Directory:           Yes(`one phone lookup by contact discovery per scan or search; no listing or search (directory.md "Signal contact discovery")`),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
 	},
@@ -179,7 +179,7 @@ var declared = map[string]Capabilities{
 	},
 	"googlechat": {
 		Broadcasts:          No("Google Chat chats never get broadcasts"),
-		Requests:            No(`how a space invitation shows in Requests is [unverified] (chat-networks.md "Google Chat")`),
+		Requests:            Yes(`space invitations, accepted by joining and declined by leaving (InvitesAsRequests, requests.md)`),
 		Wake:                No(ownKeepalive),
 		Directory:           No("the connector lists no contacts and has no user search (directory.md)"),
 		LiveLocationReceive: No(noLiveNetwork),

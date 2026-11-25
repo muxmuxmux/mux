@@ -147,6 +147,8 @@ object LiveUpdates {
         val icon = trackerIcon(s.tracker)
         val public = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(icon).setContentTitle(s.publicTitle.ifBlank { "most" }).build()
         val timeout = if (s.endsAt > now) s.endsAt - now else 0L
+        // The chat's picture, as its hub row shows it: the product pictures or the store's logo.
+        val large = if (s.avatar.isBlank()) null else Notifications.avatarIcon(context, s.avatar)?.toIcon(context)
 
         if (Build.VERSION.SDK_INT >= 36) {
             val style = Notification.ProgressStyle()
@@ -169,6 +171,7 @@ object LiveUpdates {
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setPublicVersion(public)
                 .setShortCriticalText(s.chip)
+            if (large != null) b.setLargeIcon(large)
             when {
                 s.countdownTo > now -> b.setWhen(s.countdownTo).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
                 s.whenTs > now -> b.setWhen(s.whenTs).setShowWhen(true)
@@ -199,6 +202,7 @@ object LiveUpdates {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .addExtras(Bundle().apply { putLong(EXTRA_CONV, s.conversationId) })
+        if (large != null) b.setLargeIcon(large)
         when {
             s.countdownTo > now -> b.setWhen(s.countdownTo).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
             s.whenTs > now -> b.setWhen(s.whenTs).setShowWhen(true)

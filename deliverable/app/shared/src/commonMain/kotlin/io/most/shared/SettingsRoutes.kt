@@ -33,6 +33,8 @@ enum class SettingsSection(
     Codes("codes", "One-time codes", "Copying codes, what is never a code, and recent detections", parent = "notifications"),
     Replies("replies", "Suggested replies", "Smart replies in chats and notifications, learned on this device", parent = "messaging"),
     GooglePhotos("google-photos", "Google Photos", "Takeout exports: names, places and dates for merges and Graph", parent = "people"),
+    /** The user's own identities and the "Is this you?" candidates (people.md "Marking yourself"). */
+    MyAddresses("my-addresses", "My addresses", "Your own addresses and aliases, and ones that look like yours", parent = "people"),
     ;
 
     val parentSection: SettingsSection? get() = parent?.let { p -> entries.first { it.key == p } }
@@ -190,6 +192,8 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     si("merge", "Merge suggestions", onPeople, SettingsTarget.Open(Screen.People), keywords = "duplicates, merge, combine, same person"),
     si("search-everyone", "Search everyone", onPeople, SettingsTarget.Open(Screen.PeopleDirectory),
         keywords = "directory, find people, all people, browse"),
+    si("my-addresses", "My addresses", onPeople, SettingsTarget.Page(SettingsSection.MyAddresses),
+        keywords = "me, myself, this is me, alias, aliases, my email, own address, forwarding, is this you"),
     si("phone-contacts", "Phone contacts", onPeople, keywords = "address book, google contacts"),
     si("search-networks", "Search networks while typing", onPeople, keywords = "live search, directory"),
     si("contact-directories", "Each account's directory", onPeople,

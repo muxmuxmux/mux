@@ -2,6 +2,7 @@ package api
 
 import (
 	"archive/tar"
+	"fmt"
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
@@ -89,7 +90,25 @@ func TestGPhotosAPI(t *testing.T) {
 	if res := call(`{"method":"gphotos.set_settings","params":{"wifi_only":false}}`); res["wifi_only"] != false {
 		t.Errorf("settings %v", res)
 	}
+	// The Accounts page's entry: created by the import, with the index in numbers.
+	var acc map[string]any
+	var resp Response
+	_ = json.Unmarshal(core.Call([]byte(`{"method":"accounts.list"}`)), &resp)
+	for _, a := range resp.Result.([]any) {
+		if m := a.(map[string]any); m["id"] == "gphotos:takeout" {
+			acc = m
+		}
+	}
+	if acc == nil || !strings.HasPrefix(fmt.Sprint(acc["state_message"]), "1 photo · 2 people · 1 place") {
+		t.Errorf("account %v", acc)
+	}
 	call(`{"method":"gphotos.forget"}`)
+	_ = json.Unmarshal(core.Call([]byte(`{"method":"accounts.list"}`)), &resp)
+	for _, a := range resp.Result.([]any) {
+		if a.(map[string]any)["id"] == "gphotos:takeout" {
+			t.Error("the account outlived Forget")
+		}
+	}
 	if st := call(`{"method":"gphotos.status"}`); st["stats"].(map[string]any)["photos"] != float64(0) {
 		t.Errorf("after forget %v", st["stats"])
 	}

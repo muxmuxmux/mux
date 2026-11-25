@@ -71,8 +71,29 @@ object GooglePhotos {
     fun mediaPermission(): String =
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
 
-    private fun mediaGranted(c: Context) =
-        ContextCompat.checkSelfPermission(c, mediaPermission()) == PackageManager.PERMISSION_GRANTED
+    /** The photo and video permissions Match photos on this phone asks for. */
+    fun mediaPermissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+
+    /** Full or partial (Android 14's selected photos) access to photos. */
+    fun mediaGranted(c: Context): Boolean =
+        ContextCompat.checkSelfPermission(c, mediaPermission()) == PackageManager.PERMISSION_GRANTED ||
+            (Build.VERSION.SDK_INT >= 34 && ContextCompat.checkSelfPermission(c, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED") ==
+                PackageManager.PERMISSION_GRANTED)
+
+    /** Opens a photo on the phone in the phone's own viewer, full screen. */
+    fun openPhoto(context: Context, uri: String) {
+        val i = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), if (uri.contains("/video/")) "video/*" else "image/*")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(i) }
+    }
+
+    private var mediaObserver: ContentObserver? = null
+    private val rematch = Runnable { app?.let { if (charging(it)) matchPhotos(it) } }
+
+    private fun charging(c: Context): Boolean =
+        (c.getSystemService(Context.BATTERY_SERVICE) as? android.os.BatteryManager)?.isCharging == true
 
     /** Publishes the state, follows the network and looks at the folder. Called at start and on resume. */
     fun start(context: Context) {
@@ -89,6 +110,20 @@ object GooglePhotos {
                 AndroidCore.events.collect { e ->
                     if ((e["type"] as? JsonPrimitive)?.content != "gphotos.changed") return@collect
                     (e["delete_uri"] as? JsonPrimitive)?.content?.let { deleteDocument(c, it) }
+                    // Match the phone's photos again after every part read (google-photos.md "When").
+                    if ((e["imported"] as? JsonPrimitive)?.content == "true") matchPhotos(c)
+                }
+            }
+            // New photos on the phone: matched again while charging, 10 minutes after the last change.
+            if (mediaGranted(c)) {
+                mediaObserver = object : ContentObserver(main) {
+                    override fun onChange(selfChange: Boolean) {
+                        main.removeCallbacks(rematch)
+                        main.postDelayed(rematch, 10 * 60_000L)
+                    }
+                }.also {
+                    c.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, it)
+                    c.contentResolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, it)
                 }
             }
         }
@@ -308,18 +343,23 @@ object GooglePhotos {
         GPhotosHook.mediaAccess.value = true
         worker.execute {
             try {
+                // Photos and videos: Google Photos holds both (google-photos.md "Matching").
                 val images = ArrayList<JsonObject>()
-                val cols = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME,
-                    MediaStore.Images.Media.SIZE, MediaStore.Images.Media.DATE_TAKEN)
-                c.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cols, null, null, null)?.use { cur ->
-                    while (cur.moveToNext()) {
-                        val id = cur.getLong(0)
-                        images += buildJsonObject {
-                            put("id", id.toString())
-                            put("uri", ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id).toString())
-                            put("name", cur.getString(1).orEmpty())
-                            put("size", if (cur.isNull(2)) 0 else cur.getLong(2))
-                            put("taken", if (cur.isNull(3)) 0 else cur.getLong(3))
+                for ((base, prefix) in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "i", MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "v")) {
+                    val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+                        MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_TAKEN)
+                    runCatching {
+                        c.contentResolver.query(base, cols, null, null, null)?.use { cur ->
+                            while (cur.moveToNext()) {
+                                val id = cur.getLong(0)
+                                images += buildJsonObject {
+                                    put("id", prefix + id)
+                                    put("uri", ContentUris.withAppendedId(base, id).toString())
+                                    put("name", cur.getString(1).orEmpty())
+                                    put("size", if (cur.isNull(2)) 0 else cur.getLong(2))
+                                    put("taken", if (cur.isNull(3)) 0 else cur.getLong(3))
+                                }
+                            }
                         }
                     }
                 }

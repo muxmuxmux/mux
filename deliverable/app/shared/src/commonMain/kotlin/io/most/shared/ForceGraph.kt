@@ -55,7 +55,8 @@ data class ForceLink(val a: Long, val b: Long, val weight: Float = 1f)
  * the most connected 1.3 times it, a selected person 1.5 times), the links' [linkLength], the push
  * between people ([charge]), the pull of everyone to the middle ([gravity]), the pull of each
  * circle as a whole to the middle ([clusterPull]), the gap kept between faces ([padding]), the share
- * of speed kept per step ([friction]) and how fast the picture cools ([cooling]).
+ * of speed kept per step ([friction]), how fast the picture cools ([cooling]) and how much a link's
+ * strength sets its length and stiffness ([connection], 0 for all links alike).
  */
 data class ForceParams(
     val radius: Float,
@@ -66,11 +67,15 @@ data class ForceParams(
     val padding: Float,
     val friction: Float,
     val cooling: Float,
+    val connection: Float = DefaultConnection,
 ) {
     /** Steps from a fresh start until the picture stops. */
     val settleTicks: Int get() = kotlin.math.ceil(kotlin.math.ln(ForceSim.AlphaMin.toDouble()) / kotlin.math.ln(1.0 - cooling)).toInt()
 
     companion object {
+        /** The Connection strength slider's default (graph.md "Sizing"), chosen by experiment. */
+        const val DefaultConnection = 1f
+
         /**
          * The sizes and forces for [n] people on the page (graph.md "Sizing"), with g = log10 n:
          * radius 34 − 3.5·g (22 to 32), link length 2.8 radii, push 0.2 link lengths squared,
@@ -106,6 +111,8 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
     val linkA: IntArray
     val linkB: IntArray
     val linkW: FloatArray
+    /** Each link's strength from 0 to 1 by rank ([linkStrengths]), which sets its spring. */
+    val linkS: FloatArray
     private val degree = IntArray(n)
     /** Each person's circle as 0..groups-1, for the circle pull. */
     private val groupOf: IntArray
@@ -138,6 +145,7 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
         linkB = IntArray(ls.size) { ls[it].second }
         val maxW = ls.maxOfOrNull { it.third }?.coerceAtLeast(0.01f) ?: 1f
         linkW = FloatArray(ls.size) { (ls[it].third / maxW).coerceIn(0.05f, 1f) }
+        linkS = linkStrengths(FloatArray(ls.size) { ls[it].third })
         for (i in ls.indices) { degree[linkA[i]]++; degree[linkB[i]]++ }
         val groupIds = HashMap<Long, Int>()
         groupOf = IntArray(n) { groupIds.getOrPut(nodes[it].group) { groupIds.size } }
@@ -217,15 +225,16 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
     fun tick() {
         val p = params
         x.copyInto(px); y.copyInto(py)
-        // Links pull towards their rest length; a stronger link is shorter and stiffer.
+        // Links pull towards their rest length; with Connection strength on, a stronger link is
+        // shorter and stiffer.
         for (k in linkA.indices) {
             val a = linkA[k]
             val b = linkB[k]
             val dx = x[b] + vx[b] - x[a] - vx[a]
             val dy = y[b] + vy[b] - y[a] - vy[a]
             val d = sqrt(dx * dx + dy * dy).coerceAtLeast(0.01f)
-            val rest = p.linkLength * spacing * (1.4f - 0.7f * linkW[k])
-            val strength = (0.08f + 0.5f * linkW[k]) / min(degree[a], degree[b]).coerceAtLeast(1)
+            val rest = p.linkLength * spacing * springRest(linkS[k], p.connection)
+            val strength = springStiffness(linkS[k], p.connection) / min(degree[a], degree[b]).coerceAtLeast(1)
             val f = (d - rest) / d * alpha * strength
             val bias = degree[a].toFloat() / (degree[a] + degree[b])
             vx[b] -= dx * f * bias; vy[b] -= dy * f * bias
@@ -551,6 +560,28 @@ class ForceGraphController {
      */
     var follow = true
 
+    /**
+     * Whether a drag on the background pans and a pinch zooms. Off (a profile's small graph), the
+     * camera only ever fits the picture and background drags are left to the page's scroll.
+     */
+    var pannable = true
+
+    /**
+     * A background drag or pinch: zooms by [zoom] around [centroid] and pans by [pan] ([moved] is the
+     * drag so far; [centre] the view's centre). Reports whether it was used, so a gesture a fixed
+     * picture does not use can go to the page around it.
+     */
+    fun backgroundGesture(pan: Offset, zoom: Float, centroid: Offset, centre: Offset, moved: Float): Boolean {
+        if (!pannable) return false
+        if (moved >= 12f || zoom != 1f) follow = false
+        val ns = (scale * zoom).coerceIn(0.05f, 4f)
+        // Zoom around the fingers, then follow the pan.
+        if (centroid != Offset.Unspecified) this.pan = (this.pan + centre - centroid) * (ns / scale) - centre + centroid
+        scale = ns
+        this.pan += pan
+        return true
+    }
+
     /** Shows everyone: the picture's bounds fit the view, with a margin. */
     fun fitAll() {
         follow = true
@@ -584,6 +615,42 @@ class ForceGraphController {
     }
 }
 
+/**
+ * Links' strengths from 0 to 1 by the rank of their [weights] (graph.md "Sizing"): the weakest 0,
+ * the strongest 1, equal weights sharing their middle rank, so one huge chat does not push every
+ * other link to the weak end as dividing by the largest would. All equal (or one link) is 0.5.
+ */
+fun linkStrengths(weights: FloatArray): FloatArray {
+    val m = weights.size
+    val out = FloatArray(m) { 0.5f }
+    if (m < 2) return out
+    val order = (0 until m).sortedBy { weights[it] }
+    var i = 0
+    while (i < m) {
+        var j = i
+        while (j + 1 < m && weights[order[j + 1]] == weights[order[i]]) j++
+        val s = ((i + j) / 2f) / (m - 1)
+        for (r in i..j) out[order[r]] = s
+        i = j + 1
+    }
+    return out
+}
+
+/**
+ * A link's rest length as a share of the base length, for strength [s] (0..1) and the Connection
+ * strength factor [k]: 1 − k·0.25·(2s − 1), kept between [MinRest] and [MaxRest]. At k = 0 every link
+ * is the base length; a stronger link is shorter, a weaker one longer.
+ */
+fun springRest(s: Float, k: Float): Float = (1f - k * 0.25f * (2f * s.coerceIn(0f, 1f) - 1f)).coerceIn(MinRest, MaxRest)
+
+/** A link's spring stiffness for strength [s] and factor [k]: 0.25 × (1 + k·s), at most [MaxStiffness]. */
+fun springStiffness(s: Float, k: Float): Float = (BaseStiffness * (1f + k.coerceAtLeast(0f) * s.coerceIn(0f, 1f))).coerceAtMost(MaxStiffness)
+
+const val MinRest = 0.45f
+const val MaxRest = 1.75f
+const val BaseStiffness = 0.25f
+const val MaxStiffness = 0.9f
+
 /** The people a selection keeps prominent: the person and everyone linked to them (first level). */
 fun neighbourhood(links: List<ForceLink>, id: Long?): Set<Long> {
     if (id == null) return emptySet()
@@ -610,14 +677,15 @@ fun nameShown(weight: Float, scale: Float): Boolean = scale >= nameScaleFor(weig
 
 /**
  * A live force graph. Drag a person to pull them and their links around; drag the background to
- * pan, pinch to zoom; tap a person for [onTap], the background for [onBackground]. With [selectedId]
+ * pan, pinch to zoom (not when [pannable] is off: the picture stays fitted and background drags go
+ * to the page's scroll); tap a person for [onTap], the background for [onBackground]. With [selectedId]
  * set, that person and their first-level links stay prominent and the rest fades. Names show once
  * people are big enough on screen, always for the selection, never with [hideNames].
  */
 @Composable
 fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, modifier: Modifier = Modifier, pinnedId: Long? = null,
     highlightId: Long? = null, controller: ForceGraphController = remember { ForceGraphController() }, spacing: Float = 1f,
-    hideNames: Boolean = false, matchIds: Set<Long>? = null, overrides: ForceOverrides = ForceOverrides(),
+    hideNames: Boolean = false, matchIds: Set<Long>? = null, overrides: ForceOverrides = ForceOverrides(), pannable: Boolean = true,
     onBackground: () -> Unit = {}, onTap: (ForceNode) -> Unit) {
     // Sizes and forces follow how many people are drawn, with the Advanced sliders' changes on top.
     val params = remember(nodes.size, overrides) { overrides.applyTo(ForceParams.auto(nodes.size)) }
@@ -643,6 +711,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     val prominent = remember(links, highlightId, matchIds) { matchIds ?: neighbourhood(links, highlightId) }
     val searching = matchIds != null
     controller.sim = sim
+    controller.pannable = pannable
     controller.maxFitScale = androidx.compose.ui.platform.LocalDensity.current.density * 0.8f
     LaunchedEffect(sim, params) { sim.applyParams(params) }
     // Spacing is read by every step; a change wakes the picture gently (graph.md "Filters apply live").
@@ -722,17 +791,13 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                 while (true) {
                     val ev = awaitPointerEvent()
                     if (ev.changes.none { it.pressed }) break
-                    val z = ev.calculateZoom()
-                    val c = ev.calculateCentroid(useCurrent = true)
+                    // A fixed picture leaves the drag to the page (its scroll), which may take it.
+                    if (ev.changes.any { it.isConsumed }) { moved = Float.MAX_VALUE; break }
                     val p = ev.calculatePan()
                     moved += p.getDistance()
-                    if (moved >= 12f || z != 1f) controller.follow = false
-                    val ns = (controller.scale * z).coerceIn(0.05f, 4f)
-                    // Zoom around the fingers, then follow the pan.
-                    if (c != Offset.Unspecified) controller.pan = (controller.pan + centre - c) * (ns / controller.scale) - centre + c
-                    controller.scale = ns
-                    controller.pan += p
-                    ev.changes.forEach { it.consume() }
+                    if (controller.backgroundGesture(p, ev.calculateZoom(), ev.calculateCentroid(useCurrent = true), centre, moved)) {
+                        ev.changes.forEach { it.consume() }
+                    }
                 }
                 if (moved < 12f) onBackground()
             }

@@ -532,7 +532,8 @@ func (c *Core) connectMessage(p connectMessageParams) (*store.Conversation, erro
 		return nil, fmt.Errorf("%s is limiting lookups right now; try again later", networkDisplayName(p.Network))
 	}
 	if len(res.Hits) == 0 {
-		return nil, fmt.Errorf("%s doesn't know %s", networkDisplayName(p.Network), identifier)
+		// The lookup found no account for it (views.md "Connect"): "Not on Signal".
+		return nil, fmt.Errorf("Not on %s", networkDisplayName(p.Network))
 	}
 	hit := res.Hits[0]
 	if _, err := c.addLiveIdentity(accountID, hit.UserID); err != nil {

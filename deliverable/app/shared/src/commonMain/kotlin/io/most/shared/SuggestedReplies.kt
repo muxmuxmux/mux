@@ -61,6 +61,8 @@ data class ReplySettings(
     /** The threshold in percent: a suggestion shows only when at least this sure. */
     val minConfidence: Int = 10,
     val builtTs: Long = 0,
+    /** The optional language model (suggested-replies.md "Language model"), off by default. */
+    val languageModel: Boolean = false,
 )
 
 @Serializable
@@ -97,7 +99,28 @@ data class ReplyStatus(
     val learnedByNetwork: List<ReplyNetworkUses> = emptyList(),
     /** The incoming messages learned suggestions showed for in the last 7 days. */
     val shownWeek: Int = 0,
+    val languageModel: LanguageModelStatus = LanguageModelStatus(),
 )
+
+/** The language model's state: off, waiting_wifi, downloading, preparing, ready or failed. */
+@Serializable
+data class LanguageModelStatus(
+    val state: String = "off",
+    val done: Long = 0,
+    val total: Long = 0,
+    val size: Long = 0,
+    val error: String = "",
+)
+
+/** The Language model row's state line, or null while it is off. */
+fun languageModelLine(m: LanguageModelStatus): String? = when (m.state) {
+    "waiting_wifi" -> "Waiting for Wi-Fi"
+    "downloading" -> if (m.total > 0) "Downloading… ${(m.done * 100 / m.total).toInt()}%" else "Downloading…"
+    "preparing" -> "Preparing…"
+    "ready" -> if (m.size > 0) "Ready · ${(m.size + 500_000) / 1_000_000} MB" else "Ready"
+    "failed" -> "Download failed: " + m.error.ifBlank { "unknown error" }
+    else -> null
+}
 
 @Serializable
 data class ReplyNetworkUses(val network: String = "", val uses: Int = 0)
@@ -135,7 +158,7 @@ suspend fun Api.replySettings(): ReplySettings = client.request("replies.setting
 
 suspend fun Api.setReplySettings(
     system: Boolean? = null, learned: Boolean? = null, chats: Boolean? = null, notifications: Boolean? = null,
-    candidates: Int? = null, halfLifeDays: Int? = null, minConfidence: Int? = null,
+    candidates: Int? = null, halfLifeDays: Int? = null, minConfidence: Int? = null, languageModel: Boolean? = null,
 ): ReplySettings = client.request("replies.set", buildJsonObject {
     system?.let { put("system", it) }
     learned?.let { put("learned", it) }
@@ -144,6 +167,7 @@ suspend fun Api.setReplySettings(
     candidates?.let { put("candidates", it) }
     halfLifeDays?.let { put("half_life_days", it) }
     minConfidence?.let { put("min_confidence", it) }
+    languageModel?.let { put("language_model", it) }
 })
 
 suspend fun Api.replyStatus(): ReplyStatus = client.request("replies.status")
@@ -475,8 +499,8 @@ fun SuggestedRepliesPage(api: Api) {
         }
     }
     fun set(system: Boolean? = null, learned: Boolean? = null, chats: Boolean? = null, notifications: Boolean? = null,
-            candidates: Int? = null, halfLifeDays: Int? = null, minConfidence: Int? = null) = act {
-        api.setReplySettings(system, learned, chats, notifications, candidates, halfLifeDays, minConfidence)
+            candidates: Int? = null, halfLifeDays: Int? = null, minConfidence: Int? = null, languageModel: Boolean? = null) = act {
+        api.setReplySettings(system, learned, chats, notifications, candidates, halfLifeDays, minConfidence, languageModel)
     }
 
     val st = status
@@ -499,6 +523,10 @@ fun SuggestedRepliesPage(api: Api) {
             ReplyExamples(api, livePct)
             ChoiceRow("Fading half-life", ReplyHalfLives, s.halfLifeDays, { "$it d" }) { set(halfLifeDays = it) }
             Small("A phrase you stop using fades out after a few half-lives; using it again brings it back.")
+            SwitchRow("Language model",
+                "Compares messages by meaning, in 100+ languages. Downloads 264 MB once on Wi-Fi and keeps 31 MB.",
+                s.languageModel) { set(languageModel = it) }
+            if (s.languageModel) st?.let { languageModelLine(it.languageModel) }?.let { Small(it) }
         }
 
         Heading("Rebuild")

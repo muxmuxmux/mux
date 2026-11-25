@@ -362,7 +362,7 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Uni
 
 /** The contact profile's About (graph.md "Profile"): the person's facts with their sources, while Graph is on. */
 @Composable
-fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null) {
+fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null, include: (GraphFact) -> Boolean = { true }) {
     var facts by remember(personId) { mutableStateOf<List<GraphFact>>(emptyList()) }
     var why by remember { mutableStateOf<GraphFact?>(null) }
     LaunchedEffect(personId) {
@@ -371,10 +371,11 @@ fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null) {
             if (it.type() == "graph.changed") facts = runCatching { api.graphFacts(personId) }.getOrDefault(facts)
         }
     }
-    if (facts.isEmpty()) return
+    val shown = facts.filter(include)
+    if (shown.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text("About", style = MaterialTheme.typography.titleSmall)
-        for (f in facts) {
+        if (LocalShowSectionTitle.current) Text("About", style = MaterialTheme.typography.titleSmall)
+        for (f in shown) {
             Row(Modifier.fillMaxWidth().clickable { why = f }.padding(vertical = 4.dp)) {
                 Text(f.label, Modifier.width(96.dp), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -384,9 +385,15 @@ fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (f.others.isNotEmpty()) Text("Also " + f.others.joinToString(", ") { it.text },
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // A city inferred from photos: the user accepts or dismisses it (google-photos.md).
+                    if (f.predicate == "photo_home") Row {
+                        val scope = androidx.compose.runtime.rememberCoroutineScope()
+                        TextButton(onClick = { scope.launch { runCatching { api.graphPhotoHome(personId, f.text, true) } } }) { Text("Accept") }
+                        TextButton(onClick = { scope.launch { runCatching { api.graphPhotoHome(personId, f.text, false) } } }) { Text("Not right") }
+                    }
                 }
-                if (onMap != null && (f.predicate == "lives_at" || f.predicate == "lives_in")) {
-                    TextButton(onClick = { onMap(f.text) }) { Text("On the map") }
+                if (onMap != null && (f.predicate == "lives_at" || f.predicate == "lives_in" || f.predicate == "photo_place")) {
+                    TextButton(onClick = { onMap(f.text.substringBefore(" · ")) }) { Text("On the map") }
                 }
             }
         }

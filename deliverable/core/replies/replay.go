@@ -46,7 +46,7 @@ func ratio(a, b int) float64 {
 // Calibrate replays sent messages (from Walk, any order) at each pair of thresholds. warmup turns
 // are learned before any is scored.
 func Calibrate(sents []Sent, halfLife time.Duration, n, show int, mins, supports []float64, warmup int) []CalibrationRow {
-	return CalibrateWith(sents, halfLife, n, show, mins, supports, warmup, nil)
+	return CalibrateWith(sents, halfLife, n, show, mins, supports, warmup, nil, nil)
 }
 
 // Blend is how the similar-message model joins the replay: its embedder and the weights of the
@@ -78,8 +78,10 @@ func SimilarOptions(sim *Similar, bl Blend, vec Vector, contact string, feats []
 	return opt
 }
 
-// CalibrateWith is Calibrate with the similar-message model blended in (nil for naive Bayes alone).
-func CalibrateWith(sents []Sent, halfLife time.Duration, n, show int, mins, supports []float64, warmup int, bl *Blend) []CalibrationRow {
+// CalibrateWith is Calibrate with the similar-message model blended in (nil for naive Bayes alone),
+// its vectors from emb (nil for the lexical ones).
+func CalibrateWith(sents []Sent, halfLife time.Duration, n, show int, mins, supports []float64, warmup int, bl *Blend,
+	emb Embedder) []CalibrationRow {
 	sorted := append([]Sent(nil), sents...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].TS.Before(sorted[j].TS) })
 	var rows []CalibrationRow
@@ -89,6 +91,9 @@ func CalibrateWith(sents []Sent, halfLife time.Duration, n, show int, mins, supp
 		}
 	}
 	b := NewBank(halfLife, nil)
+	if emb != nil {
+		b.Similar = NewSimilarWith(emb)
+	}
 	turn := 0
 	for _, s := range sorted {
 		if s.Answered != nil {
@@ -98,7 +103,7 @@ func CalibrateWith(sents []Sent, halfLife time.Duration, n, show int, mins, supp
 				opt := Options{N: n, Show: 10, All: true}
 				var vec Vector
 				if bl != nil {
-					vec = Lexical{}.Embed(s.AnsweredText)
+					vec = b.Similar.Embedder.Embed(s.AnsweredText)
 					groups := map[string]bool{}
 					for _, g := range m.Candidates(s.TS, n) {
 						groups[g.Norm] = true
@@ -154,6 +159,14 @@ func CalibrateWith(sents []Sent, halfLife time.Duration, n, show int, mins, supp
 		b.Add(s)
 	}
 	return rows
+}
+
+// SetNeighbours changes how many neighbours vote and the least similarity that counts, for
+// calibration runs; it answers the previous values.
+func SetNeighbours(k int, minSim float64) (int, float64) {
+	pk, pm := knnK, knnMinSim
+	knnK, knnMinSim = k, minSim
+	return pk, pm
 }
 
 // SetTuning changes the posterior's tuning, for calibration runs.

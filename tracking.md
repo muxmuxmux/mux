@@ -575,6 +575,9 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
 - **Ride:** "Uber · pick-up 18:12 · Example St", a countdown to the pick-up as the chip (Android's
   chronometer counting down) and a bar filling over the 60 minutes, with a car tracker icon.
 - Times are local to the airport or place, as on the card.
+- **Picture:** its large icon is the tracking chat's picture, as its hub row shows it (the product
+  pictures or the store's logo, see [shopping.md](shopping.md#chat-pictures)); a chat without one
+  has none.
 - **Tapping** it opens that tracking chat. **Actions:** **Copy** the tracking number or booking
   code (the card's copy value, through the same no-UI copy activity as one-time codes, marked
   sensitive), and **Track** for a delivery with a carrier tracking page.

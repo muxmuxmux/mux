@@ -716,7 +716,10 @@ does it.
   - a network where the contact has an identity, the user has a logged-in account, and the connector
     can start chats offers **Start chat**, labelled "no conversation yet" with how the identity is
     known ("In your LinkedIn connections"). Tapping it starts the 1:1 through the connector (see
-    [chat-networks.md](chat-networks.md#starting-chats-and-groups)) and opens it;
+    [chat-networks.md](chat-networks.md#starting-chats-and-groups)) and opens it. Every logged-in
+    account on the network is considered, not only the first: with several accounts that can start
+    the chat, there is one row per account, named by the account ("Telegram · alice_ex…"), the
+    accounts that already know the contact first, so the user picks which account writes;
   - a network that cannot start a chat is shown disabled, with a one-line reason, for example "Not
     logged in to Telegram" or "Messenger can't start new chats from most".
 - Creating a group starts from a prominent **New group** row, with a group icon, at the top of the
@@ -1126,7 +1129,18 @@ that places it. `most` never places a call itself and never dials on its own.
     number filled in (`ACTION_DIAL`), where the user places the call;
   - WhatsApp, Signal, Telegram and Messenger, once per identity the person has there with a usable
     number, username or ID. It opens the person's chat in that app, whose own call button places the
-    call. None of these apps documents a link that starts a call, so `most` never tries one.
+    call. None of these apps documents a link that starts a call, so `most` never tries one;
+  - **Open chat in app to call** on Instagram, Matrix, Slack, Discord and X, where the chat's header
+    has a one-tap call (Slack's huddle). The option's line under its name says "Open chat in app to
+    call", because the link only opens the chat. Instagram, Matrix and Slack build it from the
+    person's identity; Discord and X from the person's 1:1 chat's Open in app link (see
+    [Open in app](#open-in-app)), so they need a 1:1 chat in `most`.
+- No link starts a call on any of these networks: Telegram documents no call link (`tg://call` is
+  an undocumented Android scheme that does not place a call), Discord's and Slack's documented links
+  open a chat or channel only, and Matrix clients open a `matrix.to` user, not a call. LinkedIn,
+  Reddit, IRC, XMPP and Bonjour chats have no calls; Google Chat and LINE have no link to a person's
+  chat that `most` can build (Google Chat's needs the space ID of a DM that may not exist; LINE's
+  needs the LINE ID). Their reasons are recorded in [networks.md](networks.md).
 - In a 1:1 channel view the options of that channel's network come first.
 - With one option, tapping Call goes straight to it. With several, a bottom sheet "Call <name>"
   lists them, each with its network icon, its name (Phone, WhatsApp, …) and the number or handle.
@@ -1142,6 +1156,11 @@ that places it. `most` never places a call itself and never dials on its own.
   | Telegram | `https://t.me/<username>`, else `https://t.me/+<number>`, else `tg://openmessage?user_id=<id>` | the chat | `t.me` links: Telegram docs; `tg://openmessage`: unverified |
   | Signal | `https://signal.me/#p/+<number>` | the chat | unverified (the link form is not documented) |
   | Messenger | `https://m.me/<username or id>` | the chat | unverified (numeric IDs are not documented) |
+  | Instagram | `https://ig.me/m/<username>` | the chat | link: Instagram docs |
+  | Matrix | `https://matrix.to/#/<Matrix ID>` | the user in a Matrix client, which offers the chat | unverified |
+  | Slack | `slack://user?team=<team ID>&id=<user ID>` | the DM, with its huddle button | link: Slack docs (deep linking) |
+  | Discord | `https://discord.com/channels/@me/<channel id>` | the DM | Discord's own link form |
+  | X | `https://x.com/messages/<conversation id>` | the DM | unverified (the web client's URL) |
 
 ### Bubbles
 
@@ -1212,7 +1231,8 @@ The composer sends on one of the person's channels. The **Send** button carries 
     has several accounts on one network;
   - every chat network where the person has an identity, the user has a logged-in account, and the
     connector can start chats, but no 1:1 conversation exists yet. It is labelled
-    "<network> · new chat".
+    "<network> · new chat", and with several accounts that can start it, one entry per account,
+    "<network> · <account> · new chat".
 - A network that cannot be used is listed disabled with its reason, as in
   [New conversation](#new-conversation).
 - The channel chosen when the view opens, in order:
@@ -1326,37 +1346,93 @@ The person view is the items of the conversations whose `thread_kind` is `person
 
 The contact profile shows who a person is and what links their identities. It opens by tapping the
 name in the person view's header, the name in a 1:1 channel view's header, or a sender's name in a
-group chat.
+group chat. It is one calm page: a compact header with a few actions, everything else in one ⋮ menu,
+and a short, fixed list of titled sections.
 
-- **Photo.** Tapping the picture at the top opens [Choose photo](#choose-photo). A sender logo from a
-  Verified Mark Certificate carries a small "verified" tick at the picture's foot (see
-  [sender-logos.md](sender-logos.md#bimi)).
-- **Default send channel.** The profile shows the person's default send channel (or "last used")
-  with **Change**, a menu of the person's 1:1 channels and email addresses, and **Clear default**.
-  This is the only place it is set (see [Reply channel](#reply-channel)).
-- **Remote images.** When the person is approved for remote images in emails (see
-  [email.md](email.md#rendering)), the profile shows "Remote images: always load" with **Revoke**.
-- **Identities per network.** Each identity is one row under its network's heading (glyph and
-  network name), with its display name and handle: a phone number, an email address, or the
-  network's user name or ID.
-  - Identities on one network that share a phone number are one row. A WhatsApp phone number and
-    the LID WhatsApp pairs with it are the same account, so they show once.
-  - When the person has more than one identity, each row says why it belongs to the person, in plain
-    language: "Linked by you" (a manual merge), "Linked automatically (same phone number)",
-    "Linked automatically (same email)", "Same phone number in your contacts", "Same email in your
-    contacts" or "Same name in your contacts" (linked through a contact card). The card itself shows
-    "In your contacts".
-- **Actions:** **Edit** opens the [Edit screen](#edit-screen); **Rename**; **Share** opens
-  [Connect](#connect) showing the person's codes; and **Pin** or **Unpin**
-  (see [people.md](people.md) and [Pinning](#pinning)).
-- **Graph.** While Graph is on, the profile shows, under its header: the person's current
-  **stories and statuses** (a ring on the picture and a strip that plays them in most's viewer,
-  with no seen receipt unless the user taps Mark seen), **About**, **Life events**, **Keep in
-  touch** and a **Connections** graph (see [graph.md](graph.md#on-the-profile)).
-- **Shared groups** lists the group threads the person takes part in, most recent first. Tapping one
-  opens its channel view.
-- **Message** opens the person view.
-- **All activity** opens the [All activity](#all-activity) view.
+### Header
+
+- **Picture.** The person's picture, with a story ring while they have a status or story (see
+  [graph.md](graph.md#stories-and-statuses)). Tapping the picture opens [Choose photo](#choose-photo);
+  tapping the ring plays the stories. A sender logo from a Verified Mark Certificate carries a small
+  "verified" tick at the picture's foot (see [sender-logos.md](sender-logos.md#bimi)).
+- **Name**, at most two lines.
+- **Summary**: one line of what is known, joined with " · ": when the user has known them ("Known
+  since Mar 2015", from their first photo), how many photos they are in ("34 photos"), and the city
+  they live in or probably live in ("Vienna"). Parts that are unknown are left out; with none of
+  them, the line names the person's networks instead ("WhatsApp · Telegram · Email"). The user's
+  own profile says "You · Settings › People & contacts › My addresses".
+- **Actions**: round tonal icon buttons with a word under each, only the ones used most:
+  - **Message** opens the person view. When the person has more than one channel, a small ▾ beside
+    it opens a picker of their channels (network glyph, network and account), and picking one opens
+    that channel view. The user's own profile has no Message.
+  - **Call** (see [Call](#call)), when there is a way to call them.
+- The stories strip, when there are stories, sits right under the actions.
+
+### Profile menu
+
+Everything secondary is in the header's ⋮ menu, in groups separated by dividers. Every item has its
+icon (see [Buttons](#buttons)); a group with no item shows nothing.
+
+1. **Pin** or **Unpin** (see [Pinning](#pinning)); **All activity** (see [All activity](#all-activity)).
+2. **Rename…**; **Merge with…** and, when the person has more than one identity row, **Split…**.
+   Both open the [Edit screen](#edit-screen), where merging and splitting happen.
+3. **Mute** or **Unmute**, for every chat conversation of the person (none for a person reached only
+   by email); **Snooze…**, with **Unsnooze** while a snooze is pending or **Clear** once it has
+   come due; **Archive** or **Unarchive** (see [Reminders and snooze](#reminders-and-snooze) and
+   [Archive](#archive)).
+4. **Labels…** (see [Labels](#labels)).
+5. **This is me** (see [people.md](people.md#marking-yourself)).
+6. **Share contact** opens [Connect](#connect) showing the person's codes; **Copy details** copies
+   their name and every phone number and address, one per line.
+
+The user's own profile has no thread, so groups 1 (except All activity), 3 and 4 and This is me are
+not there.
+
+### Sections
+
+Under the header come the sections, always in this order. Each is a rounded card with its title;
+tapping the title collapses or expands it, and a collapsed section stays collapsed on every profile
+while the app runs. A section with nothing to show is not there at all.
+
+1. **Recent**: the person's three newest items across their channels, each with its network glyph,
+   "You: " for the user's own, one line of text and its time. Tapping one opens the person view;
+   **All activity** opens [All activity](#all-activity).
+2. **Channels and identities**:
+   - one compact row per identity: the network glyph, the display name, and the handle (a phone
+     number, an email address, or the network's user name or ID) with why it belongs to the person
+     and how it is known in small type. Identities on one network that share a phone number are one
+     row; a WhatsApp phone number and the LID WhatsApp pairs with it are the same account, so they
+     show once. When the person has more than one identity, each row says why it belongs to them,
+     in plain language: "Linked by you" (a manual merge), "Linked automatically (same phone
+     number)", "Linked automatically (same email)", "Same phone number in your contacts", "Same
+     email in your contacts" or "Same name in your contacts" (linked through a contact card). The
+     card itself shows "In your contacts";
+   - each row's ⋮ has **Copy** (its handles) and **This address is mine** (see
+     [people.md](people.md#marking-yourself));
+   - **Default send channel**: the person's default send channel (or "last used") with **Change**,
+     a menu of the person's 1:1 channels and email addresses, and **Clear default**. This is the
+     only place it is set (see [Reply channel](#reply-channel));
+   - the networks where the person is known but has no conversation yet, each with **Message** (see
+     [directory.md](directory.md)).
+3. **About**: Graph's facts, including inferred ones with **Accept** and **Not right**, then **Life
+   events** and **Keep in touch** (see [graph.md](graph.md#on-the-profile)).
+4. **Photos**: the strip of photos with the person (see
+   [google-photos.md](google-photos.md#photos-with-a-person)).
+5. **Places**: the places together, each with **On the map** (see
+   [graph.md](graph.md#from-google-photos)).
+6. **Connections**: the connections graph (see [graph.md](graph.md#connections)) and **Shared
+   groups**: the group threads the person takes part in, most recent first, the five newest with
+   **See all**. Tapping one opens its channel view.
+7. **Trips and orders**, when any involve the person. **[not built yet]**
+8. **Preferences**, collapsed at first: **Remote images: always load** with **Revoke** when the
+   person is approved for remote images in emails (see [email.md](email.md#rendering)), and
+   [Translation](#per-conversation-translation-settings).
+
+### Layout
+
+- On a narrow phone the page is one column edge to edge, with 12 dp between cards. On a wide window
+  or the Mac, the column is at most 720 dp wide and centred.
+- Cards use the theme's surface colours and type scale, so they follow dark mode.
 
 ### Choose photo
 
@@ -2054,6 +2130,8 @@ The groups, in order, and what each page holds:
     page (see [people.md](people.md#suggestions)). This is the one place for merging and splitting
     people.
   - **Search everyone** opens the [People directory](#people-directory).
+  - **My addresses** lists the user's own identities and the "Is this you?" candidates (see
+    [people.md](people.md#marking-yourself)).
   - Under **Contacts**, the [contact settings](#contact-settings): **Phone contacts**, the global
     **Search networks while typing** switch and each account's directory status. Each account's
     own contacts sync is in that account's settings.
@@ -2120,7 +2198,9 @@ Settings → **Notifications** holds every setting that decides what notifies:
 - **This phone:** **Android notification settings**, Allowed or Blocked, which opens Android's
   notification settings for `most` (sound, vibration and the lock screen are per channel there);
   on Android 14 and later, **Full-screen calls**, Allowed or Off, which opens Android's full-screen
-  permission. Both are read again on return.
+  permission; and, only while Android does not allow `most` exact alarms, **Exact alarms**, Off
+  ("Snoozes, send later and reminders may come late"), which opens Android's alarms permission
+  (see [apps.md](apps.md#reminders-and-alarms-android)). All are read again on return.
 - **Live updates** (Android; see [tracking.md](tracking.md#android-live-updates)): ongoing
   notifications for a delivery on its day, a flight around its departure and a scheduled ride.
   - **Live updates**, the master switch, on by default.
@@ -2288,6 +2368,8 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
   opt-in while it is not (see [contacts.md](contacts.md#phone-contacts-on-android-p1)).
 - The global **Search networks while typing** switch, on by default.
 - One status line per account's directory.
+- **Photos with <name>** on the contact profile, and a person's inferred city with **Accept** and
+  **Not right** (see [google-photos.md](google-photos.md#photos-with-a-person)).
 - **Google Photos**: a Google Photos export email's thread shows an export chip in the hub and an
   import bar pinned at the top of its conversation (see
   [google-photos.md](google-photos.md#in-the-emails-conversation)).
@@ -2429,7 +2511,10 @@ in the hub's top bar, beside the "…" menu (one tap).
   - **Message on <network>** starts the 1:1 on that network (see
     [New conversation](#new-conversation)), only when the user taps it, and opens the chat. For a
     phone number (a `tel:` or `sms:` code, or a contact card) it is offered on each logged-in
-    network that starts chats by phone: WhatsApp, Signal, Telegram and Messages. A profile link
+    network that starts chats by phone: WhatsApp, Signal, Telegram and Messages. The tap looks the
+    number up on that network; when it has no account there the card says so ("Not on Signal").
+    Signal's lookup is one contact discovery request (see
+    [directory.md](directory.md#signal-contact-discovery)). A profile link
     that names only a username the network can't look up (a LinkedIn or Instagram profile) offers
     no **Message on**;
   - **Open link** opens a URL in the browser;

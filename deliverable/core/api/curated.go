@@ -568,7 +568,7 @@ func (c *Core) reminderLoop() {
 	for {
 		wait := recheck
 		if next, err := c.nextLoopDue(); err == nil && next > 0 {
-			wait = min(recheck, max(0, time.Until(time.UnixMilli(next))))
+			wait = min(recheck, max(0, time.UnixMilli(next).Sub(c.now())))
 		}
 		timer := time.NewTimer(wait)
 		select {

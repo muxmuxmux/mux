@@ -106,6 +106,22 @@ func AcceptMessageRequestEvent(roomID id.RoomID) *event.Event {
 	return ownerEvent(roomID, event.BeeperAcceptMessageRequest, &event.BeeperAcceptMessageRequestEventContent{})
 }
 
+// AnswerInviteEvent accepts (joins) or declines (leaves) a room the user is only invited to, such
+// as a Google Chat space invitation (requests.md). bridgev2 reads it as AcceptInvite or
+// RejectInvite from the previous invite membership and hands it to the connector.
+func AnswerInviteEvent(roomID id.RoomID, accept bool) *event.Event {
+	membership := event.MembershipLeave
+	if accept {
+		membership = event.MembershipJoin
+	}
+	key := OwnerMXID.String()
+	evt := ownerEvent(roomID, event.StateMember, &event.MemberEventContent{Membership: membership})
+	evt.StateKey = &key
+	evt.Type.Class = event.StateEventType
+	evt.Unsigned.PrevContent = &event.Content{Parsed: &event.MemberEventContent{Membership: event.MembershipInvite}}
+	return evt
+}
+
 // DeleteRequestChatEvent deletes a pending message request's chat on the network, as the
 // network's own Delete on a request (Signal sends its message-request DELETE response).
 func DeleteRequestChatEvent(roomID id.RoomID) *event.Event {

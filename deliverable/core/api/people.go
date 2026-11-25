@@ -113,6 +113,15 @@ func (c *Core) publishPeopleChange(change *people.Change) {
 	}
 }
 
+// selfChanged publishes a change to the user's own identities: Graph's cached people are stale too.
+func (c *Core) selfChanged(change *people.Change) {
+	if c.graph != nil {
+		c.graph.MainChanged()
+	}
+	c.publishPeopleChange(change)
+	c.publish(map[string]any{"type": "people.changed", "suggestions": len(c.people.Suggestions()) + len(c.people.GroupSuggestions())})
+}
+
 func (c *Core) publishHubChanged() {
 	c.publish(map[string]any{"type": "hub.changed"})
 }
@@ -529,7 +538,8 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if p.Contacts && err == nil {
 			kept := res[:0]
 			for _, ps := range res {
-				if !c.people.IsMarketplaceOnly(ps) {
+				// Nor the user's own persons (people.md "Marking yourself").
+				if !c.people.IsMarketplaceOnly(ps) && !ps.IsSelf {
 					kept = append(kept, ps)
 				}
 			}
@@ -618,6 +628,57 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		c.publishPeopleChange(change)
 		return nil, ok, nil
+
+	case "people.self_mark", "people.self_unmark":
+		// people.md "Marking yourself": This is me (a person), This address is mine (an identity),
+		// and Remove in My addresses.
+		p, err := parse[mergeParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		var change *people.Change
+		if method == "people.self_mark" {
+			var persons []int64
+			if p.PersonID != 0 {
+				persons = append(persons, p.PersonID)
+			}
+			change, err = c.people.MarkSelf(ctx, append(persons, p.PersonIDs...), p.IdentityIDs)
+		} else {
+			change, err = c.people.UnmarkSelf(ctx, p.IdentityIDs)
+		}
+		if err != nil {
+			return nil, ok, err
+		}
+		c.selfChanged(change)
+		return nil, ok, nil
+
+	case "people.self_candidate":
+		// An "Is this you?" answer: state "mine" (This is me) or "not_mine" (Not me).
+		p, err := parse[struct {
+			Network  string `json:"network"`
+			NativeID string `json:"native_id"`
+			State    string `json:"state"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		change, err := c.people.MarkSelfRef(ctx, people.Ref{Network: p.Network, NativeID: p.NativeID}, p.State)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.selfChanged(change)
+		return nil, ok, nil
+
+	case "people.self_addresses":
+		mine, err := c.people.SelfAddresses(ctx)
+		if err != nil {
+			return nil, ok, err
+		}
+		cands, err := c.people.SelfCandidates(ctx)
+		if err != nil {
+			return nil, ok, err
+		}
+		return map[string]any{"addresses": mine, "candidates": cands}, ok, nil
 
 	case "people.ops":
 		ops, err := c.people.Ops(ctx)
