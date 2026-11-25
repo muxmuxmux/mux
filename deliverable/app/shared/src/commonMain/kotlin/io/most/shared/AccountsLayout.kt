@@ -1,25 +1,15 @@
 package io.most.shared
 
-// The Accounts page's layout (login-and-health.md "Accounts page"): accounts that need attention
-// pinned at the top, then every account as one row in its network group, each group a collapsible
-// section. Pure logic; AccountsScreen.kt draws it.
+// The Accounts page's layout (login-and-health.md "Accounts page"): one folding row per network that
+// has accounts, its accounts under it. Pure logic; AccountsScreen.kt draws it.
 
-/** The Accounts page's groups, in order: the rail's network groups, then Photos and Tracking. */
-enum class AccountGroup(val key: String, val label: String) {
-    Phone("phone", "Phone"),
-    Chats("chats", "Chats"),
-    Social("social", "Social"),
-    Email("email", "Email"),
-    GitHub("github", "GitHub"),
-    Nearby("nearby", "Nearby"),
-    Photos("photos", "Photos"),
-    Tracking("tracking", "Tracking"),
-}
+/** The rail's network groups, used only to order the networks on the page. */
+enum class AccountGroup { Phone, Chats, Social, Email, GitHub, Nearby, Photos, Tracking }
 
 /** The phone's own sources: call history, contacts and calendars. */
 private val phoneNetworks = setOf(PhoneNetwork, "androidcontacts", "maccontacts", "qrcontacts")
 
-/** The group an account is listed in, matching the rail's network groups (views.md "Channel rail"). */
+/** The group an account's network belongs to, matching the rail's network groups (views.md "Channel rail"). */
 fun accountGroupOf(acc: Account): AccountGroup = when {
     acc.network == GPhotosNetwork -> AccountGroup.Photos
     acc.network == TrackingNetwork -> AccountGroup.Tracking
@@ -35,16 +25,23 @@ fun accountGroupOf(acc: Account): AccountGroup = when {
     }
 }
 
-/** One group's section: its accounts, how many need attention, and whether it is open. */
-data class AccountSection(val group: AccountGroup, val accounts: List<Account>, val failing: Int, val expanded: Boolean) {
-    /** "Chats · 7". */
-    val title: String get() = "${group.label} · ${accounts.size}"
+/**
+ * An account's indicator on the page: red while it needs attention, amber while it connects, and
+ * none otherwise. A healthy account shows no dot.
+ */
+fun accountIndicator(acc: Account): HealthLevel? = when (accountHealth(acc).level) {
+    HealthLevel.Bad -> HealthLevel.Bad
+    HealthLevel.Busy -> HealthLevel.Busy
+    HealthLevel.Good, HealthLevel.Unknown -> null
 }
 
-/** The page: the "Needs attention" accounts, then the groups. */
-data class AccountsLayout(val attention: List<Account>, val sections: List<AccountSection>) {
-    /** "Needs attention · 2", or null while nothing needs it. */
-    val attentionTitle: String? get() = if (attention.isEmpty()) null else "Needs attention · ${attention.size}"
+/** One network's row: its accounts, the worst indicator among them, and whether it is open. */
+data class NetworkSection(val network: String, val accounts: List<Account>, val indicator: HealthLevel?, val expanded: Boolean) {
+    /** "Gmail · 3". */
+    val title: String get() = "${networkLabel(network)} · ${accounts.size}"
+
+    /** Whether one of its accounts is red or amber: it opens when the page loads. */
+    val problem: Boolean get() = indicator != null
 }
 
 /** The search field shows once there are more accounts than this. */
@@ -59,23 +56,36 @@ fun accountMatches(acc: Account, query: String): Boolean {
 }
 
 /**
- * Lays the page out. A group the user opened or closed keeps that choice ([choices], by group key);
- * otherwise it starts open only while one of its accounts needs attention. While searching, every
- * group with a match is open.
+ * Lays the page out: one section per network with accounts, in the rail's group order, then by name.
+ * A network opens when the user opened it during this visit ([session]); otherwise a network with a
+ * red or amber account is open, and any other keeps the user's saved choice ([saved]), closed by
+ * default. While searching, every network with a match is open.
  */
-fun accountsLayout(accounts: List<Account>, choices: Map<String, Boolean> = emptyMap(), query: String = ""): AccountsLayout {
-    val shown = accounts.filter { accountMatches(it, query) }
-    val byGroup = shown.groupBy(::accountGroupOf)
-    val sections = AccountGroup.entries.mapNotNull { g ->
-        val list = byGroup[g] ?: return@mapNotNull null
-        val failing = list.count(::accountFailing)
-        val expanded = if (query.isNotBlank()) true else choices[g.key] ?: (failing > 0)
-        AccountSection(g, list.sortedBy { accountDisplayName(it).lowercase() }, failing, expanded)
-    }
-    return AccountsLayout(shown.filter(::accountFailing), sections)
-}
+fun accountsLayout(
+    accounts: List<Account>,
+    saved: Map<String, Boolean> = emptyMap(),
+    query: String = "",
+    session: Map<String, Boolean> = emptyMap(),
+): List<NetworkSection> =
+    accounts.filter { accountMatches(it, query) }
+        .groupBy { it.network }
+        .map { (network, list) ->
+            val levels = list.mapNotNull(::accountIndicator)
+            val worst = if (HealthLevel.Bad in levels) HealthLevel.Bad else levels.firstOrNull()
+            val expanded = when {
+                query.isNotBlank() -> true
+                network in session -> session.getValue(network)
+                worst != null -> true
+                else -> saved[network] ?: false
+            }
+            NetworkSection(network, list.sortedBy { accountDisplayName(it).lowercase() }, worst, expanded)
+        }
+        .sortedWith(compareBy({ accountGroupOf(it.accounts.first()).ordinal }, { networkLabel(it.network).lowercase() }))
 
-/** The user's open and closed groups, as saved: "chats=1,email=0". */
+/** "+ Add another Gmail account". */
+fun addAnotherLabel(network: String): String = "Add another ${networkLabel(network)} account"
+
+/** The user's open and closed networks, as saved: "gmail=1,whatsapp=0". */
 fun encodeAccountSections(choices: Map<String, Boolean>): String =
     choices.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${if (it.value) 1 else 0}" }
 
@@ -85,5 +95,5 @@ fun decodeAccountSections(s: String?): Map<String, Boolean> =
         if (k.isBlank() || v !in setOf("0", "1")) null else k to (v == "1")
     }.toMap()
 
-/** The saved key of the Accounts page's open and closed groups. */
-const val AccountSectionsPref = "accounts.sections"
+/** The saved key of the Accounts page's open and closed networks. */
+const val AccountSectionsPref = "accounts.networks"
