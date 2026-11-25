@@ -102,7 +102,9 @@ type fetchFailure struct {
 	ContentType  string
 	RedirectHost string
 	TooLarge     bool
-	Reason       string
+	// Format is the sniffed format of a picture that could not be read (webp, avif, unknown).
+	Format string
+	Reason string
 }
 
 func (f *fetchFailure) Error() string { return f.Reason }
@@ -139,6 +141,8 @@ func fetchPicture(ctx context.Context, u string) ([]byte, string, error) {
 		return nil, "", fail
 	}
 	req.Header.Set("User-Agent", "most-pictures/1")
+	// The formats most reads, so a CDN that negotiates sends one of them rather than AVIF or HEIC.
+	req.Header.Set("Accept", "image/png,image/jpeg,image/webp,image/gif;q=0.9,image/*;q=0.5")
 	resp, err := client.Do(req)
 	if err != nil {
 		fail.Reason = "request failed"
@@ -210,23 +214,39 @@ func (c *Core) fetchTrackingPictures(ctx context.Context) {
 		}
 		return fetchPicture(ctx, u)
 	}
+	type tally struct{ fetched, failed int }
+	perHost := map[string]*tally{}
 	get := func(ctx context.Context, u string) ([]byte, error) {
+		host := ""
+		if pu, _ := url.Parse(u); pu != nil {
+			host = pu.Hostname()
+		}
+		if perHost[host] == nil {
+			perHost[host] = &tally{}
+		}
 		data, ct, err := fetch(ctx, u)
 		if err == nil {
-			if _, perr := trk.Picture([][]byte{data}); perr != nil {
-				host := ""
-				if pu, _ := url.Parse(u); pu != nil {
-					host = pu.Hostname()
+			if _, perr := trk.Picture([][]byte{data}); perr != nil && !trk.PlatformOnly(data) {
+				format := trk.SniffImage(data)
+				if format == "" {
+					format = "unknown"
 				}
-				err = &fetchFailure{Host: host, Status: http.StatusOK, ContentType: ct, Reason: "unreadable picture"}
+				err = &fetchFailure{Host: host, Status: http.StatusOK, ContentType: ct, Format: format, Reason: "unreadable picture"}
 			}
 		}
 		if err != nil {
+			perHost[host].failed++
 			c.logPictureFailure(err)
+		} else {
+			perHost[host].fetched++
 		}
 		return data, err
 	}
 	n := c.tracking.FetchPictures(ctx, func(native, _ string) bool { return c.picturesAllowed(ctx, native) }, get, picturesPerPass)
+	for host, t := range perHost {
+		// Hosts only, never an address's path or query.
+		c.log.Info().Str("host", host).Int("fetched", t.fetched).Int("failed", t.failed).Msg("Tracking chat pictures fetched")
+	}
 	if n > 0 {
 		c.log.Info().Int("pictures", n).Msg("Tracking chat pictures updated")
 		c.publish(map[string]any{"type": "hub.changed"})
@@ -242,5 +262,5 @@ func (c *Core) logPictureFailure(err error) {
 		return
 	}
 	c.log.Info().Str("host", f.Host).Str("reason", f.Reason).Int("status", f.Status).Str("content_type", f.ContentType).
-		Str("redirect_host", f.RedirectHost).Bool("too_large", f.TooLarge).Msg("Tracking chat picture not read")
+		Str("redirect_host", f.RedirectHost).Bool("too_large", f.TooLarge).Str("format", f.Format).Msg("Tracking chat picture not read")
 }

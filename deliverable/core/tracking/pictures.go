@@ -365,6 +365,40 @@ func imageHostOf(host, domain, store string) bool {
 	return false
 }
 
+// SniffImage names a picture's format by its first bytes, whatever its content type says: png,
+// jpeg, gif, webp, avif, heic, svg, or "" for none of them.
+func SniffImage(d []byte) string {
+	switch {
+	case len(d) >= 8 && string(d[:8]) == "\x89PNG\r\n\x1a\n":
+		return "png"
+	case len(d) >= 3 && d[0] == 0xFF && d[1] == 0xD8 && d[2] == 0xFF:
+		return "jpeg"
+	case len(d) >= 6 && (string(d[:6]) == "GIF87a" || string(d[:6]) == "GIF89a"):
+		return "gif"
+	case len(d) >= 12 && string(d[:4]) == "RIFF" && string(d[8:12]) == "WEBP":
+		return "webp"
+	case len(d) >= 12 && string(d[4:8]) == "ftyp":
+		switch brand := string(d[8:12]); brand {
+		case "avif", "avis":
+			return "avif"
+		case "heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1":
+			return "heic"
+		}
+	}
+	head := strings.TrimSpace(strings.ToLower(string(d[:min(len(d), 256)])))
+	if strings.HasPrefix(head, "<svg") || strings.HasPrefix(head, "<?xml") && strings.Contains(head, "<svg") {
+		return "svg"
+	}
+	return ""
+}
+
+// PlatformOnly reports whether a picture is one the core cannot read but the phone can: AVIF
+// (Android 12 and later) and HEIC (Android 9 and later). It is kept as it is and shown alone.
+func PlatformOnly(d []byte) bool {
+	f := SniffImage(d)
+	return f == "avif" || f == "heic"
+}
+
 // ErrNoPicture is a picture that could not be read.
 var ErrNoPicture = errors.New("not a picture")
 
