@@ -194,8 +194,13 @@ type tracked struct {
 	archived bool
 }
 
-func (f *fixture) all() []tracked {
-	rows, err := f.st.DB.Query(`SELECT t.id, t.conversation_id, t.kind, t.status, c.title, c.archived FROM most_tracking t JOIN most_conversation c ON c.id = t.conversation_id ORDER BY t.id`)
+// all lists the tracked items but orders, which shopping tests read with orders.
+func (f *fixture) all() []tracked { return f.query(`t.kind <> 'order'`) }
+
+func (f *fixture) orders() []tracked { return f.query(`t.kind = 'order'`) }
+
+func (f *fixture) query(where string) []tracked {
+	rows, err := f.st.DB.Query(`SELECT t.id, t.conversation_id, t.kind, t.status, c.title, c.archived FROM most_tracking t JOIN most_conversation c ON c.id = t.conversation_id WHERE ` + where + ` ORDER BY t.id`)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -397,30 +402,31 @@ func TestWeakSignalsGroupAndSplitUndoes(t *testing.T) {
 	f.email(f.now.Add(48*time.Hour), "mcinfo@ups.com", "UPS", "UPS Update: Package Scheduled for Delivery",
 		"Tracking Number: "+upsNum+"\nShipper: EXAMPLE COFFEE CO\nEstimated delivery: Thursday\nYour package is out for delivery.", "", upsAuth)
 	f.scan()
-	got := f.all()
-	if len(got) != 1 || got[0].status != trk.StageOutForDelivery {
-		t.Fatalf("grouped by weak signals: %+v", got)
+	// The carrier's parcel is the shop order's, grouped automatically.
+	got, orders := f.all(), f.orders()
+	if len(got) != 1 || got[0].status != trk.StageOutForDelivery || len(orders) != 1 {
+		t.Fatalf("grouped by weak signals: %+v %+v", got, orders)
 	}
 	card, _ := f.e.Card(ctx, got[0].conv)
-	if !card.GroupedAutomatically {
-		t.Fatal("marked grouped automatically")
+	oc, _ := f.e.Card(ctx, orders[0].conv)
+	if !card.GroupedAutomatically || card.OrderConversationID != orders[0].conv || len(oc.Legs) != 1 || !oc.GroupedAutomatically {
+		t.Fatalf("marked grouped automatically: %+v / %+v", card, oc.Legs)
 	}
 	if err := f.e.SplitAuto(ctx, got[0].conv); err != nil {
 		t.Fatal(err)
 	}
-	got = f.all()
-	if len(got) != 2 || got[0].status != trk.StageShipped || got[1].status != trk.StageOutForDelivery {
-		t.Fatalf("after split: %+v", got)
+	if oc, _ = f.e.Card(ctx, orders[0].conv); len(oc.Legs) != 0 {
+		t.Fatalf("after split the order has no parcel: %+v", oc.Legs)
 	}
-	if card, _ = f.e.Card(ctx, got[0].conv); card.GroupedAutomatically {
+	if card, _ = f.e.Card(ctx, got[0].conv); card.GroupedAutomatically || card.OrderConversationID != 0 {
 		t.Fatal("no longer grouped")
 	}
 	// A later carrier notice does not group it again.
 	f.email(f.now.Add(50*time.Hour), "mcinfo@ups.com", "UPS", "UPS Update: Delivered",
 		"Tracking Number: "+upsNum+"\nShipper: EXAMPLE COFFEE CO\nYour package was delivered.", "", upsAuth)
 	f.scan()
-	if got = f.all(); len(got) != 2 || got[1].status != trk.StageDelivered {
-		t.Fatalf("stays split: %+v", got)
+	if oc, _ = f.e.Card(ctx, orders[0].conv); len(oc.Legs) != 0 {
+		t.Fatalf("stays split: %+v", oc.Legs)
 	}
 }
 
@@ -433,8 +439,9 @@ func TestWeakSignalsAloneDoNotGroup(t *testing.T) {
 	f.email(f.now.Add(48*time.Hour), "mcinfo@ups.com", "UPS", "UPS Update", "Tracking Number: "+upsNum+"\nShipper: Other Store\nIn transit", "", upsAuth)
 	f.email(f.now.Add(9*24*time.Hour), "mcinfo@ups.com", "UPS", "UPS Update", "Tracking Number: "+upsOther+"\nShipper: Example Coffee\nIn transit", "", upsAuth)
 	f.scan()
-	if got := f.all(); len(got) != 3 {
-		t.Fatalf("weak signals alone: %+v", got)
+	oc, _ := f.e.Card(context.Background(), f.orders()[0].conv)
+	if got := f.all(); len(got) != 2 || len(oc.Legs) != 0 {
+		t.Fatalf("weak signals alone: %+v %+v", got, oc.Legs)
 	}
 }
 
@@ -453,7 +460,7 @@ func TestSourcesFoldIntoTheDeliveryInTheHub(t *testing.T) {
 	for _, th := range threads {
 		titles[th.Title] = true
 	}
-	if !titles["📦 Amazon: Wool Socks"] || len(threads) != 2 {
+	if !titles["📦 Amazon: Wool Socks"] || !titles["🛍️ Amazon: Wool Socks"] || len(threads) != 3 {
 		t.Fatalf("the hub shows the delivery in place of its email: %v", titles)
 	}
 	// The email stays searchable and in its own thread.
@@ -464,7 +471,7 @@ func TestSourcesFoldIntoTheDeliveryInTheHub(t *testing.T) {
 	if err = f.e.Set(ctx, Change{ShowTrackedSeparately: &on}); err != nil {
 		t.Fatal(err)
 	}
-	if threads, _ = f.st.ListThreads(ctx, store.HubFilter{}); len(threads) != 3 {
+	if threads, _ = f.st.ListThreads(ctx, store.HubFilter{}); len(threads) != 4 {
 		t.Fatalf("shown separately on request: %d", len(threads))
 	}
 }
@@ -534,17 +541,25 @@ func TestTwoChatsMergeWhenAnEmailLinksThem(t *testing.T) {
 	f.scan()
 	f.text(f.now.Add(time.Hour), "69877", "", "UPS: Your package "+upsNum+" is in transit.")
 	f.scan()
-	if got := f.all(); len(got) != 2 {
-		t.Fatalf("want two chats first: %+v", got)
+	// The order and the parcel are apart until the shipping email names both.
+	if got, orders := f.all(), f.orders(); len(got) != 1 || len(orders) != 1 {
+		t.Fatalf("an order and a parcel first: %+v %+v", got, orders)
+	}
+	oc, _ := f.e.Card(context.Background(), f.orders()[0].conv)
+	if len(oc.Legs) != 0 {
+		t.Fatal("not yet its parcel")
 	}
 	amazonShipped(f, f.now.Add(2*time.Hour), pass)
 	f.scan()
 	got := f.all()
 	if len(got) != 1 {
-		t.Fatalf("want one chat after the merge: %+v", got)
+		t.Fatalf("want one parcel after the merge: %+v", got)
 	}
-	if n := len(f.items(got[0].conv)); n != 3 {
+	if n := len(f.items(got[0].conv)); n != 2 {
 		t.Fatalf("items after merge: %d", n)
+	}
+	if oc, _ = f.e.Card(context.Background(), f.orders()[0].conv); len(oc.Legs) != 1 || oc.Legs[0].ConversationID != got[0].conv {
+		t.Fatalf("the order lists its parcel: %+v", oc.Legs)
 	}
 	if got[0].status != trk.StageInTransit {
 		t.Fatalf("status: %s", got[0].status)
@@ -588,7 +603,7 @@ func TestBackfillIsIdempotentAndSkipsWhatIsOver(t *testing.T) {
 	if got[0].kind != trk.KindFlight || !got[0].archived || got[0].status != trk.FlightLanded || got[1].archived {
 		t.Fatalf("past flight archived and landed: %+v", got)
 	}
-	if a, _ := f.e.CountActive(ctx); a.Total != 2 || a.Flights != 1 {
+	if a, _ := f.e.CountActive(ctx); a.Total != 3 || a.Flights != 1 || a.Deliveries != 1 {
 		t.Fatalf("past trips are not active: %+v", a)
 	}
 	if res.ByCarrier["ups"] != 1 || res.ByAirline["AC"] != 2 || res.Emails != 5 {

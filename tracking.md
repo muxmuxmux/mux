@@ -23,6 +23,12 @@ its own conversations and items. It never sends, replies or clicks anything.
 New items are read as they arrive: each new email or text queues a scan, which runs a moment later
 off the receiving path. A scan that finds nothing leaves no trace except its cursor.
 
+## Shopping
+
+Orders, returns and refunds, price watches and Kijiji or Craigslist listing conversations are
+Tracking kinds too (`order`, `pricewatch`, `listing`), described in [shopping.md](shopping.md). A
+delivery whose order number is an order's belongs to that order; the order card lists its parcels.
+
 ## Detection
 
 Each email or text yields zero or more **findings**: one parcel, one flight segment, or one

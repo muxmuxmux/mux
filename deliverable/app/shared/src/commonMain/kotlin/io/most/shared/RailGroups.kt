@@ -46,15 +46,28 @@ val DeliveriesChannel = RailChannel("trk:$DeliveriesType", "Deliveries", Trackin
 fun travelChannel(type: String, label: String): RailChannel =
     RailChannel("trk:$type", label, TrackingNetwork, tag = label.take(8).trimEnd(), trackingTypes = listOf(type))
 
-/** The Shopping group's Facebook Marketplace entry (views.md "Marketplace threads"). */
-val MarketplaceChannel = RailChannel("kind:marketplace", "Marketplace", "marketplace", kind = "marketplace")
+/** Tracking's shopping types, in their order, with their names (shopping.md "Sidebar and search"). */
+val ShoppingTypes = listOf("orders" to "Orders", "returns" to "Returns", "pricewatch" to "Price watch")
+
+/** The marketplace type: Facebook Marketplace chats and Kijiji's and Craigslist's replies. */
+const val MarketplaceType = "marketplace"
+
+/** A Shopping member: one tracking type, such as Orders. */
+fun shoppingChannel(type: String, label: String): RailChannel =
+    RailChannel("trk:$type", label, TrackingNetwork, tag = label.take(8).trimEnd(), trackingTypes = listOf(type))
+
+/** The Shopping group's Marketplace entry (views.md "Marketplace threads", shopping.md). */
+val MarketplaceChannel = RailChannel("kind:marketplace", "Marketplace", "marketplace", kind = "marketplace",
+    trackingTypes = listOf(MarketplaceType))
+
+private val shoppingTypeKeys = ShoppingTypes.map { it.first } + MarketplaceType
 
 /** The group a channel belongs to. */
 fun railGroupOf(c: RailChannel): RailGroup = when {
     c.group != null -> c.group
     DeliveriesType in c.trackingTypes -> RailGroup.Deliveries
+    c.trackingTypes.any { it in shoppingTypeKeys } || c.kind == "marketplace" -> RailGroup.Shopping
     c.network == TrackingNetwork -> RailGroup.Travel
-    c.kind == "marketplace" -> RailGroup.Shopping
     c.network == PhoneNetwork -> RailGroup.Phone
     c.network in EmailNetworks -> RailGroup.Email
     c.network == "github" -> RailGroup.GitHub
@@ -97,7 +110,8 @@ fun railChannels(accounts: List<Account>, threads: List<Thread> = emptyList()): 
     val types = threads.map { it.trackingType }.toSet()
     val deliveries = if (DeliveriesType in types) listOf(DeliveriesChannel) else emptyList()
     val travel = TravelTypes.filter { it.first in types }.map { (t, label) -> travelChannel(t, label) }
-    val shopping = if (threads.any { it.kind == "marketplace" }) listOf(MarketplaceChannel) else emptyList()
+    val shopping = ShoppingTypes.filter { it.first in types }.map { (t, label) -> shoppingChannel(t, label) } +
+        if (MarketplaceType in types || threads.any { it.kind == "marketplace" }) listOf(MarketplaceChannel) else emptyList()
     return phone + chats + social + mail + githubRailChannels(accounts) + nearby + deliveries + travel + shopping
 }
 
@@ -108,7 +122,7 @@ fun railChannels(accounts: List<Account>, threads: List<Thread> = emptyList()): 
 fun railGroupEntry(g: RailGroup, members: List<RailChannel>): RailChannel = when (g) {
     RailGroup.Deliveries -> RailChannel(g.entryKey, g.label, TrackingNetwork, group = g, trackingTypes = listOf(DeliveriesType))
     RailGroup.Travel -> RailChannel(g.entryKey, g.label, TrackingNetwork, group = g, trackingTypes = TravelTypes.map { it.first })
-    RailGroup.Shopping -> RailChannel(g.entryKey, g.label, "marketplace", kind = "marketplace", group = g)
+    RailGroup.Shopping -> RailChannel(g.entryKey, g.label, "marketplace", group = g, trackingTypes = shoppingTypeKeys)
     else -> RailChannel(g.entryKey, g.label, "", group = g,
         networks = members.filter { it.repo == null && it.space == null }.map { it.network }.distinct())
 }
@@ -122,7 +136,8 @@ fun railGroupEntries(channels: List<RailChannel>): List<RailChannel> =
  * loaded yet): the members, every group's entry, and the tracking and Marketplace entries.
  */
 fun railRestorable(accounts: List<Account>): List<RailChannel> {
-    val members = railChannels(accounts) + DeliveriesChannel + TravelTypes.map { (t, l) -> travelChannel(t, l) } + MarketplaceChannel
+    val members = railChannels(accounts) + DeliveriesChannel + TravelTypes.map { (t, l) -> travelChannel(t, l) } +
+        ShoppingTypes.map { (t, l) -> shoppingChannel(t, l) } + MarketplaceChannel
     return members + railGroupEntries(members)
 }
 
@@ -294,6 +309,8 @@ fun railGroupIcon(g: RailGroup): ImageVector = when (g) {
 fun railChannelIcon(c: RailChannel): ImageVector? = when {
     c.group != null -> railGroupIcon(c.group)
     DeliveriesType in c.trackingTypes -> Glyphs.Parcel
+    MarketplaceType in c.trackingTypes -> null
+    c.trackingTypes.any { it in shoppingTypeKeys } -> Glyphs.Tag
     "stays" in c.trackingTypes -> Glyphs.Place
     "trips" in c.trackingTypes -> MapGlyph
     "bookings" in c.trackingTypes -> Glyphs.Event

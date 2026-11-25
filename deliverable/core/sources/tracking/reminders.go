@@ -23,7 +23,8 @@ type reminder struct {
 
 func (e *Engine) reminders(ctx context.Context) []reminder {
 	set := e.Settings(ctx)
-	if !set.Enabled || !set.CheckinReminder && !set.LeaveReminder && !set.PickupReminder && !set.ReturnReminder && !set.RideReminder {
+	if !set.Enabled || !set.CheckinReminder && !set.LeaveReminder && !set.PickupReminder && !set.ReturnReminder && !set.RideReminder &&
+		!set.ReturnWindowReminder {
 		return nil
 	}
 	now := e.o.Now().UnixMilli()
@@ -75,6 +76,9 @@ func (e *Engine) reminders(ctx context.Context) []reminder {
 		}
 	}
 	rows.Close()
+	if set.ReturnWindowReminder {
+		out = append(out, e.returnWindowReminders(ctx, now)...)
+	}
 	kept := out[:0]
 	for _, r := range out {
 		if v, _ := e.st().SourceState(ctx, AccountID, fmt.Sprintf("reminded/%d/%s", r.id, r.kind)); v == "" {
@@ -116,6 +120,8 @@ func (e *Engine) FireReminders(ctx context.Context) int {
 			text = "Car return in 2 hours"
 		case "ride":
 			text = "Ride in 15 minutes"
+		case "return_window":
+			text = "Return window closing in 3 days"
 		}
 		row, _ := e.loadRow(ctx, r.id)
 		if row != nil {

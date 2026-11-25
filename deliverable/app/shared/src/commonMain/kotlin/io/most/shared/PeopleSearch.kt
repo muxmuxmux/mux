@@ -114,7 +114,7 @@ data class TrackingHit(
 /** The tracking chips (views.md "Search and filters"), shown only for kinds the user has. */
 val TrackingSearchTypes = listOf(
     "deliveries" to "Deliveries", "flights" to "Flights", "stays" to "Stays", "cars" to "Car rentals",
-    "rides" to "Rides", "bookings" to "Bookings", "trips" to "Trips",
+    "rides" to "Rides", "bookings" to "Bookings", "trips" to "Trips", "orders" to "Orders", "returns" to "Returns",
 )
 
 /**

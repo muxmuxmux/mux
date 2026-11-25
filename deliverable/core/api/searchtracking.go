@@ -26,7 +26,16 @@ const (
 )
 
 // TrackingTypes are the tracking chips, in their order.
-var TrackingTypes = trk.Types
+// Price watches and marketplace chats have no chip of their own.
+var TrackingTypes = func() []string {
+	var out []string
+	for _, t := range trk.Types {
+		if t != trk.TypePriceWatch && t != trk.TypeMarketplace {
+			out = append(out, t)
+		}
+	}
+	return out
+}()
 
 // trackingType is the chip a tracking kind belongs to.
 func trackingType(kind string) string { return trk.TypeOf(kind) }
@@ -98,7 +107,7 @@ func (c *Core) searchTypesAvailable() ([]string, error) {
 	}
 	have := map[string]bool{}
 	for _, r := range rows {
-		have[trackingType(r.kind)] = true
+		have[trk.TypeOfStatus(r.kind, r.d.Status)] = true
 	}
 	var trips int
 	if err = c.reads.DB.QueryRowContext(c.ctx, `SELECT COUNT(DISTINCT trip_conversation_id) FROM most_tracking_trip`).Scan(&trips); err != nil {
@@ -202,7 +211,7 @@ func (c *Core) rankedTracking(in hubSearchIn, fq string, types []string) ([]*ran
 	var out []*ranked
 	for _, r := range rows {
 		byConv[r.conv] = r
-		typ := trackingType(r.kind)
+		typ := trk.TypeOfStatus(r.kind, r.d.Status)
 		if len(want) > 0 && !want[typ] || in.scoped && !in.inConvs[r.conv] {
 			continue
 		}

@@ -34,7 +34,8 @@ const (
 )
 
 // Types are the tracking types, in their order.
-var Types = []string{TypeDeliveries, TypeFlights, TypeStays, TypeCars, TypeRides, TypeBookings, TypeTrips}
+var Types = []string{TypeDeliveries, TypeOrders, TypeReturns, TypeFlights, TypeStays, TypeCars, TypeRides, TypeBookings, TypeTrips,
+	TypePriceWatch, TypeMarketplace}
 
 // TypeOf is the type a tracking kind belongs to.
 func TypeOf(kind string) string {
@@ -49,6 +50,12 @@ func TypeOf(kind string) string {
 		return TypeCars
 	case KindRide:
 		return TypeRides
+	case KindOrder:
+		return TypeOrders
+	case KindPriceWatch:
+		return TypePriceWatch
+	case KindListing:
+		return TypeMarketplace
 	}
 	return TypeBookings // trains, buses, events, restaurants
 }
@@ -176,6 +183,15 @@ type Details struct {
 	Reference string `json:"reference,omitempty"`
 	Shipper   string `json:"shipper,omitempty"`
 
+	// Orders (shopping.md "Orders"): the lines, the total and refund with their currency, the
+	// stated return-by date, whether it is food or groceries, and the payment service of a receipt.
+	Items    []OrderItem `json:"items,omitempty"`
+	Total    string      `json:"total,omitempty"`
+	Refund   string      `json:"refund,omitempty"`
+	ReturnBy int64       `json:"return_by,omitempty"`
+	Food     bool        `json:"food,omitempty"`
+	Payment  string      `json:"payment,omitempty"`
+
 	// Rides: the fare with its currency and the driver's first name (tracking.md "Rides").
 	Fare   string `json:"fare,omitempty"`
 	Driver string `json:"driver,omitempty"`
@@ -281,6 +297,35 @@ func KeysOf(d *Details) []Key {
 		add("pnr", strings.ToUpper(d.PNR))
 	case KindRide:
 		rideKeys(d, add)
+	case KindOrder:
+		store := d.StoreKey
+		if store == "" {
+			store = foldKey(d.Store)
+		}
+		if d.Order != "" && store != "" {
+			add("order", store+":"+normNumber(d.Order))
+			if n := refNumber(d.Order); n != "" {
+				add("oref", n)
+			}
+		}
+		if d.Payment != "" && d.Confirmation != "" {
+			add("pay", foldKey(d.Payment)+":"+normNumber(d.Confirmation))
+		}
+	case KindPriceWatch:
+		if d.Confirmation != "" {
+			add("watch", d.Confirmation)
+		} else if d.Name != "" {
+			add("watch", foldKey(d.Name))
+		}
+	case KindListing:
+		who := ""
+		if len(d.Passengers) > 0 {
+			who = foldKey(d.Passengers[0])
+		}
+		ad := firstNonEmpty(d.Confirmation, foldKey(d.Name))
+		if ad != "" {
+			add("listing", foldKey(d.Company)+":"+ad+":"+who)
+		}
 	default:
 		if d.Confirmation != "" {
 			add("res", d.Kind+":"+normNumber(d.Confirmation))

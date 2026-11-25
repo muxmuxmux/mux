@@ -21,6 +21,7 @@ var LookbackPhrases = []string{
 	"itinerary", "booking reference", "booking confirmation", "confirmation code", "e-ticket", "boarding pass",
 	"your flight", "flight confirmation", "check-in", "reservation", "order shipped", "has shipped", "out for delivery",
 	"tracking number", "your order", "your trip with", "thanks for riding", "your ride",
+	"order confirmation", "order #", "your refund", "return", "receipt for your payment", "price drop",
 }
 
 // GmailLookbackQuery is the X-GM-RAW query of a lookback over days.

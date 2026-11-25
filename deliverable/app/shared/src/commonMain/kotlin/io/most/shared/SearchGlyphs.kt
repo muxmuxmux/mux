@@ -106,6 +106,8 @@ object SearchGlyphs {
         "rides" -> Taxi
         "bookings" -> Ticket
         "trips" -> Suitcase
+        "orders" -> Glyphs.Tag
+        "returns" -> Glyphs.Archive
         ChipUnread -> Glyphs.MarkUnread
         ChipMoments -> Sparkle
         else -> Glyphs.Search

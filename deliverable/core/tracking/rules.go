@@ -93,7 +93,7 @@ func deliveryRules(in *Input) []Finding {
 	if store != nil {
 		f.Store, f.StoreKey = store.Name, store.Key
 	} else if carrier == nil && isEmail(in) && in.Domain != "" {
-		f.Store, f.StoreKey = cleanSender(in.FromName, in.Domain), domainLabel(in.Domain)
+		f.Store, f.StoreKey = cleanSender(in.FromName, in.Domain), senderStoreKey(in.FromName, in.Domain)
 	}
 	if m := amazonOrderRe.FindStringSubmatch(text); m != nil && (store == nil || store.Key == "amazon") {
 		f.Order = m[1]
@@ -104,6 +104,8 @@ func deliveryRules(in *Input) []Finding {
 		f.Order = m[1]
 	} else if links.Order != "" && f.StoreKey != "" {
 		f.Order = links.Order
+	} else if m := shopifyNumRe.FindStringSubmatch(text); m != nil && carrier == nil && f.StoreKey != "" {
+		f.Order = m[1]
 	}
 	if carrier != nil {
 		if m := referenceRe.FindStringSubmatch(text); m != nil {
@@ -137,7 +139,9 @@ func deliveryRules(in *Input) []Finding {
 			f.Status = StageShipped
 		}
 	}
-	if len(f.Parcels) == 0 && f.Order == "" {
+	// Without a tracking number there is no parcel: the order holds what the email says
+	// (shopping.md "Orders").
+	if len(f.Parcels) == 0 {
 		return nil
 	}
 	// A message that names a number but no stage, from someone who is neither a store nor a

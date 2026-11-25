@@ -16,7 +16,7 @@ const (
 	// LookbackLimit is the most messages one account's lookback stores.
 	LookbackLimit = 600
 	// lookbackVersion is bumped to run every account's lookback once more after an update.
-	lookbackVersion = "3"
+	lookbackVersion = "4"
 )
 
 // LookbackPending lists the email accounts whose lookback has not run since Tracking was turned on

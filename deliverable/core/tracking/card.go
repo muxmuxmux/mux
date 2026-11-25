@@ -28,6 +28,14 @@ type Card struct {
 	TripConversationID int64 `json:"trip_conversation_id"`
 	// Legs are a trip card's itinerary rows.
 	Legs []TripLeg `json:"legs"`
+	// OrderConversationID is a delivery's order chat, 0 for none (shopping.md "Orders").
+	OrderConversationID int64 `json:"order_conversation_id"`
+	// ReturnBy is an order's return-by instant, ReturnEstimated when it is the store's usual window.
+	ReturnBy        int64 `json:"return_by"`
+	ReturnEstimated bool  `json:"return_estimated"`
+	// ReplyConversationID is the email thread of a seller's or a listing's latest message, where
+	// the user can answer by email; 0 for none (shopping.md "Store and marketplace messages").
+	ReplyConversationID int64 `json:"reply_conversation_id"`
 	// GroupedAutomatically marks a delivery that took in a carrier's notice by weak signals; the
 	// card offers Split (tracking.md "Merging").
 	GroupedAutomatically bool `json:"grouped_automatically"`
@@ -170,13 +178,13 @@ func ParseTicketToken(tok string) *Barcode {
 func StatusOf(d *Details) (label, tone string) {
 	label = StatusLabel(d.Kind, d.Status)
 	switch d.Status {
-	case StageDelivered, FlightLanded, StatusCompleted:
+	case StageDelivered, FlightLanded, StatusCompleted, Refunded:
 		tone = "good"
 	case StageOutForDelivery, StagePickup, FlightBoarding:
 		tone = "good"
 	case StageException, StatusCancelled:
 		tone = "bad"
-	case FlightDelayed:
+	case FlightDelayed, ReturnStarted, ReturnLabel, ReturnReceived, PriceDropped:
 		tone = "warn"
 	default:
 		tone = "neutral"
@@ -295,6 +303,31 @@ func BuildCard(convID int64, d *Details, loc *time.Location) *Card {
 			row("Event", d.Name, false)
 			row("Place", d.Address, false)
 			row("Starts", TimeLabel(d.Start.Local), false)
+		case KindOrder:
+			row("Store", d.Store, false)
+			row("Order number", d.Order, true)
+			row("Ordered", DayLabel(d.Start.Local), false)
+			for _, it := range d.Items {
+				v := it.Name
+				if it.Qty > 1 {
+					v = strconv.Itoa(it.Qty) + " × " + it.Name
+				}
+				row("Item", v, false)
+			}
+			if len(d.Items) == 0 {
+				row("Item", d.Item, false)
+			}
+			row("Total", d.Total, false)
+			row("Paid with", d.Payment, false)
+			row("Refund", d.Refund, false)
+		case KindPriceWatch:
+			row("Product", d.Name, false)
+			row("Price now", d.Total, false)
+			row("From", d.Company, false)
+		case KindListing:
+			row("Site", d.Company, false)
+			row("Ad", d.Name, false)
+			row("With", strings.Join(d.Passengers, ", "), false)
 		case KindRide:
 			row("Service", d.Company, false)
 			row("Pick-up", strings.Trim(ClockLabel(d.Start.Local)+" · "+d.From.Name, " ·"), false)
@@ -310,8 +343,12 @@ func BuildCard(convID int64, d *Details, loc *time.Location) *Card {
 				row("Party", strconv.Itoa(d.PartySize), false)
 			}
 		}
-		row("Name", strings.Join(d.Passengers, ", "), false)
-		if d.ManageURL != "" && d.Kind == KindRide {
+		if d.Kind != KindListing {
+			row("Name", strings.Join(d.Passengers, ", "), false)
+		}
+		if d.ManageURL != "" && d.Kind == KindListing {
+			c.Links = append(c.Links, CardLink{"Reply in " + d.Company, d.ManageURL, "other"})
+		} else if d.ManageURL != "" && d.Kind == KindRide {
 			c.Links = append(c.Links, CardLink{"Receipt", d.ManageURL, "other"})
 		} else if d.ManageURL != "" {
 			c.Links = append(c.Links, CardLink{"Manage booking", d.ManageURL, "manage"})
@@ -442,6 +479,10 @@ func BriefOf(d *Details, c *Card, loc *time.Location) Brief {
 		if d.Kind == KindFlight {
 			b.CheckinHours = int(CheckinWindow(d.Airline) / time.Hour)
 		}
+	case KindOrder, KindPriceWatch, KindListing:
+		b.Lead = strings.TrimSpace(strings.TrimLeft(c.Title, "🛍️🏷️💬 "))
+		b.Extra = d.Total
+		b.CopyValue, b.CopyLabel = d.Order, "Order number"
 	case KindRide:
 		b.Lead = strings.Trim(d.Company+" · "+RideRoute(d), " ·")
 		if t, ok := parseLocal(d.Start.Local); ok && len(d.Start.Local) > 10 {
