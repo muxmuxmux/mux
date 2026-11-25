@@ -449,6 +449,43 @@ them and crop avatars from them.
   the person: a **Photos with Alice ✕** chip says so, and clearing it shows everyone's photos.
 - The viewer's **Show on map** opens the Map's Photos layer centred on that photo's place.
 
+## The phone's own photos
+
+`most` also indexes the photos and videos on the phone itself, whether or not Takeout is set up, so
+the Map and the suggestions below cover photos Google never tagged.
+
+- **Permissions.** The same photo access as matching (`READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, or
+  partial access), plus `ACCESS_MEDIA_LOCATION`, without which Android strips the location from a
+  photo's EXIF. They are asked together by **Match photos on this phone**.
+- **What is kept**, in `most.db`, per photo: its MediaStore ID and content URI, when it was taken,
+  its type, its folder (album), and its place: the gazetteer city and the location rounded to a
+  hundredth of a degree (about 1 km). The precise point is read from EXIF and dropped: a kilometre
+  is enough to place a photo on the map and to say two people were in the same place, and a precise
+  point would say where the user lives. Nothing is copied, nothing leaves the phone, and no
+  location is ever logged.
+- **When.** Incrementally in the background while the phone is charging: the app lists MediaStore,
+  the core says which items are new, and the app reads the EXIF of at most 300 new photos per run;
+  photos gone from the phone leave the index. Videos are indexed with their time and folder only.
+- **On the Map**, the Photos layer shows these photos too (once each: a phone photo that is also a
+  Google Photos photo shows as the latter, with its people). The person filter keeps the photos the
+  person is tagged in or was linked to.
+
+### "May be in this photo"
+
+When a phone photo was taken where and when a person is known to have been, `most` suggests that
+they may be in it. Suggestions only; nothing is linked until the user accepts.
+
+- **Sources**: the person's Google Photos photos within 3 hours and 25 km of it (another photo of
+  the same moment, from Takeout); and phone calendar events with them as an attendee whose place is
+  in the same city and whose time covers the photo. Locations shared in chats and Tracking trips are
+  later steps.
+- Each says why: "Alice may be in this photo · you were both in Vienna on 3 Aug".
+- **Accept** links the photo to the person: it then shows in their Photos, their timeline and the
+  Map's person filter. **Not right** dismisses that pair for good. Both are kept by the person's
+  identity, so they follow merges.
+- They show on the person's profile as **Photos taken near Alice** (a strip to review, each with
+  Accept and Not right), and in the viewer under an untagged phone photo.
+
 ## Where they probably live
 
 For a person with no address of their own (no `lives_at` from a contact card or another source),
@@ -464,16 +501,12 @@ the photo index may say where they probably live:
   the profile and on the Map); **Not right** dismisses it for that city. Both are the user's
   decisions, kept in `graph.db` by the person's identity. An inferred city never replaces an address
   from a contact card or anything else.
-- On the [Map](graph.md#map), a person with no other place shows at an inferred city with a
-  distinct "inferred" marker (a dashed ring) until the user accepts or dismisses it. **[not built
-  yet]**
+- On the [Map](graph.md#map), a person with no other place shows at the inferred city with a
+  distinct "inferred" marker (a dashed ring around their face) until the user accepts or dismisses
+  it.
 
 ## Later steps
 
-- **The phone's own photos on the Map**: indexing every photo and video on the phone (time, GPS
-  from EXIF with `ACCESS_MEDIA_LOCATION`, folder, content URI) whether or not Takeout is set up,
-  so the Photos layer and the "may be in this photo" suggestions also cover photos Google never
-  tagged.
 
 Designed in, not built yet:
 

@@ -265,7 +265,11 @@ fun ProfileScreen(
                             // Photos with <name> (google-photos.md "Photos with a person").
                             ProfileSection.Photos -> ProfileCard(section, action = {
                                 TextButton(onClick = { onOpenPhotos(p.id, p.displayName) }) { Text("See all") }
-                            }) { GPhotosPersonStrip(api, p.id, p.displayName) }
+                            }) {
+                                GPhotosPersonStrip(api, p.id, p.displayName)
+                                // Phone photos that may show them (google-photos.md "May be in this photo").
+                                GPhotosNearStrip(api, p.id, p.displayName)
+                            }
                             ProfileSection.Places -> ProfileCard(section) {
                                 GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate == "photo_place" },
                                     onPhotoMap = { city -> onOpenPhotoMap(city, p.id, p.displayName) })

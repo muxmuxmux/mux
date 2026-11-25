@@ -73,8 +73,9 @@ object GooglePhotos {
 
     /** The photo and video permissions Match photos on this phone asks for. */
     fun mediaPermissions(): Array<String> =
-        if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
-        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.ACCESS_MEDIA_LOCATION)
+        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.ACCESS_MEDIA_LOCATION)
 
     /** Full or partial (Android 14's selected photos) access to photos. */
     fun mediaGranted(c: Context): Boolean =
@@ -366,6 +367,7 @@ object GooglePhotos {
                 AndroidCore.ensureStarted(c)
                 AndroidCore.callBlocking("gphotos.match_local", buildJsonObject { put("images", JsonArray(images)) })
                 cropFaces(c)
+                indexDevicePhotos(c)
             } catch (e: Exception) {
                 Log.w(TAG, "Matching the phone's photos failed: ${e.javaClass.simpleName}")
             }
@@ -402,6 +404,61 @@ object GooglePhotos {
             }
         }
         if (set > 0) Log.i(TAG, "Google Photos pictures from faces: $set")
+    }
+
+    /**
+     * The phone's own photos (google-photos.md "The phone's own photos"): the core gets every
+     * MediaStore ID and answers which are new; the app reads at most 300 new ones a run, with their
+     * time, type, folder and, for pictures, the EXIF location (needs ACCESS_MEDIA_LOCATION). The
+     * core rounds the location; nothing is copied and no place is logged.
+     */
+    private fun indexDevicePhotos(c: Context) {
+        val all = LinkedHashMap<String, Pair<Uri, Array<Any?>>>()
+        for ((base, prefix) in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "i", MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "v")) {
+            val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.MIME_TYPE,
+                MediaStore.MediaColumns.BUCKET_DISPLAY_NAME, MediaStore.MediaColumns.DATE_MODIFIED)
+            runCatching {
+                c.contentResolver.query(base, cols, null, null, null)?.use { cur ->
+                    while (cur.moveToNext()) {
+                        val id = cur.getLong(0)
+                        val taken = if (cur.isNull(1)) cur.getLong(4) * 1000 else cur.getLong(1)
+                        all[prefix + id] = ContentUris.withAppendedId(base, id) to arrayOf(taken, cur.getString(2).orEmpty(), cur.getString(3).orEmpty())
+                    }
+                }
+            }
+        }
+        val res = runCatching {
+            AndroidCore.callBlocking("devicephotos.sync", buildJsonObject { put("ids", JsonArray(all.keys.map { JsonPrimitive(it) })) }) as? JsonObject
+        }.getOrNull() ?: return
+        val fresh = (res["new"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.take(300)
+        val withLocation = ContextCompat.checkSelfPermission(c, Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val batch = ArrayList<JsonObject>()
+        for (id in fresh) {
+            val (uri, meta) = all[id] ?: continue
+            var lat = 0.0
+            var lon = 0.0
+            var hasGeo = false
+            if (withLocation && id.startsWith("i")) {
+                runCatching {
+                    c.contentResolver.openInputStream(MediaStore.setRequireOriginal(uri))?.use { input ->
+                        val ll = FloatArray(2)
+                        if (android.media.ExifInterface(input).getLatLong(ll)) { lat = ll[0].toDouble(); lon = ll[1].toDouble(); hasGeo = true }
+                    }
+                }
+            }
+            batch += buildJsonObject {
+                put("id", id); put("uri", uri.toString()); put("taken", meta[0] as Long); put("mime", meta[1] as String)
+                put("folder", meta[2] as String); put("has_geo", hasGeo)
+                if (hasGeo) { put("lat", lat); put("lon", lon) }
+            }
+            if (batch.size >= 100) {
+                runCatching { AndroidCore.callBlocking("devicephotos.add", buildJsonObject { put("photos", JsonArray(batch.toList())) }) }
+                batch.clear()
+            }
+        }
+        if (batch.isNotEmpty()) runCatching { AndroidCore.callBlocking("devicephotos.add", buildJsonObject { put("photos", JsonArray(batch)) }) }
+        // More to read: the next run, while charging, carries on.
+        if (fresh.size >= 300) main.post { main.removeCallbacks(rematch); main.postDelayed(rematch, 60_000L) }
     }
 
     /** Matches again at most once a day, at start, when the user allowed photos. */

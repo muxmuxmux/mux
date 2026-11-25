@@ -3,6 +3,7 @@ package gphotos
 import (
 	"context"
 	"regexp"
+	"sort"
 	"strings"
 
 	"most/core/store"
@@ -193,7 +194,21 @@ func PersonPhotos(ctx context.Context, st *store.Store, personID int64, limit in
 	if len(city) > 0 && city[0] != "" {
 		return photosWhere(ctx, st, `p.id IN (`+personPhotosQuery+`) AND p.city = ?`, []any{personID, city[0]}, limit)
 	}
-	return photosWhere(ctx, st, `p.id IN (`+personPhotosQuery+`)`, []any{personID}, limit)
+	list, total, err := photosWhere(ctx, st, `p.id IN (`+personPhotosQuery+`)`, []any{personID}, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	// Phone photos the user accepted as theirs ("May be in this photo").
+	linked, err := deviceMapPhotosAll(ctx, st, personID, limit)
+	if err != nil || len(linked) == 0 {
+		return list, total, err
+	}
+	list = append(list, linked...)
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Taken > list[j].Taken })
+	if limit > 0 && len(list) > limit {
+		list = list[:limit]
+	}
+	return list, total + len(linked), nil
 }
 
 // MapPhotos lists photos with a place for the Map's Photos layer (google-photos.md "Photos on the
@@ -205,7 +220,18 @@ func MapPhotos(ctx context.Context, st *store.Store, personID int64, since int64
 		where += ` AND p.id IN (` + personPhotosQuery + `)`
 		args = append(args, personID)
 	}
-	return photosWhere(ctx, st, where, args, limit)
+	list, total, err := photosWhere(ctx, st, where, args, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	// The phone's own photos with a place (google-photos.md "The phone's own photos").
+	dev, err := deviceMapPhotos(ctx, st, personID, since, max(limit, 5000))
+	if err != nil {
+		return nil, 0, err
+	}
+	list = append(list, dev...)
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Taken > list[j].Taken })
+	return list, total + len(dev), nil
 }
 
 // SharedPhotos lists the photos two persons are both tagged in, newest first.
@@ -264,4 +290,28 @@ func photosWhere(ctx context.Context, st *store.Store, where string, args []any,
 		}
 	}
 	return out, total, prows.Err()
+}
+
+// deviceMapPhotosAll are the phone photos accepted for a person, with or without a place.
+func deviceMapPhotosAll(ctx context.Context, st *store.Store, personID int64, limit int) ([]PersonPhoto, error) {
+	if limit <= 0 {
+		limit = 60
+	}
+	rows, err := st.DB.QueryContext(ctx, `SELECT d.uri, d.taken_ts, d.city, COALESCE(d.lat2, 0), COALESCE(d.lon2, 0) FROM most_device_photo d
+		WHERE d.id IN (SELECT dp.photo_id FROM most_device_photo_person dp JOIN most_identity i ON i.network = dp.network AND i.native_id = dp.native_id
+			JOIN most_person_identity pi ON pi.identity_id = i.id WHERE pi.person_id = ? AND dp.state = 'accepted')
+		ORDER BY d.taken_ts DESC LIMIT ?`, personID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PersonPhoto
+	for rows.Next() {
+		p := PersonPhoto{People: []PhotoPerson{}}
+		if err = rows.Scan(&p.URI, &p.Taken, &p.City, &p.Lat, &p.Lon); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }

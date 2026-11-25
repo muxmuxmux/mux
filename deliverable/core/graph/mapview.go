@@ -41,6 +41,9 @@ type MapPerson struct {
 	Country string     `json:"country"`
 	Address string     `json:"address"`
 	Why     []Evidence `json:"why"`
+	// Inferred is set for a city inferred from photos, not yet accepted (google-photos.md "Where
+	// they probably live"): the map marks the face with a dashed ring.
+	Inferred bool `json:"inferred,omitempty"`
 }
 
 // MapResult is the map's data.
@@ -104,12 +107,22 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 		a.n++
 		a.people = append(a.people, pid)
 	}
-	for _, h := range hs {
+	homesAt := hs
+	// People with no place of their own, at the city their photos suggest or the user accepted.
+	inferred := g.photoHomes(ctx, hs, hidden)
+	for _, h := range inferred {
+		homesAt = append(homesAt, h.home)
+	}
+	isInferred := map[int64]bool{}
+	for _, h := range inferred {
+		isInferred[h.home.person.ID] = h.inferred
+	}
+	for _, h := range homesAt {
 		pid := h.person.ID
 		key := fmt.Sprint(pid)
 		if _, ok := res.People[key]; !ok {
 			res.People[key] = MapPerson{Person: *h.person, Lat: h.place.Lat, Lon: h.place.Lon, City: h.place.Name, Country: h.place.Country,
-				Address: h.address, Why: h.why}
+				Address: h.address, Why: h.why, Inferred: isInferred[pid]}
 		}
 		country := geo.CountryName(h.place.Country)
 		if country == "" {

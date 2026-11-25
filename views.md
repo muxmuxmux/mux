@@ -2404,7 +2404,9 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
 - The global **Search networks while typing** switch, on by default.
 - One status line per account's directory.
 - **Photos with <name>** on the contact profile, and a person's inferred city with **Accept** and
-  **Not right** (see [google-photos.md](google-photos.md#photos-with-a-person)).
+  **Not right** (see [google-photos.md](google-photos.md#photos-with-a-person)); **Photos taken
+  near <name>**, phone photos that may show them, each with **Accept** and **Not right** (see
+  [google-photos.md](google-photos.md#may-be-in-this-photo)).
 - **Google Photos**: a Google Photos export email's thread shows an export chip in the hub and an
   import bar pinned at the top of its conversation (see
   [google-photos.md](google-photos.md#in-the-emails-conversation)).

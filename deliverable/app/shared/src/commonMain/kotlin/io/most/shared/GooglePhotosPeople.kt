@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -221,4 +222,68 @@ suspend fun setPhotoFromFace(api: Api, personId: Long, uri: String): String {
         ?: return "Could not crop this photo"
     api.setPersonPhoto(personId, path = out)
     return if (face != null) "Set as their photo" else "Set as their photo (no face found; the centre is used)"
+}
+
+@Serializable
+data class GPhotosSuggestion(val photo: GPhotosPersonPhoto = GPhotosPersonPhoto(), val personId: Long = 0, val name: String = "",
+    val reason: String = "")
+
+@Serializable
+private data class GPhotosSuggestions(val suggestions: List<GPhotosSuggestion> = emptyList())
+
+/** Phone photos a person may be in, or with [uri] the people who may be in that photo. */
+suspend fun Api.gphotosSuggestions(personId: Long = 0, uri: String = ""): List<GPhotosSuggestion> =
+    client.request<GPhotosSuggestions>("gphotos.suggestions", buildJsonObject { put("person_id", personId); put("uri", uri) }).suggestions
+
+suspend fun Api.gphotosDecide(uri: String, personId: Long, accept: Boolean) {
+    client.call("gphotos.decide", buildJsonObject { put("uri", uri); put("person_id", personId); put("accept", accept) })
+}
+
+/** "Photos taken near Alice": phone photos to review, each with its reason, Accept and Not right. */
+@Composable
+fun GPhotosNearStrip(api: Api, personId: Long, name: String) {
+    var reload by remember { mutableStateOf(0) }
+    val list by produceState<List<GPhotosSuggestion>>(emptyList(), personId, reload) {
+        value = runCatching { api.gphotosSuggestions(personId) }.getOrDefault(emptyList())
+    }
+    if (list.isEmpty()) return
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val viewable = viewerPhotos(list.map { it.photo })
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text("Photos taken near ${name.substringBefore(' ')}", style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (sg in list) {
+                Column(Modifier.width(120.dp)) {
+                    PhotoTile(api, sg.photo) { MediaViewerState.openList(viewable, viewable.indexOfFirst { it.key == "gp:" + sg.photo.uri }) }
+                    Text(sg.reason.substringAfter(" · "), style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                    Row {
+                        TextButton(onClick = { scope.launch { runCatching { api.gphotosDecide(sg.photo.uri, personId, true) }; reload++ } }) { Text("Accept") }
+                        TextButton(onClick = { scope.launch { runCatching { api.gphotosDecide(sg.photo.uri, personId, false) }; reload++ } }) { Text("Not right") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** In the viewer, under a phone photo nobody is tagged in: who may be in it, with Accept and Not right. */
+@Composable
+fun PhotoSuggestionsRow(api: Api, uri: String) {
+    var reload by remember { mutableStateOf(0) }
+    val list by produceState<List<GPhotosSuggestion>>(emptyList(), uri, reload) {
+        value = runCatching { api.gphotosSuggestions(uri = uri) }.getOrDefault(emptyList())
+    }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    for (sg in list) {
+        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(sg.reason, color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.weight(1f))
+            TextButton(onClick = { scope.launch { runCatching { api.gphotosDecide(uri, sg.personId, true) }; reload++ } }) {
+                Text("Accept", color = androidx.compose.ui.graphics.Color.White)
+            }
+            TextButton(onClick = { scope.launch { runCatching { api.gphotosDecide(uri, sg.personId, false) }; reload++ } }) {
+                Text("Not right", color = androidx.compose.ui.graphics.Color.White)
+            }
+        }
+    }
 }
