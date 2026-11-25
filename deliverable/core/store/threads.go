@@ -247,6 +247,11 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		return nil, err
 	}
 
+	senderPics, err := s.emailSenderPictures(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+
 	byID := map[string]*Thread{}
 	groupConvs := map[string][]*Conversation{}
 	var order []*Thread
@@ -274,6 +279,11 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 				t.GroupID = *c.ThreadGroupID
 			} else if c.ThreadKind == "person" {
 				t.Kind = "standalone"
+			}
+			// An email thread that is not a person's shows its newest sender's picture (views.md
+			// "Hub rows"): a newsletter's or a no-reply sender's logo, a cc'd thread's latest writer.
+			if t.Avatar == "" && t.PersonID == nil && t.GroupID == 0 {
+				t.Avatar = senderPics[c.ID]
 			}
 			if pos, ok := pins[tid]; ok {
 				t.Pinned, t.PinPosition = true, pos
