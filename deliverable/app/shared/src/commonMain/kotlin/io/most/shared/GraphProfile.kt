@@ -272,7 +272,7 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
     val density = LocalDensity.current
     val line = MaterialTheme.colorScheme.primary
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Text("Connections", style = MaterialTheme.typography.titleSmall)
+        if (LocalShowSectionTitle.current) Text("Connections", style = MaterialTheme.typography.titleSmall)
         // The same live picture as the Graph page: the person pinned in the middle, their links
         // around them; drag people to pull them about (graph.md "Connections").
         val forceNodes = remember(links, personId) {

@@ -1,8 +1,7 @@
 package io.most.shared
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,36 +13,39 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -86,7 +88,20 @@ private fun rowLinkLabel(all: List<IdentityInfo>, row: IdentityRow): String? {
     return labels.firstOrNull { it == "Linked by you" } ?: labels.firstOrNull { it.endsWith("in your contacts") || it == "In your contacts" || it == "Linked by a contact card" } ?: labels.firstOrNull()
 }
 
-/** The contact profile (views.md): identities per network, merge, split, rename, pin, shared groups. */
+/** Copy details (views.md "Profile menu"): the name, then every phone number and address, one per line. */
+fun profileCopyText(name: String, rows: List<IdentityRow>): String =
+    (listOf(name) + rows.flatMap { it.handles }).filter { it.isNotBlank() }.distinct().joinToString("\n")
+
+/** One line of the Recent section: "You: " for the user's own, then the item's first line. */
+fun recentLine(item: Item): String {
+    val text = item.summary.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty().ifBlank { item.kind.replaceFirstChar { it.uppercase() } }
+    return (if (item.fromMe) "You: " else "") + text
+}
+
+/**
+ * The contact profile (views.md "Contact profile"): a compact header with Message and Call, the ⋮
+ * menu with everything secondary, and the sections in their fixed order, each a collapsible card.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
@@ -111,41 +126,85 @@ fun ProfileScreen(
     var renaming by remember { mutableStateOf(false) }
     // The person's email addresses, for the default send channel's Change menu.
     var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
-    var defaultMenu by remember { mutableStateOf(false) }
-    var choosingPhoto by remember { mutableStateOf(false) }
-    var overflow by remember { mutableStateOf(false) }
-    // A row's ⋮ menu (This address is mine), by the row's index.
-    var rowMenu by remember { mutableStateOf<Int?>(null) }
+    // The hub thread's state and whether every chat is muted, for the ⋮ menu.
+    var thread by remember { mutableStateOf<ThreadState?>(null) }
+    var muted by remember { mutableStateOf(false) }
+    // The three newest items, for Recent.
+    var recent by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
+    // Graph's facts, for the summary line and which sections can show.
+    var facts by remember { mutableStateOf<List<GraphFact>>(emptyList()) }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
-        person = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
+        val p = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
+        person = p
         groups = try { api.personGroups(personId) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
         emails = try { api.emailAddresses(personId) } catch (e: Exception) { e.rethrowCancellation(); emails }
+        thread = if (p.isSelf || p.threadId.isBlank()) null
+        else try { api.threadState(p.threadId) } catch (e: Exception) { e.rethrowCancellation(); thread }
+        val chats = p.channels.filter { it.network !in EmailNetworks }
+        muted = chats.isNotEmpty() && chats.all { c ->
+            try { api.conversation(c.id)?.muted == true } catch (e: Exception) { e.rethrowCancellation(); false }
+        }
+        recent = try {
+            api.timeline(personId, TimelineQuery(limit = 12)).filter { it.item != null }.sortedByDescending { it.ts }.take(3)
+        } catch (e: Exception) { e.rethrowCancellation(); recent }
+    }
+    suspend fun loadFacts() {
+        facts = try { api.graphFacts(personId) } catch (e: Exception) { e.rethrowCancellation(); facts }
     }
     LaunchedEffect(personId) {
         load()
-        api.client.events.collect { if (it.isPeopleEvent()) load() }
+        loadFacts()
+        api.client.events.collect {
+            if (it.isPeopleEvent()) load()
+            if (it.type() == "graph.changed") loadFacts()
+        }
     }
     fun act(block: suspend () -> Unit) {
         scope.launch { try { block(); error = null; load() } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
     }
+    val threadActions = rememberThreadActions(api) { scope.launch { load() } }
     if (gone) {
         LaunchedEffect(Unit) { onBack() }
         return
     }
     val p = person
+    val rows = remember(p?.identities) { identityRows(p?.identities.orEmpty()) }
+    val clipboard = LocalClipboardManager.current
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("Contact") },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
+            navigationIcon = { BackIconButton(onBack) },
             actions = {
-                // This is me (people.md "Marking yourself"): the person's identities become the user's own.
-                val shown = person
-                if (shown != null && !shown.isSelf) Box {
-                    IconButton(onClick = { overflow = true }) { Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(22.dp)) }
-                    DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                        DropdownMenuItem(text = { Text("This is me") }, onClick = { overflow = false; act { api.markSelf(personId = shown.id) } })
+                if (p != null) {
+                    val menu = profileMenu(ProfileMenuState(
+                        isSelf = p.isSelf, hasThread = p.threadId.isNotBlank(), pinned = p.pinned,
+                        chats = p.channels.count { it.network !in EmailNetworks }, muted = muted,
+                        archived = thread?.archived == true, reminder = thread?.reminder,
+                        identityRows = rows.size, canShare = onShare != null,
+                    ))
+                    ProfileMenuButton(menu) { a ->
+                        val chatIds = p.channels.filter { it.network !in EmailNetworks }.map { it.id }
+                        when (a) {
+                            ProfileAction.Pin -> act { api.pin(p.threadId) }
+                            ProfileAction.Unpin -> act { api.unpin(p.threadId) }
+                            ProfileAction.AllActivity -> onAllActivity(p.id)
+                            ProfileAction.Rename -> renaming = true
+                            // Linking and unlinking happen on the Edit screen (views.md "Edit screen").
+                            ProfileAction.Merge, ProfileAction.Split -> onEdit(p.id)
+                            ProfileAction.Mute -> act { api.muteChats(chatIds, true) }
+                            ProfileAction.Unmute -> act { api.muteChats(chatIds, false) }
+                            ProfileAction.Snooze -> threadActions.dialog = p.threadId to (0L to ThreadDialog.Snooze)
+                            ProfileAction.Unsnooze, ProfileAction.ClearSnooze -> act { api.clearReminder(p.threadId) }
+                            ProfileAction.Archive -> act { api.archive(p.threadId) }
+                            ProfileAction.Unarchive -> act { api.unarchive(p.threadId) }
+                            ProfileAction.Labels -> threadActions.dialog = p.threadId to (0L to ThreadDialog.Labels)
+                            // This is me (people.md "Marking yourself"): the person's identities become the user's own.
+                            ProfileAction.ThisIsMe -> act { api.markSelf(personId = p.id) }
+                            ProfileAction.Share -> onShare?.invoke(p.id)
+                            ProfileAction.Copy -> clipboard.setText(AnnotatedString(profileCopyText(p.displayName, rows)))
+                        }
                     }
                 }
             },
@@ -155,178 +214,69 @@ fun ProfileScreen(
             Text("Loading…", modifier = Modifier.padding(padding).padding(16.dp))
             return@Scaffold
         }
-        val rows = identityRows(p.identities)
         // Graph's stories and statuses (graph.md "Stories and statuses"): a ring on the picture and a strip.
         val stories = rememberPersonStories(api, p.id)
         var storyAt by remember { mutableStateOf<Int?>(null) }
         storyAt?.let { i -> StoryViewer(api, p.displayName, stories, i, onDismiss = { storyAt = null }) }
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            item {
-                Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    // Tapping the picture opens Choose photo (views.md "Contact profile").
-                    Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Choose photo") { choosingPhoto = true }) {
-                        Box(Modifier.storyRing(stories.isNotEmpty()).then(
-                            if (stories.isNotEmpty()) Modifier.clickable { storyAt = 0 } else Modifier)) {
-                            Box(contentAlignment = Alignment.BottomEnd) {
-                                Avatar(p.displayName, "", p.avatar, api, size = 84)
-                                // A logo from a Verified Mark Certificate (sender-logos.md "BIMI").
-                                if (p.logoVerified) VerifiedBadge(24)
+        val content = ProfileContent(
+            isSelf = p.isSelf, recent = recent.size, identityRows = rows.size,
+            reachable = p.newChats.count { it.available }, graphOn = LocalGraph.current?.state == "on",
+            aboutFacts = facts.count { it.predicate != "photo_place" }, places = facts.count { it.predicate == "photo_place" },
+            googlePhotos = p.identities.any { it.network == "gphotos" }, groups = groups.size,
+            channels = p.channels.size + emails.size,
+        )
+        val summary = if (p.isSelf) "You · Settings › People & contacts › My addresses"
+        else profileSummary(facts, p.networks.map { networkLabel(it) })
+        // One column, edge to edge on a phone and at most 720 dp wide, centred, on a wide window.
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            item(key = "header") {
+                Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                    ProfileHeader(api, p, summary, stories, onStory = { storyAt = it }, onReload = { scope.launch { load() } },
+                        onMessage = { onMessage(p.id) }, onOpenConversation = onOpenConversation)
+                    GraphStoriesStrip(api, stories) { storyAt = it }
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            for (section in profileSections(content)) {
+                item(key = section.name) {
+                    Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                        when (section) {
+                            ProfileSection.Recent -> ProfileCard(section, action = {
+                                TextButton(onClick = { onAllActivity(p.id) }) { Text("All activity") }
+                            }) { RecentItems(recent, onOpen = { onMessage(p.id) }) }
+                            ProfileSection.Channels -> ProfileCard(section) {
+                                ChannelsAndIdentities(api, p, rows, emails, onOpenConversation, onMarkMine = { ids ->
+                                    act { api.markSelf(identityIds = ids) }
+                                }, onCopy = { clipboard.setText(AnnotatedString(it)) }, act = ::act)
+                            }
+                            ProfileSection.About -> ProfileCard(section) {
+                                GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate != "photo_place" })
+                                GraphLifeEvents(api, p.id, onOpenConversation)
+                                GraphKeepRow(api, p.id)
+                            }
+                            // Photos with <name> (google-photos.md "Photos with a person").
+                            ProfileSection.Photos -> ProfileCard(section) { GPhotosPersonStrip(api, p.id, p.displayName) }
+                            ProfileSection.Places -> ProfileCard(section) {
+                                GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate == "photo_place" })
+                            }
+                            ProfileSection.Connections -> ProfileCard(section) {
+                                GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile)
+                                SharedGroups(api, groups, onOpenConversation)
+                            }
+                            ProfileSection.Trips -> {}
+                            ProfileSection.Preferences -> ProfileCard(section) {
+                                RemoteImagesProfileRow(api, p.id)
+                                TranslationSettingsSection(api, p.channels.map { it.id })
                             }
                         }
                     }
-                    if (choosingPhoto) {
-                        // The person's sender logos (views.md "Choose photo"): read at once, then the
-                        // website icon is fetched while the picker is open.
-                        var logoOptions by remember(p.id) { mutableStateOf<PersonLogoOptions?>(null) }
-                        LaunchedEffect(p.id) {
-                            logoOptions = try { api.personLogos(p.id, fetch = false) } catch (e: Exception) { e.rethrowCancellation(); null }
-                            if (needsWebsiteIconFetch(logoOptions)) {
-                                logoOptions = try { api.personLogos(p.id, fetch = true) } catch (e: Exception) {
-                                    e.rethrowCancellation(); logoOptions?.let { it.copy(favicon = it.favicon?.copy(status = "none")) }
-                                }
-                            }
-                        }
-                        var googlePhotos by remember(p.id) { mutableStateOf<List<GPhotosLocalPhoto>>(emptyList()) }
-                        LaunchedEffect(p.id) {
-                            googlePhotos = try { api.gphotosAvatars(p.id) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
-                        }
-                        ChoosePhotoDialog(api, p.displayName, personPhotoCandidates(p.identities),
-                            current = photoKey(p.photo, group = false), ownPhoto = p.photo?.blob.orEmpty(),
-                            onPick = { key ->
-                                val logo = logoKind(key)
-                                if (logo != null) api.setPersonPhoto(p.id, logo = logo) else api.setPersonPhoto(p.id, identity = key)
-                                load()
-                            },
-                            onOwn = { path -> api.setPersonPhoto(p.id, path = path); load() },
-                            onDismiss = { choosingPhoto = false },
-                            logoTiles = personLogoTiles(logoOptions), riskNote = showsWebsiteIconRisk(logoOptions),
-                            googlePhotos = googlePhotos)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(p.displayName.ifBlank { "Unknown" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (p.isSelf) {
-                        Text("You · Settings › People & contacts › My addresses", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onMessage(p.id) }) { Text("Message") }
-                        FilledTonalButton(onClick = { onAllActivity(p.id) }) { Text("All activity") }
-                        OutlinedButton(onClick = { act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) } }) {
-                            Text(if (p.pinned) "Unpin" else "Pin")
-                        }
-                    }
-                }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
-                // Graph's sections (graph.md "On the profile"); none of them shows while Graph is off.
-                GraphStoriesStrip(api, stories) { storyAt = it }
-                GraphAbout(api, p.id, onMap = onOpenMap)
-                // Photos with <name> (google-photos.md "Photos with a person").
-                GPhotosPersonStrip(api, p.id, p.displayName)
-                GraphLifeEvents(api, p.id, onOpenConversation)
-                GraphKeepRow(api, p.id)
-                GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile)
-                // The default send channel (views.md "Contact profile"): set only here.
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val d = p.defaultChannel
-                    val label = when {
-                        d == null -> "Default send channel: last used"
-                        d.address.isNotBlank() -> "Default send channel: Email · ${d.address}"
-                        else -> p.channels.firstOrNull { it.id == d.conversationId }
-                            ?.let { "Default send channel: " + networkWithAccount(LocalAccounts.current, it.network, it.accountId) }
-                            ?: "Default send channel: last used"
-                    }
-                    Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    val accounts = LocalAccounts.current
-                    val targets = p.channels.filter { emails.isEmpty() || it.kind != "email_thread" }.map { ReplyTarget.Existing(it) } +
-                        emails.map { ReplyTarget.Email(it) }
-                    if (targets.isNotEmpty()) Box {
-                        TextButton(onClick = { defaultMenu = true }) { Text("Change") }
-                        DropdownMenu(expanded = defaultMenu, onDismissRequest = { defaultMenu = false }) {
-                            for (t in targets) {
-                                val name = when (t) {
-                                    is ReplyTarget.Email -> "Email · ${t.option.address}"
-                                    is ReplyTarget.Existing -> networkWithAccount(accounts, t.channel.network, t.channel.accountId) +
-                                        if (p.channels.count { it.network == t.channel.network && it.accountId == t.channel.accountId } > 1 &&
-                                            t.channel.title.isNotBlank()) " · ${t.channel.title}" else ""
-                                    else -> ""
-                                }
-                                DropdownMenuItem(
-                                    leadingIcon = { NetworkIcon(t.network, 18) },
-                                    text = { Text(name + if (isDefault(d, t)) "  ✓" else "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    onClick = { defaultMenu = false; act { api.setDefaultChannel(p.id, t) } },
-                                )
-                            }
-                        }
-                    }
-                    if (d != null) TextButton(onClick = { act { api.setDefaultChannel(p.id, null) } }) { Text("Clear default") }
-                }
-                RemoteImagesProfileRow(api, p.id)
-                HorizontalDivider(Modifier.padding(top = 8.dp))
-                SectionLabel("Identities")
-            }
-            items(rows.size) { i ->
-                val row = rows[i]
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NetworkIcon(row.network, 20)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(networkLabel(row.network), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(row.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(row.handles.joinToString(", "), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        rowLinkLabel(p.identities, row)?.let {
-                            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        // How the identity is known (directory.md "Provenance").
-                        provenanceText(row.identities.flatMap { it.sources }, row.network)?.let {
-                            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    // This address is mine: only this row's identities become the user's own.
-                    if (!p.isSelf) Box {
-                        IconButton(onClick = { rowMenu = i }) {
-                            Icon(Glyphs.More, contentDescription = "More for ${row.name}", modifier = Modifier.size(20.dp))
-                        }
-                        DropdownMenu(expanded = rowMenu == i, onDismissRequest = { rowMenu = null }) {
-                            DropdownMenuItem(text = { Text("This address is mine") }, onClick = {
-                                rowMenu = null; act { api.markSelf(identityIds = row.identities.map { it.id }) }
-                            })
-                        }
-                    }
                 }
             }
-            item { ProfileReachableChannels(api, p, onOpenConversation) }
-            item { TranslationSettingsSection(api, p.channels.map { it.id }) }
-            item {
-                Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // Linking and unlinking happen on the Edit screen (views.md "Edit screen").
-                    TextButton(onClick = { onEdit(p.id) }) { Text("Edit") }
-                    TextButton(onClick = { renaming = true }) { Text("Rename") }
-                    if (onShare != null) TextButton(onClick = { onShare(p.id) }) { Text("Share") }
-                }
-                HorizontalDivider()
-                SectionLabel(if (groups.isEmpty()) "No shared groups" else "Shared groups")
-            }
-            items(groups, key = { "g${it.id}" }) { g ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { onOpenConversation(g.id, g.title) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Avatar(g.title, g.network, g.avatar, api, size = 36)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(g.title.ifBlank { "Unnamed group" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(networkLabel(g.network), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    FriendlyTime(g.lastActivityTs, style = MaterialTheme.typography.labelSmall)
-                }
-            }
+            item(key = "end") { Spacer(Modifier.height(24.dp)) }
         }
     }
+    threadActions.Dialogs()
 
     if (renaming && p != null) {
         var name by remember { mutableStateOf(p.displayName) }
@@ -342,5 +292,274 @@ fun ProfileScreen(
                 }
             },
         )
+    }
+}
+
+/** The header's ⋮ menu: the [groups] of [profileMenu], between dividers, every item with its icon. */
+@Composable
+private fun ProfileMenuButton(groups: List<List<ProfileAction>>, onAction: (ProfileAction) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(22.dp)) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            groups.forEachIndexed { i, group ->
+                if (i > 0) HorizontalDivider()
+                for (a in group) MenuItem(a.label, profileActionIcon(a), onClick = { open = false; onAction(a) })
+            }
+        }
+    }
+}
+
+/** The header (views.md "Header"): picture, name, summary line, then Message and Call. */
+@Composable
+private fun ProfileHeader(
+    api: Api,
+    p: PersonDetail,
+    summary: String,
+    stories: List<GraphStory>,
+    onStory: (Int) -> Unit,
+    onReload: () -> Unit,
+    onMessage: () -> Unit,
+    onOpenConversation: (Long, String) -> Unit,
+) {
+    var choosingPhoto by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Tapping the picture opens Choose photo (views.md "Choose photo"); the story ring plays the stories.
+        Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Choose photo") { choosingPhoto = true }) {
+            Box(Modifier.storyRing(stories.isNotEmpty()).then(
+                if (stories.isNotEmpty()) Modifier.clickable { onStory(0) } else Modifier)) {
+                Box(contentAlignment = Alignment.BottomEnd) {
+                    Avatar(p.displayName, "", p.avatar, api, size = 88)
+                    // A logo from a Verified Mark Certificate (sender-logos.md "BIMI").
+                    if (p.logoVerified) VerifiedBadge(24)
+                }
+            }
+        }
+        if (choosingPhoto) ProfileChoosePhoto(api, p, onReload, onDismiss = { choosingPhoto = false })
+        Spacer(Modifier.height(10.dp))
+        Text(p.displayName.ifBlank { "Unknown" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        if (summary.isNotBlank()) {
+            Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.Top) {
+            if (!p.isSelf) MessageAction(p, onMessage, onOpenConversation)
+            val options = remember(p.identities) { callOptions(p.identities) }
+            val dial = rememberDialer()
+            if (options.any { it.link.isNotBlank() || (it.dial.isNotBlank() && dial != null) }) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    // CallButton draws a plain icon; the tonal circle matches Message.
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center) {
+                        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSecondaryContainer) {
+                            CallButton(p.displayName, options)
+                        }
+                    }
+                    ProfileActionLabel("Call")
+                }
+            }
+        }
+    }
+}
+
+/** Message: opens the person view; with several 1:1 channels, ▾ picks one network's channel. */
+@Composable
+private fun MessageAction(p: PersonDetail, onMessage: () -> Unit, onOpenConversation: (Long, String) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    val accounts = LocalAccounts.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalIconButton(onClick = onMessage, modifier = Modifier.size(48.dp)) {
+                Icon(Glyphs.Chat, contentDescription = "Message", modifier = Modifier.size(22.dp))
+            }
+            if (p.channels.size > 1) Box {
+                IconButton(onClick = { picking = true }, modifier = Modifier.size(28.dp)) {
+                    Icon(Glyphs.ArrowDown, contentDescription = "Choose a network", modifier = Modifier.size(16.dp))
+                }
+                DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
+                    for (c in p.channels) {
+                        val name = networkWithAccount(accounts, c.network, c.accountId) +
+                            if (p.channels.count { it.network == c.network && it.accountId == c.accountId } > 1 && c.title.isNotBlank()) " · ${c.title}" else ""
+                        DropdownMenuItem(leadingIcon = { NetworkIcon(c.network, 18) },
+                            text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            onClick = { picking = false; onOpenConversation(c.id, p.displayName) })
+                    }
+                }
+            }
+        }
+        ProfileActionLabel("Message")
+    }
+}
+
+/** Choose photo for the person (views.md "Choose photo"), with their sender logos and Google Photos. */
+@Composable
+private fun ProfileChoosePhoto(api: Api, p: PersonDetail, onReload: () -> Unit, onDismiss: () -> Unit) {
+    // The person's sender logos: read at once, then the website icon is fetched while the picker is open.
+    var logoOptions by remember(p.id) { mutableStateOf<PersonLogoOptions?>(null) }
+    LaunchedEffect(p.id) {
+        logoOptions = try { api.personLogos(p.id, fetch = false) } catch (e: Exception) { e.rethrowCancellation(); null }
+        if (needsWebsiteIconFetch(logoOptions)) {
+            logoOptions = try { api.personLogos(p.id, fetch = true) } catch (e: Exception) {
+                e.rethrowCancellation(); logoOptions?.let { it.copy(favicon = it.favicon?.copy(status = "none")) }
+            }
+        }
+    }
+    var googlePhotos by remember(p.id) { mutableStateOf<List<GPhotosLocalPhoto>>(emptyList()) }
+    LaunchedEffect(p.id) {
+        googlePhotos = try { api.gphotosAvatars(p.id) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+    }
+    ChoosePhotoDialog(api, p.displayName, personPhotoCandidates(p.identities),
+        current = photoKey(p.photo, group = false), ownPhoto = p.photo?.blob.orEmpty(),
+        onPick = { key ->
+            val logo = logoKind(key)
+            if (logo != null) api.setPersonPhoto(p.id, logo = logo) else api.setPersonPhoto(p.id, identity = key)
+            onReload()
+        },
+        onOwn = { path -> api.setPersonPhoto(p.id, path = path); onReload() },
+        onDismiss = onDismiss,
+        logoTiles = personLogoTiles(logoOptions), riskNote = showsWebsiteIconRisk(logoOptions),
+        googlePhotos = googlePhotos)
+}
+
+/** Recent (views.md "Sections"): the newest items, each opening the person view. */
+@Composable
+private fun RecentItems(entries: List<TimelineEntry>, onOpen: () -> Unit) {
+    if (entries.isEmpty()) return
+    Column(Modifier.fillMaxWidth()) {
+        for (e in entries) {
+            val item = e.item ?: continue
+            Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                NetworkIcon(e.network, 18)
+                Spacer(Modifier.width(12.dp))
+                Text(recentLine(item), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                FriendlyTime(item.ts, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+/** Channels and identities (views.md "Sections"): identity rows, the default send channel, networks with no chat yet. */
+@Composable
+private fun ChannelsAndIdentities(
+    api: Api,
+    p: PersonDetail,
+    rows: List<IdentityRow>,
+    emails: List<EmailAddressOption>,
+    onOpenConversation: (Long, String) -> Unit,
+    onMarkMine: (List<Long>) -> Unit,
+    onCopy: (String) -> Unit,
+    act: (suspend () -> Unit) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        rows.forEach { row -> IdentityRowItem(p, row, onMarkMine, onCopy) }
+        if (p.channels.isNotEmpty() || emails.isNotEmpty()) {
+            ProfileCardDivider()
+            DefaultChannelRow(api, p, emails, act)
+        }
+        ProfileReachableChannels(api, p, onOpenConversation)
+    }
+}
+
+/** A compact identity row: glyph, name, handles and how it is linked, with its own ⋮. */
+@Composable
+private fun IdentityRowItem(p: PersonDetail, row: IdentityRow, onMarkMine: (List<Long>) -> Unit, onCopy: (String) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        NetworkIcon(row.network, 20)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(row.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val handles = row.handles.joinToString(", ").takeIf { it.isNotBlank() && it != row.name }
+            Text(listOfNotNull(networkLabel(row.network), handles).joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // Why the row belongs to the person, and how the identity is known (directory.md "Provenance").
+            val notes = listOfNotNull(rowLinkLabel(p.identities, row), provenanceText(row.identities.flatMap { it.sources }, row.network))
+            if (notes.isNotEmpty()) {
+                Text(notes.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Glyphs.More, contentDescription = "More for ${row.name}", modifier = Modifier.size(20.dp)) }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                MenuItem("Copy", MenuGlyphs.Copy, onClick = { menu = false; onCopy(row.handles.joinToString("\n")) })
+                // This address is mine: only this row's identities become the user's own.
+                if (!p.isSelf) MenuItem("This address is mine", Glyphs.Contact, onClick = { menu = false; onMarkMine(row.identities.map { it.id }) })
+            }
+        }
+    }
+}
+
+/** The default send channel (views.md "Reply channel"): set only here, with Change and Clear default. */
+@Composable
+private fun DefaultChannelRow(api: Api, p: PersonDetail, emails: List<EmailAddressOption>, act: (suspend () -> Unit) -> Unit) {
+    var defaultMenu by remember { mutableStateOf(false) }
+    val accounts = LocalAccounts.current
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val d = p.defaultChannel
+        val label = when {
+            d == null -> "Last used"
+            d.address.isNotBlank() -> "Email · ${d.address}"
+            else -> p.channels.firstOrNull { it.id == d.conversationId }
+                ?.let { networkWithAccount(accounts, it.network, it.accountId) } ?: "Last used"
+        }
+        Column(Modifier.weight(1f)) {
+            Text("Default send channel", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val targets = p.channels.filter { emails.isEmpty() || it.kind != "email_thread" }.map { ReplyTarget.Existing(it) } +
+            emails.map { ReplyTarget.Email(it) }
+        if (targets.isNotEmpty()) Box {
+            TextButton(onClick = { defaultMenu = true }) { Text("Change") }
+            DropdownMenu(expanded = defaultMenu, onDismissRequest = { defaultMenu = false }) {
+                for (t in targets) {
+                    val name = when (t) {
+                        is ReplyTarget.Email -> "Email · ${t.option.address}"
+                        is ReplyTarget.Existing -> networkWithAccount(accounts, t.channel.network, t.channel.accountId) +
+                            if (p.channels.count { it.network == t.channel.network && it.accountId == t.channel.accountId } > 1 &&
+                                t.channel.title.isNotBlank()) " · ${t.channel.title}" else ""
+                        else -> ""
+                    }
+                    DropdownMenuItem(
+                        leadingIcon = { NetworkIcon(t.network, 18) },
+                        text = { Text(name + if (isDefault(d, t)) "  ✓" else "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        onClick = { defaultMenu = false; act { api.setDefaultChannel(p.id, t) } },
+                    )
+                }
+            }
+        }
+        if (d != null) TextButton(onClick = { act { api.setDefaultChannel(p.id, null) } }) { Text("Clear default") }
+    }
+}
+
+/** Shared groups (views.md "Sections"): the five newest, with See all. */
+@Composable
+private fun SharedGroups(api: Api, groups: List<Conversation>, onOpenConversation: (Long, String) -> Unit) {
+    if (groups.isEmpty()) return
+    var all by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        ProfileSubheading("Shared groups")
+        for (g in if (all) groups else groups.take(5)) {
+            Row(
+                Modifier.fillMaxWidth().clickable { onOpenConversation(g.id, g.title) }.padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Avatar(g.title, g.network, g.avatar, api, size = 32)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(g.title.ifBlank { "Unnamed group" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(networkLabel(g.network), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                FriendlyTime(g.lastActivityTs, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        if (groups.size > 5) TextButton(onClick = { all = !all }, modifier = Modifier.padding(start = 4.dp)) {
+            Text(if (all) "Show fewer" else "See all ${groups.size}")
+        }
     }
 }
