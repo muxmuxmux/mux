@@ -495,23 +495,28 @@ them and crop avatars from them.
   `directory` tier like other directory people, but Graph treats it as known: it takes part in
   links and has Graph sections. Its badge is the Google Photos network's. Merging later works as
   usual.
-- **Its picture.** A Google Photos person with no picture at all gets one from a photo on this
-  phone in which they are the only person tagged: the largest face found by on-device face
-  detection (no recognition, no embedding), cropped to a square and stored as the Google Photos
-  identity's picture. Up to four such photos are tried per run, newest first. Contact photos,
-  network pictures and the user's own choice always win over it. It runs in the background after
-  matching, up to 20 people at a time.
-  - **Group photos, carefully.** When none of their solo photos gives a face, photos with them and
-    up to three others tagged are tried: one is used only when detection finds exactly one face in
-    it (the others out of the frame). With as many faces as people tagged, or any other count above
-    one, nothing is guessed, since detection alone cannot tell which face is whose. A group photo
-    gives at most one person a picture.
-  - **No retrying the same photo.** A photo in which no usable face was found is remembered for
-    that person (in the identity's extras) and not offered again, so people with no usable face
-    never hold back the others.
+- **Its picture.** A Google Photos person with no picture at all gets one from the photos of them
+  on this phone, so a person with any such photo never stays a letter. On-device face detection
+  (no recognition, no embedding) looks at the photos, and the first rule that applies picks one:
+  1. **A solo photo**, one where they are the only person tagged, framed on its largest face. Up to
+     four solo photos are looked at, the newest.
+  2. Otherwise **the group photo with the fewest people tagged in which detection finds exactly one
+     face** (the others out of the frame), framed on that face. With several faces found nothing
+     is guessed, since detection alone cannot tell which face is whose. A face in a group photo
+     gives at most one person a picture.
+  3. Otherwise **the photo with the fewest people tagged, as a whole**: the largest square of it,
+     centred on the middle of the faces found (or on the photo with none), as a photo of them.
+
+  Ties go to the photo with the largest face found, then the newest. Group photos are looked at
+  only when no solo photo has a face, up to six of them, the fewest people first. The crop is a
+  square stored as the Google Photos identity's picture. Contact photos, network pictures and the
+  user's own choice always win over it. It runs in the background after matching, up to 20 people
+  at a time, and gives each person with a readable photo a picture in one run.
+  - The [Choose photo](views.md#choose-photo) **Automatic** tile shows this picture while it is
+    the person's automatic one.
   - Each run logs counts only: people with only a Google Photos name and no picture, how many have a
-    solo photo on the phone, only group photos, or none on the phone, and how many have had all
-    their photos tried.
+    solo photo on the phone, only group photos, or none on the phone; and how many pictures came
+    from a solo photo, from one face in a group photo, or from a whole group photo.
 - **Cover faces.** Google Photos shows a cover face per person; Takeout is not known to export it
   (no per-person image, no face box in the sidecars, no People folder) **[unverified until the
   next export's unknown-key counts]**.
@@ -544,7 +549,8 @@ them and crop avatars from them.
 
 - For each person with a Google Photos identity, the candidates are **every photo on this phone**
   they are tagged in, group photos included: first the photos in which they are the **only**
-  tagged person, then the group photos, each newest first, with how many people are tagged in each.
+  tagged person, then the group photos by fewest people tagged, then newest first, with how many
+  people are tagged in each.
 - The contact profile's [Choose photo](views.md#choose-photo) shows them, one thumbnail each, in
   its **From Google Photos** section (the first 12, then **Show all**). Picking one copies it into
   the app's cache for cropping, like a gallery pick, and runs **on-device face detection** (ML Kit
@@ -558,9 +564,9 @@ them and crop avatars from them.
   photos. **Use photo** stores the crop as the person's own photo, which wins over every other
   picture (see [people.md](people.md#person-name-and-picture)).
 - People with no photo on the phone get no candidates.
-- These are the user's own choices. The automatic face picture (see
-  [Every Google Photos name is a person](#every-google-photos-name-is-a-person)) is chosen
-  separately and keeps its own rules.
+- These are the user's own choices. The automatic picture (see
+  [Every Google Photos name is a person](#every-google-photos-name-is-a-person)) is chosen by its
+  own rule.
 
 ## Photos on the Map
 

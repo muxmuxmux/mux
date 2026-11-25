@@ -8,9 +8,9 @@ import (
 )
 
 // TestFacesNeeded: a person with no picture is offered their phone photos where they are alone
-// first, then group photos; photos already tried are not offered again, a group photo gives at most
-// one person a picture, and once a person has a picture they are not offered. The counts say who
-// has solo photos, only group photos or none on the phone.
+// first, then group photos by fewest people; a group photo a face was cut from for someone else is
+// marked claimed, and once a person has a picture they are not offered. The counts say who has
+// solo photos, only group photos or none on the phone.
 func TestFacesNeeded(t *testing.T) {
 	ctx := context.Background()
 	st := newStore(t)
@@ -47,12 +47,11 @@ func TestFacesNeeded(t *testing.T) {
 		len(bob.Candidates) != 1 || bob.Candidates[0].URI != "content://media/external/images/media/1" {
 		t.Fatalf("%+v", jobs)
 	}
-	group := bob.Candidates[0].PhotoID
-	// No usable face in Alice's solo photo: it is not offered again.
-	if err = FacesTried(ctx, st, "alice ford", []int64{alice.Candidates[0].PhotoID}); err != nil {
-		t.Fatal(err)
+	if alice.Candidates[0].Taken != t2026*1000 || alice.Candidates[1].Claimed {
+		t.Errorf("%+v", alice.Candidates)
 	}
-	// Bob's picture is cut from the group photo, which then gives nobody else one.
+	group := bob.Candidates[0].PhotoID
+	// Bob's picture is cut from one face of the group photo, which then gives nobody else a face.
 	ok, err := SetFace(ctx, st, "bob roe", "mxc://most.local/face", group)
 	if err != nil || !ok {
 		t.Fatal(ok, err)
@@ -62,10 +61,11 @@ func TestFacesNeeded(t *testing.T) {
 	}
 	recompute()
 	jobs, stats, _ = FacesNeeded(ctx, st, 0)
-	if len(jobs) != 0 {
-		t.Errorf("offered again: %+v", jobs)
+	// Alice is still offered both photos (the claimed group photo only as a whole), Bob no longer.
+	if len(jobs) != 1 || jobs[0].NativeID != "alice ford" || len(jobs[0].Candidates) != 2 || !jobs[0].Candidates[1].Claimed {
+		t.Errorf("after: %+v", jobs)
 	}
-	if stats != (FaceStats{NoPicture: 2, Solo: 1, NoLocal: 1, Exhausted: 1}) {
+	if stats != (FaceStats{NoPicture: 2, Solo: 1, NoLocal: 1}) {
 		t.Errorf("stats after %+v", stats)
 	}
 }

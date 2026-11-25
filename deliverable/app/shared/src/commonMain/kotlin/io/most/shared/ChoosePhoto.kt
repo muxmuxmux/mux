@@ -93,6 +93,62 @@ fun faceForPicture(tagged: Int, faces: List<FaceBox>): FaceBox? = when {
     else -> null
 }
 
+/**
+ * One phone photo of a Google Photos person for [automaticPicture]: how many people are [tagged]
+ * in it, when it was [taken], the [faces] detection found, and whether a face of it was already
+ * [claimed] for someone else's picture.
+ */
+data class FaceSource(val photoId: Long, val tagged: Int, val taken: Long, val faces: List<FaceBox>, val claimed: Boolean = false)
+
+/** The photo a Google Photos person's automatic picture is cut from: framed on [face], or the whole group when null ([groupCrop]). */
+data class AutoPicture(val photoId: Long, val face: FaceBox?)
+
+/**
+ * A Google Photos person's automatic picture (google-photos.md "Every Google Photos name is a
+ * person"), from the phone photos of them: a photo where they are tagged alone, framed on its
+ * largest face; otherwise the group photo with the fewest people tagged in which detection finds a
+ * single face (not already someone else's), framed on it; otherwise the photo with the fewest people
+ * tagged, as a whole. Ties go to the largest face found, then the newest. Null with no photos.
+ */
+fun automaticPicture(sources: List<FaceSource>): AutoPicture? {
+    val order = compareBy<FaceSource> { it.tagged.coerceAtLeast(1) }
+        .thenByDescending { s -> s.faces.maxOfOrNull { it.size } ?: 0f }
+        .thenByDescending { it.taken }
+    sources.filter { it.tagged <= 1 && it.faces.isNotEmpty() }.minWithOrNull(order)?.let { s ->
+        return AutoPicture(s.photoId, s.faces.maxBy { it.size })
+    }
+    sources.filter { it.tagged > 1 && it.faces.size == 1 && !it.claimed }.minWithOrNull(order)?.let { s ->
+        return AutoPicture(s.photoId, s.faces.single())
+    }
+    return sources.minWithOrNull(order)?.let { AutoPicture(it.photoId, null) }
+}
+
+/**
+ * The whole-group crop of an image of [w]×[h] px: the largest square, centred on the middle of the
+ * [faces] found (or on the image with none) as far as the image allows.
+ */
+fun groupCrop(w: Int, h: Int, faces: List<FaceBox>): CropRect {
+    val sw = minOf(w, h).toFloat() / w
+    val sh = minOf(w, h).toFloat() / h
+    val cx = if (faces.isEmpty()) 0.5f else (faces.minOf { it.cx } + faces.maxOf { it.cx }) / 2f
+    val cy = if (faces.isEmpty()) 0.5f else (faces.minOf { it.cy } + faces.maxOf { it.cy }) / 2f
+    return CropRect((cx - sw / 2f).coerceIn(0f, 1f - sw), (cy - sh / 2f).coerceIn(0f, 1f - sh), sw, sh)
+}
+
+/** The network order of a person's automatic picture among their identities' pictures (people.md "Person name and picture"). */
+private val automaticAvatarOrder = listOf("whatsapp", "telegram", "messenger", "gmessages")
+
+/**
+ * The picture the Automatic tile shows: the person's own picture while Automatic is the choice
+ * ([chosen] false), otherwise the identity picture Automatic would give, by network order.
+ */
+fun automaticAvatar(current: String, chosen: Boolean, identities: List<IdentityInfo>): String {
+    if (!chosen) return current
+    return identities.filter { it.avatar.isNotBlank() }
+        .minByOrNull { automaticAvatarOrder.indexOf(it.network).let { r -> if (r < 0) automaticAvatarOrder.size else r } }
+        ?.avatar.orEmpty()
+}
+
 /** The largest face in the upright image at [path], or null when none is found or detection is unavailable. */
 expect suspend fun findFace(path: String): FaceBox?
 
@@ -201,8 +257,8 @@ sealed interface PhotoOption {
 /**
  * The Choose photo grid in order (views.md "Choose photo"): the pictures the person already has
  * (identity pictures, then sender logos), the user's own photo while it is chosen, Automatic,
- * Initials, then From Google Photos: solo photos before group photos, each newest first, the first
- * [GPHOTOS_SHOWN] unless [showAll], then Show all.
+ * Initials, then From Google Photos: solo photos first, then group photos by fewest people tagged,
+ * then newest; the first [GPHOTOS_SHOWN] unless [showAll], then Show all.
  */
 fun choosePhotoOptions(
     candidates: List<PhotoCandidate>,
@@ -219,7 +275,7 @@ fun choosePhotoOptions(
     out += PhotoOption.Automatic
     logoTiles.filter { it.key == initials }.mapTo(out) { PhotoOption.Logo(it) }
     val photos = googlePhotos.distinctBy { it.uri }
-        .sortedWith(compareBy<GPhotosLocalPhoto> { it.group }.thenByDescending { it.taken })
+        .sortedWith(compareBy<GPhotosLocalPhoto> { it.tagged.coerceAtLeast(1) }.thenByDescending { it.taken })
     if (photos.isNotEmpty()) {
         out += PhotoOption.GooglePhotosHeader
         val shown = if (showAll) photos else photos.take(GPHOTOS_SHOWN)
@@ -231,7 +287,7 @@ fun choosePhotoOptions(
 
 /** A Google Photos tile's label: its city and date, and for a group photo how many people are tagged. */
 fun googlePhotoLabel(g: GPhotosLocalPhoto): String {
-    val line = listOf(g.city, shortDate(g.taken)).filter { it.isNotBlank() }.joinToString(" · ")
+    val line = listOf(g.city, calendarDate(g.taken)).filter { it.isNotBlank() }.joinToString(" · ")
     return if (g.group) "$line\n${g.tagged} people" else line
 }
 
@@ -243,7 +299,7 @@ private data class Cropping(val path: String, val faces: List<FaceBox> = emptyLi
  * [ownPhoto] set for a photo of the user's own. [onPick] gets a candidate key, "" for Automatic;
  * [onOwn] gets the cropped file. A person's picker also offers [logoTiles] (sender-logos.md), with
  * the website-icon risk note under the grid when [riskNote], and every photo of the person on the phone
- * from Google Photos, [googlePhotos].
+ * from Google Photos, [googlePhotos]. The Automatic tile shows [automatic], the picture Automatic gives.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -259,6 +315,7 @@ fun ChoosePhotoDialog(
     logoTiles: List<LogoTile> = emptyList(),
     riskNote: Boolean = false,
     googlePhotos: List<GPhotosLocalPhoto> = emptyList(),
+    automatic: String = "",
 ) {
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
@@ -312,9 +369,9 @@ fun ChoosePhotoDialog(
                                 }
                                 is PhotoOption.Logo -> LogoTileView(api, title, o.tile, current) { run { onPick(o.key) } }
                                 PhotoOption.Own -> Tile("Your photo", selected = true, onClick = onDismiss) { Avatar(title, "", ownPhoto, api, size = 72) }
-                                // The best network picture, whichever it is at the time.
+                                // What Automatic gives now: the best network picture, else the Google Photos picture.
                                 PhotoOption.Automatic -> Tile("Automatic", selected = current == "", onClick = { run { onPick("") } }) {
-                                    Avatar(title, "", "", api, size = 72)
+                                    Avatar(title, "", automatic, api, size = 72)
                                 }
                                 PhotoOption.GooglePhotosHeader ->
                                     Text("From Google Photos", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
