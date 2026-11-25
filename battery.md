@@ -226,7 +226,8 @@ reads `battery.status` every 3 seconds, so it updates live.
      [tracking.md](tracking.md#how-it-updates)) and reminders (exact);
    - Transcription and translation: only when asked, never in the background.
    - Suggested replies: computed only when a notification is posted or a chat is opened, the bank
-     updated once per sent message, and Rebuild only when asked (see
+     and its similar-message vectors updated once per sent message, and Rebuild only when asked or
+     once after the model's layout changes, on its own goroutine (see
      [suggested-replies.md](suggested-replies.md#battery)).
 3. **Wake history:** the core keeps the last 200 wake-ups since it started, in memory only (never
    stored). Each shows the time, the trigger (alarm, connection check, screen on, network change,

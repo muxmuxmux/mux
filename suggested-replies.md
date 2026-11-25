@@ -150,41 +150,74 @@ replies, media, one-off phrases):
   favours affirmative and negative replies, thanks favours "you're welcome", a greeting a greeting,
   an apology acknowledgements, a photo praise, love and laughter, the night "good night";
 - the posteriors are normalised over the candidates and something else, so the confidences of one
-  message add up to at most 1.
+  message add up to at most 1;
+- half of it comes from the similar messages' vote (below), which also sums to 1, so the blend
+  still does.
 
 A suggestion shows only when:
 
-- its confidence is at least the threshold (**Only show confident suggestions**, default **40 %**);
+- its confidence is at least the threshold (**Only show confident suggestions**, default **10 %**);
 - the message supports it: its features and intent fit favour it over an average answered
-  message. A frequent reply such as "ok" therefore never shows on frequency alone;
+  message, or at least 2 similar answered messages got it. A frequent reply such as "ok" therefore
+  never shows on frequency alone;
 - it is in the conversation's language, or has no language (with no known language, any);
 - it is not the group of the user's own last message in the conversation;
 - it is the best of its intent (other replies compare by group), so never three kinds of "ok".
 
 When something else is likely, as after a long message, a link or media without a question that
 the user usually answers at length, nothing shows. Each suggestion carries its top reasons
-("answered 14 messages", "often answers questions", "fits yes/no questions").
+("answered 14 messages", "you answered 6 similar messages with this", "often answers questions",
+"fits yes/no questions").
+
+### Similar messages
+
+Besides the features, the model remembers each message the user answered as a **vector** and what
+he answered it with: the reply group, or **something else** (a long reply, media, a one-off
+phrase). For an incoming message it finds the most similar answered ones and lets them vote.
+
+- **Vectors:** built in the core from the message's text with no model file: its normalised words
+  and their letter trigrams, hashed into 512 numbers and scaled to unit length, so "are u coming
+  to the party?" sits close to "Are you coming to the party tonight?". The text itself is never
+  stored; only the vector, the group it was answered with, the conversation's stable key, the
+  message's features and the time are (data-model.md "Reply bank").
+- **Vote:** the 12 most similar answered messages with a similarity of at least 0.25 vote for
+  what answered them, each with its similarity squared, half again as much from the same
+  conversation; something else starts with one vote, so a few weak neighbours stay humble.
+- **Blend:** a candidate's confidence is half the naive-Bayes posterior and half the vote. Two or
+  more similar answered messages also count as the message's support, and add the reason "you
+  answered 6 similar messages with this".
+- **Regression:** a softmax regression over the same vectors and features learns online from each
+  answered message. On the replay it did not beat the vote, so its weight is 0; it stays for a
+  sentence-embedding model (plan/reply-models.md).
+- **Live and rebuilt:** each answered message is added when the user's reply is stored, once by
+  the reply's native ID; Rebuild and the backfill recompute all of them. Clear all learned data
+  deletes them.
 
 **Calibration.** The default threshold comes from replaying the user's own history in time order:
 for each message he answered, the model ranks with only what it had learned before it, and a shown
-suggestion is a hit when its group is the one he replied with. On the first calibration (353
-answered messages, 160 of them with a short reply; the first 50 only learned):
+suggestion is a hit when its group is the one he replied with. On the calibration of 2026-11-24
+(357 answered messages, 161 of them with a short reply; the first 50 only learned, 307 replayed),
+with the similar messages blended in:
 
 | Threshold | Messages with a suggestion | Hit (same group) | Same intent |
 |---|---|---|---|
 | none | 79 % | 7 % | 10 % |
-| 10 % | 24 % | 8 % | 12 % |
-| 20 % | 11 % | 6 % | 13 % |
-| 30 % | 7 % | 9 % | 14 % |
-| 40 % | 5 % | 14 % | 21 % |
-| 50 % | 4 % | 17 % | 25 % |
+| 5 % | 33 % | 12 % | 16 % |
+| 10 % | 16 % | 15 % | 19 % |
+| 15 % | 11 % | 12 % | 15 % |
+| 20 % | 7 % | 10 % | 15 % |
+| 30 % | 4 % | 18 % | 18 % |
+| 40 % | 2 % | 20 % | 20 % |
 
-Only 30 of the 303 replayed messages were answered with a phrase the bank already held as a
-candidate, so no threshold reaches a 30 % hit rate on this history; the default of 40 % keeps the
-chips rare. `replies.Calibrate` runs the replay.
+Naive Bayes alone, on the same replay, showed a suggestion for 24 % of the messages at 10 % with
+8 % hits, and for 5 % at 40 %. Only 31 of the 307 replayed messages were answered with a phrase the
+bank already held as a candidate, so no model reaches more than about 10 % of all answered
+messages on this history. The default of 10 % shows chips for about one answered message in six,
+right about one time in seven, the best hit rate of the thresholds that still show regularly.
+`replies.Calibrate` runs the replay, `replies.CalibrateWith` with the similar messages.
 
 The model takes well under 5 ms per message on a phone: it scores at most 30 candidates against
-about ten features, from an in-memory copy of the bank that is re-read after each change.
+about ten features and compares one vector with each answered message, from an in-memory copy of the bank that is re-read after each change.
 `go test -bench Rank ./replies` measures it.
 
 ### Where learned suggestions appear
@@ -245,14 +278,14 @@ The page says at the top: "Everything here is learned and kept on this device. I
   working: "Learned from 277 of your replies across: WhatsApp 76, Slack 60, Messenger 51, …" (the
   bank's counted messages, by the network of each sent message, largest first; a message whose chat
   was deleted counts in the total only), "Shown 12 times this week" (below), and the current
-  threshold ("Showing suggestions at least 40% sure").
+  threshold ("Showing suggestions at least 10% sure").
 - **System suggestions in notifications:** on by default.
 - **Learned suggestions:** on by default. Under it, shown while it is on:
   - **Show in chats** (on);
   - **Show in notifications** (on), with the same threshold as chats;
   - **Candidates to consider:** 10, 20 or 30 (20);
   - **Only show confident suggestions:** a slider from **Fewer** to **More**, with its value ("Only
-    when at least 40% sure"): the threshold from 80 % down to 5 %, in steps of 5 (40 %). At most
+    when at least 10% sure"): the threshold from 80 % down to 5 %, in steps of 5 (10 %). At most
     5 suggestions show at once; that limit is not a setting.
   - **Live examples**, under the slider: the user's last 10 chats whose latest message is someone
     else's, the newest chat of each network first and then the newest of the rest, so several

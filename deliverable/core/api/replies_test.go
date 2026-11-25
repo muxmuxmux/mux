@@ -166,7 +166,7 @@ func TestRepliesBackfillRebuildAndCuration(t *testing.T) {
 	// On by default, and the backfill ran at start, in the background (on an empty store here).
 	waitReplies(t, c)
 	if s := c.replySettings(c.ctx); !s.Learned || !s.System || !s.Notifications || s.Candidates != 20 || s.Show != 5 ||
-		s.HalfLifeDays != 60 || s.MinConfidence != 40 || s.ModelVersion != replyModelVersion {
+		s.HalfLifeDays != 60 || s.MinConfidence != 10 || s.ModelVersion != replyModelVersion {
 		t.Fatalf("defaults: %+v", s)
 	}
 	alice, _ := seedReplyHistory(t, c)

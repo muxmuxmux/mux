@@ -39,6 +39,8 @@ type Sent struct {
 	Contact string
 	// Answered lists the features of the message it answered, or nil when it answered none.
 	Answered []string
+	// AnsweredText is the text of the message it answered, in memory only, for its vector.
+	AnsweredText string
 }
 
 // Bank is the reply bank in memory (suggested-replies.md "The reply bank").
@@ -55,12 +57,16 @@ type Bank struct {
 	Context      map[string]int
 	ContextDirty map[string]bool
 	turnsSeen    map[string]bool
+	// Similar holds the answered messages' vectors (suggested-replies.md "Similar messages"), and
+	// NewExamples the ones added since the last save.
+	Similar     *Similar
+	NewExamples []Example
 }
 
 // NewBank starts an empty bank, or one holding the given groups.
 func NewBank(halfLife time.Duration, groups []*BankGroup) *Bank {
 	b := &Bank{HalfLife: halfLife, Groups: map[string]*BankGroup{}, Uses: map[string]Use{}, grouper: NewGrouper(nil),
-		Context: map[string]int{}, ContextDirty: map[string]bool{}, turnsSeen: map[string]bool{}}
+		Context: map[string]int{}, ContextDirty: map[string]bool{}, turnsSeen: map[string]bool{}, Similar: NewSimilar()}
 	for _, g := range groups {
 		b.put(g)
 	}
@@ -111,7 +117,9 @@ func (b *Bank) Add(s Sent) *BankGroup {
 		return nil
 	}
 	// Every answered message is a turn, whatever the reply: the baseline of the ranker.
+	turn := false
 	if _, counted := b.Uses[s.NativeID]; s.Answered != nil && !counted && !b.turnsSeen[s.NativeID] {
+		turn = true
 		b.turnsSeen[s.NativeID] = true
 		b.Turns++
 		b.ContextDirty[""] = true
@@ -121,12 +129,18 @@ func (b *Bank) Add(s Sent) *BankGroup {
 		}
 	}
 	if !Eligible(text) {
+		if turn {
+			b.addExample(s, "")
+		}
 		return nil
 	}
 	if _, done := b.Uses[s.NativeID]; done {
 		return nil
 	}
 	name, _ := b.grouper.Assign(Key(text))
+	if turn {
+		defer b.addExample(s, name)
+	}
 	g := b.Groups[name]
 	if g == nil {
 		g = &BankGroup{Group: Group{Norm: name}}
@@ -161,6 +175,19 @@ func (b *Bank) Add(s Sent) *BankGroup {
 	b.Uses[s.NativeID] = Use{Norm: name, TS: s.TS}
 	b.Refresh(g)
 	return g
+}
+
+// addExample learns the message a sent message answered, labelled with its group ("" for
+// something else), into the similar-message model.
+func (b *Bank) addExample(s Sent, label string) {
+	vec := Lexical{}.Embed(s.AnsweredText)
+	if len(vec) == 0 {
+		return
+	}
+	e := Example{NativeID: s.NativeID, Vec: vec, Label: label, TS: s.TS, Contact: s.Contact, Features: s.Answered}
+	if b.Similar.Add(e) {
+		b.NewExamples = append(b.NewExamples, e)
+	}
 }
 
 // Refresh recomputes a group's display form, intent and language.
@@ -283,5 +310,7 @@ func (b *Bank) Model() *Model {
 		groups = append(groups, &g.Group)
 	}
 	sort.Slice(groups, func(i, j int) bool { return groups[i].Norm < groups[j].Norm })
-	return NewModel(groups, b.HalfLife, b.Turns, b.Context)
+	m := NewModel(groups, b.HalfLife, b.Turns, b.Context)
+	m.Similar = b.Similar
+	return m
 }

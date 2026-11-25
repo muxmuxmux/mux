@@ -26,7 +26,7 @@ class SuggestedRepliesTest {
             learnedByNetwork = listOf(ReplyNetworkUses("whatsapp", 120), ReplyNetworkUses("telegram", 40)), shownWeek = 7)
         assertEquals(listOf("Learned from 160 of your replies across: WhatsApp 120, Telegram 40", "Shown 7 times this week",
             "Showing suggestions at least 25% sure"), replyDiagnosticLines(st))
-        assertEquals(listOf("Learned from 1 of your replies", "Shown 1 time this week", "Showing suggestions at least 40% sure"),
+        assertEquals(listOf("Learned from 1 of your replies", "Shown 1 time this week", "Showing suggestions at least 10% sure"),
             replyDiagnosticLines(ReplyStatus(learnedFrom = 1, shownWeek = 1)))
     }
 
@@ -79,7 +79,7 @@ class SuggestedRepliesTest {
         val defaults = MostJson.decodeFromString(ReplySettings.serializer(), "{}")
         assertTrue(defaults.system, "system suggestions on by default")
         assertTrue(defaults.learned, "learned suggestions on by default")
-        assertEquals(40, defaults.minConfidence, "a strict default threshold")
+        assertEquals(10, defaults.minConfidence, "the default threshold from the replay")
         assertEquals(listOf(true, true, 20, 60), listOf(defaults.chats, defaults.notifications, defaults.candidates, defaults.halfLifeDays))
         val s = MostJson.decodeFromString(ReplySettings.serializer(),
             """{"system":false,"learned":true,"chats":true,"notifications":false,"candidates":30,"show":2,"half_life_days":90,"min_confidence":25,"built_ts":5}""")

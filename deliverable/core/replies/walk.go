@@ -86,6 +86,7 @@ func Walk(msgs []Msg, contact string, loc *time.Location) []Sent {
 			continue
 		}
 		var answered []string
+		answeredText := ""
 		if lastIn != nil && m.TS.Sub(lastIn.TS) <= PairWindow {
 			in := Incoming{Text: lastIn.Text, MsgType: lastIn.MsgType, Reaction: reacted, TS: lastIn.TS.In(loc)}
 			if lastIn.Reaction {
@@ -102,6 +103,7 @@ func Walk(msgs []Msg, contact string, loc *time.Location) []Sent {
 			}
 			in.Lang = majorityOf(langs, i)
 			answered = in.Features()
+			answeredText = in.Text
 			if contact != "" {
 				answered = append(answered, ContactFeature(contact))
 			}
@@ -115,7 +117,7 @@ func Walk(msgs []Msg, contact string, loc *time.Location) []Sent {
 			}
 			text = ""
 		}
-		out = append(out, Sent{NativeID: m.NativeID, Text: text, TS: m.TS, Contact: contact, Answered: answered})
+		out = append(out, Sent{NativeID: m.NativeID, Text: text, TS: m.TS, Contact: contact, Answered: answered, AnsweredText: answeredText})
 	}
 	return out
 }

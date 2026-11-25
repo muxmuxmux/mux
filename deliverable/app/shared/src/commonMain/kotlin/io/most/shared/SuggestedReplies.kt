@@ -59,7 +59,7 @@ data class ReplySettings(
     val candidates: Int = 20,
     val halfLifeDays: Int = 60,
     /** The threshold in percent: a suggestion shows only when at least this sure. */
-    val minConfidence: Int = 40,
+    val minConfidence: Int = 10,
     val builtTs: Long = 0,
 )
 

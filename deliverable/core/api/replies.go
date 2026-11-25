@@ -57,13 +57,14 @@ func (s replySettings) halfLife() time.Duration {
 }
 
 // replyModelVersion is the bank's layout; a bank built by an older one is rebuilt at start
-// (version 2 added the baseline of answered messages, most_reply_context).
-const replyModelVersion = 2
+// (version 2 added the baseline of answered messages, most_reply_context; version 3 the similar
+// messages' vectors, most_reply_vector).
+const replyModelVersion = 3
 
 // options are the ranker's options from the settings; all also answers hidden candidates.
 func (s replySettings) options(all bool) replies.Options {
 	return replies.Options{N: s.Candidates, Show: s.Show, MinConfidence: float64(s.MinConfidence) / 100,
-		MinSupport: replies.DefaultMinSupport, All: all}
+		MinSupport: replies.DefaultMinSupport, All: all, Blend: replies.DefaultBlend}
 }
 
 // replyBankStale reports whether the bank needs a backfill: never built, or built by an older model.

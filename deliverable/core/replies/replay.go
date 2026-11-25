@@ -46,6 +46,40 @@ func ratio(a, b int) float64 {
 // Calibrate replays sent messages (from Walk, any order) at each pair of thresholds. warmup turns
 // are learned before any is scored.
 func Calibrate(sents []Sent, halfLife time.Duration, n, show int, mins, supports []float64, warmup int) []CalibrationRow {
+	return CalibrateWith(sents, halfLife, n, show, mins, supports, warmup, nil)
+}
+
+// Blend is how the similar-message model joins the replay: its embedder and the weights of the
+// neighbours' vote and of the regression (their sum is the share they take from naive Bayes).
+type Blend struct {
+	KNN, Reg float64
+}
+
+// DefaultBlend is the blend the ranker uses, from the replay (suggested-replies.md "Similar
+// messages").
+var DefaultBlend = Blend{KNN: 0.5, Reg: 0}
+
+// SimilarOptions blends the similar-message model into ranking options for one message.
+func SimilarOptions(sim *Similar, bl Blend, vec Vector, contact string, feats []string, groups map[string]bool, opt Options) Options {
+	w := bl.KNN + bl.Reg
+	if sim == nil || w <= 0 || len(vec) == 0 {
+		return opt
+	}
+	vote, count := sim.Vote(vec, contact, groups)
+	var reg map[string]float64
+	if bl.Reg > 0 {
+		reg = sim.Regression(vec, feats, groups)
+	}
+	d := map[string]float64{}
+	for g := range groups {
+		d[g] = (bl.KNN*vote[g] + bl.Reg*reg[g]) / w
+	}
+	opt.Similar, opt.SimilarCount, opt.SimilarWeight = d, count, w
+	return opt
+}
+
+// CalibrateWith is Calibrate with the similar-message model blended in (nil for naive Bayes alone).
+func CalibrateWith(sents []Sent, halfLife time.Duration, n, show int, mins, supports []float64, warmup int, bl *Blend) []CalibrationRow {
 	sorted := append([]Sent(nil), sents...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].TS.Before(sorted[j].TS) })
 	var rows []CalibrationRow
@@ -61,7 +95,17 @@ func Calibrate(sents []Sent, halfLife time.Duration, n, show int, mins, supports
 			turn++
 			if turn > warmup {
 				m := b.Model()
-				ranked := m.RankFeatures(s.Answered, LangOf(s.Answered), "", s.TS, Options{N: n, Show: 10, All: true})
+				opt := Options{N: n, Show: 10, All: true}
+				var vec Vector
+				if bl != nil {
+					vec = Lexical{}.Embed(s.AnsweredText)
+					groups := map[string]bool{}
+					for _, g := range m.Candidates(s.TS, n) {
+						groups[g.Norm] = true
+					}
+					opt = SimilarOptions(b.Similar, *bl, vec, s.Contact, s.Answered, groups, opt)
+				}
+				ranked := m.RankFeatures(s.Answered, LangOf(s.Answered), "", s.TS, opt)
 				actual, actualIntent := "", ""
 				if Eligible(s.Text) {
 					// The group he replied with, as the bank names it now.

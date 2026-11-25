@@ -3,6 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
+	"encoding/json"
+	"math"
 	"time"
 
 	"most/core/replies"
@@ -129,7 +132,70 @@ func (s *Store) LoadReplyBank(ctx context.Context, halfLife time.Duration) (*rep
 		b.Refresh(g)
 		g.Dirty = false
 	}
+	if err = loadReplyVectors(ctx, s.DB, b); err != nil {
+		return nil, err
+	}
 	return b, nil
+}
+
+// loadReplyVectors reads the similar-message model's answered messages, oldest first, so its
+// regression learns them in order.
+func loadReplyVectors(ctx context.Context, db *sql.DB, b *replies.Bank) error {
+	rows, err := db.QueryContext(ctx, `SELECT item_native_id, label, contact, features, vec, ts FROM most_reply_vector
+		WHERE model = ? ORDER BY ts, item_native_id`, replies.Lexical{}.Name())
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e replies.Example
+		var feats string
+		var blob []byte
+		var ts int64
+		if err = rows.Scan(&e.NativeID, &e.Label, &e.Contact, &feats, &blob, &ts); err != nil {
+			return err
+		}
+		_ = json.Unmarshal([]byte(feats), &e.Features)
+		e.Vec, e.TS = vecOf(blob), timeOfMs(ts)
+		b.Similar.Add(e)
+	}
+	b.NewExamples = nil
+	return rows.Err()
+}
+
+func blobOf(v replies.Vector) []byte {
+	out := make([]byte, 4*len(v))
+	for i, x := range v {
+		binary.LittleEndian.PutUint32(out[4*i:], math.Float32bits(x))
+	}
+	return out
+}
+
+func vecOf(b []byte) replies.Vector {
+	v := make(replies.Vector, len(b)/4)
+	for i := range v {
+		v[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[4*i:]))
+	}
+	return v
+}
+
+func saveReplyVectors(ctx context.Context, tx *sql.Tx, es []replies.Example) error {
+	if len(es) == 0 {
+		return nil
+	}
+	stmt, err := tx.PrepareContext(ctx, `INSERT OR REPLACE INTO most_reply_vector (item_native_id, label, contact, features, model, vec, ts)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, e := range es {
+		feats, _ := json.Marshal(e.Features)
+		if _, err = stmt.ExecContext(ctx, e.NativeID, e.Label, e.Contact, string(feats), replies.Lexical{}.Name(), blobOf(e.Vec), msOf(e.TS)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SaveReplyGroups writes the bank's changed groups with their variants and counts, the given
@@ -167,6 +233,9 @@ func (s *Store) SaveReplyGroups(ctx context.Context, b *replies.Bank, useIDs []s
 	if err = saveReplyContext(ctx, tx, b, false); err != nil {
 		return err
 	}
+	if err = saveReplyVectors(ctx, tx, b.NewExamples); err != nil {
+		return err
+	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}
@@ -174,6 +243,7 @@ func (s *Store) SaveReplyGroups(ctx context.Context, b *replies.Bank, useIDs []s
 		g.Dirty = false
 	}
 	b.ContextDirty = map[string]bool{}
+	b.NewExamples = nil
 	return nil
 }
 
@@ -282,6 +352,9 @@ func (s *Store) ReplaceReplyBank(ctx context.Context, b *replies.Bank) error {
 	if err = saveReplyContext(ctx, tx, b, true); err != nil {
 		return err
 	}
+	if err = saveReplyVectors(ctx, tx, b.Similar.Examples); err != nil {
+		return err
+	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}
@@ -289,11 +362,12 @@ func (s *Store) ReplaceReplyBank(ctx context.Context, b *replies.Bank) error {
 		g.Dirty = false
 	}
 	b.ContextDirty = map[string]bool{}
+	b.NewExamples = nil
 	return nil
 }
 
 func clearReplyTables(ctx context.Context, tx *sql.Tx) error {
-	for _, t := range []string{"most_reply_use", "most_reply_stat", "most_reply_variant", "most_reply_group", "most_reply_context"} {
+	for _, t := range []string{"most_reply_use", "most_reply_stat", "most_reply_variant", "most_reply_group", "most_reply_context", "most_reply_vector"} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+t); err != nil {
 			return err
 		}
