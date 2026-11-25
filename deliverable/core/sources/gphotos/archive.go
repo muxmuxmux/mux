@@ -20,6 +20,9 @@ import (
 type Visitor struct {
 	JSON  func(path string, data []byte) error
 	Media func(path string, size int64)
+	// Boundary, when set, gets the stream offset of each zip entry's local header as it starts, the
+	// points a zip download can resume from (google-photos.md "Surviving a restart"). A tgz has none.
+	Boundary func(offset int64)
 }
 
 // ErrNotStreamable is a zip entry that cannot be read without the central directory.
@@ -50,13 +53,14 @@ func Sniff(head []byte) string {
 
 // ReadStream reads a .tgz or .zip archive front to back, whichever it is.
 func ReadStream(r io.Reader, v Visitor) error {
-	br := bufio.NewReaderSize(r, 64<<10)
+	cr := &countingReader{r: r}
+	br := bufio.NewReaderSize(cr, 64<<10)
 	head, _ := br.Peek(4)
 	switch Sniff(head) {
 	case FormatTgz:
 		return ReadTgz(br, v)
 	case FormatZip:
-		return readZipStream(br, v)
+		return readZipStream(br, v, func() int64 { return cr.n.Load() - int64(br.Buffered()) })
 	}
 	return ErrNotArchive
 }
@@ -153,9 +157,12 @@ const (
 // readZipStream reads a zip by its local file headers, for a download that cannot seek. An entry
 // with its sizes in the header is skipped by its size; one with a data descriptor is read through
 // (inflated, or scanned for its descriptor when stored).
-func readZipStream(br *bufio.Reader, v Visitor) error {
+func readZipStream(br *bufio.Reader, v Visitor, pos func() int64) error {
 	var hdr [26]byte
 	for {
+		if v.Boundary != nil && pos != nil {
+			v.Boundary(pos())
+		}
 		var sig uint32
 		if err := binary.Read(br, binary.LittleEndian, &sig); err != nil {
 			if err == io.EOF {

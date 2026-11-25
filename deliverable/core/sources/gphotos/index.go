@@ -280,7 +280,7 @@ func (w *Writer) PairCut(ctx context.Context) error {
 // provenance; identities nobody merged are then removed.
 func Forget(ctx context.Context, st *store.Store) error {
 	for _, q := range []string{`DELETE FROM most_gphotos_tag`, `DELETE FROM most_gphotos_photo`, `DELETE FROM most_gphotos_media`,
-		`DELETE FROM most_gphotos_part`} {
+		`DELETE FROM most_gphotos_resume`, `DELETE FROM most_gphotos_takeout`, `DELETE FROM most_gphotos_part`} {
 		if _, err := st.DB.ExecContext(ctx, q); err != nil {
 			return err
 		}

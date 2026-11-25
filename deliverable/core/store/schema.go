@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 27
+const schemaVersion = 28
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -679,6 +679,23 @@ CREATE TABLE IF NOT EXISTS most_sender_bulk (
 	address TEXT PRIMARY KEY,
 	bulk    INTEGER NOT NULL,
 	ts      INTEGER NOT NULL
+);
+`,
+	// v28: the Takeout downloads queued in the core, so an import survives a restart
+	// (google-photos.md "Surviving a restart"): the export's account index, user agent and expiry,
+	// and each part's resume offset. No URL and no cookie: those live in the secret store. New
+	// tables only, IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_gphotos_takeout (
+	export_id  TEXT PRIMARY KEY,
+	authuser   INTEGER NOT NULL DEFAULT -1,
+	user_agent TEXT NOT NULL DEFAULT '',
+	handed_ts  INTEGER NOT NULL,
+	expires_ts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_gphotos_resume (
+	part_id       INTEGER PRIMARY KEY REFERENCES most_gphotos_part(id) ON DELETE CASCADE,
+	resume_offset INTEGER NOT NULL DEFAULT 0
 );
 `,
 }

@@ -2412,6 +2412,14 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
 - **Google Photos**: a Google Photos export email's thread shows an export chip in the hub and an
   import bar pinned at the top of its conversation (see
   [google-photos.md](google-photos.md#in-the-emails-conversation)).
+- **The Takeout browser** (see [google-photos.md](google-photos.md#the-takeout-browser)): Google's
+  page under a guide panel with four steps (Sign in to Google, Confirm the account, Handing parts to
+  most…, Safe to close), each done, active or still to come; **Confirm account** and **Pick
+  another** inline; the parts handed over as a bar; the overall line "Part 2 of 6 · 1.4 of 50 GB ·
+  1,240 photos" with expandable **Details**; **Cancel**, which asks "Stop importing?" with **Stop
+  all**, **Keep downloading** and **Back**; and, once every part is handed over, **Continue in
+  background**, with **Cancel** in the overflow. The panel shrinks to a slim bar while the keyboard
+  is up.
 - **Google Photos**: opens the Google Photos screen (see
   [google-photos.md](google-photos.md#settings)): the export card when an export is ready, the
   import status, Wi-Fi only, the watched folder, Import now, Import an export file…, Delete after
