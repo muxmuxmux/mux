@@ -276,9 +276,10 @@ fun PersonScreen(
             actions = {
                 if (p != null) {
                     // Call where search used to be; search moves into the "…" menu (views.md "Header").
-                    CallButton(p.displayName, remember(p.identities) { callOptions(p.identities) })
-                    // Open in <Network>, one per network the person is on (views.md "Open in app").
+                    // Open in <Network>, one per network the person is on (views.md "Open in app"); the
+                    // Discord and X ones also open the chat to call from.
                     val openInApp = rememberOpenInApp(api, p.channels)
+                    CallButton(p.displayName, remember(p.identities, openInApp) { callOptions(p.identities, chatLinks = openInApp) })
                     val openUrl = rememberUrlOpener { error = it }
                     ThreadMenuButton(api, threadId = p.threadId, extra = { dismiss ->
                         DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search in conversation") }, onClick = { dismiss(); searchOpen = true })

@@ -100,10 +100,13 @@ class NetworkSpecsTest {
 
     @Test
     fun callOptionsFollowTheSpecs() {
+        val ids = mapOf("matrix" to "@alice:example.org", "slack" to "t0001-u0001")
         val identities = NetworkSpecs.mapIndexed { i, s ->
-            IdentityInfo(i + 1L, s.id, nativeId = "1234567", displayName = "Alice", phones = listOf("+16135550101"), username = "alice")
+            IdentityInfo(i + 1L, s.id, nativeId = ids[s.id] ?: "1234567", displayName = "Alice", phones = listOf("+16135550101"), username = "alice")
         }
-        val apps = callOptions(identities).map { it.network }.filter { it != "phone" }.toSet()
+        // Every network's 1:1 chat has an Open in app link; only those whose spec says so become Call options.
+        val chats = NetworkSpecs.map { OpenInAppEntry("Open in ${it.label}", it.id, "https://example.com/${it.id}/chat") }
+        val apps = callOptions(identities, chatLinks = chats).map { it.network }.filter { it != "phone" }.toSet()
         assertEquals(yes { it.callApp }, apps, "NetworkSpecs.callApp and CallOptions.kt's callApps disagree")
     }
 

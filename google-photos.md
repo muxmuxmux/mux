@@ -399,8 +399,9 @@ them and crop avatars from them.
 
 ## Photos with a person
 
-- **On the profile**, while the person has a Google Photos identity: **Photos with <name>**, a
-  grid of the photos they are tagged in, newest first (at most 60, with **Show all** for the rest).
+- **On the profile**, in its Photos section, while the person has a Google Photos identity:
+  **Photos with <name>**, a grid of the photos they are tagged in, newest first (at most 60, with
+  **Show all** for the rest).
   A photo on this phone shows as its thumbnail and opens in `most`'s own
   [media viewer](views.md#media-viewer) (never an outside app), swiping through the strip's photos;
   one that is not on the phone shows as a placeholder with its date and city.

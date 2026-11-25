@@ -316,7 +316,7 @@ fun PeopleResultRow(api: Api, p: PeopleRow, onOpenPerson: (Long) -> Unit, onOpen
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                             NetworkIcon(o.network, 16)
                             Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                                Text("${networkLabel(o.network)} · no conversation yet")
+                                Text("${networkWithAccount(LocalAccounts.current, o.network, o.accountId)} · no conversation yet")
                                 Text(if (o.available) o.known.ifBlank { o.handle } else o.reason, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -512,7 +512,7 @@ fun ProfileReachableChannels(api: Api, p: PersonDetail, onOpenChannel: (Long, St
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                 NetworkIcon(o.network, 18)
                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    Text("${networkLabel(o.network)} · no conversation yet")
+                    Text("${networkWithAccount(LocalAccounts.current, o.network, o.accountId)} · no conversation yet")
                     Text(o.known.ifBlank { o.handle }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Button(enabled = !busy, onClick = {

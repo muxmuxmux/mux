@@ -93,7 +93,9 @@ fun GPhotosPersonStrip(api: Api, personId: Long, name: String, other: Long = 0) 
     val d = data ?: return
     if (d.total == 0) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(photosTitle(name.substringBefore(' '), d.total, other != 0L), style = MaterialTheme.typography.titleSmall)
+        if (other != 0L || LocalShowSectionTitle.current) {
+            Text(photosTitle(name.substringBefore(' '), d.total, other != 0L), style = MaterialTheme.typography.titleSmall)
+        }
         if (!media && GPhotosHook.matchPhotos != null && d.photos.none { it.uri.isNotBlank() }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Allow photo access to see the photos on this phone.", style = MaterialTheme.typography.bodySmall,
