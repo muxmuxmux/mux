@@ -89,7 +89,19 @@ const (
 const (
 	MethodMarkup = "markup"
 	MethodRules  = "rules"
+	// MethodUser is the user's own statement: Mark delivered.
+	MethodUser = "user"
 )
+
+// MarkedDeliveredSource is the source ID of a delivery's Mark delivered.
+const MarkedDeliveredSource = "user:delivered"
+
+// MarkedDelivered is the finding Mark delivered stores at ts.
+func MarkedDelivered(ts int64) Finding {
+	f := Finding{Method: MethodUser, Line: "Marked delivered"}
+	f.Kind, f.Status, f.DeliveredTS = KindDelivery, StageDelivered, ts
+	return f
+}
 
 // Stages are the delivery stages on the stage bar, in order.
 var Stages = []string{StageOrdered, StageShipped, StageInTransit, StageOutForDelivery, StageDelivered}
@@ -178,6 +190,9 @@ type Details struct {
 	ExpectedTS  int64    `json:"expected_ts,omitempty"`
 	ExpectedEnd int64    `json:"expected_end,omitempty"`
 	DeliveredTS int64    `json:"delivered_ts,omitempty"`
+	// MarkedDelivered is set on a folded delivery that is Delivered only because the user marked it
+	// so (tracking.md "Delivery", Mark delivered).
+	MarkedDelivered bool `json:"marked_delivered,omitempty"`
 	// Reference is a carrier's reference number for the parcel, often the shop's order number;
 	// Shipper is who the carrier says sent it (tracking.md "Merging").
 	Reference string `json:"reference,omitempty"`

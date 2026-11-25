@@ -332,6 +332,42 @@ func TestFoldNeverMovesBackwards(t *testing.T) {
 	}
 }
 
+// Mark delivered makes a delivery Delivered until a real status arrives after it, even one before
+// Delivered (tracking.md "Delivery", Mark delivered).
+func TestMarkDeliveredHoldsUntilARealStatus(t *testing.T) {
+	ev := func(ts int64, status string) Evidence {
+		f := Finding{Method: MethodRules}
+		f.Kind, f.Status = KindDelivery, status
+		f.Parcels = []Parcel{{"ups", upsTest}}
+		return Evidence{TS: ts, Finding: f}
+	}
+	mark := Evidence{TS: 5, Finding: MarkedDelivered(5)}
+	d := Fold([]Evidence{ev(1, StageShipped), ev(2, StageOutForDelivery), mark})
+	if d.Status != StageDelivered || d.DeliveredTS != 5 || !d.MarkedDelivered || len(d.Parcels) != 1 {
+		t.Fatalf("marked: %+v", d)
+	}
+	if c := BuildCard(1, &d, toronto); !c.MarkedDelivered || c.Stage != 4 {
+		t.Fatalf("card: %+v", c)
+	}
+	// The mark no longer counts: the stage is what the messages say, never moving backwards.
+	for later, want := range map[string]string{StageOutForDelivery: StageOutForDelivery, StageException: StageException,
+		StageInTransit: StageOutForDelivery} {
+		d = Fold([]Evidence{ev(1, StageShipped), ev(2, StageOutForDelivery), mark, ev(9, later)})
+		if d.Status != want || d.MarkedDelivered || d.DeliveredTS != 0 {
+			t.Fatalf("a later %s replaces the mark: %+v", later, d)
+		}
+	}
+	d = Fold([]Evidence{ev(1, StageShipped), mark, ev(9, StageDelivered)})
+	if d.Status != StageDelivered || d.MarkedDelivered || d.DeliveredTS != 9 {
+		t.Fatalf("a real delivered: %+v", d)
+	}
+	// A message from before the mark, read late, does not undo it.
+	d = Fold([]Evidence{ev(1, StageShipped), ev(3, StageOutForDelivery), mark})
+	if d.Status != StageDelivered || !d.MarkedDelivered {
+		t.Fatalf("an earlier message: %+v", d)
+	}
+}
+
 func TestNumbersFromCarrierLinks(t *testing.T) {
 	html := `<p>Your order is on its way!</p><a href="https://www.canadapost-postescanada.ca/track-reperage/en#/details/7023210039414604">Track</a>
 <a href="https://www.ups.com/track?loc=en_CA&amp;tracknum=` + upsTest + `&amp;requester=ST/">UPS</a>`

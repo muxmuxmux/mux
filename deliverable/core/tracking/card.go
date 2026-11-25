@@ -40,9 +40,13 @@ type Card struct {
 	// card offers Split (tracking.md "Merging").
 	GroupedAutomatically bool `json:"grouped_automatically"`
 	// Brief is the collapsed card's one line, in parts (tracking.md "Collapsed and expanded").
-	Brief       Brief  `json:"brief"`
-	CanRefresh  bool   `json:"can_refresh"`
-	ServiceNote string `json:"service_note"`
+	Brief      Brief `json:"brief"`
+	CanRefresh bool  `json:"can_refresh"`
+	// MarkedDelivered is a delivery Delivered only by the user's Mark delivered; CanMarkDelivered
+	// offers Mark delivered on an active delivery not yet delivered or cancelled.
+	MarkedDelivered  bool   `json:"marked_delivered"`
+	CanMarkDelivered bool   `json:"can_mark_delivered"`
+	ServiceNote      string `json:"service_note"`
 }
 
 // CardRow is one labelled value, with Copy when it is a number or code.
@@ -214,6 +218,7 @@ func BuildCard(convID int64, d *Details, loc *time.Location) *Card {
 	c := &Card{ConversationID: convID, Kind: d.Kind, Title: Title(d), Status: d.Status, Stage: -1,
 		Stages: []string{}, Rows: []CardRow{}, Links: []CardLink{}, Segments: []CardSegment{}, Trip: []TripLink{}, Legs: []TripLeg{}}
 	c.StatusLabel, c.Tone = StatusOf(d)
+	c.MarkedDelivered = d.MarkedDelivered
 	row := func(label, value string, copy bool) {
 		if strings.TrimSpace(value) != "" {
 			c.Rows = append(c.Rows, CardRow{label, value, copy})
@@ -249,7 +254,11 @@ func BuildCard(convID int64, d *Details, loc *time.Location) *Card {
 			row("Expected", expectedLabel(d.ExpectedTS, d.ExpectedEnd, loc), false)
 		}
 		if d.DeliveredTS > 0 && d.Status == StageDelivered {
-			row("Delivered", dayOf(d.DeliveredTS, loc), false)
+			when := dayOf(d.DeliveredTS, loc)
+			if d.MarkedDelivered {
+				when += " · marked by you"
+			}
+			row("Delivered", when, false)
 		}
 		row("Store", d.Store, false)
 		item := d.Item

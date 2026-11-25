@@ -368,6 +368,18 @@ the timeline scrolls underneath it, with room at its top so the first message is
   UPS, FedEx and USPS were checked to answer (November 2026); the others are **[unverified]**.
 - The **expected date** ("Arriving Tue 9 Dec", or a range), the **store**, and the **order
   number** with Copy.
+- **Mark delivered:** when no message says a parcel arrived (no delivered email or text, and no
+  tracking service is set up), the user can say so. It is offered on an active delivery that is not
+  delivered, cancelled or archived: in the chat's menu and as an action on its Live Update.
+  - It sets the stage to Delivered at that moment, marked as the user's ("Delivered · marked by
+    you" on the card), and adds a "Marked delivered" item to the chat. It never notifies.
+  - It is the user's own statement, so it is stored like an authenticated source of the chat
+    (`user:delivered`), and the backfill and re-reading keep it.
+  - A real status that arrives later, from an email, a text or a tracking service, replaces it,
+    even one before Delivered (an exception, or "out for delivery" the next day): the mark then no
+    longer counts, and the stage is what the messages say.
+  - Its Live Update ends as for any delivery: the normal 10-minute "Delivered · UPS" notification.
+  - The delivery is archived 2 days after the mark, like any delivered parcel.
 
 ### Flight
 
@@ -644,7 +656,8 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
   phone; Samsung's own picture extras are for its partner apps only.
 - **Tapping** it opens that tracking chat. **Actions:** **Copy** the tracking number or booking
   code (the card's copy value, through the same no-UI copy activity as one-time codes, marked
-  sensitive), and **Track** for a delivery with a carrier tracking page.
+  sensitive), **Track** for a delivery with a carrier tracking page, and **Mark delivered** for a
+  delivery (see [Delivery](#delivery)), which runs without opening the app.
 - It is **silent**: its own channel, "Live updates", at default importance with no sound or
   vibration (a minimum-importance channel cannot be promoted), and every update only alerts
   once.
@@ -822,7 +835,8 @@ window again with them.
 - **Hub:** each tracking chat is a standalone row with its title and its latest item.
 - **Chat:** the status card floating at the top, collapsed to one line until tapped (see
   [Collapsed and expanded](#collapsed-and-expanded)), the items below it, no composer. The header's menu has
-  **Refresh** (one live poll, when a service is set), **Open source** on each item, and **Archive**.
+  **Refresh** (one live poll, when a service is set), **Mark delivered** on a delivery not yet
+  delivered (see [Delivery](#delivery)), **Open source** on each item, and **Archive**.
 - **Accounts:** a **Tracking** card. Its account settings have a **Tracking settings** shortcut to
   Settings → Tracking (see [views.md](views.md#sections)).
 - **Settings → Tracking** holds:
@@ -888,6 +902,8 @@ See [data-model.md](data-model.md#tracking).
 - `channel.items` on a tracking chat or trip answers the gathered items, each source with `via`
   (`label`, `authenticated`, its own `conversation_id`).
 - `tracking.split_auto` (`conversation_id`): Split on a delivery grouped automatically.
+- `tracking.mark_delivered` (`conversation_id`): Mark delivered on a delivery → its card. The card
+  carries `marked_delivered` while the mark is what makes it Delivered.
 - `tracking.trip_split` (`conversation_id`), `tracking.trip_join` (`conversation_id`,
   `into_conversation_id`) and `tracking.trip_candidates` (`conversation_id` of a trip).
 - `tracking.refresh`: `conversation_id` → polls its service now, within the budget.

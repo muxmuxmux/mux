@@ -88,6 +88,19 @@ class LiveUpdatesTest {
     }
 
     @Test
+    fun anOngoingDeliveryOffersMarkDelivered() {
+        val out = parcel.copy(status = "out_for_delivery", stage = 3, statusTs = nine - hour)
+        assertTrue(assertNotNull(liveUpdateFor(out, clock(), on, false)).markDelivered)
+        assertTrue(assertNotNull(liveUpdateFor(parcel, clock(), on, false)).markDelivered, "expected today")
+        // Once marked, the core answers Delivered: the update turns into the 10-minute notice, without the action.
+        val marked = assertNotNull(liveUpdateFor(out.copy(status = "delivered", stage = 4), clock(), on, showing = true))
+        assertFalse(marked.ongoing || marked.markDelivered)
+        assertEquals("Delivered · UPS", marked.text)
+        assertEquals(nine + LIVE_END_STATE_MS, marked.endsAt)
+        assertFalse(assertNotNull(liveUpdateFor(flight, clock(nine + 2 * hour), on, false)).markDelivered, "flights have none")
+    }
+
+    @Test
     fun flightWindowStartsAtCheckInAndEndsAfterLanding() {
         val (start, end) = assertNotNull(flightWindow(flight))
         assertEquals(flight.departTs - 24 * hour, start)

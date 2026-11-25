@@ -17,6 +17,7 @@ type Evidence struct {
 // card"): later facts replace earlier ones field by field, lists are united, and a delivery's
 // stage never moves backwards except to show an exception until a later stage arrives.
 func Fold(ev []Evidence) Details {
+	ev, marked := withoutOverriddenMarks(ev)
 	var d Details
 	bestRank, bestTS := -1, int64(0)
 	var lastStatus string
@@ -132,6 +133,9 @@ func Fold(ev []Evidence) Details {
 		}
 		if d.Status == StageDelivered && d.DeliveredTS == 0 {
 			d.DeliveredTS = bestTS
+		}
+		if d.Status == StageDelivered && marked && !deliveredByMessage(ev) {
+			d.MarkedDelivered = true
 		}
 	default:
 		if lastStatus != "" {
@@ -459,4 +463,37 @@ func RideRoute(d *Details) string {
 		return a
 	}
 	return b
+}
+
+// withoutOverriddenMarks drops the user's Mark delivered when a real status came after it: a later
+// email, text or service status replaces it, even one before Delivered (tracking.md "Delivery").
+// marked reports whether a mark is left.
+func withoutOverriddenMarks(ev []Evidence) (out []Evidence, marked bool) {
+	lastReal := int64(-1)
+	for _, e := range ev {
+		if e.Finding.Method != MethodUser && e.Finding.Status != "" && e.TS > lastReal {
+			lastReal = e.TS
+		}
+	}
+	out = make([]Evidence, 0, len(ev))
+	for _, e := range ev {
+		if e.Finding.Method == MethodUser {
+			if e.TS < lastReal {
+				continue
+			}
+			marked = true
+		}
+		out = append(out, e)
+	}
+	return out, marked
+}
+
+// deliveredByMessage reports whether a real source says the parcel was delivered.
+func deliveredByMessage(ev []Evidence) bool {
+	for _, e := range ev {
+		if e.Finding.Method != MethodUser && e.Finding.Status == StageDelivered {
+			return true
+		}
+	}
+	return false
 }

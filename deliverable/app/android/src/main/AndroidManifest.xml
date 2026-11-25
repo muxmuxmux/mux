@@ -152,6 +152,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".LiveMarkDeliveredReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".ImportStopReceiver"
             android:exported="false" />
 

@@ -359,6 +359,20 @@ func (c *Core) handleTracking(method string, params json.RawMessage) (result any
 		}
 		c.trackingChanged()
 		return nil, ok, nil
+	case "tracking.mark_delivered":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.tracking.MarkDelivered(c.ctx, p.ConversationID); err != nil {
+			return nil, ok, err
+		}
+		// The Live Updates hear of it at once: Delivered ends one with its 10-minute notice.
+		c.trackingChanged()
+		card, err := c.tracking.Card(c.ctx, p.ConversationID)
+		return card, ok, err
 	case "tracking.trip_split", "tracking.trip_join", "tracking.trip_candidates":
 		p, err := parse[struct {
 			ConversationID int64 `json:"conversation_id"`
