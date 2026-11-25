@@ -88,7 +88,7 @@ is no sign-in kept and no connection, only exports.
 - **Add a network** lists **Google Photos (Takeout exports)** while there is none. Adding it starts
   [Setup](#setup) and creates the account `gphotos:takeout` ("Google Photos").
 - While an export waits for a new Google sign-in, the account is in the "needs sign-in" state
-  (`BAD_CREDENTIALS`, "Google wants you to sign in again to download your new Photos export"), and
+  (`BAD_CREDENTIALS`, "Sign in to download the new Google Photos export"), and
   its fix is **Sign in again** (see [The stored Google session](#the-stored-google-session)).
 - The account's card shows its status: "934 photos · 11 people · 32 places · last import 25 Nov",
   and while parts are read, "Reading part 3 of 12". Tapping it opens Settings → People & contacts →
@@ -191,8 +191,11 @@ export download with no tap.
   out**. Sign out deletes the session at once; new exports then wait until the next sign-in.
   **Forget Google Photos data** deletes it too. **Stop** stops the parts but keeps the session.
 - **A new export starts by itself.** When a new email arrives (and at start and every hour), each
-  export email that is not expired, not started and not older than the schedule is looked at once
-  with the stored session: its part links come from the email when it lists them, else from its
+  export email that is not expired, not started and not older than the schedule is looked at once,
+  and logged ("Google Photos export email detected": its ID, the parts it lists, whether a stored
+  sign-in exists; never a URL or an address). With no stored sign-in (signed out, or a sign-in made
+  before it was kept), the export waits and the account shows "Sign in to download the new Google
+  Photos export" with **Sign in again**. Otherwise it is started with the stored session: its part links come from the email when it lists them, else from its
   Manage page, fetched with the session's cookies, user agent and account. That the Manage page's
   HTML carries the part links, rather than drawing them with script, is **[unverified]**; when it
   lists none, the export waits for **Download in most** as before. The parts are queued like a
@@ -393,17 +396,24 @@ is a shortcut to the same state as the Settings card, not a second import:
 - **The hub row.** The email's thread carries a small chip: "Export ready" while it can be
   downloaded, "Importing" while a part is read, "Imported" once done, "Expired" after its links
   stop working, and "Needs attention" when a part failed or needs a new sign-in.
-- **The import bar.** Opening the conversation shows the email as usual, with a bar pinned at its
-  top in the style of Tracking's floating status card:
+- **The import bar.** Opening the conversation shows the email with the standard
+  [chat status bar](views.md#chat-status-bar) above it, taking its own room so the email stays
+  readable:
+  - collapsed (after the first time), one line: "Importing · 3 of 13 · 21%" with its bar;
+  - expanded, one row for every part the export has, handed over or not: "Part 4", its state (not
+    started, queued, precision, streaming, waiting, stopped, needs sign-in, failed, done), its own
+    bar (in precision mode its sidecars read of all it holds; streamed, its bytes of its size) and
+    what was fetched ("2 MB fetched"); then **Stop** and **Google Photos settings**;
   - before downloading: "Google Photos export · 6 parts · expires 2 Dec" (the part count only when
-    the email lists the parts), with **Download in most**, which opens the same sign-in step and
-    Takeout browser as the Settings card;
-  - while downloading: one line per part ("Part 1 · reading 34% · 1,240 photos", "Part 2 · Waiting
-    for Wi-Fi"), and **Stop**;
-  - after: "Imported · 8,412 photos · 96 people · 41 places" (from the whole photo index), with
-    **Google Photos settings**, which opens Settings → People & contacts → Google Photos;
-  - on errors: the part's error with **Retry**, which opens the Takeout browser again; after the
-    links expire, "Links expired — request a new export" and nothing to tap.
+    the email lists the parts), with **Download in most**, which opens the Takeout browser;
+  - on errors: "a part needs attention" with **Retry**, **Resume (fast)** when the unfinished parts
+    were only stopped, or **Sign in again** when Google wants a sign-in;
+  - after: "Imported · 8,412 photos · 96 people · 41 places" (from the whole photo index) as one line
+    with **Dismiss**; after the links expire, "Links expired — request a new export", also
+    dismissible.
+  The overall share is the parts' average: a part read in full counts 1, one in precision mode its
+  sidecars read of all it holds, a streamed one its bytes of its size. Settings → Google Photos
+  shows the same part rows under **Parts**.
 - Every later export email gets its own bar the same way; with a stored session its download has
   usually started by itself. While it waits for a new sign-in the bar says "Sign in to Google to
   download this export" with **Sign in again**.
@@ -590,11 +600,17 @@ mode**, without downloading the media:
    download, under the Wi-Fi only rule, each with the same idle watchdog and network-change
    handling as a stream. Each sidecar is inflated, its CRC checked, and handed to the same parser,
    in the part's order.
-5. Anything unexpected falls back to reading the whole part as a stream, from where precision
-   mode stopped: a server that answers a `Range` request with `200` (closed unread) or without a
-   matching `Content-Range`, no end record, a multi-disk zip, an encrypted sidecar or one with
-   another compression method, a bad local header or checksum, or a request that keeps failing. A
-   sign-in page, `401` or `403` ends the part waiting for a new sign-in, as a stream would.
+5. Precision mode falls back to reading the whole part as a stream, from where it stopped, only
+   when it cannot work: the server answers a `Range` request with `200` (closed unread) or without
+   a matching `Content-Range`, the part is not a zip, or its layout is not understood (no end
+   record, a multi-disk zip, an encrypted sidecar or one with another compression method, a bad
+   local header or checksum). The log line says why: `fallback_reason` is `tgz`, `no_ranges`,
+   `not_zip`, `layout`, `encrypted_or_method` or `mid_part`. A network failure that outlasts the
+   retries does not fall back: the part stops with its offset stored and runs in precision mode
+   again. When the captured download address is refused (`401`, `403`, a sign-in page, `404`,
+   `410`), which it is once it expires during a long part or across a restart, precision mode
+   moves to the part's own Takeout link with the same cookies and carries on; only when that is
+   refused too does the part wait for a new sign-in.
 
 Precision mode never parses local headers in sequence, so it does not depend on an entry's sizes
 being in its local header: a stored video written with a data descriptor, which the streaming
@@ -604,8 +620,12 @@ directory again and fetches only the sidecars after it. A part left unfinished b
 version, streamed part-way, carries on in precision mode from its stored offset; what it already
 wrote stays, and reading a sidecar twice changes nothing.
 
-The progress shows the bytes fetched beside the part's size ("Part 8 of 13 · 110 of 538 GB ·
-11,300 photos · 42 MB fetched"); the position in the part moves the bar. The log has a line when
+The bytes skipped are not progress: a part in precision mode advances by its sidecars read of all
+its central directory lists, and the line says what was fetched of the export's size ("Part 8 of
+13 · 11,300 photos · 42 MB fetched of 538.7 GB"). Once a download of an export reads sidecars, its
+session works, so any "needs sign-in" left for that export (a part marked so at a restart, or an
+automatic start that waited) is cleared: its leftover parts wait as stopped, and the account is no
+longer in trouble for it. The log has a line when
 precision mode starts (the offset, the part's size, its entries, the sidecars and requests left)
 and, per part, "precision": the sidecars read, the bytes fetched and the part's size, so the saving
 can be checked on a real export. Whether Takeout's download URLs serve ranges is **[unverified]**;

@@ -150,7 +150,7 @@ func TestSidecarRanges(t *testing.T) {
 	if sent := zr.sent.Load(); sent*20 > int64(len(data)) || pr.Fetched != sent {
 		t.Errorf("fetched %d (server sent %d) of %d", pr.Fetched, sent, len(data))
 	}
-	if pr.Sidecars != 300 || pr.Size != int64(len(data)) {
+	if pr.Sidecars != 300 || pr.SidecarsTotal != 300 || pr.Size != int64(len(data)) {
 		t.Errorf("part %+v", pr)
 	}
 	ds, ps, zs := zipDownload(t, data, false)
@@ -288,4 +288,67 @@ func TestPlanRanges(t *testing.T) {
 	if groups, _ := planRanges(es, es[2].off, 16<<20); len(groups) != 2 || groups[0].start != es[3].off {
 		t.Errorf("from an offset: %+v", groups)
 	}
+}
+
+// TestPrecisionAfterExpiredAddress: a part resumed after a restart carries its captured download
+// address, which has expired by then; precision mode moves to the part's own Takeout link and
+// stays in precision, from the stored offset, rather than streaming the part.
+func TestPrecisionAfterExpiredAddress(t *testing.T) {
+	data := photoZip(t, 200, 64<<10, 0)
+	z := &zipServer{data: data, ranges: true}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/final") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		z.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	d, _ := newDownloader(t)
+	req := request(srv.URL+"/final/0", "takeout-p-001.zip")
+	req.SourceURL = srv.URL + "/takeout/download?j=job&i=0"
+	req.Cookies = map[string]string{srv.URL: "SID=s3cret"}
+	// A stored offset from an earlier streaming run: an entry boundary half-way.
+	es, _ := parseCentralOf(t, data)
+	req.Resume = es[len(es)/2].off
+	p, _, err := d.Download(context.Background(), req)
+	if err != nil || p.State != StateDone || p.Mode != ModeRanges {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if sent := z.sent.Load(); sent*20 > int64(len(data)) {
+		t.Errorf("fetched %d of %d", sent, len(data))
+	}
+}
+
+// TestPrecisionFallbackReason: a server that ignores Range is streamed, and the log says why.
+func TestPrecisionFallbackReason(t *testing.T) {
+	data := photoZip(t, 20, 4<<10, 0)
+	z := &zipServer{data: data, ranges: false}
+	srv := httptest.NewServer(z)
+	defer srv.Close()
+	d, _ := newDownloader(t)
+	var reasons []string
+	d.NoteReason = func(event string, partID int64, reason, kind string, fields map[string]int64) {
+		reasons = append(reasons, event+"="+reason+"/"+kind)
+	}
+	p, _, err := d.Download(context.Background(), request(srv.URL, "takeout-f-001.zip"))
+	if err != nil || p.State != StateDone || p.Mode != ModeStream {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if strings.Join(reasons, ",") != "precision_fallback=no_ranges/no_ranges" {
+		t.Errorf("reasons %v", reasons)
+	}
+}
+
+// parseCentralOf lists a zip's entries in offset order, for tests.
+func parseCentralOf(t *testing.T, data []byte) ([]zipEntry, error) {
+	t.Helper()
+	srv := httptest.NewServer(&zipServer{data: data, ranges: true})
+	defer srv.Close()
+	rc := &rangeClient{client: &http.Client{Jar: newJar(map[string]string{srv.URL: "SID=s3cret"})}, req: Request{URL: srv.URL}}
+	es, err := readCentral(context.Background(), rc, int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return es, nil
 }

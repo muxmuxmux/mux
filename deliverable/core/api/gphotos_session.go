@@ -133,14 +133,23 @@ func (c *Core) gphotosKickAuto() {
 	}
 	c.gphotos.autoPending = true
 	c.gphotos.mu.Unlock()
-	time.AfterFunc(gphotosAutoDelay, func() {
+	// Waited for at shutdown, so it never writes after the store closes.
+	c.sourcesWG.Add(1)
+	go func() {
+		defer c.sourcesWG.Done()
+		t := time.NewTimer(gphotosAutoDelay)
+		defer t.Stop()
+		select {
+		case <-t.C:
+		case <-c.ctx.Done():
+		}
 		c.gphotos.mu.Lock()
 		c.gphotos.autoPending = false
 		c.gphotos.mu.Unlock()
 		if c.ctx.Err() == nil {
 			c.gphotosAutoStart()
 		}
-	})
+	}()
 }
 
 // gphotosAutoStart starts the download of each new export with the stored session: its parts
@@ -150,9 +159,6 @@ func (c *Core) gphotosAutoStart() int {
 	defer c.gphotos.autoMu.Unlock()
 	c.gphotosSessionSweep()
 	s := c.gphotosSession()
-	if s == nil {
-		return 0
-	}
 	now := c.now()
 	exports, err := gphotos.Exports(c.ctx, c.Store, now.In(c.location()), c.gphotosBlobs)
 	if err != nil {
@@ -170,10 +176,23 @@ func (c *Core) gphotosAutoStart() int {
 	}
 	prefs, _ := c.Store.Prefs(c.ctx, gphotosScope)
 	// Exports from before the schedule began are the user's to start.
-	since := s.EndsTS - gphotos.ScheduleLength.Milliseconds() - 24*time.Hour.Milliseconds()
+	var since int64
+	if s != nil {
+		since = s.EndsTS - gphotos.ScheduleLength.Milliseconds() - 24*time.Hour.Milliseconds()
+	}
 	queued := 0
 	for _, e := range exports {
 		if e.Expired || started[e.ID] || prefs[gphotosAutoPrefix+e.ID] != "" || e.TS < since {
+			continue
+		}
+		// One line per export email seen: its ID, how many parts it lists, and whether a stored
+		// sign-in can start it. Never a URL or an address.
+		c.log.Info().Str("export", e.ID).Int("parts", e.Parts).Bool("manage_page", e.Manage != "").Bool("session", s != nil).
+			Msg("Google Photos export email detected")
+		if s == nil {
+			// No stored sign-in (signed out, or from before it was kept): the account asks for one.
+			_ = c.Store.SetPref(c.ctx, gphotosScope, gphotosAutoPrefix+e.ID, "sign_in")
+			c.log.Info().Str("export", e.ID).Str("state", "sign_in").Msg("Google Photos export waits for a sign-in")
 			continue
 		}
 		links := map[int]string{}

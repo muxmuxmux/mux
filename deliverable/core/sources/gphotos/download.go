@@ -173,10 +173,41 @@ type Downloader struct {
 	// answer, the reader falling behind, a large entry, and a heartbeat. Numbers only: never a URL,
 	// a cookie or a name.
 	Note func(event string, partID int64, fields map[string]int64)
+	// NoteReason, when set, logs an event that has a reason, such as why precision mode fell back
+	// to the stream.
+	NoteReason func(event string, partID int64, reason, kind string, fields map[string]int64)
 }
 
 func (d *Downloader) note(event string, partID, offset int64, attempt int) {
 	d.noteFields(event, partID, map[string]int64{"offset": offset, "attempt": int64(attempt)})
+}
+
+// noteReason logs an event with a reason and an error kind beside its numbers.
+func (d *Downloader) noteReason(event string, partID int64, reason, kind string, fields map[string]int64) {
+	if d.NoteReason != nil {
+		d.NoteReason(event, partID, reason, kind, fields)
+		return
+	}
+	d.noteFields(event+":"+reason, partID, fields)
+}
+
+// errKind names an error for the log without its text.
+func errKind(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, errNoRanges):
+		return "no_ranges"
+	case errors.Is(err, ErrSignIn):
+		return "sign_in"
+	case errors.Is(err, ErrExpired):
+		return "expired"
+	case errors.Is(err, errStalled):
+		return "stalled"
+	case errors.Is(err, errNetChanged):
+		return "network_changed"
+	}
+	return "other"
 }
 
 func (d *Downloader) noteFields(event string, partID int64, fields map[string]int64) {
@@ -318,6 +349,10 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 	// (google-photos.md "Only the sidecars"), from the entry it stopped at; otherwise, or when its
 	// layout is not understood, it is streamed in full from where that stopped.
 	rc := &rangeClient{client: client, req: req, backoff: backoff, net: d.Net}
+	// When precision mode moves to the part's own link, the stream fallback uses it too.
+	rc.switched = func() {
+		d.note("source_link", p.ID, start, 0)
+	}
 	rr, handled, rerr := d.readByRanges(ctx, rc, p, start, baseSidecars, basePhotos, save, saveCtx)
 	p.Fetched = rc.fetched.Load()
 	if handled {
@@ -344,12 +379,14 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 		d.noteFields("precision", p.ID, map[string]int64{"sidecars": int64(p.Sidecars), "fetched": p.Fetched, "size": p.Size})
 		return p, c, err
 	}
+	rc.mu.Lock()
+	req.URL, req.SourceURL = rc.req.URL, rc.req.SourceURL
+	rc.mu.Unlock()
 	if rr != nil {
 		counts.add(rr.counts)
 		if start = ResumeOffset(saveCtx, d.Store, p.ID); start > 0 {
 			baseSidecars, basePhotos = p.Sidecars, p.Photos
 		}
-		d.noteFields("precision_fallback", p.ID, map[string]int64{"offset": start, "fetched": p.Fetched})
 	}
 	p.Mode = ModeStream
 	streamed := p.Fetched

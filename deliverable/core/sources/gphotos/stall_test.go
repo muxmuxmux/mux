@@ -91,7 +91,7 @@ func TestQuietConnectionResumes(t *testing.T) {
 	var mu sync.Mutex
 	var events []string
 	d.Note = func(event string, partID int64, fields map[string]int64) {
-		if event == "heartbeat" || strings.HasPrefix(event, "resume") {
+		if event == "heartbeat" || strings.HasPrefix(event, "resume") || strings.HasPrefix(event, "precision") {
 			return
 		}
 		mu.Lock()
@@ -272,5 +272,37 @@ func TestTgzRestartTip(t *testing.T) {
 	noteTgzRestart(context.Background(), d.Store.DB)
 	if n := count(t, d.Store, `SELECT COUNT(*) FROM most_pref WHERE scope = 'gphotos' AND key = ? AND value = 'show'`, TgzTipKey); n != 0 {
 		t.Error("the tip came back")
+	}
+}
+
+// TestClearSignIn: once a download of the export reads sidecars, its leftover "needs sign-in"
+// parts wait as stopped and its automatic start counts as started.
+func TestClearSignIn(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	p, err := QueuePart(ctx, st, Request{Name: "takeout-c-017.zip", Size: 1 << 30, ExportID: "fake-export", Index: 16}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = PauseForSignIn(ctx, st, "fake-export", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = st.DB.Exec(`INSERT INTO most_pref (scope, key, value, updated_ts) VALUES ('gphotos', ?, 'sign_in', 0)`, AutoPrefix+"fake-export"); err != nil {
+		t.Fatal(err)
+	}
+	if !SignInNeeded(ctx, st) {
+		t.Fatal("no sign-in needed before")
+	}
+	if changed, err := ClearSignIn(ctx, st, "fake-export", 1); err != nil || !changed {
+		t.Fatal(changed, err)
+	}
+	if SignInNeeded(ctx, st) {
+		t.Error("sign-in still needed")
+	}
+	if n := count(t, st, `SELECT COUNT(*) FROM most_gphotos_part WHERE id = ? AND state = ? AND error = 'Stopped'`, p.ID, StateQueued); n != 1 {
+		t.Error("the part is not stopped")
+	}
+	if changed, _ := ClearSignIn(ctx, st, "fake-export", 2); changed {
+		t.Error("cleared twice")
 	}
 }

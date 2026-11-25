@@ -55,6 +55,8 @@ data class GPhotosPart(
     val fetched: Long = 0,
     /** How a download was read: "ranges" (only the sidecars) or "stream". */
     val mode: String = "",
+    /** In precision mode, how many sidecars the part holds: its progress is [sidecars] of these. */
+    val sidecarsTotal: Int = 0,
 )
 
 @Serializable
@@ -113,7 +115,7 @@ data class GPhotosStatus(
 fun signInExport(s: GPhotosStatus?): GPhotosExport? {
     s ?: return null
     return s.exports.firstOrNull { e ->
-        !e.expired && (s.auto[e.id] == "sign_in" || s.parts.any { it.exportId == e.id && it.state == "sign_in" })
+        !e.expired && (s.auto[e.id] == "sign_in" || s.auto[e.id] == "browser" || s.parts.any { it.exportId == e.id && it.state == "sign_in" })
     }
 }
 
@@ -410,6 +412,16 @@ fun GooglePhotosPage(api: Api) {
             TextButton(onClick = { act { api.gphotosCancel() } }) { Text("Stop") }
         }
     }
+    // One row per part of the export being imported, or of the newest export: the same rows as the
+    // email's status bar.
+    (s.exports.firstOrNull { e -> s.parts.any { it.exportId == e.id && it.isRunning() } } ?: s.exports.maxByOrNull { it.ts })
+        ?.takeIf { e -> s.parts.any { it.exportId == e.id } }?.let { e ->
+            var showParts by remember { mutableStateOf(false) }
+            val rows = gphotosPartRows(e, s.parts)
+            SettingsRow("Parts", "${rows.count { it.state == "done" }} of ${rows.size} read", onClick = { showParts = !showParts },
+                value = if (showParts) "Hide" else "Show")
+            if (showParts) StatusRows(rows, Modifier.padding(horizontal = 16.dp))
+        }
     // An export that the core could not start by itself (no part links on its page): one tap.
     for (e in s.exports.filter { !it.expired && (it.parts == 0 || it.done < it.parts) && s.auto[it.id] == "browser" &&
         s.parts.none { p -> p.exportId == it.id } }) {

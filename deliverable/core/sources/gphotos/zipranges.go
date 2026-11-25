@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -64,6 +65,10 @@ type rangeClient struct {
 	client *http.Client
 	req    Request
 	net    *NetState
+	// mu guards req.URL, which moves to the part's own link once the captured address is refused.
+	mu sync.Mutex
+	// switched is called once that happens, so the caller's request follows.
+	switched func()
 	// backoff is the wait before each retry of a failed request.
 	backoff []time.Duration
 	// fetched counts the body bytes received, for the log.
@@ -75,6 +80,12 @@ type rangeClient struct {
 func (rc *rangeClient) get(ctx context.Context, off, n int64) ([]byte, int64, error) {
 	for attempt := 0; ; attempt++ {
 		data, total, err := rc.getOnce(ctx, off, n)
+		if (errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired)) && rc.useSourceLink() {
+			// The captured address expired (a long part, a restart): the part's own Takeout link,
+			// with the same cookies, redirects to a fresh one.
+			attempt--
+			continue
+		}
 		if err == nil || ctx.Err() != nil || errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired) || errors.Is(err, errNoRanges) {
 			if ctx.Err() != nil {
 				err = ctx.Err()
@@ -113,7 +124,10 @@ func (rc *rangeClient) getOnce(ctx context.Context, off, n int64) ([]byte, int64
 		}
 		return err
 	}
-	hr, err := http.NewRequestWithContext(ctx, http.MethodGet, rc.req.URL, nil)
+	rc.mu.Lock()
+	target := rc.req.URL
+	rc.mu.Unlock()
+	hr, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, 0, ErrExpired
 	}
@@ -163,6 +177,21 @@ func (rc *rangeClient) getOnce(ctx context.Context, off, n int64) ([]byte, int64
 		}
 	}
 	return buf, total, nil
+}
+
+// useSourceLink moves to the part's own Takeout link, once; false when there is none or it is in
+// use already.
+func (rc *rangeClient) useSourceLink() bool {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	if rc.req.SourceURL == "" || rc.req.SourceURL == rc.req.URL {
+		return false
+	}
+	rc.req.URL, rc.req.SourceURL = rc.req.SourceURL, ""
+	if rc.switched != nil {
+		rc.switched()
+	}
+	return true
 }
 
 // contentRange parses "bytes first-last/total".
@@ -382,9 +411,16 @@ func sidecarData(ctx context.Context, rc *rangeClient, e zipEntry, g rangeGroup,
 func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part, start int64, baseSidecars, basePhotos int,
 	save func(), saveCtx context.Context) (r *reader, handled bool, err error) {
 	db := d.Store.DB
+	// Precision mode falls back to the stream only when it cannot work: the server does not serve
+	// ranges, the part is not a zip, or its layout is not understood. The log says which.
+	fallback := func(reason string, err error) (*reader, bool, error) {
+		fields := map[string]int64{"offset": start, "fetched": rc.fetched.Load()}
+		d.noteReason("precision_fallback", p.ID, reason, errKind(err), fields)
+		return r, false, nil
+	}
 	// A part named as a tgz has no directory to read: it is streamed at once.
 	if lower := strings.ToLower(p.Name); strings.HasSuffix(lower, ".tgz") || strings.HasSuffix(lower, ".tar.gz") {
-		return nil, false, nil
+		return fallback("tgz", nil)
 	}
 	if d.WifiOnly != nil && d.WifiOnly() && d.Net != nil && d.Net.Metered() {
 		p.State, p.Error = StateWaiting, "Waiting for Wi-Fi"
@@ -396,11 +432,21 @@ func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part,
 		save()
 	}
 	head, size, err := rc.get(ctx, 0, 4)
-	if err != nil || Sniff(head) != FormatZip {
-		if ctx.Err() != nil {
-			return nil, true, ctx.Err()
-		}
-		return nil, false, nil
+	switch {
+	case ctx.Err() != nil:
+		return nil, true, ctx.Err()
+	case errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired):
+		// Refused even through the part's own link: a new sign-in, as a stream would need.
+		return nil, true, err
+	case errors.Is(err, errNoRanges):
+		return fallback("no_ranges", err)
+	case err != nil:
+		// The network, after the retries: the part waits and is tried again, still in precision.
+		return nil, true, err
+	case Sniff(head) == FormatTgz:
+		return fallback("tgz", nil)
+	case Sniff(head) != FormatZip:
+		return fallback("not_zip", nil)
 	}
 	if p.Size <= 0 {
 		if _, err := db.ExecContext(ctx, `UPDATE OR IGNORE most_gphotos_part SET size = ? WHERE id = ?`, size, p.ID); err == nil {
@@ -413,17 +459,26 @@ func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part,
 		return nil, true, ctx.Err()
 	case errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired):
 		return nil, true, err
+	case errors.Is(err, errNoRanges):
+		return fallback("layout", err)
 	case err != nil:
-		return nil, false, nil
+		return nil, true, err
 	}
 	for _, e := range entries {
 		if e.wanted() && (e.flags&1 != 0 || (e.method != 0 && e.method != 8)) {
-			return nil, false, nil
+			return fallback("encrypted_or_method", nil)
 		}
 	}
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].off < entries[j].off })
 	groups, groupOf := planRanges(entries, start, size)
 	wanted := len(groupOf)
+	// The part's progress in precision mode: its sidecars read of all it holds.
+	p.SidecarsTotal = 0
+	for _, e := range entries {
+		if e.wanted() {
+			p.SidecarsTotal++
+		}
+	}
 	d.noteFields("precision_start", p.ID, map[string]int64{"offset": start, "size": size, "entries": int64(len(entries)),
 		"sidecars": int64(wanted), "requests": int64(len(groups)), "fetched": rc.fetched.Load()})
 
@@ -479,10 +534,12 @@ func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part,
 		if ctx.Err() != nil {
 			return r, true, ctx.Err()
 		}
-		if errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired) {
-			return r, true, err
+		if errors.Is(err, errNoRanges) {
+			return fallback("mid_part", err)
 		}
-		return r, false, nil
+		// A sign-in, or the network after the retries: the part ends here, its offset stored, and
+		// carries on in precision mode when it runs again.
+		return r, true, err
 	}
 	for i, e := range entries {
 		if e.off < start || e.dir() {

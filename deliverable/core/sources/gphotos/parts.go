@@ -59,6 +59,9 @@ type Part struct {
 	// progress beside the part's size; Mode is how it was read, for the log.
 	Fetched int64  `json:"fetched,omitempty"`
 	Mode    string `json:"mode,omitempty"`
+	// SidecarsTotal is how many sidecars a part read in precision mode holds, from its central
+	// directory: the part's progress is its sidecars read of these.
+	SidecarsTotal int `json:"sidecars_total,omitempty"`
 }
 
 // Download modes: only the sidecars by Range (precision), or the whole part as a stream.
@@ -70,10 +73,10 @@ const (
 // fetchedScope keeps each download's fetched bytes in the preferences table, by part ID.
 const fetchedScope = "gphotos_fetched"
 
-func setFetched(ctx context.Context, db *sql.DB, partID, fetched int64, mode string) {
+func setFetched(ctx context.Context, db *sql.DB, partID, fetched int64, mode string, total int) {
 	_, _ = db.ExecContext(ctx, `INSERT INTO most_pref (scope, key, value, updated_ts) VALUES (?, ?, ?, ?)
 		ON CONFLICT (scope, key) DO UPDATE SET value = excluded.value, updated_ts = excluded.updated_ts`,
-		fetchedScope, strconv.FormatInt(partID, 10), mode+":"+strconv.FormatInt(fetched, 10), time.Now().UnixMilli())
+		fetchedScope, strconv.FormatInt(partID, 10), mode+":"+strconv.FormatInt(fetched, 10)+":"+strconv.Itoa(total), time.Now().UnixMilli())
 }
 
 // ensurePart returns the part row for (name, size), creating it queued.
@@ -126,9 +129,11 @@ func parts(ctx context.Context, db *sql.DB, where string, args ...any) ([]*Part,
 			&p.Error, &p.Attempts, &p.UpdatedTS, &p.DoneTS, &fetched); err != nil {
 			return nil, err
 		}
-		if mode, n, ok := strings.Cut(fetched, ":"); ok {
+		if mode, rest, ok := strings.Cut(fetched, ":"); ok {
+			n, total, _ := strings.Cut(rest, ":")
 			p.Mode = mode
 			p.Fetched, _ = strconv.ParseInt(n, 10, 64)
+			p.SidecarsTotal, _ = strconv.Atoi(total)
 		}
 		out = append(out, p)
 	}
@@ -166,7 +171,7 @@ func setPart(ctx context.Context, db *sql.DB, p *Part, now int64) error {
 	_, err := db.ExecContext(ctx, `UPDATE most_gphotos_part SET state = ?, bytes = ?, sidecars = ?, photos = ?, error = ?, attempts = ?,
 		updated_ts = ?, done_ts = ? WHERE id = ?`, p.State, p.Bytes, p.Sidecars, p.Photos, p.Error, p.Attempts, p.UpdatedTS, p.DoneTS, p.ID)
 	if err == nil && p.Mode != "" {
-		setFetched(ctx, db, p.ID, p.Fetched, p.Mode)
+		setFetched(ctx, db, p.ID, p.Fetched, p.Mode, p.SidecarsTotal)
 	}
 	return err
 }

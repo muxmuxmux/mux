@@ -38,7 +38,22 @@ func (c *Core) gphotosDownloader() *gphotos.Downloader {
 			}
 			ev.Msg("Google Photos download")
 		},
-		Progress: func(*gphotos.Part) { c.publish(map[string]any{"type": "gphotos.changed"}) }}
+		NoteReason: func(event string, partID int64, reason, kind string, fields map[string]int64) {
+			ev := c.log.Info().Str("event", event).Int64("part", partID).Str("fallback_reason", reason).Str("error_kind", kind)
+			for k, v := range fields {
+				ev = ev.Int64(k, v)
+			}
+			ev.Msg("Google Photos download")
+		},
+		Progress: func(p *gphotos.Part) {
+			// A download that reads sidecars has a working session: its export's sign-in trouble ends.
+			if p != nil && p.ExportID != "" && p.State == gphotos.StateReading && p.Sidecars > 0 {
+				if changed, _ := gphotos.ClearSignIn(c.ctx, c.Store, p.ExportID, c.now().UnixMilli()); changed {
+					c.gphotosRefreshAccount()
+				}
+			}
+			c.publish(map[string]any{"type": "gphotos.changed"})
+		}}
 }
 
 // gphotosQueueDownload queues one part's download in the worker.

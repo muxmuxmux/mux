@@ -57,10 +57,7 @@ fun GPhotosStatusSync(api: Api) {
 }
 
 /** The Google Photos account's error text while an export waits for a sign-in (the core's gphotos.SignInError). */
-const val GPhotosSignInError = "Google wants you to sign in again to download your new Photos export"
-
-/** Room at the top of the conversation so the bar does not cover the email. */
-val GPhotosBarClearance = 120.dp
+const val GPhotosSignInError = "Sign in to download the new Google Photos export"
 
 /** What an export's bar says. */
 enum class ExportBarKind { Ready, Downloading, Imported, Failed, Expired }
@@ -88,7 +85,7 @@ fun exportBar(e: GPhotosExport, parts: List<GPhotosPart>, stats: GPhotosStats, a
     return when {
         active.isNotEmpty() -> ExportBar(ExportBarKind.Downloading, "Google Photos export · importing" +
             (if (done > 0) " · $done read" else ""), mine.filter { it.state != "done" }.map(::lineOf), "Importing")
-        !e.expired && (auto == "sign_in" || failed.isNotEmpty() && failed.all { it.state == "sign_in" }) ->
+        !e.expired && (auto == "sign_in" || auto == "browser" || failed.isNotEmpty() && failed.all { it.state == "sign_in" }) ->
             ExportBar(ExportBarKind.Failed, "Sign in to Google to download this export", listOf(GPhotosSignInError), "Needs attention",
                 signIn = true)
         failed.isNotEmpty() && !e.expired -> ExportBar(ExportBarKind.Failed, "Google Photos export · a part needs attention",
@@ -130,37 +127,85 @@ fun GPhotosHubChip(conversationIds: Collection<Long>) {
     }
 }
 
-/** The import bar pinned at the top of an export email's conversation. */
+/** One part's row: its number, its state, its own progress, and what was fetched. */
+fun gphotosPartRow(index: Int, p: GPhotosPart?): StatusRow {
+    val label = "Part ${index + 1}"
+    if (p == null) return StatusRow("part-$index", label, "not started")
+    val (state, tone) = when (p.state) {
+        "done" -> "done" to StatusTone.Success
+        "reading" -> (if (p.mode == "ranges") "precision" else "streaming") to StatusTone.Normal
+        "waiting" -> p.error.ifBlank { "waiting" } to StatusTone.Warning
+        "queued" -> if (p.error.isNotBlank()) "stopped" to StatusTone.Warning else "queued" to StatusTone.Normal
+        "sign_in" -> "needs sign-in" to StatusTone.Error
+        "failed" -> "failed: ${p.error}" to StatusTone.Error
+        else -> p.state to StatusTone.Normal
+    }
+    val progress = when (p.state) {
+        "done", "reading", "waiting" -> StatusProgress(partFraction(p))
+        "queued", "sign_in", "failed" -> if (p.bytes > 0 || p.sidecars > 0) StatusProgress(partFraction(p)) else null
+        else -> null
+    }
+    val detail = if (p.fetched > 0) "${bytesRead(p.fetched)} fetched" else ""
+    return StatusRow("part-$index", label, state, progress, tone, detail)
+}
+
+/** Every part the export has, known or not yet handed over, in order. */
+fun gphotosPartRows(e: GPhotosExport, parts: List<GPhotosPart>): List<StatusRow> {
+    val mine = parts.filter { it.exportId == e.id && it.index >= 0 }.associateBy { it.index }
+    val n = maxOf(e.parts, (mine.keys.maxOrNull() ?: -1) + 1)
+    return (0 until n).map { gphotosPartRow(it, mine[it]) }
+}
+
+/** How much of export [e] is read, 0..1, over all its parts. */
+fun exportFraction(e: GPhotosExport, parts: List<GPhotosPart>): Float {
+    val mine = parts.filter { it.exportId == e.id && it.index >= 0 }
+    val n = maxOf(e.parts, (mine.maxOfOrNull { it.index } ?: -1) + 1)
+    return if (n == 0) 0f else (mine.sumOf { partFraction(it).toDouble() } / n).toFloat().coerceIn(0f, 1f)
+}
+
+/** What the export's bar does when tapped: the platform's actions, passed in so the mapping is testable. */
+data class GPhotosBarActions(
+    val open: () -> Unit = {},
+    val stop: () -> Unit = {},
+    val settings: () -> Unit = {},
+)
+
+/**
+ * The export's [ChatStatusBar] (google-photos.md "In the email's conversation"): collapsed, one line
+ * such as "Importing · 3 of 13 · 21%"; expanded, one row per part.
+ */
+fun gphotosStatusBar(e: GPhotosExport, s: GPhotosStatus, actions: GPhotosBarActions = GPhotosBarActions(), canOpen: Boolean = true): StatusBarState {
+    val bar = exportBar(e, s.parts, s.stats, s.auto[e.id].orEmpty())
+    val rows = gphotosPartRows(e, s.parts)
+    val done = rows.count { it.state == "done" }
+    val n = rows.size
+    val fraction = exportFraction(e, s.parts)
+    val pct = (fraction * 100).toInt()
+    val settings = StatusAction("Google Photos settings", actions.settings)
+    val base = StatusBarState(key = "gphotos", title = bar.title, icon = GPhotosNetwork, rows = rows, actions = listOf(settings))
+    return when (bar.kind) {
+        ExportBarKind.Downloading -> base.copy(title = "Importing", summary = (if (n > 0) "$done of $n · " else "") + "$pct%" +
+            (if (s.metered && s.settings.wifiOnly) " · waiting for Wi-Fi" else ""),
+            progress = StatusProgress(if (n > 0) fraction else null), actions = listOf(StatusAction("Stop", actions.stop), settings))
+        ExportBarKind.Failed -> base.copy(tone = StatusTone.Error, summary = if (n > 0) "$done of $n" else "",
+            primary = if (canOpen) StatusAction(if (bar.signIn) "Sign in again" else if (stoppedOnly(e, s.parts)) "Resume (fast)" else "Retry", actions.open) else null)
+        ExportBarKind.Imported -> base.copy(done = true, dismissKey = "gphotos-done:${e.id}", tone = StatusTone.Success, rows = emptyList(), actions = emptyList())
+        ExportBarKind.Expired -> base.copy(done = true, dismissKey = "gphotos-expired:${e.id}", tone = StatusTone.Warning, rows = emptyList(), actions = emptyList())
+        ExportBarKind.Ready -> base.copy(primary = if (canOpen) StatusAction("Download in most", actions.open) else null)
+    }
+}
+
+/** The import bar above an export email's conversation: the standard [ChatStatusBar]. */
 @Composable
 fun GPhotosExportBar(api: Api, conversationId: Long, modifier: Modifier = Modifier) {
     val status by GPhotosState.status.collectAsState()
     val e = exportOf(status, listOf(conversationId)) ?: return
     val s = status ?: return
-    val bar = exportBar(e, s.parts, s.stats, s.auto[e.id].orEmpty())
     val scope = rememberCoroutineScope()
-    val canOpen = GPhotosHook.openExport != null
-    Surface(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f), shadowElevation = 6.dp, tonalElevation = 3.dp) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-            Text(bar.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-                color = if (bar.kind == ExportBarKind.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-            for (l in bar.lines) Text(l, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (bar.kind == ExportBarKind.Downloading && s.metered && s.settings.wifiOnly) {
-                Text("Waiting for Wi-Fi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                when (bar.kind) {
-                    ExportBarKind.Ready -> if (canOpen) Button(onClick = { GPhotosHook.openExport?.invoke(e.links, e.id) }) { Text("Download in most") }
-                    ExportBarKind.Failed -> if (canOpen) Button(onClick = { GPhotosHook.openExport?.invoke(e.links, e.id) }) { Text(if (bar.signIn) "Sign in again" else if (stoppedOnly(e, s.parts)) "Resume (fast)" else "Retry") }
-                    ExportBarKind.Downloading -> TextButton(onClick = {
-                        scope.launch { try { api.gphotosCancel() } catch (x: Exception) { x.rethrowCancellation() } }
-                    }) { Text("Stop") }
-                    else -> {}
-                }
-                if (bar.kind != ExportBarKind.Expired) {
-                    TextButton(onClick = { AppNavigation.request(NavRequest.Settings(SettingsSection.GooglePhotos.key)) }) { Text("Google Photos settings") }
-                }
-            }
-        }
-    }
+    val state = gphotosStatusBar(e, s, GPhotosBarActions(
+        open = { GPhotosHook.openExport?.invoke(e.links, e.id) },
+        stop = { scope.launch { try { api.gphotosCancel() } catch (x: Exception) { x.rethrowCancellation() } } },
+        settings = { AppNavigation.request(NavRequest.Settings(SettingsSection.GooglePhotos.key)) },
+    ), canOpen = GPhotosHook.openExport != null)
+    ChatStatusBar(state, modifier)
 }
