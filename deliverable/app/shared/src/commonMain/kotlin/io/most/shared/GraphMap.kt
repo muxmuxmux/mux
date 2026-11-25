@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,7 +75,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -555,7 +559,11 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     // Coming back from a profile opened here restores what the map showed: the back stack keeps this
     // screen's saved state, and forgets it when Back closes the map (views.md "Opening screens").
     var data by remember { mutableStateOf<GraphMapData?>(null) }
+    var opening by remember { mutableStateOf(true) }
+    var refreshing by remember { mutableStateOf(false) }
+    val refreshLock = remember { Mutex() }
     var camera by rememberSaveable(stateSaver = GeoCameraSaver) { mutableStateOf<GeoCamera?>(null) }
+    val overview = remember { initialCamera(null, null).capped() }
     var sheet by remember { mutableStateOf<GraphMapCluster?>(null) }
     // The people sheet a profile was opened from, shown again on the way back.
     var pendingSheet by rememberSaveable { mutableStateOf<String?>(null) }
@@ -629,7 +637,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     var heading by remember { mutableStateOf<GeoCamera?>(null) }
     // Glides the map to [target] over about a third of a second, or jumps with reduced motion.
     fun moveTo(target: GeoCamera) {
-        val from = camera ?: return
+        val from = camera ?: overview.also { camera = it }
         moving?.cancel()
         val to = target.capped()
         if (reducedMotion) { heading = null; camera = to; return }
@@ -657,16 +665,33 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
         moveTo(zoomTarget(c, heading, dir))
     }
     val close = { onBack() }
-    suspend fun reload() { data = runCatching { api.graphMap() }.getOrNull() ?: data }
+    suspend fun reload() = refreshLock.withLock {
+        refreshing = true
+        try {
+            data = api.graphMap()
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+        } finally {
+            refreshing = false
+        }
+    }
     LaunchedEffect(Unit) {
-        reload()
-        // A profile's On the map centres on that city at city zoom.
-        val focus = query?.let { q -> runCatching { api.graphMapSearch(q) }.getOrNull() }?.let { it.copy(zoom = maxOf(it.zoom, 9)) }
-        if (camera == null) camera = initialCamera(data, focus).capped()
-        // A people sheet that was open when a profile was opened from it comes back too.
-        pendingSheet?.let { k -> sheet = data?.bands?.values?.flatten()?.firstOrNull { it.key == k }; pendingSheet = null }
-        // Exact addresses carry on looking up while they are on (graph.md "Exact addresses").
-        if (data?.geocode?.enabled == true) ExactAddressesHook.kick?.invoke()
+        try {
+            reload()
+            // Centre on a requested place or the user's city unless the camera was restored or moved.
+            if (camera == null) {
+                val focus = query?.let { q ->
+                    try { api.graphMapSearch(q) } catch (e: Exception) { e.rethrowCancellation(); null }
+                }?.let { it.copy(zoom = maxOf(it.zoom, 9)) }
+                if (camera == null) camera = initialCamera(data, focus).capped()
+            }
+            // A people sheet that was open when a profile was opened from it comes back too.
+            pendingSheet?.let { k -> sheet = data?.bands?.values?.flatten()?.firstOrNull { it.key == k }; pendingSheet = null }
+            // Exact addresses carry on looking up while they are on (graph.md "Exact addresses").
+            if (data?.geocode?.enabled == true) ExactAddressesHook.kick?.invoke()
+        } finally {
+            opening = false
+        }
     }
     // Pins appear as exact addresses are found: the map reads again when Graph changes.
     LaunchedEffect(Unit) {
@@ -683,13 +708,15 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
             navigationIcon = { IconButton(onClick = close) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
     }) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            val d = data
-            val cam = camera
+            val loaded = data
+            val cam = camera ?: overview
             when {
-                d == null || cam == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
-                d.state != "on" -> Text("Graph is off.", modifier = Modifier.padding(16.dp))
+                loaded != null && loaded.state != "on" -> Text("Graph is off.", modifier = Modifier.padding(16.dp))
                 else -> {
-                    val d = remember(d, guessesOn) { if (guessesOn) d else withoutGuesses(d) }
+                    val d = remember(loaded, guessesOn) {
+                        val mapData = loaded ?: GraphMapData()
+                        if (guessesOn) mapData else withoutGuesses(mapData)
+                    }
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                     // A shared picture shows people only, at their city (graph.md "Layers").
                     val exactHomes = !shareState.framing
@@ -707,6 +734,22 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                             is ClusterTap.Zoom -> moveTo(t.camera)
                         }
                     }
+                    }
+                    val loading = opening || refreshing
+                    if (loading && !shareState.framing) {
+                        Row(Modifier.align(Alignment.Center).zIndex(1f)
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text("Loading…")
+                        }
+                    }
+                    if (loaded == null) {
+                        if (!loading) Text("Couldn't load the map", color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)
+                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).padding(8.dp))
+                        return@Box
                     }
                     // No place on the phone's photos yet: ask for where they were taken.
                     val gpStatus by GPhotosState.status.collectAsState()
@@ -749,7 +792,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).padding(8.dp))
                         }
                     }
-                    if (d.bands["country"].isNullOrEmpty()) {
+                    if (!loading && d.bands["country"].isNullOrEmpty()) {
                         Text("Nobody on the map yet: people appear here from their addresses, profiles, phone numbers and photos.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)
