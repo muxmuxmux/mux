@@ -142,8 +142,8 @@ func (e *Engine) FetchPictures(ctx context.Context, allow func(native, sender st
 			dirty = true
 			data, err := get(ctx, x.URL)
 			if err == nil {
-				// Kept only once it reads as a picture.
-				if _, perr := trk.Picture([][]byte{data}); perr == nil {
+				// Kept only once it reads as a picture, here or (AVIF, HEIC) on the phone.
+				if _, perr := trk.Picture([][]byte{data}); perr == nil || trk.PlatformOnly(data) {
 					x.Blob, err = e.o.PutBlob(data)
 				} else {
 					err = perr
@@ -286,13 +286,20 @@ func (e *Engine) setPicture(ctx context.Context, id int64) bool {
 	avatar := ""
 	if len(blobs) > 0 && e.o.ReadBlob != nil && e.o.PutBlob != nil {
 		var datas [][]byte
+		platform := ""
 		for _, b := range blobs {
 			if d, err := e.o.ReadBlob(b); err == nil {
 				datas = append(datas, d)
+				if platform == "" && trk.PlatformOnly(d) {
+					platform = b
+				}
 			}
 		}
 		if pic, err := trk.Picture(datas); err == nil {
 			avatar, _ = e.o.PutBlob(pic)
+		} else if platform != "" {
+			// Only pictures the phone decodes itself: the first, as it is.
+			avatar = platform
 		}
 	}
 	if avatar == "" && domain != "" && e.o.Logo != nil {

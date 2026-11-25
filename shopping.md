@@ -119,6 +119,9 @@ its emails, from email only:
   up the stores' domains too.
 - **The user's choice wins:** a photo chosen for the chat stays, as for any group chat (see
   [data-model.md](data-model.md#chosen-photo)).
+- **Everywhere the chat shows:** the same picture as the hub row is in the chat's top bar, its
+  message notifications' large icon and its [Android Live Update](tracking.md#android-live-updates)'s
+  large icon; none of them falls back to the kind's glyph while the chat has a picture.
 
 **Privacy:**
 
@@ -150,8 +153,15 @@ its emails, from email only:
   fails is not tried again, unless it failed under an older version of the fetch, which gets one
   more try.
 - A failed fetch is logged with its host, never its path or query: the HTTP status, the content
-  type, the host a redirect led to, and whether the 2 MB cap cut it off (or that the picture could
-  not be read).
+  type, the host a redirect led to, and whether the 2 MB cap cut it off, or that the picture could
+  not be read and its format by its first bytes. Each poll also logs, per host, how many pictures
+  were fetched and how many failed.
+- **Formats:** the request accepts PNG, JPEG, WebP and GIF first, so an image CDN that negotiates
+  sends one of them. A picture is read by its first bytes, never its content type. PNG, JPEG, GIF
+  and WebP make the mosaic; an AVIF or HEIC picture is kept as it is and, when it is the chat's
+  only one, is the chat picture itself, which Android decodes (AVIF from Android 12, HEIC from
+  Android 9). A host that refuses the plain request (an HTTP 403 to a bot) is not retried with a
+  browser's identity: the chat shows the store's logo.
 
 ## Sidebar and search
 

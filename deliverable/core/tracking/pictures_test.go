@@ -160,3 +160,26 @@ func TestPictureMosaic(t *testing.T) {
 		t.Fatal("unreadable and tiny pictures are left out")
 	}
 }
+
+func TestSniffImage(t *testing.T) {
+	ftyp := func(brand string) []byte {
+		return append([]byte{0, 0, 0, 0x1c, 'f', 't', 'y', 'p'}, []byte(brand+"\x00\x00\x00\x00")...)
+	}
+	for want, d := range map[string][]byte{
+		"png":  solid(t, color.White, 40, 40),
+		"jpeg": {0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10},
+		"gif":  []byte("GIF89a\x01\x00"),
+		"webp": []byte("RIFF\x24\x00\x00\x00WEBPVP8 "),
+		"avif": ftyp("avif"),
+		"heic": ftyp("heic"),
+		"svg":  []byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"></svg>`),
+		"":     []byte("<html>not found</html>"),
+	} {
+		if got := SniffImage(d); got != want {
+			t.Errorf("%q: got %q", want, got)
+		}
+	}
+	if !PlatformOnly(ftyp("avif")) || !PlatformOnly(ftyp("heic")) || PlatformOnly(solid(t, color.White, 40, 40)) {
+		t.Fatal("AVIF and HEIC are the phone's to read")
+	}
+}
