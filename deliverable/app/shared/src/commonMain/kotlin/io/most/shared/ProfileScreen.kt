@@ -118,6 +118,8 @@ fun ProfileScreen(
     onOpenProfile: (Long) -> Unit = {},
     /** Opens Graph's map at a city, from About's On the map (graph.md "Map"). */
     onOpenMap: (String) -> Unit = {},
+    /** Custom → Pick on the map in the location picker (graph.md "Where people live"). */
+    onPickLocation: (Long) -> Unit = {},
     onOpenPhotoMap: (city: String, personId: Long, name: String) -> Unit = { c, _, _ -> onOpenMap(c) },
     /** Opens the person's photo timeline (google-photos.md "Photos with a person"). */
     onOpenPhotos: (personId: Long, name: String) -> Unit = { _, _ -> },
@@ -258,7 +260,8 @@ fun ProfileScreen(
                                 }, onCopy = { clipboard.setText(AnnotatedString(it)) }, act = ::act)
                             }
                             ProfileSection.About -> ProfileCard(section) {
-                                GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate != "photo_place" })
+                                GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate != "photo_place" }, location = true,
+                                    onPickOnMap = onPickLocation)
                                 GraphGitHub(api, p.id)
                                 GraphLifeEvents(api, p.id, onOpenConversation)
                                 GraphKeepRow(api, p.id)
