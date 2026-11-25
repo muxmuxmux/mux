@@ -144,6 +144,10 @@ func (c *Core) gphotosWorker() {
 			}
 		}
 		evt := map[string]any{"type": "gphotos.changed"}
+		// The app matches the phone's photos again after every part read (google-photos.md "When").
+		if err == nil && p != nil {
+			evt["imported"] = true
+		}
 		if err == nil && p != nil && job.uri != "" && c.gphotosSettings().DeleteAfter {
 			evt["delete_uri"] = job.uri
 		}
@@ -387,6 +391,24 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		}
 		list, err := gphotos.Avatars(c.ctx, c.Store, p.PersonID)
 		return map[string]any{"photos": list}, ok, err
+
+	case "gphotos.person_photos":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+			Other    int64 `json:"other"`
+			Limit    int   `json:"limit"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		var list []gphotos.PersonPhoto
+		var total int
+		if p.Other != 0 {
+			list, total, err = gphotos.SharedPhotos(c.ctx, c.Store, p.PersonID, p.Other, p.Limit)
+		} else {
+			list, total, err = gphotos.PersonPhotos(c.ctx, c.Store, p.PersonID, p.Limit)
+		}
+		return map[string]any{"photos": list, "total": total}, ok, err
 
 	case "gphotos.forget":
 		c.gphotos.mu.Lock()
