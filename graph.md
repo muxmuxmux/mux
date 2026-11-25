@@ -522,6 +522,9 @@ A world map of where people live.
   current zoom. Tiles, people and gestures share one projection, so people stay on their place at
   every zoom, and the map draws only inside its own area, below the search field. Tiles load only
   for what is on screen, are cached, carry only the tile's coordinates, and show the attribution.
+- **Map loading.** The base map opens while the app loads the people layer. A centered loading
+  indicator sits over the map while its data loads or refreshes. You can pan and zoom, and existing
+  markers stay visible until the refresh finishes.
 - **Tiles fill in while loading.** While a tile of the current level loads, the nearest wider
   level's tile that is already loaded stands in, scaled up to cover it; when zooming out, the
   closer level's four tiles stand in, scaled down. A tile that fails to load is retried twice and
