@@ -208,6 +208,12 @@ disclaimer.
 - **Live Updates** (see [tracking.md](tracking.md#android-live-updates)): deliveries, flights and
   scheduled rides post on the silent "Live updates" channel, one ongoing notification per tracking
   chat, promoted on Android 16 and later when Android allows it.
+- **Google Photos import** (see [google-photos.md](google-photos.md#the-import-notification)): while
+  an export is downloaded or read, one ongoing progress notification on its own "Google Photos
+  import" channel (low importance, silent, alerting once): "Importing Google Photos", "Part 2 of 6 ·
+  1.4 of 50 GB · 1,240 photos", with **Stop**. Its waiting, sign-in and error states and the final
+  "Imported · …" are dismissible. It is a standard progress notification, not a promoted Live
+  Update.
 
 ### Reminders and alarms (Android)
 
