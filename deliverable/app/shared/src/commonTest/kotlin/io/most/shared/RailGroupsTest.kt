@@ -49,13 +49,68 @@ class RailGroupsTest {
     }
 
     @Test
-    fun theSelectedGroupIsTheOneExpandedAndBackGoesMemberGroupInbox() {
+    fun tappingAGroupExpandsItAndTappingItAgainFoldsIt() {
+        val s = sections(listOf(whatsapp, telegram, gmail, outlook))
+        val chats = s.groups.first { it.group == RailGroup.Chats }
+        val email = s.groups.first { it.group == RailGroup.Email }
+        // Folded: a tap expands it and filters to the whole group.
+        val first = tapRailGroup(chats, emptySet(), null, s.groups)
+        assertEquals(setOf("group:chats"), first.expanded)
+        assertEquals(chats.entry, first.pick)
+        // Tapped again with the group selected: it folds, and the selection stays on the group.
+        val second = tapRailGroup(chats, first.expanded, chats.entry, s.groups)
+        assertEquals(emptySet(), second.expanded)
+        assertNull(second.pick)
+        assertEquals(emptySet(), railExpandedKeys(second.expanded, chats.entry, s.groups))
+        // A third tap expands it again: the toggle is not undone by the selection.
+        assertEquals(setOf("group:chats"), tapRailGroup(chats, second.expanded, chats.entry, s.groups).expanded)
+        // Several groups can be open, and selecting elsewhere does not fold them.
+        val both = tapRailGroup(email, first.expanded, chats.entry, s.groups).expanded
+        assertEquals(setOf("group:chats", "group:email"), both)
+        assertEquals(both, railExpandedKeys(both, null, s.groups))
+        // Folding an expanded group that is not selected leaves the selection alone.
+        assertNull(tapRailGroup(email, both, null, s.groups).pick)
+    }
+
+    @Test
+    fun aSelectedMembersGroupStaysOpenAndFoldingItSelectsTheGroup() {
         val s = sections(listOf(whatsapp, telegram, gmail, outlook))
         val chats = s.groups.first { it.group == RailGroup.Chats }
         val member = chats.members.first()
-        assertEquals(chats, expandedRailGroup(chats.entry, s.groups))
-        assertEquals(chats, expandedRailGroup(member, s.groups))
-        assertNull(expandedRailGroup(null, s.groups))
+        // Under its own selected member a group shows expanded, even if not in the saved set.
+        assertEquals(setOf("group:chats"), railExpandedKeys(emptySet(), member, s.groups))
+        // Folding it moves the selection to the whole group, so the filter never names a hidden tile.
+        val fold = tapRailGroup(chats, setOf("group:chats"), member, s.groups)
+        assertEquals(emptySet(), fold.expanded)
+        assertEquals(chats.entry, fold.pick)
+        assertEquals(emptySet(), railExpandedKeys(fold.expanded, fold.pick, s.groups))
+        // In edit mode a tap only expands or folds, and the selection does not hold a group open.
+        val edit = tapRailGroup(chats, emptySet(), member, s.groups, editing = true)
+        assertEquals(setOf("group:chats"), edit.expanded)
+        assertNull(edit.pick)
+        assertEquals(emptySet(), railExpandedKeys(emptySet(), member, s.groups, editing = true))
+        assertNull(tapRailGroup(chats, setOf("group:chats"), member, s.groups, editing = true).pick)
+        // A single-member group is never shown expanded.
+        val single = sections(listOf(whatsapp, gmail, outlook))
+        assertEquals(emptySet(), railExpandedKeys(setOf("group:chats"), null, single.groups))
+    }
+
+    @Test
+    fun theExpandedGroupsAreRemembered() {
+        val keys = setOf("group:email", "group:chats")
+        assertEquals("group:chats,group:email", encodeRailExpanded(keys))
+        assertEquals(keys, decodeRailExpanded(encodeRailExpanded(keys)))
+        assertEquals(emptySet(), decodeRailExpanded(null))
+        assertEquals(emptySet(), decodeRailExpanded(""))
+        // The old Deliveries group is now inside Shopping.
+        assertEquals(setOf("group:shopping"), decodeRailExpanded("group:deliveries"))
+    }
+
+    @Test
+    fun backGoesMemberGroupInbox() {
+        val s = sections(listOf(whatsapp, telegram, gmail, outlook))
+        val chats = s.groups.first { it.group == RailGroup.Chats }
+        val member = chats.members.first()
         assertEquals(chats.entry, railParent(member, s.groups))
         assertNull(railParent(chats.entry, s.groups))
         // Back: member → group → Inbox → leave.
@@ -139,20 +194,15 @@ class RailGroupsTest {
         assertFalse(normal.showsAdd)
         assertFalse(normal.showsHidden)
         assertNull(normal.back())
-        assertEquals(normal, normal.tapGroup("group:email"))
         val editing = normal.toggle()
         assertTrue(editing.editing)
         assertTrue(editing.showsAdd)
         assertTrue(editing.showsHidden)
         assertEquals(editing, normal.longPress())
         assertEquals(editing, editing.longPress())
-        // A group tap opens or folds it, to drag its members.
-        val open = editing.tapGroup("group:email")
-        assertEquals("group:email", open.open)
-        assertNull(open.tapGroup("group:email").open)
         // Done and Back both leave.
-        assertEquals(normal, open.toggle())
-        assertEquals(normal, open.back())
+        assertEquals(normal, editing.toggle())
+        assertEquals(normal, editing.back())
     }
 
     @Test
@@ -175,16 +225,72 @@ class RailGroupsTest {
     }
 
     @Test
-    fun shoppingHoldsOrdersReturnsPriceWatchesAndMarketplace() {
+    fun shoppingHoldsOrdersDeliveriesReturnsPriceWatchesAndMarketplace() {
         val threads = listOf(Thread("o", trackingType = "orders"), Thread("r", trackingType = "returns"),
-            Thread("w", trackingType = "pricewatch"), Thread("k", trackingType = "marketplace"), Thread("d", trackingType = "deliveries"))
+            Thread("w", trackingType = "pricewatch"), Thread("k", trackingType = "marketplace"), Thread("d", trackingType = "deliveries"),
+            Thread("f", trackingType = "flights"))
         val rail = railChannels(emptyList(), threads)
-        assertEquals(listOf("trk:deliveries", "trk:orders", "trk:returns", "trk:pricewatch", "kind:marketplace"), rail.map { it.key })
-        assertEquals(RailGroup.Deliveries, railGroupOf(rail[0]))
+        assertEquals(listOf("trk:flights", "trk:orders", "trk:deliveries", "trk:returns", "trk:pricewatch", "kind:marketplace"),
+            rail.map { it.key })
+        assertEquals(RailGroup.Travel, railGroupOf(rail[0]))
         assertTrue(rail.drop(1).all { railGroupOf(it) == RailGroup.Shopping })
         val entry = railGroupEntry(RailGroup.Shopping, rail.drop(1))
-        assertEquals(listOf("o", "r", "w", "k"), threads.filter(entry::matches).map { it.id })
-        assertEquals(listOf("k"), threads.filter(rail[4]::matches).map { it.id })
+        assertEquals(listOf("o", "r", "w", "k", "d"), threads.filter(entry::matches).map { it.id })
+        assertEquals(listOf("k"), threads.filter(rail[5]::matches).map { it.id })
+        assertEquals(listOf("d"), threads.filter(rail[2]::matches).map { it.id })
         assertTrue("trk:orders" in railRestorable(emptyList()).map { it.key })
+        // There is no Deliveries group any more; Shopping is one group with Deliveries among its members.
+        assertTrue(RailGroup.entries.none { it.key == "deliveries" })
+        val s = railSections(views, rail, emptyList(), RailLayout())
+        assertEquals(listOf(RailGroup.Travel, RailGroup.Shopping), s.groups.map { it.group })
+        assertEquals(Glyphs.Parcel, railChannelIcon(DeliveriesChannel))
+    }
+
+    @Test
+    fun aLayoutSavedWithTheDeliveriesGroupIsMigratedKeepingTheUsersChoices() {
+        val threads = listOf(Thread("o", trackingType = "orders"), Thread("d", trackingType = "deliveries"),
+            Thread("r", trackingType = "returns"), Thread("f", trackingType = "flights"))
+        val members = railChannels(listOf(whatsapp, telegram), threads)
+        // The user put Deliveries first and never placed Shopping: Shopping takes Deliveries' place.
+        val saved = RailLayout(order = listOf("group:deliveries", "group:chats", "group:travel"),
+            members = mapOf("group:chats" to listOf("net:telegram", "net:whatsapp"), "group:deliveries" to listOf("trk:deliveries")),
+            hidden = listOf("view:archived"))
+        val migrated = RailLayout.decode(saved.encode())
+        assertEquals(listOf("group:shopping", "group:chats", "group:travel"), migrated.order)
+        assertEquals(mapOf("group:chats" to listOf("net:telegram", "net:whatsapp")), migrated.members)
+        assertEquals(listOf("view:archived"), migrated.hidden)
+        val s = railSections(views, members, emptyList(), migrated)
+        assertEquals(listOf(RailGroup.Shopping, RailGroup.Chats, RailGroup.Travel), s.groups.map { it.group })
+        // Deliveries takes its default place in Shopping, right after Orders; the user's Chats order stays.
+        assertEquals(listOf("trk:orders", "trk:deliveries", "trk:returns"), s.groups[0].members.map { it.key })
+        assertEquals(listOf("net:telegram", "net:whatsapp"), s.groups[1].members.map { it.key })
+        // Where the user placed Shopping, it keeps its own place and the old key is dropped.
+        val placed = RailLayout(order = listOf("group:deliveries", "group:shopping", "group:chats"),
+            members = mapOf("group:shopping" to listOf("trk:returns", "trk:orders"))).migrated()
+        assertEquals(listOf("group:shopping", "group:chats"), placed.order)
+        assertEquals(listOf("trk:returns", "trk:orders", "trk:deliveries"),
+            railSections(views, members, emptyList(), placed).groups.first { it.group == RailGroup.Shopping }.members.map { it.key })
+        // A hidden Deliveries group stays hidden, as Shopping's Deliveries member.
+        val hidden = RailLayout(hidden = listOf("group:deliveries", "net:telegram")).migrated()
+        assertEquals(listOf("trk:deliveries", "net:telegram"), hidden.hidden)
+        assertEquals(listOf("trk:orders", "trk:returns"),
+            railSections(views, members, emptyList(), hidden).groups.first { it.group == RailGroup.Shopping }.members.map { it.key })
+        // A hidden Shopping with Deliveries shown: Deliveries keeps its place and the rest of Shopping stays hidden.
+        val hiddenShopping = RailLayout(order = listOf("group:chats", "group:deliveries", "group:shopping"),
+            hidden = listOf("group:shopping")).migrated()
+        assertEquals(listOf("group:chats", "group:shopping"), hiddenShopping.order)
+        assertFalse(hiddenShopping.isHidden("group:shopping"))
+        val shown = railSections(views, members, emptyList(), hiddenShopping).groups
+        // Travel, never placed by the user, follows Chats by default, and Shopping (just Deliveries) comes after it.
+        assertEquals(listOf(RailGroup.Chats, RailGroup.Travel, RailGroup.Shopping), shown.map { it.group })
+        assertEquals(listOf("trk:deliveries"), shown[2].members.map { it.key })
+        assertTrue(shown[2].single)
+        // A layout without the old group is left exactly as it was.
+        val current = RailLayout(order = listOf("group:email"), hidden = listOf("group:shopping"))
+        assertEquals(current, current.migrated())
+        // A remembered selection of the old group is the Deliveries member now.
+        assertEquals("trk:deliveries", migrateRailKey("group:deliveries"))
+        assertEquals("group:chats", migrateRailKey("group:chats"))
+        assertTrue(migrateRailKey("group:deliveries") in railRestorable(emptyList()).map { it.key })
     }
 }

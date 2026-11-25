@@ -15,7 +15,6 @@ enum class RailGroup(val key: String, val label: String) {
     Email("email", "Email"),
     GitHub("github", "GitHub"),
     Nearby("nearby", "Nearby"),
-    Deliveries("deliveries", "Deliveries"),
     Travel("travel", "Travel"),
     Shopping("shopping", "Shopping");
 
@@ -39,8 +38,9 @@ val TravelTypes = listOf("flights" to "Flights", "stays" to "Stays", "cars" to "
 /** Tracking's delivery type. */
 const val DeliveriesType = "deliveries"
 
-/** The Deliveries entry: Tracking's parcels. */
-val DeliveriesChannel = RailChannel("trk:$DeliveriesType", "Deliveries", TrackingNetwork, trackingTypes = listOf(DeliveriesType))
+/** The Deliveries entry: Tracking's parcels, a member of Shopping beside Orders (shopping.md "Sidebar and search"). */
+val DeliveriesChannel = RailChannel("trk:$DeliveriesType", "Deliveries", TrackingNetwork, tag = "Delivery",
+    trackingTypes = listOf(DeliveriesType))
 
 /** A Travel member: one tracking type, such as Flights. */
 fun travelChannel(type: String, label: String): RailChannel =
@@ -60,12 +60,15 @@ fun shoppingChannel(type: String, label: String): RailChannel =
 val MarketplaceChannel = RailChannel("kind:marketplace", "Marketplace", "marketplace", kind = "marketplace",
     trackingTypes = listOf(MarketplaceType))
 
-private val shoppingTypeKeys = ShoppingTypes.map { it.first } + MarketplaceType
+/** Shopping's tracking members in their order: Deliveries right after Orders. */
+private val shoppingMemberTypes = listOf(ShoppingTypes[0].first, DeliveriesType) + ShoppingTypes.drop(1).map { it.first }
+
+/** Every type the Shopping group's own entry filters to, Deliveries included. */
+private val shoppingTypeKeys = shoppingMemberTypes + MarketplaceType
 
 /** The group a channel belongs to. */
 fun railGroupOf(c: RailChannel): RailGroup = when {
     c.group != null -> c.group
-    DeliveriesType in c.trackingTypes -> RailGroup.Deliveries
     c.trackingTypes.any { it in shoppingTypeKeys } || c.kind == "marketplace" -> RailGroup.Shopping
     c.network == TrackingNetwork -> RailGroup.Travel
     c.network == PhoneNetwork -> RailGroup.Phone
@@ -88,7 +91,7 @@ private fun ordered(networks: Collection<String>, known: List<String>): List<Str
 
 /**
  * The rail's channels, every group's members in the groups' default order (views.md "Channel rail").
- * Most come from the accounts; Deliveries, Travel and Shopping from the [threads] there are.
+ * Most come from the accounts; Travel and Shopping (Deliveries among it) from the [threads] there are.
  */
 fun railChannels(accounts: List<Account>, threads: List<Thread> = emptyList()): List<RailChannel> {
     val byNetwork = accounts.groupBy { it.network }
@@ -108,19 +111,19 @@ fun railChannels(accounts: List<Account>, threads: List<Thread> = emptyList()): 
         if (n == ArrivalsNetwork) listOf(ArrivalsChannel) else networkEntries(n, byNetwork[n].orEmpty())
     }
     val types = threads.map { it.trackingType }.toSet()
-    val deliveries = if (DeliveriesType in types) listOf(DeliveriesChannel) else emptyList()
     val travel = TravelTypes.filter { it.first in types }.map { (t, label) -> travelChannel(t, label) }
-    val shopping = ShoppingTypes.filter { it.first in types }.map { (t, label) -> shoppingChannel(t, label) } +
-        if (MarketplaceType in types || threads.any { it.kind == "marketplace" }) listOf(MarketplaceChannel) else emptyList()
-    return phone + chats + social + mail + githubRailChannels(accounts) + nearby + deliveries + travel + shopping
+    // Shopping: Orders, Deliveries, Returns, Price watch, then Marketplace.
+    val shopping = shoppingMemberTypes.filter { it in types }.map { t ->
+        if (t == DeliveriesType) DeliveriesChannel else shoppingChannel(t, ShoppingTypes.first { it.first == t }.second)
+    } + if (MarketplaceType in types || threads.any { it.kind == "marketplace" }) listOf(MarketplaceChannel) else emptyList()
+    return phone + chats + social + mail + githubRailChannels(accounts) + nearby + travel + shopping
 }
 
 /**
  * A group's own entry: it filters to everything in the group. Its networks are its [members']
- * networks; Deliveries and Travel filter by every type of theirs, so past trips of any type count.
+ * networks; Travel and Shopping filter by every type of theirs, so past trips of any type count.
  */
 fun railGroupEntry(g: RailGroup, members: List<RailChannel>): RailChannel = when (g) {
-    RailGroup.Deliveries -> RailChannel(g.entryKey, g.label, TrackingNetwork, group = g, trackingTypes = listOf(DeliveriesType))
     RailGroup.Travel -> RailChannel(g.entryKey, g.label, TrackingNetwork, group = g, trackingTypes = TravelTypes.map { it.first })
     RailGroup.Shopping -> RailChannel(g.entryKey, g.label, "marketplace", group = g, trackingTypes = shoppingTypeKeys)
     else -> RailChannel(g.entryKey, g.label, "", group = g,
@@ -182,9 +185,46 @@ data class RailLayout(
         const val InboxKey = "view:inbox"
 
         fun decode(s: String?): RailLayout =
-            if (s.isNullOrBlank()) RailLayout() else runCatching { RailLayoutJson.decodeFromString(serializer(), s) }.getOrDefault(RailLayout())
+            if (s.isNullOrBlank()) RailLayout()
+            else runCatching { RailLayoutJson.decodeFromString(serializer(), s) }.getOrDefault(RailLayout()).migrated()
+    }
+
+    /**
+     * A layout saved while Deliveries was a group of its own, now a member of Shopping (views.md
+     * "Channel rail"): Shopping takes the old group's place when the user never placed Shopping, a
+     * hidden Deliveries group becomes a hidden Deliveries member, and everything else is kept. A
+     * hidden Shopping with Deliveries shown becomes Shopping shown with its other members hidden, so
+     * Deliveries stays where it was and nothing the user hid comes back.
+     */
+    fun migrated(): RailLayout {
+        val old = LegacyDeliveriesGroup
+        if (old !in order && old !in hidden && old !in members) return this
+        val shopping = RailGroup.Shopping.entryKey
+        val keepDeliveries = shopping in hidden && old !in hidden
+        val newOrder = if (shopping in order && !keepDeliveries) order - old
+            else (if (old in order) order - shopping else order).map { if (it == old) shopping else it }
+        var newHidden = hidden.map { if (it == old) DeliveriesChannel.key else it }
+        if (keepDeliveries) newHidden = newHidden - shopping - DeliveriesChannel.key +
+            (ShoppingTypes.map { "trk:${it.first}" } + MarketplaceChannel.key)
+        return RailLayout(newOrder.distinct(), members - old, newHidden.distinct())
     }
 }
+
+/** The key Deliveries had while it was a group of its own. */
+internal const val LegacyDeliveriesGroup = "group:deliveries"
+
+/** A remembered rail key as it is now: the old Deliveries group is the Deliveries member of Shopping. */
+fun migrateRailKey(key: String): String = if (key == LegacyDeliveriesGroup) DeliveriesChannel.key else key
+
+/** A remembered expanded group's key as it is now: the old Deliveries group lives in Shopping. */
+fun migrateExpandedKey(key: String): String = if (key == LegacyDeliveriesGroup) RailGroup.Shopping.entryKey else key
+
+/** The expanded groups as `hub.rail_expanded` keeps them (data-model.md "Preferences"): their keys, comma-separated. */
+fun encodeRailExpanded(keys: Set<String>): String = keys.sorted().joinToString(",")
+
+/** The expanded groups from `hub.rail_expanded`; none when it is absent. */
+fun decodeRailExpanded(s: String?): Set<String> =
+    s.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.map(::migrateExpandedKey).toSet()
 
 private val RailLayoutJson = Json { ignoreUnknownKeys = true }
 
@@ -264,9 +304,31 @@ fun railSections(views: List<RailView>, channels: List<RailChannel>, labels: Lis
     return RailSections(shownViews, groups, shownLabels, hidden)
 }
 
-/** The group shown expanded: the one with the selected entry or member, unless it is a single member. */
-fun expandedRailGroup(selected: RailChannel?, groups: List<RailGroupEntry>): RailGroupEntry? = selected?.let { s ->
-    groups.firstOrNull { !it.single && (it.entry.key == s.key || it.members.any { m -> m.key == s.key }) }
+/**
+ * The groups shown expanded (views.md "Channel rail"): those the user [expanded], and outside edit
+ * mode the group of a selected member, which can't be folded away under its own selection.
+ */
+fun railExpandedKeys(expanded: Set<String>, selected: RailChannel?, groups: List<RailGroupEntry>, editing: Boolean = false): Set<String> {
+    val withSelected = if (editing || selected == null) null
+        else groups.firstOrNull { !it.single && it.members.any { m -> m.key == selected.key } }?.entry?.key
+    return groups.filter { !it.single && (it.entry.key in expanded || it.entry.key == withSelected) }.map { it.entry.key }.toSet()
+}
+
+/** What a tap on a group's header does: the groups expanded after it, and the channel to pick (null: the selection stays). */
+data class RailGroupTap(val expanded: Set<String>, val pick: RailChannel? = null)
+
+/**
+ * A tap on [group]'s header (views.md "Channel rail"): a folded group expands and filters to the whole
+ * group; an expanded one folds, and a selected member of it gives way to the whole group, so the
+ * filter never names a hidden tile. In edit mode the tap only expands or folds.
+ */
+fun tapRailGroup(group: RailGroupEntry, expanded: Set<String>, selected: RailChannel?, groups: List<RailGroupEntry>,
+    editing: Boolean = false): RailGroupTap {
+    val key = group.entry.key
+    val memberSelected = selected != null && group.members.any { it.key == selected.key }
+    return if (key in railExpandedKeys(expanded, selected, groups, editing))
+        RailGroupTap(expanded - key, pick = if (!editing && memberSelected) group.entry else null)
+    else RailGroupTap(expanded + key, pick = if (editing) null else group.entry)
 }
 
 /** The group entry a selected member returns to on Back; null for a group itself or anything else. */
@@ -276,17 +338,15 @@ fun railParent(selected: RailChannel?, groups: List<RailGroupEntry>): RailChanne
 
 /**
  * The rail's edit mode (views.md "Channel rail"). The Edit button toggles it, a long-press on a tile
- * enters it, Done and Back leave it. While editing, a group tap opens or folds it so its members can
- * be dragged, and the rail shows its Hidden section and its +.
+ * enters it, Done and Back leave it. While editing, a group tap expands or folds it without filtering
+ * (see [tapRailGroup]), and the rail shows its Hidden section and its +.
  */
-data class RailEdit(val editing: Boolean = false, val open: String? = null) {
+data class RailEdit(val editing: Boolean = false) {
     fun toggle(): RailEdit = if (editing) RailEdit() else RailEdit(editing = true)
     fun longPress(): RailEdit = if (editing) this else RailEdit(editing = true)
 
     /** Back leaves edit mode; null when Back is not for the rail. */
     fun back(): RailEdit? = if (editing) RailEdit() else null
-
-    fun tapGroup(key: String): RailEdit = if (!editing) this else copy(open = if (open == key) null else key)
 
     val showsAdd: Boolean get() = editing
     val showsHidden: Boolean get() = editing
@@ -300,7 +360,6 @@ fun railGroupIcon(g: RailGroup): ImageVector = when (g) {
     RailGroup.Email -> Glyphs.Mail
     RailGroup.GitHub -> BrandMarks.GitHub
     RailGroup.Nearby -> Glyphs.Nearby
-    RailGroup.Deliveries -> Glyphs.Parcel
     RailGroup.Travel -> Glyphs.Plane
     RailGroup.Shopping -> Glyphs.Tag
 }

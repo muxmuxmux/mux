@@ -355,7 +355,8 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
   key such as `archived`, or `label:<label id>`; absent for Inbox), `hub.rail_layout` (the rail's
   order and hidden entries, as JSON: `order`, the top entries', groups' and labels' keys in the
   user's order; `members`, each group's members' keys in order; `hidden`, the hidden keys; see
-  [views.md](views.md#channel-rail)), `profile.active` (the active
+  [views.md](views.md#channel-rail)), `hub.rail_expanded` (the keys of the rail's expanded groups,
+  `group:<group>`, separated by commas; absent when every group is folded), `profile.active` (the active
   profile's ID, or `everything`; absent for Global) and `notify.quiet` (quiet hours, see
   [Profiles](#profiles)).
 - Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),
