@@ -217,6 +217,12 @@ Graph (see [graph.md](graph.md)) is an optional layer over persons. It names peo
 messages do, and nothing here depends on it: grouping, tiers, suggestions and the merge-op log are
 the same with Graph off.
 
+Where a person lives is Graph's too (see [graph.md](graph.md#where-people-live)): it reads the
+person's keys (a phone number's country and area code), identities (a GitHub profile's location)
+and cards, and keeps the user's choice of place by identity, so it follows the person through
+merges and splits like a pin. Graph places the people with a conversation or a card, Google Photos
+names, and GitHub co-contributors and teammates; other `directory` people are never placed.
+
 ## Person name and picture
 
 - A rename always wins.

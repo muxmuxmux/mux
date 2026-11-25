@@ -187,6 +187,9 @@ only while exact addresses are on, the phone's geocoder.
 | **Calendar feeds** (`ics`) | Event feeds | The ICS feeds you subscribe to by pasting their link (a Luma calendar, a Meetup group) | Events with the people who attend them | **The feed's host**, hourly, only for feeds you added | On |
 | **Google Photos** (`gphotos`) | Photos | The photo index of the Google Photos exports you imported: when each photo was taken, its city and the names you gave the people in it (see [google-photos.md](google-photos.md)) | Photo links, places together, known since, last seen together | A Google Photos export imported | On |
 | **GitHub people** (`github.people`) | Contacts and calendar | Through each GitHub account's token: the user's non-fork repositories and who commits, opens pull requests and reviews in them, the user's organizations, their members and teams, and those people's public profiles and avatars (see [github.md](github.md#people-from-github)), paced at a tenth of GitHub's limits | Co-contributors, teammates and their profiles; `gh_*` links | **GitHub**, through a signed-in account | On |
+| **Places from phone numbers** (`location.phones`) | Location | The phone numbers `most` already holds for people: their country code and, for North American numbers, the area code and prefix, looked up in libphonenumber's offline data | Guesses of the country, region or city people live in (see [Where people live](#where-people-live)) | Nothing | On |
+| **Shared locations** (`location.shared`) | Location | The live and static locations people sent the user in chats in the last 2 years | Cities people are often in | Nothing | On |
+| **Places on profiles** (`location.profiles`) | Location | The location a LinkedIn identity carries, when a connector or import holds one (GitHub's location belongs to GitHub people) | Cities people live in | Nothing | On |
 | **Conversation rhythm** (`history`) | Your messages and mail | When the user and each person talked, and who wrote last. It reads times and directions only, never message text | Fading and reconnect | Nothing | On |
 
 - Each source has its own switch under the main one. A source that is switched off is not read and
@@ -352,7 +355,9 @@ it is there.
 The person's facts: birthday (with the age when the year is known), anniversaries and other dates,
 work (title and company), city and addresses. Each row names its source in small type; tapping it
 opens Why do I see this?, which also lists disagreeing values ("Says 15 March"). A city row has
-**On the map**, which opens the [Map](#map) centred on that city.
+**On the map**, which opens the [Map](#map) centred on that city. The **Lives in** row is where
+the person lives as [Where people live](#where-people-live) combines it, with its tier and source;
+tapping it opens the location picker.
 
 ### From Google Photos
 
@@ -494,10 +499,12 @@ they are part of hub search (see [In search](#in-search)).
 
 A world map of where people live.
 
-- **Data.** Each person's places are their card addresses: the city on a card is matched to the
-  on-device [gazetteer](#the-gazetteer), else a city from a fact. The city's centroid places
-  them, unless [exact addresses](#exact-addresses) are on and found the street address, in which
-  case closer zooms show them at that point.
+- **Data.** Each person is placed where they live, as [Where people live](#where-people-live)
+  works it out from every location source: a card address matched to the on-device
+  [gazetteer](#the-gazetteer) (at its street address on closer zooms when
+  [exact addresses](#exact-addresses) found it), their GitHub profile, their phone number's area
+  or country code, their photos, the places they shared, and the user's own choice. Everyone with
+  a place is on the map, drawn by how certain the place is.
 - **The map.** OpenStreetMap raster tiles, as location messages draw them (see
   [chat-networks.md](chat-networks.md#maps)): pan with a drag and zoom with a pinch or a double tap,
   from the whole world to a street. **Zoom is smooth**: a pinch zooms by any fraction around the
@@ -542,6 +549,9 @@ A world map of where people live.
   translucent surface that follows the light or dark theme, top to bottom:
   - **Photos**: shows or hides the photos (see [Layers](#layers)); tinted in the theme's primary
     container colour while on;
+  - **Guesses**: shows or hides the people whose place is only a guess (see
+    [Where people live](#where-people-live)); on by default, tinted the same way while on, and
+    remembered for the next time the Map opens;
   - **Search**: shows the place search field at the top of the map, focused with the keyboard
     open, ready to type; it finds a city, region or
     country ("Portugal") and moves the map there. The field is hidden otherwise and closes with its
@@ -557,12 +567,90 @@ A world map of where people live.
   - **Share**: see [Sharing a picture](#sharing-a-picture).
   The stack stays inside the map, clear of the system bars and the rail, with tap targets of at
   least 48 dp.
-- People whose place the gazetteer does not know are left off the map without a notice.
+- People with no place from any source, or whose only place the gazetteer does not know, are left
+  off the map without a notice.
 - **On the map**, from a profile's city row, opens the map centred on that city at city zoom.
 - **Returning keeps your place.** Opening a profile from the map and coming back restores the map
   exactly as it was: centre, zoom, the search field and its text, and an open people sheet. The
   map only starts afresh when it is opened again from the rail or from a profile's city (closing
   the map forgets it).
+
+### Where people live
+
+Where a person lives is worked out from every **location source** Graph has. Each source gives
+**candidates**: a place, its **precision**, a **certainty** from 0 to 1, the evidence in words and
+the source. The candidates are then combined into one place per person with one certainty.
+
+- **Precision** is how fine the place is: **exact** (a street address that was geocoded), **city**,
+  **region** (a state, province or the gazetteer's first-level division) or **country**. A city,
+  region or country is placed at its gazetteer point: the city's own point, the
+  population-weighted centre of the region's places, or the country's most populous place.
+- **Candidates**, each only while its source's switch is on and only for a person Graph places
+  (below):
+
+  | Candidate | Source | Precision | Certainty | Evidence |
+  |---|---|---|---|---|
+  | A place the user chose in the picker (a candidate, or **Custom**) | The user | As chosen | 1 | "You chose it" |
+  | A contact card address | Phone contacts | Exact when geocoded, else city (region or country when the card has only those) | 0.95 | "Phone contact card 'Alice'" |
+  | A city the user accepted from photos | Google Photos | City | 1 | "You accepted it, from your Google Photos" |
+  | "Probably lives in", from photo days (see [google-photos.md](google-photos.md#where-they-probably-live)) | Google Photos | City | 0.6 | "In 18 photos on 9 days across 5 months, from your Google Photos" |
+  | **Most seen in**: the city with the most of their photo days, when "Probably lives in" does not qualify | Google Photos | City | 0.2, plus 0.05 per further month it spans, at most 0.45 | "Most photos with you are in Vienna: 6 days across 3 months" |
+  | A move they wrote about ("I moved to Lisbon", see [Facts from text](#facts-from-text)) | Facts from your messages or emails | City | 0.6 | "She wrote it on WhatsApp · 2 Dec" |
+  | Their GitHub profile's location | GitHub people | City, region or country, as it matches | 0.6 for a city, 0.5 for a region or country | "From their GitHub profile" |
+  | The location a LinkedIn identity carries, when a connector or import holds one | Places on profiles | As it matches | 0.6 for a city, 0.5 otherwise | "From their LinkedIn profile" |
+  | A phone number's North American area code, by libphonenumber's offline prefix data | Places from phone numbers | City when the prefix names one ("Ottawa, ON"), else region | 0.3 for a city, 0.35 for a region | "Area code 613" |
+  | Any phone number's country code | Places from phone numbers | Country | 0.4 | "Country code +421" |
+  | Live and static locations the person sent in a chat in the last 2 years, matched to the nearest gazetteer city within 50 km | Shared locations | City | 0.25, or 0.4 when sent on 2 or more days | "Shared a location in Lisbon · 2 Dec" |
+  | Phone calendar events with a location that the person attended with the user | Phone calendar | City | 0.15, plus 0.1 per further event in that city, at most 0.45 | "At 2 events with you in Lisbon" |
+  | A place another extractor found, such as an email signature's city or address (a `located_in` claim) | The extractor's own source | As found | The claim's confidence | The claim's evidence |
+
+  The same place from one kind of candidate is one candidate, so many photos or events in one city
+  count once, with their number in the evidence. Tracking trips are not a source: a booking has no
+  person it is shared with.
+- **Combining.** Two candidates **agree** when the coarser one contains the finer: the same
+  country, the same region of that country, or cities (and exact points) within 50 km of each
+  other. Each candidate's **support** combines its own certainty with the others' as independent
+  evidence (1 − the product of 1 − certainty): a candidate that agrees at the same or a finer
+  precision counts in full, a coarser one that agrees counts half, and one that disagrees at the
+  same or a coarser precision takes away half its certainty. Each candidate is scored by its
+  support times its precision's weight (exact 1, city 0.9, region 0.6, country 0.4), so a likely
+  city beats a certain country. The highest score is the person's **place**; on a tie, the finer
+  place, then the higher certainty. Its support is the place's certainty.
+- **Tiers.** The certainty reads as one of three words: **certain** (0.85 or more), **likely**
+  (0.5 or more) or **guess** (below 0.5). A card address is certain on its own; GitHub or a photo
+  home is likely; a phone's area or country code alone is a guess. Agreeing sources lift a place: a
+  GitHub city in the region of the person's area code is likelier than either alone.
+- **The user's word wins.** A place the user chose is the person's place with certainty 1 whatever
+  the sources say. **Confirm** on a guess or likely place chooses it, so it becomes certain.
+  **Automatic** forgets the choice. Choices are the user's ops (`location`), kept by the person's
+  identities so they follow merges.
+- **Never over a real address.** With a contact card address, no other source can place the
+  person elsewhere: only the user's own choice can.
+- **Who is placed.** Everyone Graph shows on a profile (see [On the profile](#on-the-profile)):
+  people with a conversation or a card, Google Photos names, and GitHub co-contributors and
+  teammates. The rest of the `directory` tier, the user and people hidden from Graph are never
+  placed.
+- **On the map**, everyone with a place is drawn, styled by tier:
+  - **certain**: the face as it is (a pin at an exact address on closer zooms);
+  - **likely**: the face with a dashed ring;
+  - **guess**: the face slightly faded inside a wide, soft halo.
+
+  A region or country place is drawn at its point like a city, with the same styling, and the
+  [Guesses](#map) button hides the guesses. A shared picture of the Map shows people at their city
+  or coarser place, never an exact one.
+- **On the profile**, About's **Lives in** row shows the place, its tier and its source ("Ottawa ·
+  likely · From their GitHub profile"). Tapping it opens the **location picker**, a sheet like
+  [Choose photo](views.md#choose-photo):
+  - **Automatic**, first: the combined place and its tier, checked while no choice is stored;
+  - one row per candidate, best first: the place, its precision and tier in words ("City ·
+    likely"), and its evidence; tapping one chooses it, and the chosen one is checked;
+  - **Custom**: a search field that finds a city, region or country as the Map's search does, and
+    **Pick on the map**, which opens the Map in picking mode (a crosshair in the middle and **Use
+    this place**, which keeps the nearest gazetteer city to the crosshair, else the country);
+  - while the place is a guess or likely and not the user's, **Confirm** under the sheet's title.
+
+  The row keeps **On the map** and **Directions**; Directions to a place coarser than an exact
+  address says "Approximate".
 
 ### Layers
 
@@ -617,8 +705,8 @@ context, so the layers merge instead of piling up.
   - **photos**: rounded-square thumbnails, smaller than faces (22 dp zoomed out, growing to 32 dp
     from zoom 15), slightly translucent at low zoom (80% opaque up to zoom 8, fully opaque from
     zoom 12), with a hairline edge in the surface colour and a subtle shadow;
-  - **an inferred home** (google-photos.md "Where they probably live"): a dashed ring around the
-    face;
+  - **a likely place** (see [Where people live](#where-people-live)): a dashed ring around the
+    face; **a guess**: the face slightly faded inside a wide, soft halo;
   - **a live location**: a pulsing ring (see location-sharing.md).
 - A shared picture of the Map shows people only, each at their city: never photos, live rings or
   exact homes, so a picture never says where someone lives.
@@ -670,14 +758,15 @@ Places open in the device's maps app, which the user chooses; `most` hands over 
 intent and sends nothing anywhere itself.
 
 - **A person's card.** Tapping a face on the Map, or a live ring, opens a small card: the picture,
-  the name, the address (or "Probably lives in Vienna", or "Live · updated 2 min ago"), and
+  the name, the address (or the place and its tier, "Vienna · likely", or "Live · updated 2 min ago"), and
   **Directions**, **Open in maps** and **Profile**. The people sheets of a cluster and of a
   combined cluster have **Directions** on each row.
-- **The profile.** The address row (and a city row), the inferred home and each Places row in About
+- **The profile.** The address row (and a city row), the Lives in row and each Places row in About
   have **Directions** beside **On the map**.
 - **Where to.** The card's address as written when there is one (the exact address when it was
-  found), else the point; a live location goes to its current point. An inferred home ("Probably
-  lives in") goes to its city and says "Approximate: city only".
+  found), else the point; a live location goes to its current point. A place that is not a card
+  address (see [Where people live](#where-people-live)) goes to its point and says "Approximate:
+  city only" (or "region only", "country only").
 - **Open in maps** sends `geo:0,0?q=<address>`, or `geo:0,0?q=<lat>,<lng>(<name>)` when there is
   no address, so any maps app can show it.
 - **Directions** opens Google Maps' navigation (`google.navigation:q=…`) when Google Maps is

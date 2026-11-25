@@ -890,9 +890,11 @@ the photo index may say where they probably live:
   the profile and on the Map); **Not right** dismisses it for that city. Both are the user's
   decisions, kept in `graph.db` by the person's identity. An inferred city never replaces an address
   from a contact card or anything else.
-- On the [Map](graph.md#map), a person with no other place shows at the inferred city with a
-  distinct "inferred" marker (a dashed ring around their face) until the user accepts or dismisses
-  it.
+- It is one of the candidates for where the person lives (see
+  [graph.md](graph.md#where-people-live)), likely on its own; on the [Map](graph.md#map) a likely
+  place has a dashed ring around the face. Accepting it makes it certain.
+- When no city qualifies, the city with the most of their photo days is a weaker candidate, **Most
+  seen in**, a guess unless other sources agree.
 
 ## Later steps
 

@@ -28,6 +28,7 @@ type claim struct {
 	value      map[string]any
 	qualifiers map[string]any
 	method     string
+	confidence float64
 	sources    []string
 	refs       []string
 	observed   int64 // the newest supporting observation
@@ -57,7 +58,7 @@ func (g *Graph) activeClaims(ctx context.Context, predicates []string, anchors [
 	if err != nil {
 		return nil, err
 	}
-	q := `SELECT c.id, e.key, c.predicate, c.value, c.qualifiers, c.method, o.source, o.source_ref, o.observed_ts
+	q := `SELECT c.id, e.key, c.predicate, c.value, c.qualifiers, c.method, c.confidence, o.source, o.source_ref, o.observed_ts
 		FROM g_claim c JOIN g_entity e ON e.id = c.subject
 		JOIN g_claim_evidence ev ON ev.claim_id = c.id AND ev.role = 'supports'
 		JOIN g_observation o ON o.id = ev.observation_id
@@ -86,12 +87,13 @@ func (g *Graph) activeClaims(ctx context.Context, predicates []string, anchors [
 	for rows.Next() {
 		var id, ts int64
 		var subject, pred, value, quals, method, source, ref string
-		if err = rows.Scan(&id, &subject, &pred, &value, &quals, &method, &source, &ref, &ts); err != nil {
+		var confidence float64
+		if err = rows.Scan(&id, &subject, &pred, &value, &quals, &method, &confidence, &source, &ref, &ts); err != nil {
 			return nil, err
 		}
 		c := byID[id]
 		if c == nil {
-			c = &claim{id: id, subject: subject, predicate: pred, method: method}
+			c = &claim{id: id, subject: subject, predicate: pred, method: method, confidence: confidence}
 			_ = json.Unmarshal([]byte(value), &c.value)
 			_ = json.Unmarshal([]byte(quals), &c.qualifiers)
 			byID[id] = c
