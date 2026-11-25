@@ -106,7 +106,44 @@ func init() {
 		AdjustLoginStep: adjustGoogleChatStep,
 		AdjustBridge:    adjustGoogleChatBridge,
 		CookieDesktop:   GoogleChatDesktop,
+		CookieAccounts:  GoogleChatAccounts,
 	})
+}
+
+// GoogleChatAccountProbe lists the Google accounts signed in to the login browser, by their /u/N
+// index, from each chat.google.com/u/N/ page's own data (its "oPEP7c" entry holds the account's
+// address **[unverified]**). It runs only on chat.google.com, where those pages are same-origin, and
+// stops at the first index Google redirects away from or repeats.
+const GoogleChatAccountProbe = `(async function () {
+  if (location.host !== 'chat.google.com') return {accounts: []};
+  var m = location.pathname.match(/^\/u\/(\d+)(\/|$)/);
+  var current = m ? m[1] : '0';
+  var seen = {}, out = [];
+  for (var i = 0; i < 6; i++) {
+    var r;
+    try { r = await fetch('/u/' + i + '/', {credentials: 'include'}); } catch (e) { break; }
+    if (!r.ok || r.url.indexOf('://chat.google.com/u/' + i + '/') < 0) break;
+    var t = await r.text();
+    var e = t.match(/"oPEP7c":"((?:[^"\\]|\\.)*)"/);
+    if (!e) break;
+    var email = JSON.parse('"' + e[1] + '"');
+    if (seen[email]) break;
+    seen[email] = true;
+    out.push({index: String(i), email: email});
+  }
+  return {accounts: out, current: current};
+})()`
+
+// GoogleChatAccounts is how the browser step confirms the account. The connector always talks to
+// chat.google.com/u/0 (account 0, the first signed in): its API, event stream and token URLs are
+// fixed to /u/0. So the step runs in its own web view profile, where the user signs in to only the
+// account they mean, and picking another account signs that profile out and back in to only it.
+var GoogleChatAccounts = &AccountPicker{
+	Probe:          GoogleChatAccountProbe,
+	UsableIndex:    "0",
+	SwitchURL:      "https://accounts.google.com/Logout?continue=",
+	SwitchContinue: GoogleChatSignInURL + "&Email={email}",
+	Isolated:       true,
 }
 
 func adjustGoogleChatStep(step *bridgev2.LoginStep) {

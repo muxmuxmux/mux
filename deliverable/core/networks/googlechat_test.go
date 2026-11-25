@@ -172,6 +172,15 @@ func TestGoogleChatCookieStep(t *testing.T) {
 	if app.MatchString("Chat with Alice Example") {
 		t.Error("an ordinary chat page counts as the app page")
 	}
+
+	// The connector reads only /u/0, so the account picker allows only index 0, isolates the step and
+	// signs the login browser in to only the picked account otherwise.
+	a := n.CookieAccounts
+	if a == nil || a.UsableIndex != "0" || !a.Isolated || !strings.HasPrefix(a.SwitchURL, "https://accounts.google.com/Logout?continue=") ||
+		!strings.HasPrefix(a.SwitchContinue, GoogleChatSignInURL) || !strings.Contains(a.SwitchContinue, "{email}") ||
+		!strings.Contains(a.Probe, "oPEP7c") || !strings.Contains(a.Probe, "'/u/' + i + '/'") {
+		t.Errorf("account picker = %+v", a)
+	}
 }
 
 // fakeCookieLogin records what the paste flow hands to the connector's cookie login.

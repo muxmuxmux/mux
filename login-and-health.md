@@ -97,9 +97,17 @@ The login UI renders every part of a step that `most`'s connectors use:
   in LINE on this device** for LINE's `https://line.me/` login link.
 - The webview ignores links to app schemes such as `intent:`, `linkedin:`, `slack:`, `reddit:`, `discord:`, `twitter:` or `instagram:`, which would otherwise
   replace the sign-in page with an error page.
-- The webview fills its space and lays pages out with its real height. A webview sized to its
-  content lays pages out with a viewport height of 0, so a page sized by `100vh` or `100dvh` shows
-  only its background, which is what LinkedIn's sign-in page did.
+- **The login browser** takes the whole screen in its own full-screen window over the login
+  screen, edge to edge inside the system bars, with Cancel, the page's address and Reload above the
+  page and the count of login values and Continue below it. The webview has a fixed full size and
+  no scrolling parent, so the page itself scrolls and zooms. It follows the screen when the phone
+  rotates and keeps its page and sign-in, because the activity handles rotation itself. The
+  keyboard pushes the page up rather than covering the field being typed in. Back goes back a page
+  in the webview, and leaves the login only from its first page. Hidden steps, which finish a login
+  in the background, keep a 1-pixel webview on the login screen.
+- The webview lays pages out with its real height. A webview sized to its content lays pages out
+  with a viewport height of 0, so a page sized by `100vh` or `100dvh` shows only its background,
+  which is what LinkedIn's sign-in page did.
 - The webview never sends the `X-Requested-With` header naming the app.
 - Above the webview, a line shows the page's address with a Reload button, so a blank page is not a
   dead end. When the step asks for a desktop user agent, a switch also reloads the sign-in page as
@@ -108,14 +116,44 @@ The login UI renders every part of a step that `most`'s connectors use:
 - A cookie step shows `most`'s own one-line hint above the webview instead of the connector's
   instructions, which bridges write for pasting cookies by hand. A network's warning is shown there
   too, such as Google Chat's that the session is the whole Google account's.
-- A cookie step is submitted once every required field has a value and the page URL matches
-  `wait_for_url_pattern`. The user can also submit it by hand once every required field is present.
+- **A cookie step never submits by itself.** Once every required field has a value and the page URL
+  matches `wait_for_url_pattern`, it stops and asks (see [Confirming the account](#confirming-the-account)).
+  Continue, once every required field is present, asks the same way. This holds for every network
+  with a cookie step: Messenger, Instagram, LinkedIn, Slack, Reddit, Discord, X, Google Chat,
+  Matrix single sign-on, and Outlook's sign-in.
 - A step is submitted once at a time. While a submit is in flight, Continue is off and a second
   submit is ignored. A submit that waited while another one finished the login gets that success
   rather than running again, and an attempt that fails after the login moved on or succeeded shows
   no error.
 - When a phone site leaves required values missing, a note under the count suggests the desktop
   site.
+
+### Confirming the account
+
+A cookie step ends with a confirmation over the page: "Use this <network> account?", naming the
+account the page is signed in to, with **Confirm** and **Cancel**.
+
+- The account is found by the network's probe, a script run in the page, where the network has one
+  (Google Chat's reads each signed-in Google account's address from its `chat.google.com/u/N/`
+  page). Its result is shown only in this dialog: it is never logged, never sent to the core and
+  never stored. A network without a probe, or a probe that finds nothing, says that `most` couldn't
+  tell which account it is and asks the user to check that the page shows the account they mean.
+- **Several accounts:** when the probe finds more than one signed-in account, the dialog lists them,
+  with the one the page shows preselected, and the user picks one before Confirm. A network whose
+  connector can use only one of them says so: Google Chat's connector always talks to the first
+  account signed in (`/u/0`), so picking another one makes Confirm sign the login browser out and
+  load Google's sign-in for only that account, prefilled with its address. After signing in again it
+  is the only account, and so the one the bridge uses. Other networks have no picker: Slack's cookie
+  step already reads the token of the workspace the page has open, and Discord, X, Reddit, LinkedIn
+  and the Meta networks sign the browser in to one account at a time.
+- **Cancel** closes the dialog and keeps the page, so the user can switch accounts on it; the same
+  values are not asked about again, and changed ones are. Cancel above the page leaves the login.
+- **Confirm** submits the values once. If the network refuses them, the error shows and Continue
+  can confirm again.
+- A network can run its step in its own webview profile (Google Chat does), so it starts signed out
+  and holds none of the sign-ins of the user's other steps or in-app browsers, and its cookies are
+  cleared from that profile when the step closes. Without the webview's profile support, it shares
+  the login browser's cookies, and its account switch signs the login browser out of Google.
 
 ## Login errors
 
