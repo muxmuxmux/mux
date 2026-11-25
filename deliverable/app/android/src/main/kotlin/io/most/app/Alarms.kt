@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import io.most.shared.AlarmKind
+import io.most.shared.alarmKind
+import io.most.shared.exactAlarmsLost
 import io.most.shared.long
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,22 +42,31 @@ object Alarms {
         }
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         val pi = pending(context)
-        if (dueTs <= 0) {
-            am.cancel(pi)
-            return
+        val exactAllowed = exactAllowed(context)
+        if (exactAlarmsLost(exact, exactAllowed)) {
+            // Settings → Notifications shows the Exact alarms warning (apps.md).
+            Log.w(TAG, "Exact alarms are not allowed; setting an inexact alarm")
         }
         try {
-            if (!exact) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueTs, pi)
-            } else if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueTs, pi)
-            } else {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueTs, pi)
+            when (alarmKind(dueTs, exact, exactAllowed)) {
+                AlarmKind.Cancel -> am.cancel(pi)
+                AlarmKind.Exact -> am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueTs, pi)
+                AlarmKind.Inexact -> am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueTs, pi)
             }
         } catch (e: SecurityException) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, dueTs, pi)
         }
     }
+
+    /** Whether Android lets most set exact alarms (always before Android 12). */
+    fun exactAllowed(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() != false
+
+    /**
+     * The clock was set, the time zone changed or exact alarms became allowed: fire what is now due
+     * and set the alarm again, even for the same time.
+     */
+    fun rearm(context: Context) = tick(context)
 
     /** The alarm last set, as (due time, exact); null after it fired or before the first one. */
     private var armed: Pair<Long, Boolean>? = null
