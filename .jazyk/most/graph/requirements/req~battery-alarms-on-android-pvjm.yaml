@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-alarms-on-android-pvjm
+statement: Each time the wake policy's outcome changes, the core logs it at info as "Wake policy" with level, interval, exactness, poll mode, active signals, muted account count and the reasons.
+entities:
+- ent:core
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/alarms-on-android
+  quote: 'The core logs the policy''s outcome at info ("Wake policy": level, interval, exactness, poll mode, active signals, muted account count and the reasons) each time it changes'

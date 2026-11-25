@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-alarms-on-android-mb7h
+statement: The Android app sets the alarm only when the announced time or exactness differs from the alarm it holds, or after that alarm fired, so the phone holds one alarm.
+entities:
+- ent:android-app
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/alarms-on-android
+  quote: The app sets the alarm only when the time or exactness differs from the alarm it holds (or after it fired), so the phone holds one alarm.

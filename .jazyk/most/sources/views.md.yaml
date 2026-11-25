@@ -2819,9 +2819,10 @@ sections:
 
       The groups, in order, and what each page holds:
 
-      - **Accounts:** the [Accounts page](login-and-health.md#accounts-page): the accounts that need
-        attention, every account as one row in its network group, any inline issues, **Add an account**
-        (with the phone calendar and call history sources), and each account's and network's settings.
+      - **Accounts:** the [Accounts page](login-and-health.md#accounts-page): one folding row per network
+        with its accounts under it (a network with a problem open, with the fix on the account's row), any
+        inline issues, **Add an account** (with the phone calendar and call history sources), and each
+        account's and network's settings.
       - **Notifications:** the [notification settings](#notification-settings) page: everything that
         decides what notifies, on one page.
       - **Messaging:**
@@ -2877,7 +2878,7 @@ sections:
         across restarts.
       - **Logs:** the Logs screen, which also holds the debug level.
       - **About:** the app's name and what it is, and its licences (see [About](#about)).
-    hash: 44ab494976fa7e28
+    hash: 33d3d18787643fff
   /views/settings/where-the-old-menu-items-went:
     title: Where the old menu items went
     kind: heading

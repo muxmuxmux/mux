@@ -369,6 +369,10 @@ coverage:
     state: covered
     note: Opening sentence (wake-ups cost battery) is motivation; req:battery-axc2 (wake policy in core), req:battery-29pa (policy decides per kind with reason), req:battery-zt84 (Settings screen shows policy).
     claimedBy: g4
+  /battery/alarms-on-android:
+    state: covered
+    note: 'Each bullet extracted: exact alarm (4fpx), inexact alarm (5rp8), 4/7 timing (ysxb), counting from last check (fz0k), One UI unverified (qnmw), exact before inexact (hqdh), early check (yf6e), announcements (41x1), single alarm (mb7h), wake policy log (pvjm), device state log (fn2r), timers.next exact (bhgs), Doze limits (r48j).'
+    claimedBy: g18
   /battery/inputs:
     state: covered
     note: 'Lead-in: req:battery-inputs-2j3g. Table rows: 41k0, z2st, y0y3, 6p4c, x79x, yqq7, 8kn1, mqxk, 9aye, 83kf, 2n17, kq56. Closing paragraph: 2ky3, 9f63. Table header and separator lines state nothing beyond the rows.'
@@ -377,10 +381,18 @@ coverage:
     state: covered
     note: req:battery-kinds-of-wake-up-0dpe (three kinds), -ga91 (exact schedules), -dy9c (connection check), -wmtp (polls).
     claimedBy: g4
+  /battery/nearby-features-after-leaving-the-app:
+    state: covered
+    note: Features not stopping (b735), shared signal (msz1), visible turns on (frrz), grace start (05fr), cancel/stop (eq5v), grace setting (tpn5), no own timer / core applies (1sj9), nearby.visible published (s32f), wall clock (268h), touches only these features (6ss0), nearby_reason (dcbj).
+    claimedBy: g18
   /battery/settings:
     state: covered
     note: 'Preference scope: req:battery-settings-g7vq; Wake-ups slider: pznq; Instant: ttrk; Balanced: vjz7; Battery saver: c61v; Longest interval: zvrw; Night: ya1z; Keep nearby features: 0af3 (its continuation line is only a cross-reference link).'
     claimedBy: g10
+  /battery/stretched-checks-and-telegram:
+    state: covered
+    note: Lead-in trade-off (nd16), reconnect (jerw), catch-up (ahs0), dedup (0sb1), under-an-hour notify (8x3k), up to one interval late (9cgh), screen-on wake check (mv7x), reconnect cost (bc8g). The "see chat-networks.md" links are navigation.
+    claimedBy: g18
   /battery/the-cap:
     state: covered
     note: req:battery-the-cap-7nyw (10-minute cap or lower Longest interval), req:battery-the-cap-7xqs (dropped connection catches up within cap).

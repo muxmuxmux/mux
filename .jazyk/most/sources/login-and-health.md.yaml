@@ -53,33 +53,37 @@ sections:
       ## Accounts page
 
       The Accounts page (reached from Settings → Accounts, the hub's "…" menu and the channel rail's **+**)
-      is a short list that scans at a glance: one tight row per account, grouped like the channel rail.
+      is a short list that scans at a glance: one folding row per network that has accounts, with its
+      accounts under it.
 
-      - **One row per account**, about 56 dp, with no card around it: the network's logo, the account's
-        name (the user's label, else the network's account name or handle), a short status (a green,
-        amber, red or grey dot and a few words, such as "Connected", "Reconnecting" or "Logged out by the
-        network"), and a chevron. Tapping the row opens the account's settings, which also link to the
-        network's settings; Google Photos opens its own page (see
-        [google-photos.md](google-photos.md#on-the-accounts-page)).
-      - **Groups** follow the rail's network groups, in its order: Phone (call history, phone contacts,
-        scanned codes and calendars), Chats, Social, Email, GitHub, Nearby, then Photos and Tracking. Each
-        is a section header with its count ("Chats · 7") and a summary dot: red while one of its accounts
-        [needs attention](#needs-attention), amber while one is connecting, otherwise green (grey when
-        every account in it is). Tapping the header folds or unfolds the group. A group with an account
-        that needs attention starts unfolded, the others folded; the user's choice for each group is
-        remembered.
-      - **Needs attention** is pinned above every group while any account needs it: "Needs attention ·
-        2", then each of those accounts' rows with its one-tap fix in place of the chevron (**Log in
-        again**, **Reconnect**, **Use phone contacts**, **Sign in again**). Those accounts also stay in
-        their group, red. The count is the same as the hub's **Accounts** badge.
-      - **Add an account** is a folded section at the bottom, also opened by the **+** in the top bar. It
-        lists every network one signs in to (one with an account already adds another), then Bitchat,
-        LocalSend, KDE Connect, Google Photos (Takeout exports) and Tracking while they have no account,
-        and the phone's own sources to opt in to (call history, Quick Share arrivals, phone calendar).
-        Tapping a network opens its sign-in methods; Google Photos starts the guided export setup.
-        Networks without an account never mix with the real accounts.
+      - **One row per network** with accounts, about 56 dp, with no card around it: the network's logo,
+        its name with the number of its accounts ("Gmail · 3"), and a chevron. While one of its accounts
+        is red or amber it also shows a dot in the worst of those colours (red wins); a network whose
+        accounts are all fine shows no dot. Networks follow the rail's group order (Phone, Chats, Social,
+        Email, GitHub, Nearby, then Photos and Tracking), and by name within it.
+      - **Its accounts sit under it, folded by default.** Tapping the network's row opens or folds it.
+        When the page loads, a network with a red or amber account is open; any other keeps the user's
+        last choice for it, folded until the user opens it. A tap during the visit can fold a network with
+        a problem too.
+      - **One row per account** under its network, about 56 dp: the network's logo, the account's name
+        (the user's label, else the network's account name or handle), a few words of status ("Connected",
+        "Reconnecting", "Logged out by the network") and a chevron. Only a red or amber account shows a
+        dot; a red one, which [needs attention](#needs-attention), carries its one-tap fix in place of the
+        chevron (**Log in again**, **Reconnect**, **Use phone contacts**, **Sign in again**). Problems are
+        not gathered into a section of their own: each stays under its network. Tapping the row opens the
+        account's settings, whose top bar links to the network's settings; Google Photos opens its own
+        page (see [google-photos.md](google-photos.md#on-the-accounts-page)).
+      - **An open network ends with "+ Add another <network> account"**, which opens its sign-in methods,
+        for the networks one signs in to. Sources with one account at most (Bitchat, LocalSend, KDE
+        Connect, Google Photos, Tracking, the phone's own) have no such row.
+      - **Add an account** is a folded section at the bottom, also reached with the **+** in the top bar.
+        It lists only what has no account yet: the networks one signs in to, then Bitchat, LocalSend, KDE
+        Connect, Google Photos (Takeout exports) and Tracking, and the phone's own sources to opt in to
+        (call history, Quick Share arrivals, phone calendar). Tapping a network opens its sign-in methods;
+        Google Photos starts the guided export setup. A network without an account is never in the list
+        above.
       - **Search**: once there are more than 8 accounts, a small field above the list filters them by
-        name, label or network, and unfolds every group with a match.
+        name, label or network, and opens every network with a match.
       - **Google Photos sign-in.** When a new export waits because Google wants a new sign-in (the stored
         session expired, or Google asks for the password again), the Google Photos account is in the usual
         red "needs sign-in" state with **Sign in again**, which opens the Takeout browser at Google's
@@ -95,7 +99,7 @@ sections:
           button that opens the setting that fixes it. Nothing shows while every check passes.
       - The page uses the theme's colours in light and dark, and fits a 360 dp wide phone without
         horizontal scrolling: long names end in an ellipsis.
-    hash: bb13f84097d19a37
+    hash: 88244e57bf97cc23
   /login-and-health/accounts-page/account-settings:
     title: Account settings
     kind: heading
@@ -513,7 +517,8 @@ sections:
       An account **needs attention** when the user has to act for it to work again. The core decides it,
       one rule for every screen, and sends it with the account: a reason in a few words and the one fix
       the row offers. The hub's "…" dot and its **Accounts** count (see
-      [views.md](views.md#failing-accounts)) and the Accounts page's red rows all show the same accounts.
+      [views.md](views.md#failing-accounts)) and the Accounts page's red rows all show the same accounts;
+      a network with one opens when the page loads, so none is hidden.
 
       - **Logged out** or **logged out by the network**: fix **Log in again**.
       - **Error**: fix **Reconnect**, where the account can reconnect.
@@ -530,7 +535,7 @@ sections:
       never logged in that reports itself not set up, never needs attention. A short reconnect, a green
       badge and a grey one (IRC paused) do not either. Each time the set changes, the log lists the
       accounts that need attention by account ID, network and reason code.
-    hash: a244b3079ef36f8d
+    hash: 843633ff7d51c92b
   /login-and-health/several-accounts-per-network:
     title: Several accounts per network
     kind: heading

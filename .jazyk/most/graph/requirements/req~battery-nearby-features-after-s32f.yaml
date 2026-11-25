@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-nearby-features-after-s32f
+statement: The core publishes `nearby.visible` (`visible`) for the platform, which runs Bitchat's radio and the multicast lock for Bonjour from it.
+entities:
+- ent:core
+- ent:android-app
+- ent:bitchat
+sources:
+- doc: battery.md
+  section: /battery/nearby-features-after-leaving-the-app
+  quote: and publishes `nearby.visible` (`visible`) for the platform, which runs Bitchat's radio and the multicast lock for Bonjour from it.

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-alarms-on-android-hqdh
+statement: When an exact schedule falls before the inexact alarm's latest delivery, the core sets the exact alarm for it instead of the inexact one.
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/alarms-on-android
+  quote: When an exact schedule falls before the inexact alarm's latest delivery, the core sets the exact alarm for it instead.

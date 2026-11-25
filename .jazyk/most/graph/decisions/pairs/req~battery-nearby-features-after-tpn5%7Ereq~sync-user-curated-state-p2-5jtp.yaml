@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:battery-nearby-features-after-tpn5~req:sync-user-curated-state-p2-5jtp
+verdict: consistent
+statements:
+  req:battery-nearby-features-after-tpn5: f09cda834e001e7f
+  req:sync-user-curated-state-p2-5jtp: 48361c87b3139d62

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-stretched-checks-and-jerw
+statement: At the next check after a drop, the unanswered ping makes the connection reconnect with a fresh client.
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/stretched-checks-and-telegram
+  quote: At the next check the ping goes unanswered and the connection reconnects with a fresh client

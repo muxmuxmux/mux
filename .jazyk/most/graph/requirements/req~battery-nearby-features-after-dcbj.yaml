@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-nearby-features-after-dcbj
+statement: The wake policy's decision carries the nearby grace as `nearby_reason` (such as "App closed 1 min ago → nearby features stop in 2 min") and as the `nearby` factor.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/nearby-features-after-leaving-the-app
+  quote: The policy's decision carries the grace as `nearby_reason`, such as "App closed 1 min ago → nearby features stop in 2 min", and as the `nearby` factor.

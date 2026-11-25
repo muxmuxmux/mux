@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-nearby-features-after-msz1
+statement: These nearby features follow one shared signal, nearby visible, kept in the core.
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/nearby-features-after-leaving-the-app
+  quote: 'They follow one shared signal, **nearby visible**, kept in the core:'
