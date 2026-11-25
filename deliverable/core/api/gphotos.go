@@ -48,6 +48,10 @@ type gphotosRuntime struct {
 	transport http.RoundTripper
 	// sweeping is set once the hourly sweep of expired Takeout sign-ins runs.
 	sweeping bool
+	// autoPending is set while a look at new exports is due.
+	autoPending bool
+	// autoMu runs one look at new exports at a time.
+	autoMu sync.Mutex
 }
 
 type gphotosJob struct {
@@ -239,6 +243,10 @@ func (c *Core) gphotosWorker() {
 		if p != nil {
 			ev = ev.Int64("part", p.ID).Str("origin", p.Origin).Int("index", p.Index).Str("state", p.State).
 				Int64("bytes", p.Bytes).Int64("size", p.Size).Int("attempts", p.Attempts)
+			if p.Mode != "" {
+				// How a download was read, and what it fetched against the part's size.
+				ev = ev.Str("mode", p.Mode).Int64("fetched", p.Fetched)
+			}
 		}
 		// Key names only, never values: what the export carries that the parser does not read.
 		var unknown []string
@@ -319,6 +327,7 @@ func (c *Core) recoverGPhotos() {
 		}
 	}
 	c.gphotosResume()
+	go c.gphotosAutoStart()
 	c.gphotos.mu.Lock()
 	start := !c.gphotos.sweeping
 	c.gphotos.sweeping = true
@@ -355,9 +364,48 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		busy, waiting := len(c.gphotos.running) > 0, len(c.gphotos.queue)
 		c.gphotos.mu.Unlock()
 		devTotal, devGeo, devUnread, _ := gphotos.DeviceStats(c.ctx, c.Store)
-		return map[string]any{"stats": stats, "parts": parts, "exports": exports, "settings": c.gphotosSettings(),
+		out := map[string]any{"stats": stats, "parts": parts, "exports": exports, "settings": c.gphotosSettings(),
 			"device":  map[string]int{"total": devTotal, "with_place": devGeo, "place_unread": devUnread},
-			"metered": c.gphotos.net.Metered(), "busy": busy, "waiting": waiting}, ok, nil
+			"metered": c.gphotos.net.Metered(), "busy": busy, "waiting": waiting}
+		for k, v := range c.gphotosStatusExtras() {
+			out[k] = v
+		}
+		return out, ok, nil
+
+	case "gphotos.session.save":
+		// The Takeout browser's session after Setup (setup) or a sign-in.
+		p, err := parse[struct {
+			Cookies   map[string]string `json:"cookies"`
+			AuthUser  *int              `json:"authuser"`
+			UserAgent string            `json:"user_agent"`
+			Account   string            `json:"account"`
+			Setup     bool              `json:"setup"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err := c.gphotosSaveSession(p.Cookies, p.AuthUser, p.UserAgent, p.Account, p.Setup); err != nil {
+			return nil, ok, err
+		}
+		c.publish(map[string]any{"type": "gphotos.changed"})
+		return map[string]bool{"saved": true}, ok, nil
+
+	case "gphotos.signout":
+		// Sign out: the stored session goes; new exports wait for the next sign-in.
+		c.gphotosSignOut()
+		c.publish(map[string]any{"type": "gphotos.changed"})
+		return map[string]bool{"signed_out": true}, ok, nil
+
+	case "gphotos.tgz_tip.dismiss":
+		// The .zip hint is shown once; closing it keeps it closed.
+		_ = c.Store.SetPref(c.ctx, gphotosScope, gphotos.TgzTipKey, "dismissed")
+		c.publish(map[string]any{"type": "gphotos.changed"})
+		return map[string]bool{"dismissed": true}, ok, nil
+
+	case "gphotos.schedule.dismiss":
+		_ = c.Store.SetPref(c.ctx, gphotosScope, gphotosScheduleEnded, "")
+		c.publish(map[string]any{"type": "gphotos.changed"})
+		return map[string]bool{"dismissed": true}, ok, nil
 
 	case "gphotos.download":
 		p, err := parse[gphotos.Request](params)
@@ -387,6 +435,15 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		if paused && refused == fp {
 			pauseIt()
 			return map[string]bool{"queued": false}, ok, nil
+		}
+		// Every sign-in replaces the stored session (google-photos.md "The stored Google session"),
+		// and an export that waited for it is started now.
+		if err := c.gphotosSaveSession(p.Cookies, p.AuthUser, p.UserAgent, p.Account, false); err != nil {
+			c.log.Warn().Str("error", fmt.Sprintf("%T", err)).Msg("Couldn't keep the Google Photos sign-in")
+		}
+		if p.ExportID != "" {
+			_ = c.Store.SetPref(c.ctx, gphotosScope, gphotosAutoPrefix+p.ExportID, "started")
+			defer c.gphotosRefreshAccount()
 		}
 		// Kept for a restart: the cookies and links in the secret store, the queue in the database.
 		if err := c.gphotosStoreHandOver(p); err != nil {
@@ -749,6 +806,8 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		c.gphotos.queue = nil
 		c.gphotos.mu.Unlock()
 		c.gphotosDropAllTakeouts()
+		c.gphotosSignOut()
+		_ = c.Store.SetPref(c.ctx, gphotosScope, gphotosScheduleEnded, "")
 		if err := gphotos.Forget(c.ctx, c.Store); err != nil {
 			return nil, ok, err
 		}

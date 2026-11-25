@@ -59,6 +59,42 @@ class MainActivity : ComponentActivity() {
         }
         io.most.shared.GPhotosHook.locationAccess.value = GooglePhotos.locationGranted(this)
     }
+    // The Setup wizard's permissions (google-photos.md "Setup"), one after another; a refusal is fine.
+    private var setupPermissionsDone: (() -> Unit)? = null
+    private val setupNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        io.most.shared.GPhotosHook.notificationsAccess.value = notificationsGranted()
+        setupPermissionsDone?.invoke()
+        setupPermissionsDone = null
+    }
+    private val setupLocation = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        io.most.shared.GPhotosHook.locationAccess.value = GooglePhotos.locationGranted(this)
+        if (it) GooglePhotos.indexNow(this)
+        askSetupNotifications()
+    }
+    private val setupMedia = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val granted = GooglePhotos.mediaGranted(this)
+        io.most.shared.GPhotosHook.mediaAccess.value = granted
+        io.most.shared.GPhotosHook.locationAccess.value = GooglePhotos.locationGranted(this)
+        if (granted) {
+            GooglePhotos.watchMedia(this)
+            GooglePhotos.indexNow(this)
+            GooglePhotos.matchPhotos(this)
+        }
+        if (granted && !GooglePhotos.locationGranted(this)) setupLocation.launch(android.Manifest.permission.ACCESS_MEDIA_LOCATION)
+        else askSetupNotifications()
+    }
+
+    private fun notificationsGranted(): Boolean = android.os.Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun askSetupNotifications() {
+        if (notificationsGranted()) {
+            io.most.shared.GPhotosHook.notificationsAccess.value = true
+            setupPermissionsDone?.invoke()
+            setupPermissionsDone = null
+        } else setupNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
     // Asked only after a "Use phone calendar" tap (calendar-meetings.md).
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneCalendar.start(this) }
 
@@ -105,6 +141,13 @@ class MainActivity : ComponentActivity() {
                 else gphotosMedia.launch(GooglePhotos.mediaPermissions())
             }
             io.most.shared.GPhotosHook.openPhoto = { uri -> GooglePhotos.openPhoto(this, uri) }
+            io.most.shared.GPhotosHook.notificationsAccess.value = notificationsGranted()
+            io.most.shared.GPhotosHook.requestSetupPermissions = { done ->
+                setupPermissionsDone = done
+                if (!GooglePhotos.mediaGranted(this)) setupMedia.launch(GooglePhotos.mediaPermissions())
+                else if (!GooglePhotos.locationGranted(this)) setupLocation.launch(android.Manifest.permission.ACCESS_MEDIA_LOCATION)
+                else askSetupNotifications()
+            }
             io.most.shared.GPhotosHook.requestLocation = { runCatching { photoLocation.launch(android.Manifest.permission.ACCESS_MEDIA_LOCATION) } }
             io.most.shared.GPhotosHook.openGooglePhotosPeople = {
                 // The Google Photos app's People page through its App Link, else the site.

@@ -211,9 +211,15 @@ network.
 - Networks without an account are listed compactly at the bottom under **Add a network**, one row
   each; tapping a row opens its sign-in methods.
 - **Google Photos** is a card of its own once its account exists, and **Google Photos (Takeout
-  exports)** under **Add a network** before that, which starts the guided export setup instead of a
-  sign-in; its account's line is the photo index in numbers, and tapping it opens the Google Photos
-  page (see [google-photos.md](google-photos.md#on-the-accounts-page)).
+  exports)** under **Add a network** before that, which starts the Setup wizard instead of a sign-in; its
+  account's line is the photo index in numbers, and tapping it opens the Google Photos page (see
+  [google-photos.md](google-photos.md#on-the-accounts-page)). When a new export waits because Google
+  wants a new sign-in (the stored session expired, or Google asks for the password again), the
+  account is in the usual red "needs sign-in" state with **Sign in again**, which opens the Takeout
+  browser at Google's sign-in for that account with its address prefilled; once signed in, the
+  stored session is replaced and the export resumes by itself (see
+  [google-photos.md](google-photos.md#the-stored-google-session)). There is no separate
+  notification or reminder for it.
 - The Logs action stays in the top bar.
 - **Issues are shown inline, only when there is one.** There is no connection doctor entry or page.
   - An account in trouble (a red badge) shows its error text under its row, with the fix as a small

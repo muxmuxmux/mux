@@ -72,10 +72,10 @@ fun AccountsScreen(
     var addingBitchat by remember { mutableStateOf(false) }
     var addingLocalSend by remember { mutableStateOf(false) }
     var addingKdeConnect by remember { mutableStateOf(false) }
-    var addingGPhotos by remember { mutableStateOf(false) }
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
     var trackingSupported by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var addingGPhotos by remember { mutableStateOf(false) }
 
     LaunchedEffect(api) {
         suspend fun load() {
@@ -107,6 +107,9 @@ fun AccountsScreen(
         return when {
             acc.state == "CONTACTS_OFF" && PhoneContactsHook.request != null ->
                 AccountFix("Use phone contacts") { PhoneContactsHook.request?.invoke() }
+            // Google Photos: the browser at Google's sign-in for the stored account (google-photos.md).
+            acc.network == GPhotosNetwork && health.relogin && GPhotosHook.openExport != null ->
+                AccountFix("Sign in again") { gphotosSignInAgain() }
             health.relogin && net != null && net.flows.isNotEmpty() -> AccountFix("Log in again") { adding = net }
             acc.canReconnect -> AccountFix("Reconnect") { reconnect(acc) }
             else -> null
@@ -213,7 +216,7 @@ fun AccountsScreen(
     }
     if (addingBitchat) BitchatSetupSheet(api, onDismiss = { addingBitchat = false }, onAdded = { addingBitchat = false })
     if (addingLocalSend) LocalSendSetupSheet(api, onDismiss = { addingLocalSend = false }, onAdded = { addingLocalSend = false })
-    if (addingGPhotos) GPhotosSetupSheet(api, onDismiss = { addingGPhotos = false })
+    if (addingGPhotos) GPhotosWizard(api, onDismiss = { addingGPhotos = false })
     if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
 }
 

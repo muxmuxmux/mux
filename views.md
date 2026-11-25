@@ -2541,9 +2541,15 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
   background**, with **Cancel** in the overflow. The panel shrinks to a slim bar while the keyboard
   is up.
 - **Google Photos**: opens the Google Photos screen (see
-  [google-photos.md](google-photos.md#settings)): the export card when an export is ready, the
-  import status, Wi-Fi only, the watched folder, Import now, Import an export file…, Delete after
-  reading, Match photos on this phone, Forget Google Photos data and the privacy note.
+  [google-photos.md](google-photos.md#settings)). Before Setup it shows only what Google Photos in
+  most does and a large **Set up**, which starts the Setup wizard (what this does, permissions, then
+  the Takeout browser that signs in and creates the export; see
+  [google-photos.md](google-photos.md#setup)). After Setup it is a simple status page: photos,
+  people and places, the last import, the next export expected and any import in progress; the
+  Google account ("Signed in until …" with **Sign out**, or "Needs sign-in" with **Sign in
+  again**); **Name people**; **Forget Google Photos data** and the privacy note; and a collapsed
+  **Advanced** section with Wi-Fi only, the watched folder, Import an export file…, Delete after
+  reading and Match photos now.
 
 ## Connect
 

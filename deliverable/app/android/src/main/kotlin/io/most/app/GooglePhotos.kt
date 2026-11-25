@@ -144,6 +144,33 @@ object GooglePhotos {
     }
     private val rematch = Runnable { app?.let { if (charging(it)) matchPhotos(it) } }
 
+    private val facedThisStart = AtomicBoolean(false)
+    private val facing = AtomicBoolean(false)
+    private val refaces = Runnable { app?.let { facesNow(it) } }
+
+    /**
+     * The face pass (google-photos.md "Every Google Photos name is a person"), on its own: at start
+     * (once per start), after every part read and every match, and in batches of 20 while the app is
+     * open or the phone charging, until a batch is short or sets no picture. Each batch logs its
+     * counts.
+     */
+    fun facesNow(context: Context) {
+        val c = context.applicationContext
+        app = c
+        if (!mediaGranted(c) || !facing.compareAndSet(false, true)) return
+        worker.execute {
+            try {
+                AndroidCore.ensureStarted(c)
+                val more = cropFaces(c)
+                if (more && (Notifications.appResumed || charging(c))) main.post { main.removeCallbacks(refaces); main.postDelayed(refaces, 5_000L) }
+            } catch (e: Exception) {
+                Log.w(TAG, "The Google Photos face pass failed: ${e.javaClass.simpleName}")
+            } finally {
+                facing.set(false)
+            }
+        }
+    }
+
     private fun charging(c: Context): Boolean =
         (c.getSystemService(Context.BATTERY_SERVICE) as? android.os.BatteryManager)?.isCharging == true
 
@@ -162,8 +189,9 @@ object GooglePhotos {
                 AndroidCore.events.collect { e ->
                     if ((e["type"] as? JsonPrimitive)?.content != "gphotos.changed") return@collect
                     (e["delete_uri"] as? JsonPrimitive)?.content?.let { deleteDocument(c, it) }
-                    // Match the phone's photos again after every part read (google-photos.md "When").
-                    if ((e["imported"] as? JsonPrimitive)?.content == "true") matchPhotos(c)
+                    // Match the phone's photos again after every part read (google-photos.md "When"),
+                    // and look for faces then too.
+                    if ((e["imported"] as? JsonPrimitive)?.content == "true") { matchPhotos(c); facesNow(c) }
                 }
             }
         }
@@ -171,6 +199,7 @@ object GooglePhotos {
         // The phone's own photos, whether or not Google Photos is set up: one pass per start.
         GPhotosHook.locationAccess.value = locationGranted(c)
         if (indexedThisStart.compareAndSet(false, true)) { newPass(); indexNow(c) } else if (indexPending) indexNow(c)
+        if (facedThisStart.compareAndSet(false, true)) facesNow(c)
         if (t != null && observer == null) {
             observer = object : ContentObserver(main) {
                 override fun onChange(selfChange: Boolean) = schedule(10_000)
@@ -412,7 +441,8 @@ object GooglePhotos {
                 }
                 AndroidCore.ensureStarted(c)
                 AndroidCore.callBlocking("gphotos.match_local", buildJsonObject { put("images", JsonArray(images)) })
-                cropFaces(c)
+                // A match can bring new photos of people without a picture: look for faces again.
+                main.post { facesNow(c) }
             } catch (e: Exception) {
                 Log.w(TAG, "Matching the phone's photos failed: ${e.javaClass.simpleName}")
             }
@@ -425,15 +455,17 @@ object GooglePhotos {
      * then group photos by fewest people. On-device detection finds the faces and automaticPicture
      * picks: a solo photo's largest face, else a group photo with a single face found, else the
      * photo with the fewest people as a whole. Group photos are only looked at when no solo photo
-     * has a face. The crop goes to the core. Runs on the worker after matching; logs counts only.
+     * has a face. The crop goes to the core. One batch on the worker; logs counts only.
+     * Reports whether another batch may find more: a full batch that set a picture.
      */
-    private fun cropFaces(c: Context) {
-        val res = runCatching { AndroidCore.callBlocking("gphotos.faces_needed", buildJsonObject { }) as? JsonObject }.getOrNull() ?: return
+    private fun cropFaces(c: Context): Boolean {
+        val res = runCatching { AndroidCore.callBlocking("gphotos.faces_needed", buildJsonObject { }) as? JsonObject }.getOrNull() ?: return false
+        val jobs = (res["jobs"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         var set = 0
         var fromGroup = 0
         var wholeGroup = 0
         var unreadable = 0
-        for (job in (res["jobs"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }) {
+        for (job in jobs) {
             val native = (job["native_id"] as? JsonPrimitive)?.content ?: continue
             val cands = (job["candidates"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
             val copies = HashMap<Long, String>()
@@ -486,8 +518,9 @@ object GooglePhotos {
                 crop?.let { runCatching { java.io.File(it).delete() } }
             }
         }
-        Log.i(TAG, "Google Photos pictures from faces: $set set, $fromGroup from one face in a group photo, " +
+        Log.i(TAG, "Google Photos pictures from faces: ${jobs.size} people tried, $set set, $fromGroup from one face in a group photo, " +
             "$wholeGroup whole group photos, $unreadable unreadable")
+        return jobs.size >= 20 && set > 0
     }
 
     /**
@@ -608,6 +641,8 @@ object GooglePhotos {
         val i = Intent(context, TakeoutBrowserActivity::class.java)
             .putStringArrayListExtra(TakeoutBrowserActivity.EXTRA_LINKS, ArrayList(links))
             .putExtra(TakeoutBrowserActivity.EXTRA_EXPORT, exportId)
+            // The stored session's account: Google's sign-in opens prefilled with it.
+            .putExtra(TakeoutBrowserActivity.EXTRA_ACCOUNT, io.most.shared.GPhotosState.status.value?.session?.account.orEmpty())
         if (context !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(i)
     }

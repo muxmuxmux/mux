@@ -15,10 +15,25 @@ The Google Photos Library API no longer gives an app read access to the user's l
 people in it: since 31 March 2025 an app may read only the photos it uploaded itself, and the API
 never exposed face groups. The only complete source is the user's own Takeout export.
 
-The user has a **scheduled export**: Google Photos only, every month for a year, the first one
-complete and the rest "only new and updated items". Takeout emails a download link for each export.
-Archives can be `.zip` or `.tgz`, split into parts of a chosen size (1, 2, 4, 10 or 50 GB). The user
-picked `.zip` in 2 GB parts; `.tgz` is recommended (see [Streaming](#streaming)), and both are read.
+The user has a **scheduled export**: Google Photos only, repeating for a year, the first one
+complete and the rest "only new and updated items". Google's help describes the schedule as every 2
+months for 1 year; a monthly choice ("Export every month for 1 year") is **[unverified]**: it was
+seen only partly hidden on the user's screen. Takeout emails a download link for each export.
+Archives can be `.zip` or `.tgz`, split into parts of a chosen size (1, 2, 4, 10 or 50 GB). Both are
+read; **`.zip` in 50 GB parts is recommended**:
+
+- A `.zip` part can be resumed mid-way, after a broken connection or an app or phone restart, with an
+  HTTP `Range` request from the first entry not yet written (see
+  [Surviving a restart](#surviving-a-restart)). A `.tgz` part always starts again from its first
+  byte, because a gzip stream cannot be picked up in the middle.
+- A `.zip` part ends with a central directory that lists every entry and where it starts, so most
+  can fetch only the small JSON sidecars and skip the photos and videos (see
+  [Only the sidecars](#only-the-sidecars)).
+- Because a `.zip` part resumes, a large part costs little when interrupted, and 50 GB parts keep
+  the export to few parts.
+
+Both depend on Takeout's download URLs honouring `Range`, which is **[unverified]**. If they do not,
+an interrupted 50 GB part starts again from the beginning, and every part is streamed in full.
 
 ## What an export holds
 
@@ -71,39 +86,156 @@ Google Photos is an entry on the Accounts page like a network, though it is a sp
 is no sign-in kept and no connection, only exports.
 
 - **Add a network** lists **Google Photos (Takeout exports)** while there is none. Adding it starts
-  the [guided export setup](#guided-export-setup) and creates the account `gphotos:takeout`
-  ("Google Photos").
+  [Setup](#setup) and creates the account `gphotos:takeout` ("Google Photos").
+- While an export waits for a new Google sign-in, the account is in the "needs sign-in" state
+  (`BAD_CREDENTIALS`, "Google wants you to sign in again to download your new Photos export"), and
+  its fix is **Sign in again** (see [The stored Google session](#the-stored-google-session)).
 - The account's card shows its status: "934 photos · 11 people · 32 places · last import 25 Nov",
   and while parts are read, "Reading part 3 of 12". Tapping it opens Settings → People & contacts →
   Google Photos, where **Forget Google Photos data** also removes the account.
 - The account also appears on its own once an export has been read in any other way.
 
-## Guided export setup
+## Setup
 
-**Set up export** (on the Google Photos page, and when adding the account) walks the user through
-asking Takeout for a scheduled export:
+**Set up** (on the Google Photos page, and **Google Photos (Takeout exports)** under **Add a
+network**) is one guided flow: two short screens in the app, then the
+[Takeout browser](#the-takeout-browser), where the user only signs in and most asks Takeout for the
+export.
 
-1. What is imported: the photos' details only (people's names, places, dates), never the photo
-   files; and which account to pick (the one that holds the photos).
-2. The Takeout browser opens on `https://takeout.google.com/?pli=1` through Google's account chooser,
-   with the same account confirmation as downloads. A guide strip above the page lists the steps
-   and the user does each on Google's page: **Deselect all**; select only **Google Photos** with
-   **All photo albums included**; **Next step**; **Send download link via email**; **Export every 2
-   months for 1 year**; file type **.tgz**; size **50 GB**; **Create export**. most does not click
-   or fill anything on the page (Takeout's page structure is **[unverified]** and changes; a
-   guide that clicks for the user could pick the wrong thing unseen). A link that preselects only
-   Google Photos (a `products` parameter) is **[unverified]** and not used.
-3. "Done. Google will email you when it's ready (it can take hours or days). most will spot the
-   email and show **Download in most**."
+**What this does.** One screen, in plain words:
+
+- most reads who's in your photos, and where and when they were taken, so it can show photos with
+  people, the places you've been together and how long you've known someone;
+- Google offers this only through Takeout, so most asks Google for a monthly export;
+- only the photo info is kept; photos and videos are never stored;
+- with .zip exports most downloads just the small info files when Google allows it; otherwise it
+  streams the whole export once and discards the photos as it reads.
+
+Then **Continue**.
+
+**Permissions.** Three, each explained in one line, asked one after another with one **Allow**:
+photos and videos (all, or the user's choice of them: matching exported photos to the phone's, for
+people's pictures and the Map), photo locations (`ACCESS_MEDIA_LOCATION`: where the phone's own
+photos were taken) and notifications (the download's progress). Any of them may be refused; the
+screen then says what that limits ("Without it, people get no pictures from your photos…"), and
+**Continue** goes on. A permission already granted shows a tick and is not asked again.
+
+**Continue** creates the account `gphotos:takeout` and opens the Takeout browser on Google's
+account chooser, continuing to Takeout's start page (`https://takeout.google.com/?pli=1`). Its panel
+is one list of steps:
+
+1. **Sign in to Google**: the user picks the account that holds the photos and signs in on
+   Google's own page.
+2. **Confirm the account**: once Takeout's page has loaded in an account, the step names it and
+   holds **Confirm account** and **Pick another**, with one line on the sign-in: "most keeps this
+   Google sign-in encrypted on the phone so new exports download by themselves. Sign out anytime in
+   Settings → Google Photos." This is the only question; there is no choice about keeping the
+   sign-in (see [The stored Google session](#the-stored-google-session)).
+3. **Choosing Google Photos**: most deselects every product and selects only **Google Photos**,
+   with **All photo albums included**, then taps **Next step**.
+4. **Settings**: destination **Send download link via email**; frequency **Export every month for 1
+   year**, or **Export every 2 months for 1 year** when monthly is not offered, which the step then
+   says; after the first export, **Only new and updated items**; file type **.zip**; size **50 GB**.
+5. **Creating export**: most taps **Create export**. The user started Setup to create the export,
+   so this click needs no further question.
+6. **Done**: "Export requested. Google will email you when it's ready, and most will download it
+   automatically. The first export can take hours to days." The browser's session is stored for the
+   schedule, and later exports need no setup again.
+
+While most works the page, the panel says "most is filling in the export settings for you" and the
+steps tick as they happen. **Do it myself** stops it at any point.
+
+**How the page is worked.** A script in the browser reads the page as its accessible controls: each
+button, link, checkbox, radio, option and drop-down with its role, its accessible name (its
+`aria-label`, the element it is labelled by, its `<label>`, else its text) and whether it is checked
+or selected, plus the page's visible text. most never selects by CSS class. For each step a pure
+function picks the control to click from that snapshot, and the next snapshot checks that the click
+took effect (the product unchecked, the radio checked, the drop-down showing `.zip`). A step that is
+already in place is not clicked. When a control is missing, or a click does not take after two
+tries, most looks again for a few seconds (the page may still be drawing) and then **stops**: it
+never clicks blindly. The panel then marks that step and lists what is left to do by hand, from that
+step on, with the guide's wording:
+
+1. **Deselect all**;
+2. select only **Google Photos**, with **All photo albums included**;
+3. **Next step**;
+4. destination: **Send download link via email**;
+5. frequency: **Export every month for 1 year**, or **Export every 2 months for 1 year** when that
+   is the only repeating choice;
+6. after the first export: **Only new and updated items** (the section "After the first export,
+   what should be exported");
+7. file type **.zip**, size **50 GB**;
+8. **Create export**.
+
+**Do it myself** shows the same list from the start. Takeout's page structure and wording, the
+monthly choice, and the labels the script looks for are **[unverified]** until the user runs Setup
+on the live page. A link that preselects only Google Photos (a `products` parameter) is
+**[unverified]** and not used.
+
+## The stored Google session
+
+Every Takeout sign-in in the browser, at Setup or when downloading, stores the browser's Google
+session: its cookies, the account's index (`authuser`), its user agent and the account's address as
+the page shows it. It is kept in the encrypted secret store under `gphotos/takeout/session`, never
+in the database, the preferences or the log. Keeping it is not optional: it is what lets each new
+export download with no tap.
+
+- **How long.** Until the export schedule ends: a year from Setup, when the scheduled exports stop.
+  A sign-in without Setup starts the same year; a later sign-in replaces the session but keeps the
+  end date. Reading the end date from Takeout's page or its confirmation email is **[unverified]**
+  and not done.
+- **When the schedule ends** the session is deleted by itself (checked at start and every hour), and
+  Settings → Google Photos shows "Your Google Photos export schedule has ended. Set up again to keep
+  importing." with **Set up** and **Dismiss**.
+- **Settings** shows "Signed in for exports until 24 Nov 2027", the account's address, and **Sign
+  out**. Sign out deletes the session at once; new exports then wait until the next sign-in.
+  **Forget Google Photos data** deletes it too. **Stop** stops the parts but keeps the session.
+- **A new export starts by itself.** When a new email arrives (and at start and every hour), each
+  export email that is not expired, not started and not older than the schedule is looked at once
+  with the stored session: its part links come from the email when it lists them, else from its
+  Manage page, fetched with the session's cookies, user agent and account. That the Manage page's
+  HTML carries the part links, rather than drawing them with script, is **[unverified]**; when it
+  lists none, the export waits for **Download in most** as before. The parts are queued like a
+  hand-over from the browser, under the Wi-Fi only rule, with the progress notification. Waiting
+  for the phone to charge or to be idle is not done.
+- **When Google wants a sign-in.** Google expires sessions and often asks for the password again
+  before a download (a re-authentication, "rapt"). A sign-in page, a redirect to
+  `accounts.google.com`, `401` or `403`, on the Manage page or on a part, pauses that export. most
+  never tries to get around it. The Google Photos account then shows the usual "needs sign-in"
+  state on the Accounts page and the channel rail (see
+  [login-and-health.md](login-and-health.md#accounts-page)), with **Sign in again**; Settings and
+  the export email's bar say the same with the same action. The progress notification ends quietly
+  instead of staying up, and there is no separate notification or reminder.
+- **Sign in again** opens the Takeout browser on the export, at Google's sign-in for the stored
+  account with its address prefilled (Google's `Email` parameter on the account chooser,
+  **[unverified]**). When the page loads in that same account, it is confirmed without a second
+  tap, the parts are handed over, the new sign-in replaces the stored session, and the export
+  downloads.
+- **Expiry.** When the export's links expire (a week after the email) while it still waits for a
+  sign-in, the account is no longer in trouble for it; its parts say "The export's links expired
+  before it could be downloaded; the next export will try again".
 
 ## Large parts
 
-Parts of 50 GB are read the same way as small ones: as a stream, with memory bounded by the
-reader's buffers and one sidecar at a time; progress shows in MB and GB. A broken download resumes
-by HTTP `Range` from the last byte read when the server offers it; when it does not, the part
-starts again from the beginning, which for 50 GB costs the whole download again, so the part's line
-says "This server can't resume; a break starts the part again". Across an app restart or a reboot,
-the import carries on by itself (see [Surviving a restart](#surviving-a-restart)).
+Parts of 50 GB are read the same way as small ones, with memory bounded by the reader's buffers and
+one sidecar at a time; progress shows in MB and GB. A `.zip` part is read by fetching only its
+sidecars when the server serves ranges (see [Only the sidecars](#only-the-sidecars)), else as a
+stream. A broken download resumes by HTTP `Range` from the last byte read when the server offers
+it; when it does not, the part starts again from the beginning, which for 50 GB costs the whole
+download again, so the part's line says "This server can't resume; a break starts the part again".
+Across an app restart or a reboot, the import carries on by itself (see
+[Surviving a restart](#surviving-a-restart)).
+
+### Many parts
+
+An export may have dozens of parts, or more than a hundred with small part sizes. Nothing about
+them needs a tap each: after one **Confirm account** the browser opens every part in turn. The
+Manage page's part links are read each time it loads, again a few seconds later (the page draws its
+list with script), and merged with those read before, so links listed further down or on a later
+page of the list are added as they appear; once every known part is handed over the browser goes
+back to the Manage page and reads its links again. That the Manage page pages a long part list is
+**[unverified]**. The core reads the parts one at a time from its queue; the overall line counts
+them ("Part 37 of 120") and the notification and the bar keep one line, not one per part.
 A 50 GB part in the watched folder is read in place; **Delete after reading** stays off unless the
 user turns it on.
 
@@ -132,14 +264,13 @@ arrives.
    parts are all read show as done.
    **Tapping the email's own links** (Manage, or a part's Download link) opens the same Takeout
    browser as **Download in most**, not the ordinary link browser.
-3. **Sign-in, in plain words.** Tapping **Download in most** first explains, before anything opens:
-   "Takeout's links need you to be signed in to Google. most opens Google's own page in an in-app
-   browser; you sign in there. Until the export is downloaded, most keeps that browser's Google
-   cookies encrypted on this phone, so the import carries on after a restart. They are a full
-   sign-in to your Google account: most never logs them and deletes them when the import ends, when
-   you stop it, or when the links expire. You may need to sign in again for each monthly export."
-   with **Continue** and **Cancel**.
-4. **The in-app browser.** **Continue** opens the [Takeout browser](#the-takeout-browser): a
+3. **No dialog first.** Tapping **Download in most** (on the card, the email's bar, or the email's
+   own links) opens the browser at once; there is no confirmation before it. The browser's first
+   step, **Sign in to Google**, carries one line about the sign-in: "most keeps this Google sign-in
+   encrypted on the phone so new exports download by themselves. Sign out anytime in Settings →
+   Google Photos." With a [stored session](#the-stored-google-session), a new export usually
+   starts by itself and this step is not needed at all.
+4. **The in-app browser.** The [Takeout browser](#the-takeout-browser) is a
    full-screen WebView on Google's account chooser, continuing to the export's Manage page (or its
    first part link), with a guide panel above it. The export belongs to one Google account, and the
    user may be signed in to several, so the user picks it. The user signs in there; Takeout asks
@@ -167,11 +298,10 @@ arrives.
    part is handed over, the panel says it is safe to close; the downloads go on in the core.
    - If Google asks for the password again for a later part, the panel's highlighted step says
      "Google wants your password again (part 5 of 12)" and the browser waits for it.
-   - A part whose download is refused later (its cookies or link no longer work) shows "Sign in
-     again" in the bar, in Settings and in the [notification](#the-import-notification); **Download
-     in most** opens the browser again and hands over only the parts not yet read.
-   - When the links have expired (a week after the email), the bar says so and offers the guided
-     export setup **[not built yet]**.
+   - A part whose download is refused later (its cookies or link no longer work) puts the account in
+     the "needs sign-in" state, and the bar and Settings offer **Sign in again**, which opens the
+     browser again and hands over only the parts not yet read.
+   - When the links have expired (a week after the email), the bar says so.
 7. **Streaming in the core.** The core fetches the URL with Go's HTTP client, the cookies and the
    user agent, and pipes the body straight into the archive reader (see [Streaming](#streaming)).
    No part of the archive touches the disk; memory stays bounded by the reader's buffers. Cookies
@@ -189,7 +319,8 @@ the keyboard.
 **The steps.** The panel lists four steps, each done (a tick), active (highlighted, with its
 details), or still to come (dimmed):
 
-1. **Sign in to Google**: active until the export's page has loaded in an account.
+1. **Sign in to Google**: active until the export's page has loaded in an account. Its details
+   say to pick the account that made the export, and carry the one line on how the sign-in is kept.
 2. **Confirm the account**: active once it has. It names the account, says "most will download all
    N parts with this account" (or "this export's parts" when the page lists none), and holds
    **Confirm account** and **Pick another**. Until the user confirms, nothing is handed over.
@@ -235,16 +366,17 @@ no sound, no vibration, alerting once.
 - **Title** "Importing Google Photos"; **text** the overall progress line ("Part 2 of 6 · 1.4 of
   50 GB · 1,240 photos"). Its progress bar is determinate when the bytes or the parts give a total,
   indeterminate otherwise.
-- **States**: "Waiting for Wi-Fi · …" while paused by the Wi-Fi only setting; "Sign in again to
-  continue" when the stored sign-in is gone or refused, which opens the browser on the export;
-  "Google wants your password again" while the browser waits for it, which brings the browser back;
-  and an error ("Part 3 couldn't be read: …"), which opens the import's place.
+- **States**: "Waiting for Wi-Fi · …" while paused by the Wi-Fi only setting; "Google wants your
+  password again" while the browser waits for it, which brings the browser back; and an error
+  ("Part 3 couldn't be read: …"), which opens the import's place. When a download pauses because
+  Google wants a new sign-in, the notification ends quietly: the account's "needs sign-in" state
+  says so instead (see [The stored Google session](#the-stored-google-session)).
 - **Tap** opens the export email's conversation, with its import bar, or Settings → People &
   contacts → Google Photos when the part has no export email. **Stop** stops every part, as **Stop
   all** does.
 - **On finish**, it becomes an ordinary dismissible notification: "Imported · 8,412 photos · 96
   people · 41 places", from the whole photo index.
-- The waiting, sign-in and error states are dismissible and posted once each; only the running
+- The waiting and error states are dismissible and posted once each; only the running
   progress is ongoing. After the app restarts, a resumed import shows it again.
 - It is a standard progress notification on every Android version, not a promoted Live Update: an
   import runs for hours and nothing about it is urgent at a glance, which Android's Live Update
@@ -272,8 +404,9 @@ is a shortcut to the same state as the Settings card, not a second import:
     **Google Photos settings**, which opens Settings → People & contacts → Google Photos;
   - on errors: the part's error with **Retry**, which opens the Takeout browser again; after the
     links expire, "Links expired — request a new export" and nothing to tap.
-- Every later monthly export email gets its own bar the same way. A notification when an export
-  is ready ("Google Photos export ready — tap to import") is not built yet.
+- Every later export email gets its own bar the same way; with a stored session its download has
+  usually started by itself. While it waits for a new sign-in the bar says "Sign in to Google to
+  download this export" with **Sign in again**.
 
 **Parts at once.** A setting, 3 by default (1 to 3): how many parts download side by side. Google
 often limits the speed of each connection, so parts in parallel finish sooner, and the export
@@ -333,11 +466,11 @@ next look. Reading a part again from the start writes no duplicate rows. A part 
 handed over again.
 
 **The log.** Each part read writes one line: its origin, index, state, bytes read and size,
-attempts, and the counts (sidecars, new, updated, unchanged, skipped, people, with a place), never a
+attempts, how a download was read (`ranges` or `stream`) and the bytes it fetched, and the counts (sidecars, new, updated, unchanged, skipped, people, with a place), never a
 name, a URL or a cookie.
 
 **Expiry.** The email says until when the files can be downloaded (a week on the user's export);
-the card shows that date. A new monthly email starts the same flow for that export.
+the card shows that date. A new export email starts the same flow for that export.
 
 ### Surviving a restart
 
@@ -355,21 +488,29 @@ picks up by itself, with no new sign-in:
 - **They are deleted** as soon as the first of these happens: the export's last queued part ends
   (read, failed, or refused), **Stop** or **Stop all**, **Forget Google Photos data**, or the links
   expire (the email's date, else 7 days after the hand-over). Expired ones are swept at start and
-  every hour.
+  every hour. This is the export's own copy; the
+  [stored Google session](#the-stored-google-session) is kept for the schedule.
 - **Resuming.** At start (including after a reboot, through the boot receiver that starts the
   service) the core loads the stored queue and its cookies and continues the unfinished parts, one at
   a time, under the Wi-Fi only rule. A `.zip` part resumes with an HTTP `Range` request from the
-  start of the first entry whose photos were not yet written; a `.tgz` part starts again from the
-  beginning, because a gzip stream cannot be picked up in the middle once the reader's state is
-  gone. A server that ignores `Range` also starts the part again. Either way no row is written twice.
-- **Refused.** When Google refuses the stored sign-in (a sign-in page, 401 or 403), the part shows
-  "Sign in again to continue", in the bar, Settings and the notification, and the stored cookies are
-  deleted.
+  start of the first entry whose photos were not yet written, so a restart costs at most the entries
+  read since the last batch was written. A `.tgz` part starts again from the beginning, because a
+  gzip stream cannot be picked up in the middle once the reader's state is gone: a restart late in a
+  50 GB `.tgz` part costs the whole part again. This is why `.zip` is recommended. The first time
+  a `.tgz` part has to start again (after it was read part-way), the Google Photos page shows one
+  line, "Tip: choose .zip for future exports so downloads can resume", with **Close**; once
+  closed it does not come back. A server that
+  ignores `Range` also starts the part again; that Takeout honours `Range` is **[unverified]**.
+  Either way no row is written twice.
+- **Refused.** When Google refuses the stored sign-in (a sign-in page, 401 or 403), the part waits
+  for a new sign-in, the account shows "needs sign-in" with **Sign in again**, and the export's
+  stored cookies are deleted.
 - **The notification comes back** with the resumed import (see
   [The import notification](#the-import-notification)).
-- **The trade-off.** While an import is pending, a full Google session sits on the phone,
-  encrypted. It is the same trade-off `most` makes for Google Chat's cookies (see
-  [safety.md](safety.md)): it lets the import finish unattended, and it lasts at most a week.
+- **The trade-off.** A full Google session sits on the phone, encrypted, for the export schedule
+  (see [The stored Google session](#the-stored-google-session)). It is the same trade-off `most`
+  makes for Google Chat's cookies (see [safety.md](safety.md)): it lets each export download
+  unattended, and it lasts at most a year, until Sign out or Forget.
 
 ### Fallback: a watched folder and a file picker
 
@@ -417,7 +558,8 @@ The reader reads only the JSON sidecars and skips every photo and video without 
   its end, a stored one by scanning for the descriptor and checking its CRC and length. ZIP64 sizes
   are read. When an entry cannot be read this way, the part fails with "This zip can't be read as a
   stream; download it in a browser and use the watched folder, or switch the export to .tgz" rather
-  than spilling to a temporary file. This is the other reason `.tgz` is recommended.
+  than spilling to a temporary file. Takeout's own zips are expected to stream; this error is the
+  remedy for one that does not, and `.zip` stays the recommendation.
 - **`.zip` from a download that serves ranges**: only the sidecars are fetched (see
   [Only the sidecars](#only-the-sidecars)).
 - Memory is bounded: one sidecar at a time, plus the names and sizes of the part's media entries
@@ -526,7 +668,7 @@ No caption, no description, no photo URL, no media bytes and no thumbnail are ke
   counted only. The profile's **Name this person** and **Link to contact** buttons are not built
   yet; the Edit screen's merge and the rename do the same.
 - **If it does not**, unnamed people come in by naming them in Google Photos itself (Google Photos →
-  Collections → People, tap a face, **Add a name**): the next monthly "new and updated" export
+  Collections → People, tap a face, **Add a name**): the next "new and updated" export
   carries the name in every photo of that group, and the person arrives as above.
 - **Name people** (on the Google Photos page) says how many people are named so far, explains
   that faces not named in Google Photos cannot come in, and offers **Open Google Photos → People**
@@ -589,8 +731,10 @@ them and crop avatars from them.
   Ties go to the photo with the largest face found, then the newest. Group photos are looked at
   only when no solo photo has a face, up to six of them, the fewest people first. The crop is a
   square stored as the Google Photos identity's picture. Contact photos, network pictures and the
-  user's own choice always win over it. It runs in the background after matching, up to 20 people
-  at a time, and gives each person with a readable photo a picture in one run.
+  user's own choice always win over it. The face pass runs on its own, not only after matching:
+  once at each app start, after every part read and every match, and then in batches of 20 people,
+  a few seconds apart, while the app is open or the phone charging, until a batch is short or sets
+  no picture.
   - The [Choose photo](views.md#choose-photo) **Automatic** tile shows this picture while it is
     the person's automatic one.
   - Each run logs counts only: people with only a Google Photos name and no picture, how many have a
@@ -777,28 +921,44 @@ Designed in, not built yet:
 
 ## Settings
 
-Settings → People & contacts → **Google Photos**:
+Settings → People & contacts → **Google Photos** is a simple status page.
 
-- the export card, when an export email is waiting (see [above](#in-the-app-download-and-read-in-one-stream));
-- the status: last import, photos read, people found, and each part's progress or error, with
-  **Stop** while one is read;
-- **Wi-Fi only** (on) and **Parts at once** (3; tapping cycles 1, 2, 3);
-- the watched folder with **Watch a folder for exports** or **Change**, **Import now** (looks at
-  the folder now), **Stop watching**, **Import an export file…**, and **Delete after reading** (off);
-- **Match photos on this phone**, with how many exported photos are on the phone;
-- **Forget Google Photos data**, which asks first and deletes the photo index, the part progress
-  and every Google Photos identity's provenance, so identities nobody merged disappear;
-- the privacy note: "most reads only the photos' details (when, the city, the names you gave). It
-  never copies or uploads a photo, and downloads are read as they arrive, never saved."
+**Before Setup** (no stored sign-in, no index, no export email and no part yet) it shows only the
+"What this does" explanation and one large **Set up** button, which starts [Setup](#setup).
+
+**After Setup** it shows only:
+
+- **Status**: "8,412 photos · 96 people · 41 places", the last import, and when the next export is
+  expected (a month after the newest export email, else a month after Setup; not shown when signed
+  out); while an import runs, its progress bar and line ("Part 2 of 6 · 1.4 of 50 GB · 1,240
+  photos", "Waiting for Wi-Fi · …") with **Stop**. An export that could not start by itself (its
+  page listed no part links) has a row with **Download**.
+- **Google account**: "Signed in until 24 Nov 2027", the account's address and **Sign out**; or
+  "Needs sign-in" with **Sign in again** while an export waits for one (see
+  [The stored Google session](#the-stored-google-session)); or "Signed out" with **Set up**. When
+  the schedule has ended, a card above says so with **Set up** and **Dismiss**.
+- **Name people** (see [People without a name](#people-without-a-name)).
+- **Forget Google Photos data**, which asks first and deletes the photo index, the part progress,
+  the stored sign-in and every Google Photos identity's provenance, so identities nobody merged
+  disappear; and the privacy note: "most reads only the photos' details (when, the city, the names
+  you gave). It never copies or uploads a photo, and downloads are read as they arrive, never
+  saved."
+- **Advanced**, collapsed, at the bottom: **Wi-Fi only** (on); **Parts at once** (3; tapping cycles
+  1, 2, 3); the watched folder with **Watch a
+  folder for exports** or **Change**, **Import now**, **Stop watching**, **Import an export
+  file…**, and **Delete after reading** (off); the phone's indexed photos and the photo-location
+  prompt; **Match photos now**, with how many exported photos are on the phone; and the latest
+  parts' lines with their errors.
 
 ## Incremental exports
 
-- A monthly "only new and updated items" export is read like the first. Each photo is keyed as
+- A later "only new and updated items" export is read like the first. Each photo is keyed as
   above, so a photo seen again replaces its row: its people and place become the new ones, which is
   how a name added in Google Photos arrives.
 - Reading the same part again changes nothing: the rows and tags written are the same.
 - A photo deleted in Google Photos is not in a later export and stays in the index until
-  **Forget**, because "new and updated" exports do not list deletions.
+  **Forget**, because "new and updated" exports do not list deletions. Nothing treats a photo
+  missing from a later export as deleted: a part only adds and updates rows.
 
 ## Tests
 
@@ -835,7 +995,21 @@ places such as Vienna and Lisbon) and dummy media entries, and check:
   with no duplicate rows; the cookies never appear in the database; they are deleted when the queue
   finishes, on Stop, on Forget and once the links expire.
 
-Kotlin unit tests check the [Takeout browser](#the-takeout-browser)'s panel as a pure function of
+Go tests of [the stored Google session](#the-stored-google-session), against a fake Google that
+serves a Manage page, part downloads and a re-authentication redirect, with the encrypted secret
+store: the session ends a year after Setup (a later sign-in keeps the date) and leaves the "schedule
+ended" notice; Sign out and Forget delete it; a new export email with a working session downloads
+every part with no tap, once; a refused session puts the account in "needs sign-in" without
+queueing anything, and a new sign-in replaces the session, clears the state and downloads the
+export; an export whose links expire while it waits clears the state.
+
+Kotlin unit tests check the Setup wizard's steps (what this does, then the permissions in order,
+each with what skipping it limits, then the browser), the page before and after Setup, the next
+export's expected date, the account's sign-in state, Setup's automation against a fake Takeout-like page (every step filled in
+and the export created; every 2 months when monthly is missing; a missing step stops it before
+Create export, with the steps left listed; a click that does not take stops it; an empty page is
+never clicked), Setup's panel in each phase, and the [Takeout browser](#the-takeout-browser)'s panel as a pure function of
 its state (the steps of each state, the hand-over label, the safe-to-close condition, the Cancel
-wording), the overall progress line, and the [import notification](#the-import-notification)'s
+wording, an export of 120 parts), merging part links read in pages, the setup steps' wording, the
+overall progress line, and the [import notification](#the-import-notification)'s
 text, progress and state for each part state.

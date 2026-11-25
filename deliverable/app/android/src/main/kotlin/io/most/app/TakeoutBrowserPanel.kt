@@ -46,8 +46,14 @@ import androidx.compose.ui.unit.dp
 import io.most.shared.MostTheme
 import io.most.shared.PanelPrimary
 import io.most.shared.PanelStep
+import io.most.shared.SetupAutomatingText
+import io.most.shared.SetupPanelInput
+import io.most.shared.SetupPhase
+import io.most.shared.setupPanel
+import io.most.shared.setupStepsLeft
 import io.most.shared.StepState
 import io.most.shared.TakeoutPanelInput
+import io.most.shared.TakeoutSetupIntro
 import io.most.shared.TakeoutSetupSteps
 import io.most.shared.partDetailLine
 import io.most.shared.takeoutCancelPrompt
@@ -61,8 +67,9 @@ class TakeoutBrowserState {
     var metered by mutableStateOf(false)
     /** Cancel's question is up. */
     var asking by mutableStateOf(false)
-    /** Setting up an export: the panel lists the setup steps instead. */
+    /** Setting up an export: the panel shows Setup's steps instead (google-photos.md "Setup"). */
     var setup by mutableStateOf(false)
+    var setupInput by mutableStateOf(SetupPanelInput())
 
     fun update(f: (TakeoutPanelInput) -> TakeoutPanelInput) {
         input = f(input)
@@ -76,6 +83,8 @@ class TakeoutPanelActions(
     val cancel: () -> Unit,
     val stopAll: () -> Unit,
     val keepDownloading: () -> Unit,
+    /** Setup: stop the automation and do the rest by hand. */
+    val doItMyself: () -> Unit = {},
 )
 
 /** The guide panel above Google's page (google-photos.md "The Takeout browser"). */
@@ -114,8 +123,8 @@ fun TakeoutBrowserPanel(state: TakeoutBrowserState, actions: TakeoutPanelActions
                 }
                 Column(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
                     .padding(bottom = 12.dp)) {
-                    if (state.setup) {
-                        SetupSteps()
+                    if (state.setup && panel.notice == null) {
+                        SetupFlow(state.setupInput, actions)
                     } else if (panel.notice != null) {
                         Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
                             Text(panel.notice!!, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer,
@@ -231,13 +240,43 @@ private fun SlimBar(title: String, attention: Boolean, fraction: Float?, expand:
     }
 }
 
-/** Guided export setup: the steps the user does on Google's page. */
+/**
+ * Setup (google-photos.md "Setup"): one progress panel, Sign in → Confirm account → Choosing Google
+ * Photos → Settings → Creating export → Done, with "Do it myself" while most fills in the page.
+ * When the automation stops, or the user takes over, the steps left are listed to do by hand.
+ */
 @Composable
-private fun SetupSteps() {
-    Text("Pick the account that holds your photos, then on Google's page:", style = MaterialTheme.typography.bodyMedium)
-    TakeoutSetupSteps.forEachIndexed { i, s ->
-        Text("${i + 1}. $s", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+private fun SetupFlow(input: SetupPanelInput, actions: TakeoutPanelActions) {
+    val steps = setupPanel(input)
+    if (input.phase == SetupPhase.Automating) {
+        Text(SetupAutomatingText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
     }
-    Text("Then tap Done. Google emails you when the export is ready; most spots the email.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+    steps.forEachIndexed { i, step ->
+        StepRow(i + 1, step) {
+            if (i == 1 && input.phase == SetupPhase.Confirm) {
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = actions.confirm) { Text("Confirm account") }
+                    OutlinedButton(onClick = actions.pickAnother) { Text("Pick another") }
+                }
+            }
+        }
+    }
+    when (input.phase) {
+        SetupPhase.Confirm, SetupPhase.Automating -> TextButton(onClick = actions.doItMyself) { Text("Do it myself") }
+        SetupPhase.Stuck, SetupPhase.Manual -> {
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text(if (input.phase == SetupPhase.Stuck) "most stopped here. Do the rest on Google's page:" else TakeoutSetupIntro,
+                style = MaterialTheme.typography.bodyMedium)
+            val left = if (input.phase == SetupPhase.Stuck) setupStepsLeft(input.current) else TakeoutSetupSteps
+            val first = TakeoutSetupSteps.size - left.size
+            left.forEachIndexed { k, s ->
+                Text("${first + k + 1}. $s", style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (k == 0) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 4.dp))
+            }
+            Text("Then tap Done. Google emails you when the export is ready; most downloads it automatically.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp))
+        }
+        else -> {}
+    }
 }

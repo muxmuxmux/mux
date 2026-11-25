@@ -250,3 +250,27 @@ func TestHandOverResumesStoppedPart(t *testing.T) {
 		t.Errorf("a part read to its end resumes at %d", got)
 	}
 }
+
+// TestTgzRestartTip: a .tgz part cut where the server cannot resume starts again from byte 0, and
+// asks once for the hint to choose .zip.
+func TestTgzRestartTip(t *testing.T) {
+	f := &fakeServer{data: bigLibrary(t), ranges: false}
+	f.cuts.Store(1)
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	d, _ := newDownloader(t)
+	if p, _, err := d.Download(context.Background(), request(srv.URL, "takeout-t-001.tgz")); err != nil || p.State != StateDone {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if n := count(t, d.Store, `SELECT COUNT(*) FROM most_pref WHERE scope = 'gphotos' AND key = ? AND value = 'show'`, TgzTipKey); n != 1 {
+		t.Errorf("tip %d", n)
+	}
+	// Closed, it stays closed.
+	if _, err := d.Store.DB.Exec(`UPDATE most_pref SET value = 'dismissed' WHERE scope = 'gphotos' AND key = ?`, TgzTipKey); err != nil {
+		t.Fatal(err)
+	}
+	noteTgzRestart(context.Background(), d.Store.DB)
+	if n := count(t, d.Store, `SELECT COUNT(*) FROM most_pref WHERE scope = 'gphotos' AND key = ? AND value = 'show'`, TgzTipKey); n != 0 {
+		t.Error("the tip came back")
+	}
+}

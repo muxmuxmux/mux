@@ -257,6 +257,10 @@ func (c *Core) gphotosSweeper() {
 			return
 		case <-t.C:
 			c.gphotosSweepExpired()
+			// The schedule's end, exports that arrived while a look failed, and the app's daily
+			// sign-in reminder all follow this tick.
+			c.gphotosAutoStart()
+			c.publish(map[string]any{"type": "gphotos.changed"})
 		}
 	}
 }

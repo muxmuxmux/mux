@@ -19,7 +19,13 @@ import androidx.compose.ui.platform.ComposeView
 import io.most.shared.GPhotosPart
 import io.most.shared.GPhotosStatus
 import io.most.shared.MostJson
+import io.most.shared.PageSnapshot
+import io.most.shared.SetupMove
+import io.most.shared.SetupPhase
+import io.most.shared.SetupTask
+import io.most.shared.planSetup
 import io.most.shared.TakeoutPanelInput
+import io.most.shared.mergePartLinks
 import io.most.shared.takeoutCancelPrompt
 import io.most.shared.takeoutPanel
 import kotlinx.serialization.json.JsonArray
@@ -43,8 +49,12 @@ class TakeoutBrowserActivity : ComponentActivity() {
     companion object {
         const val EXTRA_LINKS = "links"
         const val EXTRA_EXPORT = "export"
-        /** Setting up an export on Takeout's start page: the panel lists the steps; nothing is downloaded. */
+        /** Setting up an export on Takeout's start page: most fills in the page; nothing is downloaded. */
         const val EXTRA_SETUP = "setup"
+        /** The stored session's account: Google's sign-in is prefilled with it, and the page in it is confirmed. */
+        const val EXTRA_ACCOUNT = "account"
+        /** How long Setup waits for the page to show a step's effect before it stops. */
+        private const val SETUP_PATIENCE = 6
         private const val TAG = "most"
         private val GOOGLE_HOSTS = listOf("https://google.com", "https://www.google.com", "https://accounts.google.com",
             "https://takeout.google.com", "https://takeout-download.usercontent.google.com", "https://usercontent.google.com")
@@ -66,6 +76,12 @@ class TakeoutBrowserActivity : ComponentActivity() {
     /** The number of parts the export's email lists, from the core's status. */
     private var emailParts = 0
     private val state = TakeoutBrowserState()
+    /** The account to sign in as (a new sign-in for the stored session), or "". */
+    private var expectedAccount = ""
+    /** Setup's automation: the task it is on, clicks tried on it, snapshots waited. */
+    private var setupTask = 0
+    private var setupTries = 0
+    private var setupWaits = 0
 
     private val poll = object : Runnable {
         override fun run() {
@@ -86,6 +102,7 @@ class TakeoutBrowserActivity : ComponentActivity() {
         }
         manage = links.singleOrNull()?.takeIf { Uri.parse(it).path.orEmpty().startsWith("/manage/") }
         state.setup = intent.getBooleanExtra(EXTRA_SETUP, false)
+        expectedAccount = intent.getStringExtra(EXTRA_ACCOUNT).orEmpty()
 
         web = WebView(this)
         web.settings.javaScriptEnabled = true
@@ -105,6 +122,7 @@ class TakeoutBrowserActivity : ComponentActivity() {
                     cancel = ::cancel,
                     stopAll = ::stopAll,
                     keepDownloading = ::finish,
+                    doItMyself = ::doItMyself,
                 ))
             }
         }
@@ -147,7 +165,15 @@ class TakeoutBrowserActivity : ComponentActivity() {
         view.evaluateJavascript(
             "(function(){try{return document.body ? document.body.innerText.indexOf('browser or app may not be secure') >= 0 : false;}catch(e){return false;}})()"
         ) { if (it == "true") state.update { s -> s.copy(refused = true) } }
-        if (state.setup) return
+        if (state.setup) {
+            // Setup: Takeout's page in an account is signed in; the user confirms it once.
+            if (host == "takeout.google.com" && state.setupInput.phase == SetupPhase.SignIn) {
+                state.setupInput = state.setupInput.copy(phase = SetupPhase.Confirm)
+                state.update { it.copy(signedIn = true) }
+                readAccount(view)
+            }
+            return
+        }
         // A password prompt while most is opening the parts: the panel says which part waits for it.
         val waiting = current?.takeIf { host == "accounts.google.com" }?.first ?: -1
         if (waiting != state.input.passwordPart) {
@@ -159,8 +185,17 @@ class TakeoutBrowserActivity : ComponentActivity() {
         if (host == "takeout.google.com" && !state.input.signedIn) {
             state.update { it.copy(signedIn = true) }
             readAccount(view)
-            if (uri.path.orEmpty().contains("/manage")) view.evaluateJavascript(PART_LINKS_JS) { raw -> onPartLinks(raw) }
         }
+        // The Manage page draws its part list with script after the page loads, and a long export
+        // may list its parts in pages: the links are read on every load of it, again a little later,
+        // and merged with those read before.
+        if (host == "takeout.google.com" && uri.path.orEmpty().contains("/manage")) readPartLinks(view)
+    }
+
+    private fun readPartLinks(view: WebView) {
+        for (delay in PART_LINK_READS) main.postDelayed({
+            if (!isFinishing && !isDestroyed) view.evaluateJavascript(PART_LINKS_JS) { raw -> onPartLinks(raw) }
+        }, delay)
     }
 
     /** The part's index: the link's i parameter, else the name's "-001" counter, else the order. */
@@ -171,9 +206,10 @@ class TakeoutBrowserActivity : ComponentActivity() {
         return next
     }
 
-    /** Google's account chooser, continuing to [target]. */
+    /** Google's account chooser, continuing to [target], prefilled with the stored account [unverified]. */
     private fun chooser(target: String): String =
-        "https://accounts.google.com/AccountChooser?continue=" + Uri.encode(target)
+        "https://accounts.google.com/AccountChooser?continue=" + Uri.encode(target) +
+            (if (expectedAccount.isNotBlank()) "&Email=" + Uri.encode(expectedAccount) else "")
 
     /** The signed-in account index of the page: /u/N/ or authuser=N. */
     private fun authUser(url: String?): Int? {
@@ -189,7 +225,117 @@ class TakeoutBrowserActivity : ComponentActivity() {
             "(function(){try{var a=document.querySelector('[aria-label*=\"@\"]');return a?a.getAttribute('aria-label'):'';}catch(e){return '';}})()"
         ) { raw ->
             val label = raw?.trim('"')?.replace("\\n", " ")?.takeIf { it.isNotBlank() && it != "null" }
-            state.update { it.copy(account = label ?: if (user != null) "Google account #${user + 1} signed in here" else "") }
+            val shown = label ?: if (user != null) "Google account #${user + 1} signed in here" else ""
+            state.update { it.copy(account = shown) }
+            if (state.setup) state.setupInput = state.setupInput.copy(account = shown)
+            // Signing in again for the stored session: the same account needs no second confirmation.
+            val email = emailOf(label)
+            if (!state.setup && expectedAccount.isNotBlank() && email.equals(expectedAccount, ignoreCase = true) && !state.input.confirmed) {
+                confirmAccount()
+            }
+        }
+    }
+
+    /** The address in the page's account label, or "". */
+    private fun emailOf(label: String?): String =
+        label?.let { Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}").find(it)?.value }.orEmpty()
+
+    // ---- Setup's automation (google-photos.md "Setup") ----
+
+    /** The page's accessible controls and text, for [planSetup]; the controls are kept for the click. */
+    private val SNAPSHOT_JS = """(function(){try{
+var sel='button,a[href],input[type=checkbox],input[type=radio],select,[role=button],[role=checkbox],[role=radio],[role=option],[role=combobox],[role=listbox],[role=menuitemradio],[role=link]';
+var els=Array.from(document.querySelectorAll(sel)).filter(function(e){var r=e.getBoundingClientRect();return r.width>0&&r.height>0;});
+window.__mostCtl=els;
+function name(e){var l=e.getAttribute('aria-label');if(l)return l;var by=e.getAttribute('aria-labelledby');
+if(by){var t=by.split(' ').map(function(id){var x=document.getElementById(id);return x?x.innerText:'';}).join(' ');if(t.trim())return t;}
+if(e.id){var lab=document.querySelector('label[for="'+e.id+'"]');if(lab)return lab.innerText;}
+var p=e.closest('label');if(p)return p.innerText;return e.innerText||e.value||'';}
+function role(e){var r=e.getAttribute('role');if(r)return r;var t=e.tagName.toLowerCase();if(t=='a')return 'link';if(t=='select')return 'select';if(t=='input')return e.type;return t;}
+function state(e){var a=e.getAttribute('aria-checked')||e.getAttribute('aria-selected');if(a==='true')return true;if(a==='false')return false;
+if(e.type=='checkbox'||e.type=='radio')return e.checked;return null;}
+return JSON.stringify({url:location.href,text:(document.body?document.body.innerText:'').slice(0,20000),controls:els.map(function(e,i){
+var n=(name(e)||'');if(role(e)=='combobox'&&e.innerText&&n.indexOf(e.innerText)<0)n=n+' '+e.innerText;
+return {i:i,role:role(e),label:n.replace(/\s+/g,' ').trim().slice(0,160),checked:state(e),disabled:e.disabled===true||e.getAttribute('aria-disabled')==='true'};})});
+}catch(x){return '{}';}})()"""
+
+    private fun clickJs(i: Int) =
+        "(function(){var e=(window.__mostCtl||[])[$i];if(!e)return false;e.scrollIntoView({block:'center'});e.click();return true;})()"
+
+    /** Confirm account in Setup: most fills in the page from here. */
+    private fun startSetup() {
+        state.setupInput = state.setupInput.copy(phase = SetupPhase.Automating, current = SetupTask.values()[0])
+        setupTask = 0
+        setupTries = 0
+        setupWaits = 0
+        main.post(::setupStep)
+    }
+
+    /** Do it myself: the automation stops; the panel lists the steps left. */
+    private fun doItMyself() {
+        val p = state.setupInput.phase
+        if (p == SetupPhase.Confirm || p == SetupPhase.Automating) state.setupInput = state.setupInput.copy(phase = SetupPhase.Manual)
+    }
+
+    /** One look at the page: click the next control, or record the task as done, or stop. */
+    private fun setupStep() {
+        if (isFinishing || isDestroyed || state.setupInput.phase != SetupPhase.Automating) return
+        val tasks = SetupTask.values()
+        val task = tasks[setupTask]
+        web.evaluateJavascript(SNAPSHOT_JS) { raw ->
+            if (state.setupInput.phase != SetupPhase.Automating) return@evaluateJavascript
+            val text = runCatching { (kotlinx.serialization.json.Json.parseToJsonElement(raw) as? JsonPrimitive)?.content }.getOrNull()
+            val page = text?.let { runCatching { MostJson.decodeFromString(PageSnapshot.serializer(), it) }.getOrNull() } ?: PageSnapshot()
+            when (val move = planSetup(task, page, setupTries)) {
+                is SetupMove.Click -> {
+                    setupTries++
+                    setupWaits = 0
+                    state.setupInput = state.setupInput.copy(current = task)
+                    web.evaluateJavascript(clickJs(move.control), null)
+                    main.postDelayed(::setupStep, 1500)
+                }
+                is SetupMove.Done -> {
+                    setupTries = 0
+                    setupWaits = 0
+                    state.setupInput = state.setupInput.copy(done = state.setupInput.done + (task to move.note))
+                    if (setupTask + 1 >= tasks.size) setupCreated()
+                    else {
+                        setupTask++
+                        state.setupInput = state.setupInput.copy(current = tasks[setupTask])
+                        main.postDelayed(::setupStep, 400)
+                    }
+                }
+                is SetupMove.Stuck -> {
+                    // The page may still be drawing the step: look again a few times before stopping.
+                    if (++setupWaits < SETUP_PATIENCE) main.postDelayed(::setupStep, 1000)
+                    else state.setupInput = state.setupInput.copy(phase = SetupPhase.Stuck, current = task, stuckReason = move.reason)
+                }
+            }
+        }
+    }
+
+    /** The export is created: the panel says Done, and the browser's session is kept for the schedule. */
+    private fun setupCreated() {
+        state.setupInput = state.setupInput.copy(phase = SetupPhase.Created, current = null)
+        val user = authUser(web.url)
+        val ua = web.settings.userAgentString
+        val account = emailOf(state.input.account)
+        val cm = CookieManager.getInstance()
+        val cookies = buildMap { for (h in GOOGLE_HOSTS) cm.getCookie(h)?.let { put(h, it) } }
+        val app = applicationContext
+        worker.execute {
+            try {
+                AndroidCore.ensureStarted(app)
+                AndroidCore.callBlocking("gphotos.session.save", buildJsonObject {
+                    putJsonObject("cookies") { for ((k, v) in cookies) put(k, v) }
+                    user?.let { put("authuser", it) }
+                    put("user_agent", ua)
+                    put("account", account)
+                    put("setup", true)
+                })
+            } catch (e: Exception) {
+                Log.w(TAG, "Keeping the Google sign-in failed: ${e.javaClass.simpleName}")
+            }
         }
     }
 
@@ -212,30 +358,36 @@ class TakeoutBrowserActivity : ComponentActivity() {
         handOver(url, userAgent, name, index, length)
     }
 
+    /** When the Manage page's part links are read after it loads, in milliseconds. */
+    private val PART_LINK_READS = listOf(0L, 2_000L, 6_000L)
+
     /** The links the export's page offers for its parts (google-photos.md step 5) [unverified against the live page]. */
     private val PART_LINKS_JS = "(function(){try{return JSON.stringify(Array.from(document.querySelectorAll('a[href]')).map(function(a){return a.href;})" +
         ".filter(function(h){return /^https:\\/\\/takeout\\.google\\.com\\/.*download.*[?&]j=/.test(h);}));}catch(e){return '[]';}})()"
 
-    /** The part links read from the page: the panel's total, and after Confirm each is opened in turn. */
+    /**
+     * The part links read from the page, merged with those read before: the panel's total, and after
+     * Confirm each is opened in turn.
+     */
     private fun onPartLinks(raw: String?) {
         val json = raw?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) }.getOrNull() }
         val text = (json as? JsonPrimitive)?.content ?: return
         val list = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) as? JsonArray }.getOrNull().orEmpty()
             .mapNotNull { (it as? JsonPrimitive)?.content }
-        val byIndex = sortedMapOf<Int, String>()
-        for ((n, link) in list.withIndex()) {
-            val i = Uri.parse(link).getQueryParameter("i")?.toIntOrNull() ?: n
-            byIndex.putIfAbsent(i, link)
-        }
-        if (byIndex.isEmpty()) return // No links on the page: the user taps Download on each part.
-        queue = byIndex.entries.map { it.key to it.value }
+        val merged = mergePartLinks(queue, list.map { Uri.parse(it).getQueryParameter("i")?.toIntOrNull() to it })
+        if (merged.isEmpty() || merged == queue) return // No new links: the user taps Download on each part.
+        queue = merged
         state.update { it.copy(total = maxOf(queue.size, emailParts)) }
-        if (state.input.confirmed) openNextPart()
+        if (state.input.confirmed && current == null) openNextPart()
     }
 
     /** Confirm account: downloads may be handed over; the parts are opened in turn. */
     private fun confirmAccount() {
         state.update { it.copy(confirmed = true) }
+        if (state.setup) {
+            startSetup()
+            return
+        }
         pendingDownload?.let { pendingDownload = null; it() }
         if (queue.isNotEmpty() && current == null) openNextPart()
     }
@@ -244,6 +396,8 @@ class TakeoutBrowserActivity : ComponentActivity() {
     private fun pickAnother() {
         pendingDownload = null
         state.update { it.copy(signedIn = false, account = "", confirmed = false) }
+        if (state.setup) state.setupInput = state.setupInput.copy(phase = SetupPhase.SignIn, account = "")
+        expectedAccount = ""
         web.loadUrl(chooser(manage ?: links.getOrElse(next) { links[0] }))
     }
 
@@ -253,7 +407,8 @@ class TakeoutBrowserActivity : ComponentActivity() {
         val nextPart = queue.firstOrNull { (i, _) -> i !in state.input.handed && i !in done }
         current = nextPart
         if (nextPart == null) {
-            // Every part is handed over: back on the export's page, which the user may still look at.
+            // Every part known is handed over: back on the export's page, which the user may still
+            // look at and whose links are read again, for parts listed further down or on a later page.
             manage?.let { web.loadUrl(inAccount(it)) }
             return
         }
@@ -298,6 +453,7 @@ class TakeoutBrowserActivity : ComponentActivity() {
                     put("index", index)
                     user?.let { put("authuser", it) }
                     put("user_agent", userAgent)
+                    put("account", emailOf(state.input.account))
                     putJsonObject("cookies") { for ((k, v) in cookies) put(k, v) }
                 })
             } catch (e: Exception) {

@@ -14,6 +14,42 @@ import (
 // AccountState is the account's state while it holds an index or waits for one.
 const AccountState = "CONNECTED"
 
+// SignInState is the account's state while an export waits for the user to sign in to Google
+// again (login-and-health.md): the Accounts badge offers Sign in again.
+const SignInState = "BAD_CREDENTIALS"
+
+// SignInError is the account's error text in that state.
+const SignInError = "Google wants you to sign in again to download your new Photos export"
+
+// AutoPrefix keys an export's automatic start in the gphotos preferences: "started", "sign_in"
+// (Google wants a new sign-in), "browser" (the parts are opened in the browser) or "expired".
+const AutoPrefix = "auto:"
+
+// SignInNeeded reports whether an export waits for a new sign-in: one whose automatic start Google
+// refused, or a downloaded part that Google refused, while its links still work.
+func SignInNeeded(ctx context.Context, st *store.Store) bool {
+	var n int
+	if err := st.DB.QueryRowContext(ctx, `SELECT
+		(SELECT COUNT(*) FROM most_pref WHERE scope = 'gphotos' AND key LIKE 'auto:%' AND value = 'sign_in') +
+		(SELECT COUNT(*) FROM most_gphotos_part WHERE state = ? AND origin = ? AND export_id <> '')`,
+		StateSignIn, OriginDownload).Scan(&n); err != nil {
+		return false
+	}
+	return n > 0
+}
+
+// ExpireSignIn settles an export whose links expired while it waited for a sign-in: its automatic
+// start is "expired" and its refused parts fail, so the account is no longer in trouble for it.
+func ExpireSignIn(ctx context.Context, st *store.Store, exportID string, now int64) error {
+	if _, err := st.DB.ExecContext(ctx, `UPDATE most_pref SET value = 'expired' WHERE scope = 'gphotos' AND key = ? AND value = 'sign_in'`,
+		AutoPrefix+exportID); err != nil {
+		return err
+	}
+	_, err := st.DB.ExecContext(ctx, `UPDATE most_gphotos_part SET state = ?, error = ?, updated_ts = ? WHERE export_id = ? AND state = ?`,
+		StateFailed, "The export's links expired before it could be downloaded; the next export will try again", now, exportID, StateSignIn)
+	return err
+}
+
 // EnsureAccount creates the Google Photos account if there is none, and refreshes its status.
 func EnsureAccount(ctx context.Context, st *store.Store) error {
 	if err := st.UpsertAccount(ctx, &store.Account{ID: AccountID, Kind: "photos", Network: Network, LoginID: "takeout",
@@ -34,7 +70,11 @@ func RefreshAccount(ctx context.Context, st *store.Store) error {
 	if err != nil {
 		return err
 	}
-	_, err = st.SetAccountState(ctx, AccountID, AccountState, "", StatusLine(s, ps), "")
+	state, msg := AccountState, ""
+	if SignInNeeded(ctx, st) {
+		state, msg = SignInState, SignInError
+	}
+	_, err = st.SetAccountState(ctx, AccountID, state, msg, StatusLine(s, ps), "")
 	return err
 }
 

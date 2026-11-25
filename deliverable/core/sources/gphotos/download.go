@@ -2,6 +2,7 @@ package gphotos
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -69,6 +70,9 @@ type Request struct {
 	UserAgent string            `json:"user_agent"`
 	// AuthUser is the Google account index the user confirmed (-1 or absent when unknown).
 	AuthUser *int `json:"authuser,omitempty"`
+	// Account is the confirmed account's address as the page showed it, kept with the stored
+	// session (google-photos.md "The stored Google session"); never logged.
+	Account string `json:"account,omitempty"`
 	// Resume is the stream offset to resume from after a restart: the start of a zip entry, asked
 	// for with a Range request. 0 reads the part from the start.
 	Resume int64 `json:"-"`
@@ -306,6 +310,10 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 	if start > 0 {
 		baseSidecars, basePhotos = p.Sidecars, p.Photos
 	}
+	// A .tgz part read part-way before (an app restart, a reboot) starts again from byte 0.
+	if isTgz(p.Name) && start == 0 && p.Bytes > 0 && p.State != StateDone {
+		noteTgzRestart(saveCtx, db)
+	}
 	// Precision mode: a .zip part whose server serves ranges is read by fetching only its sidecars
 	// (google-photos.md "Only the sidecars"), from the entry it stopped at; otherwise, or when its
 	// layout is not understood, it is streamed in full from where that stopped.
@@ -503,6 +511,9 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 		counts.add(r.counts)
 		if errors.Is(fetchErr, errRestart) {
 			// Reading again from the start is safe: the index is idempotent.
+			if isTgz(p.Name) && offset > 0 {
+				noteTgzRestart(saveCtx, db)
+			}
 			start = 0
 			setResume(saveCtx, db, p.ID, 0)
 			p.State, p.Error = StateWaiting, "Connection lost; starting the part again"
@@ -681,6 +692,21 @@ func (d *Downloader) fetch(ctx context.Context, client *http.Client, req Request
 			return errMetered
 		}
 	}
+}
+
+// TgzTipKey is the gphotos preference set once a .tgz part had to start again from byte 0, for
+// the app's hint to choose .zip (google-photos.md "Surviving a restart"); "dismissed" once closed.
+const TgzTipKey = "tgz_tip"
+
+func isTgz(name string) bool {
+	n := strings.ToLower(name)
+	return strings.HasSuffix(n, ".tgz") || strings.HasSuffix(n, ".tar.gz")
+}
+
+// noteTgzRestart asks for the hint, unless the user closed it.
+func noteTgzRestart(ctx context.Context, db *sql.DB) {
+	_, _ = db.ExecContext(ctx, `INSERT INTO most_pref (scope, key, value, updated_ts) VALUES ('gphotos', ?, 'show', ?)
+		ON CONFLICT (scope, key) DO NOTHING`, TgzTipKey, time.Now().UnixMilli())
 }
 
 // contentRangeOf parses "bytes first-last/total"; -1 for what is missing.

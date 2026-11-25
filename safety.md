@@ -56,14 +56,20 @@ those accounts.
   setting off deletes the points (see [graph.md](graph.md#exact-addresses)).
 - Google Takeout downloads (see [google-photos.md](google-photos.md)) use the Google sign-in the
   user makes in the in-app browser on Google's own page. `most` reads that browser's cookies only to
-  fetch the export's parts and never logs them or sends them anywhere but Google's download host.
-  They are a full sign-in to the user's Google account, and the sign-in step says so. So that a
-  multi-hour import survives an app restart or a reboot, they are kept until the import ends, only
-  in the encrypted secret store (as Google Chat's cookies are), never in the database, and deleted
-  when the export's queue ends, on Stop, on Forget or when the links expire, at most a week (see
-  [google-photos.md](google-photos.md#surviving-a-restart)). While an import is pending, a full
-  Google session therefore sits encrypted on the phone: the same trade-off as Google Chat's. `most` never asks Takeout for an export, never changes the
-  schedule, and never touches Google Photos itself. It keeps no photo: only the index of when,
+  fetch the export's Manage page and parts and never logs them or sends them anywhere but Google's
+  Takeout hosts. They are a full sign-in to the user's Google account. The session is always kept,
+  with no opt-in, so that each scheduled export downloads by itself: only in the encrypted secret
+  store under `gphotos/takeout/session` (as Google Chat's cookies are), never in the database or the
+  log, until the export schedule ends a year after Setup, when it is deleted by itself; **Sign out**
+  in Settings → Google Photos and **Forget Google Photos data** delete it at once. The sign-in step
+  says so in one line and names where to sign out (see
+  [google-photos.md](google-photos.md#the-stored-google-session)). A full Google session therefore
+  sits encrypted on the phone for up to a year: the same trade-off as Google Chat's. When Google
+  asks for the password again or refuses the session, `most` waits for the user to sign in again and
+  never tries to get around it. `most` asks Takeout for an export only when the user taps **Set
+  up**, which fills in Takeout's page and creates a monthly Google Photos export with the user
+  watching; it stops instead of guessing when the page is not as expected. It never changes or
+  cancels a schedule and never touches Google Photos itself. It keeps no photo: only the index of when,
   which city and the names the user gave, and it never computes face embeddings.
 - Signal is linked only by the user, as a linked device (Signal > Settings > Linked devices), the
   way Signal Desktop is. `most` never registers as the primary device, which would move the user's
@@ -364,7 +370,7 @@ Beeper keeps running in parallel until the user decides to switch.
 | X Chat locks after wrong passcodes | Older encrypted X Chat history lost after a reset | The passcode is tried only on the user's submit, never automatically; the step shows the guesses left |
 | The X connector's pin is a `main` commit | A bump or an X change breaks X in `most` | The pinned commit builds unmodified on the release set and is rebuilt with every bump; moving it is a deliberate step with its own build and tests |
 | Google locks or signs out the Google account | Losing Gmail, Drive and everything else of that account, not just Chat, or a forced verification | The Google Chat session is the whole account's. The login warns and recommends a secondary account; no automation, no broadcasts, a small sync, the connector's backoff on rate limits and errors, sign-in on the webview's own user agent and only the chat page as a desktop site, logins only by the user. The user accepts the remaining risk for this account |
-| Google Takeout's cookies are stolen while an import is pending | Whoever holds them can use the whole Google account, as with Google Chat's | Kept only in the secret store, encrypted with a Keystore-wrapped key on Android, never in the database or the log; deleted when the import ends, on Stop or Forget, and at the latest when the export's links expire, a week after the email |
+| Google Takeout's stored session is stolen | Whoever holds it can use the whole Google account, as with Google Chat's | Kept only in the secret store, encrypted with a Keystore-wrapped key on Android, never in the database or the log; deleted by itself when the export schedule ends (a year after Setup), and at once on Sign out or Forget |
 | Google Chat's cookies are stolen | Whoever holds them can use the whole Google account without the password or second factor | Kept only in the secret store (encrypted with a Keystore-wrapped key on Android), never in the database or the log; the paste flow's text is masked and the step asks to clear the clipboard. Removing the account deletes them on the device; the session itself ends only when Google expires it or the user signs it out in the Google Account |
 | The Google Chat connector is a young single-author project | A bug, a hostile update or Google's changes break Google Chat in `most`, or leak the session | One reviewed `main` commit is pinned and used unmodified; moving it is a deliberate step with its own build and tests. Its traffic goes only to Google's hosts, link-chip media only with link previews on |
 | Broadcasts look like spam to Meta | Account flagged or banned | Mandatory throttle and cap, existing conversations only, warnings for large broadcasts |

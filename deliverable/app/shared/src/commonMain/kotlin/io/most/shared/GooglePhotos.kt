@@ -85,6 +85,10 @@ fun needsPhotoLocation(d: GPhotosDeviceStats, locationAccess: Boolean): Boolean 
 
 const val PhotoLocationPrompt = "Allow most to read where your photos were taken"
 
+/** The stored Google session as the core shows it: the account and when the schedule ends, never a cookie. */
+@Serializable
+data class GPhotosSession(val account: String = "", val endsTs: Long = 0)
+
 @Serializable
 data class GPhotosStatus(
     val device: GPhotosDeviceStats = GPhotosDeviceStats(),
@@ -95,7 +99,48 @@ data class GPhotosStatus(
     val metered: Boolean = false,
     val busy: Boolean = false,
     val waiting: Int = 0,
+    /** The stored session (google-photos.md "The stored Google session"), or null when signed out. */
+    val session: GPhotosSession? = null,
+    /** Each export's automatic start: "started", "sign_in", "browser" or "expired". */
+    val auto: Map<String, String> = emptyMap(),
+    /** When the export schedule ended and its session was deleted, until a new Setup; 0 for none. */
+    val scheduleEnded: Long = 0,
+    /** A .tgz part had to start again from byte 0: the hint to choose .zip, until it is closed. */
+    val tgzTip: Boolean = false,
 )
+
+/** The Google Photos account's sign-in trouble (login-and-health.md): the export waiting for it, or null. */
+fun signInExport(s: GPhotosStatus?): GPhotosExport? {
+    s ?: return null
+    return s.exports.firstOrNull { e ->
+        !e.expired && (s.auto[e.id] == "sign_in" || s.parts.any { it.exportId == e.id && it.state == "sign_in" })
+    }
+}
+
+/**
+ * Whether Google Photos is set up: a stored sign-in, an index, an export email or a part. Before
+ * that the page shows only the explanation and Set up.
+ */
+fun gphotosSetUp(s: GPhotosStatus): Boolean =
+    s.session != null || s.stats.photos > 0 || s.exports.isNotEmpty() || s.parts.isNotEmpty() || s.scheduleEnded > 0
+
+/**
+ * When the next scheduled export should arrive: a month after the newest export email, else a
+ * month after Setup (a year before the session ends); null without either.
+ */
+fun nextExportExpected(s: GPhotosStatus): Long? {
+    val month = 30L * 24 * 3600_000
+    val newest = s.exports.maxOfOrNull { it.ts }?.takeIf { it > 0 }
+    val setup = s.session?.endsTs?.takeIf { it > 0 }?.let { it - 365L * 24 * 3600_000 }
+    val from = newest ?: setup ?: return null
+    if (s.session == null) return null
+    return from + month
+}
+
+/** Settings' line for the stored session: "Signed in for exports until 24 Nov 2027". */
+fun sessionLine(s: GPhotosSession): String = "Signed in until ${shortDate(s.endsTs)} ${localParts(s.endsTs).year}"
+
+const val ScheduleEndedText = "Your Google Photos export schedule has ended. Set up again to keep importing."
 
 @Serializable
 data class GPhotosLocalPhoto(val uri: String = "", val taken: Long = 0, val city: String = "", val tagged: Int = 1) {
@@ -120,6 +165,26 @@ suspend fun Api.gphotosForget() { client.call("gphotos.forget") }
 
 suspend fun Api.gphotosCancel() { client.call("gphotos.cancel") }
 
+/** Sign out: the stored Google session is deleted; new exports wait for the next sign-in. */
+suspend fun Api.gphotosSignOut() { client.call("gphotos.signout") }
+
+suspend fun Api.gphotosDismissScheduleEnded() { client.call("gphotos.schedule.dismiss") }
+
+suspend fun Api.gphotosDismissTgzTip() { client.call("gphotos.tgz_tip.dismiss") }
+
+const val TgzTipText = "Tip: choose .zip for future exports so downloads can resume"
+
+/**
+ * Sign in again, from the Accounts badge, Settings or the email's bar: the Takeout browser on the
+ * export waiting for it, at Google's sign-in for the stored account.
+ */
+fun gphotosSignInAgain(): Boolean {
+    val e = signInExport(GPhotosState.status.value) ?: return false
+    val open = GPhotosHook.openExport ?: return false
+    open(e.links, e.id)
+    return true
+}
+
 /** Every photo on the phone a person is tagged in, solo photos first, each newest first (google-photos.md "Avatars"). */
 suspend fun Api.gphotosAvatars(personId: Long): List<GPhotosLocalPhoto> =
     client.request<GPhotosAvatars>("gphotos.avatars", buildJsonObject { put("person_id", personId) }).photos
@@ -136,6 +201,12 @@ object GPhotosHook {
 
     /** Whether most may read the phone's photos (Match photos on this phone). */
     val mediaAccess = MutableStateFlow(false)
+
+    /** Whether most may post notifications (the Setup wizard's third permission). */
+    val notificationsAccess = MutableStateFlow(true)
+
+    /** The Setup wizard's permissions, asked one after another: photos, their locations, notifications; then [done]. */
+    var requestSetupPermissions: ((done: () -> Unit) -> Unit)? = null
 
     /** Whether most may read where the phone's photos were taken (ACCESS_MEDIA_LOCATION). */
     val locationAccess = MutableStateFlow(true)
@@ -167,7 +238,7 @@ object GPhotosHook {
     /** Opens Google Photos at its People page (Name people), the app when installed, else the site. */
     var openGooglePhotosPeople: (() -> Unit)? = null
 
-    /** Opens the Takeout browser on Takeout's start page with the setup guide (google-photos.md "Guided export setup"). */
+    /** Opens the Takeout browser on Takeout's start page with the setup guide (google-photos.md "Setup"). */
     var openSetup: (() -> Unit)? = null
 
     /** Opens a photo on the phone full screen, in the phone's photo viewer. */
@@ -210,6 +281,23 @@ fun takeoutLink(url: String): Pair<String, String>? {
     return null
 }
 
+/**
+ * The Takeout browser's part links, by part index: [known] plus [read] from the page, each read link
+ * with its "i" parameter or, without one, after the last index known. A part keeps its first link.
+ */
+fun mergePartLinks(known: List<Pair<Int, String>>, read: List<Pair<Int?, String>>): List<Pair<Int, String>> {
+    val byIndex = mutableMapOf<Int, String>()
+    for ((i, link) in known) byIndex[i] = link
+    val seen = known.map { it.second }.toMutableSet()
+    for ((i, link) in read) {
+        if (link in seen) continue
+        seen += link
+        val index = i ?: ((byIndex.keys.maxOrNull() ?: -1) + 1)
+        byIndex.putIfAbsent(index, link)
+    }
+    return byIndex.entries.sortedBy { it.key }.map { it.key to it.value }
+}
+
 private fun plural(n: Int, one: String) = if (n == 1) "1 $one" else "$n ${one}s"
 
 private val monthsShort = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -235,12 +323,12 @@ fun partLine(p: GPhotosPart): String {
     return "${p.name} · $state$photos"
 }
 
-/** The sign-in explanation shown before the in-app browser opens (google-photos.md step 3). */
-const val GPhotosSignInText = "Takeout's links need you to be signed in to Google. most opens Google's own page in an in-app " +
-    "browser; you sign in there. Until the export is downloaded, most keeps that browser's Google cookies encrypted on " +
-    "this phone, so the import carries on after a restart. They are a full sign-in to your Google account: most never " +
-    "logs them and deletes them when the import ends, when you stop it, or when the links expire. You may need to sign " +
-    "in again for each monthly export."
+/**
+ * The sign-in note in the Takeout browser's first step (google-photos.md "The Takeout browser"): the
+ * browser opens at once, and this one line says what happens to the sign-in.
+ */
+const val TakeoutSignInNote = "most keeps this Google sign-in encrypted on the phone so new exports download by themselves. " +
+    "Sign out anytime in Settings → Google Photos."
 
 /** Why unnamed faces don't come in, and what to do (google-photos.md "People without a name"). */
 const val NamePeopleText = "Google Takeout exports only the people you have named in Google Photos: faces you haven't " +
@@ -257,9 +345,7 @@ fun GooglePhotosPage(api: Api) {
     var status by remember { mutableStateOf<GPhotosStatus?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
-    var signIn by remember { mutableStateOf<GPhotosExport?>(null) }
     var confirmForget by remember { mutableStateOf(false) }
-    var settingUp by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val access by GPhotosHook.access.collectAsState()
@@ -276,30 +362,75 @@ fun GooglePhotosPage(api: Api) {
     val s = status ?: GPhotosStatus()
     val now = MinuteClock.now
 
-    Text("Reads your Google Photos Takeout exports for the names you gave people, when and where, to suggest merges " +
-        "and link people in Graph.", style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    var settingUp by remember { mutableStateOf(false) }
+    var advanced by remember { mutableStateOf(false) }
+    if (settingUp) GPhotosWizard(api, onDismiss = { settingUp = false; reload++ })
 
-    for (e in s.exports) {
+    // Before Setup: the explanation and one big Set up (google-photos.md "Settings").
+    if (!gphotosSetUp(s)) {
+        for (line in WizardIntro) Text(line, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        if (GPhotosHook.openSetup != null) {
+            Button(onClick = { settingUp = true }, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("Set up") }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
+        return
+    }
+
+    if (s.scheduleEnded > 0) {
         Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
             Column(Modifier.padding(12.dp)) {
-                Text(exportLine(e, now), style = MaterialTheme.typography.titleSmall)
-                if (!e.expired && e.done < e.parts) {
-                    if (access == GPhotosAccess.Available && GPhotosHook.openExport != null) {
-                        Button(onClick = { signIn = e }, modifier = Modifier.padding(top = 8.dp)) { Text("Download in most") }
-                    } else {
-                        Text("Download it on the phone to read it.", style = MaterialTheme.typography.bodySmall)
-                    }
+                Text(ScheduleEndedText, style = MaterialTheme.typography.bodyMedium)
+                Row(Modifier.padding(top = 8.dp)) {
+                    if (GPhotosHook.openSetup != null) Button(onClick = { settingUp = true }) { Text("Set up") }
+                    TextButton(onClick = { act { api.gphotosDismissScheduleEnded() } }) { Text("Dismiss") }
                 }
             }
         }
     }
 
-    if (GPhotosHook.openSetup != null) {
-        SettingsRow("Set up export", "Ask Google Takeout for a scheduled Google Photos export, step by step",
-            onClick = { settingUp = true })
+    // Status: the index, the last import, the next export, and an import in progress.
+    SettingsHeader("Status")
+    SettingsRow("${groupThousands(s.stats.photos.toLong())} photos · ${groupThousands(s.stats.people.toLong())} people · " +
+        "${groupThousands(s.stats.places.toLong())} places",
+        listOfNotNull(
+            if (s.stats.lastTs > 0) "Last import " + friendlyTime(s.stats.lastTs, now) else "Nothing imported yet",
+            nextExportExpected(s)?.let { "next export expected around ${shortDate(it)}" },
+        ).joinToString(" · "))
+    val running = s.parts.filter { it.isRunning() }
+    if (running.isNotEmpty()) {
+        val export = running.first().exportId
+        val p = importProgress(if (export.isNotBlank()) s.parts.filter { it.exportId == export } else running,
+            s.exports.firstOrNull { it.id == export }?.parts ?: 0)
+        p.fraction?.let { f -> LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) }
+            ?: LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text((if (s.metered && s.settings.wifiOnly) "Waiting for Wi-Fi · " else "") + p.label, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            TextButton(onClick = { act { api.gphotosCancel() } }) { Text("Stop") }
+        }
     }
-    if (settingUp) GPhotosSetupSheet(api, onDismiss = { settingUp = false })
+    // An export that the core could not start by itself (no part links on its page): one tap.
+    for (e in s.exports.filter { !it.expired && (it.parts == 0 || it.done < it.parts) && s.auto[it.id] == "browser" &&
+        s.parts.none { p -> p.exportId == it.id } }) {
+        SettingsRow(exportLine(e, now), "Open it in most to download", onClick = { GPhotosHook.openExport?.invoke(e.links, e.id) },
+            value = "Download")
+    }
+
+    if (s.tgzTip) {
+        SettingsRow(TgzTipText, "A .tgz part starts again from the beginning after a restart", onClick = { act { api.gphotosDismissTgzTip() } },
+            value = "Close")
+    }
+
+    // The account: signed in until the schedule ends, or needs a new sign-in.
+    SettingsHeader("Google account")
+    when {
+        signInExport(s) != null -> SettingsRow("Needs sign-in", GPhotosSignInError, onClick = { gphotosSignInAgain() }, value = "Sign in again")
+        s.session != null -> SettingsRow(sessionLine(s.session), s.session.account.ifBlank { "Your Google account" },
+            onClick = { act { api.gphotosSignOut() } }, value = "Sign out")
+        else -> SettingsRow("Signed out", "New exports wait until you sign in again", onClick = { settingUp = true }, value = "Set up")
+    }
+
     // Name people (google-photos.md "People without a name"): Takeout carries only named people.
     SettingsRow("Name people", "${s.stats.people} named so far. Faces you haven't named in Google Photos can't come in yet",
         onClick = { naming = true })
@@ -314,67 +445,54 @@ fun GooglePhotosPage(api: Api) {
             dismissButton = { TextButton(onClick = { naming = false }) { Text("Close") } })
     }
 
-    SettingsHeader("Status")
-    val last = if (s.stats.lastTs > 0) "Last import " + friendlyTime(s.stats.lastTs, now) else "Nothing imported yet"
-    SettingsRow(last, "${s.stats.photos} photos read · ${s.stats.people} people found · ${s.stats.withGeo} with a place")
-    if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-    for (p in s.parts.sortedByDescending { it.updatedTs }.take(12)) {
-        Text(partLine(p), style = MaterialTheme.typography.bodySmall,
-            color = if (p.state == "failed" || p.state == "sign_in") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
-    }
-    if (s.busy) TextButton(onClick = { act { api.gphotosCancel() } }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Stop") }
-
-    SettingsHeader("Downloads")
-    SettingsSwitchRow("Wi-Fi only", if (s.metered && s.settings.wifiOnly) "Waiting for Wi-Fi" else "Download exports only on Wi-Fi",
-        s.settings.wifiOnly) { want -> act { api.gphotosSetSettings(wifiOnly = want) } }
-    SettingsRow("Parts at once", "Parts of an export download side by side; Google often limits each connection",
-        onClick = { act { api.gphotosSetSettings(parallel = nextParallel(s.settings.parallel)) } }, value = "${s.settings.parallel}")
-
-    if (access == GPhotosAccess.Available) {
-        SettingsHeader("From a folder or a file")
-        SettingsRow(if (folder.isBlank()) "Watch a folder for exports" else "Watched folder",
-            if (folder.isBlank()) "Pick a folder inside Download, such as Download/Takeout; Android doesn't allow Download itself"
-            else "$folder · takeout-*.zip and .tgz parts are read automatically",
-            onClick = { GPhotosHook.chooseFolder?.invoke() }, value = if (folder.isBlank()) null else "Change")
-        if (note.isNotBlank()) Text(note, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 16.dp))
-        Row(Modifier.padding(horizontal = 12.dp)) {
-            if (folder.isNotBlank()) TextButton(onClick = { GPhotosHook.scanNow?.invoke() }) { Text("Import now") }
-            TextButton(onClick = { GPhotosHook.pickFile?.invoke() }) { Text("Import an export file…") }
-            if (folder.isNotBlank()) TextButton(onClick = { GPhotosHook.stopFolder?.invoke() }) { Text("Stop watching") }
-        }
-        SettingsSwitchRow("Delete after reading", "Delete a part from the watched folder once it is read", s.settings.deleteAfter) { want ->
-            act { api.gphotosSetSettings(deleteAfter = want) }
-        }
-        SettingsHeader("Photos on this phone")
-        val locAccess by GPhotosHook.locationAccess.collectAsState()
-        if (s.device.total > 0) Text("${s.device.total} phone photos indexed · ${s.device.withPlace} with a place",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp))
-        if (needsPhotoLocation(s.device, locAccess) && GPhotosHook.requestLocation != null) {
-            SettingsRow(PhotoLocationPrompt, "Photos then show on the Map and in place suggestions; the place stays on this phone, rounded to about 1 km",
-                onClick = { GPhotosHook.requestLocation?.invoke() })
-        }
-        SettingsRow("Match photos on this phone", if (media) "${s.stats.local} of your exported photos are on this phone"
-            else "Lets most offer a person's photos as their picture; needs access to your photos",
-            onClick = { GPhotosHook.matchPhotos?.invoke() })
-        Text("A person's photos here show in their Choose photo, under From Google Photos.", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
-    }
-
-    SettingsHeader("Your data")
-    SettingsRow("Forget Google Photos data", "Deletes the photo index and the names found; people you merged keep their other identities",
-        onClick = { confirmForget = true })
+    SettingsRow("Forget Google Photos data", "Deletes the photo index, the names found and the Google sign-in; people you merged " +
+        "keep their other identities", onClick = { confirmForget = true })
     Text(GPhotosPrivacyText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
 
-    signIn?.let { e ->
-        AlertDialog(onDismissRequest = { signIn = null }, title = { Text("Sign in to Google") }, text = { Text(GPhotosSignInText) },
-            confirmButton = { Button(onClick = { signIn = null; GPhotosHook.openExport?.invoke(e.links, e.id) }) { Text("Continue") } },
-            dismissButton = { TextButton(onClick = { signIn = null }) { Text("Cancel") } })
+    // Advanced, collapsed: the folder, a file, matching, deleting after reading, Wi-Fi only.
+    SettingsRow("Advanced", "Watch a folder, import a file, match photos, Wi-Fi only", onClick = { advanced = !advanced },
+        value = if (advanced) "Hide" else "Show")
+    if (advanced) {
+        SettingsSwitchRow("Wi-Fi only", if (s.metered && s.settings.wifiOnly) "Waiting for Wi-Fi" else "Download exports only on Wi-Fi",
+            s.settings.wifiOnly) { want -> act { api.gphotosSetSettings(wifiOnly = want) } }
+        SettingsRow("Parts at once", "Parts of an export download side by side; Google often limits each connection",
+            onClick = { act { api.gphotosSetSettings(parallel = nextParallel(s.settings.parallel)) } }, value = "${s.settings.parallel}")
+        if (access == GPhotosAccess.Available) {
+            SettingsRow(if (folder.isBlank()) "Watch a folder for exports" else "Watched folder",
+                if (folder.isBlank()) "Pick a folder inside Download, such as Download/Takeout; Android doesn't allow Download itself"
+                else "$folder · takeout-*.zip and .tgz parts are read automatically",
+                onClick = { GPhotosHook.chooseFolder?.invoke() }, value = if (folder.isBlank()) null else "Change")
+            if (note.isNotBlank()) Text(note, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp))
+            Row(Modifier.padding(horizontal = 12.dp)) {
+                if (folder.isNotBlank()) TextButton(onClick = { GPhotosHook.scanNow?.invoke() }) { Text("Import now") }
+                TextButton(onClick = { GPhotosHook.pickFile?.invoke() }) { Text("Import an export file…") }
+                if (folder.isNotBlank()) TextButton(onClick = { GPhotosHook.stopFolder?.invoke() }) { Text("Stop watching") }
+            }
+            SettingsSwitchRow("Delete after reading", "Delete a part from the watched folder once it is read", s.settings.deleteAfter) { want ->
+                act { api.gphotosSetSettings(deleteAfter = want) }
+            }
+            val locAccess by GPhotosHook.locationAccess.collectAsState()
+            if (s.device.total > 0) Text("${s.device.total} phone photos indexed · ${s.device.withPlace} with a place",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp))
+            if (needsPhotoLocation(s.device, locAccess) && GPhotosHook.requestLocation != null) {
+                SettingsRow(PhotoLocationPrompt, "Photos then show on the Map and in place suggestions; the place stays on this phone, rounded to about 1 km",
+                    onClick = { GPhotosHook.requestLocation?.invoke() })
+            }
+            SettingsRow("Match photos now", if (media) "${s.stats.local} of your exported photos are on this phone"
+                else "Lets most offer a person's photos as their picture; needs access to your photos",
+                onClick = { GPhotosHook.matchPhotos?.invoke() })
+        }
+        for (p in s.parts.sortedByDescending { it.updatedTs }.take(12)) {
+            Text(partLine(p), style = MaterialTheme.typography.bodySmall,
+                color = if (p.state == "failed" || p.state == "sign_in") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+        }
     }
+
     if (confirmForget) {
         AlertDialog(onDismissRequest = { confirmForget = false }, title = { Text("Forget Google Photos data?") },
             text = { Text("The photo index, each part's progress and every name found are deleted. Your exports stay where they are.") },
