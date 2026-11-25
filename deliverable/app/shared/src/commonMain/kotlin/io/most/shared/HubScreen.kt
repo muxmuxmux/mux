@@ -604,7 +604,7 @@ fun HubScreen(
     bulkDialog?.let { d ->
         val rows = d.rows
         val close = { bulkDialog = null }
-        fun done(verb: String, undo: (suspend () -> Unit)? = null, run: suspend () -> BulkResult) { close(); bulk(verb, undo, run) }
+        fun done(verb: String, undo: (suspend () -> Unit)? = null, run: suspend () -> BulkResult) { close(); bulk(verb, undo, run = run) }
         when (d.kind) {
             // One Snooze (views.md "Reminders and snooze"): the same preset sheet and core call as a single row.
             BulkDialog.Kind.Snooze -> SnoozeSheet(
