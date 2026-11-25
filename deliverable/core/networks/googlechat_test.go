@@ -95,6 +95,10 @@ func TestGoogleChatRegistered(t *testing.T) {
 		b.Queue.Enabled || b.Threads.MaxInitialMessages != 0 {
 		t.Errorf("backfill = %+v", b)
 	}
+	// The connector keys spaces without a receiver, which split portals refuse.
+	if bcfg.SplitPortals || !BridgeConfig("!x").SplitPortals {
+		t.Errorf("split portals: Google Chat %v, shared %v", bcfg.SplitPortals, BridgeConfig("!x").SplitPortals)
+	}
 	if shared := BridgeConfig("!x").Backfill; shared.MaxInitialMessages <= GoogleChatInitialMessages {
 		t.Errorf("Google Chat should load less than the shared %d", shared.MaxInitialMessages)
 	}

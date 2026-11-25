@@ -24,6 +24,7 @@ import (
 	_ "go.mau.fi/util/dbutil/litestream" // registers the sqlite3-fk-wal drivers
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/commands"
+	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/graph"
@@ -564,6 +565,15 @@ func (c *Core) startBridge(networkID string) error {
 		h.net.AdjustBridge(bcfg)
 	}
 	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, bcfg, mx, connector, commands.NewProcessor)
+	if !bcfg.SplitPortals {
+		// A network whose connector keys shared rooms without a receiver runs without split portals
+		// (chat-networks.md "Google Chat"). bridgev2 refuses to start once it has recorded them on,
+		// which the shared default did at this network's first start; its connector always set the
+		// receivers of the rooms it does scope, so turning them off loses nothing.
+		if err := br.DB.KV.DeleteWithError(c.ctx, database.KeySplitPortalsEnabled); err != nil {
+			log.Debug().Err(err).Msg("Could not clear the split portals flag")
+		}
+	}
 	if h.net.AppVisible != nil {
 		// Before the logins connect, so While most is open connections know (irc.md).
 		h.net.AppVisible(br, c.nearbyOn())
