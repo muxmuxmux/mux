@@ -243,7 +243,10 @@ func (c *MatrixClient) syncOnce(ctx context.Context) error {
 	if since == "" || c.kicked.Swap(false) {
 		timeout = 0
 	}
-	pollCtx, cancel := context.WithCancelCause(ctx)
+	// A wake check or a disconnect cancels the long-poll on purpose; mautrix would log each as a
+	// warning, so the request logs only errors. A failed sync is still logged by run.
+	quiet := zerolog.Ctx(ctx).Level(zerolog.ErrorLevel)
+	pollCtx, cancel := context.WithCancelCause(quiet.WithContext(ctx))
 	c.pollMu.Lock()
 	c.pollCancel = func() { cancel(errKicked) }
 	c.pollMu.Unlock()

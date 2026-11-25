@@ -269,7 +269,7 @@ Some networks reveal activity on their own, and the Incognito page says so next 
 | **P1** | LinkedIn | mautrix-linkedin | Pure Go; pulled forward from P2 at the user's request. See below |
 | **P1** | Slack | mautrix-slack | Pure Go; pulled forward from P2 at the user's request. See below |
 | **P1** | Reddit | `most`'s own `reddit` connector (Matrix client) | Reddit Chat is Matrix; P1 at the user's request. See below |
-| **P1** | Matrix (any homeserver) | `most`'s own `matrix` connector (Matrix client, mautrix-go `crypto` with goolm) | The user's real Matrix accounts, with end-to-end encryption; at the user's request. Not `localmx`. See [matrix.md](matrix.md) |
+| **P1** | Matrix (any homeserver) | `most`'s own `matrix` connector (Matrix client, mautrix-go `crypto` with goolm) | The user's real Matrix accounts, with end-to-end encryption; at the user's request. Signs in with a username, Matrix ID or email and password, or single sign-on. Not `localmx`. See [matrix.md](matrix.md#login) |
 | **P1** | Signal | mautrix-signal | Links the Rust `libsignal-ffi`; pulled forward from P2 at the user's request. See below |
 | **P1** | Discord | mautrix-discord (`megadiscord` bridgev2 port, one pinned commit) | Pure Go; pulled forward from P2 at the user's request. ToS risk; the port is unreleased. See below |
 | **P1** | X (Twitter) DMs | mautrix-twitter (one pinned `main` commit) | Pure Go, with X Chat end-to-end encryption; pulled forward from P3 at the user's request. Suspension risk. See below |

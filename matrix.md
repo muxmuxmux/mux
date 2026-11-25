@@ -28,16 +28,45 @@ servers"), then **Single sign-on**.
 **Which server.** Both flows ask for the homeserver, pre-filled with `matrix.org`.
 
 - A full Matrix ID typed as the username (`@name:example.org`) names its server, and the
-  homeserver field is then not needed.
+  homeserver field is then not needed: the server comes from the Matrix ID, through its
+  `.well-known` as below, unless the field names a server other than the pre-filled `matrix.org`.
+- An email address or phone number names no server, so it signs in on the homeserver in the field.
+  The password step says so ("An email or phone number signs in on the homeserver above"), and
+  every error about it names that server.
 - A server name is resolved through `https://<name>/.well-known/matrix/client` (its
   `m.homeserver.base_url`), falling back to `https://<name>`. A full `https://` address is used as
   typed.
 - The login checks the server answers `/_matrix/client/versions` and offers the chosen login type
   (`GET /_matrix/client/v3/login`), and says so plainly when it doesn't: "This server doesn't offer
   password sign-in; use Single sign-on".
+- An address that answers but has no Matrix client API (`/_matrix/client/versions` is HTTP 404),
+  such as a web client's address like `app.element.io`, gets "<address> isn't a Matrix homeserver",
+  with the hint that most accounts are on `matrix.org` and that Element shows the homeserver under
+  Settings → Help & About.
 
-**Password.** One step: homeserver, username or Matrix ID, password. The password goes to the
-homeserver once (`m.login.password`) and is never stored or logged.
+**Password.** One step: homeserver, **Username or email**, password. The password goes to the
+homeserver once (`m.login.password`) and is never stored or logged. The second field takes any of:
+
+| Typed | Sent as the login's `identifier` |
+|---|---|
+| A username (`alice`) | `{"type": "m.id.user", "user": "alice"}` |
+| A full Matrix ID (`@alice:example.org`) | `{"type": "m.id.user", "user": "@alice:example.org"}` |
+| An email address (`alice@example.com`: one `@`, not first, and a dot in the domain) | `{"type": "m.id.thirdparty", "medium": "email", "address": "alice@example.com"}` |
+| A phone number in international form (`+1 613 555 0123`: a leading `+`, then digits, spaces, dots, dashes or brackets) | `{"type": "m.id.thirdparty", "medium": "msisdn", "address": "16135550123"}` |
+
+- The field's hint reads "Your username (alice), Matrix ID (@alice:example.org), or the email or
+  phone number on your account. Forgot your username? Sign in with your email, or find it in Element
+  under Settings → Account."
+- A rejected password (`M_FORBIDDEN`) reads "wrong username or password" for a username, and for an
+  email or phone number "wrong email or password, or the email isn't linked to an account on
+  <server>". Element shows the linked emails under Settings → Account.
+- A server that refuses the email or phone identifier itself (any other client error, such as
+  `M_UNRECOGNIZED`, `M_INVALID_PARAM` or `M_UNKNOWN`) reads "<server> doesn't accept sign-in with an
+  email; use your username (Element shows it under Settings → Account)". Servers on the Matrix
+  Authentication Service's compatibility layer may accept only usernames **[unverified for
+  matrix.org]**.
+- An email or phone login names its account only after signing in, so, like Single sign-on, it
+  reuses the earlier device only when this phone has exactly one Matrix account on that server.
 
 **Single sign-on.** The homeserver step, then a cookie step in the embedded webview (see
 [login-and-health.md](login-and-health.md#login-flows)):
@@ -84,7 +113,8 @@ homeserver once (`m.login.password`) and is never stored or logged.
 - **Wake check** (see [apps.md](apps.md#background-connection-android)): when the phone's network
   changes, it leaves Doze or the screen turns on, the core interrupts the waiting long-poll, so the
   next sync starts at once on the new network and catches up; the check reports whether that sync
-  was answered. No extra timer or alarm is needed.
+  was answered. No extra timer or alarm is needed. An interrupted long-poll is expected, so it is
+  not logged as a warning; a sync that fails is.
 - Errors back off from 2 seconds to 5 minutes with the account amber; a rejected access token turns
   it red.
 
@@ -124,6 +154,9 @@ homeserver once (`m.login.password`) and is never stored or logged.
   Marking a chat read sends a public `m.read` receipt and the `m.fully_read` marker. The network
   setting **Private read receipts** (off) sends `m.read.private` instead, so others don't see it.
   Matrix reveals reads only through receipts, so the Incognito modes cover it fully.
+- A message the homeserver refuses with `M_FORBIDDEN` (the room's power levels don't let the user
+  post, as in an announcement room or after being muted) is marked failed with "you can't post in
+  this room: its admins don't allow you to send messages", not the server's raw error.
 - `most` creates no rooms, starts no chats, never joins, leaves, kicks, bans or reports, and hides
   those actions for Matrix.
 
