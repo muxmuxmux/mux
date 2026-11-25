@@ -55,7 +55,7 @@ data class LiveShareInfo(val shareId: String = "", val conversationId: Long = 0,
 const val LiveLongestMs = 8 * 3_600_000L
 
 /** The durations Share live location offers (location-sharing.md "Sending"). */
-val LiveDurations: List<Pair<String, Long>> = listOf("15 minutes" to 15 * 60L, "1 hour" to 3600L, "8 hours" to 8 * 3600L)
+val LiveDurations: List<Pair<String, Long>> = listOf("15 min" to 15 * 60L, "1 h" to 3600L, "8 h" to 8 * 3600L)
 
 /** What a live card shows. */
 sealed interface LiveCard {
@@ -163,43 +163,4 @@ fun LiveLocationBubble(api: Api, item: Item, live: LiveLocation) {
             }
         }
     })
-}
-
-/** Share live location: the durations, then Share (location-sharing.md "Sending"). */
-@Composable
-fun LiveShareDialog(sending: Boolean, onShare: (durationS: Long) -> Unit, onDismiss: () -> Unit) {
-    var picked by remember { mutableIntStateOf(1) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Share live location") },
-        text = {
-            Column {
-                for ((i, d) in LiveDurations.withIndex()) {
-                    Row(Modifier.fillMaxWidth().selectable(selected = picked == i, onClick = { picked = i }).padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = picked == i, onClick = { picked = i })
-                        Spacer(Modifier.width(8.dp))
-                        Text(d.first)
-                    }
-                }
-                Text("Your location updates in this chat until then, or until you tap Stop.",
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
-            }
-        },
-        confirmButton = { TextButton(enabled = !sending, onClick = { onShare(LiveDurations[picked].second) }) { Text("Share") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-/** Send current location: the point read once, on the map, with Send. */
-@Composable
-fun CurrentLocationDialog(lat: Double, lng: Double, sending: Boolean, onSend: () -> Unit, onDismiss: () -> Unit) {
-    val services = rememberDeviceServices()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Send current location") },
-        text = { MapView(MapCamera(lat, lng, 16), services, Modifier.fillMaxWidth().height(200.dp)) },
-        confirmButton = { TextButton(enabled = !sending, onClick = onSend) { Text("Send") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
 }
