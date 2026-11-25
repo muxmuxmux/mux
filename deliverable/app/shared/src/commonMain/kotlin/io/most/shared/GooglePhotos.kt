@@ -91,7 +91,10 @@ data class GPhotosStatus(
 )
 
 @Serializable
-data class GPhotosLocalPhoto(val uri: String = "", val taken: Long = 0, val city: String = "")
+data class GPhotosLocalPhoto(val uri: String = "", val taken: Long = 0, val city: String = "", val tagged: Int = 1) {
+    /** Whether others are tagged in the photo with the person. */
+    val group get() = tagged > 1
+}
 
 @Serializable
 private data class GPhotosAvatars(val photos: List<GPhotosLocalPhoto> = emptyList())
@@ -109,7 +112,7 @@ suspend fun Api.gphotosForget() { client.call("gphotos.forget") }
 
 suspend fun Api.gphotosCancel() { client.call("gphotos.cancel") }
 
-/** A person's photos on the phone in which they are the only person tagged (google-photos.md "Avatars"). */
+/** Every photo on the phone a person is tagged in, solo photos first, each newest first (google-photos.md "Avatars"). */
 suspend fun Api.gphotosAvatars(personId: Long): List<GPhotosLocalPhoto> =
     client.request<GPhotosAvatars>("gphotos.avatars", buildJsonObject { put("person_id", personId) }).photos
 

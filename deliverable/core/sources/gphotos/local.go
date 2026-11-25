@@ -106,21 +106,21 @@ type LocalPhoto struct {
 	URI   string `json:"uri"`
 	Taken int64  `json:"taken"`
 	City  string `json:"city,omitempty"`
+	// Tagged is how many people are tagged in the photo.
+	Tagged int `json:"tagged"`
 }
 
-// maxAvatars is how many avatar candidates a person gets.
-const maxAvatars = 12
-
-// Avatars lists a person's photos on the phone in which they are the only person tagged, newest
-// first.
+// Avatars lists every photo on the phone a person is tagged in: those where they are the only
+// person tagged first, then group photos, each newest first.
 func Avatars(ctx context.Context, st *store.Store, personID int64) ([]LocalPhoto, error) {
-	rows, err := st.DB.QueryContext(ctx, `SELECT p.local_uri, p.taken_ts, p.city FROM most_gphotos_photo p
-		JOIN most_gphotos_tag t ON t.photo_id = p.id
-		JOIN most_identity i ON i.network = ? AND i.native_id = t.name_key
-		JOIN most_person_identity pi ON pi.identity_id = i.id
-		WHERE pi.person_id = ? AND p.local_uri <> ''
-		AND (SELECT COUNT(*) FROM most_gphotos_tag t2 WHERE t2.photo_id = p.id) = 1
-		ORDER BY p.taken_ts DESC LIMIT ?`, Network, personID, maxAvatars)
+	rows, err := st.DB.QueryContext(ctx, `SELECT p.local_uri, p.taken_ts, p.city,
+			(SELECT COUNT(*) FROM most_gphotos_tag t2 WHERE t2.photo_id = p.id) AS n
+		FROM most_gphotos_photo p
+		WHERE p.local_uri <> '' AND p.id IN (SELECT t.photo_id FROM most_gphotos_tag t
+			JOIN most_identity i ON i.network = ? AND i.native_id = t.name_key
+			JOIN most_person_identity pi ON pi.identity_id = i.id
+			WHERE pi.person_id = ?)
+		ORDER BY n > 1, p.taken_ts DESC, p.id`, Network, personID)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +128,7 @@ func Avatars(ctx context.Context, st *store.Store, personID int64) ([]LocalPhoto
 	out := []LocalPhoto{}
 	for rows.Next() {
 		var p LocalPhoto
-		if err = rows.Scan(&p.URI, &p.Taken, &p.City); err != nil {
+		if err = rows.Scan(&p.URI, &p.Taken, &p.City, &p.Tagged); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

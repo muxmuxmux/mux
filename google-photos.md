@@ -542,15 +542,25 @@ them and crop avatars from them.
 
 ## Avatars
 
-- For each person with a Google Photos identity, the candidates are the photos **on this phone** in
-  which that person is the **only** tagged person, newest first (at most 12).
-- The contact profile's [Choose photo](views.md#choose-photo) shows them under **From Google
-  Photos**. Picking one crops it to the face found by **on-device face detection** (ML Kit face
-  detection, bundled model): the largest face, with a margin, as a square. This is detection only:
-  no face embedding is computed or kept and nothing is compared between photos. The crop screen
-  opens with that square so the user can adjust it; **Use photo** stores it as the person's own photo.
-  The photo is copied into the app's cache for cropping, like a gallery pick.
-- People with no solo photo on the phone get no candidates.
+- For each person with a Google Photos identity, the candidates are **every photo on this phone**
+  they are tagged in, group photos included: first the photos in which they are the **only**
+  tagged person, then the group photos, each newest first, with how many people are tagged in each.
+- The contact profile's [Choose photo](views.md#choose-photo) shows them, one thumbnail each, in
+  its **From Google Photos** section (the first 12, then **Show all**). Picking one copies it into
+  the app's cache for cropping, like a gallery pick, and runs **on-device face detection** (ML Kit
+  face detection, bundled model) on it:
+  - a solo photo's crop starts framed on the largest face, with a margin, as a square;
+  - a group photo shows every face found as a tappable ring, since detection alone cannot tell
+    which face is whose: the user taps the person's face, and the crop frames that face the same
+    way, or drags the crop by hand. With exactly one face found, the crop starts framed on it.
+
+  This is detection only: no face embedding is computed or kept and nothing is compared between
+  photos. **Use photo** stores the crop as the person's own photo, which wins over every other
+  picture (see [people.md](people.md#person-name-and-picture)).
+- People with no photo on the phone get no candidates.
+- These are the user's own choices. The automatic face picture (see
+  [Every Google Photos name is a person](#every-google-photos-name-is-a-person)) is chosen
+  separately and keeps its own rules.
 
 ## Photos on the Map
 
