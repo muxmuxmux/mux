@@ -394,6 +394,8 @@ class TrackingTest {
         val st = MostJson.decodeFromString<TrackingStatus>("""{"return_window_reminder":true}""")
         assertTrue(st.returnWindowReminder)
         assertFalse(st.priceWatch)
+        assertFalse(st.productPictures)
+        assertTrue(MostJson.decodeFromString<TrackingStatus>("""{"product_pictures":true}""").productPictures)
     }
 
     @Test

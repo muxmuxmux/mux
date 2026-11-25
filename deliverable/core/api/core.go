@@ -111,6 +111,8 @@ type Core struct {
 	// firstHub is set once the first hub list was answered and logged.
 	firstHub atomic.Bool
 	blobs    *localmx.Blobs
+	// pictureGet overrides the product-picture fetch, for tests.
+	pictureGet func(ctx context.Context, url string) ([]byte, error)
 
 	ctx    context.Context
 	cancel context.CancelFunc

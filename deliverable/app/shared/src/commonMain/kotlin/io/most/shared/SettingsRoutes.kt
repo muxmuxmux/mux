@@ -203,6 +203,7 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     si("incognito", "Incognito", onPrivacy, keywords = "read receipts, typing, invisible, manual read, seen"),
     si("links", "Links", onPrivacy, keywords = "safe browsing, suspicious, warn, browser, redirect, unwrap, phishing"),
     si("remote-images", "Remote images", onPrivacy, keywords = "email pictures, tracking pixels"),
+    si("product-pictures", "Product pictures from shop emails", onPrivacy, keywords = "order, parcel, chat picture, shopping, images"),
     si("sender-logos", "Sender logos", onPrivacy, keywords = "bimi, favicon, website icons, brand"),
     si("codes-privacy", "One-time codes", onPrivacy, SettingsTarget.Page(SettingsSection.Codes),
         keywords = "otp, copy, clipboard", shortcutTo = SettingsSection.Codes.path),

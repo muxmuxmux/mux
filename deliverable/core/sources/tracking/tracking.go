@@ -30,7 +30,7 @@ const (
 	AccountID = Network + ":device"
 	prefScope = "tracking"
 	// backfillVersion is bumped when detection improves enough to read the window again.
-	backfillVersion = "6"
+	backfillVersion = "7"
 	scanBatch       = 400
 )
 
@@ -61,6 +61,11 @@ type Options struct {
 	Loc     func() *time.Location
 	// Bases overrides service base URLs, for tests.
 	Bases map[string]string
+	// PutBlob stores a picture and returns its URI; ReadBlob reads one back (shopping.md "Chat
+	// pictures"). Logo is a store domain's logo URI, "" for none.
+	PutBlob  func(data []byte) (string, error)
+	ReadBlob func(uri string) ([]byte, error)
+	Logo     func(ctx context.Context, domain string) string
 }
 
 // Engine is the Tracking source.
@@ -110,6 +115,9 @@ type Settings struct {
 	// keeps price-drop alerts as items (shopping.md). Both off by default.
 	ReturnWindowReminder bool `json:"return_window_reminder"`
 	PriceWatch           bool `json:"price_watch"`
+	// ProductPictures fetches the remote product pictures of shop emails for their chats' pictures;
+	// off by default, when only embedded pictures and approved senders' count (shopping.md).
+	ProductPictures bool `json:"product_pictures"`
 	// The Android Live Update switches (tracking.md "Android Live Updates"): on, deliveries and
 	// flights on, rides off by default.
 	LiveSettings
@@ -133,6 +141,7 @@ func (e *Engine) Settings(ctx context.Context) Settings {
 	s.ShowTrackedSeparately = p["show_tracked_separately"] == "1"
 	s.RideReminder = p["ride_reminder"] == "1"
 	s.ReturnWindowReminder, s.PriceWatch = p["return_window_reminder"] == "1", p["price_watch"] == "1"
+	s.ProductPictures = p["product_pictures"] == "1"
 	s.LiveUpdates, s.LiveDeliveries, s.LiveFlights = p["live_updates"] != "0", p["live_deliveries"] != "0", p["live_flights"] != "0"
 	s.LiveRides = p["live_rides"] == "1"
 	s.LookbackDays = LookbackDays
@@ -164,6 +173,7 @@ type Change struct {
 	RideReminder          *bool          `json:"ride_reminder"`
 	ReturnWindowReminder  *bool          `json:"return_window_reminder"`
 	PriceWatch            *bool          `json:"price_watch"`
+	ProductPictures       *bool          `json:"product_pictures"`
 	LiveUpdates           *bool          `json:"live_updates"`
 	LiveDeliveries        *bool          `json:"live_deliveries"`
 	LiveFlights           *bool          `json:"live_flights"`
@@ -212,6 +222,9 @@ func (e *Engine) Set(ctx context.Context, c Change) error {
 	}
 	if c.ReturnWindowReminder != nil {
 		_ = st.SetPref(ctx, prefScope, "return_window_reminder", b(*c.ReturnWindowReminder))
+	}
+	if c.ProductPictures != nil {
+		_ = st.SetPref(ctx, prefScope, "product_pictures", b(*c.ProductPictures))
 	}
 	if c.PriceWatch != nil {
 		_ = st.SetPref(ctx, prefScope, "price_watch", b(*c.PriceWatch))
@@ -341,6 +354,12 @@ type source struct {
 	subject  string
 	authed   bool
 	fromName string
+	// An email's product pictures, its embedded ones by Content-ID, its sender's address and its
+	// authenticated domain (shopping.md "Chat pictures").
+	pics     []trk.ImageRef
+	inline   map[string][]byte
+	fromAddr string
+	domain   string
 }
 
 // candidates reads the emails and 1:1 texts after the cursor, up to through, since a time.
@@ -412,9 +431,10 @@ func (e *Engine) read(s *source) Read {
 	if p.Auth != nil {
 		auth = *p.Auth
 	}
+	var parsed *gmail.Parsed
 	if s.blobRef != "" && e.o.Blobs != nil {
 		if raw, err := e.o.Blobs(s.blobRef); err == nil {
-			if parsed, err := gmail.Parse(raw); err == nil && parsed != nil {
+			if parsed, err = gmail.Parse(raw); err == nil && parsed != nil {
 				in.HTML = parsed.HTML
 				if p.Auth == nil {
 					auth = parsed.Auth
@@ -436,7 +456,47 @@ func (e *Engine) read(s *source) Read {
 	if s.authed {
 		in.Domain = auth.Domain
 	}
-	return Read{Findings: trk.Detect(in), Authed: s.authed, Email: true, Parsed: true}
+	fs := trk.Detect(in)
+	if s.authed && parsed != nil {
+		e.readPictures(s, &in, parsed, fs)
+	}
+	return Read{Findings: fs, Authed: s.authed, Email: true, Parsed: true}
+}
+
+// readPictures keeps an authenticated shop email's product pictures on its source, with the
+// embedded parts they name.
+func (e *Engine) readPictures(s *source, in *trk.Input, parsed *gmail.Parsed, fs []trk.Finding) {
+	var items []string
+	want := false
+	for _, f := range fs {
+		if !pictureKind(f.Kind) {
+			continue
+		}
+		want = true
+		if f.Item != "" {
+			items = append(items, f.Item)
+		}
+		for _, it := range f.Items {
+			items = append(items, it.Name)
+		}
+	}
+	if !want {
+		return
+	}
+	s.fromAddr, s.domain = in.From, in.Domain
+	var to []string
+	for _, a := range append(append([]gmail.Address{}, parsed.To...), parsed.Cc...) {
+		to = append(to, a.Addr)
+	}
+	s.pics = trk.ProductImages(in, items, to)
+	for _, ref := range s.pics {
+		if part, ok := parsed.Inline[ref.CID]; ok && ref.CID != "" {
+			if s.inline == nil {
+				s.inline = map[string][]byte{}
+			}
+			s.inline[ref.CID] = part.Data
+		}
+	}
 }
 
 func firstLine(s string) string {
@@ -1213,11 +1273,17 @@ func (e *Engine) link(ctx context.Context, id int64, s *source, f trk.Finding, a
 		if err == nil && authed {
 			_, _, err = e.recompute(ctx, id)
 		}
+		if err == nil && authed && pictureKind(f.Kind) {
+			e.notePictures(ctx, id, s)
+		}
 		return false, err
 	}
 	before, after, err := e.recompute(ctx, id)
 	if err != nil {
 		return false, err
+	}
+	if authed && pictureKind(f.Kind) {
+		e.notePictures(ctx, id, s)
 	}
 	r, err := e.loadRow(ctx, id)
 	if err != nil || r == nil {
