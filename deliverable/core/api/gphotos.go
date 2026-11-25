@@ -448,6 +448,8 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		}
 		if p.ExportID != "" {
 			_ = c.Store.SetPref(c.ctx, gphotosScope, gphotosAutoPrefix+p.ExportID, "started")
+			// Signed in: the export's other parts left waiting for a sign-in wait as stopped.
+			_, _ = gphotos.ClearSignIn(c.ctx, c.Store, p.ExportID, c.now().UnixMilli())
 			defer c.gphotosRefreshAccount()
 		}
 		// Kept for a restart: the cookies and links in the secret store, the queue in the database.

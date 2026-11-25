@@ -1880,6 +1880,40 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
   menu has **View raw data**, which shows the message's stored event JSON, scrollable, selectable
   and with **Copy**.
 
+### Chat status bar
+
+The standard status panel above a chat's messages: one framework for every chat that shows the
+state of something running or arranged in it (a Google Photos import today; deliveries, flights,
+trips and rides, live location, unsubscribe status and scheduled sends are to move onto it). It is
+`ChatStatusBar` in the shared app code; a feature only maps its data to a `StatusBarState`.
+
+- **Collapsed**: one line. A leading icon (the network's), the title and a summary ("Importing · 3
+  of 13 · 21%"), an optional progress bar under it (with an end, or without one) in a tone colour,
+  an optional primary action ("Resume (fast)"), and a chevron. Tapping the line or the chevron
+  opens and closes it.
+- **Expanded**: below the line, rows, each with an optional icon, a label, its state, its own
+  progress and an action; an optional details text; and a row of actions. At most 40% of the screen
+  high; the rest scrolls inside it.
+- **Remembered per kind**: the bar of a kind (its `key`, such as `gphotos`) opens expanded the first
+  time that kind is seen and collapsed after that, unless the user left it expanded; the choice
+  survives a restart.
+- **Never covering the chat**: it sits above the timeline and takes its own room, so the messages
+  start below it.
+- **Done**: an ended state is one line with **Dismiss**; dismissed, it does not come back for that
+  item (`dismissKey`).
+- **Tones**: normal, warning, error and success, the Live Update colours
+  ([tracking.md](tracking.md)) for the first three; light and dark themes alike.
+
+The API, in short:
+
+- `StatusBarState(key, title, summary, icon, progress, tone, primary, rows, details, actions,
+  done, dismissKey)`;
+- `StatusRow(key, label, state, progress, tone, detail, action, icon)`;
+- `StatusProgress(fraction)`: `null` for no end; `StatusTone`: `Normal`, `Warning`, `Error`,
+  `Success`; `StatusAction(label, onClick)`;
+- `ChatStatusBar(state)` draws the bar; `StatusRows(rows)` draws the rows alone, as Settings → Google
+  Photos does; `StatusBarMemory` keeps the expanded, seen and dismissed choices.
+
 ### Chat menu
 
 A chat conversation's header "…" menu holds **Mute** or **Unmute**, **Mark unread** and **Delete

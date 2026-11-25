@@ -155,6 +155,17 @@ class MainActivity : ComponentActivity() {
                 val app = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).setPackage("com.google.android.apps.photos")
                 if (runCatching { startActivity(app) }.isFailure) runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
             }
+            // The chat status bars' expanded, seen and dismissed choices survive a restart (views.md "Chat status bar").
+            run {
+                val sp = getSharedPreferences("status_bars", MODE_PRIVATE)
+                io.most.shared.StatusBarMemory.load(
+                    sp.getStringSet("expanded", emptySet()).orEmpty().associate { it.substringBeforeLast('=') to (it.substringAfterLast('=') == "1") },
+                    sp.getStringSet("seen", emptySet()).orEmpty(), sp.getStringSet("dismissed", emptySet()).orEmpty())
+                io.most.shared.StatusBarMemory.persist = { expanded, seen, dismissed ->
+                    sp.edit().putStringSet("expanded", expanded.map { (k, v) -> k + "=" + (if (v) "1" else "0") }.toSet())
+                        .putStringSet("seen", seen).putStringSet("dismissed", dismissed).apply()
+                }
+            }
             io.most.shared.GPhotosHook.openSetup = {
                 startActivity(android.content.Intent(this, TakeoutBrowserActivity::class.java)
                     .putStringArrayListExtra(TakeoutBrowserActivity.EXTRA_LINKS, arrayListOf(io.most.shared.TakeoutStartUrl))

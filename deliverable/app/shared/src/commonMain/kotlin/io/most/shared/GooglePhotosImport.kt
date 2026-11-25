@@ -37,6 +37,17 @@ private val runningStates = setOf("reading", "waiting", "queued")
 /** A part being read or waiting its turn; a queued part with an error was stopped. */
 fun GPhotosPart.isRunning(): Boolean = state in runningStates && !(state == "queued" && error.isNotBlank())
 
+/**
+ * How far one part is, 0..1: read in full; in precision mode its sidecars read of all it holds (the
+ * bytes skipped are not progress); streamed, its bytes of its size; else nothing yet.
+ */
+fun partFraction(p: GPhotosPart): Float = when {
+    p.state == "done" -> 1f
+    p.mode == "ranges" && p.sidecarsTotal > 0 -> (p.sidecars.toFloat() / p.sidecarsTotal).coerceIn(0f, 1f)
+    p.size > 0 -> (p.bytes.toFloat() / p.size).coerceIn(0f, 1f)
+    else -> 0f
+}
+
 /** The overall progress of an import: its one line and its bar (null: no total, the bar has no end). */
 data class ImportProgress(val label: String, val fraction: Float?)
 
@@ -61,16 +72,20 @@ fun importProgress(parts: List<GPhotosPart>, total: Int = 0): ImportProgress {
     val photos = parts.sumOf { it.sidecars.toLong() }
     // Parts read side by side (Parts at once): how many, and how many of the export are done.
     val reading = running.filter { it.state == "reading" }
+    // Precision mode skips the media: the bytes passed are not progress. The bar follows each part's
+    // sidecars, and the line says what was fetched of the export's size.
+    val precise = parts.any { it.mode == "ranges" }
     val pieces = buildList {
         if (reading.size > 1) add("${reading.size} parts at once · $done of $n done")
         else if (n > 1) add("Part $k of $n")
-        if (sizesKnown) add(bytesOf(read, size)) else if (read > 0) add(bytesRead(read))
+        if (!precise) {
+            if (sizesKnown) add(bytesOf(read, size)) else if (read > 0) add(bytesRead(read))
+        }
         if (photos > 0) add(if (photos == 1L) "1 photo" else "${groupThousands(photos)} photos")
-        // Precision mode fetches only the sidecars: what was actually fetched shows the saving.
-        val precise = parts.filter { it.mode == "ranges" }
-        if (precise.isNotEmpty()) add("${bytesRead(precise.sumOf { it.fetched })} fetched")
+        if (precise) add("${bytesRead(parts.sumOf { it.fetched })} fetched" + if (sizesKnown) " of ${bytesRead(size)}" else "")
     }
     val fraction = when {
+        precise && n > 0 -> (parts.sumOf { partFraction(it).toDouble() } / n).coerceIn(0.0, 1.0).toFloat()
         sizesKnown && size > 0 -> (read.toDouble() / size).coerceIn(0.0, 1.0).toFloat()
         total > 0 -> (done.toFloat() / total).coerceIn(0f, 1f)
         else -> null

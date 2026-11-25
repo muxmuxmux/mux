@@ -247,11 +247,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             // A Google Photos export email's import bar (google-photos.md "In the email's conversation").
             val gphotosStatus by GPhotosState.status.collectAsState()
             val exportHere = pinned == null && exportOf(gphotosStatus, listOf(conversationId)) != null
+            // The standard chat status bar takes its own room above the timeline, so the email stays
+            // readable below it (views.md "Chat status bar").
+            if (exportHere) GPhotosExportBar(api, conversationId)
             Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState, reverseLayout = true,
                 // Space between the last message and the composer (views.md "Composer"), and under the pinned card.
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp, top = if (pinned != null) TrackingPillClearance else if (exportHere) GPhotosBarClearance else 0.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp, top = if (pinned != null) TrackingPillClearance else 0.dp),
                 modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) { keyedRows(rowKeys) {
@@ -309,7 +312,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }
             } }
-            if (exportHere) GPhotosExportBar(api, conversationId, Modifier.align(Alignment.TopCenter))
             pinned?.let { card ->
                 TrackingPinnedCard(card, trackingPill, Modifier.align(Alignment.TopCenter)) {
                     if (card.kind == "trip") TripCard(api, card, onOpenConversation, onChanged = {}, onError = { error = it }, embedded = true)

@@ -150,7 +150,7 @@ func TestSidecarRanges(t *testing.T) {
 	if sent := zr.sent.Load(); sent*20 > int64(len(data)) || pr.Fetched != sent {
 		t.Errorf("fetched %d (server sent %d) of %d", pr.Fetched, sent, len(data))
 	}
-	if pr.Sidecars != 300 || pr.Size != int64(len(data)) {
+	if pr.Sidecars != 300 || pr.SidecarsTotal != 300 || pr.Size != int64(len(data)) {
 		t.Errorf("part %+v", pr)
 	}
 	ds, ps, zs := zipDownload(t, data, false)

@@ -396,17 +396,24 @@ is a shortcut to the same state as the Settings card, not a second import:
 - **The hub row.** The email's thread carries a small chip: "Export ready" while it can be
   downloaded, "Importing" while a part is read, "Imported" once done, "Expired" after its links
   stop working, and "Needs attention" when a part failed or needs a new sign-in.
-- **The import bar.** Opening the conversation shows the email as usual, with a bar pinned at its
-  top in the style of Tracking's floating status card:
+- **The import bar.** Opening the conversation shows the email with the standard
+  [chat status bar](views.md#chat-status-bar) above it, taking its own room so the email stays
+  readable:
+  - collapsed (after the first time), one line: "Importing · 3 of 13 · 21%" with its bar;
+  - expanded, one row for every part the export has, handed over or not: "Part 4", its state (not
+    started, queued, precision, streaming, waiting, stopped, needs sign-in, failed, done), its own
+    bar (in precision mode its sidecars read of all it holds; streamed, its bytes of its size) and
+    what was fetched ("2 MB fetched"); then **Stop** and **Google Photos settings**;
   - before downloading: "Google Photos export · 6 parts · expires 2 Dec" (the part count only when
-    the email lists the parts), with **Download in most**, which opens the same sign-in step and
-    Takeout browser as the Settings card;
-  - while downloading: one line per part ("Part 1 · reading 34% · 1,240 photos", "Part 2 · Waiting
-    for Wi-Fi"), and **Stop**;
-  - after: "Imported · 8,412 photos · 96 people · 41 places" (from the whole photo index), with
-    **Google Photos settings**, which opens Settings → People & contacts → Google Photos;
-  - on errors: the part's error with **Retry**, which opens the Takeout browser again; after the
-    links expire, "Links expired — request a new export" and nothing to tap.
+    the email lists the parts), with **Download in most**, which opens the Takeout browser;
+  - on errors: "a part needs attention" with **Retry**, **Resume (fast)** when the unfinished parts
+    were only stopped, or **Sign in again** when Google wants a sign-in;
+  - after: "Imported · 8,412 photos · 96 people · 41 places" (from the whole photo index) as one line
+    with **Dismiss**; after the links expire, "Links expired — request a new export", also
+    dismissible.
+  The overall share is the parts' average: a part read in full counts 1, one in precision mode its
+  sidecars read of all it holds, a streamed one its bytes of its size. Settings → Google Photos
+  shows the same part rows under **Parts**.
 - Every later export email gets its own bar the same way; with a stored session its download has
   usually started by itself. While it waits for a new sign-in the bar says "Sign in to Google to
   download this export" with **Sign in again**.
@@ -611,8 +618,12 @@ directory again and fetches only the sidecars after it. A part left unfinished b
 version, streamed part-way, carries on in precision mode from its stored offset; what it already
 wrote stays, and reading a sidecar twice changes nothing.
 
-The progress shows the bytes fetched beside the part's size ("Part 8 of 13 · 110 of 538 GB ·
-11,300 photos · 42 MB fetched"); the position in the part moves the bar. The log has a line when
+The bytes skipped are not progress: a part in precision mode advances by its sidecars read of all
+its central directory lists, and the line says what was fetched of the export's size ("Part 8 of
+13 · 11,300 photos · 42 MB fetched of 538.7 GB"). Once a download of an export reads sidecars, its
+session works, so any "needs sign-in" left for that export (a part marked so at a restart, or an
+automatic start that waited) is cleared: its leftover parts wait as stopped, and the account is no
+longer in trouble for it. The log has a line when
 precision mode starts (the offset, the part's size, its entries, the sidecars and requests left)
 and, per part, "precision": the sidecars read, the bytes fetched and the part's size, so the saving
 can be checked on a real export. Whether Takeout's download URLs serve ranges is **[unverified]**;

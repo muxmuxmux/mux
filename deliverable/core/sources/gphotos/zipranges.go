@@ -472,6 +472,13 @@ func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part,
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].off < entries[j].off })
 	groups, groupOf := planRanges(entries, start, size)
 	wanted := len(groupOf)
+	// The part's progress in precision mode: its sidecars read of all it holds.
+	p.SidecarsTotal = 0
+	for _, e := range entries {
+		if e.wanted() {
+			p.SidecarsTotal++
+		}
+	}
 	d.noteFields("precision_start", p.ID, map[string]int64{"offset": start, "size": size, "entries": int64(len(entries)),
 		"sidecars": int64(wanted), "requests": int64(len(groups)), "fetched": rc.fetched.Load()})
 

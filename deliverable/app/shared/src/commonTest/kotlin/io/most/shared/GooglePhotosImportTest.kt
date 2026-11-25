@@ -177,9 +177,12 @@ class GooglePhotosImportTest {
     @Test
     fun precisionShowsFetched() {
         // Only the sidecars fetched: 40 MB of a 50 GB part, beside the position in it.
-        val p = part(0, "reading", bytes = 20 * gb, size = 50 * gb, sidecars = 1240).copy(mode = "ranges", fetched = 40L * 1024 * 1024)
-        assertEquals("Part 1 of 2 · 20 of 100 GB · 1,240 photos · 40 MB fetched",
-            importProgress(listOf(p, part(1, "queued", size = 50 * gb)), total = 2).label)
+        val p = part(0, "reading", bytes = 20 * gb, size = 50 * gb, sidecars = 1240).copy(mode = "ranges", fetched = 40L * 1024 * 1024,
+            sidecarsTotal = 4960)
+        val pr = importProgress(listOf(p, part(1, "queued", size = 50 * gb)), total = 2)
+        // The bar follows the sidecars (1,240 of 4,960 in one of two parts), not the bytes skipped.
+        assertEquals("Part 1 of 2 · 1,240 photos · 40 MB fetched of 100 GB", pr.label)
+        assertEquals(0.125f, pr.fraction!!, 0.001f)
         assertEquals("Part 1 · reading 40% · 1,240 photos · 40 MB fetched", partDetailLine(p))
     }
 }

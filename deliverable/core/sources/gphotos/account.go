@@ -38,6 +38,29 @@ func SignInNeeded(ctx context.Context, st *store.Store) bool {
 	return n > 0
 }
 
+// ClearSignIn settles an export whose download is making progress, so its session works: its
+// automatic start is "started", and its parts still marked as waiting for a sign-in (left from a
+// restart or an earlier refusal) wait as stopped instead, to be resumed. The account is then no
+// longer in trouble for it.
+func ClearSignIn(ctx context.Context, st *store.Store, exportID string, now int64) (bool, error) {
+	if exportID == "" {
+		return false, nil
+	}
+	r1, err := st.DB.ExecContext(ctx, `UPDATE most_pref SET value = 'started' WHERE scope = 'gphotos' AND key = ? AND value IN ('sign_in', 'browser')`,
+		AutoPrefix+exportID)
+	if err != nil {
+		return false, err
+	}
+	r2, err := st.DB.ExecContext(ctx, `UPDATE most_gphotos_part SET state = ?, error = 'Stopped', updated_ts = ? WHERE export_id = ? AND state = ?`,
+		StateQueued, now, exportID, StateSignIn)
+	if err != nil {
+		return false, err
+	}
+	n1, _ := r1.RowsAffected()
+	n2, _ := r2.RowsAffected()
+	return n1+n2 > 0, nil
+}
+
 // ExpireSignIn settles an export whose links expired while it waited for a sign-in: its automatic
 // start is "expired" and its refused parts fail, so the account is no longer in trouble for it.
 func ExpireSignIn(ctx context.Context, st *store.Store, exportID string, now int64) error {
