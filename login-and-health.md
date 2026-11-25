@@ -199,7 +199,9 @@ Telegram accounts.
 - Each login is its own bridgev2 user login of the one bridge for that network, and its own
   `most_account` (`<network>:<login id>`). Its conversations, items and health badge belong to it.
 - The same chat seen from two accounts (a group both numbers are in) is two conversations, one per
-  account, because bridgev2 keys portals by the receiving login. A reply goes out through the
+  account, because bridgev2 keys portals by the receiving login. Google Chat's spaces are the
+  exception: its connector keys them without a login, so a shared space is one conversation (see
+  [chat-networks.md](chat-networks.md#google-chat-p1)). A reply goes out through the
   account the conversation is on. Notifications from a network with several accounts name the
   account, for example "WhatsApp · +421 900 000 000".
 - People grouping sees one identity per network user, whichever account saw it, so the same

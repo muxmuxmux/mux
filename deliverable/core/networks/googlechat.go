@@ -182,6 +182,10 @@ func adjustGoogleChatBridge(cfg *bridgeconfig.BridgeConfig) {
 	// Declining a space invitation is the user's own leave of the invited room (requests.md);
 	// most sends no other leave, so this reaches the connector only for a Decline.
 	cfg.BridgeMatrixLeave = true
+	// The connector scopes only DMs to the login and keys spaces without a receiver, which bridgev2
+	// refuses with split portals ("receiver must always be set"). So Google Chat runs without them:
+	// a space is one room, whichever account sees it (chat-networks.md "Google Chat").
+	cfg.SplitPortals = false
 }
 
 func newGoogleChat(s *Settings) (bridgev2.NetworkConnector, error) {

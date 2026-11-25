@@ -1137,7 +1137,14 @@ store, and it needs nothing `localmx` lacked.
 - **Removing the account** deletes the cookies on this device. The connector has no remote logout,
   so the session stays valid at Google until it expires or the user signs it out in the Google
   Account under Security → Your devices; the network settings page says how.
-- **Several accounts** are several logins, one per Google account.
+- **Several accounts** are several logins, one per Google account. The connector keys a DM to the
+  login that sees it but a space only by its ID, and bridgev2 refuses a room without a receiver
+  while split portals are on ("receiver must always be set when split portals is enabled"). So
+  Google Chat alone runs with split portals off, and the core clears bridgev2's record that they
+  were on, which the shared default left at the network's first start. A space is one
+  conversation, whichever account sees it: it belongs to the first of the logins in it, by login
+  ID, and replies go out through that login. A space two of the user's Google accounts share
+  therefore shows once, not once per account as on other networks.
 
 ### Sync, history and pacing
 

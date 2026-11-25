@@ -88,11 +88,15 @@ func requestLink(network, portalID string, peer store.Peer) string {
 
 // conversationRequestLink is requestLink for a stored chat.
 func (c *Core) conversationRequestLink(conv *store.Conversation) string {
-	_, key, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
+	bridgeID, key, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
 	if !ok {
 		return ""
 	}
-	peers, err := c.Store.ConversationPeers(c.ctx, conv.ID, string(key.Receiver))
+	self := key.Receiver
+	if self == "" {
+		self = localmx.LoginOfAccount(bridgeID, conv.AccountID)
+	}
+	peers, err := c.Store.ConversationPeers(c.ctx, conv.ID, string(self))
 	if err != nil {
 		return ""
 	}

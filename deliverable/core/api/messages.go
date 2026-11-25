@@ -90,8 +90,13 @@ func (c *Core) chatRoom(convID int64) (*chatRoom, error) {
 	if r.portal, err = h.br.GetExistingPortalByKey(c.ctx, key); err != nil {
 		return nil, err
 	}
-	if key.Receiver != "" {
-		r.login = h.br.GetCachedUserLoginByID(key.Receiver)
+	// A room keyed without a receiver (Google Chat's spaces) goes out through its account's login.
+	receiver := key.Receiver
+	if receiver == "" {
+		receiver = localmx.LoginOfAccount(bridgeID, conv.AccountID)
+	}
+	if receiver != "" {
+		r.login = h.br.GetCachedUserLoginByID(receiver)
 	}
 	return r, nil
 }

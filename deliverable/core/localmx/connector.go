@@ -336,9 +336,49 @@ func (c *Connector) conversationFor(ctx context.Context, roomID id.RoomID, kind 
 	if kind == "" {
 		kind = "group"
 	}
-	accountID = AccountID(c.BridgeID, key.Receiver)
+	accountID = AccountID(c.BridgeID, c.portalReceiver(ctx, key))
 	convID, _, err = c.Store.EnsureConversation(ctx, string(roomID), accountID, kind)
 	return convID, accountID, err
+}
+
+// portalReceiver is the login a portal's conversation belongs to. A bridge without split portals
+// keys shared rooms without a receiver, such as Google Chat's spaces (chat-networks.md "Google
+// Chat"); such a room belongs to the first of the logins in it, or else of the owner's logins, by ID.
+func (c *Connector) portalReceiver(ctx context.Context, key networkid.PortalKey) networkid.UserLoginID {
+	if key.Receiver != "" || c.Bridge == nil {
+		return key.Receiver
+	}
+	var ids []networkid.UserLoginID
+	if logins, err := c.Bridge.GetUserLoginsInPortal(ctx, key); err == nil {
+		for _, l := range logins {
+			ids = append(ids, l.ID)
+		}
+	}
+	if len(ids) == 0 {
+		if user, err := c.Bridge.GetUserByMXID(ctx, OwnerMXID); err == nil && user != nil {
+			ids = user.GetUserLoginIDs()
+		}
+	}
+	return FirstLoginID(ids)
+}
+
+// FirstLoginID is the smallest of ids, or "" for none.
+func FirstLoginID(ids []networkid.UserLoginID) networkid.UserLoginID {
+	var first networkid.UserLoginID
+	for _, id := range ids {
+		if id != "" && (first == "" || id < first) {
+			first = id
+		}
+	}
+	return first
+}
+
+// LoginOfAccount is the login ID of a most_account ID of this bridge (AccountID), or "".
+func LoginOfAccount(bridgeID, accountID string) networkid.UserLoginID {
+	if rest, ok := strings.CutPrefix(accountID, bridgeID+":"); ok {
+		return networkid.UserLoginID(rest)
+	}
+	return ""
 }
 
 // senderIdentity maps a Matrix sender to an identity; the owner and the bridge bot have none.
