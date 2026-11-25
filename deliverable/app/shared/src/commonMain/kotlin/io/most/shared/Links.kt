@@ -139,6 +139,10 @@ object Links {
     internal val requests = MutableSharedFlow<LinkRequest>(extraBufferCapacity = 16)
 
     fun tap(url: String, text: String = "", itemId: Long = 0) {
+        // A Takeout export's Manage or download link opens most's Takeout browser, which hands each
+        // part to the core (google-photos.md "In the app").
+        val open = GPhotosHook.openExport
+        if (open != null) takeoutLink(url)?.let { (link, id) -> open(listOf(link), id); return }
         if (url.isNotBlank()) requests.tryEmit(LinkRequest(url, text, itemId))
     }
 

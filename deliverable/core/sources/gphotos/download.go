@@ -22,7 +22,7 @@ import (
 
 var (
 	// ErrSignIn is an answer that needs the user to sign in again (a sign-in page, 401, 403).
-	ErrSignIn = errors.New("Google asked to sign in again; open the export in most and sign in")
+	ErrSignIn = errors.New("Google asked to sign in again, or this export belongs to a different Google account; open the export in most and pick another account")
 	// ErrExpired is a link Google no longer serves.
 	ErrExpired = errors.New("The download link has expired; ask Takeout for a new export")
 	errNoRange = errors.New("The server can't resume this download")
@@ -253,6 +253,13 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 			err := d.fetch(ctx, client, req, offset, &rangeOK, pw, func(n int64) {
 				offset += n
 				p.Bytes = offset
+			}, func(size int64) {
+				// The browser may not know the size; the server's length gives the progress.
+				if p.Size <= 0 {
+					if _, err := db.ExecContext(ctx, `UPDATE OR IGNORE most_gphotos_part SET size = ? WHERE id = ?`, size, p.ID); err == nil {
+						p.Size = size
+					}
+				}
 			})
 			if err == nil || errors.Is(err, errStop) {
 				break
@@ -325,7 +332,7 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 // fetch requests the part from offset and copies the body into w. It reports errStop when the
 // reader stopped taking bytes (it finished or failed), and errMetered when the network became
 // metered with Wi-Fi only on.
-func (d *Downloader) fetch(ctx context.Context, client *http.Client, req Request, offset int64, rangeOK *bool, w io.Writer, read func(int64)) error {
+func (d *Downloader) fetch(ctx context.Context, client *http.Client, req Request, offset int64, rangeOK *bool, w io.Writer, read func(int64), sized func(int64)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stall := time.AfterFunc(stallTimeout, cancel)
@@ -364,6 +371,9 @@ func (d *Downloader) fetch(ctx context.Context, client *http.Client, req Request
 		}
 	} else {
 		*rangeOK = resp.Header.Get("Accept-Ranges") == "bytes"
+		if sized != nil && resp.ContentLength > 0 {
+			sized(resp.ContentLength)
+		}
 	}
 	buf := make([]byte, 64<<10)
 	for {

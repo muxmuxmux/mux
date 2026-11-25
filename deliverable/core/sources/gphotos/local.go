@@ -140,6 +140,7 @@ type Stats struct {
 	Photos  int   `json:"photos"`
 	People  int   `json:"people"`
 	WithGeo int   `json:"with_geo"`
+	Places  int   `json:"places"`
 	Local   int   `json:"local"`
 	LastTS  int64 `json:"last_ts"`
 }
@@ -147,8 +148,9 @@ type Stats struct {
 // IndexStats counts the index.
 func IndexStats(ctx context.Context, st *store.Store) (Stats, error) {
 	var s Stats
-	err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(lat1 IS NOT NULL), 0), COALESCE(SUM(local_id <> ''), 0) FROM most_gphotos_photo`).
-		Scan(&s.Photos, &s.WithGeo, &s.Local)
+	err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(lat1 IS NOT NULL), 0), COALESCE(SUM(local_id <> ''), 0),
+		COUNT(DISTINCT CASE WHEN city <> '' THEN city || '|' || country END) FROM most_gphotos_photo`).
+		Scan(&s.Photos, &s.WithGeo, &s.Local, &s.Places)
 	if err != nil {
 		return s, err
 	}
