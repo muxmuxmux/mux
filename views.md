@@ -634,8 +634,9 @@ Long-pressing a hub row opens its menu:
   [Pinning](#pinning)).
 - **Edit…** on a person row or a group row opens the [Edit screen](#edit-screen) for that person or
   group. Standalone and Marketplace rows have no Edit action.
-- **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)), with **Unsnooze** while a
-  snooze is pending or **Clear** once it has come due.
+- **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)). While a snooze is pending the
+  menu offers **Unsnooze** and labels Snooze… as **Change snooze time…**; once the snooze has come
+  due it offers **Clear**.
 - **Archive**, or **Unarchive** on an archived row (see [Archive](#archive)).
 - **Labels…** (see [Labels](#labels)).
 - **Profile…** (see [Profiles](#profiles)), when the user has a custom profile.
@@ -653,26 +654,43 @@ The user acts on many hub rows at once.
 - While selecting, tapping a row or its picture selects or deselects it instead of opening it, and
   long-pressing a row does the same. A selected row's picture turns into a check mark in a filled
   circle, and the row gets a subtle highlight. Deselecting the last row ends selection.
-- The top bar becomes a contextual bar: **✕**, which ends selection, "N selected", **Select all**,
-  which selects every row of the currently filtered list (the muted block's rows only while it is
-  expanded), the most common actions as icons, and a "⋮" overflow with the rest. Back ends
-  selection.
+- The top bar becomes a contextual bar on one line: **✕**, which ends selection, the number of
+  selected rows ("3") as its title, never wrapped (cut with an ellipsis if it ever had to be), at
+  most three action icons, and a "⋮" overflow with the rest. It fits a 360 dp wide phone with the
+  channel rail open. Back ends selection.
 - Selection survives scrolling. When the list changes (a filter, the channel rail, a sync), only the
   rows still in it stay selected. Opening search ends selection.
 - The actions are the long-press menu's, applied to every selected row exactly as the single-row
-  action applies them; a person row spanning several networks acts on all of its conversations:
-  - **Mark read** (an icon), while a selected row has unread messages, marks every conversation of
-    each row read, as the user's Mark as read does (receipts follow the chat's receipt mode, see
-    [Incognito](#incognito)). **Mark unread** (an icon, or in the overflow when Mark read is shown),
-    while a selected chat row has none unread, marks that row's most recent conversation unread.
-  - **Archive** (an icon).
-  - **Mute**, or **Unmute** when every selected row is muted. Rows of email threads are skipped, as
-    their menu has no Mute.
-  - **Snooze…** (an icon), which opens the same Snooze sheet as a single row (see
-    [Reminders and snooze](#reminders-and-snooze)) and snoozes every selected row until the time
-    picked, and **Unsnooze** while a selected row is snoozed.
+  action applies them; a person row spanning several networks acts on all of its conversations.
+  Which actions are offered follows the states of the selected rows, so each filter of the channel
+  rail gets the actions that undo it: Unsnooze under Snoozed, Unarchive under Archived, Unmute under
+  Muted. An action that undoes a state is offered when any selected row has that state and applies
+  only to those rows; its forward action is offered when any selected row lacks the state and
+  applies only to those. A mixed selection can offer both.
+- The icons are:
+  - **Mark as read** when every selected row has unread messages, otherwise **Mark as unread**
+    (while some selected chat row has none unread). Mark as read marks every conversation of each
+    unread row read, as the user's Mark as read does (receipts follow the chat's receipt mode, see
+    [Incognito](#incognito)). Mark as unread marks the most recent conversation of each read chat
+    row unread. When the selection is mixed, Mark as read is in the overflow.
   - **Pin to top**, which pins the unpinned rows in list order at the end of the pinned rows, or
     **Unpin** when every selected row is pinned.
+- The overflow lists, each entry with its icon, first the actions that undo a state of the selected
+  rows, then the rest:
+  - **Unsnooze**, while a selected row's snooze is pending: cancels the pending snoozes and brings
+    those chats back to the hub, through the same call as a single row's Unsnooze. Its snackbar
+    says "Unsnoozed 3 chats", and its **Undo** restores each chat's previous snooze time.
+  - **Clear**, while a selected row's snooze has come due: removes those rows' "Snoozed" mark.
+  - **Unarchive**, while a selected row is archived.
+  - **Unmute**, while a selected chat row is muted.
+  - **Select all**, which selects every row of the currently filtered list (the muted block's rows
+    only while it is expanded), unless every row is selected.
+  - **Mark as read**, when the icon is Mark as unread and a selected row has unread messages.
+  - **Archive**, while a selected row is not archived.
+  - **Snooze…**, which opens the same Snooze sheet as a single row (see
+    [Reminders and snooze](#reminders-and-snooze)) and snoozes every selected row until the time
+    picked. While a selected row's snooze is pending it is labelled **Change snooze time…**.
+  - **Mute**, while a selected chat row is not muted.
   - **Labels…** shows every label with a check box: checked when every selected row has it,
     half-checked when some do. Saving adds the checked labels to every row, removes the unchecked
     ones from every row and leaves the half-checked ones as they are.
@@ -681,9 +699,13 @@ The user acts on many hub rows at once.
   - **Delete chats…**, only when every selected row has Delete chat… on its own menu (a single chat
     conversation). The confirmation states the count, and how many are deleted on their network
     and how many only on this device; nothing is deleted before it is confirmed.
+  - Rows of email threads are skipped by Mute and Unmute, as their menu has no Mute.
+- Under Requests the rows are requests with their own actions, and Send later is a screen of
+  scheduled messages; neither has multi-select.
 - After an action, selection ends and a snackbar says what was done ("Archived 5 conversations").
-  For Archive, Mute, Unmute, Pin, Unpin and Labels the snackbar offers **Undo**, which restores each
-  row's previous state. When some rows fail, the snackbar says how many.
+  For Archive, Unarchive, Mute, Unmute, Pin, Unpin, Unsnooze and Labels the snackbar offers
+  **Undo**, which restores each row's previous state. When some rows fail, the snackbar says how
+  many.
 
 ### New conversation
 
