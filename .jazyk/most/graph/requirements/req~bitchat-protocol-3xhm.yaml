@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-3xhm
+statement: An LRU of 1000 Bitchat packet keys, kept 5 minutes, drops duplicate packets and cancels a scheduled relay when a duplicate arrives first.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    An LRU
+      of 1000 packet keys, kept 5 minutes, drops duplicates and cancels a scheduled relay when a
+      duplicate arrives first.

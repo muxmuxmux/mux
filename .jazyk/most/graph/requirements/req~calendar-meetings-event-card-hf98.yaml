@@ -1,0 +1,23 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-event-card-hf98
+statement: most shows an event item as an event card in the person view, a group or merged group, All activity and the channel view.
+entities:
+- ent:most
+- ent:event-card
+- ent:item
+- ent:person-view
+- ent:channel-view
+edges:
+- a: ent:person-view
+  b: ent:event-card
+  type: aggregation
+- a: ent:channel-view
+  b: ent:event-card
+  type: aggregation
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/event-card
+  quote: |-
+    An event item shows as an event card in the person view, a group or merged group, All activity and
+    the channel view:

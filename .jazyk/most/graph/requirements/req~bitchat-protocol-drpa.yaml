@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-drpa
+statement: Each Bitchat node reassembles fragments with at most 128 assemblies of 30 seconds and 1 MiB each, and fragments relay on their own.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    Each node reassembles them
+      (at most 128 assemblies, 30 seconds each, 1 MiB), and fragments relay on their own.

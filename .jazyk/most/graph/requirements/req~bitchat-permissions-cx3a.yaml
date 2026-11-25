@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-permissions-cx3a
+statement: The foreground service adds the `connectedDevice` type, with its permission, only while Bitchat is on in Always mode and the Bluetooth permissions are granted.
+entities:
+- ent:foreground-service
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/permissions
+  quote: |-
+    The foreground service adds the `connectedDevice` type, with its permission, only while Bitchat is
+    on in Always mode and the Bluetooth permissions are granted.

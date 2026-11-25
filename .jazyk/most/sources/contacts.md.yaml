@@ -140,7 +140,15 @@ coverage:
     state: covered
     note: '"Address books link identities on different networks into one person".'
     claimedBy: g15
+  /contacts/google-photos-names:
+    state: covered
+    note: 'gphotos identities, not contact cards: req:contacts-google-photos-names-1a2z; no phone/email, name never merges, only suggested: req:contacts-google-photos-names-fd7r.'
+    claimedBy: g5
   /contacts/network-contact-names:
     state: covered
     note: The single sentence "Contact names that networks provide".
     claimedBy: g16
+  /contacts/network-directories-and-file-imports:
+    state: covered
+    note: 'Import sentence: req:contacts-network-directories-and-k93f; export storage sentence: req:contacts-network-directories-and-dfsa.'
+    claimedBy: g5

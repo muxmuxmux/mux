@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:safety-session-limits-mzpk
 message: req:safety-session-limits-mzpk's quote no longer locates in safety.md#/account-safety/session-limits
+lifecycle: resolved

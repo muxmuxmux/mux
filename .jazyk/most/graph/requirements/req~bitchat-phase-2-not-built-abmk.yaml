@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-phase-2-not-built-abmk
+statement: The macOS Bitchat peer over CoreBluetooth in the Swift helper is Phase 2 and not built.
+entities:
+- ent:swift-helper
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/phase-2-not-built
+  quote: '- The macOS peer over CoreBluetooth in the Swift helper.'

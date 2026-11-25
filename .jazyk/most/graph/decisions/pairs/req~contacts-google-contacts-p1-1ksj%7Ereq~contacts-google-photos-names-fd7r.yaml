@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:contacts-google-contacts-p1-1ksj~req:contacts-google-photos-names-fd7r
+verdict: consistent
+statements:
+  req:contacts-google-contacts-p1-1ksj: c8c525b43d0907b4
+  req:contacts-google-photos-names-fd7r: de47c11b7b18b94e

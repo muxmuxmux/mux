@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-vp37
+statement: most's Bitchat implementation copies nothing from the GPL-3.0 Bitchat Android app and uses its published test vectors only as data.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    Nothing is copied from the GPL-3.0 Android app; its published
+    test vectors are only used as data.

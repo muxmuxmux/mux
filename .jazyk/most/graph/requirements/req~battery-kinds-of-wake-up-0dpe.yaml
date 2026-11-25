@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-kinds-of-wake-up-0dpe
+statement: 'The core''s schedules fall into three kinds: exact schedules, the connection check, and polls.'
+entities:
+- ent:core
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/kinds-of-wake-up
+  quote: The core's schedules fall into three kinds (see

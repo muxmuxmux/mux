@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-29pa
+statement: The wake policy reads what the phone and the user are doing and decides how often each kind of background work may wake the phone, with a reason for each decision.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery
+  quote: |-
+    It reads what the phone and
+    the user are doing and decides how often each kind of background work may wake the phone, with a
+    reason for each decision.

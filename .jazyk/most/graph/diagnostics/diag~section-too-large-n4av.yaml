@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - core-api.md#/core-api/requests-and-events/required-queries
-message: core-api.md#/core-api/requests-and-events/required-queries is 18351 chars (cap 6000); split the section
+message: core-api.md#/core-api/requests-and-events/required-queries is 18611 chars (cap 6000); split the section

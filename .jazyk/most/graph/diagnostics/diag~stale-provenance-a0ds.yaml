@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:people-merge-rules-vqbk
 message: req:people-merge-rules-vqbk's quote no longer locates in people.md#/people/merge-rules
+lifecycle: resolved

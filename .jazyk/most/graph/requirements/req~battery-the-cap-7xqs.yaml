@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-the-cap-7xqs
+statement: A chat connection that dropped reconnects and catches up within the cap.
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/the-cap
+  quote: |-
+    A connection that dropped therefore reconnects and catches up within
+    the cap.

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-70s0
+statement: A Bitchat packet signature covers a padded re-encoding of the packet with TTL 0, no signature and the RSR flag clear.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: '**Signatures** cover a re-encoding with TTL 0, no signature, the RSR flag clear, padded.'

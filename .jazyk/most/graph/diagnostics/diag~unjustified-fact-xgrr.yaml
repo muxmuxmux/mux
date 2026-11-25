@@ -5,4 +5,4 @@ rule: unjustified-fact
 severity: error
 subjects:
 - ent:agenda-strip
-message: 'ent:agenda-strip is unjustified: every section that mentioned it is gone'
+message: 'ent:agenda-strip is unjustified: it has no mention and no provenance'

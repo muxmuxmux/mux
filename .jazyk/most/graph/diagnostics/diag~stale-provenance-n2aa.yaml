@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:data-model-item-b8e9
 message: req:data-model-item-b8e9's quote no longer locates in data-model.md#/data-model/item
+lifecycle: resolved

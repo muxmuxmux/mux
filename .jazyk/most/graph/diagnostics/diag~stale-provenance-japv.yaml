@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:email-rendering-kkfq
 message: req:email-rendering-kkfq's quote no longer locates in email.md#/email/rendering
+lifecycle: resolved

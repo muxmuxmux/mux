@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:outbound-incognito-mode-r6wd
 message: 'req:outbound-incognito-mode-r6wd is unjustified: its quote names outbound.md#/outbound-features-p2/incognito-mode, which no longer exists'
+lifecycle: resolved

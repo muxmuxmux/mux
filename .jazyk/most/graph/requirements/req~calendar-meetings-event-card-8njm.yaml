@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-event-card-8njm
+statement: The event card shows the calendar's colour as a small mark, with the calendar's name.
+entities:
+- ent:event-card
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/event-card
+  quote: '- the calendar''s colour as a small mark, with the calendar''s name;'

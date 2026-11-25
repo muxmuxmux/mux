@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:people-merge-rules-1ynk
 message: req:people-merge-rules-1ynk's quote no longer locates in people.md#/people/merge-rules
+lifecycle: resolved

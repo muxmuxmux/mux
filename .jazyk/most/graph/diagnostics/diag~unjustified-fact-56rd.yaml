@@ -6,3 +6,4 @@ severity: error
 subjects:
 - ent:connection-doctor
 message: 'ent:connection-doctor is unjustified: every section that mentioned it is gone'
+lifecycle: resolved

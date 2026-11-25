@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-ps9n
+statement: A Bitchat private payload is a type byte followed by a private message (TLVs for the message ID and up to 255 bytes of UTF-8 text), a delivery receipt or a read receipt (the message ID).
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    **Private payloads:** a type byte, then: a private message (TLVs for the message ID and up to
+      255 bytes of UTF-8 text), a delivery receipt or a read receipt (the message ID).

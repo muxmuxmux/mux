@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-a054
+statement: A Bitchat announcement is signed and carries the nickname, the Noise and signing public keys and the direct neighbours.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    **Presence:** a signed announcement carries the nickname, the Noise and signing public keys and
+      the direct neighbours.

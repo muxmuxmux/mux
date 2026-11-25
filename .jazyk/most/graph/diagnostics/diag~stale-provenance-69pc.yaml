@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:data-model-identity-jegp
 message: req:data-model-identity-jegp's quote no longer locates in data-model.md#/data-model/identity
+lifecycle: resolved

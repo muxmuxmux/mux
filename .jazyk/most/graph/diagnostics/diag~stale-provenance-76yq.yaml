@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:data-model-item-5bfa
 message: req:data-model-item-5bfa's quote no longer locates in data-model.md#/data-model/item
+lifecycle: resolved

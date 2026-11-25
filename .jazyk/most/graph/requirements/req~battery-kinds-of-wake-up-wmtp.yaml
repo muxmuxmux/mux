@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-kinds-of-wake-up-wmtp
+statement: Polls (GitHub's inbox, message requests, the contact directory's steps, Graph's Telegram stories and birthdays, sender-logo lookups, Tracking's lookback, live updates and Android Live Update ticks) never wake the phone themselves; the wake policy decides whether they run at the passes the phone makes anyway, at most every 30 minutes, or only when the phone wakes for the user.
+entities:
+- ent:core
+- ent:wake-policy
+- ent:graph
+sources:
+- doc: battery.md
+  section: /battery/kinds-of-wake-up
+  quote: '- **Polls** (GitHub''s inbox, message requests, the contact directory''s steps, Graph''s Telegram'

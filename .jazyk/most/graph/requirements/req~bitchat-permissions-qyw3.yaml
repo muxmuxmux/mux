@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-permissions-qyw3
+statement: On Android 10 and 11, turning Bitchat on asks for fine location, which those versions need to scan.
+entities:
+- ent:android-app
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/permissions
+  quote: |-
+    On Android 10 and 11 it asks
+    for fine location, which those versions need to scan.

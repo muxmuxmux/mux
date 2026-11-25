@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:contacts-google-contacts-p1-1ksj~req:people-merge-rules-ncf6
+verdict: consistent
+statements:
+  req:contacts-google-contacts-p1-1ksj: c8c525b43d0907b4
+  req:people-merge-rules-ncf6: c8f3c6042017d799

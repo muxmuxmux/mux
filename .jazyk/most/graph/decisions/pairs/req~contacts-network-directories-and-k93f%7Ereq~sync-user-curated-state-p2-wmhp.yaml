@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:contacts-network-directories-and-k93f~req:sync-user-curated-state-p2-wmhp
+verdict: consistent
+statements:
+  req:contacts-network-directories-and-k93f: a2f260f4d8e3e28f
+  req:sync-user-curated-state-p2-wmhp: 5b5bb4bd3ec03082

@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:contacts-google-photos-names-fd7r
+statement: Google Photos name Identities carry no phone or email, never merge on a name alone, and are only suggested as matches to a Person.
+entities:
+- ent:identity
+- ent:person
+- ent:people
+sources:
+- doc: contacts.md
+  section: /contacts/google-photos-names
+  quote: |-
+    they carry no phone or email, and a name alone never
+    merges, so they are only suggested (see [google-photos.md](google-photos.md)).

@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-battery-gr3b
+statement: 'Bitchat scanning is duty-cycled: 5 seconds on and 10 seconds off in Always mode, and continuous while the app is on screen.'
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/battery
+  quote: |-
+    Scanning is duty-cycled: 5 seconds on, 10 seconds off in Always mode, and continuous while the
+      app is on screen.

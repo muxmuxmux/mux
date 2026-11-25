@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-gwc6
+statement: A calendar event enters the inbox (hub list) shortly before it starts.
+entities:
+- ent:most
+- ent:hub-list
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings
+  quote: and enters the inbox shortly before it starts.

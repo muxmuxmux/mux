@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-y9t4
+statement: The Bitchat transport uses GATT service `F47B5E2D-4A9E-4C5A-9B3F-8E1D2C3A4B5C` with one characteristic `A1B2C3D4-E5F6-4A5B-8C9D-0E1F2A3B4C5D` supporting read, write, write without response and notify.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    **Transport:** GATT service `F47B5E2D-4A9E-4C5A-9B3F-8E1D2C3A4B5C`, one characteristic
+      `A1B2C3D4-E5F6-4A5B-8C9D-0E1F2A3B4C5D` with read, write, write without response and notify.

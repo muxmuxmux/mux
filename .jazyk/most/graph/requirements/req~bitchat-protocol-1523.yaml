@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-1523
+statement: Every Bitchat node relays each packet not addressed only to itself with TTL − 1, after a random 10–220 ms jitter (shorter for directed packets and fragments), to every link except the one it arrived on.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    Every node relays what is not addressed only to itself, with
+      TTL − 1, after a random 10–220 ms jitter (directed packets and fragments use a shorter one), to
+      every link except the one it came on.

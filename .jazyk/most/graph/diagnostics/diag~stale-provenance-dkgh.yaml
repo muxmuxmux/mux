@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:data-model-conversation-s768
 message: req:data-model-conversation-s768's quote no longer locates in data-model.md#/data-model/conversation
+lifecycle: resolved

@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:dead-end-state-5hn8
+rule: dead-end-state
+severity: info
+subjects:
+- ent:bitchat-private-message
+message: 'ent:bitchat-private-message: failed has no outgoing transition (the final state, or a requirements gap)'

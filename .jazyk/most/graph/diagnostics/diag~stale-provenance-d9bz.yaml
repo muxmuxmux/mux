@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:roadmap-phase-1-core-4-5-weeks-bff8
 message: req:roadmap-phase-1-core-4-5-weeks-bff8's quote no longer locates in roadmap.md#/roadmap/phase-1-core-4-5-weeks
+lifecycle: resolved

@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:contacts-network-directories-and-k93f
+statement: most imports each chat account's own contact list (WhatsApp's synced address book, Telegram contacts, Google Messages' phone contacts, Slack workspace members) and the user's own LinkedIn and Facebook exports as described in the directory documentation.
+entities:
+- ent:most
+sources:
+- doc: contacts.md
+  section: /contacts/network-directories-and-file-imports
+  quote: |-
+    Each chat account's own contact list (WhatsApp's synced address book, Telegram contacts, Google
+    Messages' phone contacts, Slack workspace members) and the user's own LinkedIn and Facebook exports
+    are imported as described in [directory.md](directory.md).

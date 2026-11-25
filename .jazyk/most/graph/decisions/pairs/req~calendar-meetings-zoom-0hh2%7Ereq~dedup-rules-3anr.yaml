@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:calendar-meetings-zoom-0hh2~req:dedup-rules-3anr
-verdict: consistent
-statements:
-  req:calendar-meetings-zoom-0hh2: ba09caf095cff43a
-  req:dedup-rules-3anr: 09c3b190d1c2a0a9

@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:email-generic-imap-and-pop3-p2-ewvj
 message: req:email-generic-imap-and-pop3-p2-ewvj's quote no longer locates in email.md#/email/generic-imap-and-pop3-p2
+lifecycle: resolved

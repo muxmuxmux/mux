@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:architecture-gq3m~req:core-api-knca
+verdict: consistent
+statements:
+  req:architecture-gq3m: 55a456c4ea83ce69
+  req:core-api-knca: b97823f73df41179

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-1mhy
+statement: most has no agenda, upcoming list, day grid or RSVP screens; the phone's calendar app provides those.
+entities:
+- ent:most
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings
+  quote: |-
+    `most` has no
+    agenda, upcoming list, day grid or RSVP screens; the phone's calendar app does that.

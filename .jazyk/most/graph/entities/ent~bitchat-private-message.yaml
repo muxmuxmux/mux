@@ -1,0 +1,10 @@
+# Jazyk entity: one concept your docs name. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/entity.json
+id: ent:bitchat-private-message
+name: Bitchat Private Message
+definition: A private Bitchat message to one peer, carrying a message ID and up to 255 bytes of UTF-8 text, kept as a pending message in the store until delivered or failed.
+parent: ent:bitchat
+mentions:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: a private message to a peer without a session waits in the outbox (100 per peer, 24 hours) and is re-sent when the peer is heard again, until a delivery or read receipt arrives.

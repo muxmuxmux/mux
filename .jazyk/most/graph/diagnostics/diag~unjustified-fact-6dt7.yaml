@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:outbound-send-later-kgys
 message: 'req:outbound-send-later-kgys is unjustified: its quote names outbound.md#/outbound-features-p2/send-later, which no longer exists'
+lifecycle: resolved

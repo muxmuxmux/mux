@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:email-rendering-pgzb
 message: req:email-rendering-pgzb's quote no longer locates in email.md#/email/rendering
+lifecycle: resolved

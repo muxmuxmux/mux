@@ -5,4 +5,4 @@ rule: unjustified-fact
 severity: error
 subjects:
 - ent:groups-toggle
-message: 'ent:groups-toggle is unjustified: every section that mentioned it is gone'
+message: 'ent:groups-toggle is unjustified: it has no mention and no provenance'

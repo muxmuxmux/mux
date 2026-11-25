@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:people-contact-sources-93ar
 message: req:people-contact-sources-93ar's quote no longer locates in people.md#/people/contact-sources
+lifecycle: resolved

@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:login-and-health-account-health-gz8c
 message: req:login-and-health-account-health-gz8c's quote no longer locates in login-and-health.md#/login-and-health/account-health
+lifecycle: resolved

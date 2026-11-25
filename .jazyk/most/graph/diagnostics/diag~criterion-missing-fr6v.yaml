@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:criterion-missing-fr6v
+rule: criterion-missing
+severity: warning
+subjects:
+- req:calendar-meetings-deduplication-9rpf
+message: req:calendar-meetings-deduplication-9rpf has no acceptance criterion; bind waits for one (derive-criteria writes them)

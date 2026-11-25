@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:contacts-network-directories-and-dfsa
+statement: most stores a LinkedIn or Facebook export as Contact Cards on the contacts networks `linkedinexport` and `fbexport`.
+entities:
+- ent:most
+- ent:contact-card
+sources:
+- doc: contacts.md
+  section: /contacts/network-directories-and-file-imports
+  quote: |-
+    An export is stored as contact cards, on
+    the contacts networks `linkedinexport` and `fbexport`.

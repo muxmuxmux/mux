@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:chat-networks-cross-network-jmqj
 message: 'req:chat-networks-cross-network-jmqj is unjustified: its quote names chat-networks.md#/chat-networks/cross-network-group-merging-p2, which no longer exists'
+lifecycle: resolved
