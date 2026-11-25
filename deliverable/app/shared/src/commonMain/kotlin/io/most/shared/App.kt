@@ -257,7 +257,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onTelegramSetup = { push(Screen.TelegramSetup) })
                 is Screen.LogsFor -> LogsScreen(api, onBack = { pop() }, initialFilter = s.network)
                 is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() },
-                    onLogs = { push(Screen.LogsFor(it)) })
+                    onLogs = { push(Screen.LogsFor(it)) },
+                    onSwitchFlow = { replace(Screen.Login(s.network, it.id, it.name)) })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
                 Screen.Scheduled -> ScheduledScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })

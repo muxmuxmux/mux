@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -67,7 +68,21 @@ type LoginStepResponse struct {
 	// AccountPicker is how the cookie step finds and picks the signed-in account
 	// (login-and-health.md "Confirming the account"); nil for none.
 	AccountPicker *networks.AccountPicker `json:"account_picker,omitempty"`
+	// Fallback is the network's other way to sign in that a failed cookie step offers
+	// (login-and-health.md "Login errors"); nil for none.
+	Fallback *LoginFallback `json:"fallback,omitempty"`
 }
+
+// LoginFallback names a login flow by its ID and the name the sign-in sheet shows.
+type LoginFallback struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// CookieNamesField is the webview's own field of a cookie step's submit: the names, never the
+// values, of the cookies it holds per domain. The core logs it and removes it before the network
+// sees the values (login-and-health.md "Login errors").
+const CookieNamesField = "io.most.cookie_names"
 
 // stepProblem is the text a network added to a step it showed again: the new instructions without
 // the old ones, or all of them when they changed otherwise.
@@ -210,6 +225,11 @@ func (c *Core) submitStep(s *loginSession, input map[string]string) (*LoginStepR
 		if !ok {
 			return nil, errors.New("this network does not take cookies here")
 		}
+		if names, ok := input[CookieNamesField]; ok {
+			input = maps.Clone(input)
+			delete(input, CookieNamesField)
+			zerolog.Ctx(s.ctx).Info().Str("step_id", s.step.StepID).Str("cookie_names", names).Msg("Cookie step submitted")
+		}
 		if s.step.CookiesParams != nil {
 			for _, f := range s.step.CookiesParams.Fields {
 				if f.Required && input[f.ID] == "" {
@@ -332,6 +352,15 @@ func (c *Core) afterStep(s *loginSession, step *bridgev2.LoginStep, err error) (
 		if n, err := networks.Get(s.network); err == nil {
 			resp.Desktop = n.CookieDesktop
 			resp.AccountPicker = n.CookieAccounts
+			if n.CookieFallback != "" && n.OffersFlow(n.CookieFallback) {
+				name := n.CookieFallback
+				if fn := n.FlowNames[n.CookieFallback]; fn != "" {
+					name = fn
+				} else if l, ok := n.FlowLabels[n.CookieFallback]; ok && l.Name != "" {
+					name = l.Name
+				}
+				resp.Fallback = &LoginFallback{ID: n.CookieFallback, Name: name}
+			}
 		}
 	}
 	if step.Type == bridgev2.LoginStepTypeComplete {

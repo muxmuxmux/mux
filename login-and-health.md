@@ -79,8 +79,10 @@ The login UI renders every part of a step that `most`'s connectors use:
   or app may not be secure" page at `/signin/rejected`), the step says so and suggests going back
   and signing in another way, such as with an email address, or for Google Chat, Paste from a
   desktop browser.
-- A field read from the `User-Agent` request header gets the user agent the page was loaded with,
-  because the webview may not show that header to the app.
+- A field read from the `User-Agent` request header gets the user agent the current page was
+  loaded with, read when the values are read, because the webview may not show that header to the
+  app. It is never taken from a request seen earlier: a step that loads some pages as a desktop site
+  would otherwise keep the user agent of its first page, such as a phone sign-in page.
 - A network can name the pages of its cookie step that load as a desktop site, with a desktop user
   agent and matching client hints, while every other page keeps the webview's own: Google Chat's
   `chat.google.com`, which shows phones an app download page, while sign-in on
@@ -148,8 +150,8 @@ account the page is signed in to, with **Confirm** and **Cancel**.
   and the Meta networks sign the browser in to one account at a time.
 - **Cancel** closes the dialog and keeps the page, so the user can switch accounts on it; the same
   values are not asked about again, and changed ones are. Cancel above the page leaves the login.
-- **Confirm** submits the values once. If the network refuses them, the error shows and Continue
-  can confirm again.
+- **Confirm** submits the values once. If the network refuses them, the error shows in the login
+  browser (see [Login errors](#login-errors)), and Try again or Continue can confirm again.
 - A network can run its step in its own webview profile (Google Chat does), so it starts signed out
   and holds none of the sign-ins of the user's other steps or in-app browsers, and its cookies are
   cleared from that profile when the step closes. Without the webview's profile support, it shares
@@ -167,7 +169,22 @@ fields or web page, in an error block whose text can be selected and copied:
   network added to the step's text in `error` (for example "That token was refused"). When the
   network added nothing, the block says "That didn't work. The network didn't say why. Check the
   value and try again.";
-- a cookie step whose submit fails, above the web page, and an `extract_js` error inside it.
+- a cookie step whose submit fails, and an `extract_js` error inside it. The login browser covers
+  the login screen, so a failed submit is shown in the login browser itself, between the address
+  line and the page: "<Network> didn't accept this sign-in." followed by what the network said, such
+  as Google Chat's diagnosed cause. It stays until the user acts. Under it, **Try again** loads the
+  step's page again and asks to confirm once every value is there, and a network with another way
+  to sign in offers it as a second button, which leaves this login and starts that one: Google
+  Chat's **Paste from desktop** opens "Paste from a desktop browser". The core names that flow in
+  the step's response (`fallback`). While the failure is shown, the step does not ask to confirm
+  by itself. A failed submit ends the login in the core, so Try
+  again, and Continue while the failure is shown, start a new login of the same flow before
+  submitting. This holds for every network with a cookie step.
+- With a cookie step's submit, the webview sends the names, never the values, of the cookies it
+  holds for each of the step's cookie domains and for the page's host, in a field of its own
+  (`io.most.cookie_names`). The core logs them with the submit and removes the field before the
+  network sees the values, so a failed sign-in shows which cookies were missing or on the wrong
+  domain.
 
 The block's **Details** shows the raw text behind the message (the full error or the step's
 instructions), **Copy** copies both, and **View logs** opens the diagnostic log filtered to the

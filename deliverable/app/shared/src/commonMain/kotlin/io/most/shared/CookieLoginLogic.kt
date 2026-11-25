@@ -83,6 +83,43 @@ class CookieConfirmGate {
     fun reopen() { confirmed = false }
 }
 
+/**
+ * A cookie step's failed submit, shown in the login browser (login-and-health.md "Login errors"):
+ * the problem and the name of the network's other way to sign in, if it has one.
+ */
+data class CookieFailure(val problem: LoginProblem, val fallbackName: String = "")
+
+/** The failure's headline: "<Network> didn't accept this sign-in." and what the network said. */
+fun cookieFailureMessage(networkLabel: String, problem: LoginProblem): String {
+    val network = networkLabel.ifBlank { "The network" }
+    val reason = problem.message.trim().ifBlank { LoginProblem.NO_REASON }
+    return "$network didn't accept this sign-in. $reason"
+}
+
+/** The fallback's button: Google Chat's paste flow is "Paste from desktop", others their flow's name. */
+fun fallbackButtonLabel(flowName: String): String =
+    if (flowName == "Paste from a desktop browser") "Paste from desktop" else flowName
+
+/**
+ * Whether a field source is the User-Agent request header. Such a field is the current page's user
+ * agent, never one captured from an earlier request (login-and-health.md).
+ */
+fun isUserAgentHeader(src: CookieSource): Boolean =
+    src.type == "request_header" && src.name.equals("User-Agent", ignoreCase = true)
+
+/** The webview's own submit field: the cookie names it holds per domain (login-and-health.md). */
+const val COOKIE_NAMES_FIELD = "io.most.cookie_names"
+
+/**
+ * The names, never the values, of the cookies in each domain's cookie string (as a cookie store
+ * returns it, "a=1; b=2"), as "domain: a, b; other: c". A domain without cookies says "none".
+ */
+fun cookieNamesSummary(byDomain: List<Pair<String, String?>>): String =
+    byDomain.distinctBy { it.first }.joinToString("; ") { (domain, cookies) ->
+        val names = cookies.orEmpty().split(';').map { it.substringBefore('=').trim() }.filter { it.isNotEmpty() }.distinct()
+        "$domain: " + names.ifEmpty { listOf("none") }.joinToString(", ")
+    }
+
 private fun urlEncode(s: String): String = buildString {
     for (b in s.encodeToByteArray()) {
         val c = b.toInt() and 0xff

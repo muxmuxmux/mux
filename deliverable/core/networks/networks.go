@@ -105,6 +105,9 @@ type Network struct {
 	// accounts for the confirmation sheet and which one the connector can use
 	// (login-and-health.md "Confirming the account").
 	CookieAccounts *AccountPicker
+	// CookieFallback, when set, is the flow a failed cookie step offers as its other way to sign in
+	// (login-and-health.md "Login errors"), such as Google Chat's paste flow.
+	CookieFallback string
 	// AccountName, when set, turns a login's remote name into the account's name
 	// (login-and-health.md "Several accounts per network").
 	AccountName func(remoteName string) string

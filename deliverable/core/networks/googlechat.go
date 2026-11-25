@@ -109,6 +109,8 @@ func init() {
 		InvitesAsRequests: true,
 		CookieDesktop:     GoogleChatDesktop,
 		CookieAccounts:    GoogleChatAccounts,
+		// A refused browser sign-in offers the paste flow (login-and-health.md "Login errors").
+		CookieFallback: GoogleChatPasteFlowID,
 	})
 }
 
@@ -231,13 +233,14 @@ func (g *GoogleChatConnector) GetLoginFlows() []bridgev2.LoginFlow {
 	})
 }
 
-// CreateLogin starts the connector's cookie login, or most's paste flow in front of it. Without a
+// CreateLogin starts the connector's cookie login, or most's paste flow in front of it, both wrapped
+// for the desktop user agent and the diagnosis of a refused check (googlechat_diag.go). Without a
 // secret store there is no login: the cookies would have nowhere safe to go.
 func (g *GoogleChatConnector) CreateLogin(ctx context.Context, user *bridgev2.User, flowID string) (bridgev2.LoginProcess, error) {
 	if g.secrets == nil {
 		return nil, errNoSecretStore
 	}
-	if flowID != GoogleChatPasteFlowID {
+	if flowID != GoogleChatPasteFlowID && flowID != GoogleChatBrowserFlowID {
 		return g.GChatConnector.CreateLogin(ctx, user, flowID)
 	}
 	inner, err := g.GChatConnector.CreateLogin(ctx, user, GoogleChatBrowserFlowID)
@@ -248,7 +251,10 @@ func (g *GoogleChatConnector) CreateLogin(ctx context.Context, user *bridgev2.Us
 	if !ok {
 		return nil, fmt.Errorf("the Google Chat connector's login is a %T, not a cookie login", inner)
 	}
-	return &googleChatPasteLogin{inner: cookies}, nil
+	if flowID != GoogleChatPasteFlowID {
+		return &googleChatCookieLogin{inner: cookies, desktopAgent: true}, nil
+	}
+	return &googleChatPasteLogin{inner: &googleChatCookieLogin{inner: cookies}}, nil
 }
 
 // LoadUserLogin puts the login's cookies back from the secret store before the connector reads them.
