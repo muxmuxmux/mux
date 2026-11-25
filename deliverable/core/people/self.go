@@ -181,7 +181,7 @@ func (e *Engine) UnmarkSelf(ctx context.Context, identityIDs []int64) (*Change, 
 func (e *Engine) syncMarkedMail(ctx context.Context, snap *snapshot) (bool, error) {
 	var ids []string
 	for _, r := range snap.idents {
-		if snap.markedRefs[r.Ref] {
+		if snap.markedRefs[selfKey(r.Ref.Network, r.Ref.NativeID)] {
 			ids = append(ids, itoa(r.ID))
 		}
 	}

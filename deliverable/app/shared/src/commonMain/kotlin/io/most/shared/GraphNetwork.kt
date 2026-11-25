@@ -94,6 +94,9 @@ object GraphNetworkPrefetch {
 
     fun put(n: GraphNetwork) { net = n; at = kotlin.time.TimeSource.Monotonic.markNow() }
 
+    /** Drops the held network, when who is a person changed (people.md "Marking yourself"). */
+    fun clear() { net = null; at = null }
+
     /** Fetches the network unless a fresh one is held, then decodes the first pictures. */
     suspend fun warm(api: Api) {
         val n = fresh() ?: api.graphNetwork().also { if (it.state == "on") put(it) }
@@ -148,6 +151,15 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     var overridesLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (net == null) net = runCatching { api.graphNetwork() }.onFailure { failed = true }.getOrNull()?.also { if (it.state == "on") GraphNetworkPrefetch.put(it) }
+        // A person marked as the user (or unmarked) leaves or rejoins the network; an unchanged
+        // network is equal, so it neither redraws nor restarts the layout.
+        api.client.events.collect { evt ->
+            if (evt.type() != "people.changed") return@collect
+            runCatching { api.graphNetwork() }.getOrNull()?.takeIf { it.state == "on" }?.let { fresh ->
+                GraphNetworkPrefetch.put(fresh)
+                if (fresh != net) { net = fresh; withUnlinked = null }
+            }
+        }
     }
     LaunchedEffect(Unit) {
         overrides = ForceOverrides.decode(runCatching { api.prefs(0)[ForceOverrides.PrefKey] }.getOrNull())

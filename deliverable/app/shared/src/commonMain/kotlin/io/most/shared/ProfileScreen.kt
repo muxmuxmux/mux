@@ -183,6 +183,7 @@ fun ProfileScreen(
                         chats = p.channels.count { it.network !in EmailNetworks }, muted = muted,
                         archived = thread?.archived == true, reminder = thread?.reminder,
                         identityRows = rows.size, canShare = onShare != null,
+                        selfMarked = p.selfMarked.size, selfFromAccounts = p.isSelf && p.identities.any { it.id !in p.selfMarked },
                     ))
                     ProfileMenuButton(menu) { a ->
                         val chatIds = p.channels.filter { it.network !in EmailNetworks }.map { it.id }
@@ -202,6 +203,9 @@ fun ProfileScreen(
                             ProfileAction.Labels -> threadActions.dialog = p.threadId to (0L to ThreadDialog.Labels)
                             // This is me (people.md "Marking yourself"): the person's identities become the user's own.
                             ProfileAction.ThisIsMe -> act { api.markSelf(personId = p.id) }
+                            // This isn't me removes the user's own marks; marks from accounts stay.
+                            ProfileAction.ThisIsntMe -> act { api.unmarkSelf(p.selfMarked) }
+                            ProfileAction.FromAccounts -> {}
                             ProfileAction.Share -> onShare?.invoke(p.id)
                             ProfileAction.Copy -> clipboard.setText(AnnotatedString(profileCopyText(p.displayName, rows)))
                         }
@@ -304,7 +308,7 @@ private fun ProfileMenuButton(groups: List<List<ProfileAction>>, onAction: (Prof
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             groups.forEachIndexed { i, group ->
                 if (i > 0) HorizontalDivider()
-                for (a in group) MenuItem(a.label, profileActionIcon(a), onClick = { open = false; onAction(a) })
+                for (a in group) MenuItem(a.label, profileActionIcon(a), onClick = { open = false; onAction(a) }, enabled = profileActionEnabled(a))
             }
         }
     }
