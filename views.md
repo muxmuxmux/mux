@@ -273,9 +273,20 @@ The **channel rail** is a compact column on the left of the hub with one icon pe
 part of the page, not a drawer over it: there is no scrim, and while it is open the hub (top bar and
 list) is narrowed to the space beside it.
 
-- Swiping right anywhere on the hub slides the rail in; swiping left (on the rail or the list) slides
-  it out. The rail follows the finger and, on release, snaps fully open or fully closed: past half its
-  width or with a quick flick it completes the motion, otherwise it springs back.
+- The rail is a **two-stage drawer** with three stops: **closed**, **icons** (the compact rail
+  described here) and **labels**, a wider drawer (280 dp, at most the window's width less 56 dp)
+  where every entry also shows its name next to its icon: the network, account, group, member,
+  label or top entry's name, with the same quiet count on its tile. A group's members are listed
+  with their names inside the group's container.
+- Swiping right anywhere on the hub slides the rail in to icons; swiping right again (or further in
+  the same swipe) widens it to labels. Swiping left steps down: labels to icons, icons to closed.
+  The drawer follows the finger and, on release, snaps to the nearest stop; a quick flick goes on to
+  the next stop in its direction instead. The user can stop at either open stage.
+- At icons the rail is part of the page and narrows the hub beside it, as below. At labels the extra
+  width slides over the hub, which stays narrowed by the icon rail only, and the uncovered part of
+  the hub is dimmed by a scrim: tapping it closes the drawer fully. The width grows and shrinks
+  smoothly with the finger or the snap, and the names fade in as it widens past the icon rail.
+- Edit mode (below) works at both stages.
 - A swipe only counts as horizontal once the finger has moved a small distance (the touch slop)
   mostly sideways. A mostly vertical move scrolls the list instead, and a horizontal swipe that wins
   cancels a pending long-press, so the rail never fights the list's scrolling or the row long-press
@@ -432,8 +443,11 @@ list) is narrowed to the space beside it.
   Back clears and closes it and hides the keyboard), then from a group's member back to that group, then from any
   rail selection other than Inbox (a group, network, account, label, Drafts, Snoozed, Archived,
   Muted, Requests and so on) back to **Inbox**. Each step is remembered as the selected channel like
-  a tap. On Inbox, Back leaves the app. Back never opens, closes or collapses the rail: it stays as
-  it was, and only its own controls (the swipe, the wordmark or channel name) open and close it.
+  a tap. On Inbox, Back leaves the app. While the drawer is at **labels**, Back first closes it
+  fully (right after leaving edit mode), like tapping the scrim. Otherwise Back never opens, closes
+  or collapses the rail: at icons it stays as it was, and only its own controls (the swipe, the
+  wordmark or channel name) open and close it, so Back from a selected network returns to Inbox
+  rather than closing the rail.
 - At the very end of the list, a plain **Edit** button (a pencil, drawn on the rail's background
   without a tile) puts the rail in **edit mode**. Long-pressing any tile does the same, as on a
   phone's home screen. In edit mode:
@@ -464,13 +478,13 @@ list) is narrowed to the space beside it.
   entry is kept as it was.
 - Only the **profile switcher** stays in place, at the very bottom left of the rail under a divider,
   while the list above it scrolls. It shows the active profile (see [Profiles](#profiles)).
-- The rail's open or closed state is remembered: if the user leaves it open, it is open again after
-  the app is closed and reopened, and when coming back to the hub from another screen. The selected
+- The rail's stage is remembered: if the user leaves it open, at icons or at labels, it is open at
+  that stage again after the app is closed and reopened, and when coming back to the hub from another screen. The selected
   channel (a group, a member, a label or a top entry) is remembered the same way; if it no longer
   exists (account removed, label deleted), the hub opens on Inbox. Both are global preferences (see
   [data-model.md](data-model.md#preferences)).
-- On a wide window (600 dp or wider, such as a tablet or the Mac app) the rail is always shown and
-  the swipe does nothing.
+- On a wide window (600 dp or wider, such as a tablet or the Mac app) the rail is always shown at
+  least at icons: the swipe moves it only between icons and labels and never closes it.
 - The channel filter combines with the other filters (see [Search and filters](#search-and-filters)).
 
 ### Search and filters
@@ -637,8 +651,9 @@ Long-pressing a hub row opens its menu:
   [Pinning](#pinning)).
 - **Edit…** on a person row or a group row opens the [Edit screen](#edit-screen) for that person or
   group. Standalone and Marketplace rows have no Edit action.
-- **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)), with **Unsnooze** while a
-  snooze is pending or **Clear** once it has come due.
+- **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)). While a snooze is pending the
+  menu offers **Unsnooze** and labels Snooze… as **Change snooze time…**; once the snooze has come
+  due it offers **Clear**.
 - **Archive**, or **Unarchive** on an archived row (see [Archive](#archive)).
 - **Labels…** (see [Labels](#labels)).
 - **Profile…** (see [Profiles](#profiles)), when the user has a custom profile.
@@ -656,26 +671,43 @@ The user acts on many hub rows at once.
 - While selecting, tapping a row or its picture selects or deselects it instead of opening it, and
   long-pressing a row does the same. A selected row's picture turns into a check mark in a filled
   circle, and the row gets a subtle highlight. Deselecting the last row ends selection.
-- The top bar becomes a contextual bar: **✕**, which ends selection, "N selected", **Select all**,
-  which selects every row of the currently filtered list (the muted block's rows only while it is
-  expanded), the most common actions as icons, and a "⋮" overflow with the rest. Back ends
-  selection.
+- The top bar becomes a contextual bar on one line: **✕**, which ends selection, the number of
+  selected rows ("3") as its title, never wrapped (cut with an ellipsis if it ever had to be), at
+  most three action icons, and a "⋮" overflow with the rest. It fits a 360 dp wide phone with the
+  channel rail open. Back ends selection.
 - Selection survives scrolling. When the list changes (a filter, the channel rail, a sync), only the
   rows still in it stay selected. Opening search ends selection.
 - The actions are the long-press menu's, applied to every selected row exactly as the single-row
-  action applies them; a person row spanning several networks acts on all of its conversations:
-  - **Mark read** (an icon), while a selected row has unread messages, marks every conversation of
-    each row read, as the user's Mark as read does (receipts follow the chat's receipt mode, see
-    [Incognito](#incognito)). **Mark unread** (an icon, or in the overflow when Mark read is shown),
-    while a selected chat row has none unread, marks that row's most recent conversation unread.
-  - **Archive** (an icon).
-  - **Mute**, or **Unmute** when every selected row is muted. Rows of email threads are skipped, as
-    their menu has no Mute.
-  - **Snooze…** (an icon), which opens the same Snooze sheet as a single row (see
-    [Reminders and snooze](#reminders-and-snooze)) and snoozes every selected row until the time
-    picked, and **Unsnooze** while a selected row is snoozed.
+  action applies them; a person row spanning several networks acts on all of its conversations.
+  Which actions are offered follows the states of the selected rows, so each filter of the channel
+  rail gets the actions that undo it: Unsnooze under Snoozed, Unarchive under Archived, Unmute under
+  Muted. An action that undoes a state is offered when any selected row has that state and applies
+  only to those rows; its forward action is offered when any selected row lacks the state and
+  applies only to those. A mixed selection can offer both.
+- The icons are:
+  - **Mark as read** when every selected row has unread messages, otherwise **Mark as unread**
+    (while some selected chat row has none unread). Mark as read marks every conversation of each
+    unread row read, as the user's Mark as read does (receipts follow the chat's receipt mode, see
+    [Incognito](#incognito)). Mark as unread marks the most recent conversation of each read chat
+    row unread. When the selection is mixed, Mark as read is in the overflow.
   - **Pin to top**, which pins the unpinned rows in list order at the end of the pinned rows, or
     **Unpin** when every selected row is pinned.
+- The overflow lists, each entry with its icon, first the actions that undo a state of the selected
+  rows, then the rest:
+  - **Unsnooze**, while a selected row's snooze is pending: cancels the pending snoozes and brings
+    those chats back to the hub, through the same call as a single row's Unsnooze. Its snackbar
+    says "Unsnoozed 3 chats", and its **Undo** restores each chat's previous snooze time.
+  - **Clear**, while a selected row's snooze has come due: removes those rows' "Snoozed" mark.
+  - **Unarchive**, while a selected row is archived.
+  - **Unmute**, while a selected chat row is muted.
+  - **Select all**, which selects every row of the currently filtered list (the muted block's rows
+    only while it is expanded), unless every row is selected.
+  - **Mark as read**, when the icon is Mark as unread and a selected row has unread messages.
+  - **Archive**, while a selected row is not archived.
+  - **Snooze…**, which opens the same Snooze sheet as a single row (see
+    [Reminders and snooze](#reminders-and-snooze)) and snoozes every selected row until the time
+    picked. While a selected row's snooze is pending it is labelled **Change snooze time…**.
+  - **Mute**, while a selected chat row is not muted.
   - **Labels…** shows every label with a check box: checked when every selected row has it,
     half-checked when some do. Saving adds the checked labels to every row, removes the unchecked
     ones from every row and leaves the half-checked ones as they are.
@@ -684,9 +716,13 @@ The user acts on many hub rows at once.
   - **Delete chats…**, only when every selected row has Delete chat… on its own menu (a single chat
     conversation). The confirmation states the count, and how many are deleted on their network
     and how many only on this device; nothing is deleted before it is confirmed.
+  - Rows of email threads are skipped by Mute and Unmute, as their menu has no Mute.
+- Under Requests the rows are requests with their own actions, and Send later is a screen of
+  scheduled messages; neither has multi-select.
 - After an action, selection ends and a snackbar says what was done ("Archived 5 conversations").
-  For Archive, Mute, Unmute, Pin, Unpin and Labels the snackbar offers **Undo**, which restores each
-  row's previous state. When some rows fail, the snackbar says how many.
+  For Archive, Unarchive, Mute, Unmute, Pin, Unpin, Unsnooze and Labels the snackbar offers
+  **Undo**, which restores each row's previous state. When some rows fail, the snackbar says how
+  many.
 
 ### New conversation
 

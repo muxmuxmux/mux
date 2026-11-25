@@ -30,7 +30,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -93,12 +96,12 @@ suspend fun <T> bulkEach(items: List<T>, op: suspend (T) -> Unit): BulkResult {
     return BulkResult(done, failed, error)
 }
 
-/** "1 conversation", "5 conversations". */
-fun conversationsCount(n: Int): String = if (n == 1) "1 conversation" else "$n conversations"
+/** "1 conversation", "5 conversations" (or chats, with [noun] "chat"). */
+fun conversationsCount(n: Int, noun: String = "conversation"): String = if (n == 1) "1 $noun" else "$n ${noun}s"
 
 /** The snackbar after a bulk action: "Archived 5 conversations", plus how many failed. */
-fun bulkMessage(verb: String, r: BulkResult): String = buildString {
-    if (r.done > 0 || r.failed == 0) append("$verb ${conversationsCount(r.done)}")
+fun bulkMessage(verb: String, r: BulkResult, noun: String = "conversation"): String = buildString {
+    if (r.done > 0 || r.failed == 0) append("$verb ${conversationsCount(r.done, noun)}")
     if (r.failed > 0) {
         if (isNotEmpty()) append(" · ")
         append("${r.failed} failed")
@@ -164,6 +167,14 @@ object HubBulk {
     suspend fun clearReminder(api: Api, rows: List<Thread>) =
         bulkEach(rows.filter { it.reminder != null }) { api.clearReminder(it.id) }
 
+    /** Cancels each pending snooze, through the same call as a single row's Unsnooze (views.md). */
+    suspend fun unsnooze(api: Api, rows: List<Thread>) =
+        bulkEach(rows.filter(::snoozePending)) { api.clearReminder(it.id) }
+
+    /** Undoes Unsnooze: each row's snooze back at the time it had in [before]. */
+    suspend fun restoreSnooze(api: Api, before: List<Thread>) =
+        bulkEach(before.filter(::snoozePending)) { api.snooze(it.id, 0, it.reminder!!.dueTs) }
+
     suspend fun assignProfile(api: Api, rows: List<Thread>, profileId: String) =
         bulkEach(rows) { api.assignThread(it.id, profileId) }
 
@@ -177,62 +188,100 @@ data class BulkDialog(val kind: Kind, val rows: List<Thread>) {
     enum class Kind { Snooze, Labels, Profile, Delete }
 }
 
-/** What the contextual bar can do; HubScreen runs each against the selected rows. */
-class BulkBarActions(
-    val onExit: () -> Unit,
-    val onSelectAll: () -> Unit,
-    val onMarkRead: () -> Unit,
-    val onMarkUnread: () -> Unit,
-    val onArchive: () -> Unit,
-    val onMute: (Boolean) -> Unit,
-    val onPin: (Boolean) -> Unit,
-    val onClearReminder: () -> Unit,
-    val onDialog: (BulkDialog.Kind) -> Unit,
-)
+/**
+ * A contextual bar action (views.md "Multi-select"). The actions that undo a state (Unsnooze, Clear,
+ * Unarchive, Unmute) apply only to the selected rows in that state; their forward actions only to
+ * the rows not in it.
+ */
+enum class BulkAction(val label: String) {
+    MarkRead("Mark as read"), MarkUnread("Mark as unread"), Pin("Pin to top"), Unpin("Unpin"),
+    Unsnooze("Unsnooze"), ClearSnooze("Clear"), Unarchive("Unarchive"), Unmute("Unmute"),
+    SelectAll("Select all"), Archive("Archive"), Snooze("Snooze…"), ChangeSnooze("Change snooze time…"), Mute("Mute"),
+    Labels("Labels…"), Profile("Profile…"), Delete("Delete chats…"),
+}
+
+/** The bar's icons (at most three) and its overflow, in order. */
+data class SelectionActions(val icons: List<BulkAction>, val overflow: List<BulkAction>)
+
+/** A row whose snooze has come due and still carries the "Snoozed" mark. */
+fun snoozeFired(t: Thread): Boolean = (t.reminder?.firedTs ?: 0L) > 0L
+
+/** The actions the contextual bar offers for [selected] (views.md "Multi-select"). */
+fun selectionActions(selected: List<Thread>, allSelected: Boolean, hasCustomProfile: Boolean): SelectionActions {
+    val chats = selected.filter { !it.isEmailOnly() }
+    val anyUnread = selected.any { it.unreadCount > 0 }
+    val allUnread = selected.isNotEmpty() && selected.all { it.unreadCount > 0 }
+    val anyMarkUnread = selected.any { it.canMarkUnread() }
+    val icons = buildList {
+        when {
+            allUnread || (anyUnread && !anyMarkUnread) -> add(BulkAction.MarkRead)
+            anyMarkUnread -> add(BulkAction.MarkUnread)
+        }
+        add(if (selected.isNotEmpty() && selected.all { it.pinned }) BulkAction.Unpin else BulkAction.Pin)
+    }
+    val anyPending = selected.any(::snoozePending)
+    val overflow = buildList {
+        if (anyPending) add(BulkAction.Unsnooze)
+        if (selected.any(::snoozeFired)) add(BulkAction.ClearSnooze)
+        if (selected.any { it.archived }) add(BulkAction.Unarchive)
+        if (chats.any { it.muted }) add(BulkAction.Unmute)
+        if (!allSelected) add(BulkAction.SelectAll)
+        if (anyUnread && BulkAction.MarkRead !in icons) add(BulkAction.MarkRead)
+        if (selected.any { !it.archived }) add(BulkAction.Archive)
+        add(if (anyPending) BulkAction.ChangeSnooze else BulkAction.Snooze)
+        if (chats.any { !it.muted }) add(BulkAction.Mute)
+        add(BulkAction.Labels)
+        if (hasCustomProfile) add(BulkAction.Profile)
+        if (selected.isNotEmpty() && selected.all { it.canDeleteChat() }) add(BulkAction.Delete)
+    }
+    return SelectionActions(icons, overflow)
+}
+
+/** The contextual bar's title: just the count, so it fits one line on a narrow phone. */
+fun selectionTitle(count: Int): String = count.toString()
+
+private fun BulkAction.glyph() = when (this) {
+    BulkAction.MarkRead -> Glyphs.MarkRead
+    BulkAction.MarkUnread -> Glyphs.MarkUnread
+    BulkAction.Pin, BulkAction.Unpin -> Glyphs.Pin
+    BulkAction.Unsnooze, BulkAction.ClearSnooze -> MenuGlyphs.Undo
+    BulkAction.Unarchive, BulkAction.Archive -> Glyphs.Archive
+    BulkAction.Unmute -> MenuGlyphs.Bell
+    BulkAction.Mute -> Glyphs.BellOff
+    BulkAction.SelectAll -> Glyphs.SelectAll
+    BulkAction.Snooze, BulkAction.ChangeSnooze -> Glyphs.Snooze
+    BulkAction.Labels -> Glyphs.Tag
+    BulkAction.Profile -> Glyphs.Layers
+    BulkAction.Delete -> MenuGlyphs.Delete
+}
 
 /** The contextual top bar shown while selecting (views.md "Multi-select"). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SelectionBar(selected: List<Thread>, allSelected: Boolean, hasCustomProfile: Boolean, actions: BulkBarActions) {
-    val anyUnread = selected.any { it.unreadCount > 0 }
-    val anyMarkUnread = selected.any { it.canMarkUnread() }
-    val chats = selected.filter { !it.isEmailOnly() }
-    val allMuted = chats.isNotEmpty() && chats.all { it.muted }
-    val allPinned = selected.isNotEmpty() && selected.all { it.pinned }
-    val canDelete = selected.isNotEmpty() && selected.all { it.canDeleteChat() }
+fun SelectionBar(selected: List<Thread>, allSelected: Boolean, hasCustomProfile: Boolean, onExit: () -> Unit, onAction: (BulkAction) -> Unit) {
+    val actions = selectionActions(selected, allSelected, hasCustomProfile)
     TopAppBar(
         navigationIcon = {
-            IconButton(onClick = actions.onExit) { Icon(Glyphs.Close, contentDescription = "End selection", modifier = Modifier.size(22.dp)) }
+            IconButton(onClick = onExit) { Icon(Glyphs.Close, contentDescription = "End selection", modifier = Modifier.size(22.dp)) }
         },
-        title = { Text("${selected.size} selected") },
+        title = {
+            Text(selectionTitle(selected.size), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { contentDescription = "${selected.size} selected" })
+        },
         actions = {
-            if (!allSelected) IconButton(onClick = actions.onSelectAll) {
-                Icon(Glyphs.SelectAll, contentDescription = "Select all", modifier = Modifier.size(22.dp))
-            }
-            if (anyUnread) IconButton(onClick = actions.onMarkRead) {
-                Icon(Glyphs.MarkRead, contentDescription = "Mark read", modifier = Modifier.size(22.dp))
-            } else if (anyMarkUnread) IconButton(onClick = actions.onMarkUnread) {
-                Icon(Glyphs.MarkUnread, contentDescription = "Mark unread", modifier = Modifier.size(22.dp))
-            }
-            IconButton(onClick = actions.onArchive) { Icon(Glyphs.Archive, contentDescription = "Archive", modifier = Modifier.size(22.dp)) }
-            IconButton(onClick = { actions.onDialog(BulkDialog.Kind.Snooze) }) {
-                Icon(Glyphs.Clock, contentDescription = "Snooze", modifier = Modifier.size(22.dp))
+            for (a in actions.icons) IconButton(onClick = { onAction(a) }) {
+                Icon(a.glyph(), contentDescription = a.label, modifier = Modifier.size(22.dp))
             }
             var overflow by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { overflow = true }) { Icon(Glyphs.More, contentDescription = "More actions", modifier = Modifier.size(22.dp)) }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                    val close = { overflow = false }
-                    if (anyUnread && anyMarkUnread) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkUnread), text = { Text("Mark unread") }, onClick = { close(); actions.onMarkUnread() })
-                    if (chats.isNotEmpty()) DropdownMenuItem(leadingIcon = menuIcon(if (allMuted) MenuGlyphs.Bell else Glyphs.BellOff), text = { Text(if (allMuted) "Unmute" else "Mute") }, onClick = { close(); actions.onMute(!allMuted) })
-                    if (selected.any { it.reminder != null }) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Undo), text = { Text("Unsnooze") }, onClick = { close(); actions.onClearReminder() })
-                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text(if (allPinned) "Unpin" else "Pin to top") }, onClick = { close(); actions.onPin(!allPinned) })
-                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Tag), text = { Text("Labels…") }, onClick = { close(); actions.onDialog(BulkDialog.Kind.Labels) })
-                    if (hasCustomProfile) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Layers), text = { Text("Profile…") }, onClick = { close(); actions.onDialog(BulkDialog.Kind.Profile) })
-                    if (canDelete) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), 
-                        text = { Text("Delete chats…", color = MaterialTheme.colorScheme.error) },
-                        onClick = { overflow = false; actions.onDialog(BulkDialog.Kind.Delete) },
-                    )
+                    for (a in actions.overflow) {
+                        if (a == BulkAction.Delete) DropdownMenuItem(leadingIcon = menuIcon(a.glyph()), colors = destructiveMenuColors(),
+                            text = { Text(a.label, color = MaterialTheme.colorScheme.error) },
+                            onClick = { overflow = false; onAction(a) })
+                        else DropdownMenuItem(leadingIcon = menuIcon(a.glyph()), text = { Text(a.label) }, onClick = { overflow = false; onAction(a) })
+                    }
                 }
             }
         },

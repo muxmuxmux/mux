@@ -142,6 +142,10 @@ fun rememberDraft(api: Api, threadId: String? = null, conversationId: Long = 0):
 
 // ---- snooze ----
 
+/** Snooze… on a thread menu, or "Change snooze time…" while a snooze is pending (views.md "Long-press menu"). */
+fun snoozeMenuLabel(reminder: ReminderInfo?): String =
+    if (reminder != null && reminder.dueTs > 0 && reminder.firedTs == 0L) "Change snooze time…" else "Snooze…"
+
 /** What the thread menu's dialog is choosing. */
 enum class ThreadDialog { Snooze, Labels }
 
@@ -163,12 +167,13 @@ class ThreadActions internal constructor(private val api: Api, private val scope
     /** Menu entries for a thread ([threadId]) or the thread of [conversationId]. */
     @Composable
     fun MenuItems(threadId: String?, conversationId: Long, archived: Boolean, reminder: ReminderInfo?, dismiss: () -> Unit) {
-        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Snooze), text = { Text("Snooze…") }, onClick = { dismiss(); dialog = threadId to (conversationId to ThreadDialog.Snooze) })
         if (reminder != null) {
             // Unsnooze while pending; Clear removes the mark once it has come due.
             DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Undo), text = { Text(if (reminder.firedTs > 0) "Clear" else "Unsnooze") },
                 onClick = { dismiss(); act { api.clearReminder(threadId, conversationId) } })
         }
+        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Snooze), text = { Text(snoozeMenuLabel(reminder)) },
+            onClick = { dismiss(); dialog = threadId to (conversationId to ThreadDialog.Snooze) })
         DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Tag), text = { Text("Labels…") }, onClick = { dismiss(); dialog = threadId to (conversationId to ThreadDialog.Labels) })
         if (archived) {
             DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Archive), text = { Text("Unarchive") }, onClick = { dismiss(); act { api.unarchive(threadId, conversationId) } })
