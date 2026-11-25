@@ -4,9 +4,12 @@
 package gphotos
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"path"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -35,7 +38,20 @@ type Sidecar struct {
 	Lon    float64
 	// People are the tagged names as written, without duplicates.
 	People []string
+	// Unnamed counts people entries with no name; UnnamedIDs are the native IDs ("unnamed/<hash>")
+	// of those that carry some other value Google could use as a stable identifier.
+	Unnamed    int
+	UnnamedIDs []string
+	// UnknownKeys are key names the parser does not know: top-level ones, and "people.<key>" inside
+	// a people entry. Only names, never values.
+	UnknownKeys []string
 }
+
+// knownKeys are the sidecar keys community parsers describe (google-photos.md "What an export holds").
+var knownKeys = map[string]bool{"title": true, "description": true, "imageViews": true, "creationTime": true,
+	"photoTakenTime": true, "geoData": true, "geoDataExif": true, "people": true, "url": true,
+	"googlePhotosOrigin": true, "photoLastModifiedTime": true, "modificationTime": true, "appSource": true,
+	"favorited": true, "archived": true, "trashed": true, "sharedAlbumComments": true}
 
 type geoPoint struct {
 	Latitude  float64 `json:"latitude"`
@@ -52,11 +68,9 @@ func ParseSidecar(p string, data []byte) (Sidecar, bool) {
 		PhotoTakenTime *struct {
 			Timestamp json.RawMessage `json:"timestamp"`
 		} `json:"photoTakenTime"`
-		GeoData     *geoPoint `json:"geoData"`
-		GeoDataExif *geoPoint `json:"geoDataExif"`
-		People      []struct {
-			Name string `json:"name"`
-		} `json:"people"`
+		GeoData     *geoPoint                    `json:"geoData"`
+		GeoDataExif *geoPoint                    `json:"geoDataExif"`
+		People      []map[string]json.RawMessage `json:"people"`
 	}
 	if json.Unmarshal(data, &doc) != nil || strings.TrimSpace(doc.Title) == "" || doc.PhotoTakenTime == nil {
 		return Sidecar{}, false
@@ -73,18 +87,54 @@ func ParseSidecar(p string, data []byte) (Sidecar, bool) {
 			break
 		}
 	}
+	var top map[string]json.RawMessage
+	_ = json.Unmarshal(data, &top)
+	for k := range top {
+		if !knownKeys[k] {
+			s.UnknownKeys = append(s.UnknownKeys, k)
+		}
+	}
 	seen := map[string]bool{}
 	for _, pp := range doc.People {
-		name := strings.Join(strings.Fields(pp.Name), " ")
+		var name string
+		_ = json.Unmarshal(pp["name"], &name)
+		name = strings.Join(strings.Fields(name), " ")
+		var other []string
+		for key, v := range pp {
+			if key == "name" {
+				continue
+			}
+			s.UnknownKeys = append(s.UnknownKeys, "people."+key)
+			if raw := strings.Trim(strings.TrimSpace(string(v)), `"`); raw != "" && raw != "null" && raw != "{}" && raw != "[]" {
+				other = append(other, key+"="+raw)
+			}
+		}
 		k := NameKey(name)
-		if k == "" || seen[k] {
+		if k == "" {
+			s.Unnamed++
+			if len(other) > 0 {
+				sort.Strings(other)
+				sum := sha256.Sum256([]byte(strings.Join(other, "&")))
+				id := "unnamed/" + hex.EncodeToString(sum[:8])
+				if !seen[id] {
+					seen[id] = true
+					s.UnnamedIDs = append(s.UnnamedIDs, id)
+				}
+			}
+			continue
+		}
+		if seen[k] {
 			continue
 		}
 		seen[k] = true
 		s.People = append(s.People, name)
 	}
+	sort.Strings(s.UnknownKeys)
 	return s, true
 }
+
+// IsUnnamed reports whether a gphotos native ID is an unnamed face group's.
+func IsUnnamed(nativeID string) bool { return strings.HasPrefix(nativeID, "unnamed/") }
 
 // NameKey is a tagged name's identity native ID: NFC, lower case, accents kept, spaces folded.
 func NameKey(name string) string {

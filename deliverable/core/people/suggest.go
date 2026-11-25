@@ -122,8 +122,9 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 		}
 		for _, i := range p.members {
 			id := snap.idents[i]
-			// Identities known only from a live search or lookup are never suggested.
-			if id.searchOnly {
+			// Identities known only from a live search or lookup are never suggested, nor is an
+			// unnamed Google Photos face group: it has no name to compare (google-photos.md).
+			if id.searchOnly || (id.Ref.Network == "gphotos" && strings.HasPrefix(id.Ref.NativeID, "unnamed/")) {
 				continue
 			}
 			if id.known {
