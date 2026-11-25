@@ -191,6 +191,7 @@ type Core struct {
 	drafts       drafts
 	reminderWake chan struct{}
 	reminderMu   sync.Mutex
+	summaryMu    sync.Mutex // one profile-summary pass at a time
 
 	// graph is Graph (graph.go, graph.md): optional, in its own graph.db; nil only if it failed to open.
 	graph *graph.Graph

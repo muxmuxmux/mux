@@ -428,3 +428,97 @@ func TestEventReminderAcrossRestart(t *testing.T) {
 		t.Fatalf("a second start repeated %d reminders", n)
 	}
 }
+
+// TestQuietSummaryAcrossMissedNights: most was off across two quiet-hours nights; the next start
+// announces one summary covering both nights' held, unread messages, and a further start announces
+// nothing again (chat-networks.md "Profiles and notifications").
+func TestQuietSummaryAcrossMissedNights(t *testing.T) {
+	dir := t.TempDir()
+	// Monday 21:00 UTC, in the past on the real clock.
+	clock := newTestClock(time.Date(2025, 3, 3, 21, 0, 0, 0, time.UTC))
+	at := func(day, hour int) int64 { return time.Date(2025, 3, day, hour, 0, 0, 0, time.UTC).UnixMilli() }
+	summaries := func(r *restartCore) []map[string]any {
+		var out []map[string]any
+		for _, e := range r.Events() {
+			if e["type"] == "profiles.summary" {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+
+	c1 := openCore(t, dir, clock, nil)
+	call(t, c1.Core, "device.timezone", map[string]any{"zone": "UTC"})
+	call(t, c1.Core, "profiles.set_quiet", map[string]any{"mode": "summary",
+		"windows": []map[string]any{{"days": []int{1, 2, 3, 4, 5, 6, 7}, "start": "22:00", "end": "07:00"}}})
+	conv := groupConversation(t, c1.Core, "!fords:most.local", "Fords")
+	// Messages from both nights and from Tuesday noon, stored with their own times (as a network's
+	// backfill stores them), so the next start finds them already there.
+	for i, ts := range []int64{at(3, 23), at(4, 12), at(4, 23)} {
+		if _, err := c1.Store.InsertItem(c1.ctx, &store.Item{AccountID: "whatsapp:1", ConversationID: conv, Kind: "message",
+			NativeID: fmt.Sprintf("!fords/held/%d", i), TS: ts, Summary: "ping"}, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c1.Shutdown()
+
+	// Off from Monday 21:00 to Wednesday 10:00.
+	clock.Advance(37 * time.Hour)
+	c2 := openCore(t, dir, clock, nil)
+	call(t, c2.Core, "device.timezone", map[string]any{"zone": "UTC"})
+	call(t, c2.Core, "timers.tick", nil)
+	got := summaries(c2)
+	if len(got) != 1 {
+		t.Fatalf("summaries after the start = %v", got)
+	}
+	s := got[0]
+	if s["quiet"] != true || s["total"] != float64(2) || s["from_ts"] != float64(at(3, 22)) || s["to_ts"] != float64(at(5, 7)) {
+		t.Fatalf("summary = %v", s)
+	}
+	call(t, c2.Core, "timers.tick", nil)
+	if n := len(summaries(c2)); n != 1 {
+		t.Fatalf("announced %d summaries", n)
+	}
+	c2.Shutdown()
+
+	clock.Advance(time.Hour)
+	c3 := openCore(t, dir, clock, nil)
+	defer c3.Shutdown()
+	call(t, c3.Core, "device.timezone", map[string]any{"zone": "UTC"})
+	call(t, c3.Core, "timers.tick", nil)
+	if got := summaries(c3); len(got) != 0 {
+		t.Fatalf("a further start announced again: %v", got)
+	}
+}
+
+// TestSummaryPeriodsAcrossMissedWindows: a profile's summary after most was off across several
+// windows covers every gap since its last summary; quiet hours' covers every period since theirs.
+// Without an earlier summary, only the last gap or period.
+func TestSummaryPeriodsAcrossMissedWindows(t *testing.T) {
+	ts := func(day, hour int) int64 { return time.Date(2025, 3, day, hour, 0, 0, 0, time.UTC).UnixMilli() }
+	every := []int{1, 2, 3, 4, 5, 6, 7}
+	now := time.Date(2025, 3, 5, 10, 0, 0, 0, time.UTC) // Wednesday 10:00
+	work := store.Intervals([]store.Window{{Days: every, Start: "09:00", End: "17:00"}}, now, time.UTC)
+	cur, in := store.Containing(work, now)
+	if !in {
+		t.Fatal("not in a window")
+	}
+	got := profileGaps(work, cur, ts(3, 9))
+	want := []heldPeriod{{ts(3, 17), ts(4, 9)}, {ts(4, 17), ts(5, 9)}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("gaps = %v, want %v", got, want)
+	}
+	if got = profileGaps(work, cur, 0); fmt.Sprint(got) != fmt.Sprint([]heldPeriod{{ts(4, 17), ts(5, 9)}}) {
+		t.Fatalf("first gaps = %v", got)
+	}
+
+	night := store.Intervals([]store.Window{{Days: every, Start: "22:00", End: "07:00"}}, now, time.UTC)
+	got = quietPeriods(night, now, ts(3, 21))
+	want = []heldPeriod{{ts(3, 22), ts(4, 7)}, {ts(4, 22), ts(5, 7)}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("quiet periods = %v, want %v", got, want)
+	}
+	if got = quietPeriods(night, now, 0); fmt.Sprint(got) != fmt.Sprint([]heldPeriod{{ts(4, 22), ts(5, 7)}}) {
+		t.Fatalf("first quiet periods = %v", got)
+	}
+}
