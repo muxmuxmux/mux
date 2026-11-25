@@ -120,7 +120,8 @@ of rules, applied in this order.
 | Otherwise (Balanced) | when due, at most one poll pass every 30 minutes | Screen off → polls at most every 30 min |
 
 A poll pass runs every poll that is due. GitHub's own timer waits for the next allowed pass the same
-way. A poll that waits runs on the next allowed pass; nothing is skipped.
+way. A poll that waits runs on the next allowed pass; nothing is skipped. The time of the last poll
+pass is kept, so a restart of `most` does not start a pass before the 30 minutes are up.
 
 ### Exact schedules
 

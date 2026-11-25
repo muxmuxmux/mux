@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"strconv"
 	"testing"
 	"time"
 
@@ -140,6 +141,49 @@ func TestThrottledPolls(t *testing.T) {
 	}
 	if held := c.pollsHeldUntil(); held < time.Now().Add(29*time.Minute).UnixMilli() {
 		t.Fatalf("held until %v", time.UnixMilli(held))
+	}
+}
+
+// TestThrottleAcrossRestart: the last poll pass is kept, so a core restarted within the throttle's
+// 30 minutes holds its polls instead of starting a pass at once (battery.md "Polls").
+func TestThrottleAcrossRestart(t *testing.T) {
+	dir := t.TempDir()
+	clock := newTestClock(time.Now())
+	screenOff := func(c *Core) {
+		call(t, c, "app.visible", map[string]bool{"visible": false})
+		call(t, c, "battery.set", map[string]any{"night": "off"})
+		call(t, c, "device.state", map[string]any{"screen_on": false, "network": "wifi", "reason": "screen_off"})
+	}
+	c1 := openCore(t, dir, clock, nil)
+	screenOff(c1.Core)
+	if !c1.pollsAllowed() {
+		t.Fatal("the first pass is held")
+	}
+	c1.markPollPass()
+	c1.Shutdown()
+
+	c2 := openCore(t, dir, clock, nil)
+	defer c2.Shutdown()
+	screenOff(c2.Core)
+	if d := c2.wakeDecision(); d.PollMode != wakepolicy.PollThrottle {
+		t.Fatalf("poll mode = %s (%s)", d.PollMode, d.PollReason)
+	}
+	if c2.pollsAllowed() {
+		t.Fatal("a restart started a poll pass within 30 minutes of the last")
+	}
+	if held := c2.pollsHeldUntil(); held < time.Now().Add(29*time.Minute).UnixMilli() {
+		t.Fatalf("held until %v", time.UnixMilli(held))
+	}
+
+	// A kept time ahead of the clock (the clock was set back) does not hold polls.
+	if err := c2.Store.SetPref(c2.ctx, batteryScope, lastPollPassPref, strconv.FormatInt(time.Now().Add(time.Hour).UnixMilli(), 10)); err != nil {
+		t.Fatal(err)
+	}
+	c2.battery.mu.Lock()
+	c2.battery.lastPollPass, c2.battery.passLoaded = time.Time{}, false
+	c2.battery.mu.Unlock()
+	if !c2.pollsAllowed() {
+		t.Fatal("a last pass in the future held polls")
 	}
 }
 

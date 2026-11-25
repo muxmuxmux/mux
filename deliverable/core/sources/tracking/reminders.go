@@ -109,7 +109,7 @@ func (e *Engine) FireReminders(ctx context.Context) int {
 		if r.due > now || r.dep <= now {
 			continue
 		}
-		_ = e.st().SetSourceState(ctx, AccountID, fmt.Sprintf("reminded/%d/%s", r.id, r.kind), "1")
+		mark := fmt.Sprintf("reminded/%d/%s", r.id, r.kind)
 		text := "Check-in is open"
 		switch r.kind {
 		case "leave":
@@ -144,9 +144,23 @@ func (e *Engine) FireReminders(ctx context.Context) int {
 		payload, _ := json.Marshal(map[string]any{"source": "reminder", "status": r.kind, "status_label": text, "authenticated": true})
 		it := &store.Item{AccountID: AccountID, ConversationID: r.convID, Kind: "tracking", NativeID: fmt.Sprintf("trk/%d/reminder/%s", r.id, r.kind),
 			EventType: "most.tracking", TS: now, Summary: text, Payload: payload}
+		// The item, then its notification, then the mark: a stop before the mark finds the item
+		// stored and notifies it again at the next pass (the same item, so the same notification),
+		// rather than losing it.
 		inserted, err := e.st().InsertItem(ctx, it, true)
-		if err != nil || !inserted {
-			continue
+		if err != nil {
+			continue // not marked: tried again at the next pass
+		}
+		if !inserted {
+			stored, err := e.st().ItemByNativeID(ctx, it.NativeID)
+			if err != nil {
+				continue
+			}
+			if stored == nil {
+				_ = e.st().SetSourceState(ctx, AccountID, mark, "1")
+				continue
+			}
+			it = stored
 		}
 		n++
 		if e.o.Sink != nil {
@@ -156,6 +170,7 @@ func (e *Engine) FireReminders(ctx context.Context) int {
 			e.o.Sink.ItemAdded(ctx, it, true)
 			e.o.Sink.ConversationChanged(ctx, r.convID)
 		}
+		_ = e.st().SetSourceState(ctx, AccountID, mark, "1")
 	}
 	return n
 }

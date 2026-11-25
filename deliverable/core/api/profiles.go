@@ -240,7 +240,7 @@ func (c *Core) handleProfiles(method string, params json.RawMessage) (result any
 		if err != nil {
 			return nil, ok, err
 		}
-		q := &store.Quiet{Windows: p.Windows, Mode: p.Mode, SummaryTS: time.Now().UnixMilli()}
+		q := &store.Quiet{Windows: p.Windows, Mode: p.Mode, SummaryTS: c.now().UnixMilli()}
 		if q.Windows == nil {
 			q.Windows = []store.Window{}
 		}
@@ -387,10 +387,14 @@ type summaryLine struct {
 }
 
 // fireProfileSummaries announces the summaries that came due: a profile's at the start of its
-// schedule window, quiet hours' at their end. Each held period is announced once.
+// schedule window, quiet hours' at their end. Each held period is announced once. When most was
+// off across several periods, one summary covers every held period since the last summary. The
+// mark is written after the announcement, so a stop in between announces it again, never loses it.
 func (c *Core) fireProfileSummaries() {
+	c.summaryMu.Lock()
+	defer c.summaryMu.Unlock()
 	ctx := c.ctx
-	now := time.Now()
+	now := c.now()
 	loc := c.location()
 	ps, err := c.Store.ListProfiles(ctx)
 	if err != nil {
@@ -405,40 +409,87 @@ func (c *Core) fireProfileSummaries() {
 		if !in || p.SummaryTS >= cur.Start.UnixMilli() {
 			continue
 		}
-		from := p.SummaryTS
-		if prev, ok := store.LastEnded(ivs, cur.Start); ok && prev.End.UnixMilli() > from {
-			from = prev.End.UnixMilli()
-		}
-		to := cur.Start.UnixMilli()
-		if err = c.Store.SetProfileSummaryTS(ctx, p.ID, to); err != nil {
+		c.announceHeld(ctx, p, false, profileGaps(ivs, cur, p.SummaryTS))
+		if err = c.Store.SetProfileSummaryTS(ctx, p.ID, cur.Start.UnixMilli()); err != nil {
 			return
 		}
-		c.announceSummary(ctx, p, false, from, to)
 	}
 	q, err := c.quiet(ctx)
 	if err != nil || q.Mode != "summary" || len(q.Windows) == 0 {
 		return
 	}
-	last, ok := store.LastEnded(store.Intervals(q.Windows, now, loc), now)
-	if !ok || last.End.UnixMilli() <= q.SummaryTS {
+	periods := quietPeriods(store.Intervals(q.Windows, now, loc), now, q.SummaryTS)
+	if len(periods) == 0 {
 		return
 	}
-	from := max(last.Start.UnixMilli(), q.SummaryTS)
-	q.SummaryTS = last.End.UnixMilli()
-	if err = c.Store.SetPref(ctx, "", quietPref, q.Encode()); err != nil {
-		return
+	c.announceHeld(ctx, nil, true, periods)
+	q.SummaryTS = periods[len(periods)-1].to
+	_ = c.Store.SetPref(ctx, "", quietPref, q.Encode())
+}
+
+// heldPeriod is a span [from, to) during which messages were held for a summary.
+type heldPeriod struct{ from, to int64 }
+
+// profileGaps are the periods outside a profile's schedule from its last summary (the start of the
+// window it was announced for) to the current window cur. Without an earlier summary, only the gap
+// just before cur.
+func profileGaps(ivs []store.Interval, cur store.Interval, summaryTS int64) []heldPeriod {
+	to := cur.Start.UnixMilli()
+	if summaryTS <= 0 {
+		var from int64
+		if prev, ok := store.LastEnded(ivs, cur.Start); ok {
+			from = prev.End.UnixMilli()
+		}
+		return []heldPeriod{{from, to}}
 	}
-	c.announceSummary(ctx, nil, true, from, q.SummaryTS)
+	var out []heldPeriod
+	for i, iv := range ivs {
+		if iv.End.After(cur.Start) {
+			break
+		}
+		gap := heldPeriod{iv.End.UnixMilli(), to}
+		if i+1 < len(ivs) && ivs[i+1].Start.UnixMilli() < to {
+			gap.to = ivs[i+1].Start.UnixMilli()
+		}
+		if gap.to <= summaryTS {
+			continue
+		}
+		gap.from = max(gap.from, summaryTS)
+		out = append(out, gap)
+	}
+	if len(out) == 0 {
+		out = append(out, heldPeriod{summaryTS, to})
+	}
+	return out
+}
+
+// quietPeriods are the quiet-hours periods that ended after the last summary, up to now. Without an
+// earlier summary, only the last one.
+func quietPeriods(ivs []store.Interval, now time.Time, summaryTS int64) []heldPeriod {
+	var out []heldPeriod
+	for _, iv := range ivs {
+		end := iv.End.UnixMilli()
+		if iv.End.After(now) || end <= summaryTS {
+			continue
+		}
+		out = append(out, heldPeriod{max(iv.Start.UnixMilli(), summaryTS), end})
+	}
+	if summaryTS <= 0 && len(out) > 1 {
+		out = out[len(out)-1:]
+	}
+	return out
 }
 
 // announceSummary publishes profiles.summary for the conversations whose messages in [from, to)
 // were held for this profile (or for quiet hours) and are still unread.
 func (c *Core) announceSummary(ctx context.Context, p *store.Profile, quiet bool, from, to int64) {
-	if to <= from {
-		return
-	}
-	counts, err := c.Store.HeldCounts(ctx, from, to)
-	if err != nil || len(counts) == 0 {
+	c.announceHeld(ctx, p, quiet, []heldPeriod{{from, to}})
+}
+
+// announceHeld publishes one profiles.summary for the conversations whose messages in the periods
+// were held for this profile (or for quiet hours) and are still unread.
+func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, periods []heldPeriod) {
+	if len(periods) == 0 {
 		return
 	}
 	m, err := c.Store.LoadMembership(ctx)
@@ -449,26 +500,53 @@ func (c *Core) announceSummary(ctx context.Context, p *store.Profile, quiet bool
 	if err != nil {
 		return
 	}
-	at := time.UnixMilli(to - 1)
+	held := map[int64]int{}
+	var order []int64
+	convs := map[int64]*store.Conversation{}
+	for _, per := range periods {
+		if per.to <= per.from {
+			continue
+		}
+		counts, err := c.Store.HeldCounts(ctx, per.from, per.to)
+		if err != nil {
+			return
+		}
+		at := time.UnixMilli(per.to - 1)
+		for convID, n := range counts {
+			conv, ok := convs[convID]
+			if !ok {
+				conv, err = c.Store.GetConversation(ctx, convID)
+				if err != nil {
+					return
+				}
+				convs[convID] = conv
+			}
+			if conv == nil || conv.Muted || conv.UnreadCount == 0 {
+				continue
+			}
+			// Only what was held for this summary: the decision at the end of the held period.
+			d := m.Decide(conv, at, c.location(), q, false)
+			if d.Level != store.LevelSummary || d.Quiet != quiet || (!quiet && d.ProfileID != p.ID) {
+				continue
+			}
+			if _, seen := held[convID]; !seen {
+				order = append(order, convID)
+			}
+			held[convID] += n
+		}
+	}
 	var lines []summaryLine
 	total := 0
-	for convID, n := range counts {
-		conv, err := c.Store.GetConversation(ctx, convID)
-		if err != nil || conv == nil || conv.Muted || conv.UnreadCount == 0 {
-			continue
-		}
-		// Only what was held for this summary: the decision at the end of the held period.
-		d := m.Decide(conv, at, c.location(), q, false)
-		if d.Level != store.LevelSummary || d.Quiet != quiet || (!quiet && d.ProfileID != p.ID) {
-			continue
-		}
-		n = min(n, conv.UnreadCount)
+	for _, convID := range order {
+		conv := convs[convID]
+		n := min(held[convID], conv.UnreadCount)
 		lines = append(lines, summaryLine{ConversationID: convID, Title: conv.Title, Count: n})
 		total += n
 	}
 	if total == 0 {
 		return
 	}
+	from, to := periods[0].from, periods[len(periods)-1].to
 	evt := map[string]any{"type": "profiles.summary", "quiet": quiet, "from_ts": from, "to_ts": to,
 		"total": total, "conversations": lines}
 	if p != nil {

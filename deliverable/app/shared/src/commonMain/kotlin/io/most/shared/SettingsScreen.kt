@@ -285,6 +285,8 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                 SettingsSection.Contacts -> PeopleAndContactsPage(api, nav)
                 // Google Photos (google-photos.md "Settings").
                 SettingsSection.GooglePhotos -> GooglePhotosPage(api)
+                // The user's own identities (people.md "Marking yourself").
+                SettingsSection.MyAddresses -> MyAddressesPage(api)
                 // Tracking's settings (tracking.md "What the user sees").
                 SettingsSection.Tracking -> Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { TrackingSettingsSection(api) }
                 SettingsSection.Privacy -> PrivacyPage(api, nav)
@@ -350,6 +352,7 @@ private fun PeopleAndContactsPage(api: Api, nav: SettingsNav) {
         else -> suggestionsLine(n)
     }, value = suggestions?.takeIf { it > 0 }?.toString())
     SettingsLinkRow("search-everyone", nav, "Find anyone across your networks and contacts")
+    SettingsLinkRow("my-addresses", nav, "Your own addresses and aliases, so they never show as someone else")
     // Contact settings (views.md "Contact settings"): phone contacts, live search and each account's directory.
     SettingsHeader("Contacts")
     PhoneContactsCard()

@@ -61,6 +61,11 @@ type Config struct {
 	// time.Now and time.Local.
 	Now      func() time.Time `json:"-"`
 	Location *time.Location   `json:"-"`
+	// SendScheduled stands in for sending a scheduled message in tests; nil sends it.
+	SendScheduled func(convID int64, text, replyTo string) (*store.Item, error) `json:"-"`
+	// OnEvent is the event handler from the start, so no event of the start is missed (tests);
+	// SetEventHandler replaces it.
+	OnEvent func([]byte) `json:"-"`
 }
 
 // now is the core's clock (Config.Now in tests).
@@ -186,6 +191,7 @@ type Core struct {
 	drafts       drafts
 	reminderWake chan struct{}
 	reminderMu   sync.Mutex
+	summaryMu    sync.Mutex // one profile-summary pass at a time
 
 	// graph is Graph (graph.go, graph.md): optional, in its own graph.db; nil only if it failed to open.
 	graph *graph.Graph
@@ -293,6 +299,9 @@ func New(cfg Config) (*Core, error) {
 			continue
 		}
 		c.bridges[id] = &bridgeHandle{net: n}
+	}
+	if cfg.OnEvent != nil {
+		c.SetEventHandler(cfg.OnEvent)
 	}
 	c.startWG.Add(1)
 	go func() {

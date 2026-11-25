@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 23
+const schemaVersion = 24
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -616,6 +616,22 @@ CREATE TABLE IF NOT EXISTS most_reply_vector (
 	vec            BLOB NOT NULL,
 	ts             INTEGER NOT NULL
 );
+`,
+	// v24: the identities the user marked as their own and the candidates they dismissed
+	// (people.md "Marking yourself", data-model.md "Person"), and the email items whose direction
+	// comes only from such a mark. IF NOT EXISTS only, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_self_identity (
+	network   TEXT NOT NULL,
+	native_id TEXT NOT NULL,
+	state     TEXT NOT NULL,
+	ts        INTEGER NOT NULL,
+	PRIMARY KEY (network, native_id)
+);
+CREATE TABLE IF NOT EXISTS most_self_mail (
+	item_native_id TEXT PRIMARY KEY
+);
+CREATE INDEX IF NOT EXISTS most_item_sender_idx ON most_item(sender_identity_id);
 `,
 }
 

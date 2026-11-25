@@ -3,11 +3,14 @@ package tracking
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"testing"
 	"time"
+
+	trk "most/core/tracking"
 )
 
 // Chat pictures (shopping.md "Chat pictures"), on fictional emails.
@@ -117,5 +120,36 @@ func TestAnUnauthenticatedEmailGivesNoPicture(t *testing.T) {
 	f.scan()
 	if len(f.orders()) != 0 || f.e.PendingPictures(context.Background()) != 0 {
 		t.Fatal("no order, no picture")
+	}
+}
+
+// A picture that failed before failures were logged is tried once more; failing again, it rests.
+func TestAnOldFailedPictureIsTriedOnceMore(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	f.email(f.now, "auto-confirm@amazon.ca", "Amazon.ca", `Your Amazon.ca order of "Wool Socks"`,
+		"Order # 702-1234567-7654321\nWool Socks\nOrder Total: CA$31.98", "", pass)
+	f.scan()
+	id := f.orders()[0].id
+	// As an older version left it: failed, with no version.
+	_ = f.st.SetSourceStateJSON(ctx, AccountID, picturesKey(id), pictures{Pics: []picture{
+		{ImageRef: trk.ImageRef{URL: "https://m.media-amazon.com/images/I/71Wool.jpg"}, Source: "<m1@example.com>", Failed: true}}})
+	if f.e.PendingPictures(ctx) != 1 {
+		t.Fatal("due once more")
+	}
+	tries := 0
+	fail := func(context.Context, string) ([]byte, error) { tries++; return nil, fmt.Errorf("HTTP 403") }
+	f.e.FetchPictures(ctx, func(string, string) bool { return true }, fail, 10)
+	f.e.FetchPictures(ctx, func(string, string) bool { return true }, fail, 10)
+	if tries != 1 || f.e.PendingPictures(ctx) != 0 {
+		t.Fatalf("tried %d", tries)
+	}
+	// Read again with its size parameter, the same picture is due under its new address.
+	f.e.notePictures(ctx, id, &source{authed: true, native: "<m1@example.com>", domain: "amazon.ca",
+		pics: []trk.ImageRef{{URL: "https://m.media-amazon.com/images/I/71Wool.jpg?width=200"}}})
+	p := f.e.picturesOf(ctx, id)
+	if len(p.Pics) != 1 || p.Pics[0].URL != "https://m.media-amazon.com/images/I/71Wool.jpg?width=200" || f.e.PendingPictures(ctx) != 1 {
+		t.Fatalf("the same picture: %+v", p.Pics)
 	}
 }

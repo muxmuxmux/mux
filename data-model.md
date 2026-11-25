@@ -103,6 +103,10 @@ Groups are not persons. A group conversation lists its participant identities in
 - The manual grouping log is `merge_op(op_id, ts, kind, args)`; [people.md](people.md) defines its
   kinds and arguments.
 - The person holding the user's own identities is marked `is_self` (see [people.md](people.md)).
+  The identities the user marked as their own, and the candidates they dismissed, are user-curated
+  state in `self_identity(network, native_id, state, ts)` (see
+  [people.md](people.md#marking-yourself)). The email items whose direction comes only from such a
+  mark are listed in `self_mail(item_native_id)`, so unmarking restores exactly those.
 - Each person stores its `tier` (`engaged`, `card` or `directory`, see
   [people.md](people.md#tiers-and-directory-identities)), recomputed with the grouping.
 

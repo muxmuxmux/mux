@@ -24,14 +24,12 @@ func newBareCoreWith(t testing.TB, now func() time.Time, loc *time.Location) (*C
 	t.Helper()
 	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
 	t.Setenv("HOME", os.Getenv("HOME"))
-	c, err := New(Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"none"}, Now: now, Location: loc})
-	if err != nil {
-		t.Fatal(err)
-	}
 	var mu sync.Mutex
 	var events []map[string]any
 	ready := make(chan struct{}, 1)
-	c.SetEventHandler(func(data []byte) {
+	// Set before the start: a quick start could otherwise announce core.ready before a handler
+	// set after New is there to hear it.
+	onEvent := func(data []byte) {
 		var evt map[string]any
 		_ = json.Unmarshal(data, &evt)
 		mu.Lock()
@@ -40,7 +38,11 @@ func newBareCoreWith(t testing.TB, now func() time.Time, loc *time.Location) (*C
 		if evt["type"] == "core.ready" {
 			ready <- struct{}{}
 		}
-	})
+	}
+	c, err := New(Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"none"}, Now: now, Location: loc, OnEvent: onEvent})
+	if err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case <-ready:
 	case <-time.After(30 * time.Second):
