@@ -133,7 +133,8 @@ its emails, from email only:
   - the user tapped **Always for this contact** for its sender.
 
   Otherwise the chat uses the embedded pictures or the fallback.
-- It is fetched only from the email's own image hosts: the sender's domain, or the store's known
+- It is fetched only from the email's own image hosts: the sender's domain, any of a known
+  store's own domains (a `costco.ca` email shows pictures from `costco.com`), or the store's known
   image hosts (for example Amazon's `media-amazon.com`, eBay's `ebayimg.com`, Shopify's
   `cdn.shopify.com` in a Shopify email) **[unverified: the stores' image hosts]**. The fetch is one
   plain https GET with no cookies, a neutral client name, at most 2 MB, an image type.

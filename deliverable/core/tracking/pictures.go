@@ -257,7 +257,7 @@ func cleanImage(src, domain, store string, recipients []string) (ImageRef, bool)
 		return ImageRef{}, false
 	}
 	host := strings.ToLower(u.Hostname())
-	own := domain != "" && RegistrableDomain(host) == RegistrableDomain(domain)
+	own := ownDomain(host, domain)
 	if !own && !imageHostOf(host, domain, store) {
 		return ImageRef{}, false
 	}
@@ -279,10 +279,30 @@ func cleanImage(src, domain, store string, recipients []string) (ImageRef, bool)
 	return ImageRef{URL: u.String()}, true
 }
 
+// ownDomain reports whether a host is the sender's own: its registrable domain, or, for a known
+// store, any of the store's domains (a costco.ca email shows pictures from costco.com).
+func ownDomain(host, domain string) bool {
+	if domain == "" {
+		return false
+	}
+	rh := RegistrableDomain(host)
+	if rh == RegistrableDomain(domain) {
+		return true
+	}
+	if s := shopOfDomain(domain); s != nil {
+		for _, d := range s.Domains {
+			if rh == d {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // imageHostOf reports whether a host is the email's own: the sender's domain, or its store's
 // image hosts.
 func imageHostOf(host, domain, store string) bool {
-	if domain != "" && RegistrableDomain(host) == RegistrableDomain(domain) {
+	if ownDomain(host, domain) {
 		return true
 	}
 	hosts := imageHosts[store]
