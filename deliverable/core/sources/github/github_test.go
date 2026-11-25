@@ -344,6 +344,55 @@ func TestCadence(t *testing.T) {
 	}
 }
 
+// TestCadenceAcrossRestart: a restarted account keeps the cadence from its last poll (github.md
+// "Sync"): it does not poll at start, and a kick (the app coming on screen) waits for
+// X-Poll-Interval; an account whose last poll is older than the background interval polls at once.
+func TestCadenceAcrossRestart(t *testing.T) {
+	f := newFixture(t)
+	f.poll(t)
+	restarted := func() (*Account, func() int, context.CancelFunc) {
+		a := New(Options{Login: "Matus", Token: token, Store: f.s, Sink: f.sink, Log: zerolog.Nop(), API: f.gh.URL,
+			Now: func() time.Time { return f.now }})
+		polls := make(chan error, 8)
+		a.synced = func(err error) { polls <- err }
+		ctx, cancel := context.WithCancel(context.Background())
+		go a.Run(ctx)
+		return a, func() int { return len(polls) }, cancel
+	}
+
+	// Just polled: the restarted account waits for the background interval.
+	a, polled, cancel := restarted()
+	time.Sleep(200 * time.Millisecond)
+	if n := polled(); n != 0 {
+		t.Fatalf("polled %d times at start", n)
+	}
+	// The stored time has millisecond precision.
+	if d := a.NextDue().Sub(f.now); d <= BackgroundEvery-time.Millisecond || d > BackgroundEvery {
+		t.Fatalf("next due in %v after a restart", d)
+	}
+	a.Kick()
+	time.Sleep(200 * time.Millisecond)
+	if n := polled(); n != 0 {
+		t.Fatal("a kick polled within X-Poll-Interval of the last poll")
+	}
+	cancel()
+
+	// The last poll was 20 minutes ago (the core was off): the restarted account polls at once.
+	if err := f.s.SetSourceStateJSON(context.Background(), f.acc.ID(), inboxKey, &inboxState{
+		Initialized: true, PollEvery: 60, LastFull: f.now.UnixMilli(), LastPoll: f.now.Add(-20 * time.Minute).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	_, polled, cancel = restarted()
+	defer cancel()
+	deadline := time.Now().Add(5 * time.Second)
+	for polled() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if polled() == 0 {
+		t.Fatal("an overdue account did not poll at start")
+	}
+}
+
 func TestVerifyAndDeviceFlow(t *testing.T) {
 	ctx := context.Background()
 	gh := githubtest.New(token)
