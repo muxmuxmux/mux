@@ -150,15 +150,15 @@ class TrackingTest {
     }
 
     @Test
-    fun deliveriesAndTravelAreRailGroupsOfTheTrackingChats() {
+    fun deliveriesAreShoppingAndTravelIsARailGroupOfTheTrackingChats() {
         val chat = Account(id = "whatsapp:1", kind = "chat", network = "whatsapp")
         val tracking = Account(id = "tracking:device", kind = "tracking", network = "tracking")
         // No tracking chats yet: neither group.
         assertEquals(listOf("net:whatsapp"), railChannels(listOf(tracking, chat)).map { it.key })
         val threads = listOf(Thread("a", trackingType = "deliveries"), Thread("b", trackingType = "flights"), Thread("c", trackingType = "trips"))
         val rail = railChannels(listOf(tracking, chat), threads)
-        assertEquals(listOf("net:whatsapp", "trk:deliveries", "trk:flights", "trk:trips"), rail.map { it.key })
-        assertEquals(listOf(RailGroup.Chats, RailGroup.Deliveries, RailGroup.Travel, RailGroup.Travel), rail.map(::railGroupOf))
+        assertEquals(listOf("net:whatsapp", "trk:flights", "trk:trips", "trk:deliveries"), rail.map { it.key })
+        assertEquals(listOf(RailGroup.Chats, RailGroup.Travel, RailGroup.Travel, RailGroup.Shopping), rail.map(::railGroupOf))
         // Travel's own entry filters to every travel type, so its past trips of any kind show.
         val travel = railGroupEntry(RailGroup.Travel, rail.filter { railGroupOf(it) == RailGroup.Travel })
         assertEquals(listOf("flights", "stays", "cars", "rides", "bookings", "trips"), travel.apply(HubFilter()).trackingTypes)

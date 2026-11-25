@@ -695,7 +695,7 @@ an old delivered parcel is not created.
   cancelled one stays Cancelled. The card keeps the date, route, booking code and seat.
 - Upcoming items reach the same status after they end, and are archived as in
   [Archiving](#archiving).
-- Under the rail's **Deliveries** and **Travel** groups, the active chats come first, then a collapsed **Past (N)**
+- Under the rail's **Deliveries** (in the Shopping group) and **Travel**, the active chats come first, then a collapsed **Past (N)**
   section with the past ones, newest first.
 - Past legs and stays group into trips like upcoming ones (see [Trips](#trips)).
 
@@ -740,10 +740,11 @@ window again with them.
 
 ## What the user sees
 
-- **Rail:** two groups (see [views.md](views.md#channel-rail)): **Deliveries**, the parcels, and
-  **Travel**, with one member per type the user has (Flights, Stays, Car rentals, Rides, Bookings, Trips).
-  Each shows while it has chats, with the unread count like any channel. Tapping one filters the
-  hub to its chats; a Travel member narrows to that type.
+- **Rail** (see [views.md](views.md#channel-rail)): **Deliveries**, the parcels, is a member of the
+  **Shopping** group, beside Orders (see [shopping.md](shopping.md#sidebar-and-search)); **Travel**
+  is its own group, with one member per type the user has (Flights, Stays, Car rentals, Rides,
+  Bookings, Trips). Each shows while it has chats, with the unread count like any channel. Tapping
+  one filters the hub to its chats; a Travel member narrows to that type.
 - **Hub:** each tracking chat is a standalone row with its title and its latest item.
 - **Chat:** the status card floating at the top, collapsed to one line until tapped (see
   [Collapsed and expanded](#collapsed-and-expanded)), the items below it, no composer. The header's menu has

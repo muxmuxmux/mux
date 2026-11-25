@@ -323,31 +323,43 @@ list) is narrowed to the space beside it.
   6. **Nearby**: the local exchanges that need no server: Quick Share (see
      [nearby-share.md](nearby-share.md#what-the-user-sees)), Bitchat, LocalSend, KDE Connect and
      Bonjour.
-  7. **Deliveries**: Tracking's parcels (see [tracking.md](tracking.md#what-the-user-sees)).
-  8. **Travel**: Tracking's flights, stays, car rentals, rides, bookings and trips, one member per
+  7. **Travel**: Tracking's flights, stays, car rentals, rides, bookings and trips, one member per
      type the user has.
-  9. **Shopping**: **Orders**, **Returns** (orders with an open return), **Price watch** and
-     **Marketplace** (Facebook Marketplace's chats, see [Marketplace threads](#marketplace-threads),
-     and the Kijiji and Craigslist listing chats), one member per type the user has (see
-     [shopping.md](shopping.md#sidebar-and-search)). Order, parcel and listing chats show their
-     product pictures, one or a mosaic, else the store's logo (see
-     [shopping.md](shopping.md#chat-pictures)).
+  8. **Shopping**: **Orders**, **Deliveries** (Tracking's parcels, see
+     [tracking.md](tracking.md#what-the-user-sees)), **Returns** (orders with an open return),
+     **Price watch** and **Marketplace** (Facebook Marketplace's chats, see
+     [Marketplace threads](#marketplace-threads), and the Kijiji and Craigslist listing chats), one
+     member per type the user has (see [shopping.md](shopping.md#sidebar-and-search)). The tracking
+     views of what the user buys sit together here; Travel keeps the flights, stays and rides.
+     Order, parcel and listing chats show their product pictures, one or a mosaic, else the store's
+     logo (see [shopping.md](shopping.md#chat-pictures)).
 
   Within Chats and Social, the known networks come first (WhatsApp, Messenger, Telegram, Signal,
   Google Messages; Instagram), then any other in alphabetical order. A network with several
   accounts has one member per account. The members come from the accounts themselves (and, for
-  Deliveries, Travel and Shopping, from the chats there are), so every connected network shows,
+  Travel and Shopping, from the chats there are), so every connected network shows,
   including ones added later, in its default group and position.
 - A group with no members is not shown. A group with exactly one member shows that member directly,
   with no group around it: with only WhatsApp, Chats is just the WhatsApp tile.
 - A group is one tile with its own glyph (a handset, a speech bubble, two people, an envelope,
-  GitHub's mark, radio waves, a parcel, a plane, a tag) and the summed count of its members.
-  **Tapping a group** filters the hub to everything in it (all email accounts, every chat network)
-  and expands it: its members slide out under it, inside a slightly raised panel, each with its own
-  count. Tapping a member narrows the hub to that member; tapping the group's tile again goes back
-  to the whole group. Only one group is expanded at a time: it is the group of the selected channel,
-  and selecting anything outside it (Inbox, another group, a label) folds it. Expanding and folding
-  animate briefly, and happen at once with reduced motion.
+  GitHub's mark, radio waves, a plane, a tag) and the summed count of its members. Its tile is the
+  group's **header**, drawn to stand out from the entries around it: a little extra space above it,
+  the group's name under the tile in a heavier weight than an account's tag, and a small chevron on
+  the tile's lower corner that points down while the group is folded and up while it is expanded.
+- **Tapping a folded group** expands it and filters the hub to everything in it (all email
+  accounts, every chat network). **Tapping an expanded group** folds it again. Folding never
+  leaves the filter on a member that is no longer visible: if a member of that group was selected,
+  the selection becomes the whole group; any other selection stays as it is. Tapping a member
+  narrows the hub to that member and leaves the group expanded. Several groups can be expanded at
+  once, and selecting something outside a group (Inbox, another group, a label) does not fold it.
+  A group whose member is selected is always shown expanded, so Back from a member to its group
+  keeps it open. Expanding and folding animate briefly, and happen at once with reduced motion.
+- An expanded group reads as one unit: its header and its members share a softly tinted container
+  with rounded corners and a thin outline, and its members are visually secondary: smaller tiles
+  (32 dp, with a smaller glyph and tag), set in slightly from the header, along a thin guide line
+  on the container's left that runs down past the last member. A folded group is just its header.
+- Which groups are expanded is a global preference (`hub.rail_expanded`, see
+  [data-model.md](data-model.md#preferences)) and survives restarts, like the rail's open state.
 - Filtered to Deliveries or Travel, the hub lists trips in place of the items they gather and the
   items in no trip, the active ones first, then a collapsed **Past (N)** section (see
   [tracking.md](tracking.md#trips)). A tracking chat or trip shows the emails and texts it gathers as
@@ -387,8 +399,8 @@ list) is narrowed to the space beside it.
   threads with that label, and the top bar shows the label's name.
 - The rail is compact: each entry is a small tile with its glyph (see
   [Network branding](#network-branding)) and a badge with the number of unread threads on that
-  channel within the active profile, packed tightly, with no name under it. The tile's description
-  names it for accessibility.
+  channel within the active profile, packed tightly, with no name under it (only a group's header
+  has its name, see above). The tile's description names it for accessibility.
 - The rail's width stays 56 dp. Its spacing is one even gap of 8 dp: the margin on the left and
   right of the tiles, at the top and bottom of the rail, between two tiles, and on each side of a
   divider (which adds no gap of its own).
@@ -421,7 +433,8 @@ list) is narrowed to the space beside it.
   - **Drag** a tile up or down to reorder: the top section's entries (Inbox, Drafts, Map, Graph,
     Send later, Snoozed, Archived, Muted, Requests) among themselves, the groups among themselves,
     the labels among themselves, and a group's members within it. Tapping a group in edit mode
-    expands it, so its members can be dragged.
+    expands or folds it as outside edit mode, without changing the filter, so its members can be
+    dragged.
   - Each tile has a small **eye** on its corner; tapping it hides the entry. Hidden entries move to
     a **Hidden** section at the end of the rail, shown only in edit mode, dimmed, where tapping the
     eye shows them again. **Inbox** cannot be hidden. A hidden group is hidden whole; a hidden member
@@ -434,6 +447,13 @@ list) is narrowed to the space beside it.
   [data-model.md](data-model.md#preferences)) and survive restarts. An entry added later (a new
   network, account or label) takes its default place: right after the entry that precedes it in
   the default order, among the user's own order.
+- A layout saved while Deliveries was a group of its own is migrated when it is read, keeping the
+  user's other choices: the Deliveries group's place in the order is taken by Shopping when the user
+  never placed Shopping (otherwise it is dropped, and Shopping keeps its own place); a hidden
+  Deliveries group becomes a hidden Deliveries member of Shopping; Deliveries takes its default
+  place among Shopping's members (right after Orders) unless the user ordered them; and a selected
+  Deliveries group is restored as the Deliveries member. Every other order, member order and hidden
+  entry is kept as it was.
 - Only the **profile switcher** stays in place, at the very bottom left of the rail under a divider,
   while the list above it scrolls. It shows the active profile (see [Profiles](#profiles)).
 - The rail's open or closed state is remembered: if the user leaves it open, it is open again after

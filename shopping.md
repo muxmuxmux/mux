@@ -17,7 +17,7 @@ Shopping adds four Tracking kinds:
 | `order` | one order from one store: its confirmation, shipping and delivery notices, invoices and receipts, cancellation, returns, refunds and seller messages | **Shopping → Orders**, or **Returns** while a return is open |
 | `pricewatch` | one watched product's price-drop alerts (Keepa, camelcamelcamel) | **Shopping → Price watch** |
 | `listing` | one marketplace conversation per ad and person (Kijiji, Craigslist), from the site's relayed reply emails | **Shopping → Marketplace**, beside Facebook Marketplace |
-| `delivery` | a parcel, as before | **Deliveries**, its own group |
+| `delivery` | a parcel, as before | **Shopping → Deliveries** |
 
 ## Orders
 
@@ -146,10 +146,11 @@ its emails, from email only:
 
 ## Sidebar and search
 
-- The rail's **Shopping** group holds **Orders**, **Returns**, **Price watch** and **Marketplace**
-  (Facebook Marketplace and the `listing` chats); **Deliveries** stays its own group (see
-  [views.md](views.md#channel-rail)). They use the rail's tracking types (`orders`, `returns`,
-  `pricewatch`, `marketplace`).
+- The rail's **Shopping** group holds **Orders**, **Deliveries** (Tracking's parcels),
+  **Returns**, **Price watch** and **Marketplace** (Facebook Marketplace and the `listing` chats), in
+  that order (see [views.md](views.md#channel-rail)). They use the rail's tracking types (`orders`,
+  `deliveries`, `returns`, `pricewatch`, `marketplace`), and the Shopping group's own entry filters to
+  all of them.
 - Search has **Orders** and **Returns** chips; orders are found by store, order number, item and
   total.
 
