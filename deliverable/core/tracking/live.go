@@ -20,7 +20,9 @@ type LiveEntry struct {
 	Kind           string `json:"kind"`
 	Title          string `json:"title"`
 	// Lead is the card's lead ("Amazon: Wool socks", "AC 856 YYZ→LHR").
-	Lead        string `json:"lead"`
+	Lead string `json:"lead"`
+	// Avatar is the chat's picture, as its hub row shows it: the Live Update's large icon.
+	Avatar      string `json:"avatar,omitempty"`
 	Status      string `json:"status"`
 	StatusLabel string `json:"status_label"`
 	// StatusTS is when the status was reached, else when the item last changed.

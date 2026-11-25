@@ -193,3 +193,22 @@ func TestAnAVIFPictureIsThePhonesToRead(t *testing.T) {
 		t.Fatalf("the readable one makes the picture: %q", a)
 	}
 }
+
+// A Live Update's large icon is the chat's picture, the one its hub row shows.
+func TestALiveUpdateCarriesTheChatPicture(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	f.email(f.now, "mcinfo@ups.com", "UPS", "UPS Update: Out for delivery",
+		"Tracking Number: "+upsNum+"\nYour package is out for delivery today.", "", upsAuth)
+	f.scan()
+	got := f.all()
+	if len(got) != 1 || got[0].status != trk.StageOutForDelivery {
+		t.Fatalf("out for delivery: %+v", got)
+	}
+	_ = f.st.SetConversationAvatar(ctx, got[0].conv, "mxc://test/mosaic1")
+	live, err := f.e.LiveCandidates(ctx)
+	if err != nil || len(live) != 1 || live[0].Avatar != "mxc://test/mosaic1" {
+		t.Fatalf("live: %+v %v", live, err)
+	}
+}

@@ -15,6 +15,8 @@ data class LiveEntry(
     val kind: String = "",
     val title: String = "",
     val lead: String = "",
+    /** The chat's picture, as its hub row shows it: the Live Update's large icon. */
+    val avatar: String = "",
     val status: String = "",
     val statusLabel: String = "",
     /** When the status was reached (ms), else when the item last changed. */
@@ -119,6 +121,8 @@ data class LiveSpec(
     val trackUrl: String = "",
     /** The lock screen's public title, naming only the kind. */
     val publicTitle: String = "",
+    /** The chat's picture (the product pictures, the store's logo), the large icon; "" for none. */
+    val avatar: String = "",
 )
 
 /** The progress bar's length (Android's ProgressStyle takes the sum of its segments). */
@@ -217,7 +221,7 @@ fun liveUpdateFor(e: LiveEntry, clock: LiveClock, switches: LiveSwitches, showin
 private fun deliveryUpdate(e: LiveEntry, clock: LiveClock, showing: Boolean): LiveSpec? {
     val base = LiveSpec(e.conversationId, e.kind, e.lead.ifBlank { e.title }, "", null, deliveryProgress(e.stage),
         deliverySegments(), deliveryPoints(), LiveTracker.Truck, ongoing = true, endsAt = 0,
-        copyValue = e.copyValue, copyLabel = e.copyLabel, trackUrl = e.trackUrl, publicTitle = "Delivery today")
+        copyValue = e.copyValue, copyLabel = e.copyLabel, trackUrl = e.trackUrl, publicTitle = "Delivery today", avatar = e.avatar)
     if (e.status in DELIVERY_END_STATES) {
         if (!showing) return null
         val text = when (e.status) {
@@ -239,7 +243,7 @@ private fun deliveryUpdate(e: LiveEntry, clock: LiveClock, showing: Boolean): Li
 
 private fun flightUpdate(e: LiveEntry, clock: LiveClock, showing: Boolean): LiveSpec? {
     val base = LiveSpec(e.conversationId, e.kind, e.lead.ifBlank { e.title }, "", null, 0, listOf(LIVE_MAX), emptyList(),
-        LiveTracker.Plane, ongoing = true, endsAt = 0, copyValue = e.copyValue, copyLabel = e.copyLabel, publicTitle = "Flight")
+        LiveTracker.Plane, ongoing = true, endsAt = 0, copyValue = e.copyValue, copyLabel = e.copyLabel, publicTitle = "Flight", avatar = e.avatar)
     if (e.status == "cancelled") {
         if (!showing) return null
         return base.copy(text = "Cancelled", chip = null, ongoing = false, endsAt = clock.now + LIVE_END_STATE_MS)
@@ -293,7 +297,7 @@ private fun rideUpdate(e: LiveEntry, clock: LiveClock): LiveSpec? {
     val progress = ((clock.now - start).toFloat() / (end - start) * LIVE_MAX).roundToInt().coerceIn(0, LIVE_MAX)
     return LiveSpec(e.conversationId, e.kind, e.lead.ifBlank { e.title }, text, null, progress, listOf(LIVE_MAX), emptyList(),
         LiveTracker.Car, ongoing = true, endsAt = end, countdownTo = e.pickupTs, whenTs = e.pickupTs,
-        copyValue = e.copyValue, copyLabel = e.copyLabel, publicTitle = "Ride")
+        copyValue = e.copyValue, copyLabel = e.copyLabel, publicTitle = "Ride", avatar = e.avatar)
 }
 
 /** The Live Updates at [clock]: one per candidate that gets one, in the core's order. */
