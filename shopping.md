@@ -80,6 +80,12 @@ its template rules, behind the same [authentication gate](tracking.md#the-authen
   Domain renewals, subscriptions, tickets and permits carry order numbers too and are not
   shopping. A personal mailbox (Gmail, Outlook, iCloud and the like) is never a shop. Shops that
   send through Shopify's mail domain are told apart by their names, so two shops' "#1001" stay apart.
+- **Where the order number is:** a labelled number ("Order #", "Order number:"), for a known store
+  also a bare one in the subject ("Your Example.ca order 1180012345 is confirmed!"), and an order
+  parameter in a link (`?orderId=…`), in the HTML or written out in the text, for shops whose
+  buttons go through a click-tracking redirect. "Order … is confirmed" is Ordered.
+- **Bodies:** a text/plain part that is the HTML source again (some shop templates send their
+  markup as both parts) is read as the HTML part's text, never as markup.
 
 Fixtures for every store are fictional.
 
