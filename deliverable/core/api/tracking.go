@@ -23,6 +23,9 @@ type trackingState struct {
 	again    atomic.Bool
 	polling  atomic.Bool
 	looking  atomic.Bool
+	// pictures is set while a picture pass runs; picturesAgain asks for one more.
+	pictures      atomic.Bool
+	picturesAgain atomic.Bool
 	// lookbackAfter holds the lookback back after a failure (unix ms).
 	lookbackAfter atomic.Int64
 	kickTimer     atomic.Pointer[time.Timer]

@@ -119,9 +119,14 @@ its emails, from email only:
 - Only emails that passed the [authentication gate](tracking.md#the-authentication-gate) give
   pictures.
 - Embedded (`cid:`) pictures are read from the email at once.
-- A remote picture is fetched only while **Product pictures from shop emails** is on (Settings →
-  Privacy & security → Email, off by default) or the sender is approved for remote images (see
-  [email.md](email.md#rendering)). Off, the chat uses the embedded pictures or the fallback.
+- A remote picture is fetched only when the user allowed it, in any of three ways:
+  - **Product pictures from shop emails** is on (Settings → Privacy & security → Email, off by
+    default), for every shop email;
+  - the user tapped **Load once** in a view holding that email (see [email.md](email.md#rendering)):
+    the core remembers that one email, so its pictures may be fetched for its order's chat;
+  - the user tapped **Always for this contact** for its sender.
+
+  Otherwise the chat uses the embedded pictures or the fallback.
 - It is fetched only from the email's own image hosts: the sender's domain, or the store's known
   image hosts (for example Amazon's `media-amazon.com`, eBay's `ebayimg.com`, Shopify's
   `cdn.shopify.com` in a Shopify email) **[unverified: the stores' image hosts]**. The fetch is one
@@ -129,8 +134,9 @@ its emails, from email only:
 - The address's query and fragment are dropped before the fetch. An address whose path carries a
   recipient's address or a long opaque token (a per-recipient tracking path) is never fetched.
 - Remote pictures are fetched at the sender-logo poll, never on their own wake-up (see
-  [battery.md](battery.md)), at most 40 a poll. Each is read once and kept locally; one that fails is
-  not tried again.
+  [battery.md](battery.md)), at most 40 a poll, and once right after the user taps **Load once** or
+  **Always for this contact**, while the app is in use. Each is read once and kept locally; one that
+  fails is not tried again.
 
 ## Sidebar and search
 
