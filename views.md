@@ -2324,7 +2324,8 @@ all people** opens the People directory.
 
 ## Graph settings
 
-- **Map** opens from the rail's top section (see [graph.md](graph.md#in-the-channel-rail));
+- **Map** opens from the rail's top section (see [graph.md](graph.md#in-the-channel-rail)); how
+  its people, photos and live layers merge is in [graph.md](graph.md#layers);
   Graph's people facts are also found by hub search (see [Hub search](#hub-search)); everything
   else Graph shows is on the contact profile, the person view and the hub (see
   [graph.md](graph.md#on-the-profile)).
@@ -2334,6 +2335,10 @@ all people** opens the People directory.
     Graph's data**;
   - one row per registered source, grouped, with what it reads, "Contacts nothing" or the hosts it
     contacts, what it needs, its switch, and **Forget** (what was learned from it);
+    **Find exact addresses on the map** (Location) is the one source that is off until the user
+    agrees, and its row says that each contact's address text goes to the phone's geocoding
+    service (Google, through Google Play services); the Map asks about it once (see
+    [graph.md](graph.md#exact-addresses));
   - **Your city**, typed or from **Use my location** (see [graph.md](graph.md#in-town-and-trips));
   - the people hidden from Graph, each with **Show again**;
   - **Calendar feeds**: the ICS links the user added, each with its host and last fetch, **Add** and

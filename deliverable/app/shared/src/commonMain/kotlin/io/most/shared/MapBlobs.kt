@@ -99,13 +99,3 @@ fun blobFaceAt(layout: BlobLayout, face: Float, dx: Float, dy: Float): Int {
     // Within the face, or within the gap around it.
     return if (best >= 0 && bestD <= (face * (0.5f + BlobGap)).let { it * it }) best else -1
 }
-
-/**
- * The person-zoom grouping as blobs: people who share a city (the same point) become one blob there
- * (graph.md "Clusters by zoom"). Other groupings are already one blob per cluster.
- */
-fun personBlobs(clusters: List<GraphMapCluster>): List<GraphMapCluster> =
-    clusters.groupBy { "${(it.lat * 1000).toLong()},${(it.lon * 1000).toLong()}" }.values.map { list ->
-        if (list.size == 1) list[0]
-        else GraphMapCluster("city:" + list.first().key, "", list.first().lat, list.first().lon, list.sumOf { it.count }, list.flatMap { it.people })
-    }

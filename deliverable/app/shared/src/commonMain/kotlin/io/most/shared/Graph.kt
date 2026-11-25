@@ -306,7 +306,14 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Uni
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(src.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                             Switch(checked = src.enabled, enabled = s.state == "on",
-                                onCheckedChange = { on -> run { api.graphSetSource(src.id, on) } })
+                                onCheckedChange = { on ->
+                                    run {
+                                        val st = api.graphSetSource(src.id, on)
+                                        // Exact addresses start looking up at once (graph.md "Exact addresses").
+                                        if (on && src.id == "geocode") ExactAddressesHook.kick?.invoke()
+                                        st
+                                    }
+                                })
                         }
                         Text(src.reads, style = MaterialTheme.typography.bodySmall)
                         Text(src.gives, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
