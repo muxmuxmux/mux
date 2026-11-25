@@ -352,7 +352,10 @@ copied into `graph.db`:
 - **Places together**: one row per city, most photos first, at most 5: "Vienna · 14 photos · Aug
   2026"; the first place together is marked "first".
 
-Each row's source is "Your Google Photos export". A city row also says when it matches the
+Each row's source is "Your Google Photos export". Under them, **Photos with <name>** shows the
+photos themselves (see [google-photos.md](google-photos.md#photos-with-a-person)), and a person with
+no address may show **Probably lives in <city>**, inferred from their photo days, with **Accept** and
+**Not right** (see [google-photos.md](google-photos.md#where-they-probably-live)). A city row also says when it matches the
 person's city from a contact card ("also where they live"), which confirms it.
 
 ### Life events

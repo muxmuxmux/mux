@@ -57,6 +57,11 @@ class TakeoutBrowserActivity : Activity() {
     /** Set once the user confirmed the Google account for this export; until then nothing is handed over. */
     private var confirmed = false
     private var asking = false
+    /** Every part's link read from the export's page, by part index; after Confirm most opens each in turn. */
+    private var queue: List<Pair<Int, String>> = emptyList()
+    private var current: Pair<Int, String>? = null
+    /** Parts of this export the core has read already, from its status. */
+    @Volatile private var doneParts: Set<Int> = emptySet()
     private val poll = object : Runnable {
         override fun run() {
             refreshProgress()
@@ -93,6 +98,17 @@ class TakeoutBrowserActivity : Activity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
+                val host = Uri.parse(url).host.orEmpty()
+                // A password prompt while most is opening the parts: say which part waits for it.
+                current?.let { (i, _) ->
+                    if (host == "accounts.google.com") {
+                        status.text = "Google wants your password again to continue (part ${i + 1} of ${queue.size})."
+                    }
+                }
+                // The export's page in the chosen account: read every part's link, then ask once.
+                if (!confirmed && !asking && host == "takeout.google.com" && Uri.parse(url).path.orEmpty().contains("/manage")) {
+                    view.evaluateJavascript(PART_LINKS_JS) { raw -> onPartLinks(raw) }
+                }
                 if (url.contains("disallowed_useragent")) {
                     status.setTextColor(Color.RED)
                     status.text = "Google won't sign in inside most's browser. Download the parts in your browser into a watched folder " +
@@ -161,7 +177,7 @@ class TakeoutBrowserActivity : Activity() {
      */
     private fun onDownload(url: String, userAgent: String, contentDisposition: String?, mimeType: String?, length: Long) {
         val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
-        val index = partIndex(url, name)
+        val index = current?.first ?: partIndex(url, name)
         if (handed.contains(index)) {
             runOnUiThread { status.text = "Part ${index + 1} is already downloading in most." }
             return
@@ -173,8 +189,50 @@ class TakeoutBrowserActivity : Activity() {
         handOver(url, userAgent, name, index, length)
     }
 
+    /** The links the export's page offers for its parts (google-photos.md step 5) [unverified against the live page]. */
+    private val PART_LINKS_JS = "(function(){try{return JSON.stringify(Array.from(document.querySelectorAll('a[href]')).map(function(a){return a.href;})" +
+        ".filter(function(h){return /^https:\\/\\/takeout\\.google\\.com\\/.*download.*[?&]j=/.test(h);}));}catch(e){return '[]';}})()"
+
+    /** The part links read from the page: confirm once for all of them, then open each in turn. */
+    private fun onPartLinks(raw: String?) {
+        val json = raw?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) }.getOrNull() }
+        val text = (json as? JsonPrimitive)?.content ?: return
+        val list = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) as? JsonArray }.getOrNull().orEmpty()
+            .mapNotNull { (it as? JsonPrimitive)?.content }
+        val byIndex = sortedMapOf<Int, String>()
+        for ((n, link) in list.withIndex()) {
+            val i = Uri.parse(link).getQueryParameter("i")?.toIntOrNull() ?: n
+            byIndex.putIfAbsent(i, link)
+        }
+        if (byIndex.isEmpty()) return // No links on the page: the user taps Download on each part.
+        queue = byIndex.entries.map { it.key to it.value }
+        confirmAccount(queue.size) { openNextPart() }
+    }
+
+    /** Opens the next part not yet handed over or read; the download listener hands it to the core. */
+    private fun openNextPart() {
+        val nextPart = queue.firstOrNull { (i, _) -> i !in handed && i !in doneParts }
+        current = nextPart
+        if (nextPart == null) {
+            status.text = "All ${queue.size} parts are downloading in most. You can close this; progress is in the email's bar and in " +
+                "Settings → People & contacts → Google Photos."
+            return
+        }
+        status.text = "Opening part ${nextPart.first + 1} of ${queue.size}…"
+        web.loadUrl(inAccount(nextPart.second))
+    }
+
+    /** A link in the account the user confirmed. */
+    private fun inAccount(link: String): String {
+        val user = authUser(web.url) ?: return link
+        return if (Uri.parse(link).getQueryParameter("authuser") != null) link
+        else Uri.parse(link).buildUpon().appendQueryParameter("authuser", user.toString()).build().toString()
+    }
+
     /** Shows the account the page is signed in with; Confirm runs [then], Pick another goes back to the chooser. */
-    private fun confirmAccount(then: () -> Unit) {
+    private fun confirmAccount(then: () -> Unit) = confirmAccount(0, then)
+
+    private fun confirmAccount(parts: Int, then: () -> Unit) {
         if (asking) return
         asking = true
         val user = authUser(web.url)
@@ -186,7 +244,8 @@ class TakeoutBrowserActivity : Activity() {
             val who = label ?: if (user != null) "Google account #${user + 1} signed in here" else "the Google account signed in here"
             android.app.AlertDialog.Builder(this)
                 .setTitle("Download with this Google account?")
-                .setMessage("$who\n\nmost uses this account's sign-in only to download this export's parts, and only while they download.")
+                .setMessage("$who\n\n" + (if (parts > 0) "most will download all $parts parts of this export with this account. " else "") +
+                    "It uses this account's sign-in only to download this export's parts, and only while they download.")
                 .setPositiveButton("Confirm") { _, _ -> asking = false; confirmed = true; then() }
                 .setNegativeButton("Cancel") { _, _ -> asking = false; status.text = "Nothing was downloaded. Tap Download again to continue, or Close." }
                 .setNeutralButton("Pick another") { _, _ -> asking = false; web.loadUrl(chooser(manage ?: links.getOrElse(next) { links[0] })) }
@@ -197,6 +256,8 @@ class TakeoutBrowserActivity : Activity() {
 
     private fun handOver(url0: String, userAgent: String, name: String, index: Int, length: Long) {
         if (!handed.add(index)) return
+        // The part's own Takeout link, which the core tries if the captured address stops working.
+        val sourceUrl = current?.takeIf { it.first == index }?.second?.let(::inAccount)
         // The part comes from the account the user confirmed: its index rides on the download URL.
         val user = authUser(web.url)
         val url = if (user != null && Uri.parse(url0).getQueryParameter("authuser") == null && !url0.contains("/u/"))
@@ -212,6 +273,7 @@ class TakeoutBrowserActivity : Activity() {
                 AndroidCore.ensureStarted(app)
                 AndroidCore.callBlocking("gphotos.download", buildJsonObject {
                     put("url", url)
+                    sourceUrl?.let { put("source_url", it) }
                     put("name", name)
                     put("size", length)
                     put("export_id", exportId)
@@ -224,10 +286,12 @@ class TakeoutBrowserActivity : Activity() {
             }
         }
         next++
-        // Back to the export's page in the same account.
-        fun inAccount(link: String) = if (user == null || Uri.parse(link).getQueryParameter("authuser") != null) link
-            else Uri.parse(link).buildUpon().appendQueryParameter("authuser", user.toString()).build().toString()
         runOnUiThread {
+            // Opening the parts on their own after Confirm: the next one, with no tap.
+            if (queue.isNotEmpty()) {
+                openNextPart()
+                return@runOnUiThread
+            }
             val m = manage?.let(::inAccount)
             when {
                 m != null -> {
@@ -250,8 +314,11 @@ class TakeoutBrowserActivity : Activity() {
         worker.execute {
             val lines = runCatching {
                 val st = AndroidCore.callBlocking("gphotos.status", buildJsonObject { }) as? JsonObject
-                (st?.get("parts") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                val mine = (st?.get("parts") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
                     .filter { (it["export_id"] as? JsonPrimitive)?.content == exportId }
+                doneParts = mine.filter { (it["state"] as? JsonPrimitive)?.content == "done" }
+                    .mapNotNull { (it["index"] as? JsonPrimitive)?.intOrNull }.toSet()
+                mine
                     .sortedBy { (it["index"] as? JsonPrimitive)?.intOrNull ?: 0 }
                     .map { pt ->
                         fun str(k: String) = (pt[k] as? JsonPrimitive)?.content.orEmpty()

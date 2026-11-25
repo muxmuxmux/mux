@@ -137,6 +137,9 @@ object GPhotosHook {
 
     /** Asks for the photo permission and matches the phone's photos. */
     var matchPhotos: (() -> Unit)? = null
+
+    /** Opens a photo on the phone full screen, in the phone's photo viewer. */
+    var openPhoto: ((uri: String) -> Unit)? = null
 }
 
 /**

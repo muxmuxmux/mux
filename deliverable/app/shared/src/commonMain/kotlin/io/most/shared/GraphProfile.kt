@@ -300,6 +300,8 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
                     }
                     Text(l.line, style = MaterialTheme.typography.bodyMedium)
                     for (e in l.why) Text("· " + e.label, style = MaterialTheme.typography.bodySmall)
+                    // The photos both are tagged in (google-photos.md "Photos with a person").
+                    if (l.why.any { it.source == "gphotos" }) GPhotosPersonStrip(api, personId, name, other = l.person.id)
                 }
             },
             confirmButton = { TextButton(onClick = { picked = null; onOpenProfile(l.person.id) }) { Text("Open profile") } },
