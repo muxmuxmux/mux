@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:views-hub-list-3j56
 message: req:views-hub-list-3j56's quote no longer locates in views.md#/views/hub-list
+lifecycle: resolved

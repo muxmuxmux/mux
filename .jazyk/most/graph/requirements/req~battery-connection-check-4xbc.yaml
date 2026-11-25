@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-4xbc
+statement: Connection check rules 1 to 4 (Instant, app open, screen on, charging) still apply to an account whose network is muted.
+entities:
+- ent:wake-policy
+- ent:account
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: Rules 1 to 4 still apply to it.

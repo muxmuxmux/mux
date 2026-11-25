@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-polls-r2bf
+statement: Otherwise (Balanced), the Wake Policy runs polls when due but at most one poll pass every 30 minutes, with a reason such as "Screen off → polls at most every 30 min".
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy/polls
+  quote: '| Otherwise (Balanced) | when due, at most one poll pass every 30 minutes | Screen off → polls at most every 30 min |'

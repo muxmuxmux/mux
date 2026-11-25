@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-a3h9
+statement: When last use was 15 min to 2 h ago, the Wake Policy multiplies the connection check interval by 2, with a reason such as "Screen off for 40 min → ×2".
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: '| 8 | Last use 15 min to 2 h ago | ×2 | Screen off for 40 min → ×2 |'

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-4g4f
+statement: When Battery Saver is on, the Wake Policy multiplies the connection check interval by 4 and shows the reason "Battery Saver on → ×4".
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: '| 13 | Battery Saver on | ×4 | Battery Saver on → ×4 |'

@@ -1,7 +1,7 @@
 # Jazyk decision: two requirements judged against each other. Written by jazyk.
 # yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:battery-inputs-2n17~req:battery-zt84
+id: req:battery-connection-check-s5ss~req:battery-the-policy-j6b0
 verdict: consistent
 statements:
-  req:battery-inputs-2n17: ffae397a9ead67bb
-  req:battery-zt84: 5d3757713d9a2443
+  req:battery-connection-check-s5ss: d5a3be2285f417e4
+  req:battery-the-policy-j6b0: 6a09672f76fab6cb

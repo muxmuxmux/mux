@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-at70
+statement: When the screen is on, the Wake Policy sets the connection check interval to 60 s, applies no other rule, and shows the reason "Screen on → every 60 s".
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: '| 3 | Screen on | 60 s, nothing else applies | Screen on → every 60 s |'

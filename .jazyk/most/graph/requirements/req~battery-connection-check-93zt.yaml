@@ -1,0 +1,18 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-93zt
+statement: The shared UI's tests read the Wake Policy's decisions for a few input combinations from a fixture file the Go tests generate (`go test ./wakepolicy -update`), and the Go tests fail when that fixture is stale.
+entities:
+- ent:ui
+- ent:wake-policy
+edges:
+- a: ent:ui
+  b: ent:wake-policy
+  type: dependency
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: |-
+    - The shared UI's tests read the policy's own decisions for a few input combinations from a fixture
+      file the Go tests generate (`go test ./wakepolicy -update`) and fail on when it is stale, so the
+      page and the policy cannot drift apart.

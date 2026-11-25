@@ -389,3 +389,15 @@ coverage:
     state: covered
     note: 'Evaluation triggers: req:battery-the-policy-z8ns; ordered rule table: req:battery-the-policy-j6b0. The rules themselves live in the child sections.'
     claimedBy: g10
+  /battery/the-policy/connection-check:
+    state: covered
+    note: Table rows 1-17 carried by req:battery-connection-check-b8tn, s5ss, at70, syef, a97s, t93z, f68q, a3h9, 99c2, avxa, 3zka, gg0n, 4g4f, p9xf, c114, kkv9, ctak; factor multiplication by txgc (with example criterion); muted-network bullet by etde, 4xbc, vt26; inactive signals by hcf3, 4c56; fixture tests by 93zt.
+    claimedBy: g15
+  /battery/the-policy/exact-schedules:
+    state: covered
+    note: Always-on-time sentence by req:battery-exact-schedules-qaqr; Tracking's reminders by 1fkd.
+    claimedBy: g15
+  /battery/the-policy/polls:
+    state: covered
+    note: Table rows by req:battery-polls-pf3c, 2mpt, r2bf; poll pass behavior by ztv8, 3gts, 02he; persisted last-pass time by nh60.
+    claimedBy: g15

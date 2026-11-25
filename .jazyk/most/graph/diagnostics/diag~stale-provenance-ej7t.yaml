@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:views-hub-list-cn7h
 message: req:views-hub-list-cn7h's quote no longer locates in views.md#/views/hub-list
+lifecycle: resolved

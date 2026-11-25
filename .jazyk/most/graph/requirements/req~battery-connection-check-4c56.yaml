@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-4c56
+statement: Under connection check rules 1 to 4, the stretching signals are listed inactive with a note such as "(not while App open)".
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: |-
+    Under rules 1 to 4 the stretching signals are
+      listed inactive with "(not while App open)" and the like.

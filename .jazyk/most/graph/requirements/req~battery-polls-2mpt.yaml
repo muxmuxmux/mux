@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-polls-2mpt
+statement: At the Battery saver level, or when Battery Saver is on, at Night, or with the battery at 15 % or less, the Wake Policy runs polls only when the phone wakes for the user (screen on, unlock, network change, Doze exit), with a reason such as "Battery Saver on → polls on wake only".
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy/polls
+  quote: '| Battery saver level, or Battery Saver on, Night or battery at 15 % or less | only when the phone wakes for the user (screen on, unlock, network change, Doze exit) | Battery Saver on → polls on wake only |'

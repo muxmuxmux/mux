@@ -6,3 +6,4 @@ severity: error
 subjects:
 - ent:agenda-strip
 message: 'ent:agenda-strip is unjustified: it has no mention and no provenance'
+lifecycle: resolved

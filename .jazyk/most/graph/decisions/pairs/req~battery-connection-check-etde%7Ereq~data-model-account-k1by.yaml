@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:battery-connection-check-etde~req:data-model-account-k1by
+verdict: consistent
+statements:
+  req:battery-connection-check-etde: 981ed66c63e7edfd
+  req:data-model-account-k1by: 86ca6d2f49323197

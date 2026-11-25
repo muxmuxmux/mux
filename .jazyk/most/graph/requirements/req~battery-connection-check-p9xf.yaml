@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-p9xf
+statement: When the battery is at 15 % or less, the Wake Policy multiplies the connection check interval by 2, with a reason such as "Battery 12 % → ×2".
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: '| 14 | Battery at 15 % or less | ×2 | Battery 12 % → ×2 |'

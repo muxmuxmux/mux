@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:criterion-missing-5p5a
+rule: criterion-missing
+severity: warning
+subjects:
+- req:battery-connection-check-b8tn
+message: req:battery-connection-check-b8tn has no acceptance criterion; bind waits for one (derive-criteria writes them)

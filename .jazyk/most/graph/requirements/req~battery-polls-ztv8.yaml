@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-polls-ztv8
+statement: A poll pass runs every poll that is due.
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/the-policy/polls
+  quote: A poll pass runs every poll that is due.

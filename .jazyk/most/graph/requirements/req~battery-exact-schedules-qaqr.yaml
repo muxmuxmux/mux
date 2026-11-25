@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-exact-schedules-qaqr
+statement: Snoozes, send later, reminders and calendar always wake the phone on time, and the page shows "Snoozes, send later, reminders and calendar always wake on time."
+entities:
+- ent:wake-policy
+- ent:most
+sources:
+- doc: battery.md
+  section: /battery/the-policy/exact-schedules
+  quote: 'Always on time: "Snoozes, send later, reminders and calendar always wake on time."'

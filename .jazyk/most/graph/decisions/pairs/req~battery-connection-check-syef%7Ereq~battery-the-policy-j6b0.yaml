@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:battery-connection-check-syef~req:battery-the-policy-j6b0
+verdict: consistent
+statements:
+  req:battery-connection-check-syef: 37b10f3880ad7983
+  req:battery-the-policy-j6b0: 6a09672f76fab6cb

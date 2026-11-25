@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-connection-check-t93z
+statement: The Wake Policy starts the connection check interval at 60 s at the Balanced level or 3 min at the Battery saver level, with a reason such as "Balanced starts at 60 s".
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy/connection-check
+  quote: '| 6 | Start | 60 s (Balanced) or 3 min (Battery saver) | Balanced starts at 60 s |'

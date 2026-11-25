@@ -34,6 +34,7 @@ sections:
       | Slack | Workspace members | Slack's `users.list` through the connector's Slack client, 200 per page | 1 request per page | `member` |
       | Messenger | Friends | Live search while typing, and the user's Facebook friends export (see [File imports](#file-imports)). Active paging of the friends list is not done (see [safety.md](safety.md)) | none | `friend` (export) |
       | LinkedIn | Connections | Live typeahead search while typing, and the user's `Connections.csv` export. Active paging of connections is not done (see [safety.md](safety.md)) | none | `connection` |
+      | GitHub | Co-contributors, teammates and, optionally, organization members | The people pass (see [github.md](github.md#people-from-github)), weekly by default, paced at a tenth of GitHub's limits | REST and GraphQL, paced | `collaborator`, `team`, `org_member` |
       | Email | Frequent correspondents | Local: the addresses the user has sent mail to, counted from stored items | none | `correspondent` |
       | Phone contacts (including the Google contacts the phone syncs) | Cards | The existing source ([contacts.md](contacts.md)) | existing | `card` |
 
@@ -53,7 +54,7 @@ sections:
       - Google Chat has no directory sync and no live search: its connector lists no contacts and has no
         user search (see [chat-networks.md](chat-networks.md#google-chat-p1)). Google Chat users become
         identities, with their email, as their chats sync.
-    hash: c2921cbe148d387c
+    hash: 735b085bbca8e048
   /contact-directories-and-people-search/file-imports:
     title: File imports
     kind: heading
@@ -199,7 +200,7 @@ sections:
       | Origin | Meaning | Shown as |
       |---|---|---|
       | `chat` | a participant of a conversation of that account | "Chatted on WhatsApp" |
-      | `directory` | returned by the account's directory sync, with the network's relation | "In your LinkedIn connections", "Messenger friend", "In your Telegram contacts", "In your WhatsApp contacts", "Member of Acme (Slack)", "In your phone's contacts", "Named in your Google Photos" |
+      | `directory` | returned by the account's directory sync, with the network's relation | "In your LinkedIn connections", "Messenger friend", "In your Telegram contacts", "In your WhatsApp contacts", "Member of Acme (Slack)", "In your phone's contacts", "Named in your Google Photos", "Co-contributor on GitHub" |
       | `email` | an address the user has sent email to, from an email account | "You emailed them 14 times" |
       | `search` | returned by a live search | "Found by search" |
       | `lookup` | resolved by an explicit action: a typed phone number or username, a tapped search result, a refreshed profile | "Looked up by you" |
@@ -216,7 +217,7 @@ sections:
       - An identity is deleted only when it has no provenance, no conversation and no item. Merge ops
         name identities by `(network, native_id)`, so an identity imported again rejoins its manual
         grouping.
-    hash: 65e62c4425bd69e9
+    hash: b485c7c3fa36790b
   /contact-directories-and-people-search/rate-limits:
     title: Rate limits
     kind: heading
@@ -236,9 +237,9 @@ sections:
       | Slack | 200 | 10 s | 50 per workspace | 6 h | 2, 400 ms | 10, 200 | 50 |
       | Messenger | no paging | — | 0 | — | 3, 900 ms | 4, 40 | 20 |
       | LinkedIn | no paging | — | 0 | — | 3, 1,000 ms | 3, 25 | 10 |
-      | GitHub | no directory | — | 0 | — | no search | — | — |
+      | GitHub | the people pass | paced | at most a tenth of GitHub's limits | — | no search | — | — |
 
-      GitHub logins are found only through the threads the user is notified about; its own request limits are in [github.md](github.md#rate-limits).
+      GitHub logins come from the threads the user is notified about and from the people pass, which has its own pacing (see [github.md](github.md#pacing)).
 
       Rules for every network:
 
@@ -253,7 +254,7 @@ sections:
       - **Budgets** count per account per local day.
       - Each account's settings show its directory: its mode, count, last full pass, the next step,
         today's budget use and the last error. Settings → People & contacts shows one status line per account.
-    hash: ac85da794bc249c0
+    hash: 5d3a742c12d062c5
   /contact-directories-and-people-search/scheduler:
     title: Scheduler
     kind: heading
