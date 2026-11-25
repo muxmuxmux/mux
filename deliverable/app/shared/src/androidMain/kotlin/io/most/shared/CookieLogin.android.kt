@@ -59,6 +59,10 @@ actual fun CookieLoginView(params: CookiesParams, submitting: Boolean, onCookies
                 style = MaterialTheme.typography.bodySmall,
             )
             collector.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            if (collector.appPage) {
+                Text("The site offered its phone app, so most opened its web version as a desktop site.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
             if (collector.googleBlocked) {
                 Text(CookieCollector.GOOGLE_BLOCKED_HINT, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
@@ -112,6 +116,11 @@ private class CookieCollector(val params: CookiesParams) {
     /** Whether the step's own user agent (a desktop one) is in use rather than the web view's. */
     var desktop by mutableStateOf(params.userAgent.isNotBlank())
         private set
+    /** The network's phone-app page was shown; the step reloads its web client as a desktop site. */
+    var appPage by mutableStateOf(false)
+        private set
+    /** Whether the current page is one of the step's desktop pages (DesktopPages). */
+    private var desktopPage = false
     private var webView: WebView? = null
     private var defaultClientHints: UserAgentMetadata? = null
 
@@ -119,9 +128,10 @@ private class CookieCollector(val params: CookiesParams) {
     private fun applyUserAgent(view: WebView) {
         val metadata = WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)
         if (metadata && defaultClientHints == null) defaultClientHints = WebSettingsCompat.getUserAgentMetadata(view.settings)
-        if (desktop) {
-            view.settings.userAgentString = params.userAgent
-            if (metadata) desktopClientHints(params.userAgent)?.let { WebSettingsCompat.setUserAgentMetadata(view.settings, it) }
+        val desktopAgent = if (desktopPage) params.desktop?.userAgent.orEmpty() else if (desktop) params.userAgent else ""
+        if (desktopAgent.isNotBlank()) {
+            view.settings.userAgentString = desktopAgent
+            if (metadata) desktopClientHints(desktopAgent)?.let { WebSettingsCompat.setUserAgentMetadata(view.settings, it) }
         } else {
             view.settings.userAgentString = null // the web view's own
             if (metadata) defaultClientHints?.let { WebSettingsCompat.setUserAgentMetadata(view.settings, it) }
@@ -226,8 +236,25 @@ private class CookieCollector(val params: CookiesParams) {
             webViewClient = object : WebViewClient() {
                 // App links (intent:, linkedin:, slack:) would replace the sign-in page with an error
                 // page; the web view stays on the page instead (login-and-health.md).
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                    request.url.scheme?.lowercase() !in WEB_SCHEMES
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (request.url.scheme?.lowercase() !in WEB_SCHEMES) return true
+                    val pages = params.desktop ?: return false
+                    if (!request.isForMainFrame || request.method != "GET") return false
+                    val url = request.url.toString()
+                    // A link to the app's store page leaves the web client: load it as a desktop site.
+                    if (pages.isAppPage(url)) {
+                        showAppPage(view, pages)
+                        return true
+                    }
+                    // Only the network's desktop pages get the desktop user agent; sign-in pages keep
+                    // the web view's own (login-and-health.md).
+                    val want = pages.wants(url)
+                    if (want == desktopPage) return false
+                    desktopPage = want
+                    applyUserAgent(view)
+                    view.loadUrl(url)
+                    return true
+                }
 
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                     currentUrl = url
@@ -243,6 +270,7 @@ private class CookieCollector(val params: CookiesParams) {
                 override fun onPageFinished(view: WebView, url: String) {
                     currentUrl = url
                     checkGoogleBlocked(view, url)
+                    checkAppPage(view, url)
                     // Without document-start scripts, inject late; the page guard keeps it to one run.
                     if (script != null && !docStart) view.evaluateJavascript(script, null)
                     refresh(view, onCookies)
@@ -271,6 +299,31 @@ private class CookieCollector(val params: CookiesParams) {
             "(function(){try{var t = document.body ? document.body.innerText : '';" +
                 "return t.indexOf('disallowed_useragent') >= 0 || t.indexOf('browser or app may not be secure') >= 0;}catch(e){return false;}})()"
         ) { if (it == "true") googleBlocked = true }
+    }
+
+    /** Loads the network's web client as a desktop site in place of its phone-app page, once. */
+    private fun showAppPage(view: WebView, pages: DesktopPages) {
+        if (appPage && desktopPage) {
+            error = "The page still offers the app instead of the web client. Go back and choose to paste from a desktop browser."
+            return
+        }
+        appPage = true
+        desktopPage = true
+        applyUserAgent(view)
+        view.loadUrl(pages.url)
+    }
+
+    /** Notes a page that offers the network's phone app instead of its web client (DesktopPages). */
+    private fun checkAppPage(view: WebView, url: String) {
+        val pages = params.desktop ?: return
+        if (pages.appPagePattern.isBlank() || submitted) return
+        view.evaluateJavascript(
+            "(function(){try{return (document.body ? document.body.innerText : '') + ' ' + " +
+                "Array.prototype.map.call(document.querySelectorAll('a[href]'), function(a){return a.href;}).join(' ');}catch(e){return '';}})()"
+        ) { raw ->
+            val text = runCatching { (MostJson.parseToJsonElement(raw ?: "null") as? JsonPrimitive)?.content }.getOrNull().orEmpty()
+            if (pages.isAppPage(text) && !submitted && webView?.url == url) showAppPage(view, pages)
+        }
     }
 
     /** Request headers seen by the web view itself (navigations, subresources). */

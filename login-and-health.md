@@ -77,8 +77,15 @@ The login UI renders every part of a step that `most`'s connectors use:
   or app may not be secure" page at `/signin/rejected`), the step says so and suggests going back
   and signing in another way, such as with an email address, or for Google Chat, Paste from a
   desktop browser.
-- A field read from the `User-Agent` request header gets the webview's own user agent, the one the
-  page was loaded with, because the webview may not show that header to the app.
+- A field read from the `User-Agent` request header gets the user agent the page was loaded with,
+  because the webview may not show that header to the app.
+- A network can name the pages of its cookie step that load as a desktop site, with a desktop user
+  agent and matching client hints, while every other page keeps the webview's own: Google Chat's
+  `chat.google.com`, which shows phones an app download page, while sign-in on
+  `accounts.google.com` stays on the phone's user agent. A page offering the network's phone app
+  (by its text or its Play Store link) makes the webview load the network's web client as a desktop
+  site instead, once; if that still offers the app, the step says so (see
+  [chat-networks.md](chat-networks.md#google-chat-p1)).
 - A cookie step's `initial_cookies` are set before its URL loads.
 - When a cookie step asks for a desktop user agent, the webview also sends desktop client hints
   that match it: not mobile, the user agent's platform, and its Chrome version.

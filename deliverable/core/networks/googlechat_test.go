@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -99,7 +101,9 @@ func TestGoogleChatRegistered(t *testing.T) {
 }
 
 // TestGoogleChatCookieStep checks the connector's web view step after most's adjustment: most's
-// instructions with the account warning, the same fields, and no forced user agent.
+// instructions with the account warning, sign-in on accounts.google.com with no forced user agent,
+// submission on the signed-in pages, the connector's fields plus optional extra cookies, and
+// chat.google.com alone loaded as a desktop site.
 func TestGoogleChatCookieStep(t *testing.T) {
 	n, _ := Get("googlechat")
 	connector, _ := n.New(&Settings{Secrets: secrets.NewMemory()})
@@ -117,9 +121,23 @@ func TestGoogleChatCookieStep(t *testing.T) {
 		t.Fatalf("step = %+v", step)
 	}
 	p := step.CookiesParams
-	if p == nil || p.URL != "https://chat.google.com/" || p.UserAgent != "" || p.WaitForURLPattern == "" {
+	if p == nil || p.URL != GoogleChatSignInURL || p.UserAgent != "" || p.WaitForURLPattern != GoogleChatSignedInPattern {
 		t.Fatalf("cookie params = %+v", p)
 	}
+	if u, err := url.Parse(p.URL); err != nil || u.Host != "accounts.google.com" || u.Query().Get("continue") != "https://chat.google.com/" {
+		t.Errorf("sign-in URL = %q", p.URL)
+	}
+	wait := regexp.MustCompile(p.WaitForURLPattern)
+	for _, page := range []string{"https://chat.google.com/u/0/", "https://mail.google.com/chat/u/0/"} {
+		if !wait.MatchString(page) {
+			t.Errorf("%s is not a signed-in page", page)
+		}
+	}
+	if wait.MatchString("https://accounts.google.com/v3/signin/identifier?continue=https%3A%2F%2Fchat.google.com%2F") {
+		t.Error("the sign-in page counts as signed in")
+	}
+	// Adjusting twice adds the extra cookies once.
+	n.AdjustLoginStep(step)
 	var required []string
 	ua := false
 	for _, f := range p.Fields {
@@ -130,8 +148,29 @@ func TestGoogleChatCookieStep(t *testing.T) {
 			ua = true
 		}
 	}
-	if strings.Join(required, ",") != "COMPASS,SSID,SID,OSID,HSID" || !ua {
+	if strings.Join(required, ",") != "COMPASS,SSID,SID,OSID,HSID" || !ua || len(p.Fields) != 6+len(googleChatExtraCookies) {
 		t.Errorf("fields = %+v", p.Fields)
+	}
+
+	d := n.CookieDesktop
+	if d == nil || d.UserAgent == "" || strings.Contains(d.UserAgent, "Android") || strings.Contains(d.UserAgent, "Mobile") ||
+		d.URL != "https://chat.google.com/" {
+		t.Fatalf("desktop pages = %+v", d)
+	}
+	desk := regexp.MustCompile(d.URLPattern)
+	if !desk.MatchString("https://chat.google.com/u/0/") || desk.MatchString(GoogleChatSignInURL) ||
+		desk.MatchString("https://accounts.google.com/v3/signin/challenge/pwd") {
+		t.Errorf("desktop pattern %q", d.URLPattern)
+	}
+	app := regexp.MustCompile(d.AppPagePattern)
+	for _, text := range []string{"Install the Google Chat standalone app",
+		`<a href="https://play.google.com/store/apps/details?id=com.google.android.apps.dynamite">Get it</a>`} {
+		if !app.MatchString(text) {
+			t.Errorf("app page not recognised: %q", text)
+		}
+	}
+	if app.MatchString("Chat with Alice Example") {
+		t.Error("an ordinary chat page counts as the app page")
 	}
 }
 

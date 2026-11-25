@@ -96,10 +96,12 @@ func TestGoogleChatLoginFlow(t *testing.T) {
 		} `json:"cookies"`
 	}
 	var start struct {
-		LoginID string `json:"login_id"`
-		Step    step   `json:"step"`
+		LoginID string                 `json:"login_id"`
+		Step    step                   `json:"step"`
+		Desktop *networks.DesktopPages `json:"desktop"`
 	}
 	for _, flow := range []string{networks.GoogleChatBrowserFlowID, networks.GoogleChatPasteFlowID} {
+		start.LoginID, start.Step, start.Desktop = "", step{}, nil
 		if resp := call(`{"method":"login.start","params":{"network":"googlechat","flow_id":"`+flow+`"}}`, &start); !resp.OK {
 			t.Fatalf("login.start %s: %s", flow, resp.Error)
 		}
@@ -109,12 +111,18 @@ func TestGoogleChatLoginFlow(t *testing.T) {
 		}
 		switch flow {
 		case networks.GoogleChatBrowserFlowID:
-			if st.Type != "cookies" || st.Cookies.URL != "https://chat.google.com/" || len(st.Cookies.Fields) != 6 {
+			if st.Type != "cookies" || st.Cookies.URL != networks.GoogleChatSignInURL || len(st.Cookies.Fields) < 6 {
 				t.Errorf("browser step = %+v", st)
+			}
+			if start.Desktop == nil || start.Desktop.URL != "https://chat.google.com/" || start.Desktop.UserAgent == "" {
+				t.Errorf("desktop pages = %+v", start.Desktop)
 			}
 		case networks.GoogleChatPasteFlowID:
 			if st.Type != "user_input" || len(st.UserInput.Fields) != 2 || st.UserInput.Fields[0].Type != "password" {
 				t.Errorf("paste step = %+v", st)
+			}
+			if start.Desktop != nil {
+				t.Errorf("a user input step names desktop pages: %+v", start.Desktop)
 			}
 		}
 		if resp := call(`{"method":"login.cancel","params":{"login_id":"`+start.LoginID+`"}}`, nil); !resp.OK {
