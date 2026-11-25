@@ -421,58 +421,73 @@ object GooglePhotos {
 
     /**
      * Pictures for Google Photos people with none (google-photos.md "Every Google Photos name is a
-     * person"): the core offers each person's phone photos, those where they are tagged alone first.
-     * On-device detection finds the faces; a solo photo gives its largest face, a group photo only a
-     * single face found (faceForPicture). The crop goes to the core; photos with no usable face are
-     * reported, so the next run tries others instead. Runs on the worker after matching; logs counts only.
+     * person"): the core offers each person's phone photos, those where they are tagged alone first,
+     * then group photos by fewest people. On-device detection finds the faces and automaticPicture
+     * picks: a solo photo's largest face, else a group photo with a single face found, else the
+     * photo with the fewest people as a whole. Group photos are only looked at when no solo photo
+     * has a face. The crop goes to the core. Runs on the worker after matching; logs counts only.
      */
     private fun cropFaces(c: Context) {
         val res = runCatching { AndroidCore.callBlocking("gphotos.faces_needed", buildJsonObject { }) as? JsonObject }.getOrNull() ?: return
         var set = 0
         var fromGroup = 0
-        var noFace = 0
+        var wholeGroup = 0
         var unreadable = 0
         for (job in (res["jobs"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }) {
             val native = (job["native_id"] as? JsonPrimitive)?.content ?: continue
-            val tried = mutableListOf<Long>()
-            for (cand in (job["candidates"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }) {
-                val uri = (cand["uri"] as? JsonPrimitive)?.content ?: continue
-                val photoId = (cand["photo_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
-                val tagged = (cand["tagged"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 1
-                // A photo the app can't open (access withdrawn, say) is not marked as tried.
-                val copy = io.most.shared.copyContentPhoto(uri)
-                if (copy == null) { unreadable++; continue }
-                var crop: String? = null
-                try {
-                    val faces = kotlinx.coroutines.runBlocking { io.most.shared.findFaces(copy) }
-                    val face = io.most.shared.faceForPicture(tagged, faces)
-                    if (face == null) { if (photoId != 0L) tried += photoId; noFace++; continue }
-                    val img = io.most.shared.loadImageUpright(copy, 2048)
-                    if (img == null) { unreadable++; continue }
-                    val (zoom, ox, oy) = io.most.shared.faceFraming(img.width, img.height, 1000f, face)
-                    val r = io.most.shared.cropRect(img.width, img.height, 1000f, zoom, ox, oy)
-                    crop = io.most.shared.writeSquareCrop(copy, r.left, r.top, r.width, r.height, 256)
-                    if (crop == null) { unreadable++; continue }
-                    AndroidCore.callBlocking("gphotos.set_face", buildJsonObject {
-                        put("native_id", native); put("path", crop); put("photo_id", photoId)
-                    })
-                    set++
-                    if (tagged > 1) fromGroup++
-                    break
-                } catch (e: Exception) {
-                    Log.w(TAG, "A Google Photos face crop failed: ${e.javaClass.simpleName}")
-                } finally {
-                    runCatching { java.io.File(copy).delete() }
-                    crop?.let { runCatching { java.io.File(it).delete() } }
+            val cands = (job["candidates"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            val copies = HashMap<Long, String>()
+            val sources = ArrayList<io.most.shared.FaceSource>()
+            var crop: String? = null
+            try {
+                fun look(cand: JsonObject) {
+                    val uri = (cand["uri"] as? JsonPrimitive)?.content ?: return
+                    val photoId = (cand["photo_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return
+                    val copy = io.most.shared.copyContentPhoto(uri)
+                    if (copy == null) { unreadable++; return }
+                    copies[photoId] = copy
+                    sources += io.most.shared.FaceSource(
+                        photoId = photoId,
+                        tagged = (cand["tagged"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 1,
+                        taken = (cand["taken"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L,
+                        faces = kotlinx.coroutines.runBlocking { io.most.shared.findFaces(copy) },
+                        claimed = (cand["claimed"] as? JsonPrimitive)?.content == "true",
+                    )
                 }
-            }
-            if (tried.isNotEmpty()) runCatching {
-                AndroidCore.callBlocking("gphotos.faces_tried", buildJsonObject {
-                    put("native_id", native); put("photo_ids", JsonArray(tried.map { JsonPrimitive(it) }))
+                val (solo, group) = cands.partition { ((it["tagged"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 1) <= 1 }
+                solo.forEach(::look)
+                var pick = io.most.shared.automaticPicture(sources)
+                if (pick?.face == null) {
+                    group.forEach(::look)
+                    pick = io.most.shared.automaticPicture(sources)
+                }
+                val chosen = pick ?: continue
+                val path = copies[chosen.photoId] ?: continue
+                val src = sources.first { it.photoId == chosen.photoId }
+                val img = io.most.shared.loadImageUpright(path, 2048)
+                if (img == null) { unreadable++; continue }
+                val face = chosen.face
+                val r = if (face != null) {
+                    val (zoom, ox, oy) = io.most.shared.faceFraming(img.width, img.height, 1000f, face)
+                    io.most.shared.cropRect(img.width, img.height, 1000f, zoom, ox, oy)
+                } else io.most.shared.groupCrop(img.width, img.height, src.faces)
+                crop = io.most.shared.writeSquareCrop(path, r.left, r.top, r.width, r.height, 256)
+                if (crop == null) { unreadable++; continue }
+                // Only a face claims its photo: a whole-group picture leaves the faces in it to the others.
+                AndroidCore.callBlocking("gphotos.set_face", buildJsonObject {
+                    put("native_id", native); put("path", crop); put("photo_id", if (face != null) chosen.photoId else 0L)
                 })
+                set++
+                if (src.tagged > 1) { if (face != null) fromGroup++ else wholeGroup++ }
+            } catch (e: Exception) {
+                Log.w(TAG, "A Google Photos face crop failed: ${e.javaClass.simpleName}")
+            } finally {
+                copies.values.forEach { runCatching { java.io.File(it).delete() } }
+                crop?.let { runCatching { java.io.File(it).delete() } }
             }
         }
-        Log.i(TAG, "Google Photos pictures from faces: $set set, $fromGroup from group photos, $noFace photos without a usable face, $unreadable unreadable")
+        Log.i(TAG, "Google Photos pictures from faces: $set set, $fromGroup from one face in a group photo, " +
+            "$wholeGroup whole group photos, $unreadable unreadable")
     }
 
     /**

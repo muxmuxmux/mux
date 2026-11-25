@@ -111,7 +111,7 @@ type LocalPhoto struct {
 }
 
 // Avatars lists every photo on the phone a person is tagged in: those where they are the only
-// person tagged first, then group photos, each newest first.
+// person tagged first, then group photos by fewest people tagged, then newest first.
 func Avatars(ctx context.Context, st *store.Store, personID int64) ([]LocalPhoto, error) {
 	rows, err := st.DB.QueryContext(ctx, `SELECT p.local_uri, p.taken_ts, p.city,
 			(SELECT COUNT(*) FROM most_gphotos_tag t2 WHERE t2.photo_id = p.id) AS n
@@ -120,7 +120,7 @@ func Avatars(ctx context.Context, st *store.Store, personID int64) ([]LocalPhoto
 			JOIN most_identity i ON i.network = ? AND i.native_id = t.name_key
 			JOIN most_person_identity pi ON pi.identity_id = i.id
 			WHERE pi.person_id = ?)
-		ORDER BY n > 1, p.taken_ts DESC, p.id`, Network, personID)
+		ORDER BY n, p.taken_ts DESC, p.id`, Network, personID)
 	if err != nil {
 		return nil, err
 	}

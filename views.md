@@ -1565,14 +1565,17 @@ and from the picture on a group's profile for that group.
        show a familiar logo. Only use this if you're comfortable with that."
   2. **Your photo**, while the current choice is a photo of the user's own.
   3. **Automatic**, which restores the default: the best available network picture, then a sender
-     logo (see [sender-logos.md](sender-logos.md#picture-priority)), then initials (see
-     [people.md](people.md#person-name-and-picture)).
+     logo (see [sender-logos.md](sender-logos.md#picture-priority)), then the Google Photos
+     picture (see [google-photos.md](google-photos.md#every-google-photos-name-is-a-person)), then
+     initials (see [people.md](people.md#person-name-and-picture)). The tile shows the picture
+     Automatic gives: the person's picture while Automatic is the choice, otherwise the best
+     identity picture, and the person's initials only when there is none.
   4. **Initials**, which keeps the person's initials whatever pictures appear later.
   5. **From Google Photos**, a headed section at the bottom, while the person has a Google Photos
      identity with photos on this phone: every photo on the phone they are tagged in (see
      [google-photos.md](google-photos.md#avatars)), each as its own thumbnail labelled with its city
-     and date. Photos where they are the only person tagged come first, then group photos, each
-     newest first. A group photo's label says how many people are tagged ("4 people"). The first
+     and date. Photos where they are the only person tagged come first, then group photos by
+     fewest people tagged (3 people before 5 before 13), each newest first. A group photo's label says how many people are tagged ("4 people"). The first
      12 show, then **Show all (N)** shows the rest.
 
   A Google Photos-only person has no network pictures, so the grid starts with Automatic and
