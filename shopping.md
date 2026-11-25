@@ -140,7 +140,7 @@ its emails, from email only:
   plain https GET with no cookies, a neutral client name, at most 2 MB, an image type.
 - The address's fragment is dropped before the fetch, and its query too, except, for a known
   store's image hosts, the size and format parameters an image CDN may need (`width`, `w`, `wid`,
-  `height`, `format`, `fmt`, `auto`, `fit`, `quality` and the like) with short plain values. A
+  `height`, `format`, `fmt`, `auto`, `fit`, `canvas`, `quality` and the like) with short plain values. A
   parameter that names a recipient or looks like a token is never kept. An address whose path
   carries a recipient's address or a long opaque token (a per-recipient tracking path) is never
   fetched.

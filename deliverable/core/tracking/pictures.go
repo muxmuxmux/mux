@@ -286,7 +286,7 @@ func cleanImage(src, domain, store string, recipients []string) (ImageRef, bool)
 // imageParamNames are the size and format parameters an image CDN may need to serve a picture.
 var imageParamNames = map[string]bool{"w": true, "h": true, "width": true, "height": true, "wid": true, "hei": true,
 	"size": true, "fmt": true, "format": true, "auto": true, "fit": true, "q": true, "quality": true, "qlt": true,
-	"dpr": true, "crop": true, "resize": true}
+	"dpr": true, "crop": true, "resize": true, "canvas": true}
 
 var imageParamValueRe = regexp.MustCompile(`^[A-Za-z0-9.,:_x-]{1,16}$`)
 

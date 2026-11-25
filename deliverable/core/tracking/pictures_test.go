@@ -89,8 +89,8 @@ func TestAStoresPictureOnItsOtherDomain(t *testing.T) {
 // recipient, a token or anything else goes, and another sender's address keeps none.
 func TestImageParameters(t *testing.T) {
 	for _, c := range []struct{ src, domain, want string }{
-		{"https://bfasset.costco-static.com/example/at/abc/mug.jpg?auto=webp&format=jpg&width=200&utm_source=email",
-			"orders.costco.ca", "https://bfasset.costco-static.com/example/at/abc/mug.jpg?auto=webp&format=jpg&width=200"},
+		{"https://bfasset.costco-static.com/example/at/abc/mug?auto=webp&canvas=1:1&fit=bounds&format=jpg&height=200&width=200&utm_source=email",
+			"orders.costco.ca", "https://bfasset.costco-static.com/example/at/abc/mug?auto=webp&canvas=1%3A1&fit=bounds&format=jpg&height=200&width=200"},
 		{"https://bfasset.costco-static.com/example/mug.jpg?width=200&u=alice&sig=9f8e7d6c5b4a39281706f5e4d3c2b1a0",
 			"orders.costco.ca", "https://bfasset.costco-static.com/example/mug.jpg?width=200"},
 		{"https://bfasset.costco-static.com/example/mug.jpg?w=alice200", "orders.costco.ca", "https://bfasset.costco-static.com/example/mug.jpg"},
