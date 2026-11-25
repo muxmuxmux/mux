@@ -14,6 +14,7 @@ import (
 
 	"most/core/logos"
 	"most/core/logos/logostest"
+	"most/core/store"
 )
 
 // TestSenderLogosEndToEnd (sender-logos.md): with fake DNS and HTTPS servers, the lookup poll
@@ -150,7 +151,34 @@ func TestSenderLogosEndToEnd(t *testing.T) {
 	}
 }
 
-// TestLogosTurnedOnSoon (sender-logos.md "Lookups and caching"): turning website icons on schedules
+// TestWebsiteIconsRecheckedOnce (sender-logos.md "Lookups and caching"): after the way icons are
+// found changed, every cached website icon is due once, keeping its picture until it is redone.
+func TestWebsiteIconsRecheckedOnce(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	set := func() {
+		t.Helper()
+		if err := c.Store.SetSenderLogo(ctx, &store.SenderLogo{OrgDomain: "shop.example", Kind: store.LogoFavicon,
+			Status: store.LogoOK, Blob: "mxc://x/icon", CheckedTS: time.Now().UnixMilli()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set()
+	c.recheckWebsiteIcons(ctx)
+	if !c.logoDue(ctx, "shop.example", store.LogoFavicon) {
+		t.Fatal("cached icon not due after the rules changed")
+	}
+	if l, _ := c.Store.SenderLogo(ctx, "shop.example", store.LogoFavicon); !l.Usable() {
+		t.Fatalf("cached icon lost: %+v", l)
+	}
+	set()
+	c.recheckWebsiteIcons(ctx)
+	if c.logoDue(ctx, "shop.example", store.LogoFavicon) {
+		t.Fatal("icons re-checked twice")
+	}
+}
+
+// TestLogosTurnedOnSoon(sender-logos.md "Lookups and caching"): turning website icons on schedules
 // a pass within seconds; while a pass runs, another is asked for right after it.
 func TestLogosTurnedOnSoon(t *testing.T) {
 	c, _ := newBareCore(t)

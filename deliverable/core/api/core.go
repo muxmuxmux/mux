@@ -176,6 +176,8 @@ type Core struct {
 	requests requestsRuntime
 	// logos runs the sender-logo lookups (logos.go, sender-logos.md).
 	logos logosRuntime
+	// mosaic batches the email thread mosaics' refreshes (emailmosaic.go).
+	mosaic mosaicRuntime
 	// github holds the running GitHub accounts (github.go).
 	github githubRuntime
 	// bitchat is the opt-in Bluetooth mesh (bitchat.go).

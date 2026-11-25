@@ -20,6 +20,9 @@ func TestSenderLogoPriority(t *testing.T) {
 	notif := f.ident("gmail", "notifications@bank.example", "Bank notifications", "email:notifications@bank.example")
 	alice := f.ident("gmail", "alice@mail.example", "Alice", "email:alice@mail.example")
 	bob := f.ident("gmail", "bob@mail.example", "Bob", "email:bob@mail.example")
+	// Alice and Bob are in the user's contacts: personal people (sender-logos.md "The domain heuristic").
+	f.ident("androidcontacts", "acct/alice-mail", "Alice", "email:alice@mail.example")
+	f.ident("androidcontacts", "acct/bob-mail", "Bob", "email:bob@mail.example")
 	for _, a := range []string{"alerts@bank.example", "notifications@bank.example"} {
 		if err := f.s.RecordSenderAuth(ctx, a, "bank.example", "bank.example", "pass", now-1000); err != nil {
 			t.Fatal(err)
@@ -162,6 +165,9 @@ func TestBrandSenderLogo(t *testing.T) {
 	news := f.ident("gmail", "news@brand.example", "Brand news", "email:news@brand.example")
 	alice := f.ident("gmail", "alice@brand.example", "Alice", "email:alice@brand.example")
 	bob := f.ident("gmail", "bob@brand.example", "Bob", "email:bob@brand.example")
+	// Alice and Bob are in the user's contacts: personal people (sender-logos.md "The domain heuristic").
+	f.ident("androidcontacts", "acct/alice-brand", "Alice", "email:alice@brand.example")
+	f.ident("androidcontacts", "acct/bob-brand", "Bob", "email:bob@brand.example")
 	for _, a := range []string{"noreply@brand.example", "news@brand.example", "alice@brand.example", "bob@brand.example"} {
 		if err := f.s.RecordSenderAuth(ctx, a, "brand.example", "brand.example", "pass", now-1000); err != nil {
 			t.Fatal(err)
@@ -204,6 +210,58 @@ func TestBrandSenderLogo(t *testing.T) {
 	}
 }
 
+// TestStrangersShareABrandDomain (sender-logos.md "The domain heuristic"): two senders on one
+// domain whom the user never emailed and has no card or chat with both get the domain's icon; once
+// the user emails one of them, that one is personal and neither gets it automatically.
+func TestStrangersShareABrandDomain(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	now := time.Now().UnixMilli()
+	service := f.ident("gmail", "service@shop.example", "Shop", "email:service@shop.example")
+	orders := f.ident("gmail", "orders@shop.example", "Shop orders", "email:orders@shop.example")
+	for _, a := range []string{"service@shop.example", "orders@shop.example"} {
+		if err := f.s.RecordSenderAuth(ctx, a, "shop.example", "shop.example", "pass", now-1000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.s.SetLogoSettings(ctx, store.LogoSettings{BIMI: true, Favicon: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetSenderLogo(ctx, &store.SenderLogo{OrgDomain: "shop.example", Kind: store.LogoFavicon,
+		Status: store.LogoOK, Blob: "mxc://x/shop-icon", CheckedTS: now}); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
+	for _, id := range []int64{service, orders} {
+		if got := f.person(f.personOf(id)).Avatar; got != "mxc://x/shop-icon" {
+			t.Fatalf("stranger %d: avatar = %q", id, got)
+		}
+	}
+	// The user writes to service@: it becomes personal.
+	_ = f.s.UpsertAccount(ctx, &store.Account{ID: "gmail:1", Kind: "email", Network: "gmail"})
+	conv, _, err := f.s.EnsureConversation(ctx, "<t@shop.example>", "gmail:1", "email_thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.s.InsertItem(ctx, &store.Item{AccountID: "gmail:1", ConversationID: conv, Kind: "email",
+		NativeID: "<m@mail.example>", TS: now, Summary: "question", FromMe: true}, false); err != nil {
+		t.Fatal(err)
+	}
+	var itemID int64
+	if err = f.s.DB.QueryRow(`SELECT id FROM most_item WHERE native_id = '<m@mail.example>'`).Scan(&itemID); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.s.AddItemIdentity(ctx, itemID, service, "to"); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
+	for _, id := range []int64{service, orders} {
+		if got := f.person(f.personOf(id)).Avatar; got != "" {
+			t.Fatalf("after emailing service@, %d: avatar = %q", id, got)
+		}
+	}
+}
+
 // TestDomainHeuristicConflicts:a person with addresses on two organisational domains never gets a
 // website icon; subdomains share their organisational domain.
 func TestDomainHeuristicConflicts(t *testing.T) {
@@ -226,13 +284,13 @@ func TestDomainHeuristicConflicts(t *testing.T) {
 	if st.DomainPersons["shop.example"] != 1 {
 		t.Fatalf("counts = %v", st.DomainPersons)
 	}
-	if pl := st.ForPerson(persons[0]); pl.FaviconStatus != logos.FaviconEligible || logos.Pick("", "", "", pl, st.Settings) != "mxc://x/shop" {
+	if pl := st.ForPerson(persons[0], true); pl.FaviconStatus != logos.FaviconEligible || logos.Pick("", "", "", pl, st.Settings) != "mxc://x/shop" {
 		t.Fatalf("shop = %+v", pl)
 	}
-	if pl := st.ForPerson(persons[1]); pl.FaviconStatus != logos.FaviconConflict {
+	if pl := st.ForPerson(persons[1], true); pl.FaviconStatus != logos.FaviconConflict {
 		t.Fatalf("conflict = %+v", pl)
 	}
-	if pl := st.ForPerson(persons[2]); pl.FaviconStatus != logos.FaviconUnauthenticated {
+	if pl := st.ForPerson(persons[2], true); pl.FaviconStatus != logos.FaviconUnauthenticated {
 		t.Fatalf("unauthenticated = %+v", pl)
 	}
 }

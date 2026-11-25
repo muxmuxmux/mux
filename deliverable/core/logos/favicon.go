@@ -85,17 +85,17 @@ func iconRank(kind string, svg bool) int {
 }
 
 // IconCandidates returns the icons a home page's head links: rel icon (and shortcut icon),
-// apple-touch-icon and mask-icon links, and the og:image or itemprop="image" meta. It keeps only https URLs on the
-// page's own host or organisational domain, without tracking parameters, and drops a link whose
-// declared sizes are all non-square. The largest declared size comes first; at equal size, in
-// iconRank order.
+// apple-touch-icon and mask-icon links, and the og:image or itemprop="image" meta. It keeps only
+// https URLs, on any host (a site often serves its icons from its own CDN), without tracking
+// parameters, and drops a link whose declared sizes are all non-square. The largest declared size
+// comes first; at equal size, in iconRank order.
 func IconCandidates(page []byte, base *url.URL) []IconCandidate {
 	var out []IconCandidate
 	seen := map[string]bool{}
 	add := func(href, kind, sizes, typ string) {
 		href = strings.TrimSpace(href)
 		u, err := base.Parse(href)
-		if href == "" || err != nil || u.Scheme != "https" || !sameSite(u.Hostname(), base.Hostname()) {
+		if href == "" || err != nil || u.Scheme != "https" || u.Host == "" {
 			return
 		}
 		cleanURL(u)

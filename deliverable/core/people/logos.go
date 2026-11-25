@@ -2,6 +2,7 @@ package people
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 	"sort"
 	"strings"
@@ -48,6 +49,39 @@ func emailAddrs(snap *snapshot, members []int) []string {
 	return out
 }
 
+// isPersonal reports whether a planned person (member indexes) is personal (sender-logos.md "The
+// domain heuristic"): an identity on a network other than email (a contact card or a chat), or an
+// identity the user has emailed.
+func (s *snapshot) isPersonal(members []int) bool {
+	for _, i := range members {
+		id := s.idents[i]
+		if !emailNetworks[id.Ref.Network] || s.emailed[id.ID] {
+			return true
+		}
+	}
+	return false
+}
+
+// loadEmailed reads the identities the user has sent an email to, as To or Cc.
+func loadEmailed(ctx context.Context, db *sql.DB) (map[int64]bool, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT DISTINCT ii.identity_id FROM most_item_identity ii JOIN most_item it ON it.id = ii.item_id
+		WHERE ii.role IN ('to', 'cc') AND it.from_me = 1 AND it.kind = 'email'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // bimiTargets are the authenticated, not blocked domains: each may have a BIMI logo.
 func bimiTargets(st *logos.State) logos.Targets {
 	var t logos.Targets
@@ -89,7 +123,8 @@ func (e *Engine) PersonLogos(ctx context.Context, personID int64) (logos.PersonL
 		return logos.PersonLogos{}, store.LogoSettings{}, err
 	}
 	e.mu.Lock()
-	st.DomainPersons = e.domainPersons
+	st.DomainPersons, st.DomainPersonal = e.domainPersons, e.domainPersonal
+	personal := e.personal[personID]
 	e.mu.Unlock()
 	rows, err := e.s.DB.QueryContext(ctx, `
 		SELECT i.native_id, '' FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
@@ -115,5 +150,5 @@ func (e *Engine) PersonLogos(ctx context.Context, personID int64) (logos.PersonL
 	if err = rows.Err(); err != nil {
 		return logos.PersonLogos{}, store.LogoSettings{}, err
 	}
-	return st.ForPerson(addrs), st.Settings, nil
+	return st.ForPerson(addrs, personal), st.Settings, nil
 }

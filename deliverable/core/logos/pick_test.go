@@ -75,7 +75,7 @@ func TestBrandSenderOnSharedDomain(t *testing.T) {
 		t.Fatalf("counts = %v", st.DomainPersons)
 	}
 	for name, want := range map[string]bool{"noreply": true, "accounts": true, "news": true, "alice": false, "bob": false, "mixed": false} {
-		pl := st.ForPerson(persons[name])
+		pl := st.ForPerson(persons[name], true)
 		if got := pl.FaviconStatus == FaviconEligible; got != want {
 			t.Errorf("%s: favicon status %q", name, pl.FaviconStatus)
 		}
@@ -87,14 +87,44 @@ func TestBrandSenderOnSharedDomain(t *testing.T) {
 			t.Errorf("%s: no BIMI option", name)
 		}
 	}
-	if got := Pick("", "", "", st.ForPerson(persons["noreply"]), st.Settings); got != "mxc://x/bimi" {
+	if got := Pick("", "", "", st.ForPerson(persons["noreply"], true), st.Settings); got != "mxc://x/bimi" {
 		t.Fatalf("noreply picture = %q", got)
 	}
 	st.Settings.BIMI = false
-	if got := Pick("", "", "", st.ForPerson(persons["noreply"]), st.Settings); got != "mxc://x/icon" {
+	if got := Pick("", "", "", st.ForPerson(persons["noreply"], true), st.Settings); got != "mxc://x/icon" {
 		t.Fatalf("noreply picture without BIMI = %q", got)
 	}
-	if got := Pick("", "", "", st.ForPerson(persons["alice"]), st.Settings); got != "" {
+	if got := Pick("", "", "", st.ForPerson(persons["alice"], true), st.Settings); got != "" {
 		t.Fatalf("alice picture = %q", got)
+	}
+}
+
+// TestStrangerOnBrandDomain (sender-logos.md "The domain heuristic"): a sender who is not personal
+// (no card, no chat, never emailed) gets the domain's logo when no personal person uses the domain,
+// however many such senders there are; once the user knows someone there, only brand senders do.
+func TestStrangerOnBrandDomain(t *testing.T) {
+	auth := func(a string) store.SenderAuth {
+		return store.SenderAuth{Address: a, OrgDomain: "shop.example", Result: "pass", TS: 1}
+	}
+	st := &State{
+		Auth: &store.AuthState{Senders: map[string]store.SenderAuth{
+			"service@shop.example": auth("service@shop.example"), "orders@shop.example": auth("orders@shop.example"),
+		}, Domains: map[string]store.DomainAuth{}, Bulk: map[string]bool{}},
+		Logos: map[string]map[string]*store.SenderLogo{store.LogoBIMI: {}, store.LogoFavicon: {
+			"shop.example": {OrgDomain: "shop.example", Kind: store.LogoFavicon, Status: store.LogoOK, Blob: "mxc://x/shop"},
+		}},
+		Settings:      store.LogoSettings{BIMI: true, Favicon: true},
+		DomainPersons: map[string]int{"shop.example": 2},
+	}
+	service := []string{"service@shop.example"}
+	if got := Pick("", "", "", st.ForPerson(service, false), st.Settings); got != "mxc://x/shop" {
+		t.Fatalf("stranger, no personal person on the domain: %q", got)
+	}
+	if pl := st.ForPerson(service, true); pl.FaviconStatus != FaviconShared {
+		t.Fatalf("personal person on a shared domain: %q", pl.FaviconStatus)
+	}
+	st.DomainPersonal = map[string]int{"shop.example": 1}
+	if pl := st.ForPerson(service, false); pl.FaviconStatus != FaviconShared {
+		t.Fatalf("stranger once a personal person uses the domain: %q", pl.FaviconStatus)
 	}
 }

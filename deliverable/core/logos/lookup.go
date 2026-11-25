@@ -78,7 +78,7 @@ func (f *Fetcher) roots() *x509.CertPool {
 }
 
 // client returns an HTTP client that follows at most maxRedirects redirects, each to https, and
-// for website icons only within the starting site.
+// for a home page only within the starting site.
 func (f *Fetcher) client(timeout time.Duration, site string) *http.Client {
 	base := f.HTTP
 	if base == nil {
@@ -238,11 +238,8 @@ func (f *Fetcher) Favicon(ctx context.Context, domain string) Result {
 			continue
 		}
 		seen[cand.URL] = true
-		u, err := url.Parse(cand.URL)
-		if err != nil {
-			continue
-		}
-		data, _, err := get(ctx, f.client(iconTimeout, u.Hostname()), cand.URL, maxIconBytes)
+		// An icon may come from, or redirect to, another https host: the site's CDN.
+		data, _, err := get(ctx, f.client(iconTimeout, ""), cand.URL, maxIconBytes)
 		if err != nil {
 			continue
 		}

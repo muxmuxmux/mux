@@ -32,6 +32,10 @@ const (
 	// again.
 	logoBackfillMeta = "logos.backfill"
 	logoBackfillDone = "2"
+	// logoIconRulesMeta marks the one-time re-check of cached website icons after the way icons are
+	// found changed; logoIconRulesDone is its value once done.
+	logoIconRulesMeta = "logos.icon_rules"
+	logoIconRulesDone = "2"
 	// logosOnDelay is how soon a pass runs after a source is turned on.
 	logosOnDelay = 5 * time.Second
 )
@@ -104,6 +108,9 @@ func (c *Core) runLogos() {
 // logosPass reads the cached messages' verdicts once, then looks up every due domain, up to
 // logosPerPass. It reports whether lookups are left for a next pass.
 func (c *Core) logosPass(ctx context.Context) bool {
+	// Each pass also looks at the email thread mosaics, so existing threads get theirs after an update.
+	defer c.kickEmailMosaics()
+	c.recheckWebsiteIcons(ctx)
 	changed := c.backfillSenderAuth(ctx)
 	if changed {
 		c.recomputeForLogos(ctx)
@@ -240,6 +247,20 @@ func (c *Core) recomputeForLogos(ctx context.Context) {
 		return
 	}
 	c.publishPeopleChange(change)
+}
+
+// recheckWebsiteIcons makes every cached website icon due once per database after the way icons are
+// found changed (logoIconRulesDone), so sharper icons and newly reachable ones arrive at the next
+// passes instead of a day later; a cached icon keeps showing until its lookup is redone.
+func (c *Core) recheckWebsiteIcons(ctx context.Context) {
+	if done, err := c.Store.Meta(ctx, logoIconRulesMeta); err != nil || done == logoIconRulesDone {
+		return
+	}
+	if err := c.Store.ExpireSenderLogos(ctx, store.LogoFavicon); err != nil {
+		c.log.Warn().Err(err).Msg("Failed to expire cached website icons")
+		return
+	}
+	_ = c.Store.SetMeta(ctx, logoIconRulesMeta, logoIconRulesDone)
 }
 
 // backfillSenderAuth reads, once per database, Gmail's verdicts of the messages whose raw MIME is

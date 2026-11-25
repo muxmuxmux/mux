@@ -85,6 +85,10 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	if !it.FromMe && (it.Kind == "email" || it.Kind == "message" && conv.Network == "gmessages") {
 		c.kickTracking()
 	}
+	// A new sender may join an email thread's mosaic (views.md "Hub rows").
+	if !it.FromMe && it.Kind == "email" {
+		c.kickEmailMosaics()
+	}
 }
 
 func (s *sink) ItemChanged(ctx context.Context, conversationID int64, nativeID string) {

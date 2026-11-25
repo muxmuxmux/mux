@@ -163,7 +163,7 @@ func TestIconCandidatesOrder(t *testing.T) {
 	for _, c := range got {
 		urls = append(urls, strings.TrimPrefix(c.URL, "https://brand.example"))
 	}
-	want := "/apple.png /mask.svg /a.png /og.png"
+	want := "/apple.png /mask.svg /a.png https://cdn.other.example/og.png /og.png"
 	if strings.Join(urls, " ") != want {
 		t.Fatalf("candidates = %v, want %s", urls, want)
 	}
