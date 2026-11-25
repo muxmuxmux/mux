@@ -134,8 +134,6 @@ private fun formatDuration(ms: Long): String {
 private sealed interface Pending {
     data class File(val source: PickSource, val file: PickedFile, val kind: String) : Pending
     data object Location : Pending
-    data object LiveShare : Pending
-    data class CurrentLocation(val lat: Double, val lng: Double) : Pending
     data object Event : Pending
     data object Recording : Pending
     data object Emoji : Pending
@@ -179,8 +177,6 @@ fun ComposerMediaButtons(
     val recorder = rememberVoiceRecorder()
     val services = rememberDeviceServices()
     val liveRunner = rememberLiveShareRunner()
-    // The duration picked in Share live location, while the current point is read.
-    var liveDurationS by remember { mutableStateOf(0L) }
 
     fun send(block: suspend (Long) -> Unit) {
         if (!canSend) return
@@ -194,20 +190,6 @@ fun ComposerMediaButtons(
         }
     }
 
-    val locate = rememberLocationRequest(
-        onLocation = { lat, lng ->
-            val d = liveDurationS
-            if (d > 0) {
-                liveDurationS = 0
-                send { conv ->
-                    val info = api.liveStart(conv, lat, lng, d)
-                    liveRunner.start(info)
-                    LiveShares.refresh(api)
-                }
-            } else pending = Pending.CurrentLocation(lat, lng)
-        },
-        onError = { liveDurationS = 0; sending = false; onError(it) },
-    )
 
     // The composer toolbar (views.md "Composer"): the supported attachment actions inline as outline
     // icons, then emoji and the microphone. "+" appears only when not every action fits, and its
@@ -218,11 +200,9 @@ fun ComposerMediaButtons(
         if (k.containsKey("image")) add(Action(Glyphs.Camera, "Camera") { pick(PickSource.Camera) })
         if (k.containsKey("image") || k.containsKey("video")) add(Action(Glyphs.Gallery, "Gallery") { pick(PickSource.Gallery) })
         if (k.containsKey("file")) add(Action(Glyphs.Attach, "File") { pick(PickSource.File) })
-        if (media.location) add(Action(Glyphs.Place, "Location") { pending = Pending.Location })
-        // A live location only where the network keeps one moving; elsewhere the point once
-        // (location-sharing.md "Sending").
-        if (media.liveLocation) add(Action(Glyphs.Place, "Share live location") { pending = Pending.LiveShare })
-        else if (media.location) add(Action(Glyphs.Place, "Send current location") { liveDurationS = 0; locate() })
+        // One Location entry for a point and, where the network keeps it moving, a live location
+        // (location-sharing.md "Sending"); none where the network takes neither.
+        if (locationOptions(media).isNotEmpty()) add(Action(Glyphs.Place, "Location") { pending = Pending.Location })
         if (k.containsKey("file")) add(Action(Glyphs.Contact, "Contact") { pick(PickSource.Contact) })
         if (k.containsKey("file")) add(Action(Glyphs.Event, "Event") { pending = Pending.Event })
     }
@@ -277,12 +257,16 @@ fun ComposerMediaButtons(
         is Pending.File -> FilePreviewDialog(p, media.kinds[p.kind]?.caption == true, sending,
             onSend = { caption -> send { api.sendMedia(it, p.kind, p.file, caption, replyTo()) } },
             onDismiss = { pending = null })
-        Pending.Location -> LocationPicker(services, sending, onSend = { lat, lng, label -> send { api.sendLocation(it, lat, lng, label) } },
+        Pending.Location -> LocationSheet(services, locationOptions(media), sending,
+            onSendPoint = { lat, lng, label -> send { api.sendLocation(it, lat, lng, label) } },
+            onShareLive = { lat, lng, d ->
+                send { conv ->
+                    val info = api.liveStart(conv, lat, lng, d)
+                    liveRunner.start(info)
+                    LiveShares.refresh(api)
+                }
+            },
             onError = { onError(it) }, onDismiss = { pending = null })
-        Pending.LiveShare -> LiveShareDialog(sending, onShare = { d -> liveDurationS = d; sending = true; locate() },
-            onDismiss = { liveDurationS = 0; pending = null })
-        is Pending.CurrentLocation -> CurrentLocationDialog(p.lat, p.lng, sending,
-            onSend = { send { api.sendLocation(it, p.lat, p.lng) } }, onDismiss = { pending = null })
         Pending.Event -> EventPicker(services, onPicked = { ev ->
             val name = ev.title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifBlank { "event" } + ".ics"
             val path = services.writeTempFile(name, buildIcs(ev, "${nowMillis()}-${ev.startMs}@most"))

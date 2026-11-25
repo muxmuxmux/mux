@@ -1543,14 +1543,21 @@ view's reply composer.
   (see [chat-networks.md](chat-networks.md#sending-media)).
 - A picked photo, video, GIF or file shows a preview with a caption field (where the network takes
   captions) and **Send**. Nothing is sent before Send.
-- **Location** opens a map (see [chat-networks.md](chat-networks.md#maps)) with a pin fixed in
-  its centre. The user pans and zooms to the place, or searches for an address, and the place's
-  address shows under the map. **Current location** (asking for the location permission the first
-  time) moves the map to where the user is. **Send** sends the point under the pin with its address.
-- **Share live location** appears where the network keeps a live location moving (Telegram, see
-  [location-sharing.md](location-sharing.md#sending)): presets 15 minutes, 1 hour and 8 hours, then
-  **Share**. Elsewhere, a chat that takes locations has **Send current location**, which reads the
-  point once and shows it before **Send**.
+- **Location** is one entry, shown where the network takes a location or a live location, and
+  hidden where it takes neither. It opens one full-screen sheet (see
+  [chat-networks.md](chat-networks.md#maps)) that asks for the location permission the first time
+  and reads where the user is once. Its choices:
+  - **Send current location**: the map at the user's point, with its address.
+  - **Share a location**: the map with a pin fixed in its centre; the user pans and zooms to the
+    place, or searches for an address, and the place's address shows under the map. **Here**
+    moves the map back to the user.
+  - **Share live location**, only where the network keeps a live location moving (Telegram, see
+    [location-sharing.md](location-sharing.md#sending)): the user's point and the durations
+    **15 min**, **1 h** and **8 h** (1 h picked).
+  - The map takes the space that is left, so the choices and the primary button always stay on
+    screen, above the keyboard and the navigation bar. The primary button is **Send** for a point
+    and **Share for 1 h** (the picked duration) for live. Nothing is sent before it; the sheet
+    closes once it has sent.
 - **Contact** picks one phone contact and sends it as a contact card.
 - **Event** lists the user's upcoming events from the device calendar (asking for the calendar
   permission the first time), and offers **New event**: a form with title, start, end and
