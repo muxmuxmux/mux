@@ -97,6 +97,11 @@ old address, their own contact card. Until marked, each shows up as another pers
   An identity row on the profile has **This address is mine**, which marks that identity only; when
   the person has other identities, the marked one is split off it first (a split like any other),
   so the rest of the person stays someone else. Marking is never automatic.
+- **Unmark.** On the user's own person, the profile ⋮ menu has **This isn't me**, which removes the
+  marks on that person's marked identities, as Remove does in My addresses. Identities that come
+  from accounts cannot be unmarked: the menu says "You, from your accounts: this can't be undone"
+  when the person has no marked identity, and "Addresses from your accounts stay yours" next to
+  This isn't me when it has both.
 - **What a mark does.** A marked identity counts as the user's own, like an account's login: the
   person holding it is a self person (`is_self`). So it is never in the hub as a person thread,
   never in merge suggestions, never offered in the directory or a new conversation as someone to
@@ -114,7 +119,11 @@ old address, their own contact card. Until marked, each shows up as another pers
 - **Storage.** Marks and dismissed candidates are user-curated state in
   `self_identity(network, native_id, state, ts)` (`state` is `mine` or `not_mine`), keyed by the
   identity's network and normalised native ID (a lowercased address for email), so they survive
-  restarts, regrouping and a rebuild of the derived tables, and mean the same on every device.
+  restarts, regrouping and a rebuild of the derived tables, and mean the same on every device. An
+  identity matches a mark by the same normalised key, whatever the case of its stored native ID.
+- **Graph follows at once.** Marking or unmarking drops Graph's cached network, in the core and in
+  the app, and an open Graph page refetches it, so a marked person leaves the page without waiting
+  for a cache to expire. Graph has no node for the user.
 
 ### Suggestions
 

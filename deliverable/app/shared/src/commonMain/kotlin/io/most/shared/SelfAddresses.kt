@@ -54,19 +54,51 @@ suspend fun Api.selfAddresses(): SelfAddresses = client.request("people.self_add
 
 /** This is me (a whole person) or This address is mine (some of its identities). */
 suspend fun Api.markSelf(personId: Long = 0, identityIds: List<Long> = emptyList()) {
+    GraphNetworkPrefetch.clear()
     client.call("people.self_mark", buildJsonObject { put("person_id", personId); put("identity_ids", longs(identityIds)) })
 }
 
 /** Remove in My addresses: undoes the mark. */
 suspend fun Api.unmarkSelf(identityIds: List<Long>) {
+    GraphNetworkPrefetch.clear()
     client.call("people.self_unmark", buildJsonObject { put("identity_ids", longs(identityIds)) })
 }
 
 /** Answers an "Is this you?" candidate: [mine] is This is me, otherwise Not me. */
 suspend fun Api.answerSelfCandidate(c: SelfAddress, mine: Boolean) {
+    GraphNetworkPrefetch.clear()
     client.call("people.self_candidate", buildJsonObject {
         put("network", c.network); put("native_id", c.nativeId); put("state", if (mine) "mine" else "not_mine")
     })
+}
+
+/** What a profile ⋮ item does (people.md "Marking yourself"). */
+sealed interface ProfileMenuAction {
+    data class MarkSelf(val personId: Long) : ProfileMenuAction
+    data class UnmarkSelf(val identityIds: List<Long>) : ProfileMenuAction
+}
+
+/** One item of the profile's ⋮ menu; an item with no [action] is a note, shown disabled. */
+data class ProfileMenuItem(val label: String, val action: ProfileMenuAction?)
+
+/**
+ * The self items of a profile's ⋮ menu: This is me on someone else; This isn't me on the user's
+ * own person, undoing the user's marks; marks from accounts cannot be undone, and the menu says so.
+ */
+fun profileSelfMenuItems(p: PersonDetail): List<ProfileMenuItem> = when {
+    !p.isSelf -> listOf(ProfileMenuItem("This is me", ProfileMenuAction.MarkSelf(p.id)))
+    p.selfMarked.isEmpty() -> listOf(ProfileMenuItem("You, from your accounts: this can't be undone", null))
+    p.identities.any { it.id !in p.selfMarked } -> listOf(
+        ProfileMenuItem("This isn't me", ProfileMenuAction.UnmarkSelf(p.selfMarked)),
+        ProfileMenuItem("Addresses from your accounts stay yours", null),
+    )
+    else -> listOf(ProfileMenuItem("This isn't me", ProfileMenuAction.UnmarkSelf(p.selfMarked)))
+}
+
+/** Runs a profile ⋮ item's action. */
+suspend fun Api.runProfileMenuAction(a: ProfileMenuAction) = when (a) {
+    is ProfileMenuAction.MarkSelf -> markSelf(personId = a.personId)
+    is ProfileMenuAction.UnmarkSelf -> unmarkSelf(a.identityIds)
 }
 
 /** The line under an address in My addresses. */

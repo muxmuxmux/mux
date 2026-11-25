@@ -140,12 +140,16 @@ fun ProfileScreen(
             title = { Text("Contact") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
             actions = {
-                // This is me (people.md "Marking yourself"): the person's identities become the user's own.
+                // This is me and This isn't me (people.md "Marking yourself"), from the menu model.
                 val shown = person
-                if (shown != null && !shown.isSelf) Box {
+                if (shown != null) Box {
                     IconButton(onClick = { overflow = true }) { Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(22.dp)) }
                     DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                        DropdownMenuItem(text = { Text("This is me") }, onClick = { overflow = false; act { api.markSelf(personId = shown.id) } })
+                        for (item in profileSelfMenuItems(shown)) {
+                            val action = item.action
+                            DropdownMenuItem(text = { Text(item.label) }, enabled = action != null,
+                                onClick = { overflow = false; if (action != null) act { api.runProfileMenuAction(action) } })
+                        }
                     }
                 }
             },

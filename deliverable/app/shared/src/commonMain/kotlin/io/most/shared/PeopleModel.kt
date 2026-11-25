@@ -158,6 +158,8 @@ data class PersonDetail(
     val channels: List<PersonChannel> = emptyList(),
     val replyConversationId: Long = 0,
     val newChats: List<NewChatOption> = emptyList(),
+    /** A self person's identities the user marked as their own; the others come from accounts. */
+    val selfMarked: List<Long> = emptyList(),
     val defaultChannel: DefaultChannel? = null,
     /** The chosen photo; null for Automatic (views.md "Choose photo"). */
     val photo: PhotoChoice? = null,
