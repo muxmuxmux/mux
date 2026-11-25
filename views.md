@@ -304,6 +304,9 @@ list) is narrowed to the space beside it.
   4. **Graph**, while Graph is on (see [graph.md](graph.md#graph-page)), drawn as three linked dots:
      opens the Graph page, a live picture of everyone and their links. It is absent while Graph is
      off or paused.
+  - **Google Photos**, while any Google Photos person exists: opens the list of Google Photos
+     people, each opening their photo timeline (see
+     [google-photos.md](google-photos.md#photos-with-a-person)).
   5. **Send later**, while messages are scheduled, with the number of pending ones: opens the
      Scheduled screen (see [outbound.md](outbound.md#send-later)).
   6. **Snoozed**, while any snooze is pending, with their number: filters the hub to the chats with
@@ -1739,6 +1742,14 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
 - The top bar shows the sender and the friendly time, and has **Share**, **Save to gallery** (into the
   phone's Pictures, with no storage permission), **Open with** and **Forward…** (the message's
   forward picker; an email attachment has no Forward).
+- **Photos from the phone** (Photos with <name>, a Graph link's shared photos, and later the photo
+  timeline and the Map's photo layer, see [google-photos.md](google-photos.md#photos-with-a-person))
+  open in the same viewer, by their content URI, never copied: swiping goes through that set, a
+  video plays inline. The top bar adds the photo's place and the people tagged in it, as small
+  pictures that open their profiles, and a **Photo** menu with **Show on map** (the Map's photo
+  layer centred on it, once the Map has it) and **Set as <name>'s photo** for each tagged person,
+  cropped to the face that on-device detection finds. **Share** passes the content URI to the share
+  sheet; **Open in…** opens it in another app such as the gallery. There is no Delete.
 - A location shows a small map with a pin and the place's name or address. Tapping it opens the
   point in the phone's maps app.
 - A live location shows the live card instead: the map and "Live · updated 2 min ago · until

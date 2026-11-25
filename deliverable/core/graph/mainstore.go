@@ -19,9 +19,21 @@ type Person struct {
 	anchors []string
 }
 
-// shown reports whether Today may show the person (graph.md "Today").
+// shown reports whether Today may show the person (graph.md "Today"). A directory person counts
+// when it is a name the user gave in Google Photos (google-photos.md "Every Google Photos name is a
+// person").
 func (p *Person) shown(hidden map[string]bool) bool {
-	return p != nil && !p.self && p.tier != "directory" && !p.hidden(hidden)
+	return p != nil && !p.self && (p.tier != "directory" || p.fromPhotos()) && !p.hidden(hidden)
+}
+
+// fromPhotos reports whether one of the person's identities is a Google Photos name.
+func (p *Person) fromPhotos() bool {
+	for _, a := range p.anchors {
+		if strings.HasPrefix(a, "gphotos/") {
+			return true
+		}
+	}
+	return false
 }
 
 // hidden reports whether any of the person's identities is hidden from Graph.

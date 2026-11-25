@@ -318,7 +318,8 @@ connections graph in Connections. With Graph off or paused, or the person hidden
 it is there.
 
 - People in the `directory` tier (see [people.md](people.md#tiers-and-directory-identities)) and
-  the user's own person get no Graph sections, except About on the user's own profile.
+  the user's own person get no Graph sections, except About on the user's own profile. A person
+  with a Google Photos name is the exception: it gets them, merged or not.
 
 ### Stories and statuses
 
@@ -719,7 +720,8 @@ is sent anywhere.
 | `photo` | Both are tagged in the same Google Photos photo (at most 20 people tagged in it) | 0.25 per photo, at most 3 |
 | `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 1 |
 
-- Only persons in the `engaged` or `card` tier count, never the user, people hidden from Graph, or
+- Only persons in the `engaged` or `card` tier count, and every person with a Google Photos name
+  (see [google-photos.md](google-photos.md#every-google-photos-name-is-a-person)), never the user, people hidden from Graph, or
   group chats the user archived. A pair's weight is the sum over its kinds. "The user" includes
   every self person, so an address the user marked as their own (see
   [people.md](people.md#marking-yourself)) is never a node, and its links are the user's own.

@@ -37,7 +37,9 @@ func TestPhotoLinksAndFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cs) != 1 || cs[0].Person.ID != bob || cs[0].Line != "2 photos together, last in Jul 2019" {
+	// Carol is only a Google Photos name, and still a person linked by photos.
+	if len(cs) != 2 || cs[0].Person.ID != bob || cs[0].Line != "2 photos together, last in Jul 2019" ||
+		cs[1].Person.Name != "Carol Diaz" || cs[1].Line != "1 photo together, last in Mar 2015" {
 		t.Fatalf("%+v", cs)
 	}
 	if len(cs[0].Why) == 0 || !strings.Contains(cs[0].Why[0].Label, "Vienna") {

@@ -404,9 +404,10 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 
 	case "gphotos.person_photos":
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
-			Other    int64 `json:"other"`
-			Limit    int   `json:"limit"`
+			PersonID int64  `json:"person_id"`
+			Other    int64  `json:"other"`
+			Limit    int    `json:"limit"`
+			City     string `json:"city"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
@@ -416,9 +417,60 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		if p.Other != 0 {
 			list, total, err = gphotos.SharedPhotos(c.ctx, c.Store, p.PersonID, p.Other, p.Limit)
 		} else {
-			list, total, err = gphotos.PersonPhotos(c.ctx, c.Store, p.PersonID, p.Limit)
+			list, total, err = gphotos.PersonPhotos(c.ctx, c.Store, p.PersonID, p.Limit, p.City)
 		}
 		return map[string]any{"photos": list, "total": total}, ok, err
+
+	case "gphotos.people":
+		p, err := parse[struct {
+			Sort string `json:"sort"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		list, err := gphotos.PhotoPeople(c.ctx, c.Store, p.Sort)
+		return map[string]any{"people": list}, ok, err
+
+	case "gphotos.map_photos":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+			Since    int64 `json:"since"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		list, total, err := gphotos.MapPhotos(c.ctx, c.Store, p.PersonID, p.Since, 5000)
+		return map[string]any{"photos": list, "total": total}, ok, err
+
+	case "gphotos.faces_needed":
+		// People with a Google Photos name and no picture, with a phone photo where they are alone.
+		jobs, err := gphotos.FacesNeeded(c.ctx, c.Store, 20)
+		return map[string]any{"jobs": jobs}, ok, err
+
+	case "gphotos.set_face":
+		// A face the app cropped on the device becomes the Google Photos identity's picture.
+		p, err := parse[struct {
+			NativeID string `json:"native_id"`
+			Path     string `json:"path"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if c.blobs == nil {
+			return nil, ok, errors.New("no blob store")
+		}
+		hash, err := c.blobs.PutFile(p.Path)
+		if err != nil {
+			return nil, ok, err
+		}
+		set, err := gphotos.SetFace(c.ctx, c.Store, p.NativeID, string(c.blobs.URI(hash)))
+		if err != nil {
+			return nil, ok, err
+		}
+		if set {
+			c.markPeopleDirty()
+		}
+		return map[string]bool{"set": set}, ok, nil
 
 	case "gphotos.add":
 		// Accounts → Add a network → Google Photos: the account, before any export arrives.

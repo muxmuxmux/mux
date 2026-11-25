@@ -92,6 +92,12 @@ class MainActivity : ComponentActivity() {
                 else gphotosMedia.launch(GooglePhotos.mediaPermissions())
             }
             io.most.shared.GPhotosHook.openPhoto = { uri -> GooglePhotos.openPhoto(this, uri) }
+            io.most.shared.GPhotosHook.openGooglePhotosPeople = {
+                // The Google Photos app's People page through its App Link, else the site.
+                val uri = android.net.Uri.parse("https://photos.google.com/people")
+                val app = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).setPackage("com.google.android.apps.photos")
+                if (runCatching { startActivity(app) }.isFailure) runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
+            }
             io.most.shared.GPhotosHook.openSetup = {
                 startActivity(android.content.Intent(this, TakeoutBrowserActivity::class.java)
                     .putStringArrayListExtra(TakeoutBrowserActivity.EXTRA_LINKS, arrayListOf(io.most.shared.TakeoutStartUrl))

@@ -193,7 +193,9 @@ fun hasPhoneCalls(t: Thread): Boolean = PhoneNetwork in t.networks
  * [filter] narrow the hub in place; Map, Send later and Requests open their screens.
  */
 enum class RailView(val label: String, val filter: RailFilter? = null) {
-    Inbox("Inbox"), Drafts("Drafts", RailFilter.Drafts), Map("Map"), Network("Graph"), SendLater("Send later"),
+    Inbox("Inbox"), Drafts("Drafts", RailFilter.Drafts), Map("Map"), Network("Graph"),
+    /** The Google Photos people (google-photos.md "Photos with a person"), while there are any. */
+    Photos("Google Photos"), SendLater("Send later"),
     Snoozed("Snoozed", RailFilter.Snoozed), Archived("Archived", RailFilter.Archived), Muted("Muted", RailFilter.Muted),
     /** Requests (requests.md): shown while there is something in it. */
     Requests("Requests", RailFilter.Requests),
@@ -211,6 +213,8 @@ data class RailViewState(
     val requests: Boolean = false,
     /** Pending requests, the Requests entry's badge. */
     val requestCount: Int = 0,
+    /** Whether any Google Photos person exists. */
+    val photos: Boolean = false,
 )
 
 /** The rail's top entries that show now, in order (views.md "Channel rail"). */
@@ -219,6 +223,7 @@ fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
         RailView.Inbox, RailView.Archived, RailView.Muted -> true
         RailView.Drafts -> s.drafts > 0
         RailView.Map, RailView.Network -> s.graphOn
+        RailView.Photos -> s.photos
         RailView.SendLater -> s.scheduled > 0
         RailView.Snoozed -> s.snoozed > 0
         RailView.Requests -> s.requests
@@ -584,6 +589,7 @@ fun railViewIcon(v: RailView): ImageVector = when (v) {
     RailView.Drafts -> Glyphs.Compose
     RailView.Map -> MapGlyph
     RailView.Network -> NetworkGlyph
+    RailView.Photos -> Glyphs.Contact
     RailView.SendLater -> Glyphs.Clock
     RailView.Snoozed -> Glyphs.Snooze
     RailView.Archived -> Glyphs.Archive

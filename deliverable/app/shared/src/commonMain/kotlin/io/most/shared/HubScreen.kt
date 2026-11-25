@@ -57,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -317,7 +318,8 @@ fun HubScreen(
     val railLabels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel)
     val railViewState = RailViewState(drafts = draftCount, graphOn = LocalGraph.current?.state == "on",
         scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
-        requests = railCounts.requestsShown, requestCount = railCounts.requests)
+        requests = railCounts.requestsShown, requestCount = railCounts.requests,
+        photos = (GPhotosState.status.collectAsState().value?.stats?.people ?: 0) > 0)
     val railShown = railSections(railViews(railViewState), railMembers, railLabels, chrome.railLayout)
     // A selected group follows its members as they change (an account added, another profile).
     LaunchedEffect(railShown) { chrome.refreshSelected(railShown.groups.map { it.entry }) }
