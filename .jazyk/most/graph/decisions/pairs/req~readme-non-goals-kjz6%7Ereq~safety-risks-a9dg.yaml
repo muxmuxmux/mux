@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:readme-non-goals-kjz6~req:safety-risks-a9dg
-verdict: consistent
-statements:
-  req:readme-non-goals-kjz6: f8b22ca91cbcb894
-  req:safety-risks-a9dg: b0fcf126b0822a68

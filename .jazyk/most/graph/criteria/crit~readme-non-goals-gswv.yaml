@@ -9,3 +9,4 @@ provenance:
     from:
     - req:readme-non-goals-kjz6
     reasoning: No automated sends.
+stale: true

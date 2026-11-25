@@ -4,7 +4,5 @@ id: ent:blast
 name: Blast
 aliases:
 - message blast
-not_about:
-- req:readme-non-goals-kjz6
 definition: One message composed once and sent individually to many persons.
 parent: ent:store
