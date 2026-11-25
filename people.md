@@ -92,8 +92,9 @@ Some of the user's own addresses belong to no connected account: an alias, a for
 old address, their own contact card. Until marked, each shows up as another person.
 
 - **Mark.** A person's profile ⋮ menu has **This is me**, which marks every identity of the person.
-  An identity row on the profile has **This address is mine**, which marks that identity only.
-  Marking is never automatic.
+  An identity row on the profile has **This address is mine**, which marks that identity only; when
+  the person has other identities, the marked one is split off it first (a split like any other),
+  so the rest of the person stays someone else. Marking is never automatic.
 - **What a mark does.** A marked identity counts as the user's own, like an account's login: the
   person holding it is a self person (`is_self`). So it is never in the hub as a person thread,
   never in merge suggestions, never offered in the directory or a new conversation as someone to

@@ -122,4 +122,18 @@ func TestMarkSelf(t *testing.T) {
 	if cands, _ = f.e.SelfCandidates(ctx); len(cands) != 0 {
 		t.Fatalf("dismissed candidate still offered: %+v", cands)
 	}
+
+	// This address is mine on one identity of someone else's person splits it off first.
+	old := mail("alice.old@example.com", "")
+	f.ident("androidcontacts", "acct/bob", "Bob", "email:bob@example.com", "email:alice.old@example.com")
+	f.recompute()
+	if f.personOf(old) != f.personOf(bob) {
+		t.Fatal("the card should group the old address with Bob")
+	}
+	if _, err = f.e.MarkSelf(ctx, nil, []int64{old}); err != nil {
+		t.Fatal(err)
+	}
+	if f.personOf(old) == f.personOf(bob) || !f.person(f.personOf(old)).IsSelf || f.person(f.personOf(bob)).IsSelf {
+		t.Fatalf("split on marking: old %d bob %d", f.personOf(old), f.personOf(bob))
+	}
 }

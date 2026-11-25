@@ -86,10 +86,62 @@ func (e *Engine) MarkSelf(ctx context.Context, personIDs, identityIDs []int64) (
 	if len(refs) == 0 {
 		return nil, errors.New("nothing to mark")
 	}
+	if err = e.splitOffMarked(ctx, all); err != nil {
+		return nil, err
+	}
 	if err = e.setSelfState(ctx, refs, SelfMine); err != nil {
 		return nil, err
 	}
 	return e.recomputeLocked(ctx)
+}
+
+// splitOffMarked splits the identities being marked off any person that also holds identities not
+// being marked, so This address is mine on one row never makes the rest of the person the user.
+func (e *Engine) splitOffMarked(ctx context.Context, ids []int64) error {
+	marking := map[int64]bool{}
+	for _, id := range ids {
+		marking[id] = true
+	}
+	done := map[int64]bool{}
+	for _, id := range ids {
+		p, err := e.personOfIdentity(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) || done[p] {
+			continue
+		} else if err != nil {
+			return err
+		}
+		done[p] = true
+		members, err := e.personIdentityIDs(ctx, p)
+		if err != nil {
+			return err
+		}
+		var off, from []int64
+		for _, m := range members {
+			if marking[m] {
+				off = append(off, m)
+			} else {
+				from = append(from, m)
+			}
+		}
+		if len(off) == 0 || len(from) == 0 {
+			continue
+		}
+		offRefs, err := e.refsOfIdentities(ctx, off)
+		if err != nil {
+			return err
+		}
+		fromRefs, err := e.refsOfIdentities(ctx, from)
+		if err != nil {
+			return err
+		}
+		if err = e.reanchorPins(ctx, offRefs, fromRefs); err != nil {
+			return err
+		}
+		if err = e.appendOp(ctx, OpSplit, OpArgs{Off: offRefs, From: fromRefs}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // MarkSelfRef marks one network/native ID as the user's own, such as an "Is this you?" candidate

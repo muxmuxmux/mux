@@ -304,7 +304,7 @@ data class HubFilter(
     val trackingTypes: List<String> = emptyList(),
 )
 
-private fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
+internal fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
 private fun strings(values: List<String>) = JsonArray(values.map { JsonPrimitive(it) })
 
 suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List<Thread> =
