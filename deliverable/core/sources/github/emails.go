@@ -14,12 +14,12 @@ import (
 const emailsKey = "gh/people/emails"
 
 // addEmailKey records that GitHub linked email to login and makes it the identity's key unless
-// another login has it too.
-func (a *Account) addEmailKey(ctx context.Context, id int64, login, email string) error {
+// another login has it too. It reports whether the email is the identity's key now.
+func (a *Account) addEmailKey(ctx context.Context, id int64, login, email string) (bool, error) {
 	st := a.opts.Store
 	seen := map[string][]string{}
 	if _, err := st.SourceStateJSON(ctx, a.opts.AccountID, emailsKey, &seen); err != nil {
-		return err
+		return false, err
 	}
 	logins := seen[email]
 	if !slices.Contains(logins, login) {
@@ -27,7 +27,7 @@ func (a *Account) addEmailKey(ctx context.Context, id int64, login, email string
 		sort.Strings(logins)
 		seen[email] = logins
 		if err := st.SetSourceStateJSON(ctx, a.opts.AccountID, emailsKey, seen); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if len(logins) > 1 {
@@ -35,16 +35,16 @@ func (a *Account) addEmailKey(ctx context.Context, id int64, login, email string
 		for _, l := range logins {
 			other, _, err := st.EnsureIdentity(ctx, Network, l, "")
 			if err != nil {
-				return err
+				return false, err
 			}
 			if err = st.RemoveIdentityKey(ctx, other, "email", email); err != nil {
-				return err
+				return false, err
 			}
 		}
 		if len(logins) == 2 && logins[0] != logins[1] {
 			a.log.Info().Msg("A GitHub email is linked to two logins; it links neither")
 		}
-		return nil
+		return false, nil
 	}
-	return st.AddIdentityKey(ctx, id, "email", email)
+	return true, st.AddIdentityKey(ctx, id, "email", email)
 }

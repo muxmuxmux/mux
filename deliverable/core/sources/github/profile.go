@@ -104,9 +104,17 @@ func (a *Account) applyProfile(ctx context.Context, p *Profile) error {
 		}
 	}
 	if email := usableEmail(p.Email); email != "" {
-		if err = a.addEmailKey(ctx, id, login, email); err != nil {
+		linked, err := a.addEmailKey(ctx, id, login, email)
+		if err != nil {
 			return err
 		}
+		if linked {
+			a.counted("public emails", 1)
+		} else {
+			a.skipped(SkipShared, 1)
+		}
+	} else if p.Email != "" {
+		a.skipped(SkipNoreply, 1)
 	}
 	var old Profile
 	if err = st.IdentityExtraField(ctx, id, ProfileExtra, &old); err != nil {
@@ -137,12 +145,15 @@ func (a *Account) applyAvatar(ctx context.Context, id int64, p *Profile) error {
 	}
 	data, identicon, err := a.fetchAvatar(ctx, p.AvatarURL)
 	if err != nil {
+		a.skipped("avatar failed", 1)
 		return err
 	}
 	p.Identicon = identicon
 	if identicon {
+		a.skipped(SkipIdenticon, 1)
 		return st.SetIdentityAvatar(ctx, id, "")
 	}
+	a.counted("avatars", 1)
 	uri, err := a.opts.Avatar(ctx, data)
 	if err != nil {
 		return err

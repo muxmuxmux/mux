@@ -52,6 +52,12 @@ data class GitHubPeopleView(
     val pace: List<GitHubPaceStatus> = emptyList(),
     val orgs: List<GitHubPeopleOrg> = emptyList(),
     val missingScopes: List<String> = emptyList(),
+    val index: Int = 0,
+    val total: Int = 0,
+    val wait: String = "",
+    val waitUntil: Long = 0,
+    val current: List<String> = emptyList(),
+    val last: List<String> = emptyList(),
 )
 
 private suspend fun Api.githubPeopleCall(method: String, accountId: String): GitHubPeopleView =
@@ -74,11 +80,18 @@ suspend fun Api.forgetGitHubPeopleOrg(accountId: String, org: String): GitHubPeo
     client.request("github.people.forget_org", buildJsonObject { put("account_id", accountId); put("org", org) })
 
 /** The status line of the people pass (github.md "People settings"). */
-fun githubPeopleStatus(v: GitHubPeopleView): String {
+fun githubPeopleStatus(v: GitHubPeopleView, now: Long = nowMillis()): String {
     if (!v.enabled) return "Waiting for Graph: turn on Graph and its GitHub people source to find the people you work with."
     val parts = mutableListOf<String>()
+    val progress = if (v.total > 0) " ${minOf(v.index, v.total)} of ${v.total}" else ""
     when {
-        v.running -> parts += "Syncing" + if (v.step.isNotBlank()) " (${v.step})" else ""
+        // A pass that waits says why and for how long, so it never looks idle (github.md "Pacing").
+        v.running && v.wait.isNotBlank() -> {
+            val what = if (v.wait.startsWith("GitHub rate budget")) "Waiting for GitHub rate budget" else "Waiting: ${v.wait}"
+            parts += if (v.waitUntil > now) "$what · next step in ${waitWords(v.waitUntil - now)}" else what
+            if (v.step.isNotBlank()) parts += "${v.step}$progress"
+        }
+        v.running -> parts += "Syncing" + if (v.step.isNotBlank()) " (${v.step}$progress)" else ""
         v.lastFinished > 0 -> parts += "Last synced ${friendlyTime(v.lastFinished)}"
         else -> parts += "Not synced yet"
     }
@@ -89,6 +102,16 @@ fun githubPeopleStatus(v: GitHubPeopleView): String {
     return parts.joinToString(" · ")
 }
 
+/** "7m", "45s", "1h 5m": how long until the pass's next step. */
+fun waitWords(ms: Long): String {
+    val s = (ms + 999) / 1000
+    return when {
+        s >= 3600 -> "${s / 3600}h ${(s % 3600 + 59) / 60}m"
+        s >= 60 -> "${(s + 59) / 60}m"
+        else -> "${s}s"
+    }
+}
+
 private val everyChoices = listOf("daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "manual" to "Manual")
 
 /** A GitHub account's People from GitHub block (login-and-health.md "Account settings"). */
@@ -97,6 +120,7 @@ fun GitHubPeopleSection(api: Api, accountId: String) {
     var state by remember { mutableStateOf<GitHubPeopleView?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var forget by remember { mutableStateOf<String?>(null) }
+    var details by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun update(call: suspend () -> GitHubPeopleView) {
         scope.launch {
@@ -114,6 +138,21 @@ fun GitHubPeopleSection(api: Api, accountId: String) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         val s = state ?: run { Text("Loading…", style = MaterialTheme.typography.bodySmall); return@Column }
         Text(githubPeopleStatus(s), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+        // Details: what the running pass has done so far, why it waits, and the last pass's steps.
+        TextButton(onClick = { details = !details }) { Text(if (details) "Hide details" else "Details") }
+        if (details) {
+            if (s.running && s.wait.isNotBlank()) Text("Waiting for: ${s.wait}", style = MaterialTheme.typography.bodySmall)
+            if (s.current.isNotEmpty()) {
+                Text("This pass", style = MaterialTheme.typography.labelMedium)
+                for (line in s.current) Text(line, style = MaterialTheme.typography.bodySmall)
+            }
+            if (s.last.isNotEmpty()) {
+                Text("Last pass", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+                for (line in s.last) Text(line, style = MaterialTheme.typography.bodySmall)
+            }
+            if (s.current.isEmpty() && s.last.isEmpty()) Text("No pass has run yet.", style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { update { api.githubPeople(accountId) } }) { Text("Refresh") }
+        }
         if (s.missingScopes.isNotEmpty()) {
             Text("GitHub needs new permissions (${s.missingScopes.joinToString(", ")}): sign in again to read organizations and teams.",
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

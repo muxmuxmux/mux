@@ -332,7 +332,11 @@ watched.
    [People settings](#people-settings)):
    - **contributors**, `GET /repos/{o}/{r}/contributors` (100 per page, at most 2 pages), with the
      commit count per login. Bots (`[bot]`, `type: "Bot"`) and anonymous contributors are skipped
-     before counting. A repository with more than **100** contributors is **big**;
+     before counting. A repository with more than **100** contributors is **big**. GitHub answers
+     `202 Accepted` while it is still computing a repository's contributors: that answer is neither
+     an error nor "no contributors"; whatever was stored stands, and the repository is asked again
+     at the end of the pass, at least a minute later. If it is still computing then, a short pass
+     is due 15 minutes later. A `204 No Content` is an empty repository, with no contributors;
    - **pull requests** through GraphQL, newest-updated first, stopping at the newest one the last
      pass saw: author, creation time, and the authors of its reviews (approved, changes requested
      or commented). A small repository reads all of them; a big one only those involving the user
@@ -420,8 +424,12 @@ organization is never a node: Graph's nodes are only people. The user's own tie 
 GitHub accounts have a **People from GitHub** block in their account settings (see
 [login-and-health.md](login-and-health.md#account-settings)):
 
-- **Status**: the last finished pass, whether one is running, the people found, and the requests
-  used this hour out of the pass's allowance; "Waiting for Graph" while Graph or the source is off.
+- **Status**: the last finished pass, or the running step with its progress ("reviews 12 of 36"),
+  the people found, and the requests used this hour out of the pass's allowance; "Waiting for
+  Graph" while Graph or the source is off. A pass that waits says so, never looking idle: "Waiting
+  for GitHub rate budget · next step in 7m", or "Waiting: the inbox's GitHub budget is low".
+- **Details**, folded: the running pass's step summaries so far, what it waits for, and the last
+  pass's summary and steps, in the words of the [pass log](#pass-log).
 - **Sync people**: **Daily**, **Weekly** (default), **Monthly** or **Manual**, and **Sync now**,
   which starts a pass at once (still paced).
 - **Include org members who never contributed with you**, off by default.
@@ -440,12 +448,40 @@ GitHub accounts have a **People from GitHub** block in their account settings (s
 - A full pass is due one interval after the last finished one (Daily, Weekly or Monthly), and runs
   whenever the account is connected, Graph and the source are on, and the [pacer](#pacing) has
   budget. **Manual** runs only on **Sync now**. A new account, or the source turned on, starts a
-  pass at once.
+  pass at once, and so does a token that just gained `read:org` and `read:user`.
+- **Sync now** while a pass is running asks for nothing more: the running pass serves it, and the
+  log says so. A settings change never cancels a running pass; it continues with the new settings.
 - The pass is incremental and resumable: every REST read is conditional (ETags; a `304` costs
   nothing), pull request lists stop at the last pass's cursor, profiles and commit emails are not
   read again within their interval, and the pass's progress is saved after every step in the
   account's source state, so a pass that pauses for budget or a restart continues where it stopped.
-- Each step is logged at INFO with its counts (requests, `304`s, people), never logins or names.
+
+### Pass log
+
+The pass logs at INFO what it does, in counts and endpoint kinds only: never a login, name, email,
+repository or organization. Where entries must be correlated, a stable hashed ID stands in for the
+name (the first 8 hex digits of a SHA-256).
+
+- **Per pass:** its start with the trigger (`manual`, `scheduled`, `first_time`, `scope_change` or
+  `retry`), the planned steps, and the budget available for REST and GraphQL (per hour, in the
+  bucket, left in the window); its end with totals: requests, `304`s, people, new and updated
+  people, links (pairs of people the state links, before Graph keeps its nodes), errors, the
+  repositories still to retry, and the duration.
+- **Per step** (repos, contributors, reviews, orgs, identities, profiles, matching, retry; orgs
+  covers teams and members, profiles covers avatars, matching is the commit emails): its start and
+  its end with items in and out, requests and `304`s, waits, counts by kind (contributors, pull
+  requests, reviews, teams, members, avatars, emails, new, updated, removed), errors, and skips by
+  reason: fork, organization off, too many contributors, bot, anonymous, 202 pending, 204 empty,
+  404, 403, needs read:org, single sign-on, identicon, noreply email, unlinked email, shared email.
+  A long step also logs its progress every 10 items or every minute.
+- **Waits:** every pacing wait of 10 seconds or more, with the resource, the reason (the hourly
+  tenth, or the window's tenth) and how much of it is used; shorter waits are summed in the step.
+  A rate limit below a fifth of its hourly limit is logged once per window.
+- **Errors:** every failed request with its HTTP status, its endpoint kind (`repo.contributors`,
+  `org.members`, `graphql`) and the retry plan.
+- **State changes:** a pass queued, already running, paused (with why) and continued, resumed after
+  a restart, and settings changed during a running pass.
+- The pass keeps the same summaries with its state, for the settings' **Details**.
 
 ### Pacing
 
