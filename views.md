@@ -830,12 +830,12 @@ The user pins the chats and groups they care about to the top of the hub.
     tap selects it instead.
   - The strip follows the active profile and rail filter as the rows do: it shows the pinned chats
     among the hub's current rows, and is absent when none is pinned.
-  - The strip is laid out for the width the hub has with the channel rail open: the rail's width
-    is always kept free at its right edge, so opening, closing or sliding the rail never changes
-    how many avatars fit or where they sit. Each pin takes a fixed 72 dp slot.
-  - With more pins than fit, the strip scrolls sideways, with a fade at the edge where more pins
-    are hidden; it never wraps to a second row, so its height never changes and the pins read in
-    one order left to right.
+  - The strip fills the width beside the channel rail, like the rows below it: when the rail opens,
+    closes or widens, the strip narrows or widens with the hub. Its first avatar lines up with the
+    rows' avatars.
+  - With more pins than fit, the strip scrolls sideways, with a subtle fade at its end while more
+    pins are hidden there; it never wraps to a second row, so its height never changes and the pins
+    read in one order left to right.
 - Unpinned rows keep sorting by last activity.
 - A pin belongs to the thread, not to one conversation. A pinned person thread stays pinned when the
   person's identities are merged with another person or split: after a split, the pin stays with

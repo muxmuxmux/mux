@@ -312,8 +312,6 @@ fun HubScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // A wide window shows the rail permanently (views.md "Channel rail").
     val wide = maxWidth >= 600.dp
-    // The whole width, rail included: the pin strip is laid out for it minus the rail (views.md "Pinning").
-    val screenWidth = maxWidth
     // Back leaves search first (the keyboard, then search mode), then closes the rail (views.md).
     val searchClosable = session.searching || (search.open && !searchPinned)
     // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
@@ -564,8 +562,7 @@ fun HubScreen(
                     }
                     LazyColumn(pullable, state = listState) {
                         if (pins.isNotEmpty()) item(key = "pin-strip") {
-                            // Laid out for the hub's width with the rail open, so the rail never reflows it.
-                            PinStrip(pins, api, pinStripWidth(screenWidth),
+                            PinStrip(pins, api,
                                 onOpen = ::openRow,
                                 selecting = selection.active,
                                 isSelected = { it.id in selection },
