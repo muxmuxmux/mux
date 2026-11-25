@@ -30,6 +30,9 @@ fun observeAccountStates(prev: Map<String, SeenState>, accounts: List<Account>, 
  */
 fun accountFailing(acc: Account, seenSince: Long?, now: Long, gphotosSignIn: Boolean = false): Boolean {
     if (acc.network == GPhotosNetwork && gphotosSignIn) return true
+    // Only an account the user added can fail: a bridge installed with no login reports
+    // UNCONFIGURED, which is the network's state, not a broken account.
+    if (acc.state == "UNCONFIGURED" || (acc.bridgeId.isNotEmpty() && acc.loginId.isEmpty())) return false
     return when (healthOf(acc.state).level) {
         HealthLevel.Bad -> true
         HealthLevel.Busy -> seenSince != null && now - seenSince > StuckAmberMs

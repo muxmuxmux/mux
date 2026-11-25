@@ -263,14 +263,16 @@ An account is **failing** when the user has to act for it to work again, followi
 badges of [login-and-health.md](login-and-health.md#account-health):
 
 - its badge is red: logged out, logged out by the network ("log in again" or "sign in again"), in
-  error, not set up, or its access off;
+  error, or its access off;
 - its badge has been amber (connecting, reconnecting or waiting for the network) for more than 30
   minutes without a change, so a connection that stays down is not hidden;
 - it is Google Photos and an export that has not expired has a part waiting for the user to sign in
   again (see [google-photos.md](google-photos.md#surviving-a-restart)).
 
-A short connecting or reconnecting spell, as when the network changes, is not failing, and neither
-is a green or grey badge (IRC paused while most is closed).
+Only an account the user added counts. A network with no account, such as a bridge that is
+installed but never logged in and reports itself not set up, is not failing. A short connecting or
+reconnecting spell, as when the network changes, is not failing, and neither is a green or grey
+badge (IRC paused while most is closed).
 - **Incognito** switches between the user's chosen receipt mode (Incognito or Manual) and Normal
   (see [Incognito](#incognito)). It is the word "Incognito" alone, after the app's incognito icon, a
   figure's hat and glasses, with a check mark at the end while it is on. What the chosen mode does is

@@ -11,9 +11,23 @@ class FailingAccountsTest {
 
     @Test
     fun redBadgesAreFailing() {
-        for (state in listOf("BAD_CREDENTIALS", "LOGGED_OUT", "UNKNOWN_ERROR", "UNCONFIGURED", "CONTACTS_OFF", "ACCESS_OFF")) {
+        for (state in listOf("BAD_CREDENTIALS", "LOGGED_OUT", "UNKNOWN_ERROR", "CONTACTS_OFF", "ACCESS_OFF")) {
             assertTrue(accountFailing(acc("a", state), seenSince = t0, now = t0), state)
         }
+    }
+
+    @Test
+    fun aNetworkWithoutALoginIsNotFailing() {
+        // Google Chat, IRC, LINE and XMPP installed but never logged in report UNCONFIGURED.
+        for (net in listOf("googlechat", "irc", "line", "xmpp")) {
+            val bare = Account(id = "$net:", network = net, state = "UNCONFIGURED", bridgeId = net)
+            assertFalse(accountFailing(bare, seenSince = t0, now = t0 + 86_400_000L), net)
+            assertFalse(accountFailing(bare.copy(state = "UNKNOWN_ERROR"), seenSince = t0, now = t0), net)
+            assertEquals(0, failingAccountCount(listOf(bare), mapOf(bare.id to SeenState("UNCONFIGURED", t0)), t0 + 86_400_000L))
+        }
+        val added = Account(id = "irc:1", network = "irc", state = "BAD_CREDENTIALS", bridgeId = "irc", loginId = "1")
+        assertTrue(accountFailing(added, seenSince = t0, now = t0))
+        assertFalse(accountFailing(added.copy(state = "UNCONFIGURED"), seenSince = t0, now = t0))
     }
 
     @Test
