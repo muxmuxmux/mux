@@ -275,13 +275,44 @@ is a shortcut to the same state as the Settings card, not a second import:
 - Every later monthly export email gets its own bar the same way. A notification when an export
   is ready ("Google Photos export ready — tap to import") is not built yet.
 
+**Parts at once.** A setting, 3 by default (1 to 3): how many parts download side by side. Google
+often limits the speed of each connection, so parts in parallel finish sooner, and the export
+spends less time in which its sign-in or a download address can expire. Each part keeps its own
+resume offset, idle watchdog and retries. Their sidecars go into the index one batch at a time,
+which is idempotent, so a photo in two parts is one row. When Google refuses the sign-in for one
+part (a sign-in page, `401` or `403`), every other part of that export stops too, running or
+queued, and waits for a new sign-in ("Sign in again"); a part handed over again with the same
+refused cookies waits as well, and one handed over after a new sign-in lets the export run again.
+The progress line and the notification sum the parts: "3 parts at once · 1 of 5 done · 66 of
+250 GB · 1,160 photos".
+
 **Wi-Fi only.** A setting, on by default: downloads run only on an unmetered network. On a metered
 network a running download pauses ("Waiting for Wi-Fi") and resumes when the phone is back on
-Wi-Fi. The app tells the core whenever the network changes.
+Wi-Fi. The app tells the core whenever the network changes, with which network is the default
+one: when that changes (lost, regained, or another network), the core drops the part's open
+connection at once and resumes it on the new network by `Range`, rather than waiting on a
+connection the old network left half-open.
 
 **Resuming.** The core keeps each part's progress (bytes read, sidecars read, its state). A
 connection that breaks is retried with backoff (5 s, 15 s, 45 s, 2 min, 5 min); after that the part
-fails, and **Download in most** on the export's card hands it over again. When the server answered the first request with
+fails, and **Download in most** on the export's card hands it over again. A connection on which no
+byte arrives for 60 seconds counts as broken: an idle watchdog cancels the request, so a read on a
+connection left half-open (a phone waking on another network) never waits forever; time spent
+handing bytes to the reader does not count. Connecting, the TLS handshake and the answer's headers
+each have their own limit (30 s, 30 s, 1 min), and an idle HTTP/2 connection is pinged; there is no
+limit on the whole request, which would cut a 50 GB part. A request that failed before any byte
+arrived is asked again with the same `Range`. When the captured download address stops working
+part-way (it can expire during a long part or across a restart), the retry goes through the part's
+own Takeout link, with the same cookies and the `Range` so far. The log has one line when a stall is
+detected, when a retry starts, when the network changed and when the part's own link is used:
+the part's ID, the offset and the attempt, never a URL or a cookie. Every 30 seconds a running part
+writes its byte count, so the progress moves even through a long video that brings no sidecar,
+and logs a heartbeat with the offset and the bytes received since the last one. A media entry of
+1 GB or more is logged as it starts, with its size. A resumed request logs the offset it asked for,
+the answer's status, `Content-Range` and length, and the bytes received in its first 10 seconds.
+When the archive reader, not the network, stops taking bytes for 60 seconds, that is logged as
+the reader being blocked (and waited for), so the log tells which side stopped. A `.tgz` part that
+the app restarted starts again from byte 0, since gzip cannot resume mid-stream. When the server answered the first request with
 `Accept-Ranges: bytes`, a retry asks for the rest with an HTTP `Range` request and the stream
 continues where it stopped; otherwise the part starts again from the beginning, which is safe
 because reading is idempotent (see [Incremental exports](#incremental-exports)). Whether Takeout's
@@ -290,7 +321,11 @@ own (see [Surviving a restart](#surviving-a-restart)).
 
 **Stop, and the app stopping.** **Stop** (in the bar, Settings and the notification) and **Stop
 all** (in the browser) stop every part: the part being read and those waiting. They wait as
-"Stopped" until they are handed over again, and the stored sign-in is deleted. When the app stops
+"Stopped" until they are handed over again, and the stored sign-in is deleted. The parts already
+read stay read, and each stopped part keeps its resume offset (which holds no secret): the export's
+bar then offers **Resume (fast)**, which opens the browser for one sign-in and hands over only the
+parts not yet read; a part stopped half-way carries on from its stored offset, in precision mode
+for a `.zip` (see [Only the sidecars](#only-the-sidecars)). When the app stops
 mid-part, the next start resumes the downloaded parts (see
 [Surviving a restart](#surviving-a-restart)); a part with no stored sign-in is marked "Stopped when
 the app closed; open the export in most again to continue", and a folder part is read again at the
@@ -383,10 +418,54 @@ The reader reads only the JSON sidecars and skips every photo and video without 
   are read. When an entry cannot be read this way, the part fails with "This zip can't be read as a
   stream; download it in a browser and use the watched folder, or switch the export to .tgz" rather
   than spilling to a temporary file. This is the other reason `.tgz` is recommended.
+- **`.zip` from a download that serves ranges**: only the sidecars are fetched (see
+  [Only the sidecars](#only-the-sidecars)).
 - Memory is bounded: one sidecar at a time, plus the names and sizes of the part's media entries
   (to pair them with sidecars) and the part's pending changes, written every 500 sidecars.
 - A sidecar that is not valid JSON, or not a photo sidecar, is skipped and counted. A part that ends
   early (a truncated download) keeps everything read so far and is retried.
+
+## Only the sidecars
+
+The index needs only the JSON sidecars, a few KB each, but a part is mostly photos and videos. A
+`.zip` part from a download whose server serves byte ranges is therefore read in **precision
+mode**, without downloading the media:
+
+1. A small `Range` request for the part's first bytes tells whether ranges are served (a `206`
+   answer with its `Content-Range`), the part's size, and that it is a zip. A part named `.tgz` is
+   streamed at once.
+2. A `Range` request for the tail finds the end of central directory record, and the ZIP64 end
+   record through its locator when the part needs one (parts over 4 GB or with more than 65,535
+   entries do). Another reads the central directory itself (at most 128 MB).
+3. The directory lists every entry with its local header offset, its sizes and its CRC. Media
+   entries give their path and size from there, without a byte of their data, so pairing a
+   sidecar with its media works as before; the photo's identity still comes from the sidecar
+   (title and taken time).
+4. Only the sidecars' byte ranges are fetched. Sidecars less than 64 KB apart share one request,
+   up to 4 MB; three requests run at once, with the same cookies, user agent and account as the
+   download, under the Wi-Fi only rule, each with the same idle watchdog and network-change
+   handling as a stream. Each sidecar is inflated, its CRC checked, and handed to the same parser,
+   in the part's order.
+5. Anything unexpected falls back to reading the whole part as a stream, from where precision
+   mode stopped: a server that answers a `Range` request with `200` (closed unread) or without a
+   matching `Content-Range`, no end record, a multi-disk zip, an encrypted sidecar or one with
+   another compression method, a bad local header or checksum, or a request that keeps failing. A
+   sign-in page, `401` or `403` ends the part waiting for a new sign-in, as a stream would.
+
+Precision mode never parses local headers in sequence, so it does not depend on an entry's sizes
+being in its local header: a stored video written with a data descriptor, which the streaming
+reader has to scan byte by byte for its end, costs nothing here. Its resume point works the same
+way as a stream's: after each batch the next entry's offset is stored, so a restart reads the
+directory again and fetches only the sidecars after it. A part left unfinished by an earlier
+version, streamed part-way, carries on in precision mode from its stored offset; what it already
+wrote stays, and reading a sidecar twice changes nothing.
+
+The progress shows the bytes fetched beside the part's size ("Part 8 of 13 · 110 of 538 GB ·
+11,300 photos · 42 MB fetched"); the position in the part moves the bar. The log has a line when
+precision mode starts (the offset, the part's size, its entries, the sidecars and requests left)
+and, per part, "precision": the sidecars read, the bytes fetched and the part's size, so the saving
+can be checked on a real export. Whether Takeout's download URLs serve ranges is **[unverified]**;
+when they do not, every part is streamed in full as before.
 
 ## The photo index
 
@@ -683,7 +762,7 @@ Settings → People & contacts → **Google Photos**:
 - the export card, when an export email is waiting (see [above](#in-the-app-download-and-read-in-one-stream));
 - the status: last import, photos read, people found, and each part's progress or error, with
   **Stop** while one is read;
-- **Wi-Fi only** (on);
+- **Wi-Fi only** (on) and **Parts at once** (3; tapping cycles 1, 2, 3);
 - the watched folder with **Watch a folder for exports** or **Change**, **Import now** (looks at
   the folder now), **Stop watching**, **Import an export file…**, and **Delete after reading** (off);
 - **Match photos on this phone**, with how many exported photos are on the phone;
@@ -713,8 +792,18 @@ places such as Vienna and Lisbon) and dummy media entries, and check:
 - truncated sidecar names and the `.supplemental-metadata` variants;
 - multi-part exports, with a sidecar and its media in different parts;
 - streamed zips with data descriptors;
+- precision mode, against a fake server that serves a generated zip with incompressible media: the
+  bytes fetched are under 5% of the part and the index is the same as streaming it; a part with
+  more than 65,535 entries and a ZIP64 end record; a server without `Range` falls back to the
+  stream; a part stopped half-way resumes from its stored offset and fetches less, with no
+  duplicate rows; a session that lapses part-way ends it waiting for a new sign-in; ZIP64 sizes and
+  offsets in a central record; and how nearby sidecars share requests;
 - the download path against local fake HTTP servers that require a cookie: a cut resumed by
-  `Range`, a server that ignores `Range` (the part starts again), expired links (404 and 410), a
+  `Range`, a body that goes quiet mid-way without closing (dropped by the idle watchdog and resumed
+  by `Range`), a change of network mid-body (resumed at once by `Range`), a captured address that
+  expires mid-part (resumed through the part's own link with its `Range`), three parts downloaded
+  side by side, each cut and resumed by `Range` on its own, Parts at once set to 1 reading one part
+  after another, and one part's refused sign-in pausing the export's other parts, a server that ignores `Range` (the part starts again), expired links (404 and 410), a
   part that keeps failing while the next part still works, Stop and start again, Wi-Fi lost
   mid-part with Wi-Fi only on, and an app restart mid-part, each with no duplicate rows; and that
   the download writes no file;

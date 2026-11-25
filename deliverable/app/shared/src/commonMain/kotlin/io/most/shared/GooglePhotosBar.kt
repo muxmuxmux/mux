@@ -93,6 +93,15 @@ fun exportBar(e: GPhotosExport, parts: List<GPhotosPart>, stats: GPhotosStats): 
     }
 }
 
+/**
+ * Whether export [e]'s unfinished parts were all stopped by the user or wait for a sign-in: the bar
+ * offers Resume (fast), which signs in once and reads only those parts, from where they stopped.
+ */
+fun stoppedOnly(e: GPhotosExport, parts: List<GPhotosPart>): Boolean {
+    val open = parts.filter { it.exportId == e.id && it.state != "done" }
+    return open.isNotEmpty() && open.all { (it.state == "queued" && it.error.isNotBlank()) || it.state == "sign_in" }
+}
+
 /** The export whose email is in conversation [conversationIds], if any. */
 fun exportOf(status: GPhotosStatus?, conversationIds: Collection<Long>): GPhotosExport? =
     status?.exports?.firstOrNull { it.conversationId != 0L && it.conversationId in conversationIds }
@@ -135,7 +144,7 @@ fun GPhotosExportBar(api: Api, conversationId: Long, modifier: Modifier = Modifi
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when (bar.kind) {
                     ExportBarKind.Ready -> if (canOpen) Button(onClick = { signIn = true }) { Text("Download in most") }
-                    ExportBarKind.Failed -> if (canOpen) Button(onClick = { signIn = true }) { Text("Retry") }
+                    ExportBarKind.Failed -> if (canOpen) Button(onClick = { signIn = true }) { Text(if (stoppedOnly(e, s.parts)) "Resume (fast)" else "Retry") }
                     ExportBarKind.Downloading -> TextButton(onClick = {
                         scope.launch { try { api.gphotosCancel() } catch (x: Exception) { x.rethrowCancellation() } }
                     }) { Text("Stop") }

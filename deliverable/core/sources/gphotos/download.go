@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"most/core/store"
@@ -27,13 +29,27 @@ var (
 	ErrExpired = errors.New("The download link has expired; ask Takeout for a new export")
 	errNoRange = errors.New("The server can't resume this download")
 	errMetered = errors.New("metered network")
-	errStop    = errors.New("reader stopped")
-	errRestart = errors.New("restart")
+	// errStalled is a connection on which no byte arrived for stallTimeout: a connection failure.
+	errStalled = errors.New("no data")
+	// errNetChanged is a connection dropped because the phone changed networks.
+	errNetChanged = errors.New("network changed")
+	errStop       = errors.New("reader stopped")
+	errRestart    = errors.New("restart")
 )
 
-// stallTimeout is how long a download may go without a byte before its connection is dropped and
-// retried.
-var stallTimeout = 2 * time.Minute
+// stallTimeout is how long a download may go without a byte from the network before its
+// connection is dropped and retried (google-photos.md "Resuming"). A phone that wakes on another
+// network can leave a connection half-open, where a read would otherwise wait forever.
+var stallTimeout = 60 * time.Second
+
+// newTransport is a download's HTTP transport: bounded dial, TLS and header waits, HTTP/2 pings on
+// an idle connection, and no limit on the whole request, which would cut a 50 GB part.
+func newTransport() *http.Transport {
+	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 15 * time.Second}
+	return &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: dialer.DialContext, ForceAttemptHTTP2: true,
+		TLSHandshakeTimeout: 30 * time.Second, ResponseHeaderTimeout: time.Minute, IdleConnTimeout: 90 * time.Second,
+		HTTP2: &http.HTTP2Config{SendPingTimeout: 30 * time.Second, PingTimeout: 15 * time.Second}}
+}
 
 // DefaultBackoff is the wait before each retry of a broken connection.
 var DefaultBackoff = []time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, 2 * time.Minute, 5 * time.Minute}
@@ -63,10 +79,20 @@ type NetState struct {
 	mu      sync.Mutex
 	metered bool
 	changed chan struct{}
+	// network is the app's name for the default network ("" when there is none); moved is closed
+	// when it changes, so a download drops its connection and resumes on the new one.
+	network string
+	moved   chan struct{}
 }
 
 // Set records the network's state and wakes waiting downloads.
 func (n *NetState) Set(metered bool) {
+	n.SetNetwork(metered, n.Network())
+}
+
+// SetNetwork records the network's state and which network it is. A change of network (lost,
+// regained, or another one) ends the downloads' open connections, which resume by Range.
+func (n *NetState) SetNetwork(metered bool, network string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.metered = metered
@@ -74,6 +100,30 @@ func (n *NetState) Set(metered bool) {
 		close(n.changed)
 		n.changed = nil
 	}
+	if network != n.network {
+		n.network = network
+		if n.moved != nil {
+			close(n.moved)
+			n.moved = nil
+		}
+	}
+}
+
+// Network is the current network's name.
+func (n *NetState) Network() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.network
+}
+
+// Moved is closed when the network changes.
+func (n *NetState) Moved() <-chan struct{} {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.moved == nil {
+		n.moved = make(chan struct{})
+	}
+	return n.moved
 }
 
 // Metered reports the network's state.
@@ -115,7 +165,28 @@ type Downloader struct {
 	Now      func() time.Time
 	// Progress, when set, gets the part as it changes.
 	Progress func(*Part)
+	// Note, when set, logs what a download does beyond its end line: a stall, a retry, a resume's
+	// answer, the reader falling behind, a large entry, and a heartbeat. Numbers only: never a URL,
+	// a cookie or a name.
+	Note func(event string, partID int64, fields map[string]int64)
 }
+
+func (d *Downloader) note(event string, partID, offset int64, attempt int) {
+	d.noteFields(event, partID, map[string]int64{"offset": offset, "attempt": int64(attempt)})
+}
+
+func (d *Downloader) noteFields(event string, partID int64, fields map[string]int64) {
+	if d.Note != nil {
+		d.Note(event, partID, fields)
+	}
+}
+
+// heartbeat is how often a download writes its byte count (so the progress moves between batches
+// of sidecars, across a long video) and logs a line with what arrived.
+var heartbeat = 30 * time.Second
+
+// largeEntry is the size from which an archive entry is logged as it starts.
+const largeEntry = 1 << 30
 
 func (d *Downloader) now() time.Time {
 	if d.Now != nil {
@@ -209,7 +280,9 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 	}
 	transport := d.Transport
 	if transport == nil {
-		transport = &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: time.Minute, TLSHandshakeTimeout: 30 * time.Second}
+		t := newTransport()
+		defer t.CloseIdleConnections()
+		transport = t
 	}
 	client := &http.Client{Jar: jar, Transport: transport}
 	// The part's state is written even once the download is cancelled, so Stop leaves it "Stopped".
@@ -233,6 +306,45 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 	if start > 0 {
 		baseSidecars, basePhotos = p.Sidecars, p.Photos
 	}
+	// Precision mode: a .zip part whose server serves ranges is read by fetching only its sidecars
+	// (google-photos.md "Only the sidecars"), from the entry it stopped at; otherwise, or when its
+	// layout is not understood, it is streamed in full from where that stopped.
+	rc := &rangeClient{client: client, req: req, backoff: backoff, net: d.Net}
+	rr, handled, rerr := d.readByRanges(ctx, rc, p, start, baseSidecars, basePhotos, save, saveCtx)
+	p.Fetched = rc.fetched.Load()
+	if handled {
+		var c Counts
+		if rr != nil {
+			c = rr.counts
+		}
+		err := rerr
+		if err == nil && rr != nil {
+			err = rr.w.PairCut(ctx)
+		}
+		finish(p, c, err, d.now().UnixMilli())
+		p.Sidecars, p.Photos = baseSidecars+p.Sidecars, basePhotos+p.Photos
+		if p.State == StateDone {
+			p.Bytes = p.Size
+		}
+		if errors.Is(err, ErrSignIn) {
+			p.State = StateSignIn
+		}
+		if p.State == StateDone || p.State == StateFailed || p.State == StateSignIn {
+			setResume(saveCtx, db, p.ID, 0)
+		}
+		save()
+		d.noteFields("precision", p.ID, map[string]int64{"sidecars": int64(p.Sidecars), "fetched": p.Fetched, "size": p.Size})
+		return p, c, err
+	}
+	if rr != nil {
+		counts.add(rr.counts)
+		if start = ResumeOffset(saveCtx, d.Store, p.ID); start > 0 {
+			baseSidecars, basePhotos = p.Sidecars, p.Photos
+		}
+		d.noteFields("precision_fallback", p.ID, map[string]int64{"offset": start, "fetched": p.Fetched})
+	}
+	p.Mode = ModeStream
+	streamed := p.Fetched
 	for {
 		if start == 0 {
 			baseSidecars, basePhotos = 0, 0
@@ -241,6 +353,30 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 		save()
 		pr, pw := io.Pipe()
 		r := &reader{w: NewWriter(d.Store, d.Now), ctx: ctx}
+		// live is the stream offset as it arrives, read by the heartbeat.
+		var live atomic.Int64
+		live.Store(start)
+		beatDone := make(chan struct{})
+		go func(id int64) {
+			t := time.NewTicker(heartbeat)
+			defer t.Stop()
+			last := live.Load()
+			for {
+				select {
+				case <-beatDone:
+					return
+				case <-t.C:
+					now := live.Load()
+					_, _ = db.ExecContext(saveCtx, `UPDATE most_gphotos_part SET bytes = ? WHERE id = ? AND state IN (?, ?)`,
+						now, id, StateReading, StateWaiting)
+					if d.Progress != nil {
+						d.Progress(nil)
+					}
+					d.noteFields("heartbeat", id, map[string]int64{"offset": now, "received": now - last})
+					last = now
+				}
+			}
+		}(p.ID)
 		// The resume point is the zip entry being read when a batch was written: everything before
 		// it is in the index. Both callbacks run on the reading goroutine.
 		base, boundary := start, start
@@ -251,6 +387,15 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 		}
 		visitor := r.visitor()
 		visitor.Boundary = func(off int64) { boundary = base + off }
+		// A large media entry is logged as it starts: reading through it moves no sidecar count.
+		if media := visitor.Media; media != nil {
+			visitor.Media = func(path string, size int64) {
+				if size >= largeEntry {
+					d.noteFields("large_entry", p.ID, map[string]int64{"size": size, "offset": live.Load()})
+				}
+				media(path, size)
+			}
+		}
 		parsed := make(chan error, 1)
 		go func() {
 			err := ReadStream(pr, visitor)
@@ -276,9 +421,16 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 				p.State, p.Error = StateReading, ""
 				save()
 			}
-			err := d.fetch(ctx, client, req, offset, &rangeOK, pw, func(n int64) {
+			// A request that failed before any byte arrived is simply asked again, with the same
+			// Range: nothing was read, so nothing needs to start over.
+			before := offset
+			fx := fetchNotes{partID: p.ID, note: d.noteFields}
+			err := d.fetch(ctx, client, req, offset, &rangeOK, pw, fx, func(n int64) {
 				offset += n
 				p.Bytes = offset
+				live.Store(offset)
+				streamed += n
+				p.Fetched = streamed
 			}, func(size int64) {
 				// The browser may not know the size; the server's length gives the progress.
 				if p.Size <= 0 {
@@ -297,9 +449,20 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 				}
 				continue
 			}
-			if (errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired)) && offset == start && req.SourceURL != "" && req.SourceURL != req.URL {
-				// The captured address no longer works: the part's own link, with the same cookies.
+			if (errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired)) && req.SourceURL != "" && req.SourceURL != req.URL {
+				// The captured address no longer works (it may have expired during a long part, or
+				// across a restart): the part's own link, with the same cookies and the Range so far.
 				req.URL, req.SourceURL = req.SourceURL, ""
+				d.note("source_link", p.ID, offset, fails)
+				continue
+			}
+			if errors.Is(err, errNetChanged) && ctx.Err() == nil {
+				// Another network: resume at once on it, by Range when the server serves ranges.
+				if !rangeOK && offset > before {
+					fetchErr = errRestart
+					break
+				}
+				d.note("network_changed", p.ID, offset, fails)
 				continue
 			}
 			if errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired) || ctx.Err() != nil {
@@ -309,16 +472,20 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 				fetchErr = err
 				break
 			}
+			if errors.Is(err, errStalled) {
+				d.note("stalled", p.ID, offset, fails)
+			}
 			fails++
 			p.Attempts = fails
 			if fails > len(backoff) {
 				fetchErr = err
 				break
 			}
-			if !rangeOK || errors.Is(err, errNoRange) {
+			if errors.Is(err, errNoRange) || (!rangeOK && offset > before) {
 				fetchErr = errRestart
 				break
 			}
+			d.note("retry", p.ID, offset, fails)
 			p.State, p.Error = StateWaiting, "Connection lost; retrying"
 			save()
 			if !sleep(ctx, backoff[fails-1]) {
@@ -326,6 +493,7 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 				break
 			}
 		}
+		close(beatDone)
 		if fetchErr != nil {
 			pw.CloseWithError(fetchErr)
 		} else {
@@ -369,11 +537,67 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 // fetch requests the part from offset and copies the body into w. It reports errStop when the
 // reader stopped taking bytes (it finished or failed), and errMetered when the network became
 // metered with Wi-Fi only on.
-func (d *Downloader) fetch(ctx context.Context, client *http.Client, req Request, offset int64, rangeOK *bool, w io.Writer, read func(int64), sized func(int64)) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stall := time.AfterFunc(stallTimeout, cancel)
+// fetchNotes is what a request logs: its part and the logger.
+type fetchNotes struct {
+	partID int64
+	note   func(event string, partID int64, fields map[string]int64)
+}
+
+func (f fetchNotes) log(event string, fields map[string]int64) {
+	if f.note != nil {
+		f.note(event, f.partID, fields)
+	}
+}
+
+func (d *Downloader) fetch(ctx context.Context, client *http.Client, req Request, offset int64, rangeOK *bool, w io.Writer, fx fetchNotes, read func(int64), sized func(int64)) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var received atomic.Int64
+	// The idle watchdog: no byte from the network for stallTimeout cancels the request, which
+	// unblocks a read on a half-open connection. Time spent handing bytes to the reader does not
+	// count: a slow reader is not a dead connection.
+	var body io.Closer
+	var mu sync.Mutex
+	writing := false
+	var stall *time.Timer
+	stall = time.AfterFunc(stallTimeout, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if writing {
+			// The network is not the one waiting: the archive reader has not taken the last bytes
+			// for stallTimeout. Logged, and waited for; a slow reader is not a dead connection.
+			fx.log("reader_blocked", map[string]int64{"offset": offset + received.Load()})
+			stall.Reset(stallTimeout)
+			return
+		}
+		cancel(errStalled)
+		if body != nil {
+			_ = body.Close()
+		}
+	})
 	defer stall.Stop()
+	if d.Net != nil {
+		moved := d.Net.Moved()
+		go func() {
+			select {
+			case <-moved:
+				cancel(errNetChanged)
+				mu.Lock()
+				if body != nil {
+					_ = body.Close()
+				}
+				mu.Unlock()
+			case <-ctx.Done():
+			}
+		}()
+	}
+	// A cancelled request reports why: no data, another network, or the caller's own cancel.
+	why := func(err error) error {
+		if c := context.Cause(ctx); c != nil && (errors.Is(c, errStalled) || errors.Is(c, errNetChanged)) {
+			return c
+		}
+		return err
+	}
 	hr, err := http.NewRequestWithContext(ctx, http.MethodGet, req.URL, nil)
 	if err != nil {
 		return ErrExpired
@@ -386,9 +610,20 @@ func (d *Downloader) fetch(ctx context.Context, client *http.Client, req Request
 	}
 	resp, err := client.Do(hr)
 	if err != nil {
-		return err
+		return why(err)
 	}
 	defer resp.Body.Close()
+	mu.Lock()
+	body = resp.Body
+	mu.Unlock()
+	// A resumed request logs its answer, and what arrived in its first 10 seconds.
+	if offset > 0 {
+		first, last, total, _ := contentRangeOf(resp.Header.Get("Content-Range"))
+		fx.log("resume", map[string]int64{"offset": offset, "status": int64(resp.StatusCode), "range_first": first,
+			"range_last": last, "range_total": total, "length": resp.ContentLength})
+		tenS := time.AfterFunc(10*time.Second, func() { fx.log("resume_10s", map[string]int64{"offset": offset, "received": received.Load()}) })
+		defer tenS.Stop()
+	}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return ErrSignIn
@@ -417,23 +652,56 @@ func (d *Downloader) fetch(ctx context.Context, client *http.Client, req Request
 	buf := make([]byte, 64<<10)
 	for {
 		n, rerr := resp.Body.Read(buf)
+		received.Add(int64(n))
+		mu.Lock()
 		stall.Reset(stallTimeout)
+		writing = true
+		mu.Unlock()
 		if n > 0 {
-			if _, werr := w.Write(buf[:n]); werr != nil {
+			_, werr := w.Write(buf[:n])
+			if werr != nil {
 				return errStop
 			}
 			read(int64(n))
 		}
+		mu.Lock()
+		writing = false
+		stall.Reset(stallTimeout)
+		mu.Unlock()
 		if rerr == io.EOF {
+			if c := context.Cause(ctx); c != nil && (errors.Is(c, errStalled) || errors.Is(c, errNetChanged)) {
+				return c
+			}
 			return nil
 		}
 		if rerr != nil {
-			return rerr
+			return why(rerr)
 		}
 		if d.WifiOnly != nil && d.WifiOnly() && d.Net != nil && d.Net.Metered() {
 			return errMetered
 		}
 	}
+}
+
+// contentRangeOf parses "bytes first-last/total"; -1 for what is missing.
+func contentRangeOf(h string) (first, last, total int64, ok bool) {
+	first, last, total = -1, -1, -1
+	rest, found := strings.CutPrefix(h, "bytes ")
+	if !found {
+		return first, last, total, false
+	}
+	span, size, _ := strings.Cut(rest, "/")
+	a, b, _ := strings.Cut(span, "-")
+	if v, err := strconv.ParseInt(a, 10, 64); err == nil {
+		first = v
+	}
+	if v, err := strconv.ParseInt(b, 10, 64); err == nil {
+		last = v
+	}
+	if v, err := strconv.ParseInt(size, 10, 64); err == nil {
+		total = v
+	}
+	return first, last, total, first >= 0
 }
 
 func sleep(ctx context.Context, d time.Duration) bool {

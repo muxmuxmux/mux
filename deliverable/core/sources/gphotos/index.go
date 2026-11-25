@@ -8,6 +8,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"most/core/graph/geo"
@@ -118,6 +119,9 @@ type media struct {
 // index with the same taken time, place and people is unchanged; otherwise its row and tags are
 // replaced, which is how a "new and updated" export updates it.
 func (w *Writer) Apply(ctx context.Context, sidecars []Sidecar, medias []media) (Counts, error) {
+	// Parts read at once write their batches one after another; each is idempotent.
+	applyMu.Lock()
+	defer applyMu.Unlock()
 	var c Counts
 	tx, err := w.st.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -240,7 +244,12 @@ func (w *Writer) Apply(ctx context.Context, sidecars []Sidecar, medias []media) 
 
 // PairCut gives photos whose sidecar name was cut short the size of the one media entry in their
 // folder whose name starts with the cut name. It runs once a part is read.
+// applyMu serializes the index's writes across parts read at once.
+var applyMu sync.Mutex
+
 func (w *Writer) PairCut(ctx context.Context) error {
+	applyMu.Lock()
+	defer applyMu.Unlock()
 	rows, err := w.st.DB.QueryContext(ctx, `SELECT id, media_path FROM most_gphotos_photo WHERE size = 0 AND media_path <> ''`)
 	if err != nil {
 		return err
@@ -279,6 +288,9 @@ func (w *Writer) PairCut(ctx context.Context) error {
 // Forget deletes the photo index, the parts' progress and the Google Photos identities'
 // provenance; identities nobody merged are then removed.
 func Forget(ctx context.Context, st *store.Store) error {
+	if _, err := st.DB.ExecContext(ctx, `DELETE FROM most_pref WHERE scope = ?`, fetchedScope); err != nil {
+		return err
+	}
 	for _, q := range []string{`DELETE FROM most_gphotos_tag`, `DELETE FROM most_gphotos_photo`, `DELETE FROM most_gphotos_media`,
 		`DELETE FROM most_gphotos_resume`, `DELETE FROM most_gphotos_takeout`, `DELETE FROM most_gphotos_part`} {
 		if _, err := st.DB.ExecContext(ctx, q); err != nil {
