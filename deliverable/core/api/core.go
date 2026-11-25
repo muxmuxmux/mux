@@ -61,6 +61,8 @@ type Config struct {
 	// time.Now and time.Local.
 	Now      func() time.Time `json:"-"`
 	Location *time.Location   `json:"-"`
+	// SendScheduled stands in for sending a scheduled message in tests; nil sends it.
+	SendScheduled func(convID int64, text, replyTo string) (*store.Item, error) `json:"-"`
 }
 
 // now is the core's clock (Config.Now in tests).
