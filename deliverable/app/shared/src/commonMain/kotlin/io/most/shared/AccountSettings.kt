@@ -408,6 +408,22 @@ fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTel
                         })
                     }
                 }
+                "googlechat" -> {
+                    Section("Session")
+                    Text(
+                        "Google Chat runs on your Google account's own session, kept only on this device. To end it, " +
+                            "remove the account here, or sign out of the session in your Google Account under " +
+                            "Security, Your devices.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Section("Sync")
+                    Text(
+                        "To keep traffic close to a person's, most loads the 10 most recent chats at sign-in and up to " +
+                            "20 messages of history in each, never sends anything by itself, and never includes Google " +
+                            "Chat in broadcasts.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 "telegram" -> {
                     Section("Connection")
                     Text(

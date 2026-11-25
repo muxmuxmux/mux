@@ -80,7 +80,7 @@ object Notifications {
     const val ACTION_MARK_READ = "io.most.app.MARK_READ"
     private const val MAX_LINES = 7
     private const val AVATAR_PX = 128
-    private val knownNetworks = listOf("whatsapp", "telegram", "messenger", "gmessages", "linkedin", "slack", "reddit", "signal", "discord", "instagram", "x", "irc", "line", "matrix", "xmpp", "bonjour")
+    private val knownNetworks = listOf("whatsapp", "telegram", "messenger", "gmessages", "linkedin", "slack", "reddit", "signal", "discord", "instagram", "x", "irc", "line", "googlechat", "matrix", "xmpp", "bonjour")
 
     /** Whether MainActivity is in the foreground. */
     @Volatile

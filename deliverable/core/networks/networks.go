@@ -12,6 +12,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
 	"maunium.net/go/mautrix/event"
 	"most/core/directory"
+	"most/core/secrets"
 )
 
 // Settings holds the user-provided values some networks need.
@@ -41,6 +42,9 @@ type Settings struct {
 	// MatrixPickleKey reads the key of Matrix's encryption store from the core's secret store. The
 	// core sets it; it is never saved with the settings.
 	MatrixPickleKey func() ([]byte, error) `json:"-"`
+	// Secrets is the core's secret store, for connectors that keep their logins' secrets there
+	// (data-model.md "Secrets"). The core sets it; it is never saved with the settings.
+	Secrets secrets.Store `json:"-"`
 	// The receipt policy (chat-networks.md "Incognito"). Incognito is the hub's quick toggle: on, it
 	// applies ReceiptMode ("never", the default, or "manual"); off is Normal.
 	Incognito           bool              `json:"incognito,omitempty"`

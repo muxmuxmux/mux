@@ -110,7 +110,7 @@ Android background execution:
 | X DMs | mautrix-twitter (XChat E2EE supported) | Cookies / password | No | Med | Medium | Pure Go |
 | iMessage | macOS: **beeper/platform-imessage** (Swift, **MIT**, chat.db + Accessibility) or BlueBubbles | Your Mac | n/a | Low on your own Mac | Medium | **Mac only.** No-Mac routes (rustpush/OpenBubbles, SSPL) are fragile and risky |
 | Google Voice | mautrix-gvoice | Cookies | No | Low-Med | Medium | ❌ needs Electron |
-| Google Chat | mautrix-googlechat (Python, stale); community Go port pre-alpha | Cookies (full Google session) | No | **High**: the session is the main Google account | High | ❌ not built (chat-networks.md) |
+| Google Chat | Deniel9204/mautrix-googlechat (community Go bridgev2 port, pre-alpha, AGPL); mautrix's own is stale Python | Cookies (full Google session) | No | **High**: the session is the whole Google account | High | ✅ built at the user's request; cookies only in the secret store (chat-networks.md) |
 | Teams | beeper/teams (personal accounts only) | Device code | No | Low | Unknown | Pure Go |
 | LINE | beeper/line (MIT) | Email/QR, **single session** | No | Med **[unverified]** | New | Go |
 
