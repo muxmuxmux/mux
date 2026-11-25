@@ -153,8 +153,9 @@ accounts; for Global, the accounts no custom profile claims; every account for E
 - `SearchUsers` on WhatsApp (local), Telegram, Messenger, Instagram (on the strict default limits),
   LinkedIn and Slack;
 - `ResolveIdentifier` when the query is a complete identifier: an international phone number
-  (WhatsApp, Telegram, Google Messages), a Telegram `@username` or `t.me/` link, or an email address
-  (Slack, Google Messages).
+  (WhatsApp, Telegram, Google Messages, Signal, see
+  [Signal contact discovery](#signal-contact-discovery)), a Telegram `@username` or `t.me/` link, or
+  an email address (Slack, Google Messages).
 - Each request obeys its network's minimum length, debounce, per-minute cap and daily budget. A
   request whose query changed before it answered is cancelled. A query that extends one asked in the
   last 5 minutes filters the cached results instead of asking again.
@@ -165,6 +166,30 @@ accounts; for Global, the accounts no custom profile claims; every account for E
   locally; a tapped result becomes `lookup`.
 - Live search runs only in search fields, only for networks the user is logged in to, and never for
   message-text search. **Search networks while typing** (on by default) turns it off everywhere.
+
+### Signal contact discovery
+
+Signal finds out whether a phone number has a Signal account through its contact discovery service
+(CDSI). `most` asks it for one number at a time, only when the user asks: a tapped **Message on
+Signal** for a scanned number (see [views.md](views.md#connect)), or a complete phone number typed
+in a search field. It never sends the address book, a directory pass or any batch of numbers.
+
+- **How it works.** The connector first looks the number up among the Signal contacts the device
+  already synced; only when it is not there does signalmeow (the library inside the pinned
+  mautrix-signal) open a websocket to `cdsi.signal.org` and send the number, encrypted, to a
+  service running in a secure enclave whose code the client checks by its attestation before
+  sending. Signal states that this design keeps the numbers queried hidden from Signal's own
+  servers; `most` relies on that claim and has not verified it. The answer is the account's IDs
+  (ACI and PNI) or nothing.
+- **Privacy.** A lookup reveals to Signal's service that this account asked about the number (the
+  request is authenticated with the account's credentials), and a found number's account is saved
+  as a Signal contact on the device. A number not on Signal leaves nothing behind.
+- **Rate limits.** Signal meters lookups per account and answers an over-limit request by closing
+  the connection with code 4008 and a wait. `most` adds its own limits on top: at most 10 lookups a
+  day per Signal account, at least 30 seconds apart. A rate-limit answer puts the account into the
+  usual backoff (see [Rate limits](#rate-limits)), and **Message on Signal** says so.
+- **Result.** A registered number starts the 1:1 and opens it. Otherwise the card says **Not on
+  Signal**.
 
 ### Results
 

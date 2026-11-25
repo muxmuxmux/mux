@@ -309,7 +309,7 @@ private fun ReachOptions(d: PersonDetail, busy: Boolean, onOpen: (PersonChannel)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                 NetworkIcon(o.network, 16)
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                    Text(networkLabel(o.network) + if (o.available) " · no conversation yet" else "")
+                    Text(networkWithAccount(LocalAccounts.current, o.network, o.accountId) + if (o.available) " · no conversation yet" else "")
                     Text(if (o.available) o.known.ifBlank { o.handle } else o.reason, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

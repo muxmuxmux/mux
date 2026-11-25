@@ -207,15 +207,17 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 val callee by produceState<PersonDetail?>(null, dmPerson) {
                     value = dmPerson?.let { id -> runCatching { api.person(id) }.getOrNull() }
                 }
-                callee?.let { pd ->
-                    CallButton(pd.displayName, remember(pd.identities, conv?.network) { callOptions(pd.identities, conv?.network.orEmpty()) })
-                }
-                // Pin and Unpin live in the "…" menu (views.md "Pinning"); email threads keep the
-                // button, as their menu is the email actions.
                 // Open in <Network>: the chat or email thread in its own app (views.md "Open in app").
                 val openInApp = conv?.let { c ->
                     openInAppEntries(listOf(OpenInAppSource(c.network, c.accountId, c.lastActivityTs, features.openUrl)))
                 }.orEmpty()
+                callee?.let { pd ->
+                    CallButton(pd.displayName, remember(pd.identities, conv?.network, openInApp) {
+                        callOptions(pd.identities, conv?.network.orEmpty(), chatLinks = openInApp)
+                    })
+                }
+                // Pin and Unpin live in the "…" menu (views.md "Pinning"); email threads keep the
+                // button, as their menu is the email actions.
                 val openUrl = rememberUrlOpener { error = it }
                 if (conv?.kind == "email_thread" || conv?.network == "github") ThreadPinButton(api, conversationId)
                 else ThreadMenuButton(api, conversationId = conversationId,

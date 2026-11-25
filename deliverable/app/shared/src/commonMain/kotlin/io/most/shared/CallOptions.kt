@@ -42,15 +42,40 @@ data class CallOption(
 /** The apps whose chat a Call option opens, in the order the options list them. */
 private val callApps = listOf("whatsapp", "signal", "telegram", "messenger")
 
+/** The line under an option that only opens the chat, whose header calls in one tap (views.md "Call"). */
+const val OpenChatToCall = "Open chat in app to call"
+
+/** Networks whose chat link comes from the person's identity, in the order the options list them. */
+private val chatCallApps = listOf("instagram", "matrix", "slack")
+
+/** Networks whose chat link is a 1:1 chat's Open in app link from the core. */
+private val chatLinkCallApps = listOf("discord", "x")
+
+/** The link that opens the chat with a person on a [chatCallApps] network, or null without one. */
+private fun chatCallLink(network: String, ii: IdentityInfo): String? {
+    val user = ii.username.trim().removePrefix("@")
+    val id = ii.nativeId.trim()
+    return when (network) {
+        "instagram" -> user.takeIf { it.isNotEmpty() && it.all { c -> c.isLetterOrDigit() || c == '.' || c == '_' } }?.let { "https://ig.me/m/$it" }
+        "matrix" -> matrixId(id).ifBlank { matrixId(user) }.takeIf { it.isNotEmpty() }?.let { matrixLink(it) }
+        // A Slack ghost is "<team>-<user>", lowercased by the connector; Slack's IDs are upper case.
+        "slack" -> id.split('-').takeIf { p -> p.size == 2 && p.all { s -> s.isNotEmpty() && s.all { it.isLetterOrDigit() } } }
+            ?.let { (team, u) -> "slack://user?team=${team.uppercase()}&id=${u.uppercase()}" }
+        else -> null
+    }
+}
+
 /** The networks whose 1:1 channel view puts the phone's numbers first. */
 private val phoneNetworks = setOf("phone", "gmessages", "sms", PhoneNetwork)
 
 /**
  * Every way to call a person with these [identities] (views.md "Call"): each phone number once,
- * for the dialer, then the chat in WhatsApp, Signal, Telegram and Messenger. The options of
- * [preferNetwork] (a 1:1 channel view's network) come first.
+ * for the dialer, then the chat in WhatsApp, Signal, Telegram and Messenger, then "Open chat in app
+ * to call" on Instagram, Matrix and Slack from the identities, and on Discord and X from
+ * [chatLinks], the person's 1:1 chats' Open in app links. The options of [preferNetwork] (a 1:1
+ * channel view's network) come first.
  */
-fun callOptions(identities: List<IdentityInfo>, preferNetwork: String = ""): List<CallOption> {
+fun callOptions(identities: List<IdentityInfo>, preferNetwork: String = "", chatLinks: List<OpenInAppEntry> = emptyList()): List<CallOption> {
     val phones = mutableListOf<CallOption>()
     val seenNumbers = mutableSetOf<String>()
     for (ii in identities) {
@@ -68,6 +93,19 @@ fun callOptions(identities: List<IdentityInfo>, preferNetwork: String = ""): Lis
             val link = callLink(network, phone, ii.username, ii.nativeId) ?: continue
             if (apps.any { it.link == link }) continue
             apps += CallOption(network, networkLabel(network), callHandle(ii, phone), link = link)
+        }
+    }
+    for (network in chatCallApps) {
+        for (ii in identities.filter { it.network == network }) {
+            val link = chatCallLink(network, ii) ?: continue
+            if (apps.any { it.link == link }) continue
+            apps += CallOption(network, networkLabel(network), OpenChatToCall, link = link)
+        }
+    }
+    for (network in chatLinkCallApps) {
+        for (e in chatLinks.filter { it.network == network && it.url.startsWith("https://") }) {
+            if (apps.any { it.link == e.url }) continue
+            apps += CallOption(network, networkLabel(network), OpenChatToCall, link = e.url)
         }
     }
     val all = phones + apps

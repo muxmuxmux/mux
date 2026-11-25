@@ -33,6 +33,7 @@ the user's tap; a request without a Decline call has **Open in app** for it.
 | Reddit | Chat requests | Yes: Matrix invites in the chat sync; `most` keeps the inviter and the room's name | Yes: join the invited room on Reddit's chat server. That this is exactly what Reddit's web client sends is **[unverified]** | **Decline**: leave (reject) the invite | `most` is an unofficial Reddit chat client |
 | GitHub | Repository invitations | Yes: `GET /user/repository_invitations`, a conditional request | Yes: `PATCH /user/repository_invitations/{id}` | **Decline**: `DELETE` the same | GitHub's public REST API |
 | GitHub | Organization invitations | Yes: `GET /user/memberships/orgs?state=pending` | Yes: `PATCH /user/memberships/orgs/{org}` with state `active` | No user call: **Open in app** | |
+| Google Chat | Space invitations | Yes: the user's own invited membership, which arrives only as a realtime event; the space is created with the user invited, and stays a request until the user joins | Yes: the user's join, which the connector sends as Google Chat's `create_membership` | **Decline**: the user's leave, sent as `remove_memberships` for the invited membership | Spam-filed invitations are not shown; an invitation sent while `most` was offline is not seen |
 | Google Messages, Gmail, Bitchat | — | No request concept | — | — | |
 
 ## Open in app

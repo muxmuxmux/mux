@@ -63,6 +63,9 @@ var resolvable = map[string][]string{
 	"gmessages": {"phone", "email"},
 	"slack":     {"email"},
 	"x":         {"username"}, // an @handle (chat-networks.md "X")
+	// A phone number: the device's Signal contacts first, else one contact discovery (CDSI)
+	// request to Signal's enclave (directory.md "Signal contact discovery").
+	"signal": {"phone"},
 }
 
 func (t *bridgeTarget) CanResolve(identifier string) bool {

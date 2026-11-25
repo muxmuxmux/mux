@@ -552,6 +552,7 @@ func (c *Core) startBridge(networkID string) error {
 	mx := localmx.New(networkID, networkID, c.Store, c.blobs, (*sink)(c), log)
 	mx.StartMuted = h.net.StartMuted
 	mx.RequestChanged = c.requestChanged
+	mx.InvitesAsRequests = h.net.InvitesAsRequests
 	bcfg := networks.BridgeConfig("!" + networkID)
 	if h.net.AdjustBridge != nil {
 		h.net.AdjustBridge(bcfg)
