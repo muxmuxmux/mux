@@ -397,6 +397,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleArrivals(method, params); ok {
 			return result, err
 		}
+		if result, ok, err := c.handleGPhotos(method, params); ok {
+			return result, err
+		}
 		if result, ok, err := c.handleReceipts(method, params); ok {
 			return result, err
 		}

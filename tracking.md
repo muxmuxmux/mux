@@ -597,7 +597,12 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
   tomorrow or out for delivery, a ride within two hours), so while the screen is on they run every
   3 minutes, and while it is off at most at the 30-minute poll passes the phone makes anyway (only
   on wake under Battery saver). With nothing in or near a window, or with Live Updates off, no tick
-  is due.
+  is due. A candidate in its end state (delivered, an exception, cancelled) keeps no tick due: it
+  changes only with Tracking.
+- After the app restarts (an update, a crash), it reads back which Live Updates are still in the
+  shade, so one left up still gets its end state or is withdrawn.
+- Each refresh logs, in counts only, the candidates by kind, how many show, and why the others do
+  not (ended before one showed, outside their window, muted, switched off).
 - Android withdraws an ended notification on its own too: each one carries a timeout at its end
   (`setTimeoutAfter`), so a flight's update leaves 30 minutes after landing even when no tick runs
   then. **[unverified]** that Android honours the timeout for a promoted ongoing notification.

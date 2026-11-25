@@ -201,6 +201,21 @@ func Nearest(lat, lon, maxKm float64) (Place, bool) {
 	return places[best], true
 }
 
+// Largest is the most populous place within km of a point.
+func Largest(lat, lon, km float64) (Place, bool) {
+	ensure()
+	best := -1
+	for i := range places {
+		if Distance(lat, lon, places[i].Lat, places[i].Lon) <= km && (best < 0 || places[i].Population > places[best].Population) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return Place{}, false
+	}
+	return places[best], true
+}
+
 // Distance is the great-circle distance in km.
 func Distance(lat1, lon1, lat2, lon2 float64) float64 {
 	const r = 6371.0

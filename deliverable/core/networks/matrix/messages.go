@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/rs/zerolog"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/database"
@@ -236,7 +237,7 @@ func (c *MatrixClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.Ma
 	}
 	resp, err := c.cli.SendMessageEvent(ctx, roomID, event.EventMessage, out)
 	if err != nil {
-		return nil, err
+		return nil, sendError(ctx, err)
 	}
 	return &bridgev2.MatrixMessageResponse{DB: &database.Message{
 		ID: networkid.MessageID(resp.EventID), SenderID: GhostID(c.ownID()), Timestamp: time.Now(),
@@ -300,6 +301,19 @@ func (c *MatrixClient) HandleMatrixEdit(ctx context.Context, msg *bridgev2.Matri
 	}
 	out.SetEdit(id.EventID(msg.EditTarget.ID))
 	_, err := c.cli.SendMessageEvent(ctx, roomID, event.EventMessage, out)
+	return sendError(ctx, err)
+}
+
+// errCantPost is a message the room's power levels refuse (matrix.md "Messages").
+var errCantPost = errors.New("you can't post in this room: its admins don't allow you to send messages")
+
+// sendError is what the user sees for a message the homeserver refused; the server's own words go
+// to the log.
+func sendError(ctx context.Context, err error) error {
+	if errors.Is(err, mautrix.MForbidden) {
+		zerolog.Ctx(ctx).Debug().Err(err).Msg("The homeserver refused the message")
+		return errCantPost
+	}
 	return err
 }
 

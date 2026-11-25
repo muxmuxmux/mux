@@ -50,6 +50,9 @@ and names the person.
     name suggestion or a manual merge.
   - Slack: none at the pinned connector, which reports only Slack's internal user ID and not the
     profile email. A Slack identity joins a person by a name suggestion or a manual merge.
+  - Google Photos: none. A name the user gave a face group in Google Photos is an identity on
+    `gphotos` that joins a person only by a suggestion the user accepts or a manual merge (see
+    [google-photos.md](google-photos.md#people)).
   - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost. An
     identifier in the network's own scheme (`instagram:<username>`, `telegram:<username>`) is not a
     key; it becomes the identity's handle, which search matches.
@@ -68,7 +71,8 @@ The rules apply in this order:
    that name, and the identity is the only one with that name on its network. A network that has
    two identities with the name links neither of them, without affecting other networks. This is how keyless identities, such as
    Messenger's, join the person their phone contact describes. A name that is only a phone number
-   never counts.
+   never counts. A Google Photos name (network `gphotos`) never links this way: it is a name and
+   nothing else, so it is only ever suggested.
 4. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
    shared key but similar display names (Messenger "Nadia Nadja" and WhatsApp "Nadja"), `most`
    suggests merging them. Suggestions that share persons show as one card (see
@@ -106,7 +110,9 @@ form the **self** person. It never appears in the hub as a person thread and is 
   - someone the user emailed or got email from;
   - in a network's own chat list (directory `chat` provenance);
   - a directory friend, connection or contact: a Facebook friend, a LinkedIn connection, a
-    Telegram contact, an address-book entry.
+    Telegram contact, an address-book entry;
+  - a face the user named in Google Photos (relation `photo`, see
+    [google-photos.md](google-photos.md#people)).
 
   Everyone else is a stranger and never takes part in a suggestion, so a stranger is never pulled
   into a card either: people known only from a live search, including a search result the user
@@ -131,7 +137,7 @@ Suggestions treat directory identities as networks, but not as chats:
 
 - Two persons that are both `directory` are never suggested, like two card-only persons.
 - A `directory` person is suggested only against an `engaged` or `card` person, and only when it
-  is a friend, connection or contact (see [Suggestions](#suggestions)).
+  is a friend, connection, contact or named Google Photos face (see [Suggestions](#suggestions)).
 - When the shorter name is a single word, it must match exactly one `directory` person; otherwise
   the match is too weak and is not suggested.
 - A person shows at most 3 open suggestions, the highest ranked.
@@ -142,7 +148,8 @@ Suggestions are ranked, highest first, by:
 
 1. the names: a full-name match before a word-subset match;
 2. a contact card on either side;
-3. the directory relation: friends, connections and address-book entries before workspace members;
+3. the directory relation: friends, connections, address-book entries and Google Photos names
+   before workspace members;
 4. the more recent activity of either person.
 
 The suggestion cards (see [Suggestions](#suggestions-1)) are sorted by the highest rank of their

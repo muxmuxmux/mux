@@ -161,6 +161,8 @@ fun networkSpec(network: String): NetworkSpec? = NetworkSpecsById[network]
 /** The name of a source that is not a network, or null. */
 fun sourceLabel(source: String): String? = when (source) {
     "androidcontacts", "maccontacts", "qrcontacts" -> "Contacts"
+    // The names people were given in Google Photos, from a Takeout export (people.md).
+    "gphotos" -> "Google Photos"
     TrackingNetwork -> "Tracking"
     "androidcalendar", "maccalendar", "gcal" -> "Calendar"
     else -> null

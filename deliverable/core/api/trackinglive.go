@@ -57,7 +57,7 @@ func (c *Core) trackingLive() (*TrackingLive, error) {
 		counts[entries[i].Kind]++
 	}
 	out.Entries = entries
-	c.liveRemember(len(entries) > 0)
+	c.liveRemember(trk.LiveNeedsTicks(entries))
 	// Counts only (safety.md), once per change.
 	key := ""
 	for _, k := range []string{trk.KindDelivery, trk.KindFlight, trk.KindRide} {
@@ -74,7 +74,7 @@ func (c *Core) trackingLive() (*TrackingLive, error) {
 	return out, nil
 }
 
-// liveRemember keeps whether anything is near its window.
+// liveRemember keeps whether anything near its window changes with time (needs live ticks).
 func (c *Core) liveRemember(any bool) {
 	c.liveUpd.mu.Lock()
 	c.liveUpd.any, c.liveUpd.checked = any, time.Now()
@@ -104,8 +104,8 @@ func (c *Core) liveAny() bool {
 	if err != nil {
 		return false
 	}
-	c.liveRemember(len(entries) > 0)
-	return len(entries) > 0
+	c.liveRemember(trk.LiveNeedsTicks(entries))
+	return trk.LiveNeedsTicks(entries)
 }
 
 // nextLiveTick is when the next live tick is due; 0 while nothing is near its window.

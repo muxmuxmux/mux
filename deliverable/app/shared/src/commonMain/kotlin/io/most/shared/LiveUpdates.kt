@@ -300,6 +300,38 @@ private fun rideUpdate(e: LiveEntry, clock: LiveClock): LiveSpec? {
 fun liveUpdates(live: TrackingLive, clock: LiveClock, showing: Set<Long>): List<LiveSpec> =
     live.entries.mapNotNull { liveUpdateFor(it, clock, live.switches, it.conversationId in showing) }
 
+/** A notification already in the shade, as Android lists it: its channel, whether ongoing, its chat. */
+data class LiveActive(val channel: String, val ongoing: Boolean, val conversationId: Long)
+
+/**
+ * The chats whose ongoing Live Update is up, read from the shade. After the process restarts (an
+ * update, a crash) the app's own memory is empty while the notifications stay, so without this an
+ * update left up would never get its end state or be withdrawn.
+ */
+fun liveShowingFrom(active: List<LiveActive>, channel: String): Set<Long> =
+    active.filter { it.channel == channel && it.ongoing && it.conversationId != 0L }.map { it.conversationId }.toSet()
+
+/**
+ * The log line of one refresh, counts only (safety.md): the candidates by kind, how many show, and
+ * why the rest do not, so "nothing shows" can be told apart from "nothing came".
+ */
+fun liveLogLine(live: TrackingLive, specs: List<LiveSpec>): String {
+    val shown = specs.map { it.conversationId }.toSet()
+    var off = 0; var muted = 0; var ended = 0; var outside = 0
+    for (e in live.entries) {
+        if (e.conversationId in shown) continue
+        when {
+            !live.switches.on(e.kind) -> off++
+            e.muted -> muted++
+            e.status in setOf("delivered", "exception", "cancelled") -> ended++
+            else -> outside++
+        }
+    }
+    fun n(kind: String) = live.entries.count { it.kind == kind }
+    return "Live updates: ${live.entries.size} candidates (${n("delivery")} deliveries, ${n("flight")} flights, ${n("ride")} rides), " +
+        "${specs.size} shown; not shown: $ended ended before one showed, $outside outside their window, $muted muted, $off switched off"
+}
+
 /** The Settings → Notifications promotion row's state (views.md "Notification settings"). */
 enum class LivePromotion { Allowed, Blocked, NotAvailable }
 
