@@ -1547,6 +1547,10 @@ view's reply composer.
   its centre. The user pans and zooms to the place, or searches for an address, and the place's
   address shows under the map. **Current location** (asking for the location permission the first
   time) moves the map to where the user is. **Send** sends the point under the pin with its address.
+- **Share live location** appears where the network keeps a live location moving (Telegram, see
+  [location-sharing.md](location-sharing.md#sending)): presets 15 minutes, 1 hour and 8 hours, then
+  **Share**. Elsewhere, a chat that takes locations has **Send current location**, which reads the
+  point once and shows it before **Send**.
 - **Contact** picks one phone contact and sends it as a contact card.
 - **Event** lists the user's upcoming events from the device calendar (asking for the calendar
   permission the first time), and offers **New event**: a form with title, start, end and
@@ -1616,6 +1620,9 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
   forward picker; an email attachment has no Forward).
 - A location shows a small map with a pin and the place's name or address. Tapping it opens the
   point in the phone's maps app.
+- A live location shows the live card instead: the map and "Live · updated 2 min ago · until
+  14:30", updated in place, then "Live location ended · last seen 14:32"; one from a network most
+  cannot follow says where to follow it (see [location-sharing.md](location-sharing.md#in-the-chat)).
 - A calendar event (an `.ics` file) shows as an event card: its title, when it is, where, and **Add
   to calendar**, which opens the phone's calendar with the event filled in.
 - A calendar event from the phone's calendar shows as an event card with **Join** for its meeting

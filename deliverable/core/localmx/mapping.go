@@ -125,6 +125,10 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 			return m, true
 		}
 		m.Summary = summarize(evtType, &c)
+		// A live location reads as one, not as the connector's note (location-sharing.md).
+		if c.MsgType == "m.location" && store.LiveOf(content, 0) != nil {
+			m.Summary = LiveSummary
+		}
 		if call := CallInfoOf(evtType, content); call != nil {
 			m.Kind, m.Summary = "call", CallSummary(call, c.Body)
 		}
@@ -161,6 +165,9 @@ func MapEvent(evtType string, content []byte, redacts string) (Mapped, bool) {
 		return Mapped{}, false
 	}
 }
+
+// LiveSummary is a live location's summary, whatever note the connector put in its body.
+const LiveSummary = "Live location"
 
 // NewContentOf is an edit's m.new_content, the content that replaces the message, or nil.
 func NewContentOf(content []byte) json.RawMessage {

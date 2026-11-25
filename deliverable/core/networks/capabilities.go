@@ -31,11 +31,18 @@ type Capabilities struct {
 	// Directory: whether the account's contacts or a user search feed the directory
 	// (directory.md "Directory sources").
 	Directory Capability `json:"directory"`
+	// LiveLocationReceive: whether a received live location keeps moving in the chat and on the
+	// Map (location-sharing.md "What each connector does"), or why it shows only its start.
+	LiveLocationReceive Capability `json:"live_location_receive"`
+	// LiveLocationSend: whether Share live location is offered (Network.LiveLocation), or why
+	// only a one-time location is (location-sharing.md "Sending").
+	LiveLocationSend Capability `json:"live_location_send"`
 }
 
 // fields lists the capabilities by name, for the tests and the docs.
 func (c Capabilities) fields() map[string]Capability {
-	return map[string]Capability{"broadcasts": c.Broadcasts, "requests": c.Requests, "wake": c.Wake, "directory": c.Directory}
+	return map[string]Capability{"broadcasts": c.Broadcasts, "requests": c.Requests, "wake": c.Wake, "directory": c.Directory,
+		"live_location_receive": c.LiveLocationReceive, "live_location_send": c.LiveLocationSend}
 }
 
 // BroadcastRefusal returns why broadcasts never send on a network, or "" when they may: a bridge
@@ -65,111 +72,149 @@ var sourceBroadcasts = map[string]Capability{
 const (
 	ownKeepalive = "the connector keeps its connection alive and reconnects itself (chat-networks.md)"
 	chatsOnly    = "no directory source: people become identities as their chats sync (directory.md)"
+	// Live location reasons (location-sharing.md "What each connector does").
+	noLiveNetwork = "the network has no live location"
+	noLiveBridged = "the connector bridges no live location"
+	noLiveSend    = "the connector sends only a one-time location, if any"
 )
 
 // declared is every network's capabilities, in one table so a new network's row is reviewed
 // beside the others (networks.md). register attaches each row to its network.
 var declared = map[string]Capabilities{
 	"whatsapp": {
-		Broadcasts: Yes("throttled, with the Meta hourly cap (outbound.md)"),
-		Requests:   Yes(`"Not in contacts" chats (requests.md)`),
-		Wake:       Yes("wakeWhatsApp"),
-		Directory:  Yes("the address book WhatsApp synced, search, phone lookup"),
+		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
+		Requests:            Yes(`"Not in contacts" chats (requests.md)`),
+		Wake:                Yes("wakeWhatsApp"),
+		Directory:           Yes("the address book WhatsApp synced, search, phone lookup"),
+		LiveLocationReceive: No("the connector bridges only the start, with the first point; updates stay in the WhatsApp app [unverified]"),
+		LiveLocationSend:    No("how WhatsApp delivers updates is [unverified]; a one-time location is sent instead"),
 	},
 	"telegram": {
-		Broadcasts: Yes("throttled"),
-		Requests:   Yes(`"Not in contacts" chats (requests.md)`),
-		Wake:       Yes(`wakeTelegram (chat-networks.md "Telegram keepalive")`),
-		Directory:  Yes("contacts, search, phone and username lookup"),
+		Broadcasts:          Yes("throttled"),
+		Requests:            Yes(`"Not in contacts" chats (requests.md)`),
+		Wake:                Yes(`wakeTelegram (chat-networks.md "Telegram keepalive")`),
+		Directory:           Yes("contacts, search, phone and username lookup"),
+		LiveLocationReceive: Yes("most reads the live location edits the connector drops, from the login's gotd updates"),
+		LiveLocationSend:    Yes("telegramLive: inputMediaGeoLive, then editMessage updates and stopped"),
 	},
 	"messenger": {
-		Broadcasts: Yes("throttled, with the Meta hourly cap (outbound.md)"),
-		Requests:   Yes("message requests, accept and delete"),
-		Wake:       Yes("wakeMessenger"),
-		Directory:  Yes("search while typing, the friends export"),
+		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
+		Requests:            Yes("message requests, accept and delete"),
+		Wake:                Yes("wakeMessenger"),
+		Directory:           Yes("search while typing, the friends export"),
+		LiveLocationReceive: No("the connector bridges only the start, as a notice; updates stay in Messenger"),
+		LiveLocationSend:    No(noLiveSend),
 	},
 	"instagram": {
-		Broadcasts: Yes("throttled, with the Meta hourly cap (outbound.md)"),
-		Requests:   Yes("message requests, accept and delete"),
-		Wake:       No(ownKeepalive),
-		Directory:  Yes("search while typing, on the strict default limits"),
+		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
+		Requests:            Yes("message requests, accept and delete"),
+		Wake:                No(ownKeepalive),
+		Directory:           Yes("search while typing, on the strict default limits"),
+		LiveLocationReceive: No("the connector bridges only the start, as a notice; updates stay in Instagram"),
+		LiveLocationSend:    No(noLiveSend),
 	},
 	"gmessages": {
-		Broadcasts: Yes("throttled"),
-		Requests:   No("Google Messages has no request concept (requests.md)"),
-		Wake:       No(ownKeepalive),
-		Directory:  Yes("the paired phone's contacts, phone and email lookup"),
+		Broadcasts:          Yes("throttled"),
+		Requests:            No("Google Messages has no request concept (requests.md)"),
+		Wake:                No(ownKeepalive),
+		Directory:           Yes("the paired phone's contacts, phone and email lookup"),
+		LiveLocationReceive: No(noLiveNetwork),
+		LiveLocationSend:    No(noLiveSend),
 	},
 	"signal": {
-		Broadcasts: Yes("throttled"),
-		Requests:   Yes("message requests, accept and delete"),
-		Wake:       Yes(`wakeSignal, one /v1/keepalive on the websocket (chat-networks.md "Signal")`),
-		Directory:  No(`contacts arrive from the phone's sync after linking (chat-networks.md "Signal")`),
+		Broadcasts:          Yes("throttled"),
+		Requests:            Yes("message requests, accept and delete"),
+		Wake:                Yes(`wakeSignal, one /v1/keepalive on the websocket (chat-networks.md "Signal")`),
+		Directory:           No(`contacts arrive from the phone's sync after linking (chat-networks.md "Signal")`),
+		LiveLocationReceive: No(noLiveNetwork),
+		LiveLocationSend:    No(noLiveNetwork),
 	},
 	"linkedin": {
-		Broadcasts: Yes("throttled"),
-		Requests:   Yes("message requests, accepted by most's own call"),
-		Wake:       No(ownKeepalive),
-		Directory:  Yes("typeahead search while typing, the Connections.csv export"),
+		Broadcasts:          Yes("throttled"),
+		Requests:            Yes("message requests, accepted by most's own call"),
+		Wake:                No(ownKeepalive),
+		Directory:           Yes("typeahead search while typing, the Connections.csv export"),
+		LiveLocationReceive: No(noLiveNetwork),
+		LiveLocationSend:    No(noLiveNetwork),
 	},
 	"slack": {
-		Broadcasts: Yes("throttled"),
-		Requests:   No("the client library has no Slack Connect invitation call (requests.md)"),
-		Wake:       No(ownKeepalive),
-		Directory:  Yes("workspace members (Directory), email lookup"),
+		Broadcasts:          Yes("throttled"),
+		Requests:            No("the client library has no Slack Connect invitation call (requests.md)"),
+		Wake:                No(ownKeepalive),
+		Directory:           Yes("workspace members (Directory), email lookup"),
+		LiveLocationReceive: No(noLiveNetwork),
+		LiveLocationSend:    No(noLiveNetwork),
 	},
 	"discord": {
-		Broadcasts: No("Discord chats never get broadcasts"),
-		Requests:   Yes("message and friend requests (Requests, AnswerRequest)"),
-		Wake:       No(ownKeepalive),
-		Directory:  No(chatsOnly),
+		Broadcasts:          No("Discord chats never get broadcasts"),
+		Requests:            Yes("message and friend requests (Requests, AnswerRequest)"),
+		Wake:                No(ownKeepalive),
+		Directory:           No(chatsOnly),
+		LiveLocationReceive: No(noLiveNetwork),
+		LiveLocationSend:    No(noLiveNetwork),
 	},
 	"reddit": {
-		Broadcasts: Yes("throttled"),
-		Requests:   Yes("chat requests (Requests, AnswerRequest)"),
-		Wake:       No(`the connector keeps a long-poll /sync running (chat-networks.md "Reddit")`),
-		Directory:  No(chatsOnly),
+		Broadcasts:          Yes("throttled"),
+		Requests:            Yes("chat requests (Requests, AnswerRequest)"),
+		Wake:                No(`the connector keeps a long-poll /sync running (chat-networks.md "Reddit")`),
+		Directory:           No(chatsOnly),
+		LiveLocationReceive: No(noLiveNetwork),
+		LiveLocationSend:    No(noLiveNetwork),
 	},
 	"x": {
-		Broadcasts: No("X chats never get broadcasts"),
-		Requests:   Yes("message requests, accept and delete"),
-		Wake:       No(ownKeepalive),
-		Directory:  Yes("@handle lookup"),
+		Broadcasts:          No("X chats never get broadcasts"),
+		Requests:            Yes("message requests, accept and delete"),
+		Wake:                No(ownKeepalive),
+		Directory:           Yes("@handle lookup"),
+		LiveLocationReceive: No(noLiveNetwork),
+		LiveLocationSend:    No(noLiveNetwork),
 	},
 	"line": {
-		Broadcasts: No("LINE chats never get broadcasts"),
-		Requests:   Yes(`group invitations arrive as message requests (chat-networks.md "LINE")`),
-		Wake:       No(ownKeepalive),
-		Directory:  No("no directory sync and no live search (directory.md)"),
+		Broadcasts:          No("LINE chats never get broadcasts"),
+		Requests:            Yes(`group invitations arrive as message requests (chat-networks.md "LINE")`),
+		Wake:                No(ownKeepalive),
+		Directory:           No("no directory sync and no live search (directory.md)"),
+		LiveLocationReceive: No(noLiveBridged + " [unverified]"),
+		LiveLocationSend:    No(noLiveSend),
 	},
 	"googlechat": {
-		Broadcasts: No("Google Chat chats never get broadcasts"),
-		Requests:   No(`how a space invitation shows in Requests is [unverified] (chat-networks.md "Google Chat")`),
-		Wake:       No(ownKeepalive),
-		Directory:  No("the connector lists no contacts and has no user search (directory.md)"),
+		Broadcasts:          No("Google Chat chats never get broadcasts"),
+		Requests:            No(`how a space invitation shows in Requests is [unverified] (chat-networks.md "Google Chat")`),
+		Wake:                No(ownKeepalive),
+		Directory:           No("the connector lists no contacts and has no user search (directory.md)"),
+		LiveLocationReceive: No(noLiveNetwork),
+		LiveLocationSend:    No(noLiveNetwork),
 	},
 	"matrix": {
-		Broadcasts: Yes("throttled"),
-		Requests:   No("invites stay on the server; most neither accepts nor declines them (matrix.md)"),
-		Wake:       Yes(`wakeMatrix (matrix.md "Sync and battery")`),
-		Directory:  No("most never queries an identity server (matrix.md)"),
+		Broadcasts:          Yes("throttled"),
+		Requests:            No("invites stay on the server; most neither accepts nor declines them (matrix.md)"),
+		Wake:                Yes(`wakeMatrix (matrix.md "Sync and battery")`),
+		Directory:           No("most never queries an identity server (matrix.md)"),
+		LiveLocationReceive: No("MSC3489 beacons are not bridged by most's Matrix connector yet"),
+		LiveLocationSend:    No("MSC3489 beacons are not sent yet; m.location is"),
 	},
 	"irc": {
-		Broadcasts: No("IRC chats never get broadcasts"),
-		Requests:   No("a query from anyone opens as a chat; IRC has no requests"),
-		Wake:       Yes("wakeIRC, while a connection is open (irc.md)"),
-		Directory:  No(chatsOnly),
+		Broadcasts:          No("IRC chats never get broadcasts"),
+		Requests:            No("a query from anyone opens as a chat; IRC has no requests"),
+		Wake:                Yes("wakeIRC, while a connection is open (irc.md)"),
+		Directory:           No(chatsOnly),
+		LiveLocationReceive: No(noLiveNetwork),
+		LiveLocationSend:    No(noLiveNetwork),
 	},
 	"xmpp": {
-		Broadcasts: Yes("throttled"),
-		Requests:   No("subscription requests are not answered (xmpp.md)"),
-		Wake:       No(ownKeepalive),
-		Directory:  No(chatsOnly),
+		Broadcasts:          Yes("throttled"),
+		Requests:            No("subscription requests are not answered (xmpp.md)"),
+		Wake:                No(ownKeepalive),
+		Directory:           No(chatsOnly),
+		LiveLocationReceive: No("XEP-0080 user location over PEP is not subscribed to yet"),
+		LiveLocationSend:    No(noLiveSend),
 	},
 	"bonjour": {
-		Broadcasts: No("Bonjour chats never get broadcasts"),
-		Requests:   No("peers on the Wi-Fi have no requests"),
-		Wake:       No(`runs on the Wi-Fi link only while the app wants it (xmpp.md "Bonjour chat")`),
-		Directory:  No("peers appear as the Wi-Fi announces them"),
+		Broadcasts:          No("Bonjour chats never get broadcasts"),
+		Requests:            No("peers on the Wi-Fi have no requests"),
+		Wake:                No(`runs on the Wi-Fi link only while the app wants it (xmpp.md "Bonjour chat")`),
+		Directory:           No("peers appear as the Wi-Fi announces them"),
+		LiveLocationReceive: No(noLiveNetwork),
+		LiveLocationSend:    No(noLiveNetwork),
 	},
 }

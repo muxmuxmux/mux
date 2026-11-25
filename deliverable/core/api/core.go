@@ -93,6 +93,8 @@ type bridgeHandle struct {
 
 // Core is one running instance of the most core.
 type Core struct {
+	// live holds the user's running live location shares (location-sharing.md).
+	liveLoc   liveLocState
 	cfg       Config
 	log       zerolog.Logger
 	logFile   *closedSafeFile
@@ -272,6 +274,7 @@ func New(cfg Config) (*Core, error) {
 	c.openGraph()
 	c.startPeople()
 	networks.SetCallHandler(c.onCallEvent)
+	networks.SetLiveHandler(c.onLiveEvent)
 	if err = c.openSecrets(); err != nil {
 		c.closeDB()
 		c.closeLog()

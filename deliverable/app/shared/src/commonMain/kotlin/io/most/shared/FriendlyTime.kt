@@ -76,6 +76,16 @@ fun friendlyDay(ts: Long, now: Long = nowMillis()): String {
     }
 }
 
+/**
+ * A time of day, "14:30", for a moment today, as a live location's end and last update read
+ * (location-sharing.md "In the chat"); any other day falls back to [friendlyTime].
+ */
+fun timeOfDay(ts: Long, now: Long = nowMillis()): String {
+    if (ts <= 0) return ""
+    val t = localParts(ts)
+    return if (t.epochDay == localParts(now).epochDay) clock(t) else friendlyTime(ts, now)
+}
+
 /** The exact moment, for a message's Info only: "Mon 23 Nov 2026, 14:05:32". */
 fun exactTime(ts: Long): String {
     if (ts <= 0) return ""

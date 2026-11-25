@@ -194,6 +194,11 @@ func (c *Core) features(convID int64) (*Features, error) {
 			f.Media = dm
 		}
 	}
+	if f.Media.Location && r.h.net.LiveLocation != nil {
+		live := *f.Media
+		live.LiveLocation = true
+		f.Media = &live
+	}
 	return f, nil
 }
 
@@ -494,4 +499,3 @@ func (c *Core) handleMessages(method string, params json.RawMessage) (result any
 	}
 	return nil, false, nil
 }
-

@@ -189,7 +189,7 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
         ) {
             item.reply?.takeIf { !item.redacted }?.let { ReplyQuote(it, mine) { actions.onQuoteTap(it.nativeId) } }
             if (album != null) AlbumStack(api, album) else if (hasMedia) BubbleMedia(api, item)
-            if (item.geoPoint() != null && !item.redacted) LocationPreview(item)
+            if (item.geoPoint() != null && !item.redacted) item.live?.let { LiveLocationBubble(api, item, it) } ?: LocationPreview(item)
             if (item.isEventFile()) EventFileCard(api, item)
             if (isVoiceNote(item) && !item.redacted && item.blobRef.isNotBlank()) VoiceNotePlayer(api, item)
             // An arrival's file stays in its folder, so it keeps the plain file chip (nearby-share.md).

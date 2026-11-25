@@ -56,6 +56,8 @@ func (k *MediaKind) rejects(mime string) bool {
 type MediaFeatures struct {
 	Kinds    map[string]*MediaKind `json:"kinds"`
 	Location bool                  `json:"location"`
+	// LiveLocation is whether Share live location is offered (location-sharing.md "Sending").
+	LiveLocation bool `json:"live_location,omitempty"`
 }
 
 // mediaKinds maps the UI's kinds to bridgev2's capability message types.

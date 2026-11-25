@@ -68,6 +68,8 @@ data class Item(
     val reply: ReplyPreview? = null,
     /** Where a gathered item comes from, in a tracking chat or trip (tracking.md "What is in a chat"). */
     val via: ItemVia? = null,
+    /** A live location's start, with its newest point (location-sharing.md). */
+    val live: LiveLocation? = null,
 )
 
 /** A gathered item's origin: "from Amazon email", whether it passed the authentication gate, and its own chat. */

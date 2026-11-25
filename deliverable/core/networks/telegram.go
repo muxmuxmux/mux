@@ -66,7 +66,7 @@ func newTelegram(s *Settings) (bridgev2.NetworkConnector, error) {
 	if err = connector.ValidateConfig(); err != nil {
 		return nil, err
 	}
-	return connector, nil
+	return &tgConnector{connector}, nil
 }
 
 // gotdClient returns the gotd client inside the connector's TelegramClient. The field is unexported

@@ -234,6 +234,11 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
   [chat-networks.md](chat-networks.md#sending-media)). The features list the kinds the network
   takes, with their file types and limits. A person's "new chat" options carry the same list for
   the network's 1:1s, so the composer can offer them before the chat exists.
+- share a live location where the features say `live_location`: `live.start` (conversation,
+  first point, duration), `live.update` (a new point; the core sends it only when due),
+  `live.stop` and `live.list` (the running shares). A live location's start carries `live` (its
+  newest point, update time, end and whether most follows it), and each new point arrives as
+  `item.changed` (see [location-sharing.md](location-sharing.md)).
 
 Each of these is sent only after an explicit user action: a tap, or typing in the composer. A
 request the network rejects answers with the network's error.

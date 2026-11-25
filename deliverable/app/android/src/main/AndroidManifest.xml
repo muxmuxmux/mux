@@ -24,6 +24,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Sharing a live location: a foreground service of type location, started only from the user's
+         Share tap while the app is on screen (location-sharing.md "Android permissions"). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- Sending an event from the device calendar, asked for when first used. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- The phone's call history, read only after a "Use phone call history" tap (phone.md). -->
@@ -108,6 +111,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the user's own chat network connections open on the device; there is no server or push relay." />
         </service>
+
+        <!-- A running live location share, with its notification and Stop (location-sharing.md). -->
+        <service
+            android:name=".LiveLocationService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <!-- Names the devices of Quick Share arrivals. Android binds it only after the user turns on
              notification access; it reads only Quick Share's own notifications (nearby-share.md). -->
