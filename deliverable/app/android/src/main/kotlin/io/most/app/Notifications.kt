@@ -102,6 +102,9 @@ object Notifications {
     private val avatars = object : LinkedHashMap<String, Bitmap?>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap?>?) = size > 64
     }
+    /** Pictures that could not be read (the file not there yet), and when: read again after [AVATAR_RETRY_MS]. */
+    private val avatarMisses = HashMap<String, Long>()
+    private const val AVATAR_RETRY_MS = 60_000L
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -824,9 +827,16 @@ object Notifications {
      * Android draw the initial.
      */
     fun avatarIcon(context: Context, uri: String, network: String? = null, name: String = ""): IconCompat? {
+        // A picture that could not be read is not kept as "none": it is read again a minute later, so
+        // a notification posted before its file arrived gets it at its next update.
         val picture = if (uri.isBlank()) null else {
-            val cached = synchronized(avatars) { if (avatars.containsKey(uri)) avatars[uri] to true else null to false }
-            if (cached.second) cached.first else loadAvatar(context, uri).also { b -> synchronized(avatars) { avatars[uri] = b } }
+            val now = System.currentTimeMillis()
+            val (hit, recentMiss) = synchronized(avatars) {
+                avatars[uri] to (avatarMisses[uri]?.let { now - it < AVATAR_RETRY_MS } == true)
+            }
+            hit ?: if (recentMiss) null else loadAvatar(context, uri).also { b ->
+                synchronized(avatars) { if (b != null) { avatars[uri] = b; avatarMisses.remove(uri) } else { if (avatarMisses.size > 256) avatarMisses.clear(); avatarMisses[uri] = now } }
+            }
         }
         if (network == null) return picture?.let { IconCompat.createWithBitmap(it) }
         val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==

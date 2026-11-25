@@ -18,7 +18,10 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import io.most.shared.LiveActive
 import io.most.shared.LiveClock
+import io.most.shared.LivePicturePlace
+import io.most.shared.LIVE_PROMOTION_SDK
 import io.most.shared.liveLogLine
+import io.most.shared.livePicturePlace
 import io.most.shared.liveShowingFrom
 import io.most.shared.LiveSpec
 import io.most.shared.LiveTracker
@@ -95,13 +98,14 @@ object LiveUpdates {
         val today = LocalDate.now(zone)
         val clock = LiveClock(now, today.toString(), today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())
         val dismissed = dismissedUntil(context, now)
+        val promotion = Build.VERSION.SDK_INT >= LIVE_PROMOTION_SDK && nm.canPostPromotedNotifications()
         val specs = liveUpdates(live, clock, showing).filter { s ->
             s.conversationId !in dismissed && (s.ongoing || s.conversationId !in finals)
         }
         val up = HashSet<Long>()
         for (s in specs) {
             try {
-                nm.notify(notificationId(s.conversationId), build(context, s, now))
+                nm.notify(notificationId(s.conversationId), build(context, s, now, promotion))
             } catch (e: SecurityException) {
                 continue
             }
@@ -113,7 +117,8 @@ object LiveUpdates {
         showing += up
         finals.retainAll(live.entries.map { it.conversationId }.toSet())
         val line = liveLogLine(live, specs) +
-            if (Build.VERSION.SDK_INT >= 36) ", promotion " + (if (nm.canPostPromotedNotifications()) "allowed" else "blocked") else ""
+            (if (Build.VERSION.SDK_INT >= LIVE_PROMOTION_SDK) ", promotion " + (if (promotion) "allowed" else "blocked") else "") +
+            ", ${specs.count { it.avatar.isNotBlank() }} with a picture"
         if (line != lastLog) {
             lastLog = line
             Log.i("most", line)
@@ -126,7 +131,7 @@ object LiveUpdates {
         LiveTracker.Car -> R.drawable.ic_live_car
     }
 
-    private fun build(context: Context, s: LiveSpec, now: Long): Notification {
+    private fun build(context: Context, s: LiveSpec, now: Long, promotion: Boolean): Notification {
         val id = notificationId(s.conversationId)
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         // Tapping opens the tracking chat (tracking.md "What it shows").
@@ -147,16 +152,21 @@ object LiveUpdates {
         val icon = trackerIcon(s.tracker)
         val public = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(icon).setContentTitle(s.publicTitle.ifBlank { "most" }).build()
         val timeout = if (s.endsAt > now) s.endsAt - now else 0L
-        // The chat's picture, as its hub row shows it: the product pictures or the store's logo.
-        val large = if (s.avatar.isBlank()) null else Notifications.avatarIcon(context, s.avatar)?.toIcon(context)
+        // The chat's picture, as its hub row shows it (the product pictures or the store's logo), cropped
+        // round: the progress bar's start icon while promoted, else the large icon. One UI's Now Bar and
+        // the status-bar chip read neither; they show the app icon and the monochrome small icon.
+        val place = livePicturePlace(s, Build.VERSION.SDK_INT, promotion)
+        val picture = if (place == LivePicturePlace.None) null else Notifications.avatarIcon(context, s.avatar)?.toIcon(context)
+        val large = picture.takeIf { place == LivePicturePlace.LargeIcon }
 
-        if (Build.VERSION.SDK_INT >= 36) {
+        if (Build.VERSION.SDK_INT >= LIVE_PROMOTION_SDK) {
             val style = Notification.ProgressStyle()
                 .setProgressSegments(s.segments.map { Notification.ProgressStyle.Segment(it) })
                 .setProgressPoints(s.points.map { Notification.ProgressStyle.Point(it) })
                 .setProgress(s.progress)
                 .setProgressTrackerIcon(Icon.createWithResource(context, icon))
                 .setStyledByProgress(true)
+            if (place == LivePicturePlace.ProgressStart && picture != null) style.setProgressStartIcon(picture)
             val b = Notification.Builder(context, CHANNEL)
                 .setSmallIcon(icon)
                 .setContentTitle(s.title)
