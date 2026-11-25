@@ -170,6 +170,13 @@ type SenderLogo struct {
 // Usable reports whether the lookup found a logo.
 func (l *SenderLogo) Usable() bool { return l != nil && l.Status == LogoOK && l.Blob != "" }
 
+// ExpireSenderLogos makes every cached lookup of a kind due again, keeping its result (and picture)
+// until the new lookup replaces it.
+func (s *Store) ExpireSenderLogos(ctx context.Context, kind string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_sender_logo SET checked_ts = 0 WHERE kind = ?`, kind)
+	return err
+}
+
 // SetSenderLogo stores a lookup's result.
 func (s *Store) SetSenderLogo(ctx context.Context, l *SenderLogo) error {
 	if l.OrgDomain == "" || l.Kind == "" {

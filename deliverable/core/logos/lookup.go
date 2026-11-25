@@ -77,9 +77,10 @@ func (f *Fetcher) roots() *x509.CertPool {
 	return Roots()
 }
 
-// client returns an HTTP client that follows at most maxRedirects redirects, each to https, and
-// for website icons only within the starting site.
-func (f *Fetcher) client(timeout time.Duration, site string) *http.Client {
+// client returns an HTTP client that sends no cookies and follows at most maxRedirects redirects,
+// each to https. A redirect may go to another host: the domain's own server chose it, as a home
+// page that moved to the brand's main domain or an icon served from the site's CDN.
+func (f *Fetcher) client(timeout time.Duration) *http.Client {
 	base := f.HTTP
 	if base == nil {
 		base = &http.Client{}
@@ -94,9 +95,6 @@ func (f *Fetcher) client(timeout time.Duration, site string) *http.Client {
 		if req.URL.Scheme != "https" {
 			return errors.New("redirect away from https")
 		}
-		if site != "" && !sameSite(req.URL.Hostname(), site) {
-			return errors.New("redirect to another site")
-		}
 		return nil
 	}
 	return &c
@@ -104,12 +102,13 @@ func (f *Fetcher) client(timeout time.Duration, site string) *http.Client {
 
 // get fetches an https URL's body, up to limit bytes; a longer body is an error.
 func get(ctx context.Context, c *http.Client, u string, limit int64) ([]byte, string, error) {
-	b, ctype, _, err := fetch(ctx, c, u, limit)
+	b, ctype, _, err := fetch(ctx, c, u, limit, false)
 	return b, ctype, err
 }
 
-// fetch is get that also returns the URL the body came from, after redirects.
-func fetch(ctx context.Context, c *http.Client, u string, limit int64) ([]byte, string, *url.URL, error) {
+// fetch is get that also returns the URL the body came from, after redirects. With truncate, a
+// longer body is cut at limit instead (a home page, whose head comes first).
+func fetch(ctx context.Context, c *http.Client, u string, limit int64, truncate bool) ([]byte, string, *url.URL, error) {
 	pu, err := url.Parse(u)
 	if err != nil || pu.Scheme != "https" {
 		return nil, "", nil, fmt.Errorf("not an https URL")
@@ -133,7 +132,10 @@ func fetch(ctx context.Context, c *http.Client, u string, limit int64) ([]byte, 
 		return nil, "", nil, err
 	}
 	if int64(len(b)) > limit {
-		return nil, "", nil, fmt.Errorf("larger than %d bytes", limit)
+		if !truncate {
+			return nil, "", nil, fmt.Errorf("larger than %d bytes", limit)
+		}
+		b = b[:limit]
 	}
 	return b, resp.Header.Get("Content-Type"), resp.Request.URL, nil
 }
@@ -163,7 +165,7 @@ func (f *Fetcher) BIMI(ctx context.Context, domain string) Result {
 	if !ParseDMARC(dtxt).Enforced() {
 		return Result{Status: statusInvalid, Detail: "DMARC policy is not at enforcement"}
 	}
-	c := f.client(bimiTimeout, "")
+	c := f.client(bimiTimeout)
 	svg, _, err := get(ctx, c, rec.Logo, MaxSVGBytes)
 	if err != nil {
 		return Result{Status: statusInvalid, Detail: "logo: " + err.Error()}
@@ -205,6 +207,8 @@ func (f *Fetcher) Favicon(ctx context.Context, domain string) Result {
 		return Result{Status: statusInvalid, Detail: err.Error()}
 	}
 	var cands []IconCandidate
+	// The well-known icon paths are tried on the domain and on the site its home page ended on.
+	roots := []*url.URL{first}
 	for i, site := range []string{first.String(), f.siteURL("www." + domain)} {
 		if i > 0 && (len(cands) > 0 || site == first.String()) {
 			break
@@ -213,15 +217,18 @@ func (f *Fetcher) Favicon(ctx context.Context, domain string) Result {
 		if err != nil {
 			continue
 		}
-		page, ctype, final, err := fetch(ctx, f.client(iconTimeout, base.Hostname()), base.String(), maxPageBytes)
+		page, ctype, final, err := fetch(ctx, f.client(iconTimeout), base.String(), maxPageBytes, true)
 		if err == nil && (ctype == "" || strings.Contains(strings.ToLower(ctype), "html")) {
 			cands = IconCandidates(page, final)
+			roots = append(roots, final)
 		}
 	}
-	for _, fb := range []IconCandidate{{URL: "/apple-touch-icon.png", Kind: IconApple, Size: 180}, {URL: "/favicon.ico", Kind: IconLink}} {
-		if u, err := first.Parse(fb.URL); err == nil {
-			fb.URL = u.String()
-			cands = append(cands, fb)
+	for _, root := range roots {
+		for _, fb := range []IconCandidate{{URL: "/apple-touch-icon.png", Kind: IconApple, Size: 180}, {URL: "/favicon.ico", Kind: IconLink}} {
+			if u, err := root.Parse(fb.URL); err == nil {
+				fb.URL = u.String()
+				cands = append(cands, fb)
+			}
 		}
 	}
 	sort.SliceStable(cands, func(i, j int) bool { return cands[i].Size > cands[j].Size })
@@ -238,11 +245,8 @@ func (f *Fetcher) Favicon(ctx context.Context, domain string) Result {
 			continue
 		}
 		seen[cand.URL] = true
-		u, err := url.Parse(cand.URL)
-		if err != nil {
-			continue
-		}
-		data, _, err := get(ctx, f.client(iconTimeout, u.Hostname()), cand.URL, maxIconBytes)
+		// An icon may come from, or redirect to, another https host: the site's CDN.
+		data, _, err := get(ctx, f.client(iconTimeout), cand.URL, maxIconBytes)
 		if err != nil {
 			continue
 		}

@@ -108,6 +108,10 @@ func (c *Core) publishPeopleChange(change *people.Change) {
 	if change.Persons || len(change.Conversations) > 0 || change.Activities {
 		c.publish(map[string]any{"type": "hub.changed"})
 	}
+	if change.Persons || len(change.Conversations) > 0 {
+		// A sender's picture or a thread's kind may have changed (views.md "Hub rows").
+		c.kickEmailMosaics()
+	}
 	if change.Persons || change.SuggestionsChanged {
 		c.publish(map[string]any{"type": "people.changed", "suggestions": len(c.people.Suggestions()) + len(c.people.GroupSuggestions())})
 	}

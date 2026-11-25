@@ -59,8 +59,11 @@ type Engine struct {
 	marketplaceOnly atomic.Pointer[map[int64]bool]
 	// logoTargets and domainPersons are the sender-logo lookups due and the persons per email
 	// domain, as of the last recomputation (sender-logos.md).
-	logoTargets   logos.Targets
-	domainPersons map[string]int
+	logoTargets    logos.Targets
+	domainPersons  map[string]int
+	domainPersonal map[string]int
+	// personal holds the personal persons (sender-logos.md "The domain heuristic").
+	personal map[int64]bool
 }
 
 // IsMarketplaceOnly reports whether every identity of a person is seen only in Marketplace chats,
@@ -147,6 +150,10 @@ type snapshot struct {
 	logos *logos.State
 	// logoTargets are the lookups the plan found due.
 	logoTargets logos.Targets
+	// emailed holds the identities the user has sent an email to (to or cc).
+	emailed map[int64]bool
+	// personal holds the planned persons that are personal, by person ID.
+	personal map[int64]bool
 }
 
 // onlyInMarketplace reports whether every identity of a person (member indexes) is seen only in
@@ -229,6 +236,9 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 		return nil, err
 	}
 	if snap.logos, err = loadLogoState(ctx, e.s); err != nil {
+		return nil, err
+	}
+	if snap.emailed, err = loadEmailed(ctx, db); err != nil {
 		return nil, err
 	}
 	addNameKeys(snap.idents)
@@ -471,7 +481,8 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	if err != nil {
 		return nil, err
 	}
-	e.logoTargets, e.domainPersons = snap.logoTargets, snap.logos.DomainPersons
+	e.logoTargets, e.domainPersons, e.domainPersonal = snap.logoTargets, snap.logos.DomainPersons, snap.logos.DomainPersonal
+	e.personal = snap.personal
 	change := &Change{Identities: len(snap.idents)}
 	t1 := time.Now()
 	if change.Persons, err = e.writePersons(ctx, snap, g, plans); err != nil {
@@ -598,17 +609,25 @@ func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*pers
 	// The domain heuristic counts persons per email domain over the whole grouping
 	// (sender-logos.md "The domain heuristic").
 	addrs := make([][]string, len(plans))
+	personal := make([]bool, len(plans))
+	var personalAddrs [][]string
+	snap.personal = map[int64]bool{}
 	for gi, p := range plans {
 		addrs[gi] = emailAddrs(snap, p.members)
+		if personal[gi] = snap.isPersonal(p.members); personal[gi] {
+			personalAddrs = append(personalAddrs, addrs[gi])
+			snap.personal[p.id] = true
+		}
 	}
 	snap.logos.DomainPersons = logos.CountDomainPersons(addrs)
+	snap.logos.DomainPersonal = logos.CountDomainPersons(personalAddrs)
 	snap.logoTargets = bimiTargets(snap.logos)
 	for gi, p := range plans {
 		p.name = pickName(snap, p.members)
 		if name, ok := g.renames[gi]; ok {
 			p.name = name
 		}
-		pl := snap.logos.ForPerson(addrs[gi])
+		pl := snap.logos.ForPerson(addrs[gi], personal[gi])
 		if pl.FaviconStatus == logos.FaviconEligible {
 			snap.logoTargets.Favicon = append(snap.logoTargets.Favicon, pl.Domain)
 		}

@@ -19,6 +19,9 @@ type State struct {
 	NowMS    int64
 	// DomainPersons counts the distinct persons with an email address on each organisational domain.
 	DomainPersons map[string]int
+	// DomainPersonal counts, per organisational domain, the distinct personal persons (sender-logos.md
+	// "The domain heuristic") with an email address on it.
+	DomainPersonal map[string]int
 }
 
 // Favicon eligibility reasons.
@@ -55,9 +58,24 @@ var automatedPieces = map[string]bool{
 	"postmaster": true,
 }
 
-// NoReplyLocal reports whether an address's local part is no-reply style (sender-logos.md
-// "Automated senders").
-func NoReplyLocal(addr string) bool {
+// rolePieces are the local-part pieces that name a role mailbox rather than a person
+// (sender-logos.md "Automated senders").
+var rolePieces = map[string]bool{}
+
+func init() {
+	for _, p := range strings.Fields(`support help hello info contact team events news newsletter newsletters
+		marketing billing bill bills ebill invoice invoices invoicing receipt receipts order orders service
+		services customerservice customercare care sales account accounts updates security admin ops
+		feedback community communications notice notices statement statements payment payments rewards
+		offers promo promotions deals shop store digest welcome careers jobs press members membership
+		enquiries inquiries reservations booking bookings`) {
+		rolePieces[p] = true
+	}
+}
+
+// AutomatedLocal reports whether an address's local part is automated (sender-logos.md "Automated
+// senders"): no-reply style, or a role mailbox.
+func AutomatedLocal(addr string) bool {
 	local, _, ok := strings.Cut(strings.ToLower(addr), "@")
 	if !ok || local == "" {
 		return false
@@ -68,18 +86,18 @@ func NoReplyLocal(addr string) bool {
 	}
 	pieces := strings.FieldsFunc(local, func(r rune) bool { return r == '.' || r == '-' || r == '_' || r == '+' })
 	for i, p := range pieces {
-		if automatedPieces[p] || (p == "mailer" && i+1 < len(pieces) && pieces[i+1] == "daemon") {
+		if automatedPieces[p] || rolePieces[p] || (p == "mailer" && i+1 < len(pieces) && pieces[i+1] == "daemon") {
 			return true
 		}
 	}
 	return false
 }
 
-// Automated reports whether a sender address is automated: a no-reply style local part, or its
+// Automated reports whether a sender address is automated: an automated local part, or its
 // latest verdict-bearing message was bulk mail.
 func (s *State) Automated(addr string) bool {
 	addr = strings.ToLower(addr)
-	return NoReplyLocal(addr) || (s.Auth != nil && s.Auth.Bulk[addr])
+	return AutomatedLocal(addr) || (s.Auth != nil && s.Auth.Bulk[addr])
 }
 
 // brandSender reports whether every one of a person's addresses on an organisational domain is
@@ -98,10 +116,10 @@ func (s *State) brandSender(addrs []string, domain string) bool {
 	return found
 }
 
-// candidate reports whether a domain is a candidate for the person: the only person on it, or a
-// brand sender on it.
-func (s *State) candidate(addrs []string, domain string) bool {
-	return s.DomainPersons[domain] == 1 || s.brandSender(addrs, domain)
+// candidate reports whether a domain is a candidate for the person: the only person on it, a brand
+// sender on it, or a person who is not personal on a domain no personal person uses.
+func (s *State) candidate(addrs []string, domain string, personal bool) bool {
+	return s.DomainPersons[domain] == 1 || s.brandSender(addrs, domain) || (!personal && s.DomainPersonal[domain] == 0)
 }
 
 // EmailDomains returns the distinct organisational domains of email addresses.
@@ -131,8 +149,10 @@ func CountDomainPersons(persons [][]string) map[string]int {
 }
 
 // ForPerson works out a person's sender logos from all their email addresses (identity addresses
-// and contact-card emails alike); only addresses with a kept verdict can authenticate.
-func (s *State) ForPerson(addrs []string) PersonLogos {
+// and contact-card emails alike); only addresses with a kept verdict can authenticate. personal
+// says whether the person is personal: the user has a contact card or a chat with them, or has
+// emailed them.
+func (s *State) ForPerson(addrs []string, personal bool) PersonLogos {
 	var pl PersonLogos
 	authTS := map[string]int64{}
 	if s.Auth != nil {
@@ -168,7 +188,7 @@ func (s *State) ForPerson(addrs []string) PersonLogos {
 		if pl.BIMI == nil {
 			pl.BIMI = l
 		}
-		if pl.AutoBIMI == nil && s.candidate(addrs, d) {
+		if pl.AutoBIMI == nil && s.candidate(addrs, d, personal) {
 			pl.AutoBIMI = l
 		}
 	}
@@ -178,7 +198,7 @@ func (s *State) ForPerson(addrs []string) PersonLogos {
 		pl.FaviconStatus = FaviconNoDomain
 	case len(domains) > 1:
 		pl.FaviconStatus = FaviconConflict
-	case !s.candidate(addrs, domains[0]):
+	case !s.candidate(addrs, domains[0], personal):
 		pl.Domain, pl.FaviconStatus = domains[0], FaviconShared
 	case authTS[domains[0]] == 0:
 		pl.Domain, pl.FaviconStatus = domains[0], FaviconUnauthenticated

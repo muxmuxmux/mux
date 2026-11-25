@@ -85,17 +85,17 @@ func iconRank(kind string, svg bool) int {
 }
 
 // IconCandidates returns the icons a home page's head links: rel icon (and shortcut icon),
-// apple-touch-icon and mask-icon links, and the og:image or itemprop="image" meta. It keeps only https URLs on the
-// page's own host or organisational domain, without tracking parameters, and drops a link whose
-// declared sizes are all non-square. The largest declared size comes first; at equal size, in
-// iconRank order.
+// apple-touch-icon and mask-icon links, and the og:image or itemprop="image" meta. It keeps only
+// https URLs, on any host (a site often serves its icons from its own CDN), without tracking
+// parameters, and drops a link whose declared sizes are all non-square. The largest declared size
+// comes first; at equal size, in iconRank order.
 func IconCandidates(page []byte, base *url.URL) []IconCandidate {
 	var out []IconCandidate
 	seen := map[string]bool{}
 	add := func(href, kind, sizes, typ string) {
 		href = strings.TrimSpace(href)
 		u, err := base.Parse(href)
-		if href == "" || err != nil || u.Scheme != "https" || !sameSite(u.Hostname(), base.Hostname()) {
+		if href == "" || err != nil || u.Scheme != "https" || u.Host == "" {
 			return
 		}
 		cleanURL(u)
@@ -208,16 +208,6 @@ func atoiSmall(s string) int {
 	return n
 }
 
-// sameSite reports whether two hosts are the same or share an organisational domain.
-func sameSite(a, b string) bool {
-	a, b = strings.ToLower(a), strings.ToLower(b)
-	if a == b {
-		return true
-	}
-	oa := OrgDomain(a)
-	return oa != "" && oa == OrgDomain(b)
-}
-
 // DecodedIcon is a decoded website icon: its PNG and its source size.
 type DecodedIcon struct {
 	PNG []byte
@@ -301,7 +291,7 @@ func isICO(d []byte) bool {
 	return len(d) >= 6 && binary.LittleEndian.Uint16(d[0:]) == 0 && binary.LittleEndian.Uint16(d[2:]) == 1
 }
 
-// decodeICO returns the largest PNG or 32-bit bitmap entry of an ICO file, or nil.
+// decodeICO returns the largest PNG or bitmap entry of an ICO file, or nil.
 func decodeICO(d []byte) image.Image {
 	n := int(binary.LittleEndian.Uint16(d[4:]))
 	var best image.Image
@@ -318,7 +308,7 @@ func decodeICO(d []byte) image.Image {
 		if bytes.HasPrefix(body, []byte("\x89PNG")) {
 			img, _ = png.Decode(bytes.NewReader(body))
 		} else {
-			img = decodeDIB32(body)
+			img = decodeDIB(body)
 		}
 		if img != nil && img.Bounds().Dx() > bestSide {
 			best, bestSide = img, img.Bounds().Dx()
@@ -327,27 +317,82 @@ func decodeICO(d []byte) image.Image {
 	return best
 }
 
-// decodeDIB32 decodes an ICO's 32 bits-per-pixel BITMAPINFOHEADER image (bottom-up, BGRA, with its
-// height doubled for the AND mask).
-func decodeDIB32(b []byte) image.Image {
+// decodeDIB decodes an ICO's BITMAPINFOHEADER image: 1, 4 or 8 bits per pixel with a palette, or
+// 24 or 32 bits per pixel (BGR, BGRA), bottom-up, with its height doubled for the 1-bit AND mask
+// that marks transparent pixels. A 32-bit image keeps its own alpha unless it is all zero.
+func decodeDIB(b []byte) image.Image {
 	if len(b) < 40 || binary.LittleEndian.Uint32(b) < 40 {
 		return nil
 	}
 	hdr := int(binary.LittleEndian.Uint32(b))
 	w := int(int32(binary.LittleEndian.Uint32(b[4:])))
 	h := int(int32(binary.LittleEndian.Uint32(b[8:]))) / 2
-	bpp := binary.LittleEndian.Uint16(b[14:])
+	bpp := int(binary.LittleEndian.Uint16(b[14:]))
 	comp := binary.LittleEndian.Uint32(b[16:])
-	if bpp != 32 || comp != 0 || w <= 0 || h <= 0 || w > 512 || h > 512 || hdr > len(b) || hdr+w*h*4 > len(b) {
+	if comp != 0 || w <= 0 || h <= 0 || w > 512 || h > 512 || hdr > len(b) {
 		return nil
 	}
+	var palette [][4]byte
+	switch bpp {
+	case 1, 4, 8:
+		n := int(binary.LittleEndian.Uint32(b[32:]))
+		if n == 0 || n > 1<<bpp {
+			n = 1 << bpp
+		}
+		if hdr+n*4 > len(b) {
+			return nil
+		}
+		for i := 0; i < n; i++ {
+			e := b[hdr+i*4:]
+			palette = append(palette, [4]byte{e[2], e[1], e[0], 0xff})
+		}
+	case 24, 32:
+	default:
+		return nil
+	}
+	stride := (w*bpp + 31) / 32 * 4
+	maskStride := (w + 31) / 32 * 4
+	px := hdr + len(palette)*4
+	mask := px + stride*h
+	if mask > len(b) {
+		return nil
+	}
+	hasMask := mask+maskStride*h <= len(b)
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
-	px := b[hdr:]
+	anyAlpha := false
 	for y := 0; y < h; y++ {
-		row := px[(h-1-y)*w*4:]
+		row := b[px+(h-1-y)*stride:]
 		for x := 0; x < w; x++ {
+			var c [4]byte
+			switch bpp {
+			case 32:
+				c = [4]byte{row[x*4+2], row[x*4+1], row[x*4], row[x*4+3]}
+				anyAlpha = anyAlpha || c[3] != 0
+			case 24:
+				c = [4]byte{row[x*3+2], row[x*3+1], row[x*3], 0xff}
+			default:
+				bit := x * bpp
+				idx := int(row[bit/8]>>(8-bpp-bit%8)) & (1<<bpp - 1)
+				if idx >= len(palette) {
+					continue
+				}
+				c = palette[idx]
+			}
 			o := img.PixOffset(x, y)
-			img.Pix[o], img.Pix[o+1], img.Pix[o+2], img.Pix[o+3] = row[x*4+2], row[x*4+1], row[x*4], row[x*4+3]
+			copy(img.Pix[o:o+4], c[:])
+		}
+	}
+	if hasMask && (bpp != 32 || !anyAlpha) {
+		for y := 0; y < h; y++ {
+			row := b[mask+(h-1-y)*maskStride:]
+			for x := 0; x < w; x++ {
+				o := img.PixOffset(x, y)
+				if row[x/8]>>(7-x%8)&1 == 1 {
+					img.Pix[o+3] = 0
+				} else if bpp == 32 {
+					img.Pix[o+3] = 0xff
+				}
+			}
 		}
 	}
 	return img
