@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:apps-android-app-jm3b
 message: req:apps-android-app-jm3b's quote no longer locates in apps.md#/apps/android-app
+lifecycle: resolved

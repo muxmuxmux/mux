@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-ytgy
+statement: A Bitchat frame larger than the link allows is split into fragments of about 469 bytes, each carrying an 8-byte fragment ID, index, total and the original type.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    **Fragments:** a frame larger than the link allows is split into fragments of about 469 bytes,
+      each with an 8-byte fragment ID, index, total and the original type.

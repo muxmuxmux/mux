@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-kcdj
+statement: A Bitchat private message in the outbox is marked failed after 8 attempts or 24 hours.
+entities:
+- ent:most
+- ent:bitchat-private-message
+transition:
+  subject: ent:bitchat-private-message
+  from: pending
+  to: failed
+  trigger: re-send not acknowledged
+  guard: after 8 attempts or 24 hours
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: After 8 attempts or 24 hours it is marked failed.

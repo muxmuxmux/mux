@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-the-cap-7nyw
+statement: The connection check never waits longer than 10 minutes, or the user's lower Longest interval setting (1 to 10 minutes).
+entities:
+- ent:core
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-cap
+  quote: |-
+    **The connection check never waits longer than 10 minutes**, or the user's lower **Longest
+    interval** (1 to 10 minutes).

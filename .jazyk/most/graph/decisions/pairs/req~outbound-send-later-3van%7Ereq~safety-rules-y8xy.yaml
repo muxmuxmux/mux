@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:outbound-send-later-3van~req:safety-rules-y8xy
-verdict: consistent
-statements:
-  req:outbound-send-later-3van: 59be071c89f30f8d
-  req:safety-rules-y8xy: e8dc74b20251dd00

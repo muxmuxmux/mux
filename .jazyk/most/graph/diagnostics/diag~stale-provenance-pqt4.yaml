@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:architecture-components-08ze
 message: req:architecture-components-08ze's quote no longer locates in architecture.md#/architecture/the-go-core/components
+lifecycle: resolved

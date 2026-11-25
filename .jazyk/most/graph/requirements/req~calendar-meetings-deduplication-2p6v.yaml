@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-deduplication-2p6v
+statement: The meeting keys still match an event when Google's sync adapter does not fill `UID_2445` (whether it does is unverified).
+entities:
+- ent:android-calendar-source
+- ent:activity-key
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/deduplication
+  quote: |-
+    Whether Google's sync adapter fills `UID_2445` is
+      **[unverified]**; the meeting keys below still match when it does not.

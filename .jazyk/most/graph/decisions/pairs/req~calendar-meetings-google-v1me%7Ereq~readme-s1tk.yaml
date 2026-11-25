@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:calendar-meetings-google-v1me~req:readme-s1tk
-verdict: consistent
-statements:
-  req:calendar-meetings-google-v1me: d36385d4fa6b1c41
-  req:readme-s1tk: f503c7090d116102

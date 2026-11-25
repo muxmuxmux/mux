@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:email-rendering-46c7
 message: req:email-rendering-46c7's quote no longer locates in email.md#/email/rendering
+lifecycle: resolved

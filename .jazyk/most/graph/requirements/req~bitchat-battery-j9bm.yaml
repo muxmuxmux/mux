@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-battery-j9bm
+statement: most only processes a Bitchat peer's frames and never logs them.
+entities:
+- ent:most
+- ent:bitchat-peer
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/battery
+  quote: a peer's frames are only processed, never logged.

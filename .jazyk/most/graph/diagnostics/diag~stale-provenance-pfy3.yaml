@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:data-model-storage-layout-br3c
 message: req:data-model-storage-layout-br3c's quote no longer locates in data-model.md#/data-model/storage-layout
+lifecycle: resolved

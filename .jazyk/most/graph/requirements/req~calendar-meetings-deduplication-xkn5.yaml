@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-deduplication-xkn5
+statement: The `ical_uid` key is the event's iCalendar UID (the provider's `UID_2445`), plus the instance's start for an instance of a recurring series.
+entities:
+- ent:android-calendar-source
+- ent:activity-key
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/deduplication
+  quote: |-
+    - `ical_uid`: the event's iCalendar UID (the provider's `UID_2445`), plus the instance's start for
+      an instance of a recurring series.

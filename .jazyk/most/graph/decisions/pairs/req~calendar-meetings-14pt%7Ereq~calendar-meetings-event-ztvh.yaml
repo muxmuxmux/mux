@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:calendar-meetings-14pt~req:calendar-meetings-event-ztvh
+verdict: consistent
+statements:
+  req:calendar-meetings-14pt: 22aa27fc64621dcd
+  req:calendar-meetings-event-ztvh: 7758b6701f6eca70

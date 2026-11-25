@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:views-the-groups-toggle-ezaj
 message: 'req:views-the-groups-toggle-ezaj is unjustified: its quote names views.md#/views/person-view/the-groups-toggle, which no longer exists'
+lifecycle: resolved

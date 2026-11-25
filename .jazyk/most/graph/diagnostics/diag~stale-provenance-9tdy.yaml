@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:chat-networks-networks-and-5wn5
 message: req:chat-networks-networks-and-5wn5's quote no longer locates in chat-networks.md#/chat-networks/networks-and-priorities
+lifecycle: resolved

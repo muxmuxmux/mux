@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-tests-as75
+statement: An in-memory mesh of `most` nodes, with no Bluetooth, checks the Noise handshake, a private message with its receipts, relay through a third node, and deduplication.
+entities:
+- ent:most
+- ent:bitchat
+- ent:bitchat-private-message
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/tests
+  quote: |-
+    - An in-memory mesh of `most` nodes, with no Bluetooth, checks the Noise handshake, a private message
+      with its receipts, relay through a third node, and deduplication.

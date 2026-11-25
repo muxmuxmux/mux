@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-event-1nqd
+statement: Event reminders are off by default, because the phone's calendar app already reminds.
+entities:
+- ent:most
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/event-reminders
+  quote: '**Event reminders** are off by default, because the phone''s calendar app already reminds.'

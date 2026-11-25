@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-kinds-of-wake-up-dy9c
+statement: The connection check (the keepalive) keeps chat connections open while the CPU sleeps, and the wake policy sets its interval between 60 s and the cap.
+entities:
+- ent:core
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/kinds-of-wake-up
+  quote: '- **The connection check** (the keepalive) keeps chat connections open while the CPU sleeps (see'

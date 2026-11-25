@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:calendar-meetings-1htg
 message: 'req:calendar-meetings-1htg is unjustified: its quote names calendar-meetings.md#/calendar-and-meetings-p2, which no longer exists'
+lifecycle: resolved

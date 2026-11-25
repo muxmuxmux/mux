@@ -1,0 +1,17 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-deduplication-4f74
+statement: Each event item is attached to an activity with the keys `ical_uid`, `zoom_id` and `meet_code`.
+entities:
+- ent:item
+- ent:activity
+- ent:activity-key
+- ent:android-calendar-source
+edges:
+- a: ent:activity
+  b: ent:item
+  type: aggregation
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/deduplication
+  quote: 'Each event item is attached to an activity (see [dedup.md](dedup.md)) with these keys:'

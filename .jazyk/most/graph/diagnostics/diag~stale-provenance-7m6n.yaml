@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:roadmap-priorities-wjwq
 message: req:roadmap-priorities-wjwq's quote no longer locates in roadmap.md#/roadmap/priorities
+lifecycle: resolved

@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:people-person-header-f7w9
 message: 'req:people-person-header-f7w9 is unjustified: its quote names people.md#/people/person-header, which no longer exists'
+lifecycle: resolved

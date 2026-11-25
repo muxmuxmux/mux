@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:dead-end-state-vvwx
+rule: dead-end-state
+severity: info
+subjects:
+- ent:item
+message: 'ent:item: surfaced has no outgoing transition (the final state, or a requirements gap)'

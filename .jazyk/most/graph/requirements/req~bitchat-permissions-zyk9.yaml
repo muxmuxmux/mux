@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-permissions-zyk9
+statement: The Android app asks for no Bitchat permission before the Bitchat switch is turned on.
+entities:
+- ent:android-app
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/permissions
+  quote: |-
+    No permission is asked before the switch is
+    turned on.

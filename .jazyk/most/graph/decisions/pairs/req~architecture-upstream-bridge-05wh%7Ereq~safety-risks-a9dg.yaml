@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:architecture-upstream-bridge-05wh~req:safety-risks-a9dg
-verdict: consistent
-statements:
-  req:architecture-upstream-bridge-05wh: 22795ef528461714
-  req:safety-risks-a9dg: b0fcf126b0822a68

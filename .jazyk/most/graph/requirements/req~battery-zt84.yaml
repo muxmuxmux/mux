@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-zt84
+statement: Settings → Battery & background shows the wake policy, its inputs, every background feature and a history of recent wake-ups.
+entities:
+- ent:most
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery
+  quote: |-
+    Settings → Battery & background shows the policy, its inputs, every background feature
+    and a history of recent wake-ups.

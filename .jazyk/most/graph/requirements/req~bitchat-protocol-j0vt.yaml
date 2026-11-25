@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-protocol-j0vt
+statement: When both sides start a Bitchat Noise handshake at once, the peer with the smaller ID stays the initiator.
+entities:
+- ent:most
+- ent:bitchat-peer
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/protocol
+  quote: |-
+    When both sides start at once, the
+      peer with the smaller ID stays the initiator.

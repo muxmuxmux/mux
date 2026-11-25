@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:login-and-health-connection-p774
 message: 'req:login-and-health-connection-p774 is unjustified: its quote names login-and-health.md#/login-and-health/connection-doctor-android, which no longer exists'
+lifecycle: resolved

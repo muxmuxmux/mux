@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:roadmap-phase-3-android-app-3-qe5g
 message: req:roadmap-phase-3-android-app-3-qe5g's quote no longer locates in roadmap.md#/roadmap/phase-3-android-app-3-weeks
+lifecycle: resolved

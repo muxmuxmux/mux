@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:apps-network-marks-msvx~req:sync-user-curated-state-p2-5jtp
-verdict: consistent
-statements:
-  req:apps-network-marks-msvx: fd586684cdd2555b
-  req:sync-user-curated-state-p2-5jtp: 48361c87b3139d62

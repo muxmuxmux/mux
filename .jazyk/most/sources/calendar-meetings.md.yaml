@@ -229,15 +229,39 @@ sections:
       - Meetings deduplicate against calendar events on the meeting id plus the occurrence start.
     hash: 96ade5a9b9d75b8a
 coverage:
+  /calendar-and-meetings:
+    state: covered
+    note: Not a calendar app (req:calendar-meetings-9www); event appears in conversation with its people (14pt); enters inbox shortly before start (gwc6); no agenda/upcoming/day grid/RSVP screens (1mhy); items deduplicate into activities (b3pe); phone calendar P1 (deqc); Google Calendar API and Zoom P2 (1htg); Zoom plan on hold (tfpf).
+    claimedBy: g6
   /calendar-and-meetings/phone-calendar-on-android-p1:
     state: covered
     note: 'Every sentence extracted: intro (wdyv, mwj7), Access (t1hp, kbsh, aak1), Accounts (bqj5, 2m2d, 5ymy), Which calendars (p3d8, 62ww, 5pth), Window (wj8f, qgq7, 1jsg), When it syncs (ekp5 and the core-dedup requirement).'
     claimedBy: g106
+  /calendar-and-meetings/phone-calendar-on-android-p1/deduplication:
+    state: covered
+    note: Keys lead-in (req:calendar-meetings-deduplication-4f74); ical_uid (xkn5); bare UID on first instance (9rpf); unverified UID_2445 fallback (2p6v); zoom_id (dsbc); meet_code (qnfb); invite+event+meeting one activity (5gzx); source chips (mysb); tapping chip opens conversation (krmg).
+    claimedBy: g6
+  /calendar-and-meetings/phone-calendar-on-android-p1/event-card:
+    state: covered
+    note: 'Lead-in: req:calendar-meetings-event-card-hf98; title/time/place: req:calendar-meetings-event-card-bfrj; calendar colour: -8njm; attendees and RSVP: -t82g; Join, source chips, Open in calendar: -52zt.'
+    claimedBy: g1
+  /calendar-and-meetings/phone-calendar-on-android-p1/event-reminders:
+    state: covered
+    note: 'Off by default: req:calendar-meetings-event-1nqd; switches: -x6s3; posting at alert times with Join: -tgjp; tap opens conversation: -5jeh; core timer and exact alarm: -06gt; missed reminder on next start, no duplicates: -734r; cancelled/declined do not remind: -ztvh.'
+    claimedBy: g1
   /calendar-and-meetings/phone-calendar-on-android-p1/events-in-threads:
     state: covered
     note: Series/instances (9m72, bnha), attendees (en8j, 9d91, z86n), thread rule (nyvj, hzyd, gktp, k098, 6efv), tap (1cd3), profiles (68ss).
     claimedBy: g106
+  /calendar-and-meetings/phone-calendar-on-android-p1/meeting-links-and-join:
+    state: covered
+    note: Link detection patterns (req:calendar-meetings-meeting-links-pwj7); first link is join link (vscg); Join button labelled with service (90zj); Join opens link via app or browser (4dyz).
+    claimedBy: g6
   /calendar-and-meetings/phone-calendar-on-android-p1/surfacing:
     state: covered
     note: Surface timing (cc54, 71sf, 7vhx), invisibility (tsnz), hub time and timer (1qeh, 9pz1), unread/notify (gafs), stored fields (e9fb).
     claimedBy: g106
+  /calendar-and-meetings/phone-calendar-on-macos-p2:
+    state: covered
+    note: 'EventKit maccalendar source behaving like Android: req:calendar-meetings-phone-calendar-gr76; every Mac Calendar account without Google sign-in: -p7ca.'
+    claimedBy: g1

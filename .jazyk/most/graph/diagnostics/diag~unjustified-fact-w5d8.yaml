@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:outbound-incognito-mode-jz5k
 message: 'req:outbound-incognito-mode-jz5k is unjustified: its quote names outbound.md#/outbound-features-p2/incognito-mode, which no longer exists'
+lifecycle: resolved

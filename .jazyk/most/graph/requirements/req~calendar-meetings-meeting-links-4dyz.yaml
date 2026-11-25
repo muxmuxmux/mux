@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-meeting-links-4dyz
+statement: Join opens the link; Android hands it to the Zoom, Meet or Teams app when installed, otherwise to the browser.
+entities:
+- ent:event-card
+- ent:android-app
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/meeting-links-and-join
+  quote: |-
+    Join opens the link; Android hands it to the Zoom, Meet or Teams app when installed, otherwise to
+      the browser.

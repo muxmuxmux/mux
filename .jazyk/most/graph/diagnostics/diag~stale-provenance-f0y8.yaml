@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:data-model-account-k1by
 message: req:data-model-account-k1by's quote no longer locates in data-model.md#/data-model/account
+lifecycle: resolved

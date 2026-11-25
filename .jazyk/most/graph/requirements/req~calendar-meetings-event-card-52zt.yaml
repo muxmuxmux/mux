@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-event-card-52zt
+statement: The event card shows **Join** when the event has a meeting link, the source chips of its activity, and **Open in calendar**, which opens the event in the phone's calendar app.
+entities:
+- ent:event-card
+- ent:activity
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/phone-calendar-on-android-p1/event-card
+  quote: |-
+    - **Join** when it has a meeting link, the source chips of its activity, and **Open in calendar**,
+      which opens the event in the phone's calendar app.

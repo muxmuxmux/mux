@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:apps-background-connection-y0c6~req:battery-kinds-of-wake-up-wmtp
+verdict: consistent
+statements:
+  req:apps-background-connection-y0c6: bfcffcae49a699bd
+  req:battery-kinds-of-wake-up-wmtp: f4697e05f982b376

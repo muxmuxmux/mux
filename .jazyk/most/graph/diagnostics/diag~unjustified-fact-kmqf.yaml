@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:contacts-device-contacts-p2-83x1
 message: 'req:contacts-device-contacts-p2-83x1 is unjustified: its quote names contacts.md#/contacts/device-contacts-p2, which no longer exists'
+lifecycle: resolved

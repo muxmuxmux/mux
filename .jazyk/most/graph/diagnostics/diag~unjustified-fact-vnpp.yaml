@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:views-bubbles-and-reply-b6a1
 message: 'req:views-bubbles-and-reply-b6a1 is unjustified: its quote names views.md#/views/person-view/bubbles-and-reply, which no longer exists'
+lifecycle: resolved

@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:calendar-meetings-deduplication-5gzx~req:views-threads-2ps4
+verdict: consistent
+statements:
+  req:calendar-meetings-deduplication-5gzx: 9fc985bc07384b62
+  req:views-threads-2ps4: c6833f1623c0fa5a

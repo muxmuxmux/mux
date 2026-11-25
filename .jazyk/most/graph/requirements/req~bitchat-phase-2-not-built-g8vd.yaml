@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:bitchat-phase-2-not-built-g8vd
+statement: '`most` relays Bitchat courier packets but neither deposits nor carries them; couriers (store-and-forward carriers, whose Noise X sealed envelopes have no forward secrecy) are Phase 2 and not built.'
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: bitchat.md
+  section: /bitchat-nearby-mesh/phase-2-not-built
+  quote: |-
+    - Couriers (store-and-forward carriers). Their sealed envelopes use Noise X, which has **no forward
+      secrecy**: a compromised recipient key exposes undelivered mail. `most` relays courier packets
+      but neither deposits nor carries them.

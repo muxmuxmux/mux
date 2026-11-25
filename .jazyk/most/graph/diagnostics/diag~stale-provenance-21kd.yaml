@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - req:roadmap-priorities-c5r1
 message: req:roadmap-priorities-c5r1's quote no longer locates in roadmap.md#/roadmap/priorities
+lifecycle: resolved

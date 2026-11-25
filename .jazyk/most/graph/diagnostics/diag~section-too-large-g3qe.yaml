@@ -6,3 +6,4 @@ severity: warning
 subjects:
 - google-photos.md#/google-photos/getting-the-archives/in-the-app-download-and-read-in-one-stream
 message: google-photos.md#/google-photos/getting-the-archives/in-the-app-download-and-read-in-one-stream is 6274 chars (cap 6000); split the section
+lifecycle: resolved

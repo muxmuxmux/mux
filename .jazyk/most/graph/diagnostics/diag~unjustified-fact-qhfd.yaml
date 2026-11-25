@@ -6,3 +6,4 @@ severity: error
 subjects:
 - req:views-group-rows-b792
 message: 'req:views-group-rows-b792 is unjustified: its quote names views.md#/views/person-view/group-rows, which no longer exists'
+lifecycle: resolved
