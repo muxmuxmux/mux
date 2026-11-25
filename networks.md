@@ -20,10 +20,11 @@ quietly lack a feature the others have.
 - **`Capabilities`** (`deliverable/core/networks/capabilities.go`) is the core's table: one row
   per bridge network with every per-network feature the core decides, each `Yes(how)` or
   `No(reason)`. `networks.list` passes each row to the app as `capabilities`. Broadcast refusals
-  are read from it (see [outbound.md](outbound.md#ban-safety)).
+  are read from it, and for the nearby sources that are not bridge networks (Bitchat, LocalSend,
+  KDE Connect) from `sourceBroadcasts` beside it (see [outbound.md](outbound.md#ban-safety)).
   `TestEveryNetworkDeclaresEveryCapability` fails on a network without a row, a capability
-  without a reason, or a row that disagrees with the hooks the network registers (a `Wake`,
-  `Requests` or `Directory` hook). `TestAppNetworkSpecsListEveryNetwork` fails when the core runs
+  without a reason, a row that disagrees with the hooks the network registers (a `Wake`,
+  `Requests` or `Directory` hook), or a `Reset` without a `Wake`, which the core would never call. `TestAppNetworkSpecsListEveryNetwork` fails when the core runs
   a network or source that `NetworkSpecs` has no row for.
 
 A per-network feature that is behaviour (what the core sends or refuses) belongs in
@@ -84,7 +85,7 @@ deliberately not supported with the reason in `NetworkSpecs`, `Capabilities` or 
 | Instagram | Y | Y | Y | Y | N | Y | N | Y (search) |
 | Telegram | Y | Y | Y | Y (Not in contacts) | Y | Y | Y | Y |
 | Google Messages | Y | N (phone chip) | N (phone) | N | N (phone) | Y | N | Y |
-| Signal | Y | Y | Y | Y | Y | Y | N (gap: Reset unused) | N |
+| Signal | Y | Y | Y | Y | Y | Y | Y | N |
 | LinkedIn | Y | Y | Y | Y | N | Y | N | Y (search) |
 | Slack | Y | N | N | N | N | Y | N | Y |
 | Reddit | Y | Y | Y | Y | N | Y | N | N |
@@ -95,9 +96,9 @@ deliberately not supported with the reason in `NetworkSpecs`, `Capabilities` or 
 | LINE | Y | N | N | Y | N | N | N | N |
 | Google Chat | Y | N (email chip) | N | N (unverified) | N | N | N | N |
 | XMPP | Y | Y | Y | N | N | Y | N | N |
-| Bonjour | Y | N | N | N | N | Y | N | N |
-| Bitchat | Y | Y (verify code) | Y | – | N | gap | – | – |
-| LocalSend, KDE Connect | Y | N | N | – | N | gap | – | – |
+| Bonjour | Y | N | N | N | N | N | N | N |
+| Bitchat | Y | Y (verify code) | Y | – | N | N | – | – |
+| LocalSend, KDE Connect | Y | N | N | – | N | N | – | – |
 | Quick Share | Y | N | N | – | N | – | – | – |
 | Gmail, Outlook | Y | N (email chip) | N (mailto) | – | – | Y | Y | Y (correspondents) |
 | GitHub | Y | Y | Y | Y | – | – | – | – |
@@ -112,19 +113,11 @@ come from the core with the conversation (see [requests.md](requests.md#open-in-
 
 Found by the audit and not yet fixed:
 
-- **Signal's keepalive reset never runs.** Signal registers `Reset` but no `Wake`, and the core only
-  resets logins of networks with a wake check, so the reconnect promised in
-  [chat-networks.md](chat-networks.md#signal-p1) never happens.
 - **Message on Signal for a scanned phone number fails.** [views.md](views.md#connect) offers it,
   but the core's identifier lookup (`resolvable`) has no Signal entry, and
   [directory.md](directory.md#people-search) does not list Signal among the networks looked up by
   phone. Which is intended needs a decision, since each lookup is a Signal contact discovery request.
-- **X handles from bridged chats aren't stored.** The X connector names ghosts `twitter:<handle>`,
-  which `localmx` doesn't read as a username, so a scanned `x.com/<handle>` code matches X contacts
-  only when the directory found them.
-- **Broadcasts on Bitchat, LocalSend, KDE Connect and Bonjour** are neither documented nor refused.
 - **Google Messages has no recommended login flow.**
-- **Reddit chats have no Open in app link** once a request is accepted.
 - **Calls on other networks** (Discord, Matrix, Instagram, LinkedIn…): no documented link opens the
   chat with its call button, so they have no Call option.
 - `chat.capabilities` reports only the first logged-in account per network.

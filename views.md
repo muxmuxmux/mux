@@ -1065,7 +1065,8 @@ icon.
 - A channel view offers the entry for its own conversation. A merged group offers one per member
   conversation with a link.
 - A group chat has a link only where the network's thread ID is its link: Messenger, Instagram,
-  LinkedIn and X. WhatsApp, Telegram and Discord servers have no public link to a group by its ID.
+  LinkedIn, X and Reddit. WhatsApp, Telegram and Discord servers have no public link to a group by
+  its ID.
 - An email thread's entry is in its "⋯" menu: **Open in Gmail** opens the thread on the Gmail site,
   which the Gmail app also claims, at `https://mail.google.com/mail/u/<address>/#all/<thread>`, the
   thread's Gmail ID (`X-GM-THRID`) in hexadecimal. This form is **[unverified]**: Gmail does not
