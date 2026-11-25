@@ -72,38 +72,86 @@ name's extension; a cut name pairs with the one media entry in its folder that s
 The main path. Nothing is saved on the phone: each part is downloaded by the core and read as it
 arrives.
 
-1. **The email.** Takeout's "Your Google data is ready" email (from `noreply@google.com`, one per
-   export, with one download link per part and the date the links stop working) reaches `most`
-   through the Gmail account it already syncs. The core recognises it by its sender and subject and
-   reads the part links and the expiry date from its text (**[unverified]**: the exact wording; only
-   English is read for now).
+1. **The email.** Takeout's "Your Google data is ready to download" email (from
+   `noreply@google.com`, one per export) reaches `most` through the Gmail account it already syncs.
+   On the user's export it links only the export's **Manage** page,
+   `https://takeout.google.com/manage/archive/<archive ID>`, wrapped in Google's account chooser
+   (`accounts.google.com/AccountChooser?continue=<that page>`), says "You can download your files
+   until <date>", and names the products ("Google Photos"). It lists no part links and no part
+   count. The core recognises it by its sender, its subject and that link, and reads the date. An
+   email that does list part download links (`takeout.google.com/…download?j=<job>&i=<part>`),
+   as older exports did, is read the same way, with one link per part. The "scheduled" and "has
+   started" emails are not exports ready to download. Only English is read for now. A message that
+   failed DMARC is ignored, and only links on `takeout.google.com` are ever opened.
 2. **The card.** Settings → People & contacts → **Google Photos** then shows a card: "Google Photos
-   export ready · 6 parts · links expire 1 Dec", with **Download in most**. An export whose links
-   have expired says so ("Links expired on 1 Dec; ask Takeout for a new export") and offers nothing.
-   Exports whose parts are all read show as done.
+   export ready · links expire 2 Dec" (with "· 6 parts" when the email lists them, and "· 2 parts
+   read" once some are read), with **Download in most**. An export whose links have expired says so
+   ("Links expired on 2 Dec; ask Takeout for a new export") and offers nothing. Exports whose listed
+   parts are all read show as done.
+   **Tapping the email's own links** (Manage, or a part's Download link) opens the same Takeout
+   browser as **Download in most**, not the ordinary link browser.
 3. **Sign-in, in plain words.** Tapping **Download in most** first explains, before anything opens:
    "Takeout's links need you to be signed in to Google. most opens Google's own page in an in-app
    browser; you sign in there. While the download runs, most holds that browser's Google cookies in
    memory to fetch the files. They are a full sign-in to your Google account, so most never saves
    them, never logs them, and forgets them when the download ends or the app stops. You may need to
    sign in again for each monthly export." with **Continue** and **Cancel**.
-4. **The in-app browser.** **Continue** opens a WebView on the export's first link (Takeout's
-   download page). The user signs in there. Google may refuse to sign in inside an embedded browser
-   ("This browser or app may not be secure") **[unverified]**; the browser then says so and points
-   to the [fallback](#fallback-a-watched-folder-and-a-file-picker).
-5. **Capturing the download.** When Google starts a part's download, the WebView's download
-   listener hands `most` the part's final URL, its file name and size, and the browser's user agent;
-   the app reads the WebView's cookies for that URL and for `google.com`, and passes all of it to the
-   core (`gphotos.download`). The WebView itself downloads nothing. The app then loads the export's
-   next part link in the same WebView, so one sign-in captures every part; the user can also tap
-   each part on Takeout's page. When the browser closes, its Google cookies are expired, so the
-   sign-in is not kept in the WebView's own cookie store either.
-6. **Streaming in the core.** The core fetches the URL with Go's HTTP client, the cookies and the
+4. **The in-app browser.** **Continue** opens a full-screen WebView (edge to edge, padded for the
+   system bars and the keyboard, so the password field stays visible; turning the phone keeps the
+   page and the downloads) on Google's account chooser, continuing to the export's Manage page (or
+   its first part link): the export belongs to one Google account, and the user may be signed in
+   to several, so the user picks it. The user signs in there, and taps **Download** on each part; Takeout asks for the
+   password again before a download, which happens in the same WebView. Google may refuse to sign
+   in inside an embedded browser ("This browser or app may not be secure", or a
+   `disallowed_useragent` page) **[unverified]**; the browser then says so and points to the
+   [fallback](#fallback-a-watched-folder-and-a-file-picker). The browser shows each part of the
+   export as the core reads it: its state, megabytes read and photos read.
+5. **Confirming the account.** Captured cookies are never used on their own: before the first
+   part is handed over, a dialog names the Google account the page is signed in with (its name and
+   address as Google's page shows them, on screen only, never logged), with **Confirm**,
+   **Cancel** and **Pick another** (back to the account chooser). The account's index (`/u/N/` or
+   `authuser=N`) rides on the download URLs and on going back to the export's page. A download that
+   answers with a sign-in page, 401 or 403 says "Google asked to sign in again, or this export
+   belongs to a different Google account; open the export in most and pick another account".
+6. **Capturing the download.** When Google starts a part's download, the WebView's download
+   listener hands `most` the part's final URL, its file name and size (when known), and the
+   browser's user agent; the app reads the WebView's cookies for that URL and for Google's hosts,
+   and passes all of it to the core (`gphotos.download`). The WebView itself downloads nothing. The
+   part's index is the link's `i` parameter, else the name's `-001` counter. With a Manage page, the
+   browser then goes back to it for the next **Download**; with part links, it loads the next link,
+   so one sign-in captures every part. A part already handed over is not handed over twice. When
+   the browser closes, its Google cookies are expired, so the sign-in is not kept in the WebView's
+   own cookie store either. Whether the core's own request for a captured URL is accepted, or
+   Google wants it made by the browser that asked, is **[unverified]** until the user's first
+   download.
+7. **Streaming in the core.** The core fetches the URL with Go's HTTP client, the cookies and the
    user agent, and pipes the body straight into the archive reader (see [Streaming](#streaming)).
    Nothing touches the disk; memory stays bounded by the reader's buffers. The cookies live only in
    that download job's memory and are dropped when the job ends, fails or is cancelled; they are
    never written to the store, the log, a crash report or an error message. Download URLs are not
    logged either, because they carry tokens.
+
+### In the email's conversation
+
+The export email's own conversation is where the import is started, without going to Settings. It
+is a shortcut to the same state as the Settings card, not a second import:
+
+- **The hub row.** The email's thread carries a small chip: "Export ready" while it can be
+  downloaded, "Importing" while a part is read, "Imported" once done, "Expired" after its links
+  stop working, and "Needs attention" when a part failed or needs a new sign-in.
+- **The import bar.** Opening the conversation shows the email as usual, with a bar pinned at its
+  top in the style of Tracking's floating status card:
+  - before downloading: "Google Photos export · 6 parts · expires 2 Dec" (the part count only when
+    the email lists the parts), with **Download in most**, which opens the same sign-in step and
+    Takeout browser as the Settings card;
+  - while downloading: one line per part ("Part 1 · reading 34% · 1,240 photos", "Part 2 · Waiting
+    for Wi-Fi"), and **Stop**;
+  - after: "Imported · 8,412 photos · 96 people · 41 places" (from the whole photo index), with
+    **Google Photos settings**, which opens Settings → People & contacts → Google Photos;
+  - on errors: the part's error with **Retry**, which opens the Takeout browser again; after the
+    links expire, "Links expired — request a new export" and nothing to tap.
+- Every later monthly export email gets its own bar the same way. A notification when an export
+  is ready ("Google Photos export ready — tap to import") is not built yet.
 
 **Wi-Fi only.** A setting, on by default: downloads run only on an unmetered network. On a metered
 network a running download pauses ("Waiting for Wi-Fi") and resumes when the phone is back on
@@ -118,8 +166,19 @@ because reading is idempotent (see [Incremental exports](#incremental-exports)).
 download URLs honour `Range` is **[unverified]**. Cookies are needed for a resume too: after the app
 stops, an unfinished part waits for the user to sign in again.
 
-**Expiry.** Takeout's links work for about a week **[unverified]**; the card shows the date the
-email gives. A new monthly email starts the same flow for that export.
+**Stop, and the app stopping.** **Stop** ends the part being read; it waits as "Stopped" until it
+is handed over again. When the app stops mid-part, the next start marks a downloaded part "Stopped
+when the app closed; open the export in most again to continue" (its cookies are gone), and a
+folder part is read again at the next look. Reading a part again from the start writes no duplicate
+rows. A part handed over without a size takes the server's length, and is the same part when
+handed over again.
+
+**The log.** Each part read writes one line: its origin, index, state, bytes read and size,
+attempts, and the counts (sidecars, new, updated, unchanged, skipped, people, with a place), never a
+name, a URL or a cookie.
+
+**Expiry.** The email says until when the files can be downloaded (a week on the user's export);
+the card shows that date. A new monthly email starts the same flow for that export.
 
 ### Fallback: a watched folder and a file picker
 
@@ -137,8 +196,17 @@ For when the in-app sign-in is refused, or the user prefers to download in a bro
   or `.tmp` name is never read.
 - **File picker.** **Import an export file…** picks one archive part with the system file picker.
   It is read in place, through the file's descriptor, not copied.
-- Either way, a part read before (the same name and size) is not read again unless its earlier read
-  failed or stopped half-way.
+- **Reading a document.** The app opens the document with the Storage Access Framework and hands
+  the core the open descriptor; the core takes its own duplicate before answering, and the app
+  closes its one. The core never reopens the file by a path: on Android, `/proc/self/fd/<n>` leads
+  back to the file's path in shared storage, which MediaProvider refuses to an app that holds only
+  a document grant. A descriptor that cannot seek is read as a stream (a zip by its local headers).
+- **Errors say what failed**: "This file isn't a Takeout zip or tgz", "Android didn't give most
+  access to this folder — pick it again", or "The file couldn't be read: <reason>".
+- Either way, a part read before (the same name and size) is not read again unless it stopped
+  half-way. A part that failed, to open or to read, is not tried again on every look: it is tried
+  again once its size or change time differs, or when the user taps **Import now**. Its error shows
+  once in the status.
 - **Delete after reading** (off by default): once a part is read in full, `most` deletes the file
   from the watched folder. A part from the file picker is never deleted.
 
@@ -320,6 +388,11 @@ places such as Vienna and Lisbon) and dummy media entries, and check:
 - truncated sidecar names and the `.supplemental-metadata` variants;
 - multi-part exports, with a sidecar and its media in different parts;
 - streamed zips with data descriptors;
-- the download path against a local fake HTTP server that requires a cookie and honours `Range`,
-  with a connection cut half-way, and that the download writes no file;
+- the download path against local fake HTTP servers that require a cookie: a cut resumed by
+  `Range`, a server that ignores `Range` (the part starts again), expired links (404 and 410), a
+  part that keeps failing while the next part still works, Stop and start again, Wi-Fi lost
+  mid-part with Wi-Fi only on, and an app restart mid-part, each with no duplicate rows; and that
+  the download writes no file;
+- the current email's structure (a Manage page behind the account chooser, the "until" date, no
+  part links), with fictional IDs;
 - that Google Photos identities only ever appear in suggestions and never auto-merge by name.

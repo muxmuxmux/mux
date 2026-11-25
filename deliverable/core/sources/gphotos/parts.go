@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -56,6 +57,13 @@ type Part struct {
 
 // ensurePart returns the part row for (name, size), creating it queued.
 func ensurePart(ctx context.Context, db *sql.DB, name string, size int64, origin, exportID string, index int, now int64) (*Part, error) {
+	// A part handed over without a size (the browser did not know it) is the part of that name
+	// already seen, whatever size the server gave it.
+	if size <= 0 {
+		if p, err := partBy(ctx, db, `name = ? AND size = (SELECT MAX(size) FROM most_gphotos_part WHERE name = ?)`, name, name); err != nil || p != nil {
+			return p, err
+		}
+	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO most_gphotos_part (name, size, origin, export_id, part_index, state, updated_ts)
 		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (name, size) DO NOTHING`, name, size, origin, exportID, index, StateQueued, now); err != nil {
 		return nil, err
@@ -98,6 +106,22 @@ func parts(ctx context.Context, db *sql.DB, where string, args ...any) ([]*Part,
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// RecoverParts settles parts left reading, waiting or queued by an app that stopped: a downloaded
+// part waits for the user to sign in again (its cookies were only in memory), any other part is
+// queued to be read again. It reports how many it changed.
+func RecoverParts(ctx context.Context, st *store.Store, now time.Time) (int, error) {
+	res, err := st.DB.ExecContext(ctx, `UPDATE most_gphotos_part SET
+		state = CASE WHEN origin = ? THEN ? ELSE ? END,
+		error = CASE WHEN origin = ? THEN 'Stopped when the app closed; open the export in most again to continue' ELSE 'Stopped when the app closed' END,
+		updated_ts = ? WHERE state IN (?, ?, ?)`,
+		OriginDownload, StateSignIn, StateQueued, OriginDownload, now.UnixMilli(), StateReading, StateWaiting, StateQueued)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
 }
 
 // Parts lists every part's progress, by name.
@@ -188,9 +212,17 @@ func ImportFile(ctx context.Context, st *store.Store, f *os.File, name string, o
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, Counts{}, err
+		return nil, Counts{}, fmt.Errorf("%w: %v", ErrUnreadable, err)
 	}
-	p, err := ensurePart(ctx, st.DB, name, info.Size(), origin, "", -1, now().UnixMilli())
+	size := info.Size()
+	// A pipe or a provider's stream cannot seek: it is read front to back, a zip by its local
+	// headers (google-photos.md "Streaming").
+	_, serr := f.Seek(0, io.SeekCurrent)
+	seekable := serr == nil && info.Mode().IsRegular()
+	if !seekable {
+		size = 0
+	}
+	p, err := ensurePart(ctx, st.DB, name, size, origin, "", -1, now().UnixMilli())
 	if err != nil {
 		return nil, Counts{}, err
 	}
@@ -205,18 +237,33 @@ func ImportFile(ctx context.Context, st *store.Store, f *os.File, name string, o
 		}
 	}
 	head := make([]byte, 4)
-	_, _ = io.ReadFull(f, head)
-	if _, err = f.Seek(0, io.SeekStart); err != nil {
-		return p, r.counts, err
+	var hn int
+	if seekable {
+		hn, err = io.ReadFull(f, head)
+		if err == nil || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+			_, err = f.Seek(0, io.SeekStart)
+		}
 	}
-	switch Sniff(head) {
-	case FormatZip:
+	if err != nil {
+		err = fmt.Errorf("%w: %v", ErrUnreadable, err)
+	}
+	format := Sniff(head[:hn])
+	switch {
+	case err != nil:
+	case !seekable:
+		cr := &countingReader{r: f}
+		err = ReadStream(cr, r.visitor())
+		p.Bytes = cr.n.Load()
+		if err != nil && !errors.Is(err, ErrNotArchive) && !errors.Is(err, ErrNotStreamable) && !errors.Is(err, io.ErrUnexpectedEOF) {
+			err = fmt.Errorf("%w: %v", ErrUnreadable, err)
+		}
+	case format == FormatZip:
 		err = ReadZipAt(f, info.Size(), r.visitor(), func(done, total int) {
 			if total > 0 {
 				p.Bytes = info.Size() * int64(done) / int64(total)
 			}
 		})
-	case FormatTgz:
+	case format == FormatTgz:
 		cr := &countingReader{r: f}
 		err = ReadTgz(cr, r.visitor())
 		p.Bytes = cr.n.Load()
@@ -260,6 +307,9 @@ func errText(err error) string {
 		if errors.Is(err, known) {
 			return known.Error()
 		}
+	}
+	if errors.Is(err, ErrUnreadable) {
+		return err.Error()
 	}
 	var ue *url.Error
 	if errors.As(err, &ue) {

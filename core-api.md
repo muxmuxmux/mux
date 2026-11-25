@@ -99,7 +99,7 @@ It also offers the actions the hub, person view and merge screens need:
 - Google Photos (see [google-photos.md](google-photos.md)): `gphotos.status` (the import status,
   each part's progress, the settings and the export emails waiting with their part links and
   expiry), `gphotos.download` (one part's URL with the in-app browser's cookies and user agent,
-  held in memory only), `gphotos.import` (an archive at a path, such as `/proc/self/fd/<n>` for a
+  held in memory only), `gphotos.import` (an archive by an open descriptor `fd` the core duplicates, or by a path, for a
   picked or watched file, opened before the call returns), `gphotos.folder` (the watched folder's
   listing; answers which parts to read), `gphotos.network` (metered or not), `gphotos.cancel`, `gphotos.set_settings`, `gphotos.match_local` (MediaStore images to match),
   `gphotos.avatars` (a person's solo photos on the phone), and `gphotos.forget`; the event

@@ -101,6 +101,10 @@ type Network struct {
 	// loads as a desktop site; every other page keeps the web view's own user agent
 	// (login-and-health.md).
 	CookieDesktop *DesktopPages
+	// CookieAccounts, when set, tells the network's cookie steps how to find the signed-in
+	// accounts for the confirmation sheet and which one the connector can use
+	// (login-and-health.md "Confirming the account").
+	CookieAccounts *AccountPicker
 	// AccountName, when set, turns a login's remote name into the account's name
 	// (login-and-health.md "Several accounts per network").
 	AccountName func(remoteName string) string
@@ -159,6 +163,21 @@ type DesktopPages struct {
 	UserAgent      string `json:"user_agent"`
 	URL            string `json:"url"`
 	AppPagePattern string `json:"app_page_pattern,omitempty"`
+}
+
+// AccountPicker is how a cookie step finds and picks the signed-in account. Probe is a JavaScript
+// expression run in the page once the required values are there, whose promise resolves to
+// {accounts: [{index, name, email}], current}; what it finds is shown on the device only, never
+// sent to the core or logged. UsableIndex, when set, is the only account index the connector can
+// use; picking another loads SwitchURL followed by the URL-encoded SwitchContinue, with {email}
+// replaced, which signs the login browser in to only that account. Isolated runs the step in its own
+// web view profile, so the sign-ins of the user's other apps and steps are not in it.
+type AccountPicker struct {
+	Probe          string `json:"probe,omitempty"`
+	UsableIndex    string `json:"usable_index,omitempty"`
+	SwitchURL      string `json:"switch_url,omitempty"`
+	SwitchContinue string `json:"switch_continue,omitempty"`
+	Isolated       bool   `json:"isolated,omitempty"`
 }
 
 // BenignErrors lists every linked network's benign error lines, each with its network's ID first.

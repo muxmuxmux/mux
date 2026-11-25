@@ -158,6 +158,11 @@ those accounts.
   - no account actions: `most` never changes Google settings and never signs out or touches the
     account's other sessions. It never retries a refused login on its own;
   - receipts and typing follow the receipt policy.
+- No cookie login submits by itself: every cookie step, for every network, ends with a
+  confirmation naming the account the page is signed in to, and only Confirm hands the session to
+  the connector. Where several accounts are signed in, the user picks one. What the page reveals
+  about the account is shown on the screen only, never logged (see
+  [login-and-health.md](login-and-health.md#confirming-the-account)).
 - Google Messages is paired only after the user approves it, because pairing may disconnect another
   session.
 - Voice-note transcription and translation run on the device. Message text and audio are never

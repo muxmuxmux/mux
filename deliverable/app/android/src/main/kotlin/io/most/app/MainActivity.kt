@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
             io.most.shared.GPhotosHook.pickFile = {
                 runCatching { gphotosFile.launch(arrayOf("application/zip", "application/gzip", "application/x-gzip", "application/x-gtar", "application/x-compressed-tar", "application/octet-stream")) }
             }
-            io.most.shared.GPhotosHook.scanNow = { GooglePhotos.scanNow() }
+            io.most.shared.GPhotosHook.scanNow = { GooglePhotos.scanNow(force = true) }
             io.most.shared.GPhotosHook.stopFolder = { GooglePhotos.stopFolder(this) }
             io.most.shared.GPhotosHook.openExport = { links, exportId -> GooglePhotos.openExport(this, links, exportId) }
             io.most.shared.GPhotosHook.matchPhotos = {

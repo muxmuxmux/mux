@@ -359,6 +359,29 @@ Outlook's IMAP server has none of Gmail's extensions: no thread IDs, no labels a
 - **Dark mode:** HTML emails render on a light card in both themes. Inverting colours breaks many
   designed emails and their images, so `most` does not transform them.
 
+## Notifications
+
+On Android an email thread's notification has an email layout, like Gmail's own, in place of the
+chat layout (see [apps.md](apps.md#android-notifications)). It applies to every email source
+(Gmail, Outlook, generic email). The rest is as for a chat: one notification per thread, the
+network's small icon, the profile header, Reply and Mark read, the lock-screen version that names
+only the network and the count, and the grouping under the profile's summary.
+
+- **Sender:** the From display name, or the address when it has none, or else the item's sender
+  name.
+- **Subject:** the email's subject, or "(no subject)".
+- **Body:** the email's stripped plain text (quoted history and signatures removed, see
+  [Rendering](#rendering)), whitespace runs within a line collapsed and blank-line runs kept to one,
+  cut at a word boundary to at most 600 characters with an ellipsis. An email without stored text
+  uses its summary.
+- **One new email:** collapsed, the title is the sender and the text the subject. Expanded, the
+  title stays the sender, then the subject in bold, then the body.
+- **Several new emails in the thread:** the title lists the distinct senders, newest first, joined
+  with commas; the text is the newest email's subject. Expanded, each email is one line,
+  "Sender — Subject", oldest first, up to the last 7.
+- A reply sent from the notification ("You: …"), or why it failed, is the collapsed text and the
+  last part of the expanded view until the next email arrives.
+
 ## Generic IMAP and POP3 (P2)
 
 - Generic IMAP and POP3 reuse the same email code as Gmail and Outlook.

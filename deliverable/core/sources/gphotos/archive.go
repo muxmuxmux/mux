@@ -23,10 +23,13 @@ type Visitor struct {
 }
 
 // ErrNotStreamable is a zip entry that cannot be read without the central directory.
-var ErrNotStreamable = errors.New("this zip can't be read as a stream; download it in a browser and use the watched folder, or switch the export to .tgz")
+var ErrNotStreamable = errors.New("This zip can't be read as a stream; download it in a browser and use the watched folder, or switch the export to .tgz")
 
 // ErrNotArchive is a stream that is neither gzip nor zip, such as a sign-in page.
-var ErrNotArchive = errors.New("this isn't a Takeout archive (.tgz or .zip)")
+var ErrNotArchive = errors.New("This file isn't a Takeout zip or tgz")
+
+// ErrUnreadable is a file that could not be read; the error says why.
+var ErrUnreadable = errors.New("The file couldn't be read")
 
 // Format names.
 const (
