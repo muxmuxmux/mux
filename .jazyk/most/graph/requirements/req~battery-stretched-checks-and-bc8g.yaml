@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-stretched-checks-and-bc8g
+statement: Each reconnect costs a TCP connect and a catch-up of several kilobytes and round trips; at a 10-minute interval that is 6 reconnects an hour, against 60 pings an hour at a 60 s interval.
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/stretched-checks-and-telegram
+  quote: 'Each reconnect costs a TCP connect and a catch-up: several kilobytes and round trips. At a 10-minute interval that is 6 reconnects an hour, against 60 pings an hour at 60 s.'

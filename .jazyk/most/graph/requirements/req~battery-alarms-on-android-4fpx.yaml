@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-alarms-on-android-4fpx
+statement: On Android, an exact schedule or a connection check interval under 5 minutes sets an exact alarm (`setExactAndAllowWhileIdle`).
+entities:
+- ent:core
+- ent:android-app
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/alarms-on-android
+  quote: An exact schedule, or a connection check under 5 minutes, sets an exact alarm (`setExactAndAllowWhileIdle`).

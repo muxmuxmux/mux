@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-alarms-on-android-fn2r
+statement: The "Device state" log carries every wake signal, with the muted channels only as a count.
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/alarms-on-android
+  quote: and "Device state" carries every signal above, the muted channels only as a count.

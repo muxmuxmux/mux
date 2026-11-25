@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-nearby-features-after-6ss0
+statement: The nearby grace affects only the nearby features; the wake policy's App open rule (the 60 s connection check) and GitHub's on-screen cadence follow the app's real visibility.
+entities:
+- ent:core
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/nearby-features-after-leaving-the-app
+  quote: It touches only these features. The wake policy's App open rule (the 60 s connection check) and GitHub's on-screen cadence follow the app's real visibility.

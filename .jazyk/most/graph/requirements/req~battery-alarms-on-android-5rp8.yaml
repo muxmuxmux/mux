@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-alarms-on-android-5rp8
+statement: For a connection check of 5 minutes or more, the core asks for an inexact alarm (`setAndAllowWhileIdle`), which Android may batch with other apps' wake-ups.
+entities:
+- ent:core
+- ent:android-app
+sources:
+- doc: battery.md
+  section: /battery/alarms-on-android
+  quote: 'A connection check of 5 minutes or more is not time-critical: the core asks for an inexact alarm (`setAndAllowWhileIdle`), which Android may batch with other apps'' wake-ups.'

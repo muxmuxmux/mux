@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-nearby-features-after-b735
+statement: Features with an "Only while the app is open" mode (LocalSend, KDE Connect, Bonjour and their shared Wi-Fi multicast lock, Bitchat's radio, and IRC direct connections) do not stop the moment the user switches to another app.
+entities:
+- ent:most
+- ent:bitchat
+sources:
+- doc: battery.md
+  section: /battery/nearby-features-after-leaving-the-app
+  quote: Features with an **Only while the app is open** mode (LocalSend, KDE Connect, Bonjour and the Wi-Fi multicast lock they share, Bitchat's radio, and IRC direct connections) do not stop the moment the user switches to another app.

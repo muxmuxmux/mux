@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-stretched-checks-and-nd16
+statement: With the connection check stretched past Telegram's idle-socket timeout of about 115 s, most accepts that the Telegram connection drops between checks.
+entities:
+- ent:most
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/stretched-checks-and-telegram
+  quote: 'Telegram closes a socket idle for about 115 s. With the check stretched past that, the connection drops between checks; this is the accepted trade-off:'

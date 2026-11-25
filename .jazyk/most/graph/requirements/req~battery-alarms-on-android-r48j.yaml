@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-alarms-on-android-r48j
+statement: 'Stretched check intervals stay well within Doze''s allow-while-idle alarm limits: about once a minute for a battery-exempt app and once per 9 minutes otherwise (unverified on One UI).'
+entities:
+- ent:wake-policy
+- ent:android-app
+sources:
+- doc: battery.md
+  section: /battery/alarms-on-android
+  quote: 'Doze limits allow-while-idle alarms: a battery-exempt app may fire them about once a minute, others once per 9 minutes **[unverified on One UI]**. Stretched intervals stay well within both.'

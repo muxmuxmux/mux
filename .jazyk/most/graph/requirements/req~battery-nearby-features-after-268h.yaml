@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-nearby-features-after-268h
+statement: 'The nearby grace is counted on the wall clock: if the CPU slept past its end, the next wake-up ends it.'
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/nearby-features-after-leaving-the-app
+  quote: 'The grace is counted on the wall clock: if the CPU slept past its end, the next wake-up ends it.'

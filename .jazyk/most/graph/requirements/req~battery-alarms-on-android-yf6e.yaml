@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-alarms-on-android-yf6e
+statement: Any wake-up in the last half of the check interval runs the connection check early, so the phone wakes once rather than twice.
+entities:
+- ent:core
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/alarms-on-android
+  quote: Any wake-up in the last half of the check interval runs the connection check early, so the phone wakes once rather than twice.

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-nearby-features-after-05fr
+statement: The app leaving the screen, or the screen turning off, starts the nearby grace period.
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/nearby-features-after-leaving-the-app
+  quote: The app leaving the screen, or the screen turning off, starts the grace period.

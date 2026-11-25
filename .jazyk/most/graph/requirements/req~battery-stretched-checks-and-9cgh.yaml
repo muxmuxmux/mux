@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-stretched-checks-and-9cgh
+statement: While the phone is unused, messages may arrive up to one check interval late.
+entities:
+- ent:most
+sources:
+- doc: battery.md
+  section: /battery/stretched-checks-and-telegram
+  quote: Messages therefore arrive up to one interval late while the phone is unused.

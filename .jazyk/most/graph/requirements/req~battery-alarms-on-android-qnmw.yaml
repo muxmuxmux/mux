@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-alarms-on-android-qnmw
+statement: That Samsung One UI keeps the inexact alarm delivery window (up to 75 % late) is unverified and must be checked.
+entities:
+- ent:android-app
+sources:
+- doc: battery.md
+  section: /battery/alarms-on-android
+  quote: '**[unverified on One UI]** that Samsung keeps this window.'

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-nearby-features-after-frrz
+statement: The app becoming visible (`app.visible` true, with the screen on) turns the nearby visible signal on at once.
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/nearby-features-after-leaving-the-app
+  quote: The app becoming visible (`app.visible` true, with the screen on) turns it on at once.
