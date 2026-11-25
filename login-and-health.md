@@ -40,7 +40,9 @@ The login UI renders every part of a step that `most`'s connectors use:
   [chat-networks.md](chat-networks.md#slack-p1)). Reddit offers one flow, "Browser", a cookie step on
   Reddit's chat page (see [chat-networks.md](chat-networks.md#reddit-p1)). Matrix offers "Password" first, then
   "Single sign-on", a homeserver step and a cookie step on the server's own sign-in page, each
-  followed by an optional recovery key step (see [matrix.md](matrix.md#login)). XMPP offers one flow, "JID
+  followed by an optional recovery key step (see [matrix.md](matrix.md#login)). Its password step
+  takes a username, a full Matrix ID, or the email or phone number on the account, signed in on the
+  homeserver the step names, and its hint says how to sign in without a remembered username. XMPP offers one flow, "JID
   and password", and Bonjour chat one setup step, a nickname and when it runs (see [xmpp.md](xmpp.md)). Signal offers only its linked-device QR login,
   "Link as a device"; registering `most` as the primary device is never offered (see
   [chat-networks.md](chat-networks.md#signal-p1)). Discord offers "QR code" first, then "Browser",
@@ -187,7 +189,7 @@ from the core's network list (each flow has `recommended` and `reason`):
 | LinkedIn | Cookies; "Email and password (may not work)" is listed second | Most reliable |
 | Slack | Browser | Works with every workspace's sign-in |
 | Reddit | Browser | The only method; sign in on Reddit's own page |
-| Matrix | Password; Single sign-on is listed second | Works on most servers |
+| Matrix | Password, with a username, Matrix ID or email; Single sign-on is listed second | Works on most servers; no username needed when the server accepts email |
 | Signal | Link as a device (QR code), the only method | Your number stays on your phone |
 | Discord | QR code; Browser is listed second and Token (advanced) last | No password typed here; you approve it in the Discord app |
 | X | Browser, the only method, then the X Chat passcode | Signs in on x.com itself; nothing to copy |
