@@ -305,7 +305,11 @@ list) is narrowed to the space beside it.
   2. **Drafts**, while any draft exists, with a count badge: filters the hub to the threads with a
      draft (see [Drafts](#drafts)). It is hidden when there are no drafts.
   3. **Map**, while Graph is on (see [graph.md](graph.md#in-the-channel-rail)), drawn as a folded
-     map: opens the world map. It is absent while Graph is off or paused.
+     map: opens the world map. It is absent while Graph is off or paused. While anyone in the
+     active profile is sharing a live location with the user, it carries a small green **live
+     dot** where other entries have their count badge, with a gently pulsing ring (a still dot
+     with the system's reduced-motion setting); at the labels stage its name reads "Map · 2 live".
+     The dot goes as soon as no live share remains, whether a share was stopped or ran out.
   4. **Graph**, while Graph is on (see [graph.md](graph.md#graph-page)), drawn as three linked dots:
      opens the Graph page, a live picture of everyone and their links. It is absent while Graph is
      off or paused.

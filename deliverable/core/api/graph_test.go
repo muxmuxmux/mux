@@ -101,6 +101,7 @@ func TestGraphSeparation(t *testing.T) {
 	call(t, c, "graph.map", nil)
 	call(t, c, "graph.map.search", map[string]any{"query": "Lisbon"})
 	call(t, c, "graph.geocode.status", nil)
+	call(t, c, "graph.map.photos", map[string]any{"on": true})
 	call(t, c, "graph.geocode.answer", map[string]any{"on": true})
 	call(t, c, "graph.geocode.pending", nil)
 	call(t, c, "graph.geocode.put", map[string]any{"results": []any{}})

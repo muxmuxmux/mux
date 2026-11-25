@@ -122,6 +122,31 @@ class MapLayersTest {
     }
 
     @Test
+    fun photosAreOffByDefaultAndRemembered() {
+        // Nothing chosen on this screen: the remembered choice, off for a new install.
+        assertEquals(false, mapPhotosOn(null, remembered = false))
+        assertEquals(true, mapPhotosOn(null, remembered = true))
+        // A tap on the button, or a profile's On the map (opened with Photos on), wins for this visit.
+        assertEquals(true, mapPhotosOn(true, remembered = false))
+        assertEquals(false, mapPhotosOn(false, remembered = true))
+    }
+
+    @Test
+    fun photoChipsOnlyWithPhotosOn() {
+        assertEquals(emptyList(), mapPhotoChips(photosOn = false, personFilter = 0L))
+        assertEquals(emptyList(), mapPhotoChips(photosOn = false, personFilter = 7L))
+        assertEquals(listOf(PhotoChip.Range), mapPhotoChips(photosOn = true, personFilter = 0L))
+        // From a profile's On the map: "Photos with Alice ✕" and the time range.
+        assertEquals(listOf(PhotoChip.Person, PhotoChip.Range), mapPhotoChips(photosOn = true, personFilter = 7L))
+    }
+
+    @Test
+    fun peopleAndLiveHaveNoSwitch() {
+        // Every layer is always drawn; only Photos can be empty (its list is empty while off).
+        assertEquals(listOf(MapLayer.Tiles, MapLayer.Photos, MapLayer.People, MapLayer.Live), MapLayerOrder)
+    }
+
+    @Test
     fun badgeAndSheetWords() {
         assertEquals("📷 34", photoBadgeText(34))
         assertEquals("Vienna · 3 people · 34 photos", combinedSheetTitle("Vienna", 3, 34))

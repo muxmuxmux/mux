@@ -316,7 +316,10 @@ fun HubScreen(
     val railMembers = withSpaceChannels(withRepoChannels(profileRailChannels(railChannels(accounts, allThreads), allThreads, profileId,
         channel, accounts, profiles?.custom), allThreads, channel), allThreads, channel)
     val railLabels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel)
-    val railViewState = RailViewState(drafts = draftCount, graphOn = LocalGraph.current?.state == "on",
+    val graphOn = LocalGraph.current?.state == "on"
+    // The Map entry's live dot: people sharing a live location now (views.md "Channel rail").
+    val liveCount = rememberLiveSharingCount(api, enabled = graphOn)
+    val railViewState = RailViewState(drafts = draftCount, graphOn = graphOn, live = liveCount,
         scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
         requests = railCounts.requestsShown, requestCount = railCounts.requests,
         photos = (GPhotosState.status.collectAsState().value?.stats?.people ?: 0) > 0)

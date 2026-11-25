@@ -118,12 +118,15 @@ data class GraphMapData(
     val myCity: GraphCity? = null,
     /** Exact addresses: the switch, whether the Map's question was answered, and progress. */
     val geocode: GeocodeStatus = GeocodeStatus(),
+    /** The Photos button's remembered state: off until turned on (graph.md "Layers"). */
+    val photosOn: Boolean = false,
 )
 
 @Serializable
 data class GraphMapPlace(val name: String = "", val country: String = "", val lat: Double = 0.0, val lon: Double = 0.0, val zoom: Int = 9)
 
 suspend fun Api.graphMap(): GraphMapData = client.request("graph.map")
+suspend fun Api.graphSetMapPhotos(on: Boolean) { client.call("graph.map.photos", buildJsonObject { put("on", on) }) }
 suspend fun Api.graphMapSearch(query: String): GraphMapPlace = client.request("graph.map.search", buildJsonObject { put("query", query) })
 suspend fun Api.graphSetCity(name: String) { client.call("graph.nearby.set", buildJsonObject { put("name", name) }) }
 suspend fun Api.graphSetCityAt(lat: Double, lon: Double) { client.call("graph.nearby.set", buildJsonObject { put("lat", lat); put("lon", lon) }) }
@@ -157,12 +160,12 @@ val GeoCameraSaver: Saver<GeoCamera?, List<Double>> = Saver(
  * [onCluster] gets a tapped blob; from person zoom a tapped face goes to [onPerson]. A blob that
  * carries photos, or its badge, goes to [onCombined]; a group of photos on its own to [onPhotos].
  * [hideLabels] leaves out the place names; [exactHomes] shows people at their exact address as
- * pins from person zoom (never in a shared picture); [showPeople] hides the people layer.
+ * pins from person zoom (never in a shared picture). People are always shown.
  */
 @Composable
 fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (GeoCamera) -> Unit, modifier: Modifier = Modifier,
     onGlide: (GeoCamera) -> Unit = onCamera, hideLabels: Boolean = false, onPerson: (Long) -> Unit = {},
-    photos: List<GPhotosPersonPhoto> = emptyList(), showPeople: Boolean = true, exactHomes: Boolean = true,
+    photos: List<GPhotosPersonPhoto> = emptyList(), exactHomes: Boolean = true,
     onPhotos: (List<GPhotosPersonPhoto>) -> Unit = {}, onCombined: (GraphMapCluster, List<GPhotosPersonPhoto>) -> Unit = { _, _ -> },
     onCluster: (GraphMapCluster) -> Unit) {
     val services = rememberDeviceServices()
@@ -224,11 +227,9 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
         }
         // Every cluster is a blob of all its people's faces (graph.md "Clusters are blobs of faces");
         // at person zoom, the people of one city form one blob, and an exact home is a pin.
-        val blobs = remember(data, band, showPeople, exactHomes) {
-            if (!showPeople) emptyList() else {
-                val cs = data.bands[band].orEmpty()
-                (if (band == "person") personBlobs(cs, data.people, exactHomes) else cs).sortedBy { it.people.size }
-            }
+        val blobs = remember(data, band, exactHomes) {
+            val cs = data.bands[band].orEmpty()
+            (if (band == "person") personBlobs(cs, data.people, exactHomes) else cs).sortedBy { it.people.size }
         }
         val layouts = remember(blobs, density) {
             blobs.associate { b -> val f = blobFaceDp(b.people.size) * density.density; b.key to (f to blobLayout(b.people.size, f)) }
@@ -547,14 +548,15 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     var askCity by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
-    // The Photos layer (google-photos.md "Photos on the Map"): on, its person filter and time range.
-    var photosLayer by rememberSaveable { mutableStateOf(photosOn) }
+    // The Photos layer (google-photos.md "Photos on the Map"): this screen's own choice (a tap on
+    // the Photos button, or opened with Photos on from a profile), else the remembered one; its
+    // person filter and time range. People and live locations are always shown (graph.md "Layers").
+    var photosChoice by rememberSaveable { mutableStateOf<Boolean?>(if (photosOn) true else null) }
+    val photosLayer = mapPhotosOn(photosChoice, data?.photosOn ?: false)
     var photoFilter by rememberSaveable { mutableStateOf(photoPerson) }
     var photoRange by rememberSaveable { mutableStateOf(0) }
     var photoSheet by remember { mutableStateOf<List<GPhotosPersonPhoto>?>(null) }
-    // The People and Live layers' chips (graph.md "Layers"), and a combined cluster's sheet.
-    var peopleLayer by rememberSaveable { mutableStateOf(true) }
-    var liveLayer by rememberSaveable { mutableStateOf(true) }
+    // A combined cluster's sheet.
     var combined by remember { mutableStateOf<Pair<GraphMapCluster, List<GPhotosPersonPhoto>>?>(null) }
     // The exact addresses question was answered (or dismissed) while the map is open.
     var askedExact by remember { mutableStateOf(false) }
@@ -568,23 +570,36 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     val reducedMotion = rememberReducedMotion()
     val tilePx = with(LocalDensity.current) { 256.dp.toPx().toDouble() }
     var moving by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // Where a running glide is heading, so a zoom tap during it steps on from there.
+    var heading by remember { mutableStateOf<GeoCamera?>(null) }
     // Glides the map to [target] over about a third of a second, or jumps with reduced motion.
     fun moveTo(target: GeoCamera) {
         val from = camera ?: return
         moving?.cancel()
         val to = target.capped()
-        if (reducedMotion) { camera = to; return }
+        if (reducedMotion) { heading = null; camera = to; return }
+        heading = to
         moving = scope.launch {
             val ms = (250 + 60 * kotlin.math.abs(to.zoom - from.zoom)).coerceAtMost(700.0)
             var start = -1L
-            while (true) {
-                val now = androidx.compose.runtime.withFrameNanos { it }
-                if (start < 0) start = now
-                val t = ((now - start) / 1e6 / ms).coerceAtMost(1.0)
-                camera = cameraBetween(from, to, t)
-                if (t >= 1.0) break
+            try {
+                while (true) {
+                    val now = androidx.compose.runtime.withFrameNanos { it }
+                    if (start < 0) start = now
+                    val t = ((now - start) / 1e6 / ms).coerceAtMost(1.0)
+                    camera = cameraBetween(from, to, t)
+                    if (t >= 1.0) break
+                }
+            } finally {
+                if (heading === to) heading = null
             }
         }
+    }
+    // Zoom in and Zoom out: one whole level from the map's latest camera (read now, never one
+    // captured when the buttons were composed), or from a running glide's target.
+    fun zoomBy(dir: Int) {
+        val c = camera ?: return
+        moveTo(zoomTarget(c, heading, dir))
     }
     val close = { onBack() }
     suspend fun reload() { data = runCatching { api.graphMap() }.getOrNull() ?: data }
@@ -622,11 +637,11 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                     // A shared picture shows people only, at their city (graph.md "Layers").
                     val exactHomes = !shareState.framing
-                    WorldPeopleMap(api, d, cam, onCamera = { moving?.cancel(); camera = it.capped() },
+                    WorldPeopleMap(api, d, cam, onCamera = { moving?.cancel(); heading = null; camera = it.capped() },
                         modifier = Modifier.fillMaxSize().onSizeChanged { mapSize = it }, onGlide = { moveTo(it) },
                         hideLabels = shareState.namesHidden, onPerson = { onOpenProfile(it) },
                         photos = if (photosLayer && !shareState.framing) mapPhotos else emptyList(),
-                        showPeople = peopleLayer || shareState.framing, exactHomes = exactHomes,
+                        exactHomes = exactHomes,
                         onPhotos = { photoSheet = it }, onCombined = { c, ps -> combined = c to ps }) { c ->
                         val points = c.people.mapNotNull { d.people[it.toString()] }.filter { it.lat != 0.0 || it.lon != 0.0 }.map { it.mapPoint(exactHomes) }
                         when (val t = clusterTap(c.people, points, cam, tilePx, mapSize.width.toDouble(), mapSize.height.toDouble())) {
@@ -648,23 +663,19 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                             TextButton(onClick = { GPhotosHook.requestLocation?.invoke() }) { Text("Allow") }
                         }
                     }
-                    if (!shareState.framing && !searchOpen) Row(Modifier.align(Alignment.TopStart).padding(8.dp),
+                    // With Photos on: its person filter and time range chips (graph.md "Layers").
+                    val chips = mapPhotoChips(photosLayer, photoFilter)
+                    if (!shareState.framing && !searchOpen && chips.isNotEmpty()) Row(Modifier.align(Alignment.TopStart).padding(8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        androidx.compose.material3.FilterChip(selected = peopleLayer, onClick = { peopleLayer = !peopleLayer },
-                            label = { Text("People") })
-                        androidx.compose.material3.FilterChip(selected = photosLayer, onClick = { photosLayer = !photosLayer },
-                            label = { Text("Photos") })
-                        androidx.compose.material3.FilterChip(selected = liveLayer, onClick = { liveLayer = !liveLayer },
-                            label = { Text("Live") })
-                        if (photosLayer && photoFilter != 0L) {
+                        if (PhotoChip.Person in chips) {
                             androidx.compose.material3.FilterChip(selected = true, onClick = { photoFilter = 0L },
                                 label = { Text("Photos with ${photoPersonName.substringBefore(' ').ifBlank { "them" }} ✕") })
                         }
-                        if (photosLayer) androidx.compose.material3.FilterChip(selected = photoRange != 0,
+                        if (PhotoChip.Range in chips) androidx.compose.material3.FilterChip(selected = photoRange != 0,
                             onClick = { photoRange = (photoRange + 1) % PhotoRanges.size }, label = { Text(PhotoRanges[photoRange].first) })
                     }
                     // Live positions, never inside a shared picture (location-sharing.md "On the Map").
-                    if (!shareState.framing && liveLayer) LiveRingsOverlay(api, live, cam, onPerson = { onOpenProfile(it) })
+                    if (!shareState.framing) LiveRingsOverlay(api, live, cam, onPerson = { onOpenProfile(it) })
                     if (d.bands["country"].isNullOrEmpty()) {
                         Text("Nobody on the map yet: people appear here from the addresses on your phone contacts.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface,
@@ -699,8 +710,14 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                             val c = d.myCity
                             if (c != null) moveTo(GeoCamera(c.lat, c.lon, 10)) else askCity = true
                         },
-                        onZoom = { dz -> moveTo(cam.copy(zoom = cam.zoom + dz)) },
-                        onShare = { searchOpen = false; shareState.start() })
+                        onZoom = { dir -> zoomBy(dir) },
+                        onShare = { searchOpen = false; shareState.start() },
+                        photosOn = photosLayer,
+                        onPhotos = {
+                            val on = !photosLayer
+                            photosChoice = on
+                            scope.launch { runCatching { api.graphSetMapPhotos(on) } }
+                        })
                     ShareFraming(shareState, shareLayer, "most map", attribution = ShareBrand.MapAttribution, onError = { error = it })
                 }
             }
@@ -815,9 +832,12 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
 /** The map's floating controls, bottom right: search, my location, zoom in, zoom out, share. */
 @Composable
 fun MapControls(zoom: Double, modifier: Modifier, onSearch: () -> Unit, onMyLocation: () -> Unit, onZoom: (Int) -> Unit,
-    onShare: (() -> Unit)? = null) {
+    onShare: (() -> Unit)? = null, photosOn: Boolean = false, onPhotos: (() -> Unit)? = null) {
     val state = zoomControls(zoom)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
+        // Photos, on top of the stack: tinted while on (graph.md "Layers").
+        if (onPhotos != null) MapControlButton(if (photosOn) "Photos on" else "Photos off", enabled = true, onClick = onPhotos,
+            selected = photosOn) { Icon(Glyphs.Gallery, null, Modifier.size(22.dp)) }
         MapControlButton("Search places", enabled = true, onClick = onSearch) { Icon(Glyphs.Search, null, Modifier.size(22.dp)) }
         MapControlButton("My location", enabled = true, onClick = onMyLocation) { Icon(Glyphs.Place, null, Modifier.size(22.dp)) }
         MapControlButton("Zoom in", enabled = state.canZoomIn, onClick = { onZoom(1) }) { Text("+", fontSize = 22.sp) }
@@ -827,9 +847,11 @@ fun MapControls(zoom: Double, modifier: Modifier, onSearch: () -> Unit, onMyLoca
 }
 
 @Composable
-internal fun MapControlButton(label: String, enabled: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
-    androidx.compose.material3.Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-        contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f), shadowElevation = 3.dp,
+internal fun MapControlButton(label: String, enabled: Boolean, onClick: () -> Unit, selected: Boolean = false, content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    androidx.compose.material3.Surface(shape = CircleShape,
+        color = if (selected) colors.primaryContainer.copy(alpha = 0.95f) else colors.surface.copy(alpha = 0.88f),
+        contentColor = (if (selected) colors.onPrimaryContainer else colors.onSurface).copy(alpha = if (enabled) 1f else 0.38f), shadowElevation = 3.dp,
         modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
         Box(Modifier.fillMaxSize().clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) { content() }
     }

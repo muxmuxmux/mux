@@ -460,7 +460,10 @@ main store.
 While Graph is on, the channel rail's top section (see [views.md](views.md#channel-rail)) has a
 **Map** entry right below Drafts, and a **Graph** entry right below Map (see
 [Graph page](#graph-page)). Both are destinations, not filters: tapping one opens its screen. With
-Graph off or paused both entries are absent. Circles and Who do I know at… have no screen of their own:
+Graph off or paused both entries are absent. While anyone is sharing a live location with the user
+(see [location-sharing.md](location-sharing.md#on-the-map)), the Map entry shows a green live dot,
+and "Map · 2 live" at the rail's labels stage (see [views.md](views.md#channel-rail)); it is read
+again when a live share starts, updates or stops, and when the soonest one runs out. Circles and Who do I know at… have no screen of their own:
 they are part of hub search (see [In search](#in-search)).
 
 ## Map
@@ -505,13 +508,15 @@ A world map of where people live.
   pictures are loaded once, cut round once and kept while the map is open, so a blob of 200
   people stays smooth.
 - **Tapping a cluster zooms into it.** Tapping a country, region or city blob moves the map so all
-  its people fit on screen, at least one level closer than now (never past 19), with the same
+  its people fit on screen, at least the next whole level closer than now (never past 19), with the same
   glide. From zoom 11, where faces are people, tapping a face opens that person's profile. A
   blob tapped while the map is already at its closest zoom (19) lists its people in a sheet
   (name, city, the address's source), and a person there opens their profile. A blob that carries
   photos opens its sheet instead (see [Layers](#layers)).
 - **Floating controls.** Over the map's bottom right corner, a vertical stack of round buttons on a
   translucent surface that follows the light or dark theme, top to bottom:
+  - **Photos**: shows or hides the photos (see [Layers](#layers)); tinted in the theme's primary
+    container colour while on;
   - **Search**: shows the place search field at the top of the map, focused with the keyboard
     open, ready to type; it finds a city, region or
     country ("Portugal") and moves the map there. The field is hidden otherwise and closes with its
@@ -520,7 +525,10 @@ A world map of where people live.
     zoom. With no city set, it offers **Set your city** (typed) and **Use my location**, the same
     one coarse location read as in Settings, which keeps only the nearest city; no new permission
     is asked for beyond that one;
-  - **Zoom in** (+) and **Zoom out** (−), one level each, disabled at 19 and at 1.
+  - **Zoom in** (+) and **Zoom out** (−), one whole level each tap, disabled at 19 and at 1. From
+    a fractional zoom (after a pinch) a tap goes to the next whole level that way, and a tap while
+    the map is still gliding steps on from where the glide is heading, so quick taps add up. A
+    double tap likewise zooms in to the next whole level.
   - **Share**: see [Sharing a picture](#sharing-a-picture).
   The stack stays inside the map, clear of the system bars and the rail, with tap targets of at
   least 48 dp.
@@ -538,10 +546,14 @@ The Map draws up to three layers: **people** (where they live), **photos** (see
 [location-sharing.md](location-sharing.md#on-the-map)). People are the subject and photos are
 context, so the layers merge instead of piling up.
 
-- **Filter chips.** Over the map's top left: **People** (on), **Photos** (off unless opened from a
-  photo or a profile's places), **Live** (on), and, while Photos is on, the time range (**All
-  time**, **Last 12 months**, **Last 5 years**) and the person filter (**Photos with Alice ✕**).
-  Each chip only hides or shows its layer; turning People off leaves photos as plain thumbnails.
+- **People and live locations always show**; they have no switch.
+- **Photos** is a round button at the top of the floating controls (see below), off by default
+  and tinted while on. The choice is remembered for the next time the Map opens. Opening the Map
+  from a profile's places, or from a photo's Show on map, shows Photos for that visit without
+  changing the remembered choice.
+- **Photo chips.** Only while Photos is on, chips over the map's top left: the person filter
+  (**Photos with Alice ✕**, while the Map was opened for a person; tapping it clears the filter)
+  and the time range (**All time**, **Last 12 months**, **Last 5 years**).
 - **Drawing order**, bottom to top: tiles, photos, people, live rings, then the controls. A person
   is never under a photo.
 - **Combined clusters.** Photos that fall on a people blob (within the blob plus half a thumbnail)

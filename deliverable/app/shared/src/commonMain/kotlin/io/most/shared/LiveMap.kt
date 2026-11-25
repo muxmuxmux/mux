@@ -34,7 +34,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -124,3 +127,75 @@ private fun LiveFace(api: Api, p: LivePosition, size: androidx.compose.ui.unit.D
         }
     }
 }
+
+// The rail's live indicator (views.md "Channel rail", graph.md "Map"): while anyone shares a live
+// location with the user, the Map entry carries a small green live dot.
+
+/** A live share ends this long after its last update when it has no end time (the core's rule). */
+const val LiveMaxDurationMs = 8L * 3600_000
+
+/** When a live position stops counting: its end time, else its last update plus the longest share. */
+fun liveEndsAt(p: LivePosition): Long = if (p.untilTs > 0) p.untilTs else p.updatedTs + LiveMaxDurationMs
+
+/** How many people share a live location with the user at [now]. */
+fun liveSharingCount(live: List<LivePosition>, now: Long): Int = live.count { liveEndsAt(it) > now }
+
+/** When the count next drops by time alone (the soonest end still ahead), or 0 when nothing is live. */
+fun liveNextEnd(live: List<LivePosition>, now: Long): Long = live.map { liveEndsAt(it) }.filter { it > now }.minOrNull() ?: 0L
+
+/** The Map entry's name in the rail's labels stage: "Map · 2 live" while anyone shares, else "Map". */
+fun railMapLabel(liveCount: Int): String = if (liveCount > 0) "Map · $liveCount live" else "Map"
+
+/** Whether a core event may start or end a live share: a live card added, or any message changed. */
+fun liveEventMatters(type: String, item: JsonObject?): Boolean = when (type) {
+    "item.changed", "conversation.removed", "conversation.deleted", "profiles.changed" -> true
+    "item.added" -> item?.get("live") != null
+    else -> false
+}
+
+/**
+ * How many people share a live location with the user in the current profile, kept current: read
+ * again when a message may have started, updated or stopped a share (at most every two seconds),
+ * and when the soonest share ends. Nothing is read while [enabled] is false.
+ */
+@Composable
+fun rememberLiveSharingCount(api: Api, enabled: Boolean): Int {
+    val profile = LocalProfiles.current?.scopeId
+    var live by remember { mutableStateOf<List<LivePosition>>(emptyList()) }
+    var now by remember { mutableStateOf(nowMillis()) }
+    LaunchedEffect(api, profile, enabled) {
+        if (!enabled) { live = emptyList(); return@LaunchedEffect }
+        val refresh = Channel<Unit>(Channel.CONFLATED)
+        launch { api.client.events.collect { e -> if (liveEventMatters(e.type(), e["item"] as? JsonObject)) refresh.trySend(Unit) } }
+        refresh.trySend(Unit)
+        for (u in refresh) {
+            live = try { api.liveMap(profile) } catch (e: Exception) { e.rethrowCancellation(); live }
+            now = nowMillis()
+            delay(2000)
+        }
+    }
+    // A share that ends by time takes the dot away without any event.
+    val next = liveNextEnd(live, now)
+    LaunchedEffect(next) {
+        if (next > 0) { delay((next - nowMillis()).coerceAtLeast(0) + 500); now = nowMillis() }
+    }
+    return liveSharingCount(live, now)
+}
+
+/** The rail's green live dot; a gently pulsing ring around it unless motion is reduced. */
+@Composable
+fun RailLiveDot(modifier: Modifier = Modifier) {
+    val reduced = rememberReducedMotion()
+    val pulse = if (reduced) 0f else rememberInfiniteTransition(label = "live").animateFloat(0f, 1f,
+        infiniteRepeatable(tween(1800), RepeatMode.Restart), label = "live").value
+    val edge = MaterialTheme.colorScheme.surfaceContainer
+    Canvas(modifier.size(16.dp)) {
+        val r = 4.dp.toPx()
+        if (!reduced) drawCircle(LiveGreen.copy(alpha = 0.5f * (1f - pulse)), r + 3.5.dp.toPx() * pulse, style = Stroke(1.5.dp.toPx()))
+        drawCircle(edge, r + 1.5.dp.toPx())
+        drawCircle(LiveGreen, r)
+    }
+}
+
+/** The live indicator's green, the same in light and dark themes. */
+val LiveGreen = Color(0xFF2EA043)
