@@ -75,6 +75,9 @@ type Connector struct {
 	// RequestChanged, when set, is told when a conversation becomes or stops being a pending message
 	// request (requests.md). ConversationChanged follows as usual.
 	RequestChanged func(ctx context.Context, conversationID int64, request bool)
+	// InvitesAsRequests makes a room the user is only invited to a pending request until the user
+	// joins it, such as a Google Chat space invitation (requests.md). AnswerInviteEvent answers it.
+	InvitesAsRequests bool
 
 	bot *Intent
 	// router is the HTTP mux of MatrixConnectorWithServer. Nothing serves it: there is no
@@ -512,6 +515,11 @@ func (c *Connector) saveState(ctx context.Context, roomID id.RoomID, sender id.U
 			Displayname string `json:"displayname"`
 		}
 		_ = json.Unmarshal(raw, &v)
+		if id.UserID(stateKey) == OwnerMXID && c.InvitesAsRequests {
+			// The user's own membership: invited is a pending invitation, joined accepts it.
+			changed, err = c.setRequest(ctx, convID, v.Membership == string(event.MembershipInvite))
+			break
+		}
 		changed, err = c.applyMember(ctx, convID, id.UserID(stateKey), v.Membership, v.Displayname)
 	case event.StateBridge.Type:
 		// The portal's message-request flag (requests.md): bridgev2 resends m.bridge whenever the
@@ -523,9 +531,13 @@ func (c *Connector) saveState(ctx context.Context, roomID id.RoomID, sender id.U
 				} `json:"channel"`
 			}
 			_ = json.Unmarshal(raw, &v)
-			changed, err = c.Store.SetConversationRequest(ctx, convID, v.Channel.MessageRequest)
-			if err == nil && changed && c.RequestChanged != nil {
-				c.RequestChanged(ctx, convID, v.Channel.MessageRequest)
+			request := v.Channel.MessageRequest
+			if !request && c.InvitesAsRequests {
+				// A room the user is only invited to stays a request whatever m.bridge says.
+				request, err = c.ownerInvited(ctx, roomID)
+			}
+			if err == nil {
+				changed, err = c.setRequest(ctx, convID, request)
 			}
 		}
 	}
@@ -533,6 +545,32 @@ func (c *Connector) saveState(ctx context.Context, roomID id.RoomID, sender id.U
 		c.Sink.ConversationChanged(ctx, convID)
 	}
 	return err
+}
+
+// setRequest sets whether a conversation is a pending request and reports a change.
+func (c *Connector) setRequest(ctx context.Context, convID int64, request bool) (bool, error) {
+	changed, err := c.Store.SetConversationRequest(ctx, convID, request)
+	if err == nil && changed && c.RequestChanged != nil {
+		c.RequestChanged(ctx, convID, request)
+	}
+	return changed, err
+}
+
+// ownerInvited reports whether the user is only invited to a room, not joined.
+func (c *Connector) ownerInvited(ctx context.Context, roomID id.RoomID) (bool, error) {
+	st, err := c.Store.GetState(ctx, string(roomID), event.StateMember.Type, OwnerMXID.String())
+	if err != nil || st == nil {
+		return false, err
+	}
+	var m event.MemberEventContent
+	return json.Unmarshal(st.Content, &m) == nil && m.Membership == event.MembershipInvite, nil
+}
+
+// markInvited records that the user is only invited to a room, which makes its conversation a
+// pending invitation (requests.md).
+func (c *Connector) markInvited(ctx context.Context, roomID id.RoomID) error {
+	return c.saveState(ctx, roomID, c.bot.mxid, event.StateMember, OwnerMXID.String(),
+		&event.Content{Parsed: &event.MemberEventContent{Membership: event.MembershipInvite}}, 0)
 }
 
 // applyMember keeps the conversation's participant identities in sync with member events.

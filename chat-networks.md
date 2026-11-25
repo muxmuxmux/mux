@@ -456,9 +456,13 @@ takes the default-SMS role, so RCS keeps working normally.
 
 - **The phone relays everything.** Google Messages on the phone must be online, and every message
   passes through it, even when `most` runs on the Mac.
-- **Login** uses Google account cookies, then a confirmation by tapping an emoji on the phone. QR
-  login no longer works. The cookie step runs in an embedded webview and maps onto the generic login
-  steps (see [login-and-health.md](login-and-health.md)).
+- **Login** uses Google account cookies, then a confirmation by tapping an emoji on the phone. The
+  cookie step runs in an embedded webview and maps onto the generic login steps (see
+  [login-and-health.md](login-and-health.md)). The Accounts sheet lists **Google account** as the
+  only method, marked Recommended ("The only method Google accepts; you confirm with an emoji on
+  your phone"). QR pairing no longer works: the pinned mautrix-gmessages has commented its QR flow
+  out of the flows it offers, and `most` hides it even if a later pin offers it again, until it is
+  shown to work.
 - SMS and RCS identities are E.164 phone numbers, so they auto-merge with WhatsApp, Signal and
   Telegram identities that share the number.
 - Running gmessages on the phone itself works through a loop: `most` talks to Google's relay, which
@@ -1132,8 +1136,15 @@ store, and it needs nothing `localmx` lacked.
 ### Conversations, identities and capabilities
 
 - **Conversations:** a DM is a `dm` conversation, keyed by the space Google gives it; group DMs and
-  spaces are groups. An invitation to a space arrives as a chat without history; nothing accepts it
-  but the user. How it shows in Requests is **[unverified]**.
+  spaces are groups. An invitation to a space arrives only as a realtime membership change of the
+  user's own (never in the chat list sync); the connector then creates the space's portal with the
+  user invited, not joined, and without history. `most` shows it in Requests as "Invitation to a
+  space" with **Accept** and **Decline** (see [requests.md](requests.md)); nothing accepts it but
+  the user. Accept is the user's join, which the connector answers with Google Chat's
+  `create_membership` and then syncs the space; Decline is the user's leave, answered with
+  `remove_memberships` for the invited membership, and the conversation goes. Invitations Google
+  files as spam are ignored by the connector. An invitation that arrived while `most` was not
+  connected is not seen until Google sends another membership change.
 - **Identities** are Google users, keyed by their Google ID and named by their Google name, without
   the connector's " (Google Chat)" suffix. Each carries the user's email, so Google Chat identities
   join persons by that exact key.

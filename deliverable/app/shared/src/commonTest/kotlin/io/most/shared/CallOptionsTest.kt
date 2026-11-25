@@ -42,6 +42,29 @@ class CallOptionsTest {
     }
 
     @Test
+    fun otherNetworksOpenTheChatToCall() {
+        val chats = listOf(
+            OpenInAppEntry("Open in Discord", "discord", "https://discord.com/channels/@me/1200000000000000000"),
+            OpenInAppEntry("Open in X", "x", "https://x.com/messages/1000-2000"),
+            OpenInAppEntry("Open in LinkedIn", "linkedin", "https://www.linkedin.com/messaging/thread/2-abc/"),
+        )
+        val opts = callOptions(listOf(
+            id("instagram", "17840000", username = "alice.example"),
+            id("matrix", "@alice:example.org"),
+            id("slack", "t0001-u0001"),
+            id("linkedin", "ACoAA1"),
+            id("googlechat", "1100000000"),
+        ), chatLinks = chats)
+        assertEquals(listOf("instagram", "matrix", "slack", "discord", "x"), opts.map { it.network })
+        val by = opts.associateBy { it.network }
+        assertEquals("https://ig.me/m/alice.example", by.getValue("instagram").link)
+        assertEquals("https://matrix.to/#/@alice:example.org", by.getValue("matrix").link)
+        assertEquals("slack://user?team=T0001&id=U0001", by.getValue("slack").link)
+        assertEquals("https://discord.com/channels/@me/1200000000000000000", by.getValue("discord").link)
+        assertTrue(opts.all { it.handle == OpenChatToCall }, "each says it only opens the chat")
+    }
+
+    @Test
     fun telegramFallsBackToNumberThenUserId() {
         assertEquals("https://t.me/+421900123456",
             callOptions(listOf(id("telegram", "42", phones = listOf("+421900123456")))).single { it.network == "telegram" }.link)

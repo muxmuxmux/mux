@@ -702,7 +702,10 @@ does it.
   - a network where the contact has an identity, the user has a logged-in account, and the connector
     can start chats offers **Start chat**, labelled "no conversation yet" with how the identity is
     known ("In your LinkedIn connections"). Tapping it starts the 1:1 through the connector (see
-    [chat-networks.md](chat-networks.md#starting-chats-and-groups)) and opens it;
+    [chat-networks.md](chat-networks.md#starting-chats-and-groups)) and opens it. Every logged-in
+    account on the network is considered, not only the first: with several accounts that can start
+    the chat, there is one row per account, named by the account ("Telegram · alice_ex…"), the
+    accounts that already know the contact first, so the user picks which account writes;
   - a network that cannot start a chat is shown disabled, with a one-line reason, for example "Not
     logged in to Telegram" or "Messenger can't start new chats from most".
 - Creating a group starts from a prominent **New group** row, with a group icon, at the top of the
@@ -1112,7 +1115,18 @@ that places it. `most` never places a call itself and never dials on its own.
     number filled in (`ACTION_DIAL`), where the user places the call;
   - WhatsApp, Signal, Telegram and Messenger, once per identity the person has there with a usable
     number, username or ID. It opens the person's chat in that app, whose own call button places the
-    call. None of these apps documents a link that starts a call, so `most` never tries one.
+    call. None of these apps documents a link that starts a call, so `most` never tries one;
+  - **Open chat in app to call** on Instagram, Matrix, Slack, Discord and X, where the chat's header
+    has a one-tap call (Slack's huddle). The option's line under its name says "Open chat in app to
+    call", because the link only opens the chat. Instagram, Matrix and Slack build it from the
+    person's identity; Discord and X from the person's 1:1 chat's Open in app link (see
+    [Open in app](#open-in-app)), so they need a 1:1 chat in `most`.
+- No link starts a call on any of these networks: Telegram documents no call link (`tg://call` is
+  an undocumented Android scheme that does not place a call), Discord's and Slack's documented links
+  open a chat or channel only, and Matrix clients open a `matrix.to` user, not a call. LinkedIn,
+  Reddit, IRC, XMPP and Bonjour chats have no calls; Google Chat and LINE have no link to a person's
+  chat that `most` can build (Google Chat's needs the space ID of a DM that may not exist; LINE's
+  needs the LINE ID). Their reasons are recorded in [networks.md](networks.md).
 - In a 1:1 channel view the options of that channel's network come first.
 - With one option, tapping Call goes straight to it. With several, a bottom sheet "Call <name>"
   lists them, each with its network icon, its name (Phone, WhatsApp, …) and the number or handle.
@@ -1128,6 +1142,11 @@ that places it. `most` never places a call itself and never dials on its own.
   | Telegram | `https://t.me/<username>`, else `https://t.me/+<number>`, else `tg://openmessage?user_id=<id>` | the chat | `t.me` links: Telegram docs; `tg://openmessage`: unverified |
   | Signal | `https://signal.me/#p/+<number>` | the chat | unverified (the link form is not documented) |
   | Messenger | `https://m.me/<username or id>` | the chat | unverified (numeric IDs are not documented) |
+  | Instagram | `https://ig.me/m/<username>` | the chat | link: Instagram docs |
+  | Matrix | `https://matrix.to/#/<Matrix ID>` | the user in a Matrix client, which offers the chat | unverified |
+  | Slack | `slack://user?team=<team ID>&id=<user ID>` | the DM, with its huddle button | link: Slack docs (deep linking) |
+  | Discord | `https://discord.com/channels/@me/<channel id>` | the DM | Discord's own link form |
+  | X | `https://x.com/messages/<conversation id>` | the DM | unverified (the web client's URL) |
 
 ### Bubbles
 
@@ -1198,7 +1217,8 @@ The composer sends on one of the person's channels. The **Send** button carries 
     has several accounts on one network;
   - every chat network where the person has an identity, the user has a logged-in account, and the
     connector can start chats, but no 1:1 conversation exists yet. It is labelled
-    "<network> · new chat".
+    "<network> · new chat", and with several accounts that can start it, one entry per account,
+    "<network> · <account> · new chat".
 - A network that cannot be used is listed disabled with its reason, as in
   [New conversation](#new-conversation).
 - The channel chosen when the view opens, in order:
@@ -2477,7 +2497,10 @@ in the hub's top bar, beside the "…" menu (one tap).
   - **Message on <network>** starts the 1:1 on that network (see
     [New conversation](#new-conversation)), only when the user taps it, and opens the chat. For a
     phone number (a `tel:` or `sms:` code, or a contact card) it is offered on each logged-in
-    network that starts chats by phone: WhatsApp, Signal, Telegram and Messages. A profile link
+    network that starts chats by phone: WhatsApp, Signal, Telegram and Messages. The tap looks the
+    number up on that network; when it has no account there the card says so ("Not on Signal").
+    Signal's lookup is one contact discovery request (see
+    [directory.md](directory.md#signal-contact-discovery)). A profile link
     that names only a username the network can't look up (a LinkedIn or Instagram profile) offers
     no **Message on**;
   - **Open link** opens a URL in the browser;

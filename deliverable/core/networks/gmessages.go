@@ -8,7 +8,14 @@ import (
 )
 
 func init() {
-	register(&Network{ID: "gmessages", DisplayName: "Google Messages", New: newGMessages})
+	register(&Network{ID: "gmessages", DisplayName: "Google Messages", New: newGMessages,
+		// Google account pairing, the only method: the pinned connector no longer offers QR
+		// pairing, which Google stopped accepting (chat-networks.md "Google Messages").
+		LoginFlows:      []string{gmessages.LoginFlowIDGoogle},
+		FlowNames:       map[string]string{gmessages.LoginFlowIDGoogle: "Google account"},
+		Recommended:     gmessages.LoginFlowIDGoogle,
+		RecommendReason: "The only method Google accepts; you confirm with an emoji on your phone",
+	})
 }
 
 func newGMessages(s *Settings) (bridgev2.NetworkConnector, error) {
