@@ -9,6 +9,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -119,6 +120,17 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     fun push(s: Screen) { stack.push(s) }
     fun pop() { stack.pop() }
     fun replace(s: Screen) { stack.replace(s) }
+    // Opening a person: their person view while there is a way to message them, else their
+    // profile, so a person known only from Google Photos never lands on an empty chat (views.md).
+    val navScope = androidx.compose.runtime.rememberCoroutineScope()
+    fun openPerson(id: Long, replaceTop: Boolean = false) {
+        navScope.launch {
+            val screen = try {
+                personEntryScreen(api.person(id), try { api.emailAddresses(id) } catch (e: Exception) { e.rethrowCancellation(); emptyList() })
+            } catch (e: Exception) { e.rethrowCancellation(); Screen.Person(id) }
+            if (replaceTop) replace(screen) else push(screen)
+        }
+    }
 
     val accounts = rememberAccounts(api)
     // The hub's query, filters, channel, rail and search area outlive the hub screen (views.md).
@@ -163,7 +175,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Hub -> HubScreen(api,
                     onOpenThread = { t, networks -> push(threadScreen(t, networks)) },
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
-                    onOpenPerson = { push(Screen.Person(it)) },
+                    onOpenPerson = { openPerson(it) },
                     onAccounts = { push(Screen.Accounts) },
                     onLabels = { push(Screen.Labels) },
                     onScheduled = { push(Screen.Scheduled) },
@@ -221,9 +233,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onBrowsePeople = { replace(Screen.PeopleDirectory) },
                     onNewBroadcast = { replace(Screen.NewBroadcast) })
                 is Screen.Merge -> MergeScreen(api, s.preselect, onBack = { pop() },
-                    onDone = { replace(Screen.Person(it)) })
+                    onDone = { openPerson(it, replaceTop = true) })
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
-                    onOpenPerson = { push(Screen.Person(it)) },
+                    onOpenPerson = { openPerson(it) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })
                 is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() },
                     onOpenProfile = { push(Screen.Profile(it)) },
@@ -264,9 +276,9 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenChannel = { id, title -> push(Screen.Channel(id, title)) },
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
-                    onMerged = { push(Screen.Person(it)) })
+                    onMerged = { openPerson(it) })
                 is Screen.GraphNetwork -> GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
-                is Screen.GPhotosPeople -> GPhotosPeopleScreen(api, onBack = { pop() }, onOpen = { id, name -> push(Screen.GPhotosTimeline(id, name)) })
+                is Screen.GPhotosPeople -> GPhotosPeopleScreen(api, onBack = { pop() }, onOpen = { id, _ -> push(Screen.Profile(id)) })
                 is Screen.GPhotosTimeline -> GPhotosTimelineScreen(api, s.personId, s.name, onBack = { pop() },
                     onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query,

@@ -119,6 +119,11 @@ fun NewConversationScreen(
     LaunchedEffect(openContact) {
         detail = null
         openContact?.let { id -> detail = try { api.person(id) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
+        // A contact with no way to write (known only from Google Photos) opens their profile instead
+        // of a list with nothing to start (views.md "New conversation").
+        val d = detail ?: return@LaunchedEffect
+        val emails = try { api.emailAddresses(d.id) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        if (personEntryScreen(d, emails) is Screen.Profile && !d.isSelf) { openContact = null; onOpenPerson(d.id) }
     }
     fun exitGroup() { groupMode = false; groupDetails = false; selected.clear(); groupNetwork = null; groupName = "" }
     PlatformBackHandler(enabled = groupMode) { if (groupDetails) groupDetails = false else exitGroup() }
@@ -317,7 +322,7 @@ private fun ReachOptions(d: PersonDetail, busy: Boolean, onOpen: (PersonChannel)
             }
         }
         if (d.channels.isEmpty() && d.newChats.isEmpty()) {
-            Text("No chat network for this contact.", style = MaterialTheme.typography.bodySmall)
+            Text(noChatsLine(d.displayName), style = MaterialTheme.typography.bodySmall)
         }
         TextButton(onClick = onProfile) { Text("View contact") }
     }

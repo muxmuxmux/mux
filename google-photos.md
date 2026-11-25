@@ -394,9 +394,20 @@ them and crop avatars from them.
 - **Its picture.** A Google Photos person with no picture at all gets one from a photo on this
   phone in which they are the only person tagged: the largest face found by on-device face
   detection (no recognition, no embedding), cropped to a square and stored as the Google Photos
-  identity's picture. A photo with several people tagged is never used, since detection alone
-  cannot tell which face is whose. Contact photos, network pictures and the user's own choice
-  always win over it. It runs in the background after matching, a few people at a time.
+  identity's picture. Up to four such photos are tried per run, newest first. Contact photos,
+  network pictures and the user's own choice always win over it. It runs in the background after
+  matching, up to 20 people at a time.
+  - **Group photos, carefully.** When none of their solo photos gives a face, photos with them and
+    up to three others tagged are tried: one is used only when detection finds exactly one face in
+    it (the others out of the frame). With as many faces as people tagged, or any other count above
+    one, nothing is guessed, since detection alone cannot tell which face is whose. A group photo
+    gives at most one person a picture.
+  - **No retrying the same photo.** A photo in which no usable face was found is remembered for
+    that person (in the identity's extras) and not offered again, so people with no usable face
+    never hold back the others.
+  - Each run logs counts only: people with only a Google Photos name and no picture, how many have a
+    solo photo on the phone, only group photos, or none on the phone, and how many have had all
+    their photos tried.
 - **Cover faces.** Google Photos shows a cover face per person; Takeout is not known to export it
   (no per-person image, no face box in the sidecars, no People folder) **[unverified until the
   next export's unknown-key counts]**.
@@ -413,7 +424,9 @@ them and crop avatars from them.
   Photos person exists) lists the Google Photos people, named
   ones and any "Unnamed person #N", each with their picture, name, photo count, first and last date
   and top place, sorted by photo count (or by most recent, or by name). Tapping one opens their
-  **photo timeline**, as does **All photos** on the profile, and **Photos** in the person view of a
+  [contact profile](views.md#contact-profile), never an empty chat: the source shown as Google
+  Photos under Channels and identities, their Photos, Places, Connections and About. The Photos
+  card's **See all** opens their **photo timeline**, as does **Photos** in the person view of a
   merged contact: their photos grouped by day, newest first (photos are browsed back in time, unlike
   a chat), each day headed with its place and date ("Vienna · 3 Aug 2026") and the other people
   tagged that day as small pictures; a photo on the phone is a thumbnail loaded through MediaStore
@@ -538,6 +551,12 @@ Designed in, not built yet:
   person with no picture at all (no identity picture, no chosen photo, only initials) their newest
   solo photo, face-cropped, as an automatic picture, never over any other picture, and never over
   the user's own choice.
+- **Faces for people with no photo on the phone**: a person whose tagged photos are none of them on
+  the phone could still get a picture from the export itself. The zip reader already fetches only
+  the sidecars; it could also fetch, by HTTP `Range` on the central directory's offsets, just the
+  media entries of that person's single-tagged photos (a few per person), crop the face on the
+  device as above and drop the bytes. It needs the download's cookies, so it would run during an
+  import, and it only works for `.zip` parts that answer `Range` **[unverified]**.
 - **On this day**: a Graph moment "3 years ago you were in Lisbon with Alice", on the anniversary of
   a photo day with someone, shown in the person's thread and on their profile; with its own switch
   in Settings → Graph.
