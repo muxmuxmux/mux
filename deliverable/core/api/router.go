@@ -244,7 +244,13 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return c.Store.GetConversation(ctx, p.ConversationID)
+		conv, err := c.Store.GetConversation(ctx, p.ConversationID)
+		if err != nil || conv == nil {
+			return conv, err
+		}
+		// The same picture as the chat's hub row: a chosen photo wins (data-model.md "Chosen photo").
+		conv.Avatar = c.Store.ChatPicture(ctx, conv)
+		return conv, nil
 
 	case "channel.items":
 		p, err := parse[struct {

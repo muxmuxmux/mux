@@ -60,6 +60,9 @@ Downloaded on the user's tap; none is in the APK.
   Technology Research Group at the University of Helsinki, int8 ONNX exports by Xenova
   (huggingface.co/Xenova). The Hugging Face model cards state Apache-2.0; the OPUS-MT project also
   publishes its models under CC-BY 4.0.
+- blink-multilingual-64M (huggingface.co/minishlab/blink-multilingual-64M) by Minish, MIT: the
+  static embedding table of suggested replies' Language model, downloaded on Wi-Fi when the user
+  turns it on and trimmed on the device.
 - ML Kit translation models and Gemini Nano, downloaded by Google Play services and AICore, under the
   ML Kit Terms of Service.
 
@@ -776,7 +779,8 @@ Rust crates in libsignal-ffi (351)
 - zkgroup, AGPL-3.0, https://crates.io/crates/zkgroup
 - zmij, 1.0.21, MIT, https://crates.io/crates/zmij/1.0.21
 
-Data, models and artwork (8)
+Data, models and artwork (9)
+- blink-multilingual-64M static embedding model, minishlab/blink-multilingual-64M a7198ef, MIT, https://huggingface.co/minishlab/blink-multilingual-64M
 - Bonjour network mark, supplied, Not licensed (trademark of Apple Inc.), https://en.wikipedia.org/wiki/Bonjour_(software)#/media/File:Apple_Bonjour_Icon.tiff
 - GeoNames gazetteer, cities15000, dump of 2026-11-23, CC-BY-4.0, https://www.geonames.org
 - ML Kit models and Gemini Nano, Google Play services, ML Kit Terms of Service, https://developers.google.com/ml-kit/terms

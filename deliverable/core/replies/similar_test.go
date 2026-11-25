@@ -103,7 +103,7 @@ func TestSimilarRegressionLearnsLabels(t *testing.T) {
 func TestReplayWithSimilarMessages(t *testing.T) {
 	sents := similarHistory()
 	plain := Calibrate(sents, 60*24*time.Hour, 20, 5, []float64{0.3}, []float64{0}, 5)
-	blended := CalibrateWith(sents, 60*24*time.Hour, 20, 5, []float64{0.3}, []float64{0}, 5, &Blend{KNN: 0.5})
+	blended := CalibrateWith(sents, 60*24*time.Hour, 20, 5, []float64{0.3}, []float64{0}, 5, &Blend{KNN: 0.5}, nil)
 	if blended[0].Hits < plain[0].Hits || blended[0].Hits == 0 {
 		t.Fatalf("plain %+v, blended %+v", plain[0], blended[0])
 	}

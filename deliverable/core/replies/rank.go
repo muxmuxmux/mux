@@ -99,7 +99,7 @@ func (m *Model) Rank(in Incoming, ctx Context, now time.Time, opt Options) []Sug
 		feats = append(feats, ContactFeature(ctx.Contact))
 	}
 	if m.Similar != nil && m.Similar.Len() > 0 && opt.Similar == nil {
-		if vec := (Lexical{}).Embed(in.Text); len(vec) > 0 {
+		if vec := m.Similar.Embedder.Embed(in.Text); len(vec) > 0 {
 			groups := map[string]bool{}
 			for _, g := range m.Candidates(now, opt.N) {
 				groups[g.Norm] = true

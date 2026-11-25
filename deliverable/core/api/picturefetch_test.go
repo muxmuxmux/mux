@@ -18,7 +18,8 @@ func TestPictureFetchFailuresSayWhy(t *testing.T) {
 	var pic bytes.Buffer
 	_ = png.Encode(&pic, image.NewRGBA(image.Rect(0, 0, 64, 64)))
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Cookie") != "" || r.Header.Get("User-Agent") != "most-pictures/1" {
+		if r.Header.Get("Cookie") != "" || r.Header.Get("User-Agent") != "most-pictures/1" ||
+			!strings.HasPrefix(r.Header.Get("Accept"), "image/png,image/jpeg,image/webp") || strings.Contains(r.Header.Get("Accept"), "avif") {
 			http.Error(w, "unexpected request", http.StatusTeapot)
 			return
 		}

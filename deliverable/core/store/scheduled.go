@@ -166,13 +166,16 @@ func (s *Store) pendingExec(ctx context.Context, q string, args ...any) error {
 
 // ClaimDueScheduled marks every pending message due by nowTS as sending and returns them. A
 // message is claimed once, so two wake-ups never send it twice.
-func (s *Store) ClaimDueScheduled(ctx context.Context, nowTS int64) ([]*ScheduledSend, error) {
+//
+// retries false leaves out messages waiting to be tried again after a failed send (pending with an
+// error), so a run before their retry time does not try them early.
+func (s *Store) ClaimDueScheduled(ctx context.Context, nowTS int64, retries bool) ([]*ScheduledSend, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, `SELECT `+scheduledCols+` FROM most_scheduled_send WHERE status = 'pending' AND due_ts <= ? ORDER BY due_ts`, nowTS)
+	rows, err := tx.QueryContext(ctx, `SELECT `+scheduledCols+` FROM most_scheduled_send WHERE status = 'pending' AND due_ts <= ? AND (? OR error = '') ORDER BY due_ts`, nowTS, retries)
 	if err != nil {
 		return nil, err
 	}

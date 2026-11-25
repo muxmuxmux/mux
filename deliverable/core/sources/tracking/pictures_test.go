@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,5 +152,63 @@ func TestAnOldFailedPictureIsTriedOnceMore(t *testing.T) {
 	p := f.e.picturesOf(ctx, id)
 	if len(p.Pics) != 1 || p.Pics[0].URL != "https://m.media-amazon.com/images/I/71Wool.jpg?width=200" || f.e.PendingPictures(ctx) != 1 {
 		t.Fatalf("the same picture: %+v", p.Pics)
+	}
+}
+
+// An AVIF picture (served as image/png) is kept as it is: alone it is the chat picture, which the
+// phone decodes; next to a picture the core reads, the mosaic uses only that one.
+func TestAnAVIFPictureIsThePhonesToRead(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	f.email(f.now, "auto-confirm@amazon.ca", "Amazon.ca", `Your Amazon.ca order of "Wool Socks"`,
+		"Order # 702-1234567-7654321\nWool Socks\nOrder Total: CA$31.98", "", pass)
+	f.scan()
+	o := f.orders()[0]
+	avif := append([]byte{0, 0, 0, 0x1c, 'f', 't', 'y', 'p', 'a', 'v', 'i', 'f'}, make([]byte, 64)...)
+	png1 := pngOf(t, color.RGBA{0, 120, 0, 255})
+	set := func(urls ...string) {
+		var pics []picture
+		for _, u := range urls {
+			pics = append(pics, picture{ImageRef: trk.ImageRef{URL: u}, Source: "<m1@example.com>"})
+		}
+		_ = f.st.SetSourceStateJSON(ctx, AccountID, picturesKey(o.id), pictures{Pics: pics})
+	}
+	get := func(_ context.Context, u string) ([]byte, error) {
+		if strings.HasSuffix(u, "a.png") {
+			return avif, nil
+		}
+		return png1, nil
+	}
+	set("https://m.media-amazon.com/images/I/a.png")
+	f.e.FetchPictures(ctx, func(string, string) bool { return true }, get, 10)
+	p := f.e.picturesOf(ctx, o.id)
+	if p.Pics[0].Blob == "" || f.avatar(o.conv) != p.Pics[0].Blob {
+		t.Fatalf("the AVIF itself: %+v avatar %q", p.Pics, f.avatar(o.conv))
+	}
+	set("https://m.media-amazon.com/images/I/a.png", "https://m.media-amazon.com/images/I/b.png")
+	f.e.FetchPictures(ctx, func(string, string) bool { return true }, get, 10)
+	p = f.e.picturesOf(ctx, o.id)
+	if a := f.avatar(o.conv); a == "" || a == p.Pics[0].Blob {
+		t.Fatalf("the readable one makes the picture: %q", a)
+	}
+}
+
+// A Live Update's large icon is the chat's picture, the one its hub row shows.
+func TestALiveUpdateCarriesTheChatPicture(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	f.email(f.now, "mcinfo@ups.com", "UPS", "UPS Update: Out for delivery",
+		"Tracking Number: "+upsNum+"\nYour package is out for delivery today.", "", upsAuth)
+	f.scan()
+	got := f.all()
+	if len(got) != 1 || got[0].status != trk.StageOutForDelivery {
+		t.Fatalf("out for delivery: %+v", got)
+	}
+	_ = f.st.SetConversationAvatar(ctx, got[0].conv, "mxc://test/mosaic1")
+	live, err := f.e.LiveCandidates(ctx)
+	if err != nil || len(live) != 1 || live[0].Avatar != "mxc://test/mosaic1" {
+		t.Fatalf("live: %+v %v", live, err)
 	}
 }

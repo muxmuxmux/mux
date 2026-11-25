@@ -1,5 +1,7 @@
 package io.most.shared
 
+import androidx.compose.ui.graphics.toArgb
+
 // What Android's message notifications show, kept here so it is tested with the shared code: the
 // network badge's look (apps.md "Android notifications", Avatars) and the email layout's text
 // (email.md "Notifications").
@@ -26,6 +28,32 @@ fun notificationBadgeKey(network: String, uri: String, letterName: String, mode:
  */
 fun notificationBadgeColours(network: String, mode: String): NetworkColours? =
     if (mode == "mono") null else networkColours(network)
+
+/**
+ * Where a notification's sender picture comes from (apps.md "Android notifications", Avatars): the
+ * sender's picture as the app shows it ([uri]: the person's chosen, contact or network photo, else
+ * their sender logo, which the core resolves in that order), and the name whose first letter the
+ * letter avatar shows when there is none ([letterName]).
+ */
+data class NotificationAvatar(val uri: String, val letterName: String) {
+    /** The letter the app's [Avatar] draws for [letterName]. */
+    val letter: String get() = avatarLetter(letterName)
+}
+
+/**
+ * A new message's sender picture: the core's sender picture, else, in a one-to-one chat, the chat's
+ * picture (which is the other person's); an email thread's picture is never its sender's.
+ */
+fun notificationAvatar(senderAvatar: String, senderName: String, convKind: String, convAvatar: String, convTitle: String): NotificationAvatar =
+    NotificationAvatar(senderAvatar.ifBlank { if (convKind == "dm") convAvatar else "" }, senderName.ifBlank { convTitle })
+
+/** The letter an avatar without a picture shows, as [Avatar] draws it. */
+fun avatarLetter(name: String): String = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+
+/** The letter avatar's fill and letter colours, as [Avatar] draws it in the app's light or [dark] theme (ARGB). */
+fun letterAvatarColours(dark: Boolean): Pair<Int, Int> = mostColorScheme(dark).let { s ->
+    s.secondaryContainer.toArgb() to s.onBackground.toArgb()
+}
 
 /** One new email as its notification shows it (email.md "Notifications"). */
 data class EmailNotificationLine(val sender: String, val subject: String, val body: String)
