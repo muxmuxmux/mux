@@ -109,6 +109,7 @@ object GooglePhotos {
             override fun onChange(selfChange: Boolean) {
                 main.removeCallbacks(rematch)
                 main.postDelayed(rematch, 10 * 60_000L)
+                newPass()
                 main.removeCallbacks(reindex)
                 main.postDelayed(reindex, 30_000L)
             }
@@ -168,7 +169,8 @@ object GooglePhotos {
         }
         watchMedia(c)
         // The phone's own photos, whether or not Google Photos is set up: one pass per start.
-        if (indexedThisStart.compareAndSet(false, true) || indexPending) indexNow(c)
+        GPhotosHook.locationAccess.value = locationGranted(c)
+        if (indexedThisStart.compareAndSet(false, true)) { newPass(); indexNow(c) } else if (indexPending) indexNow(c)
         if (t != null && observer == null) {
             observer = object : ContentObserver(main) {
                 override fun onChange(selfChange: Boolean) = schedule(10_000)
@@ -452,54 +454,98 @@ object GooglePhotos {
      * time, type, folder and, for pictures, the EXIF location (needs ACCESS_MEDIA_LOCATION). The
      * core rounds the location; nothing is copied and no place is logged.
      */
-    /** Reads one batch of new items; true when more remain. */
+    /** One MediaStore item as listed: its content URI, time taken, type and folder. */
+    private class MediaItem(val uri: Uri, val taken: Long, val mime: String, val folder: String)
+
+    /**
+     * The current pass: the MediaStore listing and the IDs still to read. The full ID list goes to
+     * the core once per pass (devicephotos.sync); later batches read from here. A change MediaStore
+     * reports, or a new start, begins a new pass.
+     */
+    @Volatile private var passItems: Map<String, MediaItem>? = null
+    private val passPending = ArrayDeque<String>()
+
+    /** Forgets the pass, so the next batch lists MediaStore and syncs again. */
+    private fun newPass() {
+        synchronized(passPending) { passItems = null; passPending.clear() }
+    }
+
+    fun locationGranted(c: Context): Boolean =
+        ContextCompat.checkSelfPermission(c, Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    /** The EXIF location of a picture, read from the original (needs ACCESS_MEDIA_LOCATION), or null. */
+    private fun exifLocation(c: Context, uri: Uri): Pair<Double, Double>? = runCatching {
+        c.contentResolver.openInputStream(MediaStore.setRequireOriginal(uri))?.use { input ->
+            val ll = FloatArray(2)
+            if (android.media.ExifInterface(input).getLatLong(ll)) ll[0].toDouble() to ll[1].toDouble() else null
+        }
+    }.getOrNull()
+
+    private fun addBatch(batch: List<JsonObject>) {
+        if (batch.isNotEmpty()) runCatching { AndroidCore.callBlocking("devicephotos.add", buildJsonObject { put("photos", JsonArray(batch)) }) }
+    }
+
+    /** One batch: up to 300 new items, then up to 300 pictures to read the place of again; true when more remain. */
     private fun indexDevicePhotos(c: Context): Boolean {
-        val all = LinkedHashMap<String, Pair<Uri, Array<Any?>>>()
-        for ((base, prefix) in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "i", MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "v")) {
-            val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.MIME_TYPE,
-                MediaStore.MediaColumns.BUCKET_DISPLAY_NAME, MediaStore.MediaColumns.DATE_MODIFIED)
-            runCatching {
-                c.contentResolver.query(base, cols, null, null, null)?.use { cur ->
-                    while (cur.moveToNext()) {
-                        val id = cur.getLong(0)
-                        val taken = if (cur.isNull(1)) cur.getLong(4) * 1000 else cur.getLong(1)
-                        all[prefix + id] = ContentUris.withAppendedId(base, id) to arrayOf(taken, cur.getString(2).orEmpty(), cur.getString(3).orEmpty())
+        val withLocation = locationGranted(c)
+        GPhotosHook.locationAccess.value = withLocation
+        var items = passItems
+        if (items == null) {
+            val all = LinkedHashMap<String, MediaItem>()
+            for ((base, prefix) in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "i", MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "v")) {
+                val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.MIME_TYPE,
+                    MediaStore.MediaColumns.BUCKET_DISPLAY_NAME, MediaStore.MediaColumns.DATE_MODIFIED)
+                runCatching {
+                    c.contentResolver.query(base, cols, null, null, null)?.use { cur ->
+                        while (cur.moveToNext()) {
+                            val id = cur.getLong(0)
+                            val taken = if (cur.isNull(1)) cur.getLong(4) * 1000 else cur.getLong(1)
+                            all[prefix + id] = MediaItem(ContentUris.withAppendedId(base, id), taken, cur.getString(2).orEmpty(), cur.getString(3).orEmpty())
+                        }
                     }
                 }
             }
+            val res = runCatching {
+                AndroidCore.callBlocking("devicephotos.sync", buildJsonObject { put("ids", JsonArray(all.keys.map { JsonPrimitive(it) })) }) as? JsonObject
+            }.getOrNull() ?: return false
+            synchronized(passPending) {
+                passPending.clear()
+                passPending.addAll((res["new"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content })
+                passItems = all
+            }
+            items = all
         }
-        val res = runCatching {
-            AndroidCore.callBlocking("devicephotos.sync", buildJsonObject { put("ids", JsonArray(all.keys.map { JsonPrimitive(it) })) }) as? JsonObject
-        }.getOrNull() ?: return false
-        val pending = (res["new"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
-        val fresh = pending.take(300)
-        val withLocation = ContextCompat.checkSelfPermission(c, Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val fresh = synchronized(passPending) { List(minOf(300, passPending.size)) { passPending.removeFirst() } }
         val batch = ArrayList<JsonObject>()
         for (id in fresh) {
-            val (uri, meta) = all[id] ?: continue
-            var lat = 0.0
-            var lon = 0.0
-            var hasGeo = false
-            if (withLocation && id.startsWith("i")) {
-                runCatching {
-                    c.contentResolver.openInputStream(MediaStore.setRequireOriginal(uri))?.use { input ->
-                        val ll = FloatArray(2)
-                        if (android.media.ExifInterface(input).getLatLong(ll)) { lat = ll[0].toDouble(); lon = ll[1].toDouble(); hasGeo = true }
-                    }
-                }
-            }
+            val m = items[id] ?: continue
+            val ll = if (withLocation && id.startsWith("i")) exifLocation(c, m.uri) else null
             batch += buildJsonObject {
-                put("id", id); put("uri", uri.toString()); put("taken", meta[0] as Long); put("mime", meta[1] as String)
-                put("folder", meta[2] as String); put("has_geo", hasGeo)
-                if (hasGeo) { put("lat", lat); put("lon", lon) }
+                put("id", id); put("uri", m.uri.toString()); put("taken", m.taken); put("mime", m.mime); put("folder", m.folder)
+                put("has_geo", ll != null); put("geo_read", withLocation && id.startsWith("i"))
+                if (ll != null) { put("lat", ll.first); put("lon", ll.second) }
             }
-            if (batch.size >= 100) {
-                runCatching { AndroidCore.callBlocking("devicephotos.add", buildJsonObject { put("photos", JsonArray(batch.toList())) }) }
-                batch.clear()
-            }
+            if (batch.size >= 100) { addBatch(batch.toList()); batch.clear() }
         }
-        if (batch.isNotEmpty()) runCatching { AndroidCore.callBlocking("devicephotos.add", buildJsonObject { put("photos", JsonArray(batch)) }) }
-        return pending.size > fresh.size
+        addBatch(batch)
+        if (synchronized(passPending) { passPending.isNotEmpty() }) return true
+        // New items are done: read again the place of pictures indexed before the permission.
+        if (!withLocation) return false
+        val again = runCatching { AndroidCore.callBlocking("devicephotos.needs_location", buildJsonObject { }) as? JsonObject }.getOrNull()
+        val list = (again?.get("photos") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val redo = ArrayList<JsonObject>()
+        for (o in list) {
+            val uri = (o["uri"] as? JsonPrimitive)?.content ?: continue
+            val ll = exifLocation(c, Uri.parse(uri))
+            redo += buildJsonObject {
+                for ((k, v) in o) if (k !in setOf("has_geo", "lat", "lon", "geo_read")) put(k, v)
+                put("has_geo", ll != null); put("geo_read", true)
+                if (ll != null) { put("lat", ll.first); put("lon", ll.second) }
+            }
+            if (redo.size >= 100) { addBatch(redo.toList()); redo.clear() }
+        }
+        addBatch(redo)
+        return list.size >= 300
     }
 
     /** Matches again at most once a day, at start, when the user allowed photos. */

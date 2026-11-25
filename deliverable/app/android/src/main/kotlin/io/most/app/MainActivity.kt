@@ -51,6 +51,14 @@ class MainActivity : ComponentActivity() {
             GooglePhotos.matchPhotos(this)
         } else io.most.shared.CallHistoryHook.openAppSettings?.invoke()
     }
+    // Where photos were taken (google-photos.md "The phone's own photos"), asked only after a tap.
+    private val photoLocation = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) GooglePhotos.indexNow(this)
+        else if (!shouldShowRequestPermissionRationale(android.Manifest.permission.ACCESS_MEDIA_LOCATION)) {
+            io.most.shared.CallHistoryHook.openAppSettings?.invoke()
+        }
+        io.most.shared.GPhotosHook.locationAccess.value = GooglePhotos.locationGranted(this)
+    }
     // Asked only after a "Use phone calendar" tap (calendar-meetings.md).
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneCalendar.start(this) }
 
@@ -97,6 +105,7 @@ class MainActivity : ComponentActivity() {
                 else gphotosMedia.launch(GooglePhotos.mediaPermissions())
             }
             io.most.shared.GPhotosHook.openPhoto = { uri -> GooglePhotos.openPhoto(this, uri) }
+            io.most.shared.GPhotosHook.requestLocation = { runCatching { photoLocation.launch(android.Manifest.permission.ACCESS_MEDIA_LOCATION) } }
             io.most.shared.GPhotosHook.openGooglePhotosPeople = {
                 // The Google Photos app's People page through its App Link, else the site.
                 val uri = android.net.Uri.parse("https://photos.google.com/people")

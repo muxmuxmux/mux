@@ -46,6 +46,20 @@ func TestDevicePhotos(t *testing.T) {
 	if lat != 48.21 || city != "Vienna" {
 		t.Errorf("i1: %v %q", lat, city)
 	}
+	// Read without ACCESS_MEDIA_LOCATION: the pictures with no place are read again once it is
+	// granted; a video, or a picture read with it, is not.
+	if _, _, unread, _ := DeviceStats(ctx, st); unread != 1 {
+		t.Errorf("unread %d", unread)
+	}
+	if need, _ := NeedsLocation(ctx, st, 0); len(need) != 1 || need[0].ID != "i3" {
+		t.Errorf("needs location %+v", need)
+	}
+	if _, err = DeviceAdd(ctx, st, []DevicePhoto{{ID: "i3", URI: "content://media/external/images/media/3", Taken: t2019 * 1000, GeoRead: true}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if need, _ := NeedsLocation(ctx, st, 0); len(need) != 0 {
+		t.Errorf("read with permission, still asked: %+v", need)
+	}
 	if fresh, removed, _ := DeviceSync(ctx, st, []string{"i1", "i2"}); len(fresh) != 0 || removed != 1 {
 		t.Errorf("sync again: %v %d", fresh, removed)
 	}

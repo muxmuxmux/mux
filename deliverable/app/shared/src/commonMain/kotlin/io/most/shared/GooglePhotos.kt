@@ -71,7 +71,16 @@ data class GPhotosExport(
 data class GPhotosSettings(val wifiOnly: Boolean = true, val deleteAfter: Boolean = false)
 
 @Serializable
+data class GPhotosDeviceStats(val total: Int = 0, val withPlace: Int = 0, val placeUnread: Int = 0)
+
+/** Whether to ask for where photos were taken: phone photos are indexed, none has a place, and access is off. */
+fun needsPhotoLocation(d: GPhotosDeviceStats, locationAccess: Boolean): Boolean = !locationAccess && d.total > 0 && d.withPlace == 0
+
+const val PhotoLocationPrompt = "Allow most to read where your photos were taken"
+
+@Serializable
 data class GPhotosStatus(
+    val device: GPhotosDeviceStats = GPhotosDeviceStats(),
     val stats: GPhotosStats = GPhotosStats(),
     val parts: List<GPhotosPart> = emptyList(),
     val exports: List<GPhotosExport> = emptyList(),
@@ -116,6 +125,12 @@ object GPhotosHook {
 
     /** Whether most may read the phone's photos (Match photos on this phone). */
     val mediaAccess = MutableStateFlow(false)
+
+    /** Whether most may read where the phone's photos were taken (ACCESS_MEDIA_LOCATION). */
+    val locationAccess = MutableStateFlow(true)
+
+    /** Asks for ACCESS_MEDIA_LOCATION, or opens the app's settings when Android no longer asks. */
+    var requestLocation: (() -> Unit)? = null
 
     /** A note for the screen, such as a folder Android refused. */
     val note = MutableStateFlow("")
@@ -319,6 +334,14 @@ fun GooglePhotosPage(api: Api) {
             act { api.gphotosSetSettings(deleteAfter = want) }
         }
         SettingsHeader("Photos on this phone")
+        val locAccess by GPhotosHook.locationAccess.collectAsState()
+        if (s.device.total > 0) Text("${s.device.total} phone photos indexed · ${s.device.withPlace} with a place",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp))
+        if (needsPhotoLocation(s.device, locAccess) && GPhotosHook.requestLocation != null) {
+            SettingsRow(PhotoLocationPrompt, "Photos then show on the Map and in place suggestions; the place stays on this phone, rounded to about 1 km",
+                onClick = { GPhotosHook.requestLocation?.invoke() })
+        }
         SettingsRow("Match photos on this phone", if (media) "${s.stats.local} of your exported photos are on this phone"
             else "Lets most offer a person's photos as their picture; needs access to your photos",
             onClick = { GPhotosHook.matchPhotos?.invoke() })

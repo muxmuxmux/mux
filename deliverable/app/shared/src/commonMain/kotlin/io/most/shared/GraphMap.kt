@@ -1,5 +1,7 @@
 package io.most.shared
 
+import androidx.compose.runtime.collectAsState
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -444,6 +446,18 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                     }
                     // The Photos layer, above the people (who stay), under the controls.
                     if (photosLayer && !shareState.framing) PhotosMapLayer(api, mapPhotos, cam) { photoSheet = it }
+                    // No place on the phone's photos yet: ask for where they were taken.
+                    val gpStatus by GPhotosState.status.collectAsState()
+                    val locAccess by GPhotosHook.locationAccess.collectAsState()
+                    if (photosLayer && !shareState.framing && GPhotosHook.requestLocation != null &&
+                        needsPhotoLocation(gpStatus?.device ?: GPhotosDeviceStats(), locAccess)) {
+                        Row(Modifier.align(Alignment.TopCenter).padding(top = 56.dp, start = 12.dp, end = 12.dp)
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(PhotoLocationPrompt, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f, fill = false))
+                            TextButton(onClick = { GPhotosHook.requestLocation?.invoke() }) { Text("Allow") }
+                        }
+                    }
                     if (!shareState.framing && !searchOpen) Row(Modifier.align(Alignment.TopStart).padding(8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         androidx.compose.material3.FilterChip(selected = photosLayer, onClick = { photosLayer = !photosLayer },

@@ -471,6 +471,15 @@ the Map and the suggestions below cover photos Google never tagged.
   running on battery in the background (a pass that stopped carries on at the next start or
   return to the app). Photos gone from the phone leave the index. Videos are indexed with their time
   and folder only.
+- **Where they were taken.** Without `ACCESS_MEDIA_LOCATION`, Android hides the location in a
+  photo's EXIF. When phone photos are indexed but none has a place and that access is off, the
+  Google Photos page and the Map's Photos layer say "Allow most to read where your photos were
+  taken", which asks for it (or opens the app's settings when Android no longer asks). Once it is
+  granted, the pictures indexed without it are read again for their place, in batches under the
+  same rules, once each: each row records whether its location was read with the access.
+- **One sync per pass.** The full list of MediaStore IDs goes to the core once at the start of a
+  pass; later batches read the new items from that list. A change MediaStore reports, or a new start,
+  begins a new pass.
 - **On the Map**, the Photos layer shows these photos too (once each: a phone photo that is also a
   Google Photos photo shows as the latter, with its people). The person filter keeps the photos the
   person is tagged in or was linked to.
