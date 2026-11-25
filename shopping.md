@@ -138,12 +138,20 @@ its emails, from email only:
   image hosts (for example Amazon's `media-amazon.com`, eBay's `ebayimg.com`, Shopify's
   `cdn.shopify.com` in a Shopify email) **[unverified: the stores' image hosts]**. The fetch is one
   plain https GET with no cookies, a neutral client name, at most 2 MB, an image type.
-- The address's query and fragment are dropped before the fetch. An address whose path carries a
-  recipient's address or a long opaque token (a per-recipient tracking path) is never fetched.
+- The address's fragment is dropped before the fetch, and its query too, except, for a known
+  store's image hosts, the size and format parameters an image CDN may need (`width`, `w`, `wid`,
+  `height`, `format`, `fmt`, `auto`, `fit`, `quality` and the like) with short plain values. A
+  parameter that names a recipient or looks like a token is never kept. An address whose path
+  carries a recipient's address or a long opaque token (a per-recipient tracking path) is never
+  fetched.
 - Remote pictures are fetched at the sender-logo poll, never on their own wake-up (see
   [battery.md](battery.md)), at most 40 a poll, and once right after the user taps **Load once** or
   **Always for this contact**, while the app is in use. Each is read once and kept locally; one that
-  fails is not tried again.
+  fails is not tried again, unless it failed under an older version of the fetch, which gets one
+  more try.
+- A failed fetch is logged with its host, never its path or query: the HTTP status, the content
+  type, the host a redirect led to, and whether the 2 MB cap cut it off (or that the picture could
+  not be read).
 
 ## Sidebar and search
 
