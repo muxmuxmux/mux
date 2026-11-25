@@ -281,7 +281,8 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
                 links.map { ForceNode(it.person.id, it.person.name, it.person.avatar, group = 1, weight = (it.weight / maxW).toFloat()) }
         }
         val forceLinks = remember(links, personId) { links.map { ForceLink(personId, it.person.id, it.weight.toFloat()) } }
-        ForceGraphView(api, forceNodes, forceLinks, Modifier.fillMaxWidth().height(300.dp), pinnedId = personId) { tapped ->
+        ForceGraphView(api, forceNodes, forceLinks, Modifier.fillMaxWidth().height(300.dp), pinnedId = personId,
+            pannable = false) { tapped ->
             links.firstOrNull { it.person.id == tapped.id }?.let { picked = it }
         }
         TextButton(onClick = {
