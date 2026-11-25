@@ -26,6 +26,9 @@ import io.most.shared.MostJson
 import io.most.shared.TrackingLive
 import io.most.shared.liveUpdates
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -147,6 +150,9 @@ object LiveUpdates {
         val icon = trackerIcon(s.tracker)
         val public = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(icon).setContentTitle(s.publicTitle.ifBlank { "most" }).build()
         val timeout = if (s.endsAt > now) s.endsAt - now else 0L
+        // The tracking chat's picture, as its hub row shows it (shopping.md "Chat pictures"): the
+        // product pictures or the store's logo; none for a chat without one.
+        val picture = chatPicture(context, s.conversationId)
 
         if (Build.VERSION.SDK_INT >= 36) {
             val style = Notification.ProgressStyle()
@@ -169,6 +175,7 @@ object LiveUpdates {
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setPublicVersion(public)
                 .setShortCriticalText(s.chip)
+            picture?.let { b.setLargeIcon(it) }
             when {
                 s.countdownTo > now -> b.setWhen(s.countdownTo).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
                 s.whenTs > now -> b.setWhen(s.whenTs).setShowWhen(true)
@@ -199,6 +206,7 @@ object LiveUpdates {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .addExtras(Bundle().apply { putLong(EXTRA_CONV, s.conversationId) })
+        picture?.let { b.setLargeIcon(it) }
         when {
             s.countdownTo > now -> b.setWhen(s.countdownTo).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
             s.whenTs > now -> b.setWhen(s.whenTs).setShowWhen(true)
@@ -209,6 +217,13 @@ object LiveUpdates {
         if (track != null) b.addAction(0, "Track", track)
         return b.build()
     }
+
+    /** A chat's picture as a notification icon, or null when it has none or it cannot be read. */
+    private fun chatPicture(context: Context, conversationId: Long): Icon? = runCatching {
+        val conv = AndroidCore.callBlocking("conversation.get", buildJsonObject { put("conversation_id", conversationId) }) as? JsonObject
+        val avatar = (conv?.get("avatar") as? JsonPrimitive)?.content.orEmpty()
+        if (avatar.isBlank()) null else Notifications.avatarIcon(context, avatar)?.toIcon(context)
+    }.getOrNull()
 
     // ---- dismissed by the user: not posted again until its window ends ----
 
