@@ -757,6 +757,10 @@ private fun ThreadRow(
                     if (thread.githubReason.isNotBlank()) {
                         Box(Modifier.padding(horizontal = 4.dp)) { GitHubChip(thread.githubReason) }
                     }
+                    // A Google Photos export email (google-photos.md "In the email's conversation").
+                    if (thread.conversationIds.isNotEmpty() || thread.conversationId != 0L) {
+                        GPhotosHubChip(thread.conversationIds + thread.conversationId)
+                    }
                     if (thread.pinned) {
                         Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(end = 4.dp).size(14.dp))

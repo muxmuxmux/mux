@@ -315,7 +315,7 @@ data class Scanned(
 }
 
 /** Decodes %xx escapes (and + as a space in queries). */
-private fun urlDecode(s: String, plusIsSpace: Boolean = false): String {
+internal fun urlDecode(s: String, plusIsSpace: Boolean = false): String {
     val bytes = mutableListOf<Byte>()
     var i = 0
     while (i < s.length) {

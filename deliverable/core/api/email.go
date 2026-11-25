@@ -183,6 +183,7 @@ func (c *Core) startSources() {
 	c.startLocalSend()
 	c.startKDEConnect()
 	c.startTracking()
+	c.recoverGPhotos()
 }
 
 func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Options {

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"most/core/sources/gphotos"
@@ -116,10 +117,14 @@ func (c *Core) gphotosWorker() {
 		r.mu.Lock()
 		delete(r.queued, job.name)
 		r.mu.Unlock()
-		// Counts only: never a name, a URL or a cookie.
+		// One line per part, counts and bytes only: never a name, a URL or a cookie.
 		ev := c.log.Info()
 		if err != nil {
 			ev = c.log.Warn().Str("error", gphotosErrKind(err))
+		}
+		if p != nil {
+			ev = ev.Int64("part", p.ID).Str("origin", p.Origin).Int("index", p.Index).Str("state", p.State).
+				Int64("bytes", p.Bytes).Int64("size", p.Size).Int("attempts", p.Attempts)
 		}
 		ev.Int("sidecars", counts.Sidecars).Int("new", counts.New).Int("updated", counts.Updated).Int("unchanged", counts.Unchanged).
 			Int("skipped", counts.Skipped).Int("people", counts.People).Int("with_geo", counts.WithGeo).
@@ -153,6 +158,37 @@ func gphotosErrKind(err error) string {
 		return "cancelled"
 	}
 	return fmt.Sprintf("%T", err)
+}
+
+// openImport takes the file to import: a duplicate of the app's descriptor, or a path. A document
+// from the Storage Access Framework must be read through its descriptor: reopening
+// /proc/self/fd/<n> goes back to the file's path, which the app has no permission for.
+func openImport(fd int, path, name string) (*os.File, error) {
+	if fd > 0 {
+		nfd, err := syscall.Dup(fd)
+		if err != nil {
+			return nil, fmt.Errorf("The file couldn't be read: %v", err)
+		}
+		syscall.CloseOnExec(nfd)
+		return os.NewFile(uintptr(nfd), name), nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("The file couldn't be read: %v", errors.Unwrap(err))
+	}
+	return f, nil
+}
+
+// recoverGPhotos settles parts a stopped app left half-read (google-photos.md "Resuming"): a
+// download needs the user to sign in again, since its cookies lived only in memory; a folder part
+// is read again from the start at the next look. Reading again is idempotent.
+func (c *Core) recoverGPhotos() {
+	n, err := gphotos.RecoverParts(c.ctx, c.Store, c.now())
+	if err != nil {
+		c.log.Warn().Err(err).Msg("Couldn't settle Google Photos parts")
+	} else if n > 0 {
+		c.log.Info().Int("parts", n).Msg("Google Photos parts stopped when the app closed")
+	}
 }
 
 func (c *Core) gphotosBlobs(ref string) ([]byte, error) {
@@ -207,7 +243,10 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 
 	case "gphotos.import":
 		p, err := parse[struct {
-			Path   string `json:"path"`
+			Path string `json:"path"`
+			// FD is a descriptor the app opened (a picked or watched document); the core takes its
+			// own copy before answering, so the app closes its one after the call.
+			FD     int    `json:"fd"`
 			Name   string `json:"name"`
 			Origin string `json:"origin"` // folder or file
 			URI    string `json:"uri"`
@@ -215,10 +254,9 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		if err != nil {
 			return nil, ok, err
 		}
-		// Opened before answering, so the app may close a /proc/self/fd path once this returns.
-		f, err := os.Open(p.Path)
+		f, err := openImport(p.FD, p.Path, p.Name)
 		if err != nil {
-			return nil, ok, fmt.Errorf("couldn't open the file: %w", err)
+			return nil, ok, err
 		}
 		origin := gphotos.OriginFile
 		if p.Origin == gphotos.OriginFolder {

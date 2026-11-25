@@ -501,6 +501,43 @@ func TestParseExport(t *testing.T) {
 	}
 }
 
+// TestParseManageExport: the current email links only the export's Manage page, through Google's
+// account chooser, and says until when the files can be downloaded; it lists no parts.
+func TestParseManageExport(t *testing.T) {
+	text := "Your account, your data.\nWe&#39;ve finished creating a copy of the Google data you requested on\n" +
+		"November 25, 2026. You can download your files until December 2, 2026.\nYour download will contain data from:\nGoogle Photos\n" +
+		"Manage Google Takeout request\n(https://accounts.google.com/AccountChooser?continue=https://takeout.google.com/manage/archive/" +
+		"0a1b2c3d-fake-archive-id&amp;Email=alice@example.com)\n" +
+		"Learn more (https://support.google.com/accounts/answer/3024190) about how\n"
+	ts := time.Date(2026, 11, 25, 6, 0, 0, 0, time.UTC)
+	e, ok := ParseExport("noreply@google.com", "Your Google data is ready to download", text, "", ts)
+	if !ok || e.ID != "0a1b2c3d-fake-archive-id" || e.Parts != 0 || len(e.Links) != 1 ||
+		e.Links[0] != "https://takeout.google.com/manage/archive/0a1b2c3d-fake-archive-id" || e.Manage != e.Links[0] {
+		t.Fatalf("%+v %v", e, ok)
+	}
+	if got := time.UnixMilli(e.Expires).UTC(); got.Month() != 12 || got.Day() != 2 {
+		t.Errorf("expires %v", got)
+	}
+	// The "scheduled" and "started" emails are not exports ready to download.
+	for _, subject := range []string{"We've scheduled your Google data download", "Your Google data download has started"} {
+		if _, ok = ParseExport("noreply@google.com", subject, text, "", ts); ok {
+			t.Errorf("%q read as ready", subject)
+		}
+	}
+	for _, c := range []struct{ in, kind, id string }{
+		{"https://takeout.google.com/manage/archive/abc-1?hl=en", "manage", "abc-1"},
+		{"https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Ftakeout.google.com%2Fmanage%2Farchive%2Fabc-2", "manage", "abc-2"},
+		{"https://takeout.google.com/settings/takeout/download?j=job-3&i=2&user=1", "download", "job-3"},
+		{"https://takeout.google.com.example.com/manage/archive/x", "", ""},
+		{"http://takeout.google.com/manage/archive/x", "", ""},
+	} {
+		_, kind, id, _, _ := TakeoutLink(c.in)
+		if kind != c.kind || id != c.id {
+			t.Errorf("%s: %s %s", c.in, kind, id)
+		}
+	}
+}
+
 func TestLocalAndAvatars(t *testing.T) {
 	ctx := context.Background()
 	st := newStore(t)

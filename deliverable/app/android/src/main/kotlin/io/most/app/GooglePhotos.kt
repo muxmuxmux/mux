@@ -215,23 +215,41 @@ object GooglePhotos {
     }
 
     /**
-     * Hands a document to the core through its descriptor: the core opens /proc/self/fd/<n> before
-     * the call returns, so the descriptor is closed right after. Nothing is copied.
+     * Hands a document to the core through its descriptor: the core takes its own duplicate of the
+     * descriptor before the call returns, so this one is closed right after. Nothing is copied. The
+     * path /proc/self/fd/<n> is not used: reopening it goes back to the file's path in shared
+     * storage, which MediaProvider refuses to an app that holds only a document grant.
      */
     private fun importDocument(c: Context, uri: Uri, name: String, origin: String) {
         var pfd: ParcelFileDescriptor? = null
         try {
-            pfd = c.contentResolver.openFileDescriptor(uri, "r") ?: return
+            pfd = c.contentResolver.openFileDescriptor(uri, "r")
+            if (pfd == null) {
+                GPhotosHook.note.value = "The file couldn't be read: Android gave most nothing to read."
+                return
+            }
             AndroidCore.ensureStarted(c)
             AndroidCore.callBlocking("gphotos.import", buildJsonObject {
-                put("path", "/proc/self/fd/${pfd.fd}")
+                put("fd", pfd.fd)
                 put("name", name)
                 put("origin", origin)
                 if (origin == "folder") put("uri", uri.toString())
             })
+            GPhotosHook.note.value = ""
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Google Photos import: no access to the document")
+            GPhotosHook.note.value = if (origin == "folder") "Android didn't give most access to this folder — pick it again."
+            else "Android didn't give most access to this file — pick it again."
+        } catch (e: java.io.FileNotFoundException) {
+            Log.w(TAG, "Google Photos import: the document is gone")
+            GPhotosHook.note.value = "The file couldn't be read: it is no longer there."
+        } catch (e: io.most.shared.CoreError) {
+            // The core's reason names no file and no person.
+            Log.w(TAG, "Google Photos import failed to open: ${e.message}")
+            GPhotosHook.note.value = e.message?.takeIf { it.isNotBlank() } ?: "The file couldn't be read."
         } catch (e: Exception) {
             Log.w(TAG, "Google Photos import failed to open: ${e.javaClass.simpleName}")
-            GPhotosHook.note.value = "most couldn't open that file."
+            GPhotosHook.note.value = e.message?.takeIf { it.isNotBlank() } ?: "The file couldn't be read."
         } finally {
             runCatching { pfd?.close() }
         }
