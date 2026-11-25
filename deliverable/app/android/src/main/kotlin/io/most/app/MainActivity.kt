@@ -43,8 +43,8 @@ class MainActivity : ComponentActivity() {
     // permission, each only after the user's tap.
     private val gphotosFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> GooglePhotos.onFolderPicked(this, uri) }
     private val gphotosFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> GooglePhotos.onFilePicked(this, uri) }
-    private val gphotosMedia = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) GooglePhotos.matchPhotos(this) else io.most.shared.CallHistoryHook.openAppSettings?.invoke()
+    private val gphotosMedia = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (GooglePhotos.mediaGranted(this)) GooglePhotos.matchPhotos(this) else io.most.shared.CallHistoryHook.openAppSettings?.invoke()
     }
     // Asked only after a "Use phone calendar" tap (calendar-meetings.md).
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneCalendar.start(this) }
@@ -88,9 +88,10 @@ class MainActivity : ComponentActivity() {
             io.most.shared.GPhotosHook.stopFolder = { GooglePhotos.stopFolder(this) }
             io.most.shared.GPhotosHook.openExport = { links, exportId -> GooglePhotos.openExport(this, links, exportId) }
             io.most.shared.GPhotosHook.matchPhotos = {
-                if (ContextCompat.checkSelfPermission(this, GooglePhotos.mediaPermission()) == PackageManager.PERMISSION_GRANTED) GooglePhotos.matchPhotos(this)
-                else gphotosMedia.launch(GooglePhotos.mediaPermission())
+                if (GooglePhotos.mediaGranted(this)) GooglePhotos.matchPhotos(this)
+                else gphotosMedia.launch(GooglePhotos.mediaPermissions())
             }
+            io.most.shared.GPhotosHook.openPhoto = { uri -> GooglePhotos.openPhoto(this, uri) }
             GooglePhotos.start(this)
             GooglePhotos.matchDaily(this)
             io.most.shared.CalendarHook.request = { calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) }

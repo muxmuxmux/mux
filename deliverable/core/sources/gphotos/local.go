@@ -160,3 +160,51 @@ func IndexStats(ctx context.Context, st *store.Store) (Stats, error) {
 	err = st.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(done_ts), 0) FROM most_gphotos_part WHERE state = ?`, StateDone).Scan(&s.LastTS)
 	return s, err
 }
+
+// PersonPhoto is one photo a person is tagged in, for "Photos with <name>".
+type PersonPhoto struct {
+	URI   string `json:"uri,omitempty"`
+	Taken int64  `json:"taken"`
+	City  string `json:"city,omitempty"`
+}
+
+// personPhotosQuery selects the photos tagged with any Google Photos identity of a person.
+const personPhotosQuery = `SELECT t.photo_id FROM most_gphotos_tag t
+	JOIN most_identity i ON i.network = 'gphotos' AND i.native_id = t.name_key
+	JOIN most_person_identity pi ON pi.identity_id = i.id WHERE pi.person_id = ?`
+
+// PersonPhotos lists the photos a person is tagged in, newest first, at most limit, with the total.
+// A photo on this phone carries its content URI; one that is not has only its date and city.
+func PersonPhotos(ctx context.Context, st *store.Store, personID int64, limit int) ([]PersonPhoto, int, error) {
+	return photosWhere(ctx, st, `p.id IN (`+personPhotosQuery+`)`, []any{personID}, limit)
+}
+
+// SharedPhotos lists the photos two persons are both tagged in, newest first.
+func SharedPhotos(ctx context.Context, st *store.Store, a, b int64, limit int) ([]PersonPhoto, int, error) {
+	return photosWhere(ctx, st, `p.id IN (`+personPhotosQuery+`) AND p.id IN (`+personPhotosQuery+`)`, []any{a, b}, limit)
+}
+
+func photosWhere(ctx context.Context, st *store.Store, where string, args []any, limit int) ([]PersonPhoto, int, error) {
+	if limit <= 0 {
+		limit = 60
+	}
+	var total int
+	if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_gphotos_photo p WHERE `+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := st.DB.QueryContext(ctx, `SELECT p.local_uri, p.taken_ts, p.city FROM most_gphotos_photo p WHERE `+where+
+		` ORDER BY p.taken_ts DESC LIMIT ?`, append(args, limit)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []PersonPhoto{}
+	for rows.Next() {
+		var p PersonPhoto
+		if err = rows.Scan(&p.URI, &p.Taken, &p.City); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, p)
+	}
+	return out, total, rows.Err()
+}

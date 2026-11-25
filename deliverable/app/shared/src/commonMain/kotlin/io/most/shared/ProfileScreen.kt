@@ -204,6 +204,8 @@ fun ProfileScreen(
                 // Graph's sections (graph.md "On the profile"); none of them shows while Graph is off.
                 GraphStoriesStrip(api, stories) { storyAt = it }
                 GraphAbout(api, p.id, onMap = onOpenMap)
+                // Photos with <name> (google-photos.md "Photos with a person").
+                GPhotosPersonStrip(api, p.id, p.displayName)
                 GraphLifeEvents(api, p.id, onOpenConversation)
                 GraphKeepRow(api, p.id)
                 GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile)
