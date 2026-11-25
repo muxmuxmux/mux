@@ -210,6 +210,10 @@ network.
   the text colour, not a coloured button. Tapping an account opens its settings.
 - Networks without an account are listed compactly at the bottom under **Add a network**, one row
   each; tapping a row opens its sign-in methods.
+- **Google Photos** is a card of its own once its account exists, and **Google Photos (Takeout
+  exports)** under **Add a network** before that, which starts the guided export setup instead of a
+  sign-in; its account's line is the photo index in numbers, and tapping it opens the Google Photos
+  page (see [google-photos.md](google-photos.md#on-the-accounts-page)).
 - The Logs action stays in the top bar.
 - **Issues are shown inline, only when there is one.** There is no connection doctor entry or page.
   - An account in trouble (a red badge) shows its error text under its row, with the fix as a small

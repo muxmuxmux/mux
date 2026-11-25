@@ -38,6 +38,8 @@ class TakeoutBrowserActivity : Activity() {
     companion object {
         const val EXTRA_LINKS = "links"
         const val EXTRA_EXPORT = "export"
+        /** Setting up an export on Takeout's start page: the guide strip lists the steps; nothing is downloaded. */
+        const val EXTRA_SETUP = "setup"
         private const val TAG = "most"
         private val GOOGLE_HOSTS = listOf("https://google.com", "https://www.google.com", "https://accounts.google.com",
             "https://takeout.google.com", "https://takeout-download.usercontent.google.com", "https://usercontent.google.com")
@@ -79,6 +81,7 @@ class TakeoutBrowserActivity : Activity() {
             return
         }
         manage = links.singleOrNull()?.takeIf { Uri.parse(it).path.orEmpty().startsWith("/manage/") }
+        val setup = intent.getBooleanExtra(EXTRA_SETUP, false)
         status = TextView(this).apply {
             setPadding(32, 24, 32, 8)
             text = "Pick the Google account that made this export and sign in. " + (if (manage != null) "Then tap Download on each part; " +
@@ -86,6 +89,14 @@ class TakeoutBrowserActivity : Activity() {
                 "and reads only the photos' details."
         }
         progress = TextView(this).apply { setPadding(32, 0, 32, 16); textSize = 12f }
+        if (setup) {
+            // The guide strip (google-photos.md "Guided export setup"): the user does each step on Google's page.
+            status.text = "Pick the account that holds your photos, then on Google's page:\n" +
+                io.most.shared.TakeoutSetupSteps.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n") +
+                "\nThen close this. Google emails you when the export is ready; most spots the email."
+            status.maxLines = 3
+            status.setOnClickListener { status.maxLines = if (status.maxLines == 3) 20 else 3 }
+        }
         val close = Button(this).apply { text = "Close"; setOnClickListener { finish() } }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
