@@ -157,7 +157,17 @@ type sighting struct {
 	from, to int64
 	lat, lon float64 // 0,0 when only the city is known
 	city     string
-	what     string // "photos" or "calendar"
+	// what is "photos", "calendar", "location", "live" or "tracking".
+	what string
+	// cities are a tracked flight's or train's ends, any of which counts.
+	cities []string
+	// kind is a tracked thing's kind: flight, hotel, event and so on.
+	kind string
+}
+
+// pointed reports whether the sighting has a point to measure distance from.
+func (s sighting) pointed() bool {
+	return s.what == "photos" || s.what == "location" || s.what == "live"
 }
 
 // personSightings are where and when a person is known to have been: their Google Photos photos and
@@ -207,7 +217,182 @@ func personSightings(ctx context.Context, st *store.Store, personID int64) ([]si
 		end := max(e.End, e.Start)
 		out = append(out, sighting{from: e.Start - 3600*1000, to: end + 3600*1000, city: place.Name, what: "calendar"})
 	}
-	return out, erows.Err()
+	if err = erows.Err(); err != nil {
+		return nil, err
+	}
+	locs, err := chatSightings(ctx, st, personID)
+	if err != nil {
+		return nil, err
+	}
+	trips, err := trackingSightings(ctx, st, personID)
+	if err != nil {
+		return nil, err
+	}
+	return append(append(out, locs...), trips...), nil
+}
+
+// chatSightings are the locations a person shared in chats: a static one counts for 2 hours either
+// side of when it was sent; a live one from its start to its last update (location-sharing.md).
+func chatSightings(ctx context.Context, st *store.Store, personID int64) ([]sighting, error) {
+	rows, err := st.DB.QueryContext(ctx, `SELECT it.ts, it.payload,
+			COALESCE((SELECT l.ts FROM most_item l WHERE l.relates_to = it.native_id AND l.relation_type = ?), 0),
+			COALESCE((SELECT CAST(l.payload AS TEXT) FROM most_item l WHERE l.relates_to = it.native_id AND l.relation_type = ?), '')
+		FROM most_item it JOIN most_person_identity pi ON pi.identity_id = it.sender_identity_id
+		WHERE pi.person_id = ? AND it.kind = 'message' AND it.relation_type = '' AND it.payload LIKE '%m.location%'`,
+		store.RelationLive, store.RelationLive, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []sighting
+	for rows.Next() {
+		var ts, liveTS int64
+		var payload, livePayload string
+		if err = rows.Scan(&ts, &payload, &liveTS, &livePayload); err != nil {
+			return nil, err
+		}
+		var c struct {
+			MsgType string `json:"msgtype"`
+			GeoURI  string `json:"geo_uri"`
+		}
+		if json.Unmarshal([]byte(payload), &c) != nil || c.MsgType != "m.location" {
+			continue
+		}
+		lat, lon, ok := store.ParseGeoURI(c.GeoURI)
+		if !ok {
+			continue
+		}
+		if live := store.LiveOf([]byte(payload), ts); live != nil {
+			s := sighting{from: ts - nearWindowMs/3, to: max(ts, liveTS) + nearWindowMs/3, lat: lat, lon: lon, what: "live"}
+			out = append(out, s)
+			// The newest point too, at its own time.
+			var u struct {
+				Lat float64 `json:"lat"`
+				Lng float64 `json:"lng"`
+			}
+			if liveTS > 0 && json.Unmarshal([]byte(livePayload), &u) == nil && (u.Lat != 0 || u.Lng != 0) {
+				out = append(out, sighting{from: liveTS - nearWindowMs/3, to: liveTS + nearWindowMs/3, lat: u.Lat, lon: u.Lng, what: "live"})
+			}
+			continue
+		}
+		out = append(out, sighting{from: ts - 2*3600*1000, to: ts + 2*3600*1000, lat: lat, lon: lon, what: "location"})
+	}
+	return out, rows.Err()
+}
+
+// trackingSightings are the Tracking chats (flights, trains, hotels, events) the person shares with
+// the user: they are named among its passengers, or one of its emails or messages came from or went
+// to them. Each counts in its place from 3 hours before it starts to 3 hours after it ends.
+func trackingSightings(ctx context.Context, st *store.Store, personID int64) ([]sighting, error) {
+	var name string
+	if err := st.DB.QueryRowContext(ctx, `SELECT display_name FROM most_person WHERE id = ?`, personID).Scan(&name); err != nil {
+		return nil, nil
+	}
+	folded := strings.ToLower(strings.Join(strings.Fields(name), " "))
+	rows, err := st.DB.QueryContext(ctx, `SELECT t.id, t.kind, t.start_ts, t.end_ts, s.finding,
+			EXISTS (SELECT 1 FROM most_item it JOIN most_person_identity pi ON pi.person_id = ?
+				WHERE it.native_id = s.item_native_id AND (it.sender_identity_id = pi.identity_id
+				OR EXISTS (SELECT 1 FROM most_item_identity ii WHERE ii.item_id = it.id AND ii.identity_id = pi.identity_id)))
+		FROM most_tracking t JOIN most_tracking_source s ON s.tracking_id = t.id
+		WHERE t.kind <> 'delivery' AND t.start_ts > 0`, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type acc struct {
+		kind       string
+		start, end int64
+		shared     bool
+		cities     map[string]bool
+	}
+	byID := map[int64]*acc{}
+	var order []int64
+	for rows.Next() {
+		var id, start, end int64
+		var kind, finding string
+		var fromPerson bool
+		if err = rows.Scan(&id, &kind, &start, &end, &finding, &fromPerson); err != nil {
+			return nil, err
+		}
+		a := byID[id]
+		if a == nil {
+			a = &acc{kind: kind, start: start, end: end, cities: map[string]bool{}}
+			byID[id] = a
+			order = append(order, id)
+		}
+		var f struct {
+			Passengers []string `json:"passengers"`
+			Address    string   `json:"address"`
+			Name       string   `json:"name"`
+			From       struct {
+				Code string `json:"code"`
+				Name string `json:"name"`
+			} `json:"from"`
+			To struct {
+				Code string `json:"code"`
+				Name string `json:"name"`
+			} `json:"to"`
+		}
+		_ = json.Unmarshal([]byte(finding), &f)
+		if fromPerson {
+			a.shared = true
+		}
+		for _, ps := range f.Passengers {
+			if folded != "" && strings.ToLower(strings.Join(strings.Fields(ps), " ")) == folded {
+				a.shared = true
+			}
+		}
+		for _, text := range []string{f.Address, f.From.Name, f.To.Name} {
+			if text == "" {
+				continue
+			}
+			if pl, ok := geo.Locate(text); ok {
+				a.cities[pl.Name] = true
+			}
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []sighting
+	for _, id := range order {
+		a := byID[id]
+		if !a.shared || len(a.cities) == 0 {
+			continue
+		}
+		end := a.end
+		if end < a.start {
+			end = a.start
+		}
+		var cities []string
+		for c := range a.cities {
+			cities = append(cities, c)
+		}
+		sort.Strings(cities)
+		out = append(out, sighting{from: a.start - nearWindowMs, to: end + nearWindowMs, what: "tracking", cities: cities, kind: a.kind})
+	}
+	return out, nil
+}
+
+// trackingPhrase says where a shared tracked thing put them both.
+func trackingPhrase(kind string) string {
+	switch kind {
+	case "flight":
+		return "on the same flight"
+	case "train":
+		return "on the same train"
+	case "bus":
+		return "on the same bus"
+	case "lodging":
+		return "at the same hotel"
+	case "event":
+		return "at the same event"
+	case "restaurant":
+		return "at the same restaurant"
+	case "car":
+		return "on the same car booking"
+	}
+	return "on the same booking"
 }
 
 // Suggestions lists phone photos taken where and when a person was, newest first, leaving out the
@@ -255,9 +440,14 @@ func suggest(ctx context.Context, st *store.Store, personID int64, limit int, lo
 				continue
 			}
 			near := false
-			if s.what == "photos" {
+			switch {
+			case s.pointed():
 				near = geo.Distance(p.Lat, p.Lon, s.lat, s.lon) <= nearKm
-			} else {
+			case s.what == "tracking":
+				for _, c := range s.cities {
+					near = near || (c != "" && c == p.City)
+				}
+			default:
 				near = s.city != "" && s.city == p.City
 			}
 			if !near {
@@ -269,8 +459,15 @@ func suggest(ctx context.Context, st *store.Store, personID int64, limit int, lo
 			}
 			day := time.UnixMilli(p.Taken).In(loc).Format("2 Jan")
 			reason := fmt.Sprintf("%s may be in this photo · you were both in %s on %s", first, place, day)
-			if s.what == "calendar" {
+			switch s.what {
+			case "calendar":
 				reason = fmt.Sprintf("%s may be in this photo · you were both at an event in %s on %s", first, place, day)
+			case "location":
+				reason = fmt.Sprintf("%s may be in this photo · they shared their location in %s on %s", first, place, day)
+			case "live":
+				reason = fmt.Sprintf("%s may be in this photo · they were sharing their live location in %s on %s", first, place, day)
+			case "tracking":
+				reason = fmt.Sprintf("%s may be in this photo · you were %s, in %s on %s", first, trackingPhrase(s.kind), place, day)
 			}
 			out = append(out, Suggestion{Photo: p, PersonID: personID, Name: name, Reason: reason})
 			break
@@ -289,7 +486,19 @@ func SuggestionsFor(ctx context.Context, st *store.Store, uri string, loc *time.
 		WHERE i.network = 'gphotos'
 		UNION SELECT DISTINCT pi.person_id FROM most_item it JOIN most_item_identity ii ON ii.item_id = it.id
 		JOIN most_person_identity pi ON pi.identity_id = ii.identity_id JOIN most_device_photo d ON d.uri = ?
-		WHERE it.kind = 'event' AND ii.role IN ('host', 'attendee') AND it.ts BETWEEN d.taken_ts - 86400000 AND d.taken_ts + 86400000`, uri)
+		WHERE it.kind = 'event' AND ii.role IN ('host', 'attendee') AND it.ts BETWEEN d.taken_ts - 86400000 AND d.taken_ts + 86400000
+		UNION SELECT DISTINCT pi.person_id FROM most_item it JOIN most_person_identity pi ON pi.identity_id = it.sender_identity_id
+		JOIN most_device_photo d ON d.uri = ?
+		WHERE it.kind = 'message' AND it.payload LIKE '%m.location%' AND it.ts BETWEEN d.taken_ts - 172800000 AND d.taken_ts + 86400000
+		UNION SELECT DISTINCT pi.person_id FROM most_tracking t JOIN most_tracking_source s ON s.tracking_id = t.id
+		JOIN most_item it ON it.native_id = s.item_native_id JOIN most_device_photo d ON d.uri = ?
+		JOIN most_person_identity pi ON pi.identity_id = it.sender_identity_id
+			OR pi.identity_id IN (SELECT ii.identity_id FROM most_item_identity ii WHERE ii.item_id = it.id)
+		WHERE t.kind <> 'delivery' AND d.taken_ts BETWEEN t.start_ts - 86400000 AND MAX(t.end_ts, t.start_ts) + 86400000
+		UNION SELECT DISTINCT pr.id FROM most_person pr JOIN most_device_photo d ON d.uri = ?
+		WHERE length(pr.display_name) >= 5 AND pr.is_self = 0 AND EXISTS (SELECT 1 FROM most_tracking t JOIN most_tracking_source s ON s.tracking_id = t.id
+			WHERE t.kind <> 'delivery' AND d.taken_ts BETWEEN t.start_ts - 86400000 AND MAX(t.end_ts, t.start_ts) + 86400000
+			AND instr(lower(s.finding), lower(pr.display_name)) > 0)`, uri, uri, uri, uri)
 	if err != nil {
 		return nil, err
 	}

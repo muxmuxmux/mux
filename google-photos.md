@@ -475,11 +475,21 @@ the Map and the suggestions below cover photos Google never tagged.
 When a phone photo was taken where and when a person is known to have been, `most` suggests that
 they may be in it. Suggestions only; nothing is linked until the user accepts.
 
-- **Sources**: the person's Google Photos photos within 3 hours and 25 km of it (another photo of
-  the same moment, from Takeout); and phone calendar events with them as an attendee whose place is
-  in the same city and whose time covers the photo. Locations shared in chats and Tracking trips are
-  later steps.
-- Each says why: "Alice may be in this photo · you were both in Vienna on 3 Aug".
+- **Sources**, each with its own reason line:
+  - the person's Google Photos photos within 3 hours and 25 km of it (another photo of the same
+    moment, from Takeout): "Alice may be in this photo · you were both in Vienna on 3 Aug";
+  - phone calendar events with them as an attendee whose place is in the same city and whose time
+    covers the photo (an hour either side): "… · you were both at an event in Vienna on 3 Aug";
+  - a location they shared in a chat, within 25 km and 2 hours either side of when it was sent:
+    "… · they shared their location in Vienna on 3 Aug";
+  - a live location they shared (see [location-sharing.md](location-sharing.md)), at its start and
+    at its newest point, each within 25 km and an hour either side: "… · they were sharing their
+    live location in Vienna on 3 Aug";
+  - a Tracking flight, train, bus, hotel, car, restaurant or event they share with the user (named
+    among its passengers, or one of its emails or messages came from or went to them), in one of
+    its cities (the hotel's or event's address, the flight's ends) from 3 hours before it starts to
+    3 hours after it ends: "… · you were on the same flight, in Lisbon on 10 Aug" (or "at the same
+    hotel", "at the same event").
 - **Accept** links the photo to the person: it then shows in their Photos, their timeline and the
   Map's person filter. **Not right** dismisses that pair for good. Both are kept by the person's
   identity, so they follow merges.
