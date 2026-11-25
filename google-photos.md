@@ -401,7 +401,8 @@ them and crop avatars from them.
 
 - **On the profile**, while the person has a Google Photos identity: **Photos with <name>**, a
   grid of the photos they are tagged in, newest first (at most 60, with **Show all** for the rest).
-  A photo on this phone shows as its thumbnail and opens full screen in the phone's photo viewer;
+  A photo on this phone shows as its thumbnail and opens in `most`'s own
+  [media viewer](views.md#media-viewer) (never an outside app), swiping through the strip's photos;
   one that is not on the phone shows as a placeholder with its date and city.
 - **In the rail**: a **Google Photos** entry (under Contacts) lists the Google Photos people, named
   ones and any "Unnamed person #N", each with their picture, name, photo count, first and last date
@@ -427,6 +428,20 @@ them and crop avatars from them.
   The photo is copied into the app's cache for cropping, like a gallery pick.
 - People with no solo photo on the phone get no candidates.
 
+## Photos on the Map
+
+- The [Map](graph.md#map) has a **Photos** chip: the photos of the index that have a place, drawn
+  at their coarse location (a tenth of a degree) as thumbnails, those close together on screen
+  grouped into one with a count, newest on top. The people's blobs of faces stay, so the user sees
+  where people live and the photos taken with them together. A second chip picks the time: **All
+  time**, **Last 12 months** or **Last 5 years**.
+- Tapping a cluster lists its photos in a sheet ("Vienna · 14 photos"), each opening the in-app
+  viewer; a photo not on the phone is a card with its date, place and people.
+- **From a profile**, a "Places together" row shows 2 to 4 of its photos (opening the viewer), and
+  its **On the map** opens the Map centred on that city with the Photos layer on and filtered to
+  the person: a **Photos with Alice ✕** chip says so, and clearing it shows everyone's photos.
+- The viewer's **Show on map** opens the Map's Photos layer centred on that photo's place.
+
 ## Where they probably live
 
 For a person with no address of their own (no `lives_at` from a contact card or another source),
@@ -448,9 +463,10 @@ the photo index may say where they probably live:
 
 ## Later steps
 
-- **Photos on the Map**: a switch on the Map that shows the places of the user's photos as
-  clusters, with the people tagged there around them; and the profile's "Places together" rows
-  opening the Map at that city.
+- **The phone's own photos on the Map**: indexing every photo and video on the phone (time, GPS
+  from EXIF with `ACCESS_MEDIA_LOCATION`, folder, content URI) whether or not Takeout is set up,
+  so the Photos layer and the "may be in this photo" suggestions also cover photos Google never
+  tagged.
 
 Designed in, not built yet:
 

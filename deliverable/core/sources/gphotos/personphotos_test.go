@@ -34,4 +34,8 @@ func TestPersonPhotos(t *testing.T) {
 	if err != nil || total != 2 || len(shared) != 2 || shared[1].URI != "content://media/1" || shared[0].Taken <= shared[1].Taken {
 		t.Errorf("shared: %+v %d %v", shared, total, err)
 	}
+	// Everyone tagged, as persons, for the viewer.
+	if len(shared[1].People) != 2 || shared[1].People[0].Name != "Alice Ford" || shared[1].People[1].Name != "Bob Roe" {
+		t.Errorf("people %+v", shared[1].People)
+	}
 }

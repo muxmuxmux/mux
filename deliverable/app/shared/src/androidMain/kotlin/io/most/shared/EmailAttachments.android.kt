@@ -18,7 +18,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private fun Context.attachmentUri(path: String) = FileProvider.getUriForFile(this, "$packageName.files", File(path))
+// A photo on the phone is passed on by its own content URI, never copied (google-photos.md).
+private fun Context.attachmentUri(path: String): android.net.Uri =
+    if (path.startsWith("content://")) android.net.Uri.parse(path) else FileProvider.getUriForFile(this, "$packageName.files", File(path))
 
 private fun mimeOf(mime: String) = mime.substringBefore(';').ifBlank { "application/octet-stream" }
 

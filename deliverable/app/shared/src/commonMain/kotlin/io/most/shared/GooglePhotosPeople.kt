@@ -31,6 +31,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -39,7 +40,22 @@ import kotlinx.serialization.json.put
 // from the phone when matched, else a placeholder with the date and city.
 
 @Serializable
-data class GPhotosPersonPhoto(val uri: String = "", val taken: Long = 0, val city: String = "")
+data class GPhotosPhotoPerson(val id: Long = 0, val name: String = "", val avatar: String = "")
+
+@Serializable
+data class GPhotosPersonPhoto(val uri: String = "", val taken: Long = 0, val city: String = "",
+    val people: List<GPhotosPhotoPerson> = emptyList())
+
+/** The photos on the phone as the in-app viewer's list, videos by their MediaStore address. */
+fun viewerPhotos(photos: List<GPhotosPersonPhoto>): List<ViewerMedia> = photos.filter { it.uri.isNotBlank() }.map {
+    ViewerMedia(key = "gp:" + it.uri, path = it.uri, mime = if ("/video/" in it.uri) "video/*" else "image/*",
+        name = "photo", sender = it.city, ts = it.taken, photo = it)
+}
+
+/** The viewer's photo actions: the photo's own, and one Set as photo per tagged person. */
+fun photoActions(photo: GPhotosPersonPhoto, canShowOnMap: Boolean): List<String> =
+    listOfNotNull("share", "open_in", "show_on_map".takeIf { canShowOnMap && photo.city.isNotBlank() }) +
+        photo.people.map { "set_photo:${it.id}" }
 
 @Serializable
 data class GPhotosPersonPhotos(val photos: List<GPhotosPersonPhoto> = emptyList(), val total: Int = 0)
@@ -86,19 +102,23 @@ fun GPhotosPersonStrip(api: Api, personId: Long, name: String, other: Long = 0) 
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (p in d.photos) PhotoTile(api, p)
+            val viewable = viewerPhotos(d.photos)
+            for (p in d.photos) PhotoTile(api, p) {
+                // The in-app viewer, swiping through this strip's photos on the phone.
+                MediaViewerState.openList(viewable, viewable.indexOfFirst { it.key == "gp:" + p.uri })
+            }
         }
         if (!showAll && d.total > d.photos.size) TextButton(onClick = { showAll = true }) { Text("Show all ${d.total}") }
     }
 }
 
 @Composable
-private fun PhotoTile(api: Api, p: GPhotosPersonPhoto) {
+private fun PhotoTile(api: Api, p: GPhotosPersonPhoto, onOpen: () -> Unit) {
     val shape = RoundedCornerShape(8.dp)
     if (p.uri.isNotBlank()) {
         val image by produceState<ImageBitmap?>(null, p.uri) { value = avatarBitmap(api, "mxc://most.local/" + p.uri, 288) }
         Box(Modifier.size(96.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable { GPhotosHook.openPhoto?.invoke(p.uri) }) {
+            .clickable(onClick = onOpen)) {
             image?.let { Image(it, contentDescription = photoCaption(p), contentScale = ContentScale.Crop, modifier = Modifier.size(96.dp)) }
         }
     } else {
@@ -109,4 +129,72 @@ private fun PhotoTile(api: Api, p: GPhotosPersonPhoto) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/** Under the viewer's top bar: the photo's place and the people tagged in it, each opening their profile. */
+@Composable
+fun PhotoInfoRow(api: Api, photo: GPhotosPersonPhoto) {
+    Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (photo.city.isNotBlank()) Text(photo.city, color = androidx.compose.ui.graphics.Color.White,
+            style = MaterialTheme.typography.labelMedium)
+        for (person in photo.people) {
+            Row(Modifier.clickable {
+                MediaViewerState.close()
+                AppNavigation.request(NavRequest.Person(person.id))
+            }, verticalAlignment = Alignment.CenterVertically) {
+                Avatar(person.name, "", person.avatar, api, size = 24)
+                Text(" " + person.name.substringBefore(' '), color = androidx.compose.ui.graphics.Color.White,
+                    style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+/** The viewer's photo menu: Show on map, and Set as each tagged person's photo, cropped to the face. */
+@Composable
+fun PhotoMenu(api: Api, photo: GPhotosPersonPhoto, onNote: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val actions = photoActions(photo, GPhotosHook.showOnMap != null)
+    Box {
+        TextButton(onClick = { open = true }) { Text("Photo", color = androidx.compose.ui.graphics.Color.White) }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (a in actions) {
+                val person = a.removePrefix("set_photo:").toLongOrNull()?.let { id -> photo.people.firstOrNull { it.id == id } }
+                when {
+                    a == "show_on_map" -> androidx.compose.material3.DropdownMenuItem(text = { Text("Show on map") }, onClick = {
+                        open = false
+                        MediaViewerState.close()
+                        GPhotosHook.showOnMap?.invoke(photo)
+                    })
+                    person != null -> androidx.compose.material3.DropdownMenuItem(text = { Text("Set as ${person.name.substringBefore(' ')}'s photo") }, onClick = {
+                        open = false
+                        scope.launch {
+                            onNote(try {
+                                setPhotoFromFace(api, person.id, photo.uri)
+                            } catch (e: Exception) { e.rethrowCancellation(); e.message ?: "Could not set the photo" })
+                        }
+                    })
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Sets a person's photo from a photo on the phone: copied for cropping, framed on the largest face
+ * on-device detection finds (detection only), cut square. Without a face, the centre.
+ */
+suspend fun setPhotoFromFace(api: Api, personId: Long, uri: String): String {
+    val path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { copyContentPhoto(uri) } ?: return "Could not open this photo"
+    val img = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { loadImageUpright(path, 2048) } ?: return "Could not open this photo"
+    val face = findFace(path)
+    val view = 1000f
+    val (zoom, ox, oy) = if (face != null) faceFraming(img.width, img.height, view, face) else Triple(1f, 0f, 0f)
+    val r = cropRect(img.width, img.height, view, zoom, ox, oy)
+    val out = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { writeSquareCrop(path, r.left, r.top, r.width, r.height, 512) }
+        ?: return "Could not crop this photo"
+    api.setPersonPhoto(personId, path = out)
+    return if (face != null) "Set as their photo" else "Set as their photo (no face found; the centre is used)"
 }

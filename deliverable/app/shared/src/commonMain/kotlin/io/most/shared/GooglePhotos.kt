@@ -143,6 +143,9 @@ object GPhotosHook {
 
     /** Opens a photo on the phone full screen, in the phone's photo viewer. */
     var openPhoto: ((uri: String) -> Unit)? = null
+
+    /** The viewer's Show on map: the Map with the Photos layer, centred on this photo (set by the Map, google-photos.md). */
+    var showOnMap: ((photo: GPhotosPersonPhoto) -> Unit)? = null
 }
 
 /**

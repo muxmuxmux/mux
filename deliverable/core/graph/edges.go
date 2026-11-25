@@ -121,7 +121,9 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 	}
 	n := &network{at: now, gen: gen, persons: map[int64]*Person{}, edges: map[pair]*edge{}, adj: map[int64][]*edge{},
 		orgs: map[string][]int64{}}
-	rows, err := g.main.QueryContext(ctx, `SELECT id FROM most_person WHERE tier IN ('engaged', 'card') AND is_self = 0`)
+	// People the user knows, and every Google Photos name, merged or not (google-photos.md).
+	rows, err := g.main.QueryContext(ctx, `SELECT id FROM most_person WHERE is_self = 0 AND (tier IN ('engaged', 'card')
+		OR id IN (SELECT pi.person_id FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id WHERE i.network = 'gphotos'))`)
 	if err != nil {
 		return nil, err
 	}
