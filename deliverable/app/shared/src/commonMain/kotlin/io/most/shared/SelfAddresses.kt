@@ -54,16 +54,19 @@ suspend fun Api.selfAddresses(): SelfAddresses = client.request("people.self_add
 
 /** This is me (a whole person) or This address is mine (some of its identities). */
 suspend fun Api.markSelf(personId: Long = 0, identityIds: List<Long> = emptyList()) {
+    GraphNetworkPrefetch.clear()
     client.call("people.self_mark", buildJsonObject { put("person_id", personId); put("identity_ids", longs(identityIds)) })
 }
 
 /** Remove in My addresses: undoes the mark. */
 suspend fun Api.unmarkSelf(identityIds: List<Long>) {
+    GraphNetworkPrefetch.clear()
     client.call("people.self_unmark", buildJsonObject { put("identity_ids", longs(identityIds)) })
 }
 
 /** Answers an "Is this you?" candidate: [mine] is This is me, otherwise Not me. */
 suspend fun Api.answerSelfCandidate(c: SelfAddress, mine: Boolean) {
+    GraphNetworkPrefetch.clear()
     client.call("people.self_candidate", buildJsonObject {
         put("network", c.network); put("native_id", c.nativeId); put("state", if (mine) "mine" else "not_mine")
     })

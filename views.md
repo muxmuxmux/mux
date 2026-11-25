@@ -1406,12 +1406,14 @@ icon (see [Buttons](#buttons)); a group with no item shows nothing.
    come due; **Archive** or **Unarchive** (see [Reminders and snooze](#reminders-and-snooze) and
    [Archive](#archive)).
 4. **Labels…** (see [Labels](#labels)).
-5. **This is me** (see [people.md](people.md#marking-yourself)).
+5. **This is me** (see [people.md](people.md#marking-yourself)); on the user's own profile instead
+   **This isn't me** when it holds identities the user marked, and the note **From your accounts:
+   can't be undone**, never tappable, when it holds identities from accounts.
 6. **Share contact** opens [Connect](#connect) showing the person's codes; **Copy details** copies
    their name and every phone number and address, one per line.
 
 The user's own profile has no thread, so groups 1 (except All activity), 3 and 4 and This is me are
-not there.
+not there; group 5 has This isn't me and the accounts note instead.
 
 ### Sections
 

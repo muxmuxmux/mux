@@ -85,7 +85,9 @@ enum class ProfileAction(val label: String) {
     Mute("Mute"), Unmute("Unmute"), Snooze("Snooze…"), Unsnooze("Unsnooze"), ClearSnooze("Clear"),
     Archive("Archive"), Unarchive("Unarchive"),
     Labels("Labels…"),
-    ThisIsMe("This is me"),
+    ThisIsMe("This is me"), ThisIsntMe("This isn't me"),
+    /** A note, never enabled: marks from accounts cannot be undone (people.md "Marking yourself"). */
+    FromAccounts("From your accounts: can't be undone"),
     Share("Share contact"), Copy("Copy details"),
 }
 
@@ -102,6 +104,10 @@ data class ProfileMenuState(
     val reminder: ReminderInfo? = null,
     val identityRows: Int = 0,
     val canShare: Boolean = false,
+    /** The user's own person's identities the user marked (This isn't me removes those marks). */
+    val selfMarked: Int = 0,
+    /** The user's own person holds identities from accounts, which cannot be unmarked. */
+    val selfFromAccounts: Boolean = false,
 )
 
 /** The ⋮ menu's groups, each shown between dividers; empty groups are left out. */
@@ -126,7 +132,11 @@ fun profileMenu(s: ProfileMenuState): List<List<ProfileAction>> {
             }
         },
         buildList { if (thread) add(ProfileAction.Labels) },
-        buildList { if (!s.isSelf) add(ProfileAction.ThisIsMe) },
+        buildList {
+            if (!s.isSelf) add(ProfileAction.ThisIsMe)
+            if (s.isSelf && s.selfMarked > 0) add(ProfileAction.ThisIsntMe)
+            if (s.isSelf && s.selfFromAccounts) add(ProfileAction.FromAccounts)
+        },
         buildList {
             if (s.canShare) add(ProfileAction.Share)
             add(ProfileAction.Copy)
@@ -134,6 +144,9 @@ fun profileMenu(s: ProfileMenuState): List<List<ProfileAction>> {
     )
     return groups.filter { it.isNotEmpty() }
 }
+
+/** Whether a ⋮ item can be tapped: a note is shown but never acts. */
+fun profileActionEnabled(a: ProfileAction): Boolean = a != ProfileAction.FromAccounts
 
 /** The icon of a ⋮ item, the same as for the action in every other menu (views.md "Buttons"). */
 fun profileActionIcon(a: ProfileAction): ImageVector = when (a) {
@@ -149,6 +162,8 @@ fun profileActionIcon(a: ProfileAction): ImageVector = when (a) {
     ProfileAction.Archive, ProfileAction.Unarchive -> Glyphs.Archive
     ProfileAction.Labels -> Glyphs.Tag
     ProfileAction.ThisIsMe -> Glyphs.Contact
+    ProfileAction.ThisIsntMe -> MenuGlyphs.Undo
+    ProfileAction.FromAccounts -> Glyphs.Contact
     ProfileAction.Share -> MenuGlyphs.Share
     ProfileAction.Copy -> MenuGlyphs.Copy
 }

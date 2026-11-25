@@ -137,3 +137,32 @@ func TestMarkSelf(t *testing.T) {
 		t.Fatalf("split on marking: old %d bob %d", f.personOf(old), f.personOf(bob))
 	}
 }
+
+// A handle stored with capitals is marked under its lowercased key and still matches; the self
+// profile lists its marks, and This isn't me removes them (people.md "Marking yourself").
+func TestMarkSelfMixedCaseAndThisIsntMe(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	if err := f.s.UpsertAccount(ctx, &store.Account{ID: "whatsapp:16135550100", Kind: "chat", Network: "whatsapp", LoginID: "16135550100"}); err != nil {
+		t.Fatal(err)
+	}
+	f.ident("whatsapp", "16135550100", "Alice", "phone:+16135550100")
+	handle := f.ident("imessage", "Alice.Alias@Example.com", "Alice A", "email:alice.alias@example.com")
+	f.recompute()
+	if f.person(f.personOf(handle)).IsSelf {
+		t.Fatal("self before marking")
+	}
+	if _, err := f.e.MarkSelf(ctx, []int64{f.personOf(handle)}, nil); err != nil {
+		t.Fatal(err)
+	}
+	d := f.person(f.personOf(handle))
+	if !d.IsSelf || len(d.SelfMarked) != 1 || d.SelfMarked[0] != handle {
+		t.Fatalf("after marking: self %v, marked %v", d.IsSelf, d.SelfMarked)
+	}
+	if _, err := f.e.UnmarkSelf(ctx, d.SelfMarked); err != nil {
+		t.Fatal(err)
+	}
+	if d = f.person(f.personOf(handle)); d.IsSelf || len(d.SelfMarked) != 0 {
+		t.Fatalf("after This isn't me: self %v, marked %v", d.IsSelf, d.SelfMarked)
+	}
+}

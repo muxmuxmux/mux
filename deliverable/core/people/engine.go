@@ -616,7 +616,7 @@ func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*pers
 		p.avatar = logos.Pick(pinned, pinnedAvatar, pickAvatar(snap, p.members), pl, snap.logos.Settings)
 		p.tier = planTier(snap, p.members)
 		for _, i := range p.members {
-			if snap.selfRefs[snap.idents[i].Ref] {
+			if r := snap.idents[i].Ref; snap.selfRefs[r] || snap.markedRefs[selfKey(r.Network, r.NativeID)] {
 				p.self = true
 			}
 		}
