@@ -287,6 +287,22 @@ The sender-logo state of [sender-logos.md](sender-logos.md) is a local cache, ne
 - Global preferences (see [Preferences](#preferences)): `logos.bimi` (`0` turns BIMI off; absent
   means on) and `logos.favicon` (`1` turns website icons on; absent means off).
 
+## Email signatures
+
+Derived data per sender address (email.md "Signatures"), deleted when Email signatures is turned
+off, and the user's decisions, which are kept:
+
+| Table | Holds |
+|---|---|
+| `most_signature_sender(address, name, messages, signed, confidence, last_ts)` | Emails read and emails with a signature kept, the best signature confidence |
+| `most_signature_print(address, fingerprint, count, confidence, last_ts)` | Each signature fingerprint and how many emails had it |
+| `most_signature_line(address, hash, count, last_ts)` | Hashes of the lines that ended the sender's emails and how many emails ended with each, at most 200 per sender |
+| `most_signature_field(address, type, value, label, hash, base, count, first_ts, last_ts)` | Each field read, its one-signature confidence and how many emails' signatures held it |
+| `most_signature_decision(address, type, value, state, ts)` | User-curated: `accepted` (Link, Correct) or `rejected` (Not right) |
+
+The `emailsig` identities (people.md "Email signatures") are ordinary identities, rebuilt from these
+tables. Reading progress is in `most_meta` (`signatures/live`, `signatures/back`).
+
 ## Unsubscribed senders
 
 Unsubscribing (see [email.md](email.md#unsubscribe)) is user-curated state, keyed by the sender's

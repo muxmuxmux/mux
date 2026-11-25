@@ -258,6 +258,7 @@ fun ProfileScreen(
                                 ChannelsAndIdentities(api, p, rows, emails, onOpenConversation, onMarkMine = { ids ->
                                     act { api.markSelf(identityIds = ids) }
                                 }, onCopy = { clipboard.setText(AnnotatedString(it)) }, act = ::act)
+                                if (!p.isSelf) SignatureSuggestions(api, p.id)
                             }
                             ProfileSection.About -> ProfileCard(section) {
                                 GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate != "photo_place" }, location = true,

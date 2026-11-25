@@ -661,6 +661,18 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 		c.logos.mu.Unlock()
 		out = append(out, f)
 	}
+	{
+		// Email signatures (email.md "Signatures"): new mail soon after it arrives, older mail on the
+		// charger or while the phone is not in use.
+		on := c.sigs().On(c.ctx)
+		f := BatteryFeature{ID: "signatures", Title: "Email signatures", On: on, NextTS: c.nextSigsDue(), Link: "contacts",
+			State:   "Contact details from email signatures, on this device",
+			Cadence: "Soon after new email, every " + wakepolicy.FormatDuration(sigsEvery) + "; older email on the charger; " + pollNote}
+		if !on {
+			f.State, f.Cadence, f.NextTS = "Off", "Never", 0
+		}
+		out = append(out, f)
+	}
 	// Tracking (tracking.md): reading new mail and texts as they arrive, its service polls and reminders.
 	if c.tracking != nil {
 		set := c.tracking.Settings(ctx)

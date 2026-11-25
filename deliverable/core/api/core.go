@@ -181,6 +181,8 @@ type Core struct {
 	requests requestsRuntime
 	// logos runs the sender-logo lookups (logos.go, sender-logos.md).
 	logos logosRuntime
+	// signatures reads email signatures (signatures.go, email.md "Signatures").
+	signatures sigsRuntime
 	// mosaic batches the email thread mosaics' refreshes (emailmosaic.go).
 	mosaic mosaicRuntime
 	// github holds the running GitHub accounts (github.go).

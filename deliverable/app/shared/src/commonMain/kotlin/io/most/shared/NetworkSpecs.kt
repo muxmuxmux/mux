@@ -177,6 +177,8 @@ fun sourceLabel(source: String): String? = when (source) {
     "androidcontacts", "maccontacts", "qrcontacts" -> "Contacts"
     // The names people were given in Google Photos, from a Takeout export (people.md).
     "gphotos" -> "Google Photos"
+    // The details read from a sender's email signatures (people.md "Email signatures").
+    "emailsig" -> "Email signature"
     TrackingNetwork -> "Tracking"
     "androidcalendar", "maccalendar", "gcal" -> "Calendar"
     else -> null

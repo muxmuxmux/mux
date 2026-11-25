@@ -1509,7 +1509,13 @@ while the app runs. A section with nothing to show is not there at all.
      a menu of the person's 1:1 channels and email addresses, and **Clear default**. This is the
      only place it is set (see [Reply channel](#reply-channel));
    - the networks where the person is known but has no conversation yet, each with **Message** (see
-     [directory.md](directory.md)).
+     [directory.md](directory.md));
+   - **From email signatures**: the person's signature suggestions (see
+     [people.md](people.md#email-signatures)), each with its label (Mobile, Work phone, Title,
+     Company, Website, LinkedIn, Address …), its value and "From their email signature, seen in 7
+     emails · 92 % sure" (or "· linked"); a phone or email has **Link** and **Not right** (only
+     **Not right** once linked), other fields **Correct** and **Not right**, and a confirmed one
+     **Undo**. Not on the user's own profile.
 3. **About**: Graph's facts, including inferred ones with **Accept** and **Not right**, then **Life
    events** and **Keep in touch** (see [graph.md](graph.md#on-the-profile)).
 4. **Photos**: the strip of photos with the person (see
@@ -2551,6 +2557,9 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
 - **Phone contacts:** whether the phone's address book is used, with the **Use phone contacts**
   opt-in while it is not (see [contacts.md](contacts.md#phone-contacts-on-android-p1)).
 - The global **Search networks while typing** switch, on by default.
+- **Email signatures:** "Read contact details from email signatures, on this device", on by
+  default, with how many people it read signatures for, how many are linked and whether it is still
+  reading older email (see [email.md](email.md#reading-signatures)).
 - One status line per account's directory.
 - **Photos with <name>** on the contact profile, and a person's inferred city with **Accept** and
   **Not right** (see [google-photos.md](google-photos.md#photos-with-a-person)); **Photos taken

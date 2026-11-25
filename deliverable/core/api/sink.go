@@ -17,6 +17,10 @@ func (s *sink) core() *Core { return (*Core)(s) }
 
 func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	c := s.core()
+	if it.Kind == "email" && !it.FromMe {
+		// New email from someone else: read its signature soon (email.md "Signatures").
+		c.sigsSoonAfterMail()
+	}
 	conv, err := c.Store.GetConversation(ctx, it.ConversationID)
 	if err != nil || conv == nil {
 		return

@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 30
+const schemaVersion = 31
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -714,6 +714,55 @@ CREATE TABLE IF NOT EXISTS most_unsubscribe (
 	// Photos photo. An index only, IF NOT EXISTS, so it may be renumbered at merge.
 	`
 CREATE INDEX IF NOT EXISTS most_gphotos_photo_local_uri_idx ON most_gphotos_photo(local_uri);
+`,
+	// v31: email signatures (email.md "Signatures", data-model.md "Email signatures"): per sender
+	// address only derived data (line hashes, fingerprints, fields), never email text, and the
+	// user's decisions on the fields. New tables only, IF NOT EXISTS, so it may be renumbered at merge.
+	`
+CREATE TABLE IF NOT EXISTS most_signature_sender (
+	address    TEXT PRIMARY KEY,
+	name       TEXT NOT NULL DEFAULT '',
+	messages   INTEGER NOT NULL DEFAULT 0,
+	signed     INTEGER NOT NULL DEFAULT 0,
+	confidence REAL NOT NULL DEFAULT 0,
+	last_ts    INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS most_signature_print (
+	address     TEXT NOT NULL,
+	fingerprint TEXT NOT NULL,
+	count       INTEGER NOT NULL,
+	confidence  REAL NOT NULL,
+	last_ts     INTEGER NOT NULL,
+	PRIMARY KEY (address, fingerprint)
+);
+CREATE TABLE IF NOT EXISTS most_signature_line (
+	address TEXT NOT NULL,
+	hash    TEXT NOT NULL,
+	count   INTEGER NOT NULL,
+	last_ts INTEGER NOT NULL,
+	PRIMARY KEY (address, hash)
+);
+CREATE TABLE IF NOT EXISTS most_signature_field (
+	address  TEXT NOT NULL,
+	type     TEXT NOT NULL,
+	value    TEXT NOT NULL,
+	label    TEXT NOT NULL DEFAULT '',
+	hash     TEXT NOT NULL DEFAULT '',
+	base     REAL NOT NULL,
+	count    INTEGER NOT NULL,
+	first_ts INTEGER NOT NULL,
+	last_ts  INTEGER NOT NULL,
+	PRIMARY KEY (address, type, value)
+);
+CREATE INDEX IF NOT EXISTS most_signature_field_value_idx ON most_signature_field(type, value);
+CREATE TABLE IF NOT EXISTS most_signature_decision (
+	address TEXT NOT NULL,
+	type    TEXT NOT NULL,
+	value   TEXT NOT NULL,
+	state   TEXT NOT NULL,
+	ts      INTEGER NOT NULL,
+	PRIMARY KEY (address, type, value)
+);
 `,
 }
 
