@@ -485,6 +485,30 @@ func (c *Core) handleGitHub(method string, params json.RawMessage) (any, bool, e
 		}
 		return map[string]bool{"ok": true}, true, acc.React(c.ctx, it, p.Reaction, p.On)
 
+	case "github.team_mentions", "github.set_team_mention":
+		// Per-organisation team mentions (github.md "Team mentions"), only on the user's tap.
+		p, err := parse[struct {
+			AccountID string `json:"account_id"`
+			Refresh   bool   `json:"refresh"`
+			Org       string `json:"org"`
+			Team      string `json:"team"`
+			Ignored   bool   `json:"ignored"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		acc := c.githubAccountByID(p.AccountID)
+		if acc == nil {
+			return nil, true, errors.New("this GitHub account is not signed in")
+		}
+		if method == "github.set_team_mention" {
+			if err = acc.SetTeamMention(c.ctx, p.Org, p.Team, p.Ignored); err != nil {
+				return nil, true, err
+			}
+		}
+		tm, err := acc.TeamMentions(c.ctx, p.Refresh)
+		return tm, true, err
+
 	case "github.repos":
 		p, err := parse[struct {
 			AccountID string `json:"account_id"`

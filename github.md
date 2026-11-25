@@ -130,7 +130,48 @@ again"), and polling stops until the user signs in again. An expired classic tok
   archived the same way. New activity brings the notification back, which unarchives the thread.
 - **Notifications** on the phone follow the usual rules (see
   [chat-networks.md](chat-networks.md#notifications)): a new item from someone else in an unread
-  thread notifies, titled with the thread's title and the reason label.
+  thread notifies, titled with the thread's title and the reason label. A team-only mention the
+  user ignores for its organisation never notifies (see [Team mentions](#team-mentions)).
+
+## Team mentions
+
+In an organisation with a busy team, being in that team means a notification each time someone
+@-mentions it. Per organisation, the user can ignore notifications whose only reason is a team
+mention, and keep those that are about them.
+
+- **What GitHub reports.** Each notification has one `reason`, which follows the thread's latest
+  notification and changes when a later one has a different reason: `mention` when the user was
+  @-mentioned by name, `team_mention` when a team the user is in was. A thread where the user was
+  mentioned by name stays `mention` however often its teams are mentioned later. Which reason
+  GitHub reports when one comment mentions both the user and one of their teams is
+  **[unverified]**; GitHub's documentation does not say. A team asked to review a pull request is
+  `review_requested`, not a team mention, so it is never ignored here.
+- **The setting**, per GitHub account and organisation: **Ignore team-only mentions**, off by
+  default, ignores team mentions of every team the user is in there. When GitHub lists the user's
+  teams, each team also has its own checkbox, **Ignore @org/team**, for ignoring only some teams;
+  while the organisation's switch is on, every box is ticked and greyed out. A change takes effect
+  with the next item, without reconnecting.
+- **What is ignored.** A new item notifies as usual unless all of these hold: the thread's reason
+  is `team_mention`; the repository's owner has a rule; the user wrote nothing in the thread and is
+  not @-mentioned by login in any of its items (the opening post, comments and reviews); and, for a
+  per-team rule, the thread @-mentions at least one ignored team (`@org/team`) and none of the
+  user's teams that are not ignored. A per-team rule with no team mention found in the thread
+  notifies, since `most` cannot tell which team it was. So a direct mention in the same thread, the
+  user's own thread, a review request, an assignment and every other reason still notify, and other
+  organisations are not affected.
+- **An ignored item arrives silently**, as a muted account's messages do (see
+  [login-and-health.md](login-and-health.md#account-settings)): the thread is in the hub with the new
+  item, its unread state follows GitHub as always and its label still reads "Mention", but nothing
+  alerts, now or later. It is not hidden, so the thread is there if the user looks.
+- **Listing the teams.** The user's teams come from `GET /user/teams` (up to 5 pages of 100), read
+  when the account's settings open and at most once an hour, and kept on the device. A classic token
+  needs the `user`, `repo` or `read:org` scope for it; `most` already asks for `repo`, so no new
+  scope or sign-in is needed. Teams of an organisation that uses SAML single sign-on are listed only
+  once the token is authorised for it **[unverified]**. When GitHub refuses the list (for example a
+  token with only `public_repo`), the settings say so and offer the per-organisation switch alone,
+  for every organisation whose repositories have appeared, never the user's own login.
+- Each change of a rule, and a team list GitHub refuses, is logged at INFO with the organisation and
+  team or the HTTP status, never message text.
 
 ## Actions
 
