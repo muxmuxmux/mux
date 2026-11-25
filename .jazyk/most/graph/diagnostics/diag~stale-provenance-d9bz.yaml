@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-d9bz
+rule: stale-provenance
+severity: warning
+subjects:
+- req:roadmap-phase-1-core-4-5-weeks-bff8
+message: req:roadmap-phase-1-core-4-5-weeks-bff8's quote no longer locates in roadmap.md#/roadmap/phase-1-core-4-5-weeks

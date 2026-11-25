@@ -7,17 +7,4 @@ entities:
 sources:
 - doc: safety.md
   section: /account-safety/risks
-  quote: |-
-    | Meta account flags or bans | Losing an account | Human-like use, no automated sends, 2FA on, sessions added slowly |
-    | Android kills the service | Missed messages | Foreground service plus exemption, measured in Phase 0; FCM-hook relay as plan B |
-    | bridgev2 API churn breaks `localmx` | Painful bumps | Pin one monthly release set; keep `localmx` small |
-    | Linked-device and session limits | Logins kick each other out | Decide per network which devices host it |
-    | Google OAuth policy | Email, contacts or calendar login breaks | Own GCP project in production; app-password fallback for mail |
-    | Zoom unpublished apps work only in their own account | Extra setup per Zoom account | One app per account, or Server-to-Server OAuth |
-    | Wrong auto-merges (shared family phone or email) | Mixed timelines | Exact keys only; easy split; splits are never re-merged |
-    | Dedup false positives (PMI reuse) | Unrelated meetings merged | Always key on the Zoom id plus the occurrence start |
-    | Blasts look like spam to Meta | Account flagged or banned | Mandatory throttle and cap, existing conversations only, warnings for large blasts |
-    | Send later misses its time (device off, Doze) | A late message | Network-native scheduling first; exact alarms; a "sent late" marker |
-    | Binary size and RAM | A large APK | Strip; drop connectors with build tags; measure |
-    | AGPL | No closed-source shipping | Personal use; `most` is AGPL |
-    | Maintenance | Ongoing time | Connectors stay upstream; `most` owns only `localmx`, sources, store and UI |
+  quote: '| Meta account flags or bans | Losing an account | Human-like use, no automated sends, 2FA on, sessions added slowly |'

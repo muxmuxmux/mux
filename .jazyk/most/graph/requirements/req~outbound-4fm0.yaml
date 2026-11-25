@@ -9,5 +9,5 @@ entities:
 - ent:incognito-mode
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2
-  quote: Message blasts, incognito mode and send later are P2.
+  section: /outbound-features
+  quote: Broadcasts and send later on the device are P1; incognito mode and network-native scheduling

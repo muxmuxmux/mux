@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:unjustified-fact-tpca
+rule: unjustified-fact
+severity: error
+subjects:
+- req:calendar-meetings-zoom-p1sd
+message: 'req:calendar-meetings-zoom-p1sd is unjustified: its quote names calendar-meetings.md#/calendar-and-meetings-p2/zoom, which no longer exists'

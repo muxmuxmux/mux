@@ -6,5 +6,5 @@ entities:
 - ent:blast
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/message-blasts/ban-safety
-  quote: '- Sends are throttled per network with randomized delays of tens of seconds, and a hard cap per hour.'
+  section: /outbound-features/broadcasts/ban-safety
+  quote: 'Sends are throttled per network: after each send, the next one on that network waits a random'

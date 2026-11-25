@@ -6,7 +6,7 @@ entities:
 - ent:zoom-source
 sources:
 - doc: calendar-meetings.md
-  section: /calendar-and-meetings-p2/zoom
+  section: /calendar-and-meetings/zoom-p2
   quote: |-
     - The `zoom` source polls `GET /users/me/meetings?type=upcoming` every few minutes, plus meeting
       details for occurrences and `join_url`.

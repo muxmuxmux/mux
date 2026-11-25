@@ -9,4 +9,4 @@ entities:
 sources:
 - doc: data-model.md
   section: /data-model/storage-layout
-  quote: '- an FTS5 index over item summaries, stripped bodies and person names'
+  quote: an FTS5 index over item summaries, stripped bodies, voice-note transcripts (`item_text` rows

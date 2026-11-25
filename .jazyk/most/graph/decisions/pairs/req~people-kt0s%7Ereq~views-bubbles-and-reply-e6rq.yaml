@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:people-kt0s~req:views-bubbles-and-reply-e6rq
-verdict: consistent
-statements:
-  req:people-kt0s: a5aeb90004783d39
-  req:views-bubbles-and-reply-e6rq: 1b11af97a99b5f71

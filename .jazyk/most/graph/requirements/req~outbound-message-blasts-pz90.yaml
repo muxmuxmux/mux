@@ -7,5 +7,5 @@ entities:
 - ent:ui
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/message-blasts
-  quote: '- Before sending, a preview lists each recipient''s channel and resolved text.'
+  section: /outbound-features/broadcasts/review-and-confirm
+  quote: '**Review** lists every recipient with the channel the message goes on (network glyph, network and'

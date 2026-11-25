@@ -7,5 +7,5 @@ entities:
 - ent:ui
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/message-blasts/ban-safety
-  quote: '- A warning appears when a blast has more than about 20 recipients on Meta networks.'
+  section: /outbound-features/broadcasts/ban-safety
+  quote: A warning appears when a broadcast has more than 20 recipients on Meta networks.

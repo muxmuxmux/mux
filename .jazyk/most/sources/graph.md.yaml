@@ -1,0 +1,1028 @@
+# Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/source.json
+sections:
+  /graph:
+    title: Graph
+    kind: root
+    order: 0
+    raw: |
+      # Graph
+
+      **Graph** is an optional layer over [people.md](people.md). It collects facts about the user's
+      people (birthdays, anniversaries, where they live, where they work, their stories and statuses,
+      their life events), the source of every fact, and how people are connected. It shows all of it where
+      the person already is: on their contact profile, in their thread and on their hub row, plus a
+      birthday notification on the day, a world map in the channel rail, and people found by city, employer,
+      group and circle in hub search. Graph is P1 at the user's
+      request (see [roadmap.md](roadmap.md)). The research and later steps are in
+      [plan/graph.md](plan/graph.md).
+
+      People (identities, merging, directories) is part of chat and stays exactly as it is whether Graph
+      is on or off.
+    hash: 2d14191752c17c11
+  /graph/connections:
+    title: Connections
+    kind: heading
+    order: 13
+    parent: /graph
+    raw: |
+      ## Connections
+
+      Graph links the user's people to each other from what `most` already holds. A link is an **edge**
+      between two persons, with its kinds, a weight and the evidence behind it. Edges are computed from
+      the main store and Graph's claims when asked for and kept in memory for an hour; nothing about them
+      is sent anywhere.
+    hash: a83fe8405b4ea513
+  /graph/connections/circles:
+    title: Circles
+    kind: heading
+    order: 1
+    parent: /graph/connections
+    raw: |
+      ### Circles
+
+      The user's whole network falls into circles:
+
+      - **Circles** are clusters of linked people, found by greedy modularity merging over the weighted
+        edges, run in a fixed order so the result is the same every time for the same data. Circles of
+        fewer than 3 people are not shown. A circle is named after the group chat that links the most of
+        its members, else their most common employer, else their most common city, else "<first
+        member>'s circle".
+      - **Bridges** are people with links into two or more circles.
+      - Circles are suggestions, not structure: nothing in chat changes.
+    hash: 52b34189eb0b632b
+  /graph/connections/edge-kinds:
+    title: Edge kinds
+    kind: heading
+    order: 0
+    parent: /graph/connections
+    raw: |
+      ### Edge kinds
+
+      | Kind | From | Weight |
+      |---|---|---|
+      | `group` | Both are members of the same group chat with at most 50 members | 1 for a group of 3, falling with size (2 ÷ log₂ of the member count) |
+      | `thread` | Both were addressed together on an email (from, to or cc, at most 20 people on it) | 0.5 per email, at most 3 |
+      | `meeting` | Both attend the same phone calendar event | 1 per event, at most 4 |
+      | `org` | Both work at the same `org` (card company) | 1.5 |
+      | `photo` | Both are tagged in the same Google Photos photo (at most 20 people tagged in it) | 0.25 per photo, at most 3 |
+      | `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 1 |
+
+      - Only persons in the `engaged` or `card` tier count, and every person with a Google Photos name
+        (see [google-photos.md](google-photos.md#every-google-photos-name-is-a-person)), never the user, people hidden from Graph, or
+        group chats the user archived. A pair's weight is the sum over its kinds. "The user" includes
+        every self person, so an address the user marked as their own (see
+        [people.md](people.md#marking-yourself)) is never a node, and its links are the user's own.
+      - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
+        the event's title, the org's name, the photos' cities), so **how they know each other** can be
+        said in words. A `photo` link says how many photos and the month of the last: "12 photos
+        together, last in Aug 2026".
+    hash: 814608c530999668
+  /graph/connections/in-search:
+    title: In search
+    kind: heading
+    order: 2
+    parent: /graph/connections
+    raw: |
+      ### In search
+
+      While Graph is on, hub search (see [views.md](views.md#hub-search)) also finds people by what Graph
+      knows, which answers "Who do I know at…":
+
+      - **Employers** (card companies): "Initech" finds everyone at Initech, "Works at Initech".
+      - **Places**: a city, region or country from the people's card addresses: "Lisbon" finds everyone
+        who lives there, "Lives in Lisbon".
+      - **Group chats**: "Climbing" finds every member of a group chat with that in its title, "In the
+        group 'Climbing'".
+      - **Circles**: a circle's name finds its members, "In the circle 'Climbing'".
+      - Starred people and people with a hand-set cadence rank a little higher (see
+        [views.md](views.md#ranking)).
+      - The core keeps an index of these terms in memory, built when Graph opens and rebuilt in the
+        background when Graph's data changes or after an hour, so a search never waits for circles to be
+        recomputed; until the rebuild finishes, search uses the previous index. With Graph off or
+        paused, search finds none of these and works as before.
+    hash: 11b98dfb5e90e768
+  /graph/facts-from-text:
+    title: Facts from text
+    kind: heading
+    order: 4
+    parent: /graph
+    raw: |
+      ## Facts from text
+
+      On-device rules read what people tell the user. **Facts from your messages** and **Facts from your
+      emails** are on by default, each with its own switch. No cloud model is used; the rules are English
+      and Slovak pattern tables in the core.
+
+      - **What is read.** Messages a person sends the user in a 1:1 chat or a group of at most 10
+        people, and emails a person sends the user. The user's own messages are read only for birthday
+        wishes. Each item is read once, as it arrives, and history is read back once (the last 3 years,
+        a few thousand items at a time in the background).
+      - **What is found.**
+        - **Moved**: "I moved to Lisbon", "I live in Lisbon now", "I'm based in Lisbon", "presťahoval(a)
+          som sa do …", "bývam v …". The place must match the gazetteer. Gives `lives_in`.
+        - **New job**: "I started at Stripe", "I joined Stripe", "my first day at Stripe", "I got a job at
+          Stripe", "nastúpil(a) som do …", "začal(a) som robiť v …". Gives `works_at`.
+        - **Engaged, married**: "we got engaged", "I got engaged", "we got married", "I got married",
+          "zasnúbili sme sa", "zobrali sme sa". Gives `life_event`.
+        - **Birthday**: the person writes "it's my birthday" or "mám narodeniny" on a day, or the user
+          wished them "happy birthday" (or "všetko najlepšie") on the same day in two or more years.
+          Gives `born_on` without a year.
+      - **How it is kept.** Every fact found is an `inferred` claim with the message or email as its
+        evidence ("She wrote it on WhatsApp · 2 Dec"), confidence 0.6. It shows in the profile's
+        **Life events**, as a moment in the person's thread at the message's time, and for 7 days as a
+        line on the person's hub row (never a lift). A card-stated fact always wins over an inferred one.
+      - **Confirm or Not right.** Each such moment and life event offers **Confirm** (the claim becomes
+        certain) and **Not right** (it is rejected, and the same item never gives it again). Both are the
+        user's ops.
+      - Sensitive life events (job loss, illness, bereavement) are not looked for.
+    hash: 3138060d5e18bb88
+  /graph/graph-page:
+    title: Graph page
+    kind: heading
+    order: 11
+    parent: /graph
+    raw: |
+      ## Graph page
+
+      The **Graph** page draws everyone who has at least one [connection](#connections) as one live
+      picture, for fun and for seeing one's circles at a glance.
+
+      - **What is on it.** Everyone with at least one link, and every link among them; there is no cap
+        (the **Max people** slider can narrow it). A person is their picture in a ring of their circle's
+        colour, sized by [Sizing](#sizing): the more connected are up to 1.3 times larger, a selected
+        person 1.5 times; a person with no picture shows their initial. Links within a circle take the circle's colour, links across
+        circles are faint grey, and a stronger link is thicker. **Names** show under people as the user
+        zooms in, the most connected first (from a zoom of 0.45) and everyone's by a zoom of 0.8, on a
+        soft halo in the surface colour so they stay legible over links. There is no caption over the
+        picture.
+      - **The colours are circles**, not networks: each colour is one circle, a group of people found
+        from how they are linked (see [Circles](#circles)). The filter panel says so and lists every
+        circle's colour, name and size, each a filter; nothing over the picture labels the colours.
+      - **It is alive.** The picture is a force simulation: people push each other apart and links pull
+        them together like springs, a stronger link shorter and stiffer, with a soft pull to the middle
+        so separate circles stay in view. Everyone **starts at a random place**, a tangle, and the page
+        shows the picture **untangling** into its circles on its own (no tug needed). The motion is
+        liquid: speed is mostly kept from step to step and the simulation cools slowly (about 500
+        steps). The first untangle is shown slowly so it can be enjoyed: one step every 2.5 frames, with
+        the picture drawn smoothly between steps, so it lasts about 20 seconds at 60 frames a second; a
+        settle after a drag runs a step a frame. There is no hidden warm-up, except a short one (20
+        steps) for more than 1,500 people. It always cools to a
+        stop and then draws nothing new, so a settled picture costs no battery. While it settles the
+        view follows it so everyone stays on screen, until the user pans or zooms (**Fit all** follows
+        again). Dragging a person pulls
+        them and, through their links, their neighbours along; letting go lets the picture settle again.
+        Dragging the background pans, and a pinch zooms around the fingers (on this page; the small
+        graph on a profile neither pans nor zooms, see [On the profile](#on-the-profile)). With the system's
+        reduced-motion setting on, the picture is laid out at once and only moves while dragged.
+      - **Sizing.** Faces and forces follow how many people are drawn (n, with g = log10 n), so a few
+        people and a thousand both look right:
+        - a face's radius is 34 − 3.5·g world units, kept between 22 and 32 (about 30 for 10 people,
+          28 for 50, 25 for 400, 23.5 for 1,000);
+        - a link's rest length is 2.8 radii and the push between people 0.2 link lengths squared;
+        - **connection strength**: how strongly two people are linked moves them closer or further
+          apart. A link's weight becomes a strength s from 0 to 1 by its rank among the links drawn (the
+          weakest 0, the strongest 1, equal weights share their middle rank), so one huge chat does not
+          squash every other link to the weak end. With the factor k (the **Connection strength** slider,
+          0 to 3, 1 by default), the rest length is the base × (1 − k·0.25·(2s − 1)), kept between 0.45
+          and 1.75 of it, and the spring's stiffness 0.25 × (1 + k·s), at most 0.9 (each divided by the
+          smaller of the two people's link counts, so a hub is not yanked about). At k = 0 every link is
+          the same spring; at 1 the strongest sit at 0.75 of the base and the weakest at 1.25; the
+          no-overlap rule still holds however short a link gets. The default of 1 comes from settling
+          made-up pictures (40 people in 2 circles; 300 in 3 and 600 in 4 with hubs, mostly weight-1
+          links, a few much stronger ones and one huge chat), three starts each. The settled length of
+          the strongest quarter of links over the weakest quarter, and the circles' separation (mean
+          distance between circle centres over the mean distance of people to their own centre), for
+          300 people: k = 0: 0.95 and 2.72; 0.5: 0.84 and 2.86; 1: 0.76 and 3.00; 2: 0.66 and 3.20;
+          3: 0.62 and 3.43 (40 and 600 people follow the same trend). Every run settled in the usual
+          500 steps with no overlaps and the separation varied by at most 0.07 between starts; past 2
+          the length bounds make each step count for less. At 1 strong ties are visibly closer and
+          circles a little clearer, while a circle's weak members stay near it;
+        - everyone is pulled softly to the middle (0.03 + 0.015·g), and each circle as a whole is pulled
+          to the middle by its centre (0.006·g, at most 0.016): the pull moves a circle without squashing
+          it, so in a big picture circles sit close to each other while their insides keep their spacing.
+          It stays small on purpose: from about 0.03 every circle is pulled onto the same spot and they
+          overlap;
+        - **no two faces overlap**: faces closer than their radii plus a padding of 6 are pushed apart on
+          every step, and again until clear when the picture stops;
+        - the view never fits closer than 0.8 dp per world unit, so a handful of people is not blown up
+          to fill the page.
+      - **Advanced** (in the filter panel, folded by default and marked experimental): a playground of
+        live sliders over these values: **avatar size**, **link distance**, **connection strength**
+        (how much a link's strength sets its length and stiffness, 0 for all alike), **repulsion**
+        ("magnetism"), **gravity** (centre pull), **cluster pull**, **collision padding**, **fluidity**
+        (the share of speed kept per step) and **cooling speed**. Each starts at the automatic value for
+        the people drawn and shows its value; a change applies live and wakes the picture gently.
+        **Reset to auto** drops every change. Changes are kept in the app's settings (`graph.physics`)
+        and survive restarts.
+      - **Scale.** The push between people is computed with a Barnes–Hut quadtree (θ = 0.9): distant
+        groups of people push as one, so a step costs about n·log n and a few thousand people stay smooth.
+      - **Selection.** Tapping a person selects them: they and the people they are linked to (first
+        level) stay at full strength with their names shown, their links are drawn highlighted and
+        thicker, and everyone and everything else fades to about a fifth. A card at the bottom shows
+        their picture, name, how many connections they have on the page, and **Open profile**; Back
+        from the profile returns to the page. Tapping the background clears the selection.
+      - **Floating controls**, bottom right, round translucent buttons like the [Map](#map)'s:
+        - **Search**: a field that finds people on the page by name; it opens focused, with the
+          keyboard up. **As the user types**, the picture
+          highlights exactly the people whose name contains the text (case and accents ignored) and dims
+          everyone else, their links included; the matches' connections are not highlighted. Picking a
+          result from the list selects that one person, moves the picture to them and zooms in, and
+          closes the search. Clearing the text or closing the search restores the picture;
+        - **Filters**: opens or closes the filter panel (below);
+        - **Share**: see [Sharing a picture](#sharing-a-picture);
+        - **Fit all**: shows the whole picture again, in the part of the page the filter panel leaves
+          free.
+      - **The filter panel** keeps the picture in view while filters change. It is not modal: there is
+        no scrim, and the picture stays fully interactive (drag, pan, pinch, tap) beside it. On a phone
+        it is docked at the bottom, at most 40% of the page's height; on a window at least 600 dp wide it
+        is a side panel on the right, 340 dp wide. It scrolls inside itself. It closes with the Filters
+        button again, its ✕, or the system Back. The floating controls and a selected person's card move
+        so they stay clear of it.
+      - **Filters apply live.** Every chip and slider changes the picture at once. People who stay keep
+        their places and the picture settles gently around the change (no new tangle), and the view
+        follows so the filtered people stay in view in the free part of the page, until the user pans or
+        zooms. **Spacing** changes only the link length and push, never who is drawn: the picture
+        spreads or tightens in place, gently reheated.
+      - **Filters** (the panel), each narrowing who is drawn; links are kept only between people still
+        drawn. Each group of choices (circles, networks, profiles, places) is **one row of chips that
+        scrolls sideways** rather than wrapping; a row whose chips go past an edge fades out at that
+        edge, hinting there is more. Within a group, **one chip at most** is chosen: choosing another
+        replaces it, and tapping the chosen chip again clears it, which means everyone (there is no
+        "All" chip). Chips show how many people on the page they have, the largest first:
+        - **Circles**: one circle, with its colour, name and size;
+        - **Networks**: people reachable on that network (WhatsApp 182, Telegram 96, email, …);
+        - **Profile**: people in a profile (Personal, Work, …), by the profile's membership;
+        - **City or country**: one of the places people on the page live in, with its count;
+        - sliders: **Max people** (the most connected first; 1,000 by default, up to how many there
+          are), **Minimum link strength** (whole steps from 0 up to the strongest link's strength, so its
+          top still shows someone; 1 by default: weaker links are hidden, and people left with none; **0**
+          also shows the people with no link at all, unlinked, drifting at the picture's edge) and
+          **Spacing** (link length and push).
+        - **Reset** returns every filter to its default.
+      - The simulation is most's own code (no library): no maintained Compose Multiplatform force-graph
+        library exists.
+      - **Opening quickly.** The first computation after the app starts is the slow one (on a copy of a
+        real phone's data, about 0.8 s on a Mac, most of it loading the gazetteer for people's cities;
+        the edges and circles take under 0.1 s). So the core computes the network in the background 20
+        seconds after it starts, once, when the [wake policy](battery.md) allows background work; and
+        while the rail offers Graph, the app fetches the network 25 seconds after the hub shows and
+        decodes the 60 most connected people's pictures. The page then opens from the app's copy, which,
+        like the core's, is kept for 10 minutes.
+      - The data comes from the core's `graph.network` (see [core-api.md](core-api.md)), computed from
+        the same in-memory edges as the profile's connections: each person with their circle, how
+        connected they are, the networks they can be reached on, whether the user chats with them, star
+        and cadence, city and country, and the profiles they are in; and each circle with its name.
+    hash: 4953bea5e2ec242a
+  /graph/in-the-channel-rail:
+    title: In the channel rail
+    kind: heading
+    order: 9
+    parent: /graph
+    raw: |
+      ## In the channel rail
+
+      While Graph is on, the channel rail's top section (see [views.md](views.md#channel-rail)) has a
+      **Map** entry right below Drafts, and a **Graph** entry right below Map (see
+      [Graph page](#graph-page)). Both are destinations, not filters: tapping one opens its screen. With
+      Graph off or paused both entries are absent. Circles and Who do I know at… have no screen of their own:
+      they are part of hub search (see [In search](#in-search)).
+    hash: ac365cf5514c6d20
+  /graph/map:
+    title: Map
+    kind: heading
+    order: 10
+    parent: /graph
+    raw: |
+      ## Map
+
+      A world map of where people live.
+
+      - **Data.** Each person's places are their card addresses: the city on a card is matched to the on-device [gazetteer](#the-gazetteer), else a city from a fact. Only the city's
+        centroid is used, never a precise point.
+      - **The map.** OpenStreetMap raster tiles, as location messages draw them (see
+        [chat-networks.md](chat-networks.md#maps)): pan with a drag and zoom with a pinch or a double tap,
+        from the whole world to a street. **Zoom is smooth**: a pinch zooms by any fraction around the
+        fingers, and a double tap, Zoom in, Zoom out, search and My location glide there over about a
+        third of a second (a jump with the system's reduced-motion setting). Zoom stays between 1 and 19
+        (the tile server's range). Tiles come from the nearest whole level and are drawn scaled to the
+        current zoom. Tiles, people and gestures share one projection, so people stay on their place at
+        every zoom, and the map draws only inside its own area, below the search field. Tiles load only
+        for what is on screen, are cached, carry only the tile's coordinates, and show the attribution.
+      - **Tiles fill in while loading.** While a tile of the current level loads, the nearest wider
+        level's tile that is already loaded stands in, scaled up to cover it; when zooming out, the
+        closer level's four tiles stand in, scaled down. A tile that fails to load is retried twice and
+        then asked for again on the next move; the map never leaves a level blank for good.
+      - **Clusters by zoom.** People are grouped by the map's zoom (its whole level): zoomed out (zoom 1–3) by **country**,
+        at mid zoom (4–6) by **region** (the gazetteer's first-level division, such as a state or a
+        Slovak kraj), closer (7–10) by **city**, and from zoom 11 by **person**: the people who share a
+        city form one blob at that city, in which each face is that person. The core builds the four
+        groupings once per change, so moving the map only picks a grouping and draws it.
+      - **Clusters are blobs of faces.** A cluster is drawn at its members' mean position as a round
+        blob of **every** member's picture; nobody is left out and there is no "+N". The pictures are
+        packed in concentric rings: one in the middle, then rings outward, each ring as full as its
+        circumference allows without two pictures overlapping, the outermost ring spread evenly, so the
+        blob reads as a compact disc of faces whose radius grows with the square root of its size.
+        Pictures are 30 dp for up to 8 people and shrink a little for bigger clusters, never below 16 dp.
+        Where neighbouring blobs would overlap, both are scaled down to fit (to no less than half their
+        size); what still overlaps is left to the next zoom level. A cluster of one is that person's
+        picture alone. A person with no photo shows their initial on a coloured disc. The place's name
+        sits under the blob while few clusters are on screen. Only blobs on screen are drawn, and
+        pictures are loaded once, cut round once and kept while the map is open, so a blob of 200
+        people stays smooth.
+      - **Tapping a cluster zooms into it.** Tapping a country, region or city blob moves the map so all
+        its people fit on screen, at least one level closer than now (never past 19), with the same
+        glide. From zoom 11, where faces are people, tapping a face opens that person's profile. A
+        blob tapped while the map is already at its closest zoom (19) lists its people in a sheet
+        (name, city, the address's source), and a person there opens their profile.
+      - **Floating controls.** Over the map's bottom right corner, a vertical stack of round buttons on a
+        translucent surface that follows the light or dark theme, top to bottom:
+        - **Search**: shows the place search field at the top of the map, focused with the keyboard
+          open, ready to type; it finds a city, region or
+          country ("Portugal") and moves the map there. The field is hidden otherwise and closes with its
+          back arrow or the system Back;
+        - **My location**: centres the map on the user's city (Settings → Graph → Your city) at city
+          zoom. With no city set, it offers **Set your city** (typed) and **Use my location**, the same
+          one coarse location read as in Settings, which keeps only the nearest city; no new permission
+          is asked for beyond that one;
+        - **Zoom in** (+) and **Zoom out** (−), one level each, disabled at 19 and at 1.
+        - **Share**: see [Sharing a picture](#sharing-a-picture).
+        The stack stays inside the map, clear of the system bars and the rail, with tap targets of at
+        least 48 dp.
+      - People whose place the gazetteer does not know are left off the map without a notice.
+      - **On the map**, from a profile's city row, opens the map centred on that city at city zoom.
+      - **Returning keeps your place.** Opening a profile from the map and coming back restores the map
+        exactly as it was: centre, zoom, the search field and its text, and an open people sheet. The
+        map only starts afresh when it is opened again from the rail or from a profile's city (closing
+        the map forgets it).
+    hash: 32bac7a12045e4de
+  /graph/map/in-town-and-trips:
+    title: In town and trips
+    kind: heading
+    order: 1
+    parent: /graph/map
+    raw: |
+      ### In town and trips
+
+      - **Your city** is set in Settings → Graph: typed and matched to the gazetteer, or **Use my
+        location**, which asks the phone once for its location (coarse is enough), matches it to the
+        nearest gazetteer city and keeps only that city. Coordinates are never stored. `most` never asks
+        for location in the background and never shares it.
+      - A person is **in town** when a phone calendar event in the coming 7 days (or now) has them as an
+        attendee or organizer and a location in your city, while their home is elsewhere. It is a life
+        event on their profile ("In Bratislava on Thursday"), a moment, a lift on the day, and a
+        notification on the day.
+      - A calendar event of yours in another city is a **trip**: the profiles of the people who live
+        there or within 100 km show "You'll be in Lisbon on Friday" in their life events.
+    hash: 471c9f8096de9281
+  /graph/map/the-gazetteer:
+    title: The gazetteer
+    kind: heading
+    order: 0
+    parent: /graph/map
+    raw: |
+      ### The gazetteer
+
+      - Graph carries an on-device gazetteer built from GeoNames `cities15000` (every place with at least
+        15,000 people, about 34,000 places; CC-BY 4.0, credited in `deliverable/NOTICE` and pinned in
+        `deliverable/deps.lock`): each place's name, Latin-script alternate names (so "Lisboa" and "Wien"
+        match), coordinates, country, region and population, and the country names and codes.
+      - **Matching a city.** The city, folded (case, spacing and diacritics ignored), is looked up among
+        names and alternate names; with a country written on the card (its name, or its two- or
+        three-letter code) only places in that country count; the most populous match wins. A free-text
+        place, such as a calendar event's location, is tried part by part from its last comma-separated
+        part to its first.
+      - **Coordinates to a city.** A point is matched to the nearest gazetteer place within 50 km.
+      - A city the gazetteer does not know is left off the map.
+    hash: ab3475c3e1ae7afe
+  /graph/moments:
+    title: Moments
+    kind: heading
+    order: 8
+    parent: /graph
+    raw: |
+      ## Moments
+
+      A **moment** is a fact about a person that has a date and is worth showing where the person
+      already is: today's birthday or anniversary, a new job, a move, a life event, a story or status,
+      or being in town. Moments are read from Graph when a view is drawn; they are never items in the
+      main store.
+    hash: 46c84277b92f5e8a
+  /graph/moments/inbox-lifts-and-the-moments-filter:
+    title: Inbox lifts and the Moments filter
+    kind: heading
+    order: 1
+    parent: /graph/moments
+    raw: |
+      ### Inbox lifts and the Moments filter
+
+      - Only two kinds **lift** a person's row in the hub: their birthday today, and their being in town
+        today. A lifted row moves up to just below the pinned rows and shows the moment ("Birthday
+        today") as a line above its preview, with a small mark. It never gets an unread count and its
+        unread state is unchanged.
+      - A row lifts at most once per person per day, and never when it is muted or archived, or the
+        person is in the `directory` tier or hidden from Graph. People with no thread get no row.
+      - A fact from the last 7 days shows as the row's moment line too, without a lift.
+      - Lifts follow the active profile: they only reorder rows the hub already shows.
+      - The hub's filter chips gain **Moments** while Graph is on: it shows only the threads whose person
+        has a moment.
+      - With Graph off, the hub has no lifts, no moment lines and no Moments chip.
+    hash: eb88481e7eaf26ca
+  /graph/moments/moments-in-threads:
+    title: Moments in threads
+    kind: heading
+    order: 0
+    parent: /graph/moments
+    raw: |
+      ### Moments in threads
+
+      - The person view shows the person's moments in the timeline at their time, styled like system
+        lines, not bubbles: an icon, one line ("Birthday today · turns 38") and the source in small type.
+        A moment newer than the last message sits at the bottom, just above the composer.
+      - Tapping a moment opens Why do I see this? (or a pointer's app); its menu offers **Dismiss** and,
+        for an inferred fact, **Confirm** and **Not right**.
+    hash: d333b8a634311e07
+  /graph/network-emails-statuses-and-events:
+    title: Network emails, statuses and events
+    kind: heading
+    order: 5
+    parent: /graph
+    raw: |
+      ## Network emails, statuses and events
+
+      Network emails and event emails are **pointers**: Graph records that something happened, about
+      whom, when and where it learned it, and a link that opens the network's own app; it never fetches
+      the post or page. WhatsApp statuses and Telegram stories are **content**: they already reach `most`
+      through a connection it holds, and the profile plays them.
+    hash: cabae2156a9a858e
+  /graph/network-emails-statuses-and-events/events-from-email-and-calendar-feeds:
+    title: Events from email and calendar feeds
+    kind: heading
+    order: 3
+    parent: /graph/network-emails-statuses-and-events
+    raw: |
+      ### Events from email and calendar feeds
+
+      - **Event emails** reads registration and ticket emails (Luma `*@lu.ma` and `*@luma-mail.com`,
+        Eventbrite `*@eventbrite.com`, Meetup `*@meetup.com`, Partiful `*@partiful.com`) by their
+        subjects ("You're registered for <event>", "Your tickets for <event>", "Registration confirmed:
+        <event>", "You're going to <event>", "Order confirmation for <event>"): the user `attends` that
+        event. Facebook's "<Name> is going to <event>" gives that person's `attends`.
+      - **Calendar feeds**: the user pastes an ICS link (Settings → Graph → Calendar feeds → Add). The
+        core fetches it hourly with `If-Modified-Since`, from that host only, and reads its events of the
+        coming 30 days: title, time, place, link and attendees (matched to people by email). A repeating
+        event counts by its first instance. Removing a feed deletes what it gave.
+      - **Crossing with people.** An event is one `event` entity, keyed by its link or by its title and
+        day. Its people are everyone with an `attends` claim on it, everyone attending its calendar event
+        and attendees of a feed's event. Each upcoming event (the coming 7 days) that a person attends is
+        in that person's life events on their profile ("Going to Web Summit · Thursday"), with its
+        source; a feed's event that nobody the user knows attends is not shown.
+    hash: 706f886ca4a26dfe
+  /graph/network-emails-statuses-and-events/network-emails:
+    title: Network emails
+    kind: heading
+    order: 0
+    parent: /graph/network-emails-statuses-and-events
+    raw: |
+      ### Network emails
+
+      - **Network emails** reads the emails already in Gmail from LinkedIn
+        (`*@linkedin.com`), Facebook (`*@facebookmail.com`) and Instagram (`*@mail.instagram.com`), by
+        their subjects:
+        - LinkedIn: "<Name> started a new position", "Congratulate <Name> on starting a new position (as
+          <title>) (at <company>)", "Congratulate <Name> on <N> years at <company>", "Wish <Name> a happy
+          birthday", "<Name> posted", "<Name> shared a post";
+        - Facebook: "<Name>'s birthday is today", "Today is <Name>'s birthday", "<Name> posted",
+          "<Name> added to their story", "<Name> is going to <event>";
+        - Instagram: "<Name> shared a post", "<Name> posted", "<Name> added to their story", "<Name>
+          posted for the first time in a while".
+      - A name is attached to a person only on an exact, unique full-name match among the user's people
+        (case and diacritics ignored); otherwise the email is skipped.
+      - Each gives a pointer: a new position (`job_change`, with title and company when the subject
+        says), a work anniversary, a birthday today (`born_on`, stated by the network, trusted below the
+        phone card), a post or a story (`posted`), or going to an event (`attends`). Its life event's
+        **Open in LinkedIn** (or Facebook, Instagram) opens the network's notifications in its app or
+        site, and **Open email** opens the email in `most`.
+    hash: 59a9756297253ab8
+  /graph/network-emails-statuses-and-events/telegram-stories-and-birthdays:
+    title: Telegram stories and birthdays
+    kind: heading
+    order: 2
+    parent: /graph/network-emails-statuses-and-events
+    raw: |
+      ### Telegram stories and birthdays
+
+      - **Telegram stories** asks Telegram, through the connection the Telegram account already holds,
+        for the active stories of the user's contacts (`stories.getAllStories`), at most every 45
+        minutes and only while Graph and the source are on. One fetch reads at most 3 pages of that list
+        and makes no call per contact (stories Telegram only stubs in the list wait for a later fetch).
+        Only stories not stored yet have their photo or video downloaded (at most 20 MB each, at most 10
+        per fetch), and their caption is kept; a story is dropped when it expires.
+      - **Telegram birthdays** asks for the contacts' birthdays (`contacts.getBirthdays`, one call) at
+        most every 7 hours, as Telegram recommends; each gives a `born_on` claim (with the year when
+        shared), trusted below the phone card.
+      - Listing stories does not mark them seen: that is a separate call (`stories.readStories`) that
+        `most` makes only when the user taps **Mark seen**.
+      - **Spacing that survives restarts.** When each fetch may next run is kept in `graph.db` per
+        account, and recorded before the call is made, so starting the app, a crash or a restart never
+        causes a fetch: one runs only once its spacing (45 minutes, 7 hours) has passed since the last
+        attempt. The first time Graph sees an account (a fresh install, or an install from before this
+        rule), its first fetches wait an hour.
+      - **FLOOD_WAIT.** When Telegram answers a Graph call with FLOOD_WAIT, Graph keeps a "not before"
+        time in `graph.db` of 1.5 times the asked wait and makes no Graph call to Telegram for any
+        account until then, logging it once. Chats and the Telegram connection itself are not affected.
+      - Each fetch is bounded (3 minutes for stories, 45 seconds per story file, 1 minute for
+        birthdays), so a stuck call never stops the next one, and each writes one log line with its
+        counts (stories, people, media, list calls, downloads, birthdays), never names.
+    hash: d2530f99b3e6b8ee
+  /graph/network-emails-statuses-and-events/whatsapp-statuses:
+    title: WhatsApp statuses
+    kind: heading
+    order: 1
+    parent: /graph/network-emails-statuses-and-events
+    raw: |
+      ### WhatsApp statuses
+
+      - WhatsApp's own connection already receives statuses into its status chat (the connector's
+        `status@broadcast` room). **WhatsApp statuses** reads the statuses of the last 24 hours from it:
+        the text, the photo or the video, and who posted it and when.
+      - They show on the poster's profile (see [Stories and statuses](#stories-and-statuses)).
+    hash: 2c1506b0728e4990
+  /graph/notifications:
+    title: Notifications
+    kind: heading
+    order: 7
+    parent: /graph
+    raw: |
+      ## Notifications
+
+      - **Birthdays.** On the day, at 9:00 (the phone's time), one notification per person whose birthday
+        it is: "Nadja's birthday · turns 38", from phone cards, Telegram, network emails or wishes. Tapping
+        it opens the person view, with the composer ready. A birthday is not notified after 21:00, nor
+        for the user, `directory`-tier or hidden people. On by default; **Settings → Notifications →
+        Birthdays** turns it off.
+      - **In town.** On the day someone is [in town](#in-town-and-trips), at 9:00, "Dave is in
+        Bratislava today", opening the person view. On by default, with its own switch, **Settings →
+        Notifications → Someone in town**.
+      - Both use one **Birthdays and visitors** notification channel and are announced once per person and
+        day. The core asks the phone to wake it at 9:00 only on a day with a birthday or visitor to
+        announce.
+    hash: ac49eda525246956
+  /graph/on-and-off:
+    title: On and off
+    kind: heading
+    order: 1
+    parent: /graph
+    raw: |
+      ## On and off
+
+      Graph has three states, set in **Settings → Graph**:
+
+      | State | What runs | What shows | Graph's data |
+      |---|---|---|---|
+      | **On** (default) | The enabled sources | Everything below | Kept current |
+      | **Paused** | Nothing | Nothing but the Graph settings | Kept as it was |
+      | **Off** | Nothing | Nothing; the app is exactly as without Graph | None: `graph.db` does not exist |
+
+      - Graph is on by default, with every source on (the user's decision): it starts the first time the
+        core runs. Settings → Graph says what each source reads and that nothing leaves the device.
+      - A source's switch is stored only when the user flips it; a source with no stored switch is on.
+        So a source added in a later version is on in an install whose Graph already ran.
+      - Turning it off asks one question: **Keep Graph's data** (paused; turning it on again catches up)
+        or **Delete Graph's data** (off; the file is deleted).
+      - **Delete Graph's data** is also a button of its own while Graph is on or paused. It deletes
+        `graph.db` and turns Graph off.
+      - Off is remembered by a small marker file, `graph.disabled`, beside `most.db`, so an off Graph
+        stays off; without the marker and without `graph.db`, the core turns Graph on. An install that
+        had no `graph.db` before this default (Graph was never on, or its data was deleted) is turned on
+        once, since the two cannot be told apart.
+      - While Graph is off or paused, contact sources hand it nothing: the core discards the extra card
+        fields (see [contacts.md](contacts.md)), and no Graph source reads anything.
+      - Turning Graph on asks the platform to read the phone's contacts again, so card facts arrive at
+        once instead of at the next address-book change.
+    hash: f2e1ecd3150027ba
+  /graph/on-and-off/how-the-separation-is-kept:
+    title: How the separation is kept
+    kind: heading
+    order: 0
+    parent: /graph/on-and-off
+    raw: |
+      ### How the separation is kept
+
+      - **Its own database.** Graph lives in `graph.db` beside `most.db` in the app's data directory (see
+        [data-model.md](data-model.md#graph-database)). Its state (on or paused) is stored in that file;
+        "off" is the file's absence plus the `graph.disabled` marker, and deleting the file is a complete
+        off.
+      - **One-way dependency.** The `graph` component reads the main store; nothing in `store`, `people`,
+        `localmx`, the sources or the chat API reads `graph.db` or asks Graph anything to decide what
+        they do.
+      - **Graph never writes into chat data.** The profile's sections, moments and lifts are rendered from
+        Graph and the main store when asked for. Nothing Graph makes is an item, conversation or identity in `most.db`.
+      - **Names, not row IDs.** Graph names a human by an identity's `(network, native_id)` and an item
+        by its native ID, never by a local row ID, so a merge, a split or a store rebuild never
+        invalidates Graph, and Graph follows people across merges the way their messages do.
+      - **Tested as such.** A test turns Graph off and checks that a contacts sync creates no `graph.db`;
+        it then turns Graph on, deletes `graph.db` under it, and checks that the hub, search and merging
+        still answer, and that Graph reports itself off.
+    hash: ac79c04726bd1ad7
+  /graph/on-the-profile:
+    title: On the profile
+    kind: heading
+    order: 6
+    parent: /graph
+    raw: |
+      ## On the profile
+
+      Graph has no feed of its own. What it knows about a person shows on their contact profile (see
+      [views.md](views.md#sections)) while Graph is on: the stories strip under the header; About, Life
+      events and Keep in touch in the profile's About section; the places together in Places; and the
+      connections graph in Connections. With Graph off or paused, or the person hidden from Graph, none of
+      it is there.
+
+      - People in the `directory` tier (see [people.md](people.md#tiers-and-directory-identities)) and
+        the user's own person get no Graph sections, except About on the user's own profile. A person
+        with a Google Photos name is the exception: it gets them, merged or not.
+    hash: c81ff0144c974768
+  /graph/on-the-profile/about:
+    title: About
+    kind: heading
+    order: 1
+    parent: /graph/on-the-profile
+    raw: |
+      ### About
+
+      The person's facts: birthday (with the age when the year is known), anniversaries and other dates,
+      work (title and company), city and addresses. Each row names its source in small type; tapping it
+      opens Why do I see this?, which also lists disagreeing values ("Says 15 March"). A city row has
+      **On the map**, which opens the [Map](#map) centred on that city.
+    hash: 9851c98d37a30e7f
+  /graph/on-the-profile/connections:
+    title: Connections
+    kind: heading
+    order: 5
+    parent: /graph/on-the-profile
+    raw: |
+      ### Connections
+
+      A small interactive graph of the person's links (see [Connections](#connections-1)):
+
+      - The person is pinned in the centre; their strongest linked people (at most 14) are around them,
+        each as their picture with their first name; each line's thickness shows the link's weight, and
+        a stronger link is shorter. It is the same live picture as the [Graph page](#graph-page): people
+        can be dragged about and spring back as it settles. The picture itself stays put: it does not
+        pan or zoom and is kept fitted and centred in its box, and a drag that starts on empty space
+        (not on a person) scrolls the profile page as anywhere else on it.
+      - Tapping someone in the graph opens **How they're connected**: every piece of evidence (shared
+        groups, emails together, meetings, the employer, an introduction), and **Open profile**, which
+        opens that person's profile with their own graph, so the user can walk from person to person.
+      - **See all** lists every link, strongest first, with the same line and sheet.
+    hash: 8f2c79e8d06be220
+  /graph/on-the-profile/from-google-photos:
+    title: From Google Photos
+    kind: heading
+    order: 2
+    parent: /graph/on-the-profile
+    raw: |
+      ### From Google Photos
+
+      While the **Google Photos** source is on, About also shows what the photo index (see
+      [google-photos.md](google-photos.md)) says about the person, from the photos their Google Photos
+      identity is tagged in. It is computed from the main store when the profile is drawn; nothing is
+      copied into `graph.db`:
+
+      - **Known since**: the month of the first photo: "Mar 2015 (photos)".
+      - **In your photos**: the number and the newest: "34 photos · last together Aug 2026".
+      - **Places together**: one row per city, most photos first, at most 5: "Vienna · 14 photos · Aug
+        2026"; the first place together is marked "first".
+
+      Each row's source is "Your Google Photos export". Under them, **Photos with <name>** shows the
+      photos themselves (see [google-photos.md](google-photos.md#photos-with-a-person)), and a person with
+      no address may show **Probably lives in <city>**, inferred from their photo days, with **Accept** and
+      **Not right** (see [google-photos.md](google-photos.md#where-they-probably-live)). A city row also says when it matches the
+      person's city from a contact card ("also where they live"), which confirms it.
+    hash: df1e4bb010f04da9
+  /graph/on-the-profile/keep-in-touch:
+    title: Keep in touch
+    kind: heading
+    order: 4
+    parent: /graph/on-the-profile
+    raw: |
+      ### Keep in touch
+
+      - **Star** (or **Unstar**) and **Keep in touch**: Automatic, every week, 2 weeks, month, 3 months,
+        6 months, year, or Never. Both are the user's ops, kept by identity, so they follow the person
+        through merges.
+      - Under them, the person's rhythm in words: "You usually talk every 2 weeks; last 4 months ago",
+        and, when they are **fading** or **due**, a line saying so with **Snooze a month** and **Fine as
+        it is**.
+      - **Rhythm and fading.** A person's messages, calls and emails in their person thread are grouped
+        into conversations (a gap of more than 6 hours starts a new one; only the last 3 years are read).
+        Their **rhythm** is the median gap between conversations. **Strength** is a decayed sum (each
+        conversation counts 1, or 1.5 when both sides wrote, halving every 90 days), and its **peak** is
+        its highest value. A person is **fading** with at least 4 conversations, a peak in the top fifth
+        of everyone's, and a silence of at least 2.5 times their rhythm and 60 days (at most 3 years).
+        A **starred** person is fading under the same silence rule with at least 2 conversations, whatever
+        their peak. A hand-set cadence makes the person **due** once their silence passes it; Never keeps
+        them out.
+      - **Snooze a month** hides the line for 30 days; **Fine as it is** hides it until the silence
+        doubles from what it was then.
+    hash: d3f48b874f8f30df
+  /graph/on-the-profile/life-events:
+    title: Life events
+    kind: heading
+    order: 3
+    parent: /graph/on-the-profile
+    raw: |
+      ### Life events
+
+      The person's facts and pointers, newest first: moves, new jobs and positions, work anniversaries,
+      engagements and weddings (from text and from network emails), posts and stories the networks
+      mailed about, and events they are going to. Each row has its source and time, **Why?**, and its
+      actions: **Open in <network>** for a pointer, **Open email** or **Open message** for its item,
+      **Confirm** and **Not right** for an inferred fact, and **Dismiss**. The list shows the 5 newest
+      with **See all**.
+    hash: 44d0b8e7e07a7295
+  /graph/on-the-profile/stories-and-statuses:
+    title: Stories and statuses
+    kind: heading
+    order: 0
+    parent: /graph/on-the-profile
+    raw: |
+      ### Stories and statuses
+
+      - When the person has a WhatsApp status or a Telegram story from the last 24 hours, their picture
+        in the profile header has a **ring**, and a **strip** under the header shows one thumbnail per
+        status or story, oldest first (a text status as its first words on its colour), each with its
+        network's glyph and time.
+      - Tapping the ring or a thumbnail opens **most's viewer** on that one: a photo, a video (played),
+        or a text status in large type, with the caption under it. Swiping (or tapping the right edge)
+        moves to the next, the left edge to the previous; swiping down closes it.
+      - **No seen receipt.** Viewing in `most` never tells WhatsApp or Telegram, whatever the Incognito
+        setting. The viewer has **Mark seen on WhatsApp** (or **on Telegram**): only that tap sends the
+        network's read receipt for that status (or `stories.readStories` up to that story).
+      - The hub row's picture and the person view's header picture carry the same ring while the person
+        has a new status or story, as a visual cue only: tapping them does what it always did.
+    hash: d08f762a0bdf888d
+  /graph/principles:
+    title: Principles
+    kind: heading
+    order: 0
+    parent: /graph
+    raw: |
+      ## Principles
+
+      These are hard rules for every part of Graph:
+
+      1. **On-device.** There is no server, no enrichment provider, no data broker and no cloud model.
+         Every source lists the hosts it contacts in the [source registry](#sources), and the settings
+         screen shows that list. Every source built so far contacts none.
+      2. **Chat does not depend on Graph.** Merged contacts, the hub, search, reply routing and the
+         People directory work the same with Graph off, paused, or with its data deleted.
+      3. **Every fact has a source.** Nothing is shown without its evidence one tap away (**Why do I see
+         this?**), and forgetting a source removes everything learned from it.
+      4. **Suggest, never act.** Graph never sends, reacts, views, follows or marks anything seen on any
+         network. Its actions open the composer or the network's own app; the user does the rest.
+      5. **No scraping.** Graph reads only what already reaches `most` through a connection or a device
+         source the user turned on. For a network where bringing content in is risky (Instagram,
+         Facebook, LinkedIn, X), a later source may record only *that* something exists, who it is
+         about, when, where it learned it, and a link that opens the network's own app (a **pointer**).
+         It never downloads, caches or re-renders a story, post, video or guest list.
+    hash: c268ba1eae8462ea
+  /graph/privacy:
+    title: Privacy
+    kind: heading
+    order: 14
+    parent: /graph
+    raw: |-
+      ## Privacy
+
+      - Graph's data about other people lives only in `graph.db`, is never logged (the log never
+        holds names, dates or addresses from Graph), is never sent anywhere, and is deleted whole with
+        **Delete Graph's data**, per source with **Forget**, or per person with **Hide from Graph**.
+      - Graph keeps no track of where anyone is and polls no presence or last-seen. Places are city
+        centroids from the gazetteer, never a precise point; the Google Photos index keeps a photo's city
+        and its location rounded to about 10 km, never the precise point.
+      - Graph's only requests are Telegram's story and birthday calls on the Telegram connection, within
+        the limits above, the ICS feeds the user adds, and map tiles. It never sends, reacts, follows or
+        marks anything seen unless the user taps Mark seen.
+    hash: 789a5bb30233f644
+  /graph/sharing-a-picture:
+    title: Sharing a picture
+    kind: heading
+    order: 12
+    parent: /graph
+    raw: |
+      ## Sharing a picture
+
+      The Graph page and the Map each have **Share**. It opens a **framing mode** over the live view:
+
+      - **The frame.** A frame over the view marks what will be shared. It starts square, as wide as
+        the view allows (with a margin) and centred in the space above the controls. Dragging the handle
+        on its top or bottom edge moves **both** edges together, so the frame always stays centred; its
+        height goes from a third of its width up to the space available. Under the frame the view stays live: the user pans and pinch-zooms the graph or the
+        map to choose what is inside. Outside the frame is slightly dimmed, and a camera badge on the
+        frame's top left corner shows that this area is the picture.
+      - There is no text over the framing mode.
+      - **Floating controls** at the bottom: **Names**, a chip with a check mark while names show and
+        none when they are hidden (people's names on the Graph page, place names on the Map, applied live
+        while framing; names show by default, and the choice is kept while the page is open), **Cancel** (also the system
+        Back) and **Share**. The page's usual floating controls hide while framing.
+      - **Share** renders exactly the framed area, drawn again at up to twice the screen's resolution
+        (at most 2,048 pixels on its longer side, never below the screen's own), adds the branding and opens the phone's share sheet. The image is written to one cache file, overwritten
+        on each share, and handed to the receiving app the way Connect's codes are (a `content://` link
+        with read permission only).
+      - **Branding**, only in the shared image (never while framing): the `most` logo mark and the
+        wordmark "most" in the bottom right corner, sized to the picture (the mark about a fifteenth of
+        its shorter side, between 32 and 160 pixels), with no box behind them; a soft shadow keeps them
+        readable on any picture. There is no other footer. A shared Map picture also carries the small
+        "© OpenStreetMap contributors" attribution at its bottom left, as the tile licence asks.
+      - Nothing is uploaded by `most`; what the user shares it with is up to them.
+    hash: da815800cebd5b13
+  /graph/sources:
+    title: Sources
+    kind: heading
+    order: 3
+    parent: /graph
+    raw: |
+      ## Sources
+
+      Every source built so far is green: local or sanctioned, and adding no account risk. Every source
+      is on by default; each has its own switch. The only hosts Graph contacts are Telegram's (through
+      the connection the Telegram account already holds), the ICS feeds the user adds, and map tiles.
+
+      | Source | Group | Reads | Gives | Needs | Default |
+      |---|---|---|---|---|---|
+      | **Phone contacts** (`androidcontacts`) | Contacts and calendar | The birthday, anniversary and other dates, postal addresses, company and job title on each phone contact card | `born_on`, `anniversary_on`, `lives_at`, `works_at` claims | Phone contacts on (see [contacts.md](contacts.md)) | On |
+      | **Phone calendar** (`calendar`) | Contacts and calendar | The events `most` already holds from the phone calendar, and their attendees | Upcoming events with people | Phone calendar on (see [calendar-meetings.md](calendar-meetings.md)) | On |
+      | **Your city** (`nearby`) | Location | The city you set (Settings → Graph), typed or from one on-demand coarse location read | In town, trips | Nothing, or location once when you tap Use my location | On |
+      | **Facts from your messages** (`text.messages`) | Your messages and mail | The text of 1:1 and small-group (up to 10 people) messages people send you, read by on-device rules | Moves, new jobs, engagements and weddings, birthdays | Nothing | On |
+      | **Facts from your emails** (`text.email`) | Your messages and mail | The subject and text of emails people send you, read by the same rules | The same | Nothing | On |
+      | **Network emails** (`mail.networks`) | Network emails and notifications | The emails LinkedIn, Facebook and Instagram send you, already in Gmail, read by their templates | Pointers: new positions, work anniversaries, birthdays, posts and stories | Nothing | On |
+      | **WhatsApp statuses** (`wa.status`) | Stories and statuses | The statuses the WhatsApp connection already receives into its status chat: text, photos and videos | The person's current statuses on their profile | Nothing | On |
+      | **Telegram stories** (`tg.stories`) | Stories and statuses | The active stories of the user's Telegram contacts, through the Telegram connection (`stories.getAllStories`), at most every 45 minutes; their photos and videos are downloaded into the blob store | The person's current stories on their profile | **Telegram**, through the logged-in account | On |
+      | **Telegram birthdays** (`tg.birthdays`) | Contacts and calendar | Contacts' birthdays as Telegram shares them (`contacts.getBirthdays`), at most every 7 hours | `born_on` claims | **Telegram**, through the logged-in account | On |
+      | **Event emails** (`mail.events`) | Event feeds | Registration and ticket emails from Luma, Eventbrite, Meetup and Partiful already in Gmail, and the invitations of Facebook events | Events you are going to, and who else is | Nothing | On |
+      | **Calendar feeds** (`ics`) | Event feeds | The ICS feeds you subscribe to by pasting their link (a Luma calendar, a Meetup group) | Events with the people who attend them | **The feed's host**, hourly, only for feeds you added | On |
+      | **Google Photos** (`gphotos`) | Photos | The photo index of the Google Photos exports you imported: when each photo was taken, its city and the names you gave the people in it (see [google-photos.md](google-photos.md)) | Photo links, places together, known since, last seen together | A Google Photos export imported | On |
+      | **Conversation rhythm** (`history`) | Your messages and mail | When the user and each person talked, and who wrote last. It reads times and directions only, never message text | Fading and reconnect | Nothing | On |
+
+      - Each source has its own switch under the main one. A source that is switched off is not read and
+        its cards do not show; what it already gave is kept until the user forgets it.
+      - **Forget what was learned from…** a source deletes its observations, the claims they supported,
+        and the card states of its signals.
+      - Reading message and email **text** for facts is on by default, with one switch per source (see
+        [Facts from text](#facts-from-text)).
+      - A source that would contact a host (ICS feeds, a geocoder) must list it in the registry before it
+        is built, and it is shown under the source in the settings screen.
+    hash: 1f8891123084f1b8
+  /graph/sources/card-facts:
+    title: Card facts
+    kind: heading
+    order: 0
+    parent: /graph/sources
+    raw: |
+      ### Card facts
+
+      - Each phone contact card is one observation per distinct set of fields, with `source_ref`
+        `androidcontacts/device/<lookup key>`, the card's identity. A sync that finds the same fields
+        adds nothing.
+      - A card's **birthday** gives a `born_on` claim with the month, the day and, when the card has one,
+        the year. Android writes a yearless date as `--MM-DD`; both forms are read.
+      - A card's **anniversary** gives an `anniversary_on` claim; other dated events (custom labels) give
+        an `anniversary_on` claim with their label as a qualifier.
+      - A card's **postal address** gives a `lives_at` claim with the formatted address, city, region
+        and country as written on the card. It is not geocoded.
+      - A card's **company** gives a `works_at` claim with an `org` entity and the job title.
+      - Every card claim is `stated`, with confidence 1.
+    hash: 970da96cd306336b
+  /graph/the-knowledge-model:
+    title: The knowledge model
+    kind: heading
+    order: 2
+    parent: /graph
+    raw: |
+      ## The knowledge model
+
+      Graph is a small graph of **entities** and **claims** with full **provenance**. A birthday, an
+      employer, a home address and "is going to Web Summit" are all the same kind of row; new kinds of
+      knowledge are added by registering a predicate, not by changing the schema.
+
+      ```
+       sources ──▶ observations ──▶ claims ──▶ facts ──▶ signals and cards
+                   raw evidence     assertions  resolved   what the user sees
+                   immutable        versioned   computed
+      ```
+
+      1. **Observation**: one sighting by one source, such as "the phone contact card `device/3f2a` as
+         read on 20 Nov had these fields". It records the source, the account, a reference back to the
+         thing it came from (the card, the item), a link to open when it lives on a network, its
+         handling (`ingest` or `pointer`), when it was observed, the extractor and its version, and the
+         minimal extracted fields, never media. Observations are only added or deleted, never edited.
+      2. **Claim**: an assertion made from one or more observations: a subject, a predicate, an object
+         entity or a literal value, qualifiers, when it was true (`valid_from`, `valid_to`), a method
+         (`stated`, `observed` or `inferred`), a confidence and a status (`active`, `superseded`,
+         `retracted` or `rejected`). Each claim lists the observations that support it.
+      3. **Fact**: the resolved view per person and predicate. It is computed from the active claims of
+         all the person's identities when it is asked for, so it is always current with the grouping.
+      4. **Signal**: something that happened or is about to, raised from facts, the calendar or the
+         clock, and shown where the person is: a moment, a lift, a life event or a notification.
+    hash: 88ad4c2f910af9ff
+  /graph/the-knowledge-model/claims-change-never-overwrite:
+    title: Claims change, never overwrite
+    kind: heading
+    order: 2
+    parent: /graph/the-knowledge-model
+    raw: |
+      ### Claims change, never overwrite
+
+      When a source says something different about the same subject and predicate (a card's birthday is
+      corrected), the old claim is closed (`valid_to` is set, status `superseded`), a new claim is added,
+      and a `supersedes` link joins them, so the history of a fact is kept. When a source stops saying
+      something (the birthday is removed from the card), its claim is `retracted`. When a source's thing
+      disappears (the card is deleted), its observations are deleted, and every claim left with no
+      supporting observation is deleted with them: no orphan knowledge.
+    hash: 16133e602cd24073
+  /graph/the-knowledge-model/code-block-1:
+    title: ''
+    kind: code-block
+    order: 0
+    parent: /graph/the-knowledge-model
+    raw: |-
+      ```
+       sources ──▶ observations ──▶ claims ──▶ facts ──▶ signals and cards
+                   raw evidence     assertions  resolved   what the user sees
+                   immutable        versioned   computed
+      ```
+    hash: 14b65ecde969e39d
+  /graph/the-knowledge-model/entities:
+    title: Entities
+    kind: heading
+    order: 1
+    parent: /graph/the-knowledge-model
+    raw: |
+      ### Entities
+
+      An entity is anything a claim can be about or point to, keyed by its type and a stable key:
+
+      | Type | Key | Used for |
+      |---|---|---|
+      | `identity` | `<network>/<native_id>` | The subject of every claim about a human |
+      | `org` | normalized name | An employer from a card |
+
+      Claims about a human attach to an **identity**, not to a person: a person's facts are the union
+      over their identities, exactly as their messages are. Two entities with the same type and key are
+      one. Further types (`place`, `event`, `content`, `trip`, `topic`) are added with the steps that
+      need them; unknown types and predicates from a newer version are kept and ignored.
+    hash: 5cb4114a95dfb315
+  /graph/the-knowledge-model/registries:
+    title: Registries
+    kind: heading
+    order: 5
+    parent: /graph/the-knowledge-model
+    raw: |
+      ### Registries
+
+      Everything that varies is a registry entry in the core, described as data:
+
+      | Registry | An entry declares |
+      |---|---|
+      | **Sources** | Its name, group, what it reads, its class (green), its handling, every host it contacts, what it needs (a permission or account), whether it is on by default, and the predicates or signals it gives |
+      | **Predicates** | Subject type, one value or many, sensitivity (`normal` or `private`), the trust order of its sources, and how it is described in words |
+      | **Signal kinds** | What raises it, where it shows, and its actions |
+
+      The Graph settings screen is generated from the source registry. "On-device" is something the user
+      can audit there, not a promise.
+    hash: 8dc3de6402e0ba39
+  /graph/the-knowledge-model/resolving-facts:
+    title: Resolving facts
+    kind: heading
+    order: 3
+    parent: /graph/the-knowledge-model
+    raw: |
+      ### Resolving facts
+
+      A person's fact for a predicate is chosen from the active claims of their identities in this
+      order: the user's own decision; then `stated` over `observed` over `inferred`; then the source's
+      trust rank in the registry; then the most recently observed. Claims that disagree are kept, and the
+      fact lists the other values with their sources ("Also 15 March, from another contact card").
+    hash: 4506b54f1b89f6fb
+  /graph/the-knowledge-model/the-user-s-word:
+    title: The user's word
+    kind: heading
+    order: 4
+    parent: /graph/the-knowledge-model
+    raw: |
+      ### The user's word
+
+      The user's decisions about Graph are an append-only log, `g_user_op`, like the merge-op log (see
+      [people.md](people.md#the-merge-op-log)). They name identities by `(network, native_id)`, so the
+      log means the same after a merge or split. Kinds so far:
+
+      - `hide_person`: **Hide from Graph**. No card is shown about the person, and nothing new is
+        learned about them. Undone by `show_person`.
+      - `signal`: the state of one signal: dismissed, snoozed until a time, or "fine as it is" (see
+        [Keep in touch](#keep-in-touch)).
+      - `star` and `unstar`: **Star** a person (see [Keep in touch](#keep-in-touch)).
+      - `cadence`: the person's hand-set **Keep in touch** cadence in days, `0` for automatic or `-1`
+        for never.
+    hash: e5ed9783e4965298

@@ -7,5 +7,5 @@ entities:
 - ent:conversation
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/incognito-mode
-  quote: Incognito mode is a global toggle with per-conversation overrides.
+  section: /outbound-features/incognito-mode
+  quote: Normal, Incognito and Manual modes, the typing switch, per-network modes and per-chat overrides.

@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:dead-end-state-v58d
+rule: dead-end-state
+severity: info
+subjects:
+- ent:scheduled-send
+message: 'ent:scheduled-send: sent_late, cancelled has no outgoing transition (the final state, or a requirements gap)'

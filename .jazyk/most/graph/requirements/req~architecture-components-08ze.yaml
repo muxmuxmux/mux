@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: architecture.md
   section: /architecture/the-go-core/components
-  quote: '- `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcontacts`, `gcal` and `zoom`.'
+  quote: '`sources/` holds the native sources: `gmail` (which also runs Outlook accounts, with `outlook`'

@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:architecture-upstream-bridge-jwgx~req:chat-networks-4dtj
-verdict: consistent
-statements:
-  req:architecture-upstream-bridge-jwgx: 2ec0f07b3db159e9
-  req:chat-networks-4dtj: ddf7a2378f2d68c9

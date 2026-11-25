@@ -13,4 +13,4 @@ edges:
 sources:
 - doc: login-and-health.md
   section: /login-and-health/account-health
-  quote: '- Every account shows a health badge.'
+  quote: Every account shows a health badge on the Accounts screen.

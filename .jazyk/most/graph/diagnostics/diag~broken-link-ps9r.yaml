@@ -7,3 +7,4 @@ subjects:
 - README.md
 - views.md
 message: README.md:37:3 links to views.md which does not exist. Create the document or fix the link.
+lifecycle: resolved

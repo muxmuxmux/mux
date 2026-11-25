@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:unjustified-fact-4ajb
+rule: unjustified-fact
+severity: error
+subjects:
+- req:chat-networks-cross-network-jmqj
+message: 'req:chat-networks-cross-network-jmqj is unjustified: its quote names chat-networks.md#/chat-networks/cross-network-group-merging-p2, which no longer exists'

@@ -6,5 +6,5 @@ entities:
 - ent:blast
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/message-blasts/ban-safety
+  section: /outbound-features/broadcasts/ban-safety
   quote: 'Ban safety is mandatory, because Meta''s WhatsApp and Messenger detect bulk sends:'

@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/networks-and-priorities
-  quote: '| P3 | Google Chat | — | The bridge is stale Python |'
+  quote: '| **P1** | Google Chat | Deniel9204/mautrix-googlechat (community, one pinned `main` commit) | Pure Go, AGPL; pulled forward from P3 at the user''s request. The cookies are the whole Google account''s session, kept only in the secret store; account-lock risk. See below |'

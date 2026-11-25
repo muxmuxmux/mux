@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:core-api-c-abi-c7mm~req:core-api-requests-and-events-8jn8
-verdict: consistent
-statements:
-  req:core-api-c-abi-c7mm: a7a5559da9d0063e
-  req:core-api-requests-and-events-8jn8: 40fa877f24d8e12e

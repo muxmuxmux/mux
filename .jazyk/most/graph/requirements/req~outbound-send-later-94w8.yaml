@@ -9,5 +9,5 @@ entities:
 - ent:blast
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/send-later
-  quote: Send later schedules a message per conversation or per person, and also works for blasts.
+  section: /outbound-features/send-later
+  quote: Send later schedules one message in one conversation for a time the user picks.

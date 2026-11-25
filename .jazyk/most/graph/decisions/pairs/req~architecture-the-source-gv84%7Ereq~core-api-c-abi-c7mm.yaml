@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:architecture-the-source-gv84~req:core-api-c-abi-c7mm
-verdict: consistent
-statements:
-  req:architecture-the-source-gv84: 664d982cdb458b99
-  req:core-api-c-abi-c7mm: a7a5559da9d0063e

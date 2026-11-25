@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-ks50
+rule: stale-provenance
+severity: warning
+subjects:
+- req:email-gmail-p1-gdjr
+message: req:email-gmail-p1-gdjr's quote no longer locates in email.md#/email/gmail-p1

@@ -6,5 +6,5 @@ entities:
 - ent:connection-doctor
 sources:
 - doc: login-and-health.md
-  section: /login-and-health/connection-doctor-android
-  quote: '- Battery for `most` is set to **Unrestricted**.'
+  section: /login-and-health/background-checks-android
+  quote: 'Battery for `most` is set to **Unrestricted**: battery optimization is off and background activity'

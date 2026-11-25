@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: README.md
   section: /most/non-goals
-  quote: '- No automated or bulk sending outside the throttled, user-initiated blast feature.'
+  quote: No automated or bulk sending outside the throttled, user-initiated broadcast feature.

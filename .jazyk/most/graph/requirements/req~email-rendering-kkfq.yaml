@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: email.md
   section: /email/rendering
-  quote: '- Remote images are blocked by default.'
+  quote: '**Remote images** are blocked by default.'

@@ -7,7 +7,5 @@ entities:
 - ent:person
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/message-blasts
-  quote: |-
-    - Each recipient gets an individual 1:1 message on that person's reply channel: the channel last
-      used, or one chosen per recipient. A blast never creates a group.
+  section: /outbound-features/broadcasts/recipients-and-channels
+  quote: 'Each person gets an individual 1:1 message on one of their existing 1:1 conversations: by'

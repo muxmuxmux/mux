@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-0mf3
+rule: stale-provenance
+severity: warning
+subjects:
+- req:data-model-outbound-tables-p2-rqj7
+message: req:data-model-outbound-tables-p2-rqj7's quote no longer locates in data-model.md#/data-model/outbound-tables-p2

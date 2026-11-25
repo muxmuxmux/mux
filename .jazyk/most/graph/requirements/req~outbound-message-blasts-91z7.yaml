@@ -7,5 +7,5 @@ entities:
 - ent:ui
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/message-blasts
-  quote: '- The UI shows each recipient''s delivery and read status, and can retry failed sends.'
+  section: /outbound-features/broadcasts/sending-status-and-retry
+  quote: 'The broadcast''s screen lists every recipient with its status: queued, sending, sent or failed with the'

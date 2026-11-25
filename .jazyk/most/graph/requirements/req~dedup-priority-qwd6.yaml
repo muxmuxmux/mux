@@ -9,4 +9,4 @@ entities:
 sources:
 - doc: dedup.md
   section: /deduplication/priority
-  quote: Calendar and Zoom sources are P2.
+  quote: the Google Calendar API and Zoom sources are P2.

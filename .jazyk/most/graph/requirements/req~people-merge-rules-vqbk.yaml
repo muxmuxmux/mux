@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: people.md
   section: /people/merge-rules
-  quote: Auto-merge uses exact normalized keys only, never fuzzy matching.
+  quote: Auto-merge uses exact normalized keys and exact unique full names only, never fuzzy matching.

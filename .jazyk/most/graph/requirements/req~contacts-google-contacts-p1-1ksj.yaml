@@ -13,5 +13,5 @@ edges:
   type: dependency
 sources:
 - doc: contacts.md
-  section: /contacts/google-contacts-p1
-  quote: '- Each contact''s phones and emails become identity keys, which drive auto-merge.'
+  section: /contacts/phone-contacts-on-android-p1
+  quote: phones become `phone` keys through `NormalizePhone`, read in the SIM's country, else the locale's;

@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:unjustified-fact-8w64
+rule: unjustified-fact
+severity: error
+subjects:
+- req:outbound-incognito-mode-0e6t
+message: 'req:outbound-incognito-mode-0e6t is unjustified: its quote names outbound.md#/outbound-features-p2/incognito-mode, which no longer exists'

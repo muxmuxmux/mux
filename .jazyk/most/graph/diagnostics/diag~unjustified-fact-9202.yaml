@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:unjustified-fact-9202
+rule: unjustified-fact
+severity: error
+subjects:
+- req:outbound-message-blasts-pz90
+message: 'req:outbound-message-blasts-pz90 is unjustified: its quote names outbound.md#/outbound-features-p2/message-blasts, which no longer exists'

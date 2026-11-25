@@ -9,6 +9,4 @@ entities:
 sources:
 - doc: dedup.md
   section: /deduplication/priority
-  quote: |-
-    At P1, the Gmail source already extracts `ical_uid` keys from
-    `text/calendar` parts, so calendar invitations deduplicate as soon as the calendar source exists.
+  quote: '`meet_code` keys from `text/calendar` parts, so an invitation joins its calendar event.'

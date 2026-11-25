@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/networks-and-priorities
-  quote: '| P3 | Instagram | mautrix-instagram | High breakage, no E2EE |'
+  quote: '| **P1** | Instagram (DMs) | mautrix-meta''s `igconnector` (mautrix-instagram) | Pure Go, in the module Messenger already uses; P1 at the user''s request. Meta checkpoint risk, no E2EE. See below |'

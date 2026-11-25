@@ -8,6 +8,4 @@ entities:
 sources:
 - doc: safety.md
   section: /account-safety/rules
-  quote: |-
-    - New Meta sessions (WhatsApp, Messenger) are added one at a time, days apart, because each new
-      session raises checkpoint risk.
+  quote: New Meta sessions (WhatsApp, Messenger, Instagram) are added one at a time, days apart, because

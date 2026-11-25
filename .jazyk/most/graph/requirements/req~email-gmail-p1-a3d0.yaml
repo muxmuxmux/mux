@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: email.md
   section: /email/gmail-p1
-  quote: '- **Libraries:** `emersion/go-imap` v2, `go-message` and `go-sasl`.'
+  quote: '**Libraries:** `emersion/go-imap` v1, `go-message`, `go-smtp` and `go-sasl`.'

@@ -9,6 +9,4 @@ entities:
 sources:
 - doc: people.md
   section: /people/contact-sources
-  quote: |-
-    - Google Contacts, per Google account, is the primary seed (P1), because one contact card holds
-      phones and emails together.
+  quote: The Android phone's own address book (P1) is the primary seed, because one contact card holds

@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: data-model.md
   section: /data-model/item
-  quote: '| `call` | bridges (WhatsApp/Messenger call notices) | treated like messages |'
+  quote: '| `call` | bridges (WhatsApp/Messenger/Telegram call notices), the phone''s call log ([phone.md](phone.md)) | the call''s state and type; phone calls add direction, duration, SIM and the number |'

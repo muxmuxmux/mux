@@ -9,3 +9,4 @@ provenance:
     from:
     - req:readme-goals-53yt
     reasoning: One mixed list.
+stale: true

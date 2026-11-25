@@ -7,5 +7,5 @@ entities:
 - ent:identity
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/message-blasts/ban-safety
-  quote: '- A blast never sends to an identity the user has no prior conversation with.'
+  section: /outbound-features/broadcasts/ban-safety
+  quote: 'A broadcast never sends to an identity the user has no prior conversation with: the recipient''s'
