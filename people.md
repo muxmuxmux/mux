@@ -53,6 +53,9 @@ and names the person.
   - Google Photos: none. A name the user gave a face group in Google Photos is an identity on
     `gphotos` that joins a person only by a suggestion the user accepts or a manual merge (see
     [google-photos.md](google-photos.md#people)).
+    A person's photos and the city their photos suggest show on their profile (see
+    [google-photos.md](google-photos.md#photos-with-a-person)), and phone photos taken where they
+    were may be suggested as theirs (see [google-photos.md](google-photos.md#may-be-in-this-photo)).
   - Every network: the `tel:` and `mailto:` identifiers the bridge reports for a ghost. An
     identifier in the network's own scheme (`instagram:<username>`, `telegram:<username>`) is not a
     key; it becomes the identity's handle, which search matches.
@@ -85,6 +88,42 @@ Auto-merge uses exact normalized keys and exact unique full names only, never fu
 
 The user's own identities (the identity of each logged-in account, and everything grouped with it)
 form the **self** person. It never appears in the hub as a person thread and is never suggested.
+
+### Marking yourself
+
+Some of the user's own addresses belong to no connected account: an alias, a forwarding address, an
+old address, their own contact card. Until marked, each shows up as another person.
+
+- **Mark.** A person's profile ⋮ menu has **This is me**, which marks every identity of the person.
+  An identity row on the profile has **This address is mine**, which marks that identity only; when
+  the person has other identities, the marked one is split off it first (a split like any other),
+  so the rest of the person stays someone else. Marking is never automatic.
+- **Unmark.** On the user's own person, the profile ⋮ menu has **This isn't me**, which removes the
+  marks on that person's marked identities, as Remove does in My addresses. Identities that come
+  from accounts cannot be unmarked: when the person holds any, the menu shows "From your accounts:
+  can't be undone" as an item that cannot be tapped, next to This isn't me when it has both.
+- **What a mark does.** A marked identity counts as the user's own, like an account's login: the
+  person holding it is a self person (`is_self`). So it is never in the hub as a person thread,
+  never in merge suggestions, never offered in the directory or a new conversation as someone to
+  message, not a node in [Graph](graph.md) (whose people are the non-self persons), and not counted
+  in people counts or statistics. Email from a marked address counts as sent by the user (see
+  [email.md](email.md)); email to it counts as to the user.
+- **My addresses.** Settings → People & contacts → **My addresses** lists every identity of the
+  self persons, each with its network and address. An account's own identity says "From your
+  account" and cannot be removed. A marked one has **Remove**, which undoes the mark: the identity
+  is grouped and shown as before.
+- **Is this you?** The same screen suggests candidates, never applying them: email addresses that
+  no account owns and that the user sends from, found in the `From` of email the user sent (in a
+  sent folder) and in the `Reply-To` of email from the user's own addresses. Each shows how many
+  messages it was seen on, with **This is me** and **Not me**. Not me hides the candidate for good.
+- **Storage.** Marks and dismissed candidates are user-curated state in
+  `self_identity(network, native_id, state, ts)` (`state` is `mine` or `not_mine`), keyed by the
+  identity's network and normalised native ID (a lowercased address for email), so they survive
+  restarts, regrouping and a rebuild of the derived tables, and mean the same on every device. An
+  identity matches a mark by the same normalised key, whatever the case of its stored native ID.
+- **Graph follows at once.** Marking or unmarking drops Graph's cached network, in the core and in
+  the app, and an open Graph page refetches it, so a marked person leaves the page without waiting
+  for a cache to expire. Graph has no node for the user.
 
 ### Suggestions
 

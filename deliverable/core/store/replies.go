@@ -28,8 +28,9 @@ func timeOfMs(ms int64) time.Time {
 	return time.UnixMilli(ms)
 }
 
-// LoadReplyBank reads the whole bank.
-func (s *Store) LoadReplyBank(ctx context.Context, halfLife time.Duration) (*replies.Bank, error) {
+// LoadReplyBank reads the whole bank, with the vectors emb made (nil for the lexical ones); vectors
+// another embedder made stay out until a rebuild replaces them.
+func (s *Store) LoadReplyBank(ctx context.Context, halfLife time.Duration, emb replies.Embedder) (*replies.Bank, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, norm, uses, score, score_ts, last_ts, pinned, pin_text, suppressed FROM most_reply_group`)
 	if err != nil {
 		return nil, err
@@ -132,6 +133,9 @@ func (s *Store) LoadReplyBank(ctx context.Context, halfLife time.Duration) (*rep
 		b.Refresh(g)
 		g.Dirty = false
 	}
+	if emb != nil {
+		b.Similar = replies.NewSimilarWith(emb)
+	}
 	if err = loadReplyVectors(ctx, s.DB, b); err != nil {
 		return nil, err
 	}
@@ -142,7 +146,7 @@ func (s *Store) LoadReplyBank(ctx context.Context, halfLife time.Duration) (*rep
 // regression learns them in order.
 func loadReplyVectors(ctx context.Context, db *sql.DB, b *replies.Bank) error {
 	rows, err := db.QueryContext(ctx, `SELECT item_native_id, label, contact, features, vec, ts FROM most_reply_vector
-		WHERE model = ? ORDER BY ts, item_native_id`, replies.Lexical{}.Name())
+		WHERE model = ? ORDER BY ts, item_native_id`, b.Similar.Embedder.Name())
 	if err != nil {
 		return err
 	}
@@ -179,7 +183,7 @@ func vecOf(b []byte) replies.Vector {
 	return v
 }
 
-func saveReplyVectors(ctx context.Context, tx *sql.Tx, es []replies.Example) error {
+func saveReplyVectors(ctx context.Context, tx *sql.Tx, model string, es []replies.Example) error {
 	if len(es) == 0 {
 		return nil
 	}
@@ -191,7 +195,7 @@ func saveReplyVectors(ctx context.Context, tx *sql.Tx, es []replies.Example) err
 	defer stmt.Close()
 	for _, e := range es {
 		feats, _ := json.Marshal(e.Features)
-		if _, err = stmt.ExecContext(ctx, e.NativeID, e.Label, e.Contact, string(feats), replies.Lexical{}.Name(), blobOf(e.Vec), msOf(e.TS)); err != nil {
+		if _, err = stmt.ExecContext(ctx, e.NativeID, e.Label, e.Contact, string(feats), model, blobOf(e.Vec), msOf(e.TS)); err != nil {
 			return err
 		}
 	}
@@ -233,7 +237,7 @@ func (s *Store) SaveReplyGroups(ctx context.Context, b *replies.Bank, useIDs []s
 	if err = saveReplyContext(ctx, tx, b, false); err != nil {
 		return err
 	}
-	if err = saveReplyVectors(ctx, tx, b.NewExamples); err != nil {
+	if err = saveReplyVectors(ctx, tx, b.Similar.Embedder.Name(), b.NewExamples); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
@@ -352,7 +356,7 @@ func (s *Store) ReplaceReplyBank(ctx context.Context, b *replies.Bank) error {
 	if err = saveReplyContext(ctx, tx, b, true); err != nil {
 		return err
 	}
-	if err = saveReplyVectors(ctx, tx, b.Similar.Examples); err != nil {
+	if err = saveReplyVectors(ctx, tx, b.Similar.Embedder.Name(), b.Similar.Examples); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {

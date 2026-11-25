@@ -43,8 +43,8 @@ class MainActivity : ComponentActivity() {
     // permission, each only after the user's tap.
     private val gphotosFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> GooglePhotos.onFolderPicked(this, uri) }
     private val gphotosFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> GooglePhotos.onFilePicked(this, uri) }
-    private val gphotosMedia = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) GooglePhotos.matchPhotos(this) else io.most.shared.CallHistoryHook.openAppSettings?.invoke()
+    private val gphotosMedia = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (GooglePhotos.mediaGranted(this)) GooglePhotos.matchPhotos(this) else io.most.shared.CallHistoryHook.openAppSettings?.invoke()
     }
     // Asked only after a "Use phone calendar" tap (calendar-meetings.md).
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneCalendar.start(this) }
@@ -88,8 +88,20 @@ class MainActivity : ComponentActivity() {
             io.most.shared.GPhotosHook.stopFolder = { GooglePhotos.stopFolder(this) }
             io.most.shared.GPhotosHook.openExport = { links, exportId -> GooglePhotos.openExport(this, links, exportId) }
             io.most.shared.GPhotosHook.matchPhotos = {
-                if (ContextCompat.checkSelfPermission(this, GooglePhotos.mediaPermission()) == PackageManager.PERMISSION_GRANTED) GooglePhotos.matchPhotos(this)
-                else gphotosMedia.launch(GooglePhotos.mediaPermission())
+                if (GooglePhotos.mediaGranted(this)) GooglePhotos.matchPhotos(this)
+                else gphotosMedia.launch(GooglePhotos.mediaPermissions())
+            }
+            io.most.shared.GPhotosHook.openPhoto = { uri -> GooglePhotos.openPhoto(this, uri) }
+            io.most.shared.GPhotosHook.openGooglePhotosPeople = {
+                // The Google Photos app's People page through its App Link, else the site.
+                val uri = android.net.Uri.parse("https://photos.google.com/people")
+                val app = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).setPackage("com.google.android.apps.photos")
+                if (runCatching { startActivity(app) }.isFailure) runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
+            }
+            io.most.shared.GPhotosHook.openSetup = {
+                startActivity(android.content.Intent(this, TakeoutBrowserActivity::class.java)
+                    .putStringArrayListExtra(TakeoutBrowserActivity.EXTRA_LINKS, arrayListOf(io.most.shared.TakeoutStartUrl))
+                    .putExtra(TakeoutBrowserActivity.EXTRA_SETUP, true))
             }
             GooglePhotos.start(this)
             GooglePhotos.matchDaily(this)

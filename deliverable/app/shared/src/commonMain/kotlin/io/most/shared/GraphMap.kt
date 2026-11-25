@@ -99,7 +99,9 @@ data class GraphMapCluster(val key: String, val label: String = "", val lat: Dou
 @Serializable
 data class GraphMapPerson(val id: Long = 0, val name: String = "", val avatar: String = "", val lat: Double = 0.0, val lon: Double = 0.0,
     val city: String = "", val country: String = "",
-    val address: String = "", val why: List<GraphEvidence> = emptyList())
+    val address: String = "", val why: List<GraphEvidence> = emptyList(),
+    /** A city inferred from photos, not yet accepted: the face gets a dashed ring (google-photos.md). */
+    val inferred: Boolean = false)
 
 @Serializable
 data class GraphMapData(
@@ -310,6 +312,11 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
                     if (p.x < -face || p.y < -face || p.x > this.size.width + face || p.y > this.size.height + face) continue
                     val id = b.people[k]
                     drawCircle(Color.White, face / 2 + 1.5f, p)
+                    // An inferred home: a dashed ring around the face.
+                    if (data.people[id.toString()]?.inferred == true) {
+                        drawCircle(accent, face / 2 + 3.5f, p, style = Stroke(width = 2f,
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5f, 4f))))
+                    }
                     val img = faces[id]
                     if (img != null) {
                         drawImage(img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),
@@ -349,7 +356,8 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
 /** The Map screen (graph.md "Map"), from the rail or a profile's city. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, query: String? = null) {
+fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, query: String? = null,
+    photosOn: Boolean = false, photoPerson: Long = 0, photoPersonName: String = "") {
     // Coming back from a profile opened here restores what the map showed: the back stack keeps this
     // screen's saved state, and forgets it when Back closes the map (views.md "Opening screens").
     var data by remember { mutableStateOf<GraphMapData?>(null) }
@@ -362,6 +370,17 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     var askCity by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
+    // The Photos layer (google-photos.md "Photos on the Map"): on, its person filter and time range.
+    var photosLayer by rememberSaveable { mutableStateOf(photosOn) }
+    var photoFilter by rememberSaveable { mutableStateOf(photoPerson) }
+    var photoRange by rememberSaveable { mutableStateOf(0) }
+    var photoSheet by remember { mutableStateOf<List<GPhotosPersonPhoto>?>(null) }
+    val mapPhotos by androidx.compose.runtime.produceState(emptyList<GPhotosPersonPhoto>(), photosLayer, photoFilter, photoRange) {
+        value = if (!photosLayer) emptyList() else runCatching {
+            val back = PhotoRanges[photoRange].second
+            api.gphotosMapPhotos(photoFilter, if (back == 0L) 0L else nowMillis() - back).photos
+        }.getOrDefault(emptyList())
+    }
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotion()
     val tilePx = with(LocalDensity.current) { 256.dp.toPx().toDouble() }
@@ -423,6 +442,19 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                         }
                     }
                     }
+                    // The Photos layer, above the people (who stay), under the controls.
+                    if (photosLayer && !shareState.framing) PhotosMapLayer(api, mapPhotos, cam) { photoSheet = it }
+                    if (!shareState.framing && !searchOpen) Row(Modifier.align(Alignment.TopStart).padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        androidx.compose.material3.FilterChip(selected = photosLayer, onClick = { photosLayer = !photosLayer },
+                            label = { Text("Photos") })
+                        if (photosLayer && photoFilter != 0L) {
+                            androidx.compose.material3.FilterChip(selected = true, onClick = { photoFilter = 0L },
+                                label = { Text("Photos with ${photoPersonName.substringBefore(' ').ifBlank { "them" }} ✕") })
+                        }
+                        if (photosLayer) androidx.compose.material3.FilterChip(selected = photoRange != 0,
+                            onClick = { photoRange = (photoRange + 1) % PhotoRanges.size }, label = { Text(PhotoRanges[photoRange].first) })
+                    }
                     // Live positions, never inside a shared picture (location-sharing.md "On the Map").
                     if (!shareState.framing) LiveRingsOverlay(api, live, cam, onPerson = { onOpenProfile(it) })
                     if (d.bands["country"].isNullOrEmpty()) {
@@ -480,6 +512,15 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                     })
                 }
             })
+    }
+    photoSheet?.let { ps ->
+        ModalBottomSheet(onDismissRequest = { photoSheet = null }) {
+            val place = ps.firstOrNull { it.city.isNotBlank() }?.city.orEmpty()
+            Text(listOf(place, if (ps.size == 1) "1 photo" else "${ps.size} photos").filter { it.isNotBlank() }.joinToString(" · "),
+                style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            PhotoGrid(api, ps)
+            Spacer(Modifier.padding(12.dp))
+        }
     }
     val s = sheet
     val d = data

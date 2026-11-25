@@ -57,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -227,12 +228,12 @@ fun HubScreen(
     LaunchedEffect(shownIds) { selection = selection.retain(shownIds) }
     val selectedRows = selection.selected(shownRows)
     /** Ends selection, runs [run], then reports it; [undo] gets the result's Undo when there is one. */
-    fun bulk(verb: String, undo: (suspend () -> Unit)? = null, run: suspend () -> BulkResult) {
+    fun bulk(verb: String, undo: (suspend () -> Unit)? = null, noun: String = "conversation", run: suspend () -> BulkResult) {
         selection = HubSelection.None
         scope.launch {
             val r = run()
             refresh.trySend(Unit)
-            val res = snackbar.showSnackbar(bulkMessage(verb, r), actionLabel = if (undo != null && r.done > 0) "Undo" else null,
+            val res = snackbar.showSnackbar(bulkMessage(verb, r, noun), actionLabel = if (undo != null && r.done > 0) "Undo" else null,
                 duration = SnackbarDuration.Short)
             if (res == SnackbarResult.ActionPerformed && undo != null) {
                 try { undo() } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
@@ -317,7 +318,8 @@ fun HubScreen(
     val railLabels = profileRailChannels(labelRailChannels(labels), allThreads, profileId, channel)
     val railViewState = RailViewState(drafts = draftCount, graphOn = LocalGraph.current?.state == "on",
         scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
-        requests = railCounts.requestsShown, requestCount = railCounts.requests)
+        requests = railCounts.requestsShown, requestCount = railCounts.requests,
+        photos = (GPhotosState.status.collectAsState().value?.stats?.people ?: 0) > 0)
     val railShown = railSections(railViews(railViewState), railMembers, railLabels, chrome.railLayout)
     // A selected group follows its members as they change (an account added, another profile).
     LaunchedEffect(railShown) { chrome.refreshSelected(railShown.groups.map { it.entry }) }
@@ -325,10 +327,12 @@ fun HubScreen(
     // rail selection to Inbox (each remembered); on Inbox Back leaves the app. It never opens or
     // closes the rail (views.md "Channel rail").
     val hubBackAction = hubBack(session.searching, searchClosable, channel,
-        parent = railParent(channel, railShown.groups), editing = chrome.railEdit.editing)
+        parent = railParent(channel, railShown.groups), editing = chrome.railEdit.editing,
+        drawer = chrome.railLabels.open && (wide || rail.open))
     PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
         when (hubBackAction) {
             HubBack.ExitEdit -> chrome.railEdit = RailEdit()
+            HubBack.CloseDrawer -> chrome.closeRail(scope, wide)
             // The group stays expanded under its own selection (views.md "Channel rail").
             HubBack.ToGroup -> railParent(channel, railShown.groups)?.let { g ->
                 chrome.saveRailExpanded(chrome.railExpanded + g.key)
@@ -360,31 +364,50 @@ fun HubScreen(
             expanded = chrome.railExpanded,
             onExpanded = { chrome.saveRailExpanded(it) },
             onNewLabel = { leaveSearchFor(onLabels) },
+            labelFraction = chrome.railLabels.fraction,
         )
-    }, profileSwipe = profileSwipe) {
+    }, profileSwipe = profileSwipe, labels = chrome.railLabels, labelsWidth = RailLabelsWidth) {
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         if (selection.active) SelectionBar(selectedRows, allSelected = selectedRows.size == shownRows.size,
             hasCustomProfile = profiles?.custom?.isNotEmpty() == true,
-            actions = BulkBarActions(
-                onExit = { selection = HubSelection.None },
-                onSelectAll = { selection = selection.selectAll(shownIds) },
-                onMarkRead = { val rows = selectedRows; bulk("Marked read") { HubBulk.markRead(api, rows) } },
-                onMarkUnread = { val rows = selectedRows; bulk("Marked unread") { HubBulk.markUnread(api, rows) } },
-                onArchive = { val rows = selectedRows
-                    bulk("Archived", undo = { HubBulk.archive(api, rows, false) }) { HubBulk.archive(api, rows, true) } },
-                onMute = { muted -> val rows = selectedRows
-                    bulk(if (muted) "Muted" else "Unmuted", undo = { HubBulk.restoreMute(api, rows) }) { HubBulk.mute(api, rows, muted) } },
-                onPin = { pinned -> val rows = selectedRows
-                    var changed = emptyList<Thread>()
-                    bulk(if (pinned) "Pinned" else "Unpinned", undo = { HubBulk.pin(api, changed, !pinned) }) {
-                        HubBulk.pin(api, rows, pinned).also { changed = it.second }.first
-                    } },
-                onClearReminder = { val rows = selectedRows; bulk("Unsnoozed") { HubBulk.clearReminder(api, rows) } },
-                onDialog = { kind -> bulkDialog = BulkDialog(kind, selectedRows) },
-            ))
+            onExit = { selection = HubSelection.None },
+            onAction = { action ->
+                val rows = selectedRows
+                when (action) {
+                    BulkAction.SelectAll -> selection = selection.selectAll(shownIds)
+                    BulkAction.MarkRead -> bulk("Marked read") { HubBulk.markRead(api, rows) }
+                    BulkAction.MarkUnread -> bulk("Marked unread") { HubBulk.markUnread(api, rows) }
+                    BulkAction.Archive, BulkAction.Unarchive -> {
+                        val archive = action == BulkAction.Archive
+                        val targets = rows.filter { it.archived != archive }
+                        bulk(if (archive) "Archived" else "Unarchived", undo = { HubBulk.archive(api, targets, !archive) }) {
+                            HubBulk.archive(api, targets, archive)
+                        }
+                    }
+                    BulkAction.Mute, BulkAction.Unmute -> {
+                        val muted = action == BulkAction.Mute
+                        val targets = rows.filter { it.muted != muted }
+                        bulk(if (muted) "Muted" else "Unmuted", undo = { HubBulk.restoreMute(api, targets) }) { HubBulk.mute(api, targets, muted) }
+                    }
+                    BulkAction.Pin, BulkAction.Unpin -> {
+                        val pinned = action == BulkAction.Pin
+                        var changed = emptyList<Thread>()
+                        bulk(if (pinned) "Pinned" else "Unpinned", undo = { HubBulk.pin(api, changed, !pinned) }) {
+                            HubBulk.pin(api, rows, pinned).also { changed = it.second }.first
+                        }
+                    }
+                    // Cancels the pending snoozes only; Undo sets each back to its time (views.md "Multi-select").
+                    BulkAction.Unsnooze -> bulk("Unsnoozed", undo = { HubBulk.restoreSnooze(api, rows) }, noun = "chat") { HubBulk.unsnooze(api, rows) }
+                    BulkAction.ClearSnooze -> bulk("Cleared", noun = "chat") { HubBulk.clearReminder(api, rows.filter(::snoozeFired)) }
+                    BulkAction.Snooze, BulkAction.ChangeSnooze -> bulkDialog = BulkDialog(BulkDialog.Kind.Snooze, rows)
+                    BulkAction.Labels -> bulkDialog = BulkDialog(BulkDialog.Kind.Labels, rows)
+                    BulkAction.Profile -> bulkDialog = BulkDialog(BulkDialog.Kind.Profile, rows)
+                    BulkAction.Delete -> bulkDialog = BulkDialog(BulkDialog.Kind.Delete, rows)
+                }
+            })
         else TopAppBar(title = {
             val c = channel?.let { withSpaceName(it, allThreads) }
-            val toggleRail = Modifier.clickable(enabled = !wide) { rail.animateTo(scope, !rail.open) }
+            val toggleRail = Modifier.clickable(enabled = !wide) { if (rail.open) chrome.closeRail(scope, wide) else rail.animateTo(scope, true) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f, fill = false)) {
                     if (c != null) Box(toggleRail) { RailTitle(c) }
@@ -586,7 +609,7 @@ fun HubScreen(
     bulkDialog?.let { d ->
         val rows = d.rows
         val close = { bulkDialog = null }
-        fun done(verb: String, undo: (suspend () -> Unit)? = null, run: suspend () -> BulkResult) { close(); bulk(verb, undo, run) }
+        fun done(verb: String, undo: (suspend () -> Unit)? = null, run: suspend () -> BulkResult) { close(); bulk(verb, undo, run = run) }
         when (d.kind) {
             // One Snooze (views.md "Reminders and snooze"): the same preset sheet and core call as a single row.
             BulkDialog.Kind.Snooze -> SnoozeSheet(

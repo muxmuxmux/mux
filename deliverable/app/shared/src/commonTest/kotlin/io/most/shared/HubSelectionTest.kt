@@ -146,4 +146,91 @@ class HubSelectionTest {
         assertEquals("\"p\"", core.param(0, "thread_id"))
         assertEquals("[7]", core.param(0, "label_ids"))
     }
+
+    private val pending = ReminderInfo(dueTs = 2_000_000_000)
+    private val fired = ReminderInfo(dueTs = 1_000, firedTs = 1_100)
+
+    private fun actions(vararg rows: Thread, allSelected: Boolean = false, profile: Boolean = false) =
+        selectionActions(rows.toList(), allSelected, profile)
+
+    @Test
+    fun snoozedSelectionOffersUnsnoozeAndChangeSnoozeTime() {
+        val acts = actions(a.copy(reminder = pending), person.copy(reminder = pending))
+        assertEquals(BulkAction.Unsnooze, acts.overflow.first())
+        assertTrue(BulkAction.ChangeSnooze in acts.overflow)
+        assertFalse(BulkAction.Snooze in acts.overflow)
+        assertFalse(BulkAction.ClearSnooze in acts.overflow)
+        assertEquals("Change snooze time…", BulkAction.ChangeSnooze.label)
+    }
+
+    @Test
+    fun mixedSnoozeSelectionOffersUnsnoozeAndClear() {
+        val acts = actions(a.copy(reminder = pending), person, mail.copy(reminder = fired))
+        assertEquals(listOf(BulkAction.Unsnooze, BulkAction.ClearSnooze), acts.overflow.take(2))
+        // Nothing snoozed: the forward action only.
+        val plain = actions(a, person)
+        assertTrue(BulkAction.Snooze in plain.overflow)
+        assertFalse(BulkAction.Unsnooze in plain.overflow); assertFalse(BulkAction.ChangeSnooze in plain.overflow)
+    }
+
+    @Test
+    fun archivedAndMutedSelectionsOfferTheirUndoingAction() {
+        val archived = actions(a.copy(archived = true), person.copy(archived = true))
+        assertEquals(BulkAction.Unarchive, archived.overflow.first())
+        assertFalse(BulkAction.Archive in archived.overflow)
+        val muted = actions(a.copy(muted = true), person.copy(muted = true))
+        assertEquals(BulkAction.Unmute, muted.overflow.first())
+        assertFalse(BulkAction.Mute in muted.overflow)
+        // A mixed selection offers both directions.
+        val mixed = actions(a.copy(archived = true, muted = true), person)
+        assertTrue(listOf(BulkAction.Unarchive, BulkAction.Unmute, BulkAction.Archive, BulkAction.Mute).all { it in mixed.overflow })
+        // Email rows have no Mute.
+        assertFalse(BulkAction.Mute in actions(mail).overflow)
+    }
+
+    @Test
+    fun readIconFollowsTheSelection() {
+        assertEquals(BulkAction.MarkRead, actions(a.copy(unreadCount = 1), person.copy(unreadCount = 2)).icons.first())
+        assertEquals(BulkAction.MarkUnread, actions(a, person).icons.first())
+        // Mixed: Mark as unread on the bar, Mark as read in the overflow.
+        val mixed = actions(a.copy(unreadCount = 1), person)
+        assertEquals(BulkAction.MarkUnread, mixed.icons.first())
+        assertTrue(BulkAction.MarkRead in mixed.overflow)
+    }
+
+    @Test
+    fun barKeepsFewIconsAndMovesTheRestToTheOverflow() {
+        for (rows in listOf(listOf(a), listOf(a.copy(unreadCount = 1, pinned = true)), listOf(mail), listOf(a, person, mail))) {
+            val acts = selectionActions(rows, allSelected = false, hasCustomProfile = true)
+            assertTrue(acts.icons.size <= 3, "$acts")
+            assertTrue(listOf(BulkAction.Archive, BulkAction.Snooze, BulkAction.SelectAll, BulkAction.Labels, BulkAction.Profile).all { it in acts.overflow })
+            assertTrue(acts.icons.none { it in acts.overflow })
+            // A 360 dp phone with the rail open (56 dp) keeps room for the title: ✕, the icons and ⋮ are 48 dp each.
+            val titleRoom = 360 - 56 - 48 * (acts.icons.size + 2)
+            assertTrue(titleRoom >= 64, "$titleRoom")
+        }
+        assertFalse(BulkAction.SelectAll in actions(a, allSelected = true).overflow)
+        assertEquals("3", selectionTitle(3))
+    }
+
+    @Test
+    fun singleRowMenuLabelsSnoozeAsChangeWhilePending() {
+        assertEquals("Change snooze time…", snoozeMenuLabel(pending))
+        assertEquals("Snooze…", snoozeMenuLabel(fired))
+        assertEquals("Snooze…", snoozeMenuLabel(null))
+    }
+
+    @Test
+    fun unsnoozeCancelsOnlyPendingSnoozesAndUndoRestoresTheirTimes() = runTest {
+        val core = RecordingCore()
+        val rows = listOf(a.copy(reminder = pending), person, mail.copy(reminder = fired))
+        assertEquals(BulkResult(1), HubBulk.unsnooze(Api(core), rows))
+        assertEquals(listOf("reminder.clear"), core.methods())
+        assertEquals("\"a\"", core.param(0, "thread_id"))
+        core.calls.clear()
+        HubBulk.restoreSnooze(Api(core), rows)
+        assertEquals(listOf("reminder.set"), core.methods())
+        assertEquals("2000000000", core.param(0, "due_ts"))
+        assertEquals("Unsnoozed 3 chats", bulkMessage("Unsnoozed", BulkResult(3), "chat"))
+    }
 }

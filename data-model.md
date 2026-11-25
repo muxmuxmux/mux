@@ -103,6 +103,10 @@ Groups are not persons. A group conversation lists its participant identities in
 - The manual grouping log is `merge_op(op_id, ts, kind, args)`; [people.md](people.md) defines its
   kinds and arguments.
 - The person holding the user's own identities is marked `is_self` (see [people.md](people.md)).
+  The identities the user marked as their own, and the candidates they dismissed, are user-curated
+  state in `self_identity(network, native_id, state, ts)` (see
+  [people.md](people.md#marking-yourself)). The email items whose direction comes only from such a
+  mark are listed in `self_mail(item_native_id)`, so unmarking restores exactly those.
 - Each person stores its `tier` (`engaged`, `card` or `directory`, see
   [people.md](people.md#tiers-and-directory-identities)), recomputed with the grouping.
 
@@ -326,6 +330,17 @@ The photo index of [google-photos.md](google-photos.md#the-photo-index):
   `origin` is `download`, `folder` or `file`, and a downloaded part keeps its export's ID and its
   index among the export's links.
 
+## The phone's own photos
+
+The index of [google-photos.md](google-photos.md#the-phones-own-photos):
+
+- `device_photo(id, media_id, uri, taken_ts, mime, folder, city, region, country, lat2, lon2,
+  scanned_ts)`: one row per MediaStore item (`media_id` is `i<id>` for a picture, `v<id>` for a
+  video). `lat2` and `lon2` are the EXIF location rounded to 0.01°, null without one.
+- `device_photo_person(photo_id, network, native_id, state, decided_ts)`: the user's Accept
+  (`accepted`) or Not right (`dismissed`) for a phone photo and a person, by one of the person's
+  identities.
+
 ## One-time codes
 
 [One-time code](views.md#one-time-codes) state is user-curated and local, in two tables:
@@ -370,7 +385,7 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
 - Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model),
   `translate.target` (the translation language, a BCP-47 code), `logos.bimi` and `logos.favicon`
 (see [Sender logos](#sender-logos)), `hub.rail_open` (`1` while the
-  channel rail is left open), `hub.channel` (the selected rail channel: `group:<group>`,
+  channel rail is left open), `hub.rail_labels` (`1` while the open rail is at its labels stage), `hub.channel` (the selected rail channel: `group:<group>`,
   `net:<network>`, `acct:<account id>`, `trk:<tracking type>`, `kind:<thread kind>`, a top entry's
   key such as `archived`, or `label:<label id>`; absent for Inbox), `hub.rail_layout` (the rail's
   order and hidden entries, as JSON: `order`, the top entries', groups' and labels' keys in the
@@ -419,11 +434,13 @@ and no foreign key to conversations or accounts, so deleting a chat or account l
   dropped. No text. It feeds "Shown N times this week" on the Settings page.
 - `reply_vector(item_native_id, label, contact, features, model, vec, ts)`: one row per message
   the user answered, keyed by the native ID of his reply: the vector of the message he answered
-  (`vec`, little-endian float32; `model` names how it was made, `lex1` for the built-in lexical
-  vectors), the group norm he answered it with (`label`, "" for something else), the
+  (`vec`, little-endian float32; `model` names how it was made: `lex1` for the built-in lexical
+  vectors, `lex1*0.70+blink64m-1` for them joined with the language model's), the group norm he answered it with (`label`, "" for something else), the
   conversation key, the message's features (a JSON list) and the time. No text. It feeds the
   similar messages (see [suggested-replies.md](suggested-replies.md#similar-messages)); Rebuild
-  rewrites it.
+  rewrites it, and only the rows of the embedder in use are read. The language model itself is a
+  file beside the database, `models/blink-multilingual-64M.most`, not a table (see
+  [suggested-replies.md](suggested-replies.md#language-model)).
 - Clear all learned data deletes every row of the seven tables. The settings stay in `pref`.
 
 ## Profiles

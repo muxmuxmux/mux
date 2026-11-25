@@ -49,6 +49,10 @@ func (c *Core) deviceState(p deviceParams) map[string]any {
 	c.device.state = &st
 	c.device.mu.Unlock()
 	policyChanged := c.noteDeviceSignals(prev, st, p.policySignals, p.Reason)
+	// The language model downloads only on Wi-Fi (suggested-replies.md "Language model").
+	if prev == nil || prev.Network != st.Network {
+		c.syncLanguageModel()
+	}
 	// The screen turning off starts the nearby grace like leaving the app does.
 	c.noteScreen(st.ScreenOn)
 	if changed || policyChanged {

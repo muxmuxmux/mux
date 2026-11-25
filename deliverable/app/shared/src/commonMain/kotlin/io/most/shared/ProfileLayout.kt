@@ -1,0 +1,274 @@
+package io.most.shared
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+
+// The contact profile's layout (views.md "Contact profile"): the sections in their fixed order, the
+// ⋮ menu's model and the header's summary line. The sections' contents live with their features;
+// this file only places them.
+
+/** The profile's sections, in the order they show (views.md "Sections"). */
+enum class ProfileSection(val title: String, val collapsedAtFirst: Boolean = false) {
+    Recent("Recent"),
+    Channels("Channels and identities"),
+    About("About"),
+    Photos("Photos"),
+    Places("Places"),
+    Connections("Connections"),
+    Trips("Trips and orders"),
+    Preferences("Preferences", collapsedAtFirst = true),
+}
+
+/** What the profile knows before drawing, to decide which sections can have anything in them. */
+data class ProfileContent(
+    val isSelf: Boolean = false,
+    val recent: Int = 0,
+    val identityRows: Int = 0,
+    /** Networks where the person is known with no conversation yet. */
+    val reachable: Int = 0,
+    val graphOn: Boolean = false,
+    /** Graph's facts for About (everything but the places together). */
+    val aboutFacts: Int = 0,
+    val places: Int = 0,
+    val googlePhotos: Boolean = false,
+    val groups: Int = 0,
+    val trips: Int = 0,
+    val channels: Int = 0,
+)
+
+/**
+ * The sections that can show, in order. A section listed here still disappears when its content
+ * turns out empty ([ProfileCard]); one left out has nothing that could fill it.
+ */
+fun profileSections(c: ProfileContent): List<ProfileSection> = ProfileSection.entries.filter { s ->
+    when (s) {
+        ProfileSection.Recent -> c.recent > 0
+        ProfileSection.Channels -> c.identityRows > 0 || c.reachable > 0
+        // Graph's sections are absent for the user's own person, except About (graph.md "On the profile").
+        ProfileSection.About -> c.aboutFacts > 0 || (c.graphOn && !c.isSelf)
+        ProfileSection.Photos -> c.googlePhotos && !c.isSelf
+        ProfileSection.Places -> c.places > 0
+        ProfileSection.Connections -> (c.graphOn && !c.isSelf) || c.groups > 0
+        ProfileSection.Trips -> c.trips > 0
+        ProfileSection.Preferences -> c.channels > 0
+    }
+}
+
+/** An item of the profile's ⋮ menu (views.md "Profile menu"). */
+enum class ProfileAction(val label: String) {
+    Pin("Pin"), Unpin("Unpin"), AllActivity("All activity"),
+    Rename("Rename…"), Merge("Merge with…"), Split("Split…"),
+    Mute("Mute"), Unmute("Unmute"), Snooze("Snooze…"), Unsnooze("Unsnooze"), ClearSnooze("Clear"),
+    Archive("Archive"), Unarchive("Unarchive"),
+    Labels("Labels…"),
+    ThisIsMe("This is me"), ThisIsntMe("This isn't me"),
+    /** A note, never enabled: marks from accounts cannot be undone (people.md "Marking yourself"). */
+    FromAccounts("From your accounts: can't be undone"),
+    Share("Share contact"), Copy("Copy details"),
+}
+
+/** The person's state that decides the ⋮ menu's items. */
+data class ProfileMenuState(
+    val isSelf: Boolean = false,
+    /** The person has a hub thread (the user's own person has none). */
+    val hasThread: Boolean = true,
+    val pinned: Boolean = false,
+    /** The person's chat conversations (not email), which Mute applies to. */
+    val chats: Int = 0,
+    val muted: Boolean = false,
+    val archived: Boolean = false,
+    val reminder: ReminderInfo? = null,
+    val identityRows: Int = 0,
+    val canShare: Boolean = false,
+    /** The user's own person's identities the user marked (This isn't me removes those marks). */
+    val selfMarked: Int = 0,
+    /** The user's own person holds identities from accounts, which cannot be unmarked. */
+    val selfFromAccounts: Boolean = false,
+)
+
+/** The ⋮ menu's groups, each shown between dividers; empty groups are left out. */
+fun profileMenu(s: ProfileMenuState): List<List<ProfileAction>> {
+    val thread = s.hasThread && !s.isSelf
+    val groups = listOf(
+        buildList {
+            if (thread) add(if (s.pinned) ProfileAction.Unpin else ProfileAction.Pin)
+            add(ProfileAction.AllActivity)
+        },
+        buildList {
+            add(ProfileAction.Rename)
+            if (!s.isSelf) add(ProfileAction.Merge)
+            if (s.identityRows > 1) add(ProfileAction.Split)
+        },
+        buildList {
+            if (thread && s.chats > 0) add(if (s.muted) ProfileAction.Unmute else ProfileAction.Mute)
+            if (thread) {
+                add(ProfileAction.Snooze)
+                s.reminder?.let { add(if (it.firedTs > 0) ProfileAction.ClearSnooze else ProfileAction.Unsnooze) }
+                add(if (s.archived) ProfileAction.Unarchive else ProfileAction.Archive)
+            }
+        },
+        buildList { if (thread) add(ProfileAction.Labels) },
+        buildList {
+            if (!s.isSelf) add(ProfileAction.ThisIsMe)
+            if (s.isSelf && s.selfMarked > 0) add(ProfileAction.ThisIsntMe)
+            if (s.isSelf && s.selfFromAccounts) add(ProfileAction.FromAccounts)
+        },
+        buildList {
+            if (s.canShare) add(ProfileAction.Share)
+            add(ProfileAction.Copy)
+        },
+    )
+    return groups.filter { it.isNotEmpty() }
+}
+
+/** Whether a ⋮ item can be tapped: a note is shown but never acts. */
+fun profileActionEnabled(a: ProfileAction): Boolean = a != ProfileAction.FromAccounts
+
+/** The icon of a ⋮ item, the same as for the action in every other menu (views.md "Buttons"). */
+fun profileActionIcon(a: ProfileAction): ImageVector = when (a) {
+    ProfileAction.Pin, ProfileAction.Unpin -> Glyphs.Pin
+    ProfileAction.AllActivity -> Glyphs.Layers
+    ProfileAction.Rename -> MenuGlyphs.Edit
+    ProfileAction.Merge -> MenuGlyphs.Merge
+    ProfileAction.Split -> SplitGlyph
+    ProfileAction.Mute -> Glyphs.BellOff
+    ProfileAction.Unmute -> MenuGlyphs.Bell
+    ProfileAction.Snooze -> Glyphs.Snooze
+    ProfileAction.Unsnooze, ProfileAction.ClearSnooze -> MenuGlyphs.Undo
+    ProfileAction.Archive, ProfileAction.Unarchive -> Glyphs.Archive
+    ProfileAction.Labels -> Glyphs.Tag
+    ProfileAction.ThisIsMe -> Glyphs.Contact
+    ProfileAction.ThisIsntMe -> MenuGlyphs.Undo
+    ProfileAction.FromAccounts -> Glyphs.Contact
+    ProfileAction.Share -> MenuGlyphs.Share
+    ProfileAction.Copy -> MenuGlyphs.Copy
+}
+
+/** Split: one line parting into two, the Merge glyph upside down. */
+private val SplitGlyph: ImageVector = glyph("split") {
+    stroked(1.8f) {
+        moveTo(12f, 3.5f); lineTo(12f, 8.5f); curveTo(12f, 12.5f, 6f, 12.5f, 6f, 16.5f); lineTo(6f, 20.5f)
+        moveTo(12f, 8.5f); curveTo(12f, 12.5f, 18f, 12.5f, 18f, 16.5f); lineTo(18f, 20.5f)
+        moveTo(3.5f, 18f); lineTo(6f, 20.8f); lineTo(8.5f, 18f)
+        moveTo(15.5f, 18f); lineTo(18f, 20.8f); lineTo(20.5f, 18f)
+    }
+}
+
+/**
+ * The header's one-line summary (views.md "Header"): "Known since Mar 2015 · 34 photos · Vienna",
+ * from Graph's facts; with none of those, the person's [networks] (already labelled).
+ */
+fun profileSummary(facts: List<GraphFact>, networks: List<String>): String {
+    fun text(vararg predicates: String) = predicates.firstNotNullOfOrNull { p -> facts.firstOrNull { it.predicate == p }?.text?.ifBlank { null } }
+    val parts = listOfNotNull(
+        text("known_since")?.let { "Known since " + it.removeSuffix(" (photos)") },
+        text("photos")?.substringBefore(" · "),
+        text("lives_in", "photo_home")?.substringBefore(" · "),
+    )
+    if (parts.isNotEmpty()) return parts.joinToString(" · ")
+    return networks.distinct().take(3).joinToString(" · ")
+}
+
+/** Which sections the user collapsed; it holds for every profile while the app runs. */
+object ProfileSectionPrefs {
+    private val collapsed = mutableStateMapOf<ProfileSection, Boolean>()
+    fun isCollapsed(s: ProfileSection): Boolean = collapsed[s] ?: s.collapsedAtFirst
+    fun toggle(s: ProfileSection) { collapsed[s] = !isCollapsed(s) }
+}
+
+/**
+ * False inside a profile card whose title already names the content, so a feature's own heading
+ * ("About", "Connections", "Photos with Alice") is not repeated under the card's.
+ */
+val LocalShowSectionTitle = staticCompositionLocalOf { true }
+
+/**
+ * One titled, collapsible section card. [content] is the feature's own composable; when it draws
+ * nothing (no facts, no photos, Graph off), the card takes no space at all, title included.
+ * [action] is an optional control at the end of the title row (See all, On the map).
+ */
+@Composable
+fun ProfileCard(section: ProfileSection, action: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+    val collapsed = ProfileSectionPrefs.isCollapsed(section)
+    val surface = MaterialTheme.colorScheme.surfaceContainerLow
+    val gap = 12.dp
+    val corner = 16.dp
+    val title: @Composable () -> Unit = {
+        val ends = if (collapsed) corner else 0.dp
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(corner, corner, ends, ends)).clickable(onClickLabel = if (collapsed) "Expand" else "Collapse") { ProfileSectionPrefs.toggle(section) }
+            .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(section.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+            if (!collapsed) action?.invoke()
+            Icon(Glyphs.ArrowDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(8.dp).size(18.dp).rotate(if (collapsed) 0f else 180f))
+        }
+    }
+    val inner: @Composable () -> Unit = { CompositionLocalProvider(LocalShowSectionTitle provides false) { content() } }
+    Layout(
+        contents = listOf(title, inner),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).drawBehind {
+            val h = size.height - gap.toPx()
+            if (h > 0f) drawRoundRect(surface, size = Size(size.width, h), cornerRadius = CornerRadius(corner.toPx()))
+        },
+    ) { (header, body), constraints ->
+        val loose = Constraints(maxWidth = constraints.maxWidth)
+        // The body is measured even while collapsed, only to know whether it has anything.
+        val bodies = body.map { it.measure(loose) }
+        val bodyHeight = bodies.sumOf { it.height }
+        if (bodyHeight == 0) return@Layout layout(constraints.minWidth, 0) {}
+        val heads = header.map { it.measure(loose) }
+        val headHeight = heads.sumOf { it.height }
+        val bottom = 8.dp.roundToPx()
+        val height = headHeight + (if (collapsed) 0 else bodyHeight + bottom) + gap.roundToPx()
+        layout(constraints.maxWidth, height) {
+            var y = 0
+            for (p in heads) { p.place(0, y); y += p.height }
+            if (!collapsed) for (p in bodies) { p.place(0, y); y += p.height }
+        }
+    }
+}
+
+/** A small heading inside a section card ("Default send channel", "Shared groups"). */
+@Composable
+fun ProfileSubheading(text: String) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp))
+}
+
+/** A thin divider between parts of one card. */
+@Composable
+fun ProfileCardDivider() {
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** A round header action with its word under it (views.md "Header"). */
+@Composable
+internal fun ProfileActionLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}

@@ -55,6 +55,16 @@ actual fun NotificationPermissionRows() {
             onClick = { start(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + context.packageName))) },
             trailingIcon = SettingsGlyphs.Shortcut)
     }
+    // Shown only while Android refuses exact alarms: the alarm falls back to an inexact one
+    // (apps.md "Reminders and alarms").
+    val exactAllowed = remember(tick) {
+        Build.VERSION.SDK_INT < 31 || context.getSystemService(android.app.AlarmManager::class.java)?.canScheduleExactAlarms() != false
+    }
+    if (!exactAllowed) {
+        SettingsRow("Exact alarms", EXACT_ALARMS_OFF_NOTE, value = "Off",
+            onClick = { start(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + context.packageName))) },
+            trailingIcon = SettingsGlyphs.Shortcut)
+    }
 }
 
 @Composable

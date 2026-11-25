@@ -3,6 +3,7 @@ package gphotos
 import (
 	"context"
 	"regexp"
+	"sort"
 	"strings"
 
 	"most/core/store"
@@ -159,4 +160,158 @@ func IndexStats(ctx context.Context, st *store.Store) (Stats, error) {
 	}
 	err = st.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(done_ts), 0) FROM most_gphotos_part WHERE state = ?`, StateDone).Scan(&s.LastTS)
 	return s, err
+}
+
+// PersonPhoto is one photo a person is tagged in, for "Photos with <name>".
+type PersonPhoto struct {
+	URI   string `json:"uri,omitempty"`
+	Taken int64  `json:"taken"`
+	City  string `json:"city,omitempty"`
+	// Lat and Lon are the coarse location (a tenth of a degree), set for the Map.
+	Lat float64 `json:"lat,omitempty"`
+	Lon float64 `json:"lon,omitempty"`
+	// People are everyone tagged in it, as persons, for the viewer's info.
+	People []PhotoPerson `json:"people"`
+	id     int64
+}
+
+// PhotoPerson is a person tagged in a photo.
+type PhotoPerson struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Avatar string `json:"avatar,omitempty"`
+}
+
+// personPhotosQuery selects the photos tagged with any Google Photos identity of a person.
+const personPhotosQuery = `SELECT t.photo_id FROM most_gphotos_tag t
+	JOIN most_identity i ON i.network = 'gphotos' AND i.native_id = t.name_key
+	JOIN most_person_identity pi ON pi.identity_id = i.id WHERE pi.person_id = ?`
+
+// PersonPhotos lists the photos a person is tagged in, newest first, at most limit, with the total.
+// A photo on this phone carries its content URI; one that is not has only its date and city. A city
+// narrows it to the photos taken there (a profile's "Places together" row).
+func PersonPhotos(ctx context.Context, st *store.Store, personID int64, limit int, city ...string) ([]PersonPhoto, int, error) {
+	if len(city) > 0 && city[0] != "" {
+		return photosWhere(ctx, st, `p.id IN (`+personPhotosQuery+`) AND p.city = ?`, []any{personID, city[0]}, limit)
+	}
+	list, total, err := photosWhere(ctx, st, `p.id IN (`+personPhotosQuery+`)`, []any{personID}, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	// Phone photos the user accepted as theirs ("May be in this photo").
+	linked, err := deviceMapPhotosAll(ctx, st, personID, limit)
+	if err != nil || len(linked) == 0 {
+		return list, total, err
+	}
+	list = append(list, linked...)
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Taken > list[j].Taken })
+	if limit > 0 && len(list) > limit {
+		list = list[:limit]
+	}
+	return list, total + len(linked), nil
+}
+
+// MapPhotos lists photos with a place for the Map's Photos layer (google-photos.md "Photos on the
+// Map"), newest first: everyone's, or one person's, optionally from a time on. Their point is the
+// coarse location (a tenth of a degree), never a precise one.
+func MapPhotos(ctx context.Context, st *store.Store, personID int64, since int64, limit int) ([]PersonPhoto, int, error) {
+	where, args := `p.lat1 IS NOT NULL AND p.taken_ts >= ?`, []any{since}
+	if personID != 0 {
+		where += ` AND p.id IN (` + personPhotosQuery + `)`
+		args = append(args, personID)
+	}
+	list, total, err := photosWhere(ctx, st, where, args, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	// The phone's own photos with a place (google-photos.md "The phone's own photos").
+	dev, err := deviceMapPhotos(ctx, st, personID, since, max(limit, 5000))
+	if err != nil {
+		return nil, 0, err
+	}
+	list = append(list, dev...)
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Taken > list[j].Taken })
+	return list, total + len(dev), nil
+}
+
+// SharedPhotos lists the photos two persons are both tagged in, newest first.
+func SharedPhotos(ctx context.Context, st *store.Store, a, b int64, limit int) ([]PersonPhoto, int, error) {
+	return photosWhere(ctx, st, `p.id IN (`+personPhotosQuery+`) AND p.id IN (`+personPhotosQuery+`)`, []any{a, b}, limit)
+}
+
+func photosWhere(ctx context.Context, st *store.Store, where string, args []any, limit int) ([]PersonPhoto, int, error) {
+	if limit <= 0 {
+		limit = 60
+	}
+	var total int
+	if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_gphotos_photo p WHERE `+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := st.DB.QueryContext(ctx, `SELECT p.id, p.local_uri, p.taken_ts, p.city, COALESCE(p.lat1, 0), COALESCE(p.lon1, 0) FROM most_gphotos_photo p WHERE `+where+
+		` ORDER BY p.taken_ts DESC LIMIT ?`, append(args, limit)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := []PersonPhoto{}
+	byID := map[int64]int{}
+	var ids []any
+	for rows.Next() {
+		var p PersonPhoto
+		if err = rows.Scan(&p.id, &p.URI, &p.Taken, &p.City, &p.Lat, &p.Lon); err != nil {
+			rows.Close()
+			return nil, 0, err
+		}
+		p.People = []PhotoPerson{}
+		byID[p.id] = len(out)
+		ids = append(ids, p.id)
+		out = append(out, p)
+	}
+	rows.Close()
+	if len(ids) == 0 {
+		return out, total, nil
+	}
+	// Who is tagged in each, as persons.
+	prows, err := st.DB.QueryContext(ctx, `SELECT DISTINCT t.photo_id, pr.id, pr.display_name, pr.avatar FROM most_gphotos_tag t
+		JOIN most_identity i ON i.network = 'gphotos' AND i.native_id = t.name_key
+		JOIN most_person_identity pi ON pi.identity_id = i.id JOIN most_person pr ON pr.id = pi.person_id
+		WHERE t.photo_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`) ORDER BY t.photo_id, pr.display_name`, ids...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer prows.Close()
+	for prows.Next() {
+		var pid int64
+		var pp PhotoPerson
+		if err = prows.Scan(&pid, &pp.ID, &pp.Name, &pp.Avatar); err != nil {
+			return nil, 0, err
+		}
+		if i, ok := byID[pid]; ok {
+			out[i].People = append(out[i].People, pp)
+		}
+	}
+	return out, total, prows.Err()
+}
+
+// deviceMapPhotosAll are the phone photos accepted for a person, with or without a place.
+func deviceMapPhotosAll(ctx context.Context, st *store.Store, personID int64, limit int) ([]PersonPhoto, error) {
+	if limit <= 0 {
+		limit = 60
+	}
+	rows, err := st.DB.QueryContext(ctx, `SELECT d.uri, d.taken_ts, d.city, COALESCE(d.lat2, 0), COALESCE(d.lon2, 0) FROM most_device_photo d
+		WHERE d.id IN (SELECT dp.photo_id FROM most_device_photo_person dp JOIN most_identity i ON i.network = dp.network AND i.native_id = dp.native_id
+			JOIN most_person_identity pi ON pi.identity_id = i.id WHERE pi.person_id = ? AND dp.state = 'accepted')
+		ORDER BY d.taken_ts DESC LIMIT ?`, personID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PersonPhoto
+	for rows.Next() {
+		p := PersonPhoto{People: []PhotoPerson{}}
+		if err = rows.Scan(&p.URI, &p.Taken, &p.City, &p.Lat, &p.Lon); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }

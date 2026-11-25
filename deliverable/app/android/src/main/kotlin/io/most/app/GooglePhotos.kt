@@ -71,8 +71,30 @@ object GooglePhotos {
     fun mediaPermission(): String =
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
 
-    private fun mediaGranted(c: Context) =
-        ContextCompat.checkSelfPermission(c, mediaPermission()) == PackageManager.PERMISSION_GRANTED
+    /** The photo and video permissions Match photos on this phone asks for. */
+    fun mediaPermissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.ACCESS_MEDIA_LOCATION)
+        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.ACCESS_MEDIA_LOCATION)
+
+    /** Full or partial (Android 14's selected photos) access to photos. */
+    fun mediaGranted(c: Context): Boolean =
+        ContextCompat.checkSelfPermission(c, mediaPermission()) == PackageManager.PERMISSION_GRANTED ||
+            (Build.VERSION.SDK_INT >= 34 && ContextCompat.checkSelfPermission(c, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED") ==
+                PackageManager.PERMISSION_GRANTED)
+
+    /** Opens a photo on the phone in the phone's own viewer, full screen. */
+    fun openPhoto(context: Context, uri: String) {
+        val i = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), if (uri.contains("/video/")) "video/*" else "image/*")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(i) }
+    }
+
+    private var mediaObserver: ContentObserver? = null
+    private val rematch = Runnable { app?.let { if (charging(it)) matchPhotos(it) } }
+
+    private fun charging(c: Context): Boolean =
+        (c.getSystemService(Context.BATTERY_SERVICE) as? android.os.BatteryManager)?.isCharging == true
 
     /** Publishes the state, follows the network and looks at the folder. Called at start and on resume. */
     fun start(context: Context) {
@@ -89,6 +111,20 @@ object GooglePhotos {
                 AndroidCore.events.collect { e ->
                     if ((e["type"] as? JsonPrimitive)?.content != "gphotos.changed") return@collect
                     (e["delete_uri"] as? JsonPrimitive)?.content?.let { deleteDocument(c, it) }
+                    // Match the phone's photos again after every part read (google-photos.md "When").
+                    if ((e["imported"] as? JsonPrimitive)?.content == "true") matchPhotos(c)
+                }
+            }
+            // New photos on the phone: matched again while charging, 10 minutes after the last change.
+            if (mediaGranted(c)) {
+                mediaObserver = object : ContentObserver(main) {
+                    override fun onChange(selfChange: Boolean) {
+                        main.removeCallbacks(rematch)
+                        main.postDelayed(rematch, 10 * 60_000L)
+                    }
+                }.also {
+                    c.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, it)
+                    c.contentResolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, it)
                 }
             }
         }
@@ -308,27 +344,121 @@ object GooglePhotos {
         GPhotosHook.mediaAccess.value = true
         worker.execute {
             try {
+                // Photos and videos: Google Photos holds both (google-photos.md "Matching").
                 val images = ArrayList<JsonObject>()
-                val cols = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME,
-                    MediaStore.Images.Media.SIZE, MediaStore.Images.Media.DATE_TAKEN)
-                c.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cols, null, null, null)?.use { cur ->
-                    while (cur.moveToNext()) {
-                        val id = cur.getLong(0)
-                        images += buildJsonObject {
-                            put("id", id.toString())
-                            put("uri", ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id).toString())
-                            put("name", cur.getString(1).orEmpty())
-                            put("size", if (cur.isNull(2)) 0 else cur.getLong(2))
-                            put("taken", if (cur.isNull(3)) 0 else cur.getLong(3))
+                for ((base, prefix) in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "i", MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "v")) {
+                    val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+                        MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_TAKEN)
+                    runCatching {
+                        c.contentResolver.query(base, cols, null, null, null)?.use { cur ->
+                            while (cur.moveToNext()) {
+                                val id = cur.getLong(0)
+                                images += buildJsonObject {
+                                    put("id", prefix + id)
+                                    put("uri", ContentUris.withAppendedId(base, id).toString())
+                                    put("name", cur.getString(1).orEmpty())
+                                    put("size", if (cur.isNull(2)) 0 else cur.getLong(2))
+                                    put("taken", if (cur.isNull(3)) 0 else cur.getLong(3))
+                                }
+                            }
                         }
                     }
                 }
                 AndroidCore.ensureStarted(c)
                 AndroidCore.callBlocking("gphotos.match_local", buildJsonObject { put("images", JsonArray(images)) })
+                cropFaces(c)
+                indexDevicePhotos(c)
             } catch (e: Exception) {
                 Log.w(TAG, "Matching the phone's photos failed: ${e.javaClass.simpleName}")
             }
         }
+    }
+
+    /**
+     * Pictures for Google Photos people with none (google-photos.md "Every Google Photos name is a
+     * person"): from a phone photo where they are the only person tagged, the largest face that
+     * on-device detection finds is cropped and handed to the core. No face, no picture. Runs on the
+     * worker after matching.
+     */
+    private fun cropFaces(c: Context) {
+        val res = runCatching { AndroidCore.callBlocking("gphotos.faces_needed", buildJsonObject { }) as? JsonObject }.getOrNull() ?: return
+        var set = 0
+        for (job in (res["jobs"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }) {
+            val uri = (job["uri"] as? JsonPrimitive)?.content ?: continue
+            val native = (job["native_id"] as? JsonPrimitive)?.content ?: continue
+            val copy = io.most.shared.copyContentPhoto(uri) ?: continue
+            var crop: String? = null
+            try {
+                val face = kotlinx.coroutines.runBlocking { io.most.shared.findFace(copy) } ?: continue
+                val img = io.most.shared.loadImageUpright(copy, 2048) ?: continue
+                val (zoom, ox, oy) = io.most.shared.faceFraming(img.width, img.height, 1000f, face)
+                val r = io.most.shared.cropRect(img.width, img.height, 1000f, zoom, ox, oy)
+                crop = io.most.shared.writeSquareCrop(copy, r.left, r.top, r.width, r.height, 256) ?: continue
+                AndroidCore.callBlocking("gphotos.set_face", buildJsonObject { put("native_id", native); put("path", crop) })
+                set++
+            } catch (e: Exception) {
+                Log.w(TAG, "A Google Photos face crop failed: ${e.javaClass.simpleName}")
+            } finally {
+                runCatching { java.io.File(copy).delete() }
+                crop?.let { runCatching { java.io.File(it).delete() } }
+            }
+        }
+        if (set > 0) Log.i(TAG, "Google Photos pictures from faces: $set")
+    }
+
+    /**
+     * The phone's own photos (google-photos.md "The phone's own photos"): the core gets every
+     * MediaStore ID and answers which are new; the app reads at most 300 new ones a run, with their
+     * time, type, folder and, for pictures, the EXIF location (needs ACCESS_MEDIA_LOCATION). The
+     * core rounds the location; nothing is copied and no place is logged.
+     */
+    private fun indexDevicePhotos(c: Context) {
+        val all = LinkedHashMap<String, Pair<Uri, Array<Any?>>>()
+        for ((base, prefix) in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "i", MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "v")) {
+            val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.MIME_TYPE,
+                MediaStore.MediaColumns.BUCKET_DISPLAY_NAME, MediaStore.MediaColumns.DATE_MODIFIED)
+            runCatching {
+                c.contentResolver.query(base, cols, null, null, null)?.use { cur ->
+                    while (cur.moveToNext()) {
+                        val id = cur.getLong(0)
+                        val taken = if (cur.isNull(1)) cur.getLong(4) * 1000 else cur.getLong(1)
+                        all[prefix + id] = ContentUris.withAppendedId(base, id) to arrayOf(taken, cur.getString(2).orEmpty(), cur.getString(3).orEmpty())
+                    }
+                }
+            }
+        }
+        val res = runCatching {
+            AndroidCore.callBlocking("devicephotos.sync", buildJsonObject { put("ids", JsonArray(all.keys.map { JsonPrimitive(it) })) }) as? JsonObject
+        }.getOrNull() ?: return
+        val fresh = (res["new"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.take(300)
+        val withLocation = ContextCompat.checkSelfPermission(c, Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val batch = ArrayList<JsonObject>()
+        for (id in fresh) {
+            val (uri, meta) = all[id] ?: continue
+            var lat = 0.0
+            var lon = 0.0
+            var hasGeo = false
+            if (withLocation && id.startsWith("i")) {
+                runCatching {
+                    c.contentResolver.openInputStream(MediaStore.setRequireOriginal(uri))?.use { input ->
+                        val ll = FloatArray(2)
+                        if (android.media.ExifInterface(input).getLatLong(ll)) { lat = ll[0].toDouble(); lon = ll[1].toDouble(); hasGeo = true }
+                    }
+                }
+            }
+            batch += buildJsonObject {
+                put("id", id); put("uri", uri.toString()); put("taken", meta[0] as Long); put("mime", meta[1] as String)
+                put("folder", meta[2] as String); put("has_geo", hasGeo)
+                if (hasGeo) { put("lat", lat); put("lon", lon) }
+            }
+            if (batch.size >= 100) {
+                runCatching { AndroidCore.callBlocking("devicephotos.add", buildJsonObject { put("photos", JsonArray(batch.toList())) }) }
+                batch.clear()
+            }
+        }
+        if (batch.isNotEmpty()) runCatching { AndroidCore.callBlocking("devicephotos.add", buildJsonObject { put("photos", JsonArray(batch)) }) }
+        // More to read: the next run, while charging, carries on.
+        if (fresh.size >= 300) main.post { main.removeCallbacks(rematch); main.postDelayed(rematch, 60_000L) }
     }
 
     /** Matches again at most once a day, at start, when the user allowed photos. */

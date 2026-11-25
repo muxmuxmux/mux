@@ -180,7 +180,7 @@ func (b *Bank) Add(s Sent) *BankGroup {
 // addExample learns the message a sent message answered, labelled with its group ("" for
 // something else), into the similar-message model.
 func (b *Bank) addExample(s Sent, label string) {
-	vec := Lexical{}.Embed(s.AnsweredText)
+	vec := b.Similar.Embedder.Embed(s.AnsweredText)
 	if len(vec) == 0 {
 		return
 	}

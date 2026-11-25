@@ -83,7 +83,7 @@ func (c *Core) scheduleCancel(id int64) error {
 // scheduleSendNow sends a pending or failed message now; failed ones are sent again only this way,
 // on the user's tap.
 func (c *Core) scheduleSendNow(id int64) (*store.ScheduledSend, error) {
-	if err := c.Store.RescheduleScheduled(c.ctx, id, time.Now().UnixMilli()); err != nil {
+	if err := c.Store.RescheduleScheduled(c.ctx, id, c.now().UnixMilli()); err != nil {
 		return nil, err
 	}
 	c.runScheduled("send_now")
@@ -96,22 +96,29 @@ func (c *Core) scheduleList(convIDs ...int64) ([]*store.ScheduledSend, error) {
 	if len(convIDs) > 0 {
 		return c.Store.PendingScheduledOf(c.ctx, convIDs)
 	}
-	return c.Store.ListScheduled(c.ctx, time.Now().Add(-keepDone).UnixMilli())
+	return c.Store.ListScheduled(c.ctx, c.now().Add(-keepDone).UnixMilli())
 }
 
 // runScheduled sends everything due now. It returns how many went out.
 func (c *Core) runScheduled(reason string) int {
 	c.sched.running.Lock()
 	defer c.sched.running.Unlock()
-	due, err := c.Store.ClaimDueScheduled(c.ctx, time.Now().UnixMilli())
+	c.sched.mu.Lock()
+	retriesDue := !c.now().Before(c.sched.retryAt)
+	c.sched.mu.Unlock()
+	due, err := c.Store.ClaimDueScheduled(c.ctx, c.now().UnixMilli(), retriesDue)
 	if err != nil {
 		c.log.Err(err).Msg("Failed to read due scheduled messages")
 		return 0
 	}
+	send := c.sendText
+	if c.cfg.SendScheduled != nil {
+		send = c.cfg.SendScheduled
+	}
 	sent, retry := 0, false
 	for _, m := range due {
-		it, err := c.sendText(m.ConversationID, m.Text, m.ReplyTo)
-		late := time.Since(time.UnixMilli(m.DueTS))
+		it, err := send(m.ConversationID, m.Text, m.ReplyTo)
+		late := c.now().Sub(time.UnixMilli(m.DueTS))
 		log := c.log.With().Int64("scheduled_id", m.ID).Str("reason", reason).Dur("late", late).Logger()
 		if err != nil {
 			status := "failed"
@@ -138,8 +145,8 @@ func (c *Core) runScheduled(reason string) int {
 	}
 	c.sched.mu.Lock()
 	if retry {
-		c.sched.retryAt = time.Now().Add(retryDelay)
-	} else {
+		c.sched.retryAt = c.now().Add(retryDelay)
+	} else if retriesDue {
 		c.sched.retryAt = time.Time{}
 	}
 	c.sched.mu.Unlock()
@@ -187,7 +194,12 @@ func (c *Core) scheduledChanged(convIDs ...int64) {
 // startScheduled runs once the networks have started: it fails messages a crash left half sent and
 // sends everything due.
 func (c *Core) startScheduled() {
-	if err := c.Store.FailStuckScheduled(c.ctx); err != nil {
+	// The timer loop may already be sending what is due; only a message no run of this core holds
+	// is left from the last one.
+	c.sched.running.Lock()
+	err := c.Store.FailStuckScheduled(c.ctx)
+	c.sched.running.Unlock()
+	if err != nil {
 		c.log.Err(err).Msg("Failed to check interrupted scheduled messages")
 	}
 	if n := c.runScheduled("start"); n > 0 {

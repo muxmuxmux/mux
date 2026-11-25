@@ -57,6 +57,8 @@ data class ViewerMedia(
     val ts: Long = 0,
     /** The message, for Forward; null for an email attachment. */
     val item: Item? = null,
+    /** A photo from the Google Photos index: its place and the people tagged in it (google-photos.md). */
+    val photo: GPhotosPersonPhoto? = null,
 ) {
     val isVideo get() = mime.startsWith("video/")
     /** A GIF sent as a looping video plays silently on repeat; other videos get playback controls. */
@@ -140,6 +142,7 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia) {
             }
             val p = path
             TextButton(enabled = p != null, onClick = { p?.let { actions.share(it, media.mime, fileName) } }) { Text("Share", color = Color.White) }
+            media.photo?.let { ph -> PhotoMenu(api, ph, onNote = { note = it }) }
             Box {
                 TextButton(onClick = { more = true }) { Text("⋯", color = Color.White) }
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
@@ -147,11 +150,16 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia) {
                         more = false
                         p?.let { scope.launch { note = save(it, media.mime, fileName) ?: "Saved to Pictures" } }
                     })
-                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open with") }, enabled = p != null, onClick = { more = false; p?.let { actions.openWith(it, media.mime) } })
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text(if (media.photo != null) "Open in…" else "Open with") },
+                        enabled = p != null, onClick = { more = false; p?.let { actions.openWith(it, media.mime) } })
                     if (media.item != null) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Forward), text = { Text("Forward…") }, onClick = { more = false; forwarding = true })
                 }
             }
         }
+        // A photo's place, and the people tagged in it, each opening their profile.
+        media.photo?.let { ph -> PhotoInfoRow(api, ph) }
+        // Nobody tagged: who may be in it, to accept or dismiss (google-photos.md "May be in this photo").
+        media.photo?.takeIf { it.people.isEmpty() && it.uri.isNotBlank() }?.let { ph -> PhotoSuggestionsRow(api, ph.uri) }
         note?.let { Text(it, color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.labelMedium, modifier = Modifier.padding(8.dp)) }
     }
     val item = media.item

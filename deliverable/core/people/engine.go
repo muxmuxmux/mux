@@ -136,6 +136,9 @@ type snapshot struct {
 	byID     map[int64]int
 	ops      []Op
 	selfRefs map[Ref]bool
+	// markedRefs are the identities the user marked as their own (people.md "Marking yourself");
+	// they are in selfRefs too.
+	markedRefs map[Ref]bool
 	// marketplaceOnly holds the identities that take part only in Marketplace chats (people.md).
 	marketplaceOnly map[int64]bool
 	// photos are the chosen photos by preference scope (data-model.md "Chosen photo").
@@ -249,7 +252,16 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 		snap.selfRefs[r] = true
 	}
 	rows.Close()
-	return snap, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if snap.markedRefs, err = loadSelfMarks(ctx, db); err != nil {
+		return nil, err
+	}
+	for r := range snap.markedRefs {
+		snap.selfRefs[r] = true
+	}
+	return snap, nil
 }
 
 // loadProvenance marks directory-only and search-only identities and their relation strength.
@@ -475,6 +487,10 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 			selfPersons[p.id] = true
 		}
 	}
+	mailChanged, err := e.syncMarkedMail(ctx, snap)
+	if err != nil {
+		return nil, fmt.Errorf("marked mail: %w", err)
+	}
 	change.Write = time.Since(t1)
 	t1 = time.Now()
 	tc := time.Now()
@@ -489,6 +505,7 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 		return nil, fmt.Errorf("merge groups: %w", err)
 	}
 	change.Conversations = append(change.Conversations, groupChanged...)
+	change.Activities = change.Activities || mailChanged
 	if snap.marketplaceOnly, err = e.loadMarketplaceOnly(ctx); err != nil {
 		return nil, fmt.Errorf("marketplace identities: %w", err)
 	}
@@ -599,7 +616,7 @@ func (e *Engine) plan(ctx context.Context, snap *snapshot, g *grouping) ([]*pers
 		p.avatar = logos.Pick(pinned, pinnedAvatar, pickAvatar(snap, p.members), pl, snap.logos.Settings)
 		p.tier = planTier(snap, p.members)
 		for _, i := range p.members {
-			if snap.selfRefs[snap.idents[i].Ref] {
+			if r := snap.idents[i].Ref; snap.selfRefs[r] || snap.markedRefs[selfKey(r.Network, r.NativeID)] {
 				p.self = true
 			}
 		}

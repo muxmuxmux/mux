@@ -137,6 +137,18 @@ object GPhotosHook {
 
     /** Asks for the photo permission and matches the phone's photos. */
     var matchPhotos: (() -> Unit)? = null
+
+    /** Opens Google Photos at its People page (Name people), the app when installed, else the site. */
+    var openGooglePhotosPeople: (() -> Unit)? = null
+
+    /** Opens the Takeout browser on Takeout's start page with the setup guide (google-photos.md "Guided export setup"). */
+    var openSetup: (() -> Unit)? = null
+
+    /** Opens a photo on the phone full screen, in the phone's photo viewer. */
+    var openPhoto: ((uri: String) -> Unit)? = null
+
+    /** The viewer's Show on map: the Map with the Photos layer, centred on this photo (set by the Map, google-photos.md). */
+    var showOnMap: ((photo: GPhotosPersonPhoto) -> Unit)? = null
 }
 
 /**
@@ -203,6 +215,12 @@ const val GPhotosSignInText = "Takeout's links need you to be signed in to Googl
     "the files. They are a full sign-in to your Google account, so most never saves them, never logs them, and forgets " +
     "them when the download ends or the app stops. You may need to sign in again for each monthly export."
 
+/** Why unnamed faces don't come in, and what to do (google-photos.md "People without a name"). */
+const val NamePeopleText = "Google Takeout exports only the people you have named in Google Photos: faces you haven't " +
+    "named leave no trace in the export, and most doesn't recognise faces itself. Open Google Photos, go to People, tap a " +
+    "face and add a name (you can pick one of your contacts). The next export brings every named person in, with their " +
+    "photos, places and links, and most suggests merging them with your contacts."
+
 const val GPhotosPrivacyText = "most reads only the photos' details (when, the city, the names you gave). It never copies " +
     "or uploads a photo, and downloads are read as they arrive, never saved."
 
@@ -214,6 +232,8 @@ fun GooglePhotosPage(api: Api) {
     var reload by remember { mutableStateOf(0) }
     var signIn by remember { mutableStateOf<GPhotosExport?>(null) }
     var confirmForget by remember { mutableStateOf(false) }
+    var settingUp by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val access by GPhotosHook.access.collectAsState()
     val folder by GPhotosHook.folder.collectAsState()
@@ -246,6 +266,25 @@ fun GooglePhotosPage(api: Api) {
                 }
             }
         }
+    }
+
+    if (GPhotosHook.openSetup != null) {
+        SettingsRow("Set up export", "Ask Google Takeout for a scheduled Google Photos export, step by step",
+            onClick = { settingUp = true })
+    }
+    if (settingUp) GPhotosSetupSheet(api, onDismiss = { settingUp = false })
+    // Name people (google-photos.md "People without a name"): Takeout carries only named people.
+    SettingsRow("Name people", "${s.stats.people} named so far. Faces you haven't named in Google Photos can't come in yet",
+        onClick = { naming = true })
+    if (naming) {
+        AlertDialog(onDismissRequest = { naming = false }, title = { Text("Name people in Google Photos") },
+            text = { Text(NamePeopleText) },
+            confirmButton = {
+                if (GPhotosHook.openGooglePhotosPeople != null) Button(onClick = { naming = false; GPhotosHook.openGooglePhotosPeople?.invoke() }) {
+                    Text("Open Google Photos → People")
+                }
+            },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text("Close") } })
     }
 
     SettingsHeader("Status")

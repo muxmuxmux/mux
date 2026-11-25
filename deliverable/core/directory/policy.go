@@ -48,6 +48,9 @@ var Policies = map[string]Policy{
 		MinChars: 2, Debounce: 400 * time.Millisecond, SearchMin: 10, SearchDay: 200, LookupDay: 50, DefaultMode: ModeWeekly},
 	"messenger": {MinChars: 3, Debounce: 900 * time.Millisecond, SearchMin: 4, SearchDay: 40, LookupDay: 20, DefaultMode: ModeOnDemand},
 	"linkedin":  {MinChars: 3, Debounce: time.Second, SearchMin: 3, SearchDay: 25, LookupDay: 10, DefaultMode: ModeOnDemand},
+	// Signal: no directory and no search; only single phone lookups by contact discovery, which
+	// Signal's servers meter per account (directory.md "Signal contact discovery").
+	"signal": {LookupDay: 10, LookupGap: 30 * time.Second, DefaultMode: ModeOnDemand},
 }
 
 // PolicyOf returns a network's policy; unknown networks get no directory and a strict search.

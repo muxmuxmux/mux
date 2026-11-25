@@ -120,7 +120,8 @@ of rules, applied in this order.
 | Otherwise (Balanced) | when due, at most one poll pass every 30 minutes | Screen off → polls at most every 30 min |
 
 A poll pass runs every poll that is due. GitHub's own timer waits for the next allowed pass the same
-way. A poll that waits runs on the next allowed pass; nothing is skipped.
+way. A poll that waits runs on the next allowed pass; nothing is skipped. The time of the last poll
+pass is kept, so a restart of `most` does not start a pass before the 30 minutes are up.
 
 ### Exact schedules
 
@@ -242,7 +243,9 @@ reads `battery.status` every 3 seconds, so it updates live.
    - Transcription and translation: only when asked, never in the background.
    - Suggested replies: computed only when a notification is posted or a chat is opened, the bank
      and its similar-message vectors updated once per sent message, and Rebuild only when asked or
-     once after the model's layout changes, on its own goroutine (see
+     once after the model's layout or embedder changes, on its own goroutine. The optional
+     language model downloads once, only on Wi-Fi, and is trimmed once; computing its vectors is a
+     table lookup, with no ML runtime (see
      [suggested-replies.md](suggested-replies.md#battery)).
 3. **Wake history:** the core keeps the last 200 wake-ups since it started, in memory only (never
    stored). Each shows the time, the trigger (alarm, connection check, screen on, network change,

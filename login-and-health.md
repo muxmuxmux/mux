@@ -210,6 +210,10 @@ network.
   the text colour, not a coloured button. Tapping an account opens its settings.
 - Networks without an account are listed compactly at the bottom under **Add a network**, one row
   each; tapping a row opens its sign-in methods.
+- **Google Photos** is a card of its own once its account exists, and **Google Photos (Takeout
+  exports)** under **Add a network** before that, which starts the guided export setup instead of a
+  sign-in; its account's line is the photo index in numbers, and tapping it opens the Google Photos
+  page (see [google-photos.md](google-photos.md#on-the-accounts-page)).
 - The Logs action stays in the top bar.
 - **Issues are shown inline, only when there is one.** There is no connection doctor entry or page.
   - An account in trouble (a red badge) shows its error text under its row, with the fix as a small
@@ -236,6 +240,7 @@ from the core's network list (each flow has `recommended` and `reason`):
 | Reddit | Browser | The only method; sign in on Reddit's own page |
 | Matrix | Password, with a username, Matrix ID or email; Single sign-on is listed second | Works on most servers; no username needed when the server accepts email |
 | Signal | Link as a device (QR code), the only method | Your number stays on your phone |
+| Google Messages | Google account, the only method | The only method Google accepts; you confirm with an emoji on your phone |
 | Discord | QR code; Browser is listed second and Token (advanced) last | No password typed here; you approve it in the Discord app |
 | X | Browser, the only method, then the X Chat passcode | Signs in on x.com itself; nothing to copy |
 | LINE | QR code; Email and password is listed second | No password typed here; you approve it in the LINE app |

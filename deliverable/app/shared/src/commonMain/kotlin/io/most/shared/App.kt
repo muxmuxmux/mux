@@ -72,9 +72,16 @@ sealed interface Screen {
     data object GraphSettings : Screen
     /** Graph's world map, centred on [query] (a city) when given (graph.md "Map"). */
     @Serializable
-    data class GraphMap(val query: String? = null) : Screen
+    /** The Map; with [photos] its Photos layer is on, filtered to [photoPerson] when set (google-photos.md). */
+    data class GraphMap(val query: String? = null, val photos: Boolean = false, val photoPerson: Long = 0, val photoPersonName: String = "") : Screen
     @Serializable
     data object GraphNetwork : Screen
+
+    /** The Google Photos people, from the rail (google-photos.md). */
+    data object GPhotosPeople : Screen
+
+    /** A person's photo timeline (google-photos.md "Photos with a person"). */
+    data class GPhotosTimeline(val personId: Long, val name: String) : Screen
     @Serializable
     data object Profiles : Screen
     @Serializable
@@ -125,6 +132,11 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
     androidx.compose.runtime.LaunchedEffect(api) { NetworkLogos.load(api) }
     // Google Photos exports: the hub chips, the import bars and Settings share one status.
     GPhotosStatusSync(api)
+    // The viewer's Show on map: the Map's Photos layer centred on the photo's place.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        GPhotosHook.showOnMap = { photo -> AppNavigation.request(NavRequest.PhotoMap(photo.city)) }
+        onDispose { GPhotosHook.showOnMap = null }
+    }
     // Notification taps arrive here whether the app was open, in the background or starting.
     androidx.compose.runtime.LaunchedEffect(Unit) {
         AppNavigation.requests.collect { r ->
@@ -167,6 +179,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                         when (v) {
                             RailView.Map -> push(Screen.GraphMap())
                             RailView.Network -> push(Screen.GraphNetwork)
+                            RailView.Photos -> push(Screen.GPhotosPeople)
                             RailView.SendLater -> push(Screen.Scheduled)
                             else -> {} // Inbox and the rail filters narrow the hub in place
                         }
@@ -197,6 +210,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onShare = { push(Screen.Connect(sharePersonId = it)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenMap = { push(Screen.GraphMap(it)) },
+                    onOpenPhotoMap = { city, id, name -> push(Screen.GraphMap(city, photos = true, photoPerson = id, photoPersonName = name)) },
+                    onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
@@ -251,7 +266,11 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { push(Screen.Person(it)) })
                 is Screen.GraphNetwork -> GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
-                is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query)
+                is Screen.GPhotosPeople -> GPhotosPeopleScreen(api, onBack = { pop() }, onOpen = { id, name -> push(Screen.GPhotosTimeline(id, name)) })
+                is Screen.GPhotosTimeline -> GPhotosTimelineScreen(api, s.personId, s.name, onBack = { pop() },
+                    onOpenProfile = { push(Screen.Profile(it)) })
+                is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query,
+                    photosOn = s.photos, photoPerson = s.photoPerson, photoPersonName = s.photoPersonName)
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() },
                     onNotifications = { push(settingsRouteScreen("notifications")) })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) },
@@ -283,14 +302,14 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
 
 @Composable
 fun MostTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val accent = Color(0xFF2E6B5E)
-    val scheme = if (dark) {
-        darkColorScheme(primary = Color(0xFF7FC8B6), secondary = Color(0xFF9CCFC2))
-    } else {
-        lightColorScheme(primary = accent, secondary = Color(0xFF4A7A70))
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
+    MaterialTheme(colorScheme = mostColorScheme(isSystemInDarkTheme()), content = content)
+}
+
+/** The app's colours, light or [dark]; notifications draw their letter avatars from it too. */
+fun mostColorScheme(dark: Boolean) = if (dark) {
+    darkColorScheme(primary = Color(0xFF7FC8B6), secondary = Color(0xFF9CCFC2))
+} else {
+    lightColorScheme(primary = Color(0xFF2E6B5E), secondary = Color(0xFF4A7A70))
 }
 
 /** A network's accent colour (NetworkSpecs.kt), grey for a source that is not a network. */

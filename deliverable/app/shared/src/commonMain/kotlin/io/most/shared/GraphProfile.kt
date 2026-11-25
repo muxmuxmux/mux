@@ -272,7 +272,7 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
     val density = LocalDensity.current
     val line = MaterialTheme.colorScheme.primary
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Text("Connections", style = MaterialTheme.typography.titleSmall)
+        if (LocalShowSectionTitle.current) Text("Connections", style = MaterialTheme.typography.titleSmall)
         // The same live picture as the Graph page: the person pinned in the middle, their links
         // around them; drag people to pull them about (graph.md "Connections").
         val forceNodes = remember(links, personId) {
@@ -281,7 +281,8 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
                 links.map { ForceNode(it.person.id, it.person.name, it.person.avatar, group = 1, weight = (it.weight / maxW).toFloat()) }
         }
         val forceLinks = remember(links, personId) { links.map { ForceLink(personId, it.person.id, it.weight.toFloat()) } }
-        ForceGraphView(api, forceNodes, forceLinks, Modifier.fillMaxWidth().height(300.dp), pinnedId = personId) { tapped ->
+        ForceGraphView(api, forceNodes, forceLinks, Modifier.fillMaxWidth().height(300.dp), pinnedId = personId,
+            pannable = false) { tapped ->
             links.firstOrNull { it.person.id == tapped.id }?.let { picked = it }
         }
         TextButton(onClick = {
@@ -300,6 +301,8 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
                     }
                     Text(l.line, style = MaterialTheme.typography.bodyMedium)
                     for (e in l.why) Text("· " + e.label, style = MaterialTheme.typography.bodySmall)
+                    // The photos both are tagged in (google-photos.md "Photos with a person").
+                    if (l.why.any { it.source == "gphotos" }) GPhotosPersonStrip(api, personId, name, other = l.person.id)
                 }
             },
             confirmButton = { TextButton(onClick = { picked = null; onOpenProfile(l.person.id) }) { Text("Open profile") } },

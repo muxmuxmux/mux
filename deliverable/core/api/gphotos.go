@@ -143,7 +143,15 @@ func (c *Core) gphotosWorker() {
 				c.graph.MainChanged()
 			}
 		}
+		// The Accounts page's Google Photos entry follows the index (google-photos.md).
+		if err := gphotos.EnsureAccount(c.ctx, c.Store); err == nil {
+			c.publishAccount(gphotos.AccountID)
+		}
 		evt := map[string]any{"type": "gphotos.changed"}
+		// The app matches the phone's photos again after every part read (google-photos.md "When").
+		if err == nil && p != nil {
+			evt["imported"] = true
+		}
 		if err == nil && p != nil && job.uri != "" && c.gphotosSettings().DeleteAfter {
 			evt["delete_uri"] = job.uri
 		}
@@ -191,6 +199,12 @@ func openImport(fd int, path, name string) (*os.File, error) {
 // download needs the user to sign in again, since its cookies lived only in memory; a folder part
 // is read again from the start at the next look. Reading again is idempotent.
 func (c *Core) recoverGPhotos() {
+	// An index read before the Accounts entry existed gets its account now.
+	if s, err := gphotos.IndexStats(c.ctx, c.Store); err == nil && s.Photos > 0 {
+		if gphotos.EnsureAccount(c.ctx, c.Store) == nil {
+			c.publishAccount(gphotos.AccountID)
+		}
+	}
 	n, err := gphotos.RecoverParts(c.ctx, c.Store, c.now())
 	if err != nil {
 		c.log.Warn().Err(err).Msg("Couldn't settle Google Photos parts")
@@ -388,6 +402,146 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		list, err := gphotos.Avatars(c.ctx, c.Store, p.PersonID)
 		return map[string]any{"photos": list}, ok, err
 
+	case "gphotos.person_photos":
+		p, err := parse[struct {
+			PersonID int64  `json:"person_id"`
+			Other    int64  `json:"other"`
+			Limit    int    `json:"limit"`
+			City     string `json:"city"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		var list []gphotos.PersonPhoto
+		var total int
+		if p.Other != 0 {
+			list, total, err = gphotos.SharedPhotos(c.ctx, c.Store, p.PersonID, p.Other, p.Limit)
+		} else {
+			list, total, err = gphotos.PersonPhotos(c.ctx, c.Store, p.PersonID, p.Limit, p.City)
+		}
+		return map[string]any{"photos": list, "total": total}, ok, err
+
+	case "devicephotos.sync":
+		// The phone's MediaStore IDs: gone ones leave the index, new ones are read next.
+		p, err := parse[struct {
+			IDs []string `json:"ids"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		fresh, removed, err := gphotos.DeviceSync(c.ctx, c.Store, p.IDs)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.log.Info().Int("items", len(p.IDs)).Int("new", len(fresh)).Int("removed", removed).Msg("Synced the phone's photos")
+		return map[string]any{"new": fresh}, ok, nil
+
+	case "devicephotos.add":
+		p, err := parse[struct {
+			Photos []gphotos.DevicePhoto `json:"photos"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		n, err := gphotos.DeviceAdd(c.ctx, c.Store, p.Photos, c.now())
+		if err != nil {
+			return nil, ok, err
+		}
+		total, geo, _ := gphotos.DeviceStats(c.ctx, c.Store)
+		// Counts only: never a place or a file name.
+		c.log.Info().Int("added", n).Int("indexed", total).Int("with_place", geo).Msg("Indexed the phone's photos")
+		return map[string]int{"added": n}, ok, nil
+
+	case "gphotos.suggestions":
+		p, err := parse[struct {
+			PersonID int64  `json:"person_id"`
+			URI      string `json:"uri"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		var list []gphotos.Suggestion
+		if p.URI != "" {
+			list, err = gphotos.SuggestionsFor(c.ctx, c.Store, p.URI, c.location())
+		} else {
+			list, err = gphotos.Suggestions(c.ctx, c.Store, p.PersonID, 30, c.location())
+		}
+		return map[string]any{"suggestions": list}, ok, err
+
+	case "gphotos.decide":
+		p, err := parse[struct {
+			URI      string `json:"uri"`
+			PersonID int64  `json:"person_id"`
+			Accept   bool   `json:"accept"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = gphotos.Decide(c.ctx, c.Store, p.URI, p.PersonID, p.Accept, c.now()); err != nil {
+			return nil, ok, err
+		}
+		c.publish(map[string]any{"type": "gphotos.changed"})
+		return map[string]bool{"ok": true}, ok, nil
+
+	case "gphotos.people":
+		p, err := parse[struct {
+			Sort string `json:"sort"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		list, err := gphotos.PhotoPeople(c.ctx, c.Store, p.Sort)
+		return map[string]any{"people": list}, ok, err
+
+	case "gphotos.map_photos":
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+			Since    int64 `json:"since"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		list, total, err := gphotos.MapPhotos(c.ctx, c.Store, p.PersonID, p.Since, 5000)
+		return map[string]any{"photos": list, "total": total}, ok, err
+
+	case "gphotos.faces_needed":
+		// People with a Google Photos name and no picture, with a phone photo where they are alone.
+		jobs, err := gphotos.FacesNeeded(c.ctx, c.Store, 20)
+		return map[string]any{"jobs": jobs}, ok, err
+
+	case "gphotos.set_face":
+		// A face the app cropped on the device becomes the Google Photos identity's picture.
+		p, err := parse[struct {
+			NativeID string `json:"native_id"`
+			Path     string `json:"path"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if c.blobs == nil {
+			return nil, ok, errors.New("no blob store")
+		}
+		hash, err := c.blobs.PutFile(p.Path)
+		if err != nil {
+			return nil, ok, err
+		}
+		set, err := gphotos.SetFace(c.ctx, c.Store, p.NativeID, string(c.blobs.URI(hash)))
+		if err != nil {
+			return nil, ok, err
+		}
+		if set {
+			c.markPeopleDirty()
+		}
+		return map[string]bool{"set": set}, ok, nil
+
+	case "gphotos.add":
+		// Accounts → Add a network → Google Photos: the account, before any export arrives.
+		if err := gphotos.EnsureAccount(c.ctx, c.Store); err != nil {
+			return nil, ok, err
+		}
+		c.publishAccount(gphotos.AccountID)
+		return map[string]bool{"ok": true}, ok, nil
+
 	case "gphotos.forget":
 		c.gphotos.mu.Lock()
 		if c.gphotos.cancel != nil {
@@ -398,6 +552,10 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		if err := gphotos.Forget(c.ctx, c.Store); err != nil {
 			return nil, ok, err
 		}
+		if err := gphotos.RemoveAccount(c.ctx, c.Store); err != nil {
+			return nil, ok, err
+		}
+		c.publish(map[string]any{"type": "account.removed", "account_id": gphotos.AccountID})
 		c.markPeopleDirty()
 		if c.graph != nil {
 			c.graph.MainChanged()

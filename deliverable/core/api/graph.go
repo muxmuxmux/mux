@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"most/core/graph"
@@ -504,6 +505,22 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		}
 		facts, err := c.graph.PersonFacts(ctx, p.PersonID)
 		return facts, ok, err
+
+	case "graph.photo_home":
+		// Accept or Not right on a person's city inferred from photos (google-photos.md).
+		p, err := parse[struct {
+			PersonID int64  `json:"person_id"`
+			City     string `json:"city"`
+			Accept   bool   `json:"accept"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.graph.SetPhotoHome(ctx, p.PersonID, p.City, p.Accept); err != nil {
+			return nil, ok, err
+		}
+		c.publish(map[string]any{"type": "graph.changed"})
+		return map[string]bool{"ok": true}, ok, nil
 	}
 	return nil, false, nil
 }
@@ -513,15 +530,7 @@ func (c *Core) fireGraph() {
 	if c.graph == nil {
 		return
 	}
-	notices, err := c.graph.DueBirthdays(c.ctx)
-	if err != nil {
-		c.log.Err(err).Msg("Graph failed to read today's birthdays")
-		return
-	}
-	for _, n := range notices {
-		c.publish(map[string]any{"type": "graph.notify", "key": n.Key, "person_id": n.PersonID, "title": n.Text,
-			"avatar": n.Avatar})
-	}
+	c.announceBirthdays()
 	c.fetchGraphFeeds()
 	c.pollGraphTelegram()
 	// The scanning sources read the next batch of stored items (graph.md "Facts from text"); one
@@ -538,6 +547,31 @@ func (c *Core) fireGraph() {
 				c.graphChanged()
 			}
 		}()
+	}
+}
+
+var birthdaysMu sync.Mutex
+
+// announceBirthdays publishes today's birthday notices, then marks the day: a stop in between
+// announces them at the next start (the app replaces a notice with the same key), never loses them.
+// The timer loop and the platform's alarm may both call it; one at a time announces each once.
+func (c *Core) announceBirthdays() {
+	birthdaysMu.Lock()
+	defer birthdaysMu.Unlock()
+	notices, day, err := c.graph.PendingBirthdays(c.ctx)
+	if err != nil {
+		c.log.Err(err).Msg("Graph failed to read today's birthdays")
+		return
+	}
+	if day == "" {
+		return
+	}
+	for _, n := range notices {
+		c.publish(map[string]any{"type": "graph.notify", "key": n.Key, "person_id": n.PersonID, "title": n.Text,
+			"avatar": n.Avatar})
+	}
+	if err = c.graph.MarkBirthdaysDone(c.ctx, day); err != nil {
+		c.log.Err(err).Msg("Graph failed to mark today's birthdays announced")
 	}
 }
 

@@ -1,5 +1,6 @@
 package io.most.shared
 
+import kotlinx.serialization.decodeFromString
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -209,5 +210,23 @@ class LiveUpdatesTest {
         assertEquals("Allowed", livePromotionText(LivePromotion.Allowed).first)
         assertEquals("Blocked", livePromotionText(LivePromotion.Blocked).first)
         assertEquals("Shown as ordinary ongoing notifications", livePromotionText(LivePromotion.NotAvailable).second)
+    }
+
+    @Test
+    fun theLargeIconIsTheChatsPicture() {
+        val pic = "mxc://most.local/mosaic1"
+        assertEquals(pic, liveUpdateFor(parcel.copy(avatar = pic), clock(), on, false)?.avatar)
+        assertEquals(pic, liveUpdateFor(flight.copy(avatar = pic), clock(nine + 2 * hour), on, false)?.avatar)
+        assertEquals("", liveUpdateFor(parcel, clock(), on, false)?.avatar, "no picture: the default icon")
+        assertEquals(pic, MostJson.decodeFromString<LiveEntry>("""{"conversation_id":3,"kind":"delivery","avatar":"$pic"}""").avatar)
+    }
+
+    @Test
+    fun aTrackingChatsTopBarShowsItsHubPicture() {
+        val pic = "mxc://most.local/mosaic1"
+        assertEquals(pic, chatHeaderPicture(Conversation(id = 3, network = TrackingNetwork, title = "Example Shop: Wool socks", avatar = pic)))
+        assertEquals("", chatHeaderPicture(Conversation(id = 3, network = TrackingNetwork, title = "Example Shop: Wool socks")),
+            "no picture: the same fallback as the hub row")
+        assertNull(chatHeaderPicture(Conversation(id = 4, network = "whatsapp", title = "Alice", avatar = pic)))
     }
 }

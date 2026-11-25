@@ -110,6 +110,11 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 #     onnx/decoder_model_quantized.onnx  59382346  12c04e64038937e2b51483e9b8cb378ee5be5bad0dbf206097ebe01e507ecc34
 #     source.spm                           790473  9129bf81ef9d5fcc1797ea3061e789dc5f9e5602786b0490238d207d4219e0f5
 #     vocab.json                          1548192  6ded021d39a6bd63339a045a0868f69d29aa8f3b6e53f43af2037246a5aeaca0
+# Suggested replies' language model (suggested-replies.md "Language model"), MIT, downloaded on
+# Wi-Fi when the user turns it on and checked by the core (replyLM in core/api/replymodel.go):
+#   huggingface.co/minishlab/blink-multilingual-64M @ a7198ef875b9a756b8b641ab064542f7408e50f3
+#     tokenizer.json        8277389  169193dd66d750ee493719971bb325ecd35347fe2145d1e7eb4b863f7b5a19c0
+#     model.safetensors   256000088  e5709f744dde2ccdff6799e608308765cb55f7ca9287f33f38bfe2d4a965b3d0
 # Runtimes (Maven): com.microsoft.onnxruntime:onnxruntime-android 1.32.0, com.google.mlkit:genai-prompt 1.0.0-beta4.
 
 # Network marks (apps.md "Network marks", NOTICE): Simple Icons, CC0 1.0, one-colour SVG paths turned

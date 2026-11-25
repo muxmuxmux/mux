@@ -23,6 +23,9 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -190,7 +193,9 @@ fun hasPhoneCalls(t: Thread): Boolean = PhoneNetwork in t.networks
  * [filter] narrow the hub in place; Map, Send later and Requests open their screens.
  */
 enum class RailView(val label: String, val filter: RailFilter? = null) {
-    Inbox("Inbox"), Drafts("Drafts", RailFilter.Drafts), Map("Map"), Network("Graph"), SendLater("Send later"),
+    Inbox("Inbox"), Drafts("Drafts", RailFilter.Drafts), Map("Map"), Network("Graph"),
+    /** The Google Photos people (google-photos.md "Photos with a person"), while there are any. */
+    Photos("Google Photos"), SendLater("Send later"),
     Snoozed("Snoozed", RailFilter.Snoozed), Archived("Archived", RailFilter.Archived), Muted("Muted", RailFilter.Muted),
     /** Requests (requests.md): shown while there is something in it. */
     Requests("Requests", RailFilter.Requests),
@@ -208,6 +213,8 @@ data class RailViewState(
     val requests: Boolean = false,
     /** Pending requests, the Requests entry's badge. */
     val requestCount: Int = 0,
+    /** Whether any Google Photos person exists. */
+    val photos: Boolean = false,
 )
 
 /** The rail's top entries that show now, in order (views.md "Channel rail"). */
@@ -216,6 +223,7 @@ fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
         RailView.Inbox, RailView.Archived, RailView.Muted -> true
         RailView.Drafts -> s.drafts > 0
         RailView.Map, RailView.Network -> s.graphOn
+        RailView.Photos -> s.photos
         RailView.SendLater -> s.scheduled > 0
         RailView.Snoozed -> s.snoozed > 0
         RailView.Requests -> s.requests
@@ -244,7 +252,7 @@ fun hubEmptyText(channel: RailChannel?, filter: HubFilter, query: String, hubEmp
 }
 
 /** What system Back does on the hub (views.md "Channel rail"). It never opens or closes the rail. */
-enum class HubBack { ExitEdit, ExitSearch, ToGroup, ToInbox, Exit }
+enum class HubBack { ExitEdit, CloseDrawer, ExitSearch, ToGroup, ToInbox, Exit }
 
 /**
  * The hub's Back order (views.md "Channel rail", "Search and filters"): the rail's edit mode, then
@@ -253,8 +261,10 @@ enum class HubBack { ExitEdit, ExitSearch, ToGroup, ToInbox, Exit }
  * and on Inbox Back leaves the app.
  */
 fun hubBack(searching: Boolean, searchClosable: Boolean, channel: RailChannel?,
-    parent: RailChannel? = null, editing: Boolean = false): HubBack = when {
+    parent: RailChannel? = null, editing: Boolean = false, drawer: Boolean = false): HubBack = when {
     editing -> HubBack.ExitEdit
+    // At labels the drawer covers part of the hub: Back closes it fully, like a tap on the scrim.
+    drawer -> HubBack.CloseDrawer
     searching || searchClosable -> HubBack.ExitSearch
     channel != null && parent != null -> HubBack.ToGroup
     channel != null -> HubBack.ToInbox
@@ -291,6 +301,9 @@ private val RailTile = 40.dp
 /** The channel rail's width: a tile with [RailGap] on each side (views.md "Channel rail"). */
 val RailWidth = RailTile + RailGap * 2
 
+/** The rail's labels stage: the wider drawer with names beside the icons (views.md "Channel rail"). */
+val RailLabelsWidth = 280.dp
+
 /** The compact rail's column: tightly packed tiles on the surface container colour. */
 @Composable
 fun RailColumn(content: @Composable ColumnScope.() -> Unit) {
@@ -306,7 +319,7 @@ fun RailColumn(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun RailDivider() {
     // No padding of its own: the column's gap sits on each side, like between two tiles.
-    Box(Modifier.width(32.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
 }
 
 /**
@@ -341,7 +354,9 @@ fun ChannelRail(
     /** The keys of the groups the user expanded (`hub.rail_expanded`). */
     expanded: Set<String> = emptySet(),
     onExpanded: (Set<String>) -> Unit = {},
-) {
+    /** How far the rail is into its labels stage: 0 icons only … 1 names beside every icon. */
+    labelFraction: Float = 0f,
+) = CompositionLocalProvider(LocalRailLabels provides labelFraction) {
     val sections = railSections(railViews(views), channels, labels, layout)
     val editing = edit.editing
     val reduced = rememberReducedMotion()
@@ -354,10 +369,11 @@ fun ChannelRail(
         RailEntry(c.label, c.network.ifBlank { null }, selected?.key == c.key, unread(c), color = c.color,
             icon = railChannelIcon(c), tag = c.tag ?: c.labelId?.let { c.label.take(RailTagLength).trimEnd() },
             modifier = modifier, onLongClick = enterEdit, eye = eyeKey?.let(::eye), rotation = wiggle,
-            enabled = !editing, small = member) { onPick(c) }
+            enabled = !editing, small = member, slot = if (member) RailMemberSlot else RailWidth) { onPick(c) }
     }
     Column(
-        Modifier.fillMaxHeight().width(RailWidth).background(MaterialTheme.colorScheme.surfaceContainer)
+        // As wide as its stage: the icon rail, or the drawer with names.
+        Modifier.fillMaxHeight().fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
             .statusBarsPadding().navigationBarsPadding().padding(vertical = RailGap),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(RailGap),
@@ -405,7 +421,7 @@ fun ChannelRail(
                     val shown = key in openKeys
                     RailGroupBox(shown, reduced, mod.padding(top = if (key == groupKeys.first()) 0.dp else RailGroupSpace)) {
                         RailEntry(g.entry.label, null, selected?.key == g.entry.key, unread(g.entry), icon = railGroupIcon(g.group),
-                            tag = g.entry.label, onLongClick = enterEdit, eye = eye(key), rotation = wiggle, header = shown) {
+                            tag = g.entry.label, onLongClick = enterEdit, eye = eye(key), rotation = wiggle, header = shown, slot = RailTile + RailGap) {
                             val tap = tapRailGroup(g, expanded, selected, sections.groups, editing)
                             onExpanded(tap.expanded)
                             tap.pick?.let(onPick)
@@ -466,6 +482,9 @@ private val RailGroupSpace = 4.dp
 /** A member's tile inside an expanded group: smaller than a header's (views.md "Channel rail"). */
 private val RailMemberTile = 32.dp
 
+/** The width a member's tile is centred in: the group's container less the guide line's indent. */
+private val RailMemberSlot = RailTile + RailGap - 6.dp
+
 /**
  * A group on the rail (views.md "Channel rail"): while [open], its header and members share a softly
  * tinted container with a thin outline, so they read as one unit; folded, it is just the header.
@@ -477,7 +496,7 @@ private fun RailGroupBox(open: Boolean, reduced: Boolean, modifier: Modifier, co
     val shape = RoundedCornerShape(16.dp)
     val colors = MaterialTheme.colorScheme
     Column(
-        modifier.width(RailTile + RailGap)
+        modifier.padding(horizontal = RailGap / 2).fillMaxWidth()
             .background(colors.primary.copy(alpha = 0.07f * t), shape)
             .border(1.dp, colors.outlineVariant.copy(alpha = t), shape)
             .padding(vertical = (RailGap / 2) * t),
@@ -570,6 +589,7 @@ fun railViewIcon(v: RailView): ImageVector = when (v) {
     RailView.Drafts -> Glyphs.Compose
     RailView.Map -> MapGlyph
     RailView.Network -> NetworkGlyph
+    RailView.Photos -> Glyphs.Contact
     RailView.SendLater -> Glyphs.Clock
     RailView.Snoozed -> Glyphs.Snooze
     RailView.Archived -> Glyphs.Archive
@@ -593,11 +613,13 @@ class RailEye(val hidden: Boolean, val onToggle: () -> Unit)
 fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, color: String? = null,
     icon: ImageVector? = null, tag: String? = null, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null,
     eye: RailEye? = null, rotation: Float = 0f, dim: Boolean = false, enabled: Boolean = true,
-    header: Boolean? = null, small: Boolean = false, onClick: () -> Unit) {
+    header: Boolean? = null, small: Boolean = false, slot: Dp = RailWidth, onClick: () -> Unit) {
     val tile = if (small) RailMemberTile else RailTile
     val glyph = if (small) 18 else 22
     val corner = RoundedCornerShape(if (small) 10.dp else 12.dp)
-    Column(
+    // At the labels stage the name fades in beside the tile (views.md "Channel rail").
+    val names = railNamesAlpha(LocalRailLabels.current)
+    Row(
         modifier.fillMaxWidth()
             .combinedClickable(onClick = { if (enabled) onClick() }, onLongClick = onLongClick)
             .semantics(mergeDescendants = true) {
@@ -605,8 +627,9 @@ fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, c
                 if (header != null) stateDescription = if (header) "Expanded" else "Collapsed"
             }
             .graphicsLayer { rotationZ = rotation; alpha = if (dim) 0.45f else 1f },
-        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+    Column(Modifier.width(slot), horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
             if (icon == null && color == null && network != null && NetworkLogos.colour) {
                 // The colour icons: the tile itself takes the brand colour, a ring marks the selected one.
@@ -643,7 +666,21 @@ fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, c
                 modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp))
         }
     }
+    if (names > 0f) {
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = if (small) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+            fontWeight = if (header != null) FontWeight.SemiBold else null,
+            color = if (header != null || selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).padding(end = RailGap).graphicsLayer { alpha = names })
+    }
+    }
 }
+
+/** How far the rail is into its labels stage, 0 at icons … 1 fully widened (views.md "Channel rail"). */
+val LocalRailLabels = compositionLocalOf { 0f }
+
+/** The names' opacity for the labels stage's [fraction]: they fade in over the second half of the widening. */
+fun railNamesAlpha(fraction: Float): Float = ((fraction - 0.3f) / 0.7f).coerceIn(0f, 1f)
 
 /** A group header's chevron: down while folded, up while [open], in the quiet badge's pill. */
 @Composable

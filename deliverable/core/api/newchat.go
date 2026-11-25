@@ -40,6 +40,8 @@ type NetworkChatCaps struct {
 	GroupMaxMembers   int  `json:"group_max_members,omitempty"`
 	GroupNameRequired bool `json:"group_name_required,omitempty"`
 	GroupNameMaxLen   int  `json:"group_name_max_len,omitempty"`
+	// Accounts is what each logged-in account can do, so the user can pick which one starts a chat.
+	Accounts []AccountChatCaps `json:"accounts,omitempty"`
 }
 
 func networkDisplayName(network string) string {
@@ -71,6 +73,21 @@ func networkDisplayName(network string) string {
 // chatLogin returns a logged-in bridgev2 login of a network: the one of accountID when given and
 // logged in, otherwise the first logged-in one by login ID.
 func (c *Core) chatLogin(network, accountID string) (*bridgeHandle, *bridgev2.UserLogin, error) {
+	h, logins, err := c.chatLogins(network)
+	if err != nil {
+		return h, nil, err
+	}
+	for _, l := range logins {
+		if accountID != "" && localmx.AccountID(network, l.ID) == accountID {
+			return h, l, nil
+		}
+	}
+	return h, logins[0], nil
+}
+
+// chatLogins returns a network's running bridge and every logged-in login, by login ID, or why
+// there is none.
+func (c *Core) chatLogins(network string) (*bridgeHandle, []*bridgev2.UserLogin, error) {
 	name := networkDisplayName(network)
 	h, err := c.bridge(network)
 	if err != nil {
@@ -86,44 +103,52 @@ func (c *Core) chatLogin(network, accountID string) (*bridgeHandle, *bridgev2.Us
 	if err != nil {
 		return nil, nil, err
 	}
-	logins := user.GetUserLogins()
-	sort.Slice(logins, func(i, j int) bool { return logins[i].ID < logins[j].ID })
-	var first *bridgev2.UserLogin
-	for _, l := range logins {
-		if l.Client == nil || !l.Client.IsLoggedIn() {
-			continue
-		}
-		if accountID != "" && localmx.AccountID(network, l.ID) == accountID {
-			return h, l, nil
-		}
-		if first == nil {
-			first = l
+	all := user.GetUserLogins()
+	sort.Slice(all, func(i, j int) bool { return all[i].ID < all[j].ID })
+	var logins []*bridgev2.UserLogin
+	for _, l := range all {
+		if l.Client != nil && l.Client.IsLoggedIn() {
+			logins = append(logins, l)
 		}
 	}
-	if first == nil {
+	if len(logins) == 0 {
 		return h, nil, fmt.Errorf("Not logged in to %s", name)
 	}
-	return h, first, nil
+	return h, logins, nil
 }
 
-// chatCaps answers what a network can do for new conversations.
+// AccountChatCaps is what one logged-in account of a network can do for new conversations.
+type AccountChatCaps struct {
+	AccountID   string `json:"account_id"`
+	StartChat   bool   `json:"start_chat"`
+	CreateGroup bool   `json:"create_group"`
+}
+
+// chatCaps answers what a network can do for new conversations, merged across every logged-in
+// account (views.md "New conversation"): it can start a chat or create a group when any account
+// can, and AccountID is the first account that can start chats.
 func (c *Core) chatCaps(network string) *NetworkChatCaps {
 	caps := &NetworkChatCaps{Network: network, DisplayName: networkDisplayName(network)}
-	h, login, err := c.chatLogin(network, "")
+	h, logins, err := c.chatLogins(network)
 	if err != nil {
 		caps.StartReason, caps.GroupReason = err.Error(), err.Error()
 		return caps
 	}
-	caps.AccountID = localmx.AccountID(network, login.ID)
 	prov := h.br.Network.GetCapabilities().Provisioning
-	if _, ok := login.Client.(bridgev2.IdentifierResolvingNetworkAPI); ok && prov.ResolveIdentifier.CreateDM {
-		caps.StartChat = true
-	} else {
-		caps.StartReason = fmt.Sprintf("%s can't start new chats from most", caps.DisplayName)
-	}
 	group, hasGroup := prov.GroupCreation["group"]
-	if _, ok := login.Client.(bridgev2.GroupCreatingNetworkAPI); ok && hasGroup {
-		caps.CreateGroup = true
+	var accounts []AccountChatCaps
+	for _, l := range logins {
+		ac := AccountChatCaps{AccountID: localmx.AccountID(network, l.ID)}
+		if _, ok := l.Client.(bridgev2.IdentifierResolvingNetworkAPI); ok && prov.ResolveIdentifier.CreateDM {
+			ac.StartChat = true
+		}
+		if _, ok := l.Client.(bridgev2.GroupCreatingNetworkAPI); ok && hasGroup {
+			ac.CreateGroup = true
+		}
+		accounts = append(accounts, ac)
+	}
+	mergeChatCaps(caps, accounts)
+	if caps.CreateGroup {
 		caps.GroupMinMembers = max(group.Participants.MinLength, 1)
 		caps.GroupMaxMembers = group.Participants.MaxLength
 		caps.GroupNameRequired = group.Name.Required
@@ -134,6 +159,42 @@ func (c *Core) chatCaps(network string) *NetworkChatCaps {
 		caps.GroupReason = fmt.Sprintf("%s can't create groups from most", caps.DisplayName)
 	}
 	return caps
+}
+
+// mergeChatCaps sets a network's capabilities from its accounts' (in login ID order): any account
+// that can start a chat or create a group makes the network able to, and AccountID is the first
+// account that can start chats, else the first account.
+func mergeChatCaps(caps *NetworkChatCaps, accounts []AccountChatCaps) {
+	caps.Accounts = accounts
+	for _, ac := range accounts {
+		if ac.StartChat && !caps.StartChat {
+			caps.StartChat, caps.AccountID = true, ac.AccountID
+		}
+		caps.CreateGroup = caps.CreateGroup || ac.CreateGroup
+	}
+	if caps.AccountID == "" && len(accounts) > 0 {
+		caps.AccountID = accounts[0].AccountID
+	}
+	if !caps.StartChat {
+		caps.StartReason = fmt.Sprintf("%s can't start new chats from most", caps.DisplayName)
+	}
+}
+
+// startAccounts lists the accounts of caps that can start a chat, those that already know the
+// identity first (directory.md "Provenance"), then by account ID.
+func startAccounts(caps *NetworkChatCaps, ii *people.IdentityInfo) []string {
+	knows := map[string]bool{}
+	for _, s := range ii.Sources {
+		knows[s.AccountID] = true
+	}
+	var out []string
+	for _, ac := range caps.Accounts {
+		if ac.StartChat {
+			out = append(out, ac.AccountID)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return knows[out[i]] && !knows[out[j]] })
+	return out
 }
 
 // allChatCaps lists the capabilities of every chat network linked into the core.
@@ -215,12 +276,19 @@ func (c *Core) newChatOptions(d *people.PersonDetail) []*NewChatOption {
 		if opt.Available && network == "gmessages" && len(ii.Phones) == 0 {
 			opt.Available, opt.Reason = false, "No phone number for this contact on Messages"
 		}
-		if opt.Available {
-			if h, login, err := c.chatLogin(network, opt.AccountID); err == nil {
-				opt.Media = c.dmMediaOf(h, login)
-			}
+		if !opt.Available {
+			out = append(out, opt)
+			continue
 		}
-		out = append(out, opt)
+		// One option per account that can start the chat, so the user picks which one does.
+		for _, accountID := range startAccounts(caps, ii) {
+			o := *opt
+			o.AccountID = accountID
+			if h, login, err := c.chatLogin(network, accountID); err == nil {
+				o.Media = c.dmMediaOf(h, login)
+			}
+			out = append(out, &o)
+		}
 	}
 	return out
 }
