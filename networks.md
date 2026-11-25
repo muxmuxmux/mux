@@ -77,6 +77,7 @@ the step is forgotten.
 | Requests that are room invitations the user answers by joining or leaving (Google Chat spaces) | `Network.InvitesAsRequests`, and `BridgeMatrixLeave` in its `AdjustBridge` | `localmx` `TestInvitedRoomIsARequest`, `TestGoogleChatInvitesAreRequests` |
 | Call option: a link that opens the chat to call from | `CallOptions.kt` (`chatCallApps`, `chatLinkCallApps`), `views.md` "Call" | `NetworkSpecsTest.callOptionsFollowTheSpecs`, `CallOptionsTest` |
 | Starting chats with several accounts | `api/newchat.go` (`chatCaps`, `startAccounts`) | `TestChatCapsAcrossAccounts` |
+| Supports export import: record what the provider offers and whether the import is supported when adding the network | [Data exports](data-exports.md), [network catalogue](plan/networks-catalogue.md) | review |
 | Directory: listing, search, identifier lookup | `api/directorytargets.go` (`resolvable`, `noSearch`), `directory/policy.go` | `directory_test.go` |
 | Edits: an age limit the connector doesn't report | `api/messages.go` `editPolicy` | `editcaps_test.go` |
 | Secrets in logs: the network's cookie and token names (Meta, Google, LinkedIn, X, Slack, Reddit and GitHub are covered) | `api/redact.go` | `redact_test.go` `TestRedactNetworkSecrets` |

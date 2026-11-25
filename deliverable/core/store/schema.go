@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 30
+const schemaVersion = 31
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -714,6 +714,21 @@ CREATE TABLE IF NOT EXISTS most_unsubscribe (
 	// Photos photo. An index only, IF NOT EXISTS, so it may be renumbered at merge.
 	`
 CREATE INDEX IF NOT EXISTS most_gphotos_photo_local_uri_idx ON most_gphotos_photo(local_uri);
+`,
+	// v31: keep existing file imports and their IDs, while treating them as directory people.
+	`
+UPDATE most_identity
+	SET extra = json_set(extra, '$.dir', '1')
+	WHERE network IN ('` + LinkedInExportNetwork + `', '` + FacebookExportNetwork + `');
+UPDATE most_identity_source
+	SET origin = 'directory', relation = CASE WHEN account_id = '` + LinkedInExportNetwork + `:device'
+		THEN 'connection' ELSE 'friend' END
+	WHERE origin = 'card' AND account_id IN ('` + LinkedInExportNetwork + `:device', '` + FacebookExportNetwork + `:device');
+INSERT OR REPLACE INTO most_source_state (account_id, key, value)
+	SELECT a.id, 'file_import', json_object('people', COUNT(s.identity_id), 'at', a.updated_ts)
+	FROM most_account a LEFT JOIN most_identity_source s ON s.account_id = a.id AND s.origin = 'directory'
+	WHERE a.id IN ('` + LinkedInExportNetwork + `:device', '` + FacebookExportNetwork + `:device')
+	GROUP BY a.id;
 `,
 }
 

@@ -82,8 +82,8 @@ only for merge suggestions, never for auto-merge.
 
 Each chat account's own contact list (WhatsApp's synced address book, Telegram contacts, Google
 Messages' phone contacts, Slack workspace members) and the user's own LinkedIn and Facebook exports
-are imported as described in [directory.md](directory.md). An export is stored as contact cards, on
-the contacts networks `linkedinexport` and `fbexport`.
+are imported as described in [directory.md](directory.md). Each export supplies directory people
+with provenance from the import, and leaves the user's address book alone. See [Data exports](data-exports.md).
 
 ## Google Photos names
 

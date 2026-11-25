@@ -121,9 +121,24 @@ func (s *Store) ImportIdentities(ctx context.Context, accountID, origin string, 
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	ids, changed, err := importIdentities(ctx, tx, accountID, origin, gen, entries, false)
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	if changed {
+		s.identityChanged(ids[0])
+	}
+	return ids, nil
+}
+
+func importIdentities(ctx context.Context, tx *sql.Tx, accountID, origin string, gen int64, entries []DirectoryEntry, replace bool) ([]int64, bool, error) {
 	ids := make([]int64, len(entries))
 	// changed is true when anything grouping reads changed: a new identity, name, avatar, key or
 	// provenance row. Only then is people grouping recomputed, once for the page.
+	var err error
 	changed := false
 	affected := func(res sql.Result, err error) error {
 		if err == nil {
@@ -140,25 +155,39 @@ func (s *Store) ImportIdentities(ctx context.Context, accountID, origin string, 
 		}
 		// "dir" marks an identity a directory created, which CollectOrphanIdentities may remove.
 		if err = affected(tx.ExecContext(ctx, `INSERT INTO most_identity (network, native_id, mxid, extra) VALUES (?, ?, ?, '{"dir":"1"}') ON CONFLICT DO NOTHING`, e.Network, e.NativeID, mx)); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		var id int64
 		var curName, curExtra string
 		if err = tx.QueryRowContext(ctx, `SELECT id, display_name, extra FROM most_identity WHERE network = ? AND native_id = ?`, e.Network, e.NativeID).Scan(&id, &curName, &curExtra); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		ids[i] = id
-		if e.Name != "" && curName == "" {
+		if e.Name != "" && (curName == "" || replace && curName != e.Name) {
 			if err = affected(tx.ExecContext(ctx, `UPDATE most_identity SET display_name = ? WHERE id = ?`, e.Name, id)); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 		}
 		if e.Avatar != "" {
 			if err = affected(tx.ExecContext(ctx, `UPDATE most_identity SET avatar = ? WHERE id = ? AND avatar = ''`, e.Avatar, id)); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 		}
-		if len(e.Extra) > 0 {
+		if replace {
+			extra := map[string]string{"dir": "1"}
+			for k, v := range e.Extra {
+				extra[k] = v
+			}
+			raw, _ := json.Marshal(extra)
+			if curExtra != string(raw) {
+				if err = affected(tx.ExecContext(ctx, `UPDATE most_identity SET extra = ? WHERE id = ?`, string(raw), id)); err != nil {
+					return nil, false, err
+				}
+			}
+			if err = affected(tx.ExecContext(ctx, `DELETE FROM most_identity_key WHERE identity_id = ?`, id)); err != nil {
+				return nil, false, err
+			}
+		} else if len(e.Extra) > 0 {
 			merged := map[string]string{}
 			_ = json.Unmarshal([]byte(curExtra), &merged)
 			changed := false
@@ -170,34 +199,28 @@ func (s *Store) ImportIdentities(ctx context.Context, accountID, origin string, 
 			if changed {
 				raw, _ := json.Marshal(merged)
 				if _, err = tx.ExecContext(ctx, `UPDATE most_identity SET extra = ? WHERE id = ?`, string(raw), id); err != nil {
-					return nil, err
+					return nil, false, err
 				}
 			}
 		}
 		for _, k := range e.Keys {
 			if err = affected(tx.ExecContext(ctx, `INSERT INTO most_identity_key (identity_id, type, value) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, id, k[0], k[1])); err != nil {
-				return nil, err
+				return nil, false, err
 			}
 		}
 		var known int
 		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity_source WHERE identity_id = ? AND account_id = ? AND origin = ? AND (relation = ? OR ? = '')`,
 			id, accountID, origin, e.Relation, e.Relation).Scan(&known); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if known == 0 {
 			changed = true
 		}
 		if err = addIdentitySource(ctx, tx, id, accountID, origin, e.Relation, gen); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
-	if err = tx.Commit(); err != nil {
-		return nil, err
-	}
-	if changed {
-		s.identityChanged(ids[0])
-	}
-	return ids, nil
+	return ids, changed, nil
 }
 
 // FinishDirectoryPass removes the account's directory rows that the finished pass gen did not see,

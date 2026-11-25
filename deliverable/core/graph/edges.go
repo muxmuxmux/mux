@@ -740,7 +740,7 @@ type networkCache struct {
 const UnlinkedCircle = -1
 
 // addressBooks are identity networks that are not ways to reach someone.
-var addressBooks = map[string]bool{"androidcontacts": true, "maccontacts": true, "fbexport": true, "linkedinexport": true}
+var addressBooks = map[string]bool{"androidcontacts": true, "maccontacts": true}
 
 // Network is the whole graph for the Graph page: everyone with a link (or the [limit] most
 // connected, limit > 0) and every link between them, each person tagged with their circle and what

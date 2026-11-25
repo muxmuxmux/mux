@@ -188,6 +188,7 @@ data class LoginStep(
 @Serializable
 data class LoginStepResponse(
     val loginId: String = "",
+    val accountId: String = "",
     val network: String = "",
     val step: LoginStep? = null,
     val qrPng: String = "",

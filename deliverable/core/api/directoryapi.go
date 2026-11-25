@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -269,34 +267,62 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 
 	case "directory.import":
 		p, err := parse[struct {
-			Kind string `json:"kind"`
-			Path string `json:"path"`
+			AccountID string `json:"account_id"`
+			FD        int    `json:"fd"`
+			Path      string `json:"path"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		data, err := os.ReadFile(p.Path)
-		if err != nil {
-			return nil, ok, fmt.Errorf("couldn't read the file: %w", err)
-		}
-		res, err := fileimport.Import(c.ctx, c.Store, p.Kind, data)
+		kind, err := c.fileImportKind(p.AccountID)
 		if err != nil {
 			return nil, ok, err
 		}
-		c.markPeopleDirty()
-		c.publish(map[string]any{"type": "account.changed"})
+		if p.AccountID == legacyFileImportID(kind) {
+			return nil, ok, errors.New("Pick a LinkedIn or Messenger account for this import")
+		}
+		file, err := openImport(p.FD, p.Path, "directory-export")
+		if err != nil {
+			return nil, ok, err
+		}
+		defer file.Close()
+		records, err := fileimport.Read(file, kind)
+		if err != nil {
+			// Parser errors can contain field contents. Report a generic error to the client.
+			return nil, ok, errors.New("Couldn't read this export. Pick the provider's ZIP or the extracted connections or friends file")
+		}
+		res, err := fileimport.Import(c.ctx, c.Store, kind, p.AccountID, records)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.fileImportChanged(p.AccountID)
 		return res, ok, nil
 
-	case "directory.remove_import":
+	case "directory.import_status", "directory.remove_import":
 		p, err := parse[struct {
-			Kind string `json:"kind"`
+			AccountID string `json:"account_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		res, err := fileimport.Remove(c.ctx, c.Store, p.Kind)
+		kind, err := c.fileImportKind(p.AccountID)
+		if err != nil {
+			return nil, ok, err
+		}
+		id := store.FileImportAccountID(p.AccountID)
+		if p.AccountID == legacyFileImportID(kind) {
+			id = p.AccountID
+		}
+		if method == "directory.import_status" {
+			res, err := c.Store.FileImportStatus(c.ctx, id)
+			return res, ok, err
+		}
+		res, err := c.Store.ReplaceFileImport(c.ctx, p.AccountID, nil)
 		if err == nil {
-			c.markPeopleDirty()
+			if id == p.AccountID {
+				c.publish(map[string]any{"type": "account.removed", "account_id": id})
+			}
+			c.fileImportChanged(p.AccountID)
 		}
 		return res, ok, err
 
@@ -317,6 +343,36 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		return map[string]bool{"on": p.On}, ok, c.Store.SetPref(c.ctx, livePrefScope, livePrefKey, v)
 	}
 	return nil, false, nil
+}
+
+func (c *Core) fileImportKind(accountID string) (string, error) {
+	a, err := c.Store.GetAccount(c.ctx, accountID)
+	if err != nil {
+		return "", err
+	}
+	if a != nil {
+		switch a.Network {
+		case "linkedin", store.LinkedInExportNetwork:
+			return fileimport.LinkedIn, nil
+		case "messenger", store.FacebookExportNetwork:
+			return fileimport.Facebook, nil
+		}
+	}
+	return "", errors.New("This account does not support file imports")
+}
+
+func legacyFileImportID(kind string) string {
+	network, _, _ := fileimport.NetworkOf(kind)
+	return network + ":device"
+}
+
+func (c *Core) fileImportChanged(accountID string) {
+	c.markPeopleDirty()
+	if c.graph != nil {
+		c.graph.MainChanged()
+		c.graphChanged()
+	}
+	c.publish(map[string]any{"type": "directory.import_changed", "account_id": accountID})
 }
 
 // refreshPerson re-reads a person's identities on their networks (directory.md "Triggers"): at

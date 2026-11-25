@@ -1,0 +1,136 @@
+package io.most.shared
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+@Serializable
+internal data class FileImportStatus(val people: Int = 0, val at: Long = 0) {
+    fun label(): String = if (at == 0L) "Set up import"
+        else "$people ${if (people == 1) "person" else "people"} · " + friendlyTime(at, MinuteClock.now)
+}
+
+internal fun fileImportNetwork(network: String): String? = when (network) {
+    "linkedin", "linkedinexport" -> "linkedin"
+    "messenger", "fbexport" -> "messenger"
+    else -> null
+}
+
+internal fun isLegacyFileImport(network: String): Boolean = network == "fbexport" || network == "linkedinexport"
+
+@Composable
+internal expect fun rememberExportPicker(onPick: suspend (Int) -> Unit, onError: (String) -> Unit): () -> Unit
+
+private suspend fun Api.fileImportStatus(id: String): FileImportStatus =
+    client.request("directory.import_status", buildJsonObject { put("account_id", id) })
+
+@Composable
+internal fun FileImportRow(api: Api, owner: Account, network: String, onOpen: () -> Unit) {
+    var status by remember(owner.id) { mutableStateOf<FileImportStatus?>(null) }
+    LaunchedEffect(api, owner.id) {
+        suspend fun load() {
+            status = try { api.fileImportStatus(owner.id) } catch (e: Exception) { e.rethrowCancellation(); null }
+        }
+        load()
+        api.client.events.collect { if (it.type() == "directory.import_changed") load() }
+    }
+    val title = if (isLegacyFileImport(owner.network)) "Earlier ${networkLabel(network)} Import" else "${networkLabel(network)} Import"
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onOpen).padding(start = 32.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        NetworkIcon(network, 20)
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(listOfNotNull(owner.remoteName.takeIf { !isLegacyFileImport(owner.network) && it.isNotBlank() }, status?.label()).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(SettingsGlyphs.Chevron, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+internal fun FileImportPanel(api: Api, accountId: String, network: String, onDone: () -> Unit,
+    legacy: Boolean = false, firstRun: Boolean = false) {
+    var status by remember(accountId) { mutableStateOf(FileImportStatus()) }
+    var error by remember(accountId) { mutableStateOf<String?>(null) }
+    var busy by remember(accountId) { mutableStateOf(false) }
+    var forgetting by remember(accountId) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(accountId) {
+        try { status = api.fileImportStatus(accountId) } catch (e: Exception) { e.rethrowCancellation(); error = "Couldn't read import status" }
+    }
+    val pick = rememberExportPicker(onPick = { fd ->
+        busy = true
+        error = null
+        try {
+            status = api.client.request("directory.import", buildJsonObject { put("account_id", accountId); put("fd", fd) })
+        } finally {
+            busy = false
+        }
+    }, onError = { error = it })
+    val linkedin = network == "linkedin"
+    val title = "${networkLabel(network)} Import"
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        if (legacy) {
+            Text("This import was saved before imports belonged to individual accounts.")
+        } else if (linkedin) {
+            Text("In LinkedIn, open Settings › Data privacy › Get a copy of your data and choose Connections. Pick the downloaded ZIP or Connections.csv.")
+        } else {
+            Text("In Facebook, open Accounts Center › Your information and permissions › Export your information. Choose Friends and followers, then JSON. Pick the ZIP or your_friends.json.")
+        }
+        if (status.at > 0L) Text(status.label(), style = MaterialTheme.typography.bodySmall)
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!legacy) Button(onClick = pick, enabled = !busy) { Text(if (busy) "Reading…" else "Choose file") }
+            if (!firstRun && status.at > 0L) TextButton(onClick = { forgetting = true }, enabled = !busy) { Text("Forget") }
+            TextButton(onClick = onDone, enabled = !busy) { Text(if (firstRun && status.at == 0L) "Skip" else "Done") }
+        }
+    }
+    if (forgetting) AlertDialog(
+        onDismissRequest = { forgetting = false },
+        title = { Text("Forget this import?") },
+        text = { Text("Imported people and facts will be removed. Your chats stay here.") },
+        confirmButton = { TextButton(onClick = {
+            forgetting = false
+            busy = true
+            error = null
+            scope.launch {
+                try {
+                    status = api.client.request("directory.remove_import", buildJsonObject { put("account_id", accountId) })
+                    if (legacy) onDone()
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    error = "Couldn't forget this import"
+                } finally {
+                    busy = false
+                }
+            }
+        }) { Text("Forget") } },
+        dismissButton = { TextButton(onClick = { forgetting = false }) { Text("Cancel") } },
+    )
+}

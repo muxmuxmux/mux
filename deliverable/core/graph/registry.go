@@ -34,9 +34,10 @@ type Source struct {
 
 // Source IDs.
 const (
-	SourceContacts = "androidcontacts"
-	SourceCalendar = "calendar"
-	SourceHistory  = "history"
+	SourceContacts    = "androidcontacts"
+	SourceCalendar    = "calendar"
+	SourceHistory     = "history"
+	SourceFileExports = "file_exports"
 	// SourceGitHub is the GitHub people pass (github.md "People from GitHub"): its state lives in
 	// each GitHub account's source state in most.db, which Graph reads.
 	SourceGitHub = "github.people"
@@ -57,6 +58,10 @@ var Sources = []Source{
 		Gives: "Co-contributors and teammates with their profiles and pictures, and links between them.",
 		Class: "green", Handling: "ingest", Hosts: []string{"api.github.com", "avatars.githubusercontent.com"}, Needs: "GitHub, through a signed-in account",
 		DefaultOn: true, Stored: true},
+	{ID: SourceFileExports, Name: "Account data exports", Group: "Contacts and calendar",
+		Reads: "The connection dates and work details in LinkedIn imports, and friendship dates in Messenger imports.",
+		Gives: "Relationship dates and work details on profiles.",
+		Class: "green", Handling: "ingest", Hosts: []string{}, Needs: "A file imported through Accounts", DefaultOn: true},
 	{ID: SourceHistory, Name: "Conversation rhythm", Group: "Your messages and mail",
 		Reads: "When you and each person talked, and who wrote last. Only times and directions, never what was said.",
 		Gives: "Reconnect: people you are drifting apart from.",
@@ -87,10 +92,11 @@ type Predicate struct {
 
 // Predicate IDs.
 const (
-	PredBornOn        = "born_on"
-	PredAnniversaryOn = "anniversary_on"
-	PredLivesAt       = "lives_at"
-	PredWorksAt       = "works_at"
+	PredBornOn         = "born_on"
+	PredAnniversaryOn  = "anniversary_on"
+	PredLivesAt        = "lives_at"
+	PredWorksAt        = "works_at"
+	PredConnectedSince = "connected_since"
 )
 
 // Predicates is the predicate registry.
@@ -98,7 +104,8 @@ var Predicates = []Predicate{
 	{ID: PredBornOn, Label: "Birthday", Sensitivity: "normal", Trust: []string{"user", SourceContacts}},
 	{ID: PredAnniversaryOn, Label: "Anniversary", Many: true, Sensitivity: "normal", Trust: []string{"user", SourceContacts}},
 	{ID: PredLivesAt, Label: "Address", Many: true, Sensitivity: "private", Trust: []string{"user", SourceContacts}},
-	{ID: PredWorksAt, Label: "Work", Sensitivity: "normal", Trust: []string{"user", SourceContacts}},
+	{ID: PredWorksAt, Label: "Work", Sensitivity: "normal", Trust: []string{"user", SourceContacts, SourceFileExports}},
+	{ID: PredConnectedSince, Label: "Connected since", Many: true, Sensitivity: "normal", Trust: []string{SourceFileExports}},
 }
 
 func predicateByID(id string) *Predicate {

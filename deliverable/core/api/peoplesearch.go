@@ -309,6 +309,12 @@ func knownLine(p *people.PersonSummary, accountNetwork map[string]string) string
 // SourceText says how an account knows an identity, in plain words.
 func SourceText(s *store.IdentitySource, network string) string {
 	name := networkDisplayName(network)
+	switch network {
+	case store.LinkedInExportNetwork:
+		name = "LinkedIn"
+	case store.FacebookExportNetwork:
+		name = "Facebook"
+	}
 	switch s.Origin {
 	case store.OriginChat:
 		return "Chatted on " + name
@@ -414,20 +420,18 @@ func (c *Core) peopleDirectory(q directoryQuery) ([]*DirectoryRow, error) {
 			WHERE pi.person_id = p.id AND i.network IN (`+strings.Join(ph, ",")+`))`)
 	}
 	if len(q.AccountIDs) > 0 {
-		ph := make([]string, len(q.AccountIDs))
-		for i, a := range q.AccountIDs {
-			ph[i] = "?"
-			args = append(args, a)
+		for _, a := range q.AccountIDs {
+			args = append(args, a, store.FileImportAccountID(a))
 		}
 		where = append(where, `EXISTS (SELECT 1 FROM most_person_identity pi JOIN most_identity_source s ON s.identity_id = pi.identity_id
-			WHERE pi.person_id = p.id AND s.account_id IN (`+strings.Join(ph, ",")+`))`)
+			WHERE pi.person_id = p.id AND s.account_id IN (`+placeholders(2*len(q.AccountIDs))+`))`)
 	}
 	if len(q.Origins) > 0 {
 		var ors []string
 		for _, o := range q.Origins {
 			if o == "card" {
 				ors = append(ors, `EXISTS (SELECT 1 FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
-					WHERE pi.person_id = p.id AND i.network IN ('androidcontacts', 'maccontacts', 'linkedinexport', 'fbexport', 'qrcontacts'))`)
+					WHERE pi.person_id = p.id AND i.network IN ('androidcontacts', 'maccontacts', 'qrcontacts'))`)
 			} else if f, ok := originFilters[o]; ok {
 				ors = append(ors, `EXISTS (SELECT 1 FROM most_person_identity pi JOIN most_identity_source s ON s.identity_id = pi.identity_id
 					WHERE pi.person_id = p.id AND `+f+`)`)

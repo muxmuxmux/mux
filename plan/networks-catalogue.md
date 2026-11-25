@@ -182,6 +182,59 @@ Legend:
 | Shopping: stores, marketplaces, food delivery | orders, returns, store chats | — (section 10) | Tracking's email rules, then NL; eBay API with a user app | no (user app for eBay) | S–M per phase | Section 10; no scraping |
 | MCP servers (any network) | integration path | — (section 11) | `most` as an MCP client, no LLM | no; some need a hosted client-metadata file | S–M | Section 11; check first when there is no API |
 
+## Export import potential
+
+For a network that offers data useful to most, add its import when bringing the network in. The
+[Adding a network checklist](../networks.md#adding-a-network) records what was verified and what
+the import supports. The [export survey](data-exports.md#2-what-each-provider-exports) has the
+provider references and the formats still to verify.
+
+| Network | What the export offers | Import potential |
+|---|---|---|
+| LinkedIn | Connections with dates, company and position | File import; guided setup planned |
+| Messenger / Facebook | Dated friends; other Facebook data and some chat history | Friends file import; guided setup planned |
+| Instagram | Follows and followers with dates, and DM history | Guided import planned |
+| Google Photos | Photo dates, locations and named faces | Google Takeout import |
+| WhatsApp | Per-chat history export; account report without messages | Per-chat counts and dates possible |
+| Telegram | Contacts with added dates and chat history | Desktop export or Takeout API possible |
+| Google Chat | Space members and older chat history via Google Takeout | Possible if it adds history the connector lacks |
+| Google Messages / SMS | Device history | No separate provider import identified |
+| Google Contacts / Calendar | vCard and ICS via Google Takeout | Lower value while phone sync is available |
+| Gmail | Mail archive via Google Takeout | Lower value while Gmail sync is available |
+| Google Timeline / Maps | Local visits and trips; saved places via Google Takeout | Possible as place data |
+| X | Followers and following IDs, DM history | Possible if archive IDs match connector IDs |
+| Discord | Chat history and possibly relationships in the data package | History possible; relationship format unverified |
+| Reddit | Messages and chat history in CSV | Low value alongside bridge history |
+| Slack | Workspace exports controlled by admins | No personal member import identified |
+| Signal | Account report without chat history | No useful import identified |
+| LINE | Chat backup or export available from the client on some platforms **[unverified]** | Verify before planning an import |
+| Teams / Outlook.com | Contacts CSV on Outlook.com and possibly Teams Free | Possible for contacts; small gain with synced contacts |
+| Zoom | No people export identified in this survey | No import planned |
+| Apple / iMessage | iCloud contact and calendar exports; no iMessage archive in the survey | Local Mac sources cover the useful data |
+| GitHub | Public profiles and activity are already reachable via the APIs used by most | No export needed for the current use case |
+| Snapchat | Friends, saved chats and Snap metadata | Possible; verify the format |
+| TikTok | Following and followers, possibly DM history | Possible; verify the format |
+| Steam | Dated friends via the Web API | Possible through an account key |
+| Mastodon | Follows, lists and blocks in CSV | Possible; low added value |
+| Bluesky | Follows in repository export or public API | Prefer public API |
+| Strava | Activities in CSV and FIT/GPX | Possible for trips and places |
+| Uber | Trip times and places | Places only |
+| Airbnb | Trips and host/guest messages | Trips and counterparties possible |
+| Booking.com | Reservation history | Trips only |
+| Amazon | Order history | Declined |
+| Venmo | Statement CSV with dates and counterparties | Possible if the user adds the service |
+| PayPal | Activity CSV; personal account details unverified | Possible if verified |
+| Splitwise | Shared expenses with counterparties via CSV or API | Possible if the user adds the service |
+| Spotify | Follow counts | No people data to import |
+| Luma / Partiful | Guest CSV for events the user hosted | Possible; ICS already covers attended events |
+| Tinder / Hinge | Matches and messages | No import planned |
+| Matrix, IRC, XMPP | Account data and export support depend on the server or client | No provider-wide import identified |
+| IMAP / POP3 and desktop calendars | Local contents or provider-specific formats | Prefer existing sync or local sources |
+| Bitchat, Bonjour, KDE Connect, LocalSend, Quick Share | Local sources without a provider account export | No account import |
+
+Other entries in this catalogue have no verified useful export recorded. Revisit them when the
+network is brought in.
+
 ## 2. Candidates: next up
 
 **Already built, so not ranked:** WhatsApp, Telegram, Messenger, Instagram, Google Messages,

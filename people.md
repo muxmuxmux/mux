@@ -85,6 +85,10 @@ The rules apply in this order:
    never counts. A Google Photos name (network `gphotos`) never links this way: it is a name and
    nothing else, so it is only ever suggested. Neither does a GitHub identity known only from the
    GitHub people pass (see [github.md](github.md#matching)): GitHub names are free text.
+   LinkedIn connection exports and Facebook friends exports also stay out of contact-card
+   full-name matching. A current Facebook friend may link to a Messenger identity when the
+   exact full name occurs once among current imported Facebook friends and once among Messenger
+   identities. This name link respects splits and dismissed suggestions like other name links.
 4. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
    shared key but similar display names (Messenger "Nadia Nadja" and WhatsApp "Nadja"), `most`
    suggests merging them. Suggestions that share persons show as one card (see

@@ -80,6 +80,7 @@ fun AccountsScreen(
     var trackingSupported by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var addingGPhotos by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf<Account?>(null) }
 
     LaunchedEffect(api) {
         suspend fun load() {
@@ -177,6 +178,14 @@ fun AccountsScreen(
         }
     }
 
+    importing?.let { owner ->
+        val network = fileImportNetwork(owner.network)
+        if (network != null) {
+            ModalBottomSheet(onDismissRequest = { importing = null }) {
+                FileImportPanel(api, owner.id, network, legacy = isLegacyFileImport(owner.network), onDone = { importing = null })
+            }
+        }
+    }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Accounts") }, navigationIcon = { BackIconButton(onBack) },
             actions = { TextButton(onClick = onLogs) { Text("Logs") } })
@@ -201,7 +210,13 @@ fun AccountsScreen(
                 item(key = "net:${section.network}") { NetworkRow(section, onClick = { toggle(section) }) }
                 if (section.expanded) {
                     items(section.accounts, key = { "acct:${it.id}" }) { acc ->
-                        AccountListRow(acc, fixFor(acc, netById[acc.network]), onClick = { open(acc) })
+                        val network = fileImportNetwork(acc.network)
+                        if (network != null && isLegacyFileImport(acc.network)) {
+                            FileImportRow(api, acc, network) { importing = acc }
+                        } else {
+                            AccountListRow(acc, fixFor(acc, netById[acc.network]), onClick = { open(acc) })
+                            if (network != null) FileImportRow(api, acc, network) { importing = acc }
+                        }
                     }
                     val network = section.network
                     val net = netById[network]
