@@ -122,3 +122,19 @@ func TestNextLiveTick(t *testing.T) {
 		t.Fatal("ticks every 3 minutes while due (tracking.md \"How it updates\")")
 	}
 }
+
+// TestEndStatesKeepNoTicks: a parcel delivered before any Live Update showed stays a candidate for a
+// while (a short Delivered state needs it), but it changes only with Tracking, so it keeps no live
+// tick due every 3 minutes.
+func TestEndStatesKeepNoTicks(t *testing.T) {
+	ended := []LiveEntry{{Kind: KindDelivery, Status: StageDelivered}, {Kind: KindFlight, Status: StatusCancelled}}
+	if LiveNeedsTicks(ended) || LiveNeedsTicks(nil) {
+		t.Fatal("end states need no ticks")
+	}
+	if !LiveNeedsTicks(append(ended, LiveEntry{Kind: KindDelivery, Status: StageOutForDelivery})) {
+		t.Fatal("an out-for-delivery parcel needs ticks")
+	}
+	if !LiveEndState(KindDelivery, StageException) || LiveEndState(KindFlight, FlightLanded) || LiveEndState(KindRide, StatusCancelled) {
+		t.Fatal("end states")
+	}
+}

@@ -19,6 +19,10 @@ import (
 // takes part in a conversation.
 var contactNetworks = map[string]int{"androidcontacts": 1, "maccontacts": 2, "linkedinexport": 3, "fbexport": 4, "qrcontacts": 5}
 
+// nameOnlyNetworks hold identities that are only a name, such as a face the user named in Google
+// Photos (google-photos.md "People"): they never link by rule 3's unique full name.
+var nameOnlyNetworks = map[string]bool{"gphotos": true}
+
 // IsContactNetwork reports whether network holds contact cards.
 func IsContactNetwork(network string) bool {
 	_, ok := contactNetworks[network]
@@ -284,7 +288,7 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 			SUM(src.origin IN ('email', 'card')),
 			SUM(src.origin NOT IN ('search', 'lookup')),
 			MAX(CASE WHEN src.origin IN ('search', 'lookup') THEN 0
-				WHEN src.relation IN ('friend', 'connection', 'contact', 'address_book') THEN 2
+				WHEN src.relation IN ('friend', 'connection', 'contact', 'address_book', 'photo') THEN 2
 				WHEN src.relation IN ('member', 'correspondent') THEN 1 ELSE 0 END),
 			EXISTS (SELECT 1 FROM most_conversation_identity ci WHERE ci.identity_id = src.identity_id)
 		FROM most_identity_source src GROUP BY src.identity_id`)
@@ -346,6 +350,10 @@ func addNameKeys(idents []identRow) {
 		}
 		if IsContactNetwork(idents[i].Ref.Network) {
 			cards[n] = append(cards[n], i)
+			continue
+		}
+		// A name-only network (Google Photos) is a name and nothing else: only ever suggested.
+		if nameOnlyNetworks[idents[i].Ref.Network] {
 			continue
 		}
 		if others[n] == nil {

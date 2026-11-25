@@ -7,6 +7,6 @@ Service and the Google APIs Terms of Service:
   https://developers.google.com/terms
 
 They are not open-source software. most uses them only on the device: translation and language
-identification (downloaded translation models), the bundled barcode (QR) model, and the
+identification (downloaded translation models), the bundled barcode (QR) and face detection models, and the
 Gemini Nano prompt API through Android AICore where the phone offers it. No message text is sent to
 Google by most.

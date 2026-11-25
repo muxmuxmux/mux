@@ -31,6 +31,7 @@ object NotificationIcons {
         "discord" -> R.drawable.ic_net_discord
         "x" -> R.drawable.ic_net_x
         "line" -> R.drawable.ic_net_line
+        "googlechat" -> R.drawable.ic_net_googlechat
         "bitchat" -> R.drawable.ic_net_bitchat
         "bonjour" -> R.drawable.ic_net_bonjour
         "xmpp" -> R.drawable.ic_net_xmpp

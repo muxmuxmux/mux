@@ -18,7 +18,7 @@ Every identity records, per account, how `most` knows it (`identity_source`, see
 | Origin | Meaning | Shown as |
 |---|---|---|
 | `chat` | a participant of a conversation of that account | "Chatted on WhatsApp" |
-| `directory` | returned by the account's directory sync, with the network's relation | "In your LinkedIn connections", "Messenger friend", "In your Telegram contacts", "In your WhatsApp contacts", "Member of Acme (Slack)", "In your phone's contacts" |
+| `directory` | returned by the account's directory sync, with the network's relation | "In your LinkedIn connections", "Messenger friend", "In your Telegram contacts", "In your WhatsApp contacts", "Member of Acme (Slack)", "In your phone's contacts", "Named in your Google Photos" |
 | `email` | an address the user has sent email to, from an email account | "You emailed them 14 times" |
 | `search` | returned by a live search | "Found by search" |
 | `lookup` | resolved by an explicit action: a typed phone number or username, a tapped search result, a refreshed profile | "Looked up by you" |
@@ -62,6 +62,9 @@ Every identity records, per account, how `most` knows it (`identity_source`, see
 - LINE has no directory sync and is never searched live: its connector looks every search query up
   as a LINE ID and reloads the whole friends list, and LINE limits ID searches (see
   [chat-networks.md](chat-networks.md#line-p1)). LINE friends become identities as their chats sync.
+- Google Chat has no directory sync and no live search: its connector lists no contacts and has no
+  user search (see [chat-networks.md](chat-networks.md#google-chat-p1)). Google Chat users become
+  identities, with their email, as their chats sync.
 
 ## Sync modes
 
@@ -195,3 +198,6 @@ network, so they glue by name and email exactly like phone contacts (see
 - **Facebook friends** (Facebook → Settings → Download your information → Friends, JSON): names.
   Network `fbexport`.
 - Importing a file again replaces that account's cards with the file's.
+- **Google Photos** Takeout exports are not contact cards: each name the user gave a face group is
+  a directory identity on `gphotos` with relation `photo`, "Named in your Google Photos" (see
+  [google-photos.md](google-photos.md)).

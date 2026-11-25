@@ -38,6 +38,7 @@ func (c *Core) startTracking() {
 			}
 			return os.ReadFile(filepath.Join(c.blobs.Dir, ref[:2], ref))
 		},
+		PutBlob: c.putPicture, ReadBlob: c.readPicture, Logo: c.storeLogo,
 	})
 	if err := c.tracking.Start(c.ctx); err != nil {
 		c.log.Warn().Err(err).Msg("Tracking failed to start")

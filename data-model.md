@@ -83,7 +83,7 @@ records how each account knows an identity (see [directory.md](directory.md#prov
 - `origin` is `chat`, `directory`, `email`, `search`, `lookup` or `card`; one row per identity,
   account and origin.
 - `relation` is the directory's relation (`address_book`, `contact`, `friend`, `connection`,
-  `member`, `correspondent`), empty for other origins.
+  `member`, `correspondent`, `photo`), empty for other origins.
 - `sync_gen` is the directory pass that last saw the row; `uses` counts the user's taps, merges and
   messages that kept a `search` row alive.
 - An identity also keeps `extra`, a JSON object with its handle, profile URL, company and title, for
@@ -305,6 +305,23 @@ An email item's payload keeps `auth`, the result of the topmost `Authentication-
 (`dmarc` and `domain`), when it is fetched. The source's own state (backfill version, scan cursor,
 results, the services' monthly usage and backoff) is in `most_source_state` under the account
 `tracking:device`; its settings are preferences of scope `tracking`.
+
+## Google Photos
+
+The photo index of [google-photos.md](google-photos.md#the-photo-index):
+
+- `gphotos_photo(id, photo_key, title, taken_ts, size, media_path, city, region, country, lat1,
+  lon1, local_id, local_uri, updated_ts)`: one row per photo. `photo_key` is the folded title and
+  the taken time in seconds; `media_path` is the media entry the sidecar names, for its size; `lat1` and `lon1` are the location rounded to 0.1°, null without one;
+  `local_id` and `local_uri` are the matched MediaStore image, empty when none.
+- `gphotos_tag(photo_id, name_key)`: the names tagged in a photo; `name_key` is the `gphotos`
+  identity's native ID.
+- `gphotos_media(path, size)`: the media entries seen in any part (folder and file name), to give a
+  photo its size when its sidecar was in another part.
+- `gphotos_part(id, name, size, origin, export_id, part_index, state, bytes, sidecars, photos,
+  error, attempts, updated_ts, done_ts)`: each archive part's progress, one per name and size;
+  `origin` is `download`, `folder` or `file`, and a downloaded part keeps its export's ID and its
+  index among the export's links.
 
 ## One-time codes
 
@@ -530,6 +547,10 @@ The store has at least these indexes:
   `github/oauth_client_id`. The key that encrypts the Matrix crypto store at rest is kept under
   `matrix/pickle_key`. Outlook refresh tokens are kept under `<account>/refresh_token`, and the
   client ID of the user's own Entra app registration under `outlook/oauth_client_id`.
+- Google Chat's session cookies are kept under `googlechat/<login ID>/cookies`, never in the
+  database: the core's database connection takes them out of every write of a Google Chat login's
+  bridgev2 metadata and puts them back when the login loads (see
+  [chat-networks.md](chat-networks.md#google-chat-p1)). Deleting the login deletes the entry.
 - KDE Connect's device identity (its device ID, private key and certificate) is kept under
   `kdeconnect/identity`. Its settings and the paired devices' pinned certificates, which are not
   secret, are the `kdeconnect.config` meta value (see [kdeconnect.md](kdeconnect.md)).

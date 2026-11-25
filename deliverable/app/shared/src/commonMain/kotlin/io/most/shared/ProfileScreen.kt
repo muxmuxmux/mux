@@ -60,7 +60,7 @@ data class IdentityRow(val network: String, val identities: List<IdentityInfo>) 
 
 /** Groups a person's identities per network, joining identities on one network that share a phone. */
 fun identityRows(all: List<IdentityInfo>): List<IdentityRow> {
-    val order = listOf("androidcontacts", "maccontacts", "whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal", "linkedin", "slack", "reddit", "matrix", "discord", "x", "irc", "line")
+    val order = listOf("androidcontacts", "maccontacts", "whatsapp", "messenger", "instagram", "telegram", "gmessages", "signal", "linkedin", "slack", "reddit", "matrix", "discord", "x", "irc", "line", "googlechat")
     val out = mutableListOf<IdentityRow>()
     for ((network, idents) in all.groupBy { it.network }) {
         val rows = mutableListOf<MutableList<IdentityInfo>>()
@@ -172,6 +172,10 @@ fun ProfileScreen(
                                 }
                             }
                         }
+                        var googlePhotos by remember(p.id) { mutableStateOf<List<GPhotosLocalPhoto>>(emptyList()) }
+                        LaunchedEffect(p.id) {
+                            googlePhotos = try { api.gphotosAvatars(p.id) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+                        }
                         ChoosePhotoDialog(api, p.displayName, personPhotoCandidates(p.identities),
                             current = photoKey(p.photo, group = false), ownPhoto = p.photo?.blob.orEmpty(),
                             onPick = { key ->
@@ -181,7 +185,8 @@ fun ProfileScreen(
                             },
                             onOwn = { path -> api.setPersonPhoto(p.id, path = path); load() },
                             onDismiss = { choosingPhoto = false },
-                            logoTiles = personLogoTiles(logoOptions), riskNote = showsWebsiteIconRisk(logoOptions))
+                            logoTiles = personLogoTiles(logoOptions), riskNote = showsWebsiteIconRisk(logoOptions),
+                            googlePhotos = googlePhotos)
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(p.displayName.ifBlank { "Unknown" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)

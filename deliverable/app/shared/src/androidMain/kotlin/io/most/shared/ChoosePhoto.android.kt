@@ -6,6 +6,12 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Decodes [path] at most [maxSize] px on its long side, rotated as its EXIF orientation says. */
@@ -48,4 +54,40 @@ actual fun writeSquareCrop(path: String, left: Float, top: Float, width: Float, 
     } finally {
         src.recycle()
     }
+}
+
+/**
+ * The largest face in the upright image, by ML Kit's bundled face detection model on the device
+ * (google-photos.md "Avatars"). Detection only: no landmarks, no classification, no embedding, and
+ * nothing is kept.
+ */
+actual suspend fun findFace(path: String): FaceBox? = withContext(Dispatchers.Default) {
+    val bmp = uprightBitmap(path, 1024) ?: return@withContext null
+    val detector = FaceDetection.getClient(FaceDetectorOptions.Builder()
+        .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
+        .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
+        .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
+        .setContourMode(FaceDetectorOptions.CONTOUR_MODE_NONE)
+        .build())
+    try {
+        val faces = Tasks.await(detector.process(InputImage.fromBitmap(bmp, 0)))
+        val f = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() } ?: return@withContext null
+        val b = f.boundingBox
+        FaceBox(b.exactCenterX() / bmp.width, b.exactCenterY() / bmp.height, b.width().toFloat() / minOf(bmp.width, bmp.height))
+    } catch (e: Exception) {
+        null
+    } finally {
+        detector.close()
+        bmp.recycle()
+    }
+}
+
+/** Copies a content URI's picture into the cache (the gallery picker's copies live there too). */
+actual fun copyContentPhoto(uri: String): String? {
+    val ctx = AndroidContent.context ?: return null
+    return runCatching {
+        val out = File(ctx.cacheDir, "gphoto-${System.currentTimeMillis()}.jpg")
+        ctx.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input -> out.outputStream().use { input.copyTo(it) } } ?: return null
+        out.absolutePath
+    }.getOrNull()
 }

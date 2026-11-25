@@ -2,7 +2,9 @@ package tracking
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -85,6 +87,10 @@ type fixture struct {
 	n       int
 	// stored overrides the next email's stored text.
 	stored string
+	// logos are the store logos by domain, for the chat-picture fallback.
+	logos map[string]string
+	// inline are the next HTML email's embedded images, by Content-ID.
+	inline map[string][]byte
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -106,7 +112,20 @@ func newFixture(t *testing.T) *fixture {
 				return b, nil
 			}
 			return nil, fmt.Errorf("no blob")
-		}})
+		},
+		PutBlob: func(data []byte) (string, error) {
+			uri := fmt.Sprintf("mxc://test/%x", sha256.Sum256(data)) // content-addressed, as the blob store is
+			f.blobs[uri] = data
+			return uri, nil
+		},
+		ReadBlob: func(uri string) ([]byte, error) {
+			if b, ok := f.blobs[uri]; ok {
+				return b, nil
+			}
+			return nil, fmt.Errorf("no blob")
+		},
+		Logo: func(_ context.Context, domain string) string { return f.logos[domain] }})
+	f.logos = map[string]string{}
 	return f
 }
 
@@ -124,7 +143,15 @@ func (f *fixture) email(at time.Time, from, name, subject, text, html, auth stri
 	raw.WriteString("Authentication-Results: mx.google.com; dmarc=pass header.from=" + strings.SplitN(from, "@", 2)[1] + "\r\n")
 	raw.WriteString("From: " + name + " <" + from + ">\r\nTo: alice@example.com\r\nSubject: " + subject + "\r\nMessage-ID: " + id +
 		"\r\nDate: " + at.Format(time.RFC1123Z) + "\r\nMIME-Version: 1.0\r\n")
-	if html != "" {
+	if html != "" && len(f.inline) > 0 {
+		raw.WriteString("Content-Type: multipart/related; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: text/html; charset=utf-8\r\n\r\n" + html + "\r\n")
+		for cid, data := range f.inline {
+			raw.WriteString("--b1\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <" + cid + ">\r\n\r\n" +
+				base64.StdEncoding.EncodeToString(data) + "\r\n")
+		}
+		raw.WriteString("--b1--\r\n")
+		f.inline = nil
+	} else if html != "" {
 		raw.WriteString("Content-Type: text/html; charset=utf-8\r\n\r\n" + html)
 	} else {
 		raw.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n" + text)

@@ -314,7 +314,7 @@ list) is narrowed to the space beside it.
   order:
   1. **Phone**: the phone's call history while it is in use (see [phone.md](phone.md#in-the-hub)).
   2. **Chats**: the messaging networks, WhatsApp, Messenger, Telegram, Signal, Google Messages (SMS
-     and RCS), Slack, Discord, Matrix, IRC, XMPP, LINE and any other chat network. Google Messages
+     and RCS), Slack, Discord, Matrix, IRC, XMPP, LINE, Google Chat and any other chat network. Google Messages
      is here, not under Phone: its SMS and RCS threads are conversations with people, read and
      answered like any chat, while Phone holds only calls.
   3. **Social**: Reddit, X, Instagram and LinkedIn.
@@ -331,6 +331,8 @@ list) is narrowed to the space beside it.
      [Marketplace threads](#marketplace-threads), and the Kijiji and Craigslist listing chats), one
      member per type the user has (see [shopping.md](shopping.md#sidebar-and-search)). The tracking
      views of what the user buys sit together here; Travel keeps the flights, stays and rides.
+     Order, parcel and listing chats show their product pictures, one or a mosaic, else the store's
+     logo (see [shopping.md](shopping.md#chat-pictures)).
 
   Within Chats and Social, the known networks come first (WhatsApp, Messenger, Telegram, Signal,
   Google Messages; Instagram), then any other in alphabetical order. A network with several
@@ -553,7 +555,7 @@ Network identity is shown by each network's icon:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
-  Messages, Signal, Discord, Reddit, X, LINE, GitHub, Gmail, Matrix, XMPP and LocalSend show their real marks, from Simple Icons
+  Messages, Signal, Discord, Reddit, X, LINE, Google Chat, GitHub, Gmail, Matrix, XMPP and LocalSend show their real marks, from Simple Icons
   (see [apps.md](apps.md#network-marks)). With colour icons on, Gmail, Slack, Google Messages,
   Messenger, Telegram and LinkedIn show their owners' current official marks instead (see below).
   With one-colour icons, LinkedIn and Slack, whose owners had their marks removed from Simple Icons,
@@ -571,7 +573,7 @@ Network identity is shown by each network's icon:
 - **Colour network icons** (on by default; Settings → Appearance turns them off). Each icon is the
   brand's own logo, in a circle for avatar badges and inline icons and in a rounded square for the
   rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
-  #25D366, Signal #3B45FD, Discord #5865F2, X black, Matrix black, LINE #00C300, XMPP #002B5C, LinkedIn #0A66C2 (its white "in"), Outlook
+  #25D366, Signal #3B45FD, Discord #5865F2, X black, Matrix black, LINE #00C300, Google Chat #34A853 (Simple Icons' colour, the same green as phone, told apart by its mark), XMPP #002B5C, LinkedIn #0A66C2 (its white "in"), Outlook
   #0078D4 (the app's Outlook glyph), Bitchat
   green on black, KDE Connect #1D99F3, LocalSend #008080, IRC teal #00897B, Bonjour chat amber #F57C00 (distinct from Reddit #FF4500), generic email #EA4335, phone and calls green #34A853, calendar Google blue
   #4285F4, contacts slate #546E7A, Marketplace #0866FF and Quick Share arrivals blue #1E88E5. The
@@ -1362,6 +1364,9 @@ and from the picture on a group's profile for that group.
   pinched to zoom, with **Use photo** and **Cancel**. The square crop is stored on the device as a
   local media file and never uploaded.
 - **Take photo** takes one with the camera, then the same crop screen.
+- **From Google Photos**: the person's photos on the phone in which they are the only person tagged
+  in Google Photos, newest first (see [google-photos.md](google-photos.md#avatars)). Picking one
+  opens the same crop screen, framed on the face that on-device face detection finds.
 - Tapping a candidate, or Use photo, applies at once and closes the screen.
 
 ### All activity
@@ -2030,7 +2035,9 @@ The groups, in order, and what each page holds:
     with Google Safe Browsing**, off by default, with its key and privacy note; and **Unwrap
     tracking redirects when showing the link**, on by default.
   - *Email:* **Remote images**, a note that remote email images are approved per sender, from the
-    email itself (see [email.md](email.md#rendering)), and the **Sender logos** section (see
+    email itself (see [email.md](email.md#rendering)); **Product pictures from shop emails**, off
+    by default, which lets order and parcel chats fetch their item pictures (see
+    [shopping.md](shopping.md#chat-pictures)); and the **Sender logos** section (see
     [sender-logos.md](sender-logos.md#settings)): **Brand logos (BIMI)**, on by default; **Use
     website icons for senders**, off by default, with its risk note; and a line saying logos are
     looked up only for senders Gmail authenticated, at most once a day per domain.
@@ -2241,6 +2248,10 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
   opt-in while it is not (see [contacts.md](contacts.md#phone-contacts-on-android-p1)).
 - The global **Search networks while typing** switch, on by default.
 - One status line per account's directory.
+- **Google Photos**: opens the Google Photos screen (see
+  [google-photos.md](google-photos.md#settings)): the export card when an export is ready, the
+  import status, Wi-Fi only, the watched folder, Import now, Import an export file…, Delete after
+  reading, Match photos on this phone, Forget Google Photos data and the privacy note.
 
 ## Connect
 

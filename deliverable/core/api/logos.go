@@ -102,15 +102,23 @@ func (c *Core) logosPass(ctx context.Context) bool {
 		return false
 	}
 	t := c.people.LogoTargets()
+	// Tracking chats' stores, for their fallback picture (shopping.md "Chat pictures").
+	var shops []string
+	if c.tracking != nil {
+		c.fetchTrackingPictures(ctx)
+		for _, d := range c.tracking.StoreDomains(ctx) {
+			shops = append(shops, logos.OrgDomain(d))
+		}
+	}
 	type job struct{ domain, kind string }
 	var jobs []job
 	if set.BIMI {
-		for _, d := range t.BIMI {
+		for _, d := range append(append([]string{}, t.BIMI...), shops...) {
 			jobs = append(jobs, job{d, store.LogoBIMI})
 		}
 	}
 	if set.Favicon {
-		for _, d := range t.Favicon {
+		for _, d := range append(append([]string{}, t.Favicon...), shops...) {
 			jobs = append(jobs, job{d, store.LogoFavicon})
 		}
 	}
@@ -212,6 +220,9 @@ func (c *Core) lookUpLogo(ctx context.Context, domain, kind string) bool {
 }
 
 func (c *Core) recomputeForLogos(ctx context.Context) {
+	if c.tracking != nil && c.tracking.RefreshAllPictures(ctx) > 0 {
+		c.publish(map[string]any{"type": "hub.changed"})
+	}
 	change, err := c.people.Recompute(ctx)
 	if err != nil {
 		c.log.Warn().Err(err).Msg("Failed to apply sender logos")

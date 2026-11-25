@@ -283,6 +283,8 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                 SettingsSection.Messaging -> MessagingPage(api, nav)
                 SettingsSection.Replies -> SuggestedRepliesPage(api)
                 SettingsSection.Contacts -> PeopleAndContactsPage(api, nav)
+                // Google Photos (google-photos.md "Settings").
+                SettingsSection.GooglePhotos -> GooglePhotosPage(api)
                 // Tracking's settings (tracking.md "What the user sees").
                 SettingsSection.Tracking -> Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { TrackingSettingsSection(api) }
                 SettingsSection.Privacy -> PrivacyPage(api, nav)
@@ -352,10 +354,31 @@ private fun PeopleAndContactsPage(api: Api, nav: SettingsNav) {
     SettingsHeader("Contacts")
     PhoneContactsCard()
     Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { ContactDirectoriesCard(api) }
+    SettingsLinkRow("gphotos", nav, "Takeout exports: the names you gave people, when and where")
     Text("Each account's contacts sync is in that account's settings, on Accounts.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 }
+
+/**
+ * The Email section's product-pictures switch (shopping.md "Chat pictures"): order and parcel chats
+ * may show the remote product pictures of authenticated shop emails. Off by default.
+ */
+@Composable
+private fun ProductPicturesSwitch(api: Api) {
+    var on by remember { mutableStateOf<Boolean?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(api) { on = try { api.trackingStatus().productPictures } catch (e: Exception) { e.rethrowCancellation(); null } }
+    SettingsSwitchRow(settingsItem("product-pictures").label, PRODUCT_PICTURES_NOTE, on == true, enabled = on != null) { want ->
+        scope.launch {
+            try { on = api.trackingSet(productPictures = want).productPictures } catch (e: Exception) { e.rethrowCancellation() }
+        }
+    }
+}
+
+/** What the product-pictures switch does. */
+const val PRODUCT_PICTURES_NOTE = "Order and parcel chats show the item pictures of shop emails that passed DMARC. " +
+    "Fetched once from the shop's own image servers, without cookies. Off: only pictures inside the email"
 
 /** Privacy & security: Incognito, links, email images and logos, and shortcuts to the privacy of codes and nearby networks. */
 @Composable
@@ -377,6 +400,7 @@ private fun PrivacyPage(api: Api, nav: SettingsNav) {
     HorizontalDivider()
     SettingsHeader("Email")
     SettingsRow(settingsItem("remote-images").label, "Blocked in emails until you allow them for a sender, from the email itself")
+    ProductPicturesSwitch(api)
     // Sender logos (sender-logos.md "Settings").
     SenderLogosSettings(api)
     HorizontalDivider()

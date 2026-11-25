@@ -257,15 +257,19 @@ private class CookieCollector(val params: CookiesParams) {
         }
     }
 
-    /** Notes Google's "disallowed_useragent" refusal, so the step can suggest another sign-in. */
+    /**
+     * Notes Google's refusal to sign in inside the web view, "disallowed_useragent" or "This browser
+     * or app may not be secure" (its /signin/rejected page), so the step can suggest another sign-in.
+     */
     private fun checkGoogleBlocked(view: WebView, url: String) {
         if (Uri.parse(url).host?.endsWith("google.com") != true) return
-        if (url.contains("disallowed_useragent")) {
+        if (isGoogleRejection(url)) {
             googleBlocked = true
             return
         }
         view.evaluateJavascript(
-            "(function(){try{return document.body ? document.body.innerText.indexOf('disallowed_useragent') >= 0 : false;}catch(e){return false;}})()"
+            "(function(){try{var t = document.body ? document.body.innerText : '';" +
+                "return t.indexOf('disallowed_useragent') >= 0 || t.indexOf('browser or app may not be secure') >= 0;}catch(e){return false;}})()"
         ) { if (it == "true") googleBlocked = true }
     }
 
@@ -307,6 +311,11 @@ private class CookieCollector(val params: CookiesParams) {
                     "request_header" -> if (isCookieHeader(src)) {
                         val url = cookieHeaderUrls[field.id] ?: continue
                         val v = CookieManager.getInstance().getCookie(url)
+                        if (accept(field, v)) found[field.id] = v!!
+                    } else if (src.name.equals("User-Agent", ignoreCase = true)) {
+                        // The web view may not show its requests' User-Agent header; it is the user
+                        // agent the page was loaded with (login-and-health.md).
+                        val v = view.settings.userAgentString
                         if (accept(field, v)) found[field.id] = v!!
                     }
                 }
@@ -481,10 +490,15 @@ $extract
     companion object {
         const val BRIDGE = "MostLogin"
         const val GOOGLE_BLOCKED_HINT =
-            "Google doesn't allow signing in from this embedded browser. Go back and use another way to sign in, such as your email address."
+            "Google doesn't allow signing in from this embedded browser. Go back and use another way to sign in, " +
+                "such as your email address, or for Google Chat, Paste from a desktop browser."
         val WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "javascript")
     }
 }
+
+/** Whether a Google page's address is its refusal to sign in inside an embedded browser. */
+internal fun isGoogleRejection(url: String): Boolean =
+    url.contains("disallowed_useragent") || url.contains("/signin/rejected")
 
 /**
  * Client hints that match a desktop Chrome user agent: not mobile, its platform and its Chrome

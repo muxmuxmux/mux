@@ -71,6 +71,30 @@ expect fun loadImageUpright(path: String, maxSize: Int): ImageBitmap?
  */
 expect fun writeSquareCrop(path: String, left: Float, top: Float, width: Float, height: Float, outPx: Int): String?
 
+/**
+ * A face found by on-device face detection (google-photos.md "Avatars"): its centre as fractions of
+ * the upright image's width and height, and its width as a fraction of the image's shorter side.
+ * Detection only: nothing about the face is kept or compared.
+ */
+data class FaceBox(val cx: Float, val cy: Float, val size: Float)
+
+/** The largest face in the upright image at [path], or null when none is found or detection is unavailable. */
+expect suspend fun findFace(path: String): FaceBox?
+
+/** Copies a picture the app may read by its content URI into the app's cache for cropping; null when it cannot. */
+expect fun copyContentPhoto(uri: String): String?
+
+/** The crop screen's starting zoom and offsets that frame [face] with a margin, in a viewport of [view] px. */
+fun faceFraming(w: Int, h: Int, view: Float, face: FaceBox): Triple<Float, Float, Float> {
+    val zoom = (1f / (face.size * 2.2f)).coerceIn(1f, 6f)
+    val scale = view / minOf(w, h) * zoom
+    val mx = ((w * scale - view) / 2f).coerceAtLeast(0f)
+    val my = ((h * scale - view) / 2f).coerceAtLeast(0f)
+    val ox = ((0.5f - face.cx) * w * scale).coerceIn(-mx, mx)
+    val oy = ((0.5f - face.cy) * h * scale).coerceIn(-my, my)
+    return Triple(zoom, ox, oy)
+}
+
 /** One candidate picture: its key for the core, its picture, its network badge and a label. */
 data class PhotoCandidate(val key: String, val avatar: String, val network: String, val label: String)
 
@@ -126,10 +150,12 @@ fun ChoosePhotoDialog(
     onDismiss: () -> Unit,
     logoTiles: List<LogoTile> = emptyList(),
     riskNote: Boolean = false,
+    googlePhotos: List<GPhotosLocalPhoto> = emptyList(),
 ) {
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
     var cropping by remember { mutableStateOf<String?>(null) }
+    var face by remember { mutableStateOf<FaceBox?>(null) }
     var busy by remember { mutableStateOf(false) }
     fun run(block: suspend () -> Unit) {
         if (busy) return
@@ -143,7 +169,7 @@ fun ChoosePhotoDialog(
         when {
             f == null -> {}
             !f.mime.startsWith("image/") -> error = "Pick a photo, not a video."
-            else -> cropping = f.path
+            else -> { face = null; cropping = f.path }
         }
     }, onError = { error = it })
 
@@ -151,7 +177,7 @@ fun ChoosePhotoDialog(
         Surface(Modifier.fillMaxSize()) {
             val path = cropping
             if (path != null) {
-                CropPhoto(path, onCancel = { cropping = null }, onDone = { out -> cropping = null; run { onOwn(out) } }, onError = { error = it; cropping = null })
+                CropPhoto(path, face, onCancel = { cropping = null }, onDone = { out -> cropping = null; run { onOwn(out) } }, onError = { error = it; cropping = null })
                 return@Surface
             }
             Scaffold(topBar = {
@@ -183,6 +209,27 @@ fun ChoosePhotoDialog(
                             Tile(c.label, selected = current == c.key, onClick = { run { onPick(c.key) } }) {
                                 Avatar(c.label, c.network, c.avatar, api, size = 72)
                             }
+                        }
+                        // A person's solo photos on the phone, from Google Photos (google-photos.md "Avatars"):
+                        // copied for cropping, framed on the face on-device detection finds.
+                        if (googlePhotos.isNotEmpty()) {
+                            item(key = "gphotos-header", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                                Text("From Google Photos", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                            }
+                        }
+                        items(googlePhotos, key = { "gp:" + it.uri }) { g ->
+                            Tile(listOf(g.city, shortDate(g.taken)).filter { it.isNotBlank() }.joinToString(" · "), selected = false, onClick = {
+                                if (!busy) scope.launch {
+                                    busy = true
+                                    try {
+                                        val copy = withContext(Dispatchers.Default) { copyContentPhoto(g.uri) }
+                                        if (copy == null) error = "Could not open this photo" else {
+                                            face = findFace(copy)
+                                            cropping = copy
+                                        }
+                                    } finally { busy = false }
+                                }
+                            }) { Avatar(g.city, "", "mxc://most.local/" + g.uri, api, size = 72) }
                         }
                         // Sender logos and initials (views.md "Choose photo").
                         items(logoTiles, key = { it.key }) { l ->
@@ -227,7 +274,7 @@ private fun Tile(label: String, selected: Boolean, onClick: () -> Unit, picture:
 
 /** The crop screen: drag to move, pinch to zoom, a square frame with a circle guide. */
 @Composable
-private fun CropPhoto(path: String, onCancel: () -> Unit, onDone: (String) -> Unit, onError: (String) -> Unit) {
+private fun CropPhoto(path: String, face: FaceBox?, onCancel: () -> Unit, onDone: (String) -> Unit, onError: (String) -> Unit) {
     val image by produceState<ImageBitmap?>(null, path) { value = withContext(Dispatchers.Default) { loadImageUpright(path, 2048) } }
     var zoom by remember { mutableFloatStateOf(1f) }
     var ox by remember { mutableFloatStateOf(0f) }
@@ -241,6 +288,14 @@ private fun CropPhoto(path: String, onCancel: () -> Unit, onDone: (String) -> Un
             Text("Loading…")
         } else {
             BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f).clipToBounds()) {
+                // A detected face starts framed; the user can still move and zoom.
+                val viewWidth = constraints.maxWidth.toFloat()
+                androidx.compose.runtime.LaunchedEffect(img, face, viewWidth) {
+                    if (face != null && viewWidth > 0f) {
+                        val (z, x, y) = faceFraming(img.width, img.height, viewWidth, face)
+                        zoom = z; ox = x; oy = y
+                    }
+                }
                 Canvas(Modifier.fillMaxSize().pointerInput(img) {
                     detectTransformGestures { _, pan, gestureZoom, _ ->
                         zoom = (zoom * gestureZoom).coerceIn(1f, 6f)

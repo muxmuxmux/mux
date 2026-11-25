@@ -1,0 +1,168 @@
+package gphotos
+
+import (
+	"context"
+	"encoding/json"
+	"html"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"most/core/sources/gmail"
+	"most/core/store"
+)
+
+// Takeout's "Your Google data is ready" emails (google-photos.md, step 1): the core reads the part
+// links and the expiry date from the emails already in the store. The wording is [unverified];
+// only English is read.
+
+// takeoutSender is the address Takeout writes from.
+const takeoutSender = "noreply@google.com"
+
+// exportWindow is how far back export emails are looked for.
+const exportWindow = 45 * 24 * time.Hour
+
+// assumedLife is how long a link lasts when the email gives no date [unverified].
+const assumedLife = 7 * 24 * time.Hour
+
+var (
+	subjectRe = regexp.MustCompile(`(?i)(google data is ready|google photos data is ready|takeout.*ready|ready to download)`)
+	linkRe    = regexp.MustCompile(`https://takeout\.google\.com/[^\s"'<>)\]]*download[^\s"'<>)\]]*`)
+	expiryRe  = regexp.MustCompile(`(?i)(?:until|expires?(?: on)?|available until|by)\s+(?:[A-Za-z]+,\s+)?([A-Za-z]{3,9}\.? \d{1,2}, \d{4})`)
+)
+
+// Export is one export email with its part links.
+type Export struct {
+	ID      string   `json:"id"`
+	ItemID  int64    `json:"item_id"`
+	TS      int64    `json:"ts"`
+	Expires int64    `json:"expires"`
+	Expired bool     `json:"expired"`
+	Links   []string `json:"links"`
+	// Parts are how many links the email has; Done how many parts are read.
+	Parts int `json:"parts"`
+	Done  int `json:"done"`
+}
+
+// ParseExport reads one email. ok is false unless it is from Takeout and has download links.
+func ParseExport(from, subject, text, htmlBody string, ts time.Time) (Export, bool) {
+	if !strings.EqualFold(strings.TrimSpace(from), takeoutSender) || !subjectRe.MatchString(subject) {
+		return Export{}, false
+	}
+	byIndex := map[int]string{}
+	id := ""
+	for _, raw := range linkRe.FindAllString(text+"\n"+htmlBody, -1) {
+		link := html.UnescapeString(raw)
+		u, err := url.Parse(link)
+		if err != nil {
+			continue
+		}
+		q := u.Query()
+		j := q.Get("j")
+		if j == "" {
+			continue
+		}
+		if id == "" {
+			id = j
+		} else if j != id {
+			continue
+		}
+		i, err := strconv.Atoi(q.Get("i"))
+		if err != nil {
+			i = len(byIndex)
+		}
+		if _, ok := byIndex[i]; !ok {
+			byIndex[i] = link
+		}
+	}
+	if len(byIndex) == 0 {
+		return Export{}, false
+	}
+	var idx []int
+	for i := range byIndex {
+		idx = append(idx, i)
+	}
+	sort.Ints(idx)
+	e := Export{ID: id, TS: ts.UnixMilli()}
+	for _, i := range idx {
+		e.Links = append(e.Links, byIndex[i])
+	}
+	e.Parts = len(e.Links)
+	e.Expires = ts.Add(assumedLife).UnixMilli()
+	if m := expiryRe.FindStringSubmatch(text + "\n" + stripTags(htmlBody)); m != nil {
+		for _, layout := range []string{"January 2, 2006", "Jan 2, 2006", "Jan. 2, 2006"} {
+			if t, err := time.ParseInLocation(layout, m[1], ts.Location()); err == nil {
+				e.Expires = t.Add(24*time.Hour - time.Second).UnixMilli()
+				break
+			}
+		}
+	}
+	return e, true
+}
+
+var tagRe = regexp.MustCompile(`<[^>]*>`)
+
+func stripTags(s string) string { return html.UnescapeString(tagRe.ReplaceAllString(s, " ")) }
+
+// Exports lists the export emails of the last 45 days, newest first, with how many of their parts
+// are read. blobs, when set, reads a stored message for its HTML.
+func Exports(ctx context.Context, st *store.Store, now time.Time, blobs func(ref string) ([]byte, error)) ([]Export, error) {
+	rows, err := st.DB.QueryContext(ctx, `SELECT id, ts, payload, blob_ref FROM most_item WHERE kind = 'email' AND ts >= ?
+		AND (summary LIKE '%data is ready%' OR summary LIKE '%Takeout%' OR summary LIKE '%ready to download%') ORDER BY ts DESC LIMIT 50`,
+		now.Add(-exportWindow).UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	type row struct {
+		id      int64
+		ts      int64
+		payload string
+		blob    string
+	}
+	var rs []row
+	for rows.Next() {
+		var r row
+		if err = rows.Scan(&r.id, &r.ts, &r.payload, &r.blob); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rs = append(rs, r)
+	}
+	rows.Close()
+	out := []Export{}
+	seen := map[string]bool{}
+	for _, r := range rs {
+		p, err := gmail.DecodePayload(json.RawMessage(r.payload))
+		if err != nil {
+			continue
+		}
+		// Only an authenticated message from Google counts, so a lookalike email can't start a download.
+		if p.Auth != nil && !p.Auth.Authenticated("gmail", p.From.Addr) {
+			continue
+		}
+		var htmlBody string
+		if r.blob != "" && blobs != nil {
+			if raw, err := blobs(r.blob); err == nil {
+				if parsed, err := gmail.Parse(raw); err == nil && parsed != nil {
+					htmlBody = parsed.HTML
+				}
+			}
+		}
+		e, ok := ParseExport(p.From.Addr, p.Subject, p.Text, htmlBody, time.UnixMilli(r.ts).In(now.Location()))
+		if !ok || seen[e.ID] {
+			continue
+		}
+		seen[e.ID] = true
+		e.ItemID = r.id
+		e.Expired = now.UnixMilli() > e.Expires
+		if err = st.DB.QueryRowContext(ctx, `SELECT COUNT(DISTINCT part_index) FROM most_gphotos_part WHERE export_id = ? AND state = ?`,
+			e.ID, StateDone).Scan(&e.Done); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}

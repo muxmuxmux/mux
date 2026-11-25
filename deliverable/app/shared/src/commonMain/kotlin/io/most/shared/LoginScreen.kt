@@ -188,6 +188,12 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                         Text(step.instructions)
                         Spacer(Modifier.height(12.dp))
                     }
+                    // The web view hides the step's instructions, so a network's warning is repeated
+                    // above it (safety.md "Google Chat").
+                    loginStepWarning(network, step.type)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.height(4.dp))
+                    }
                     when (step.type) {
                         "user_input" -> UserInputStep(step, busy) { values -> submit(resp.loginId, step.stepId, values) }
                         "display_and_wait" -> {
@@ -262,6 +268,19 @@ private fun SelectField(f: InputField, selected: String, onSelect: (String) -> U
         }
     }
 }
+
+/**
+ * Google Chat's warning (chat-networks.md "Google Chat"): the session is the whole Google account's.
+ * The same text as the core's, which its paste step carries in its instructions.
+ */
+const val GoogleChatAccountWarning = "Signing in gives most the session of your whole Google account, not just Chat: " +
+    "whoever holds these cookies can use your Gmail, Drive and everything else. most keeps them only on this " +
+    "device, in its secret store. Google may sign this session out, ask you to verify it's you, or lock the " +
+    "account. If you have a secondary Google account, use that one."
+
+/** A warning shown above a login step whose own instructions are hidden (the web view's), or null. */
+fun loginStepWarning(network: String, stepType: String): String? =
+    if (network == "googlechat" && stepType == "cookies") GoogleChatAccountWarning else null
 
 /** Whether a QR step's code is a LINE link the LINE app may open (login-and-health.md). */
 fun isLineAppLink(data: String): Boolean =
