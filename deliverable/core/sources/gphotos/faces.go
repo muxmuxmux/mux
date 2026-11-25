@@ -18,9 +18,10 @@ type FaceJob struct {
 }
 
 // FacesNeeded lists people with a Google Photos name and no picture, each with their newest photo
-// on the phone in which they are the only person tagged. A photo with several people tagged is
-// never offered: detection alone cannot tell whose face is whose.
-func FacesNeeded(ctx context.Context, st *store.Store, limit int) ([]FaceJob, error) {
+// on the phone in which they are the only person tagged, leaving out the identities in skip (tried
+// already in this run of the app). A photo with several people tagged is never offered: detection
+// alone cannot tell whose face is whose.
+func FacesNeeded(ctx context.Context, st *store.Store, limit int, skip map[string]bool) ([]FaceJob, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -42,7 +43,7 @@ func FacesNeeded(ctx context.Context, st *store.Store, limit int) ([]FaceJob, er
 		if err = rows.Scan(&j.PersonID, &j.NativeID, &uri); err != nil {
 			return nil, err
 		}
-		if uri == nil || *uri == "" {
+		if uri == nil || *uri == "" || skip[j.NativeID] {
 			continue
 		}
 		j.URI = *uri

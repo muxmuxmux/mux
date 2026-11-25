@@ -85,6 +85,11 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	if !it.FromMe && (it.Kind == "email" || it.Kind == "message" && conv.Network == "gmessages") {
 		c.kickTracking()
 	}
+	// A new Takeout export starts downloading by itself with the stored session (google-photos.md
+	// "The stored Google session").
+	if !it.FromMe && it.Kind == "email" {
+		c.gphotosKickAuto()
+	}
 }
 
 func (s *sink) ItemChanged(ctx context.Context, conversationID int64, nativeID string) {

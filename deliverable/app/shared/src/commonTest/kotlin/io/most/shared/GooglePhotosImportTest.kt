@@ -138,11 +138,11 @@ class GooglePhotosImportTest {
 
     @Test
     fun noticeEndStates() {
-        val signIn = importNotice(GPhotosStatus(exports = listOf(export), parts = listOf(part(0, "done"), part(1, "sign_in"))))!!
-        assertEquals(ImportNoticeKind.SignIn, signIn.kind)
-        assertEquals("Sign in again to continue", signIn.text)
-        assertTrue(signIn.opensBrowser)
-        assertFalse(signIn.ongoing)
+        // A download paused for a new sign-in ends its notification quietly; the Accounts page shows
+        // the trouble instead (login-and-health.md).
+        assertNull(importNotice(GPhotosStatus(exports = listOf(export), parts = listOf(part(0, "done"), part(1, "sign_in")))))
+        assertNull(importNotice(GPhotosStatus(exports = listOf(export), parts = listOf(part(0, "done"), part(1, "sign_in"))),
+            lastExport = "fake-archive"))
         // An expired export's sign-in asks nothing.
         assertNull(importNotice(GPhotosStatus(exports = listOf(export.copy(expired = true)), parts = listOf(part(1, "sign_in")))))
 

@@ -150,7 +150,7 @@ fun takeoutPanel(i: TakeoutPanelInput): TakeoutPanel {
     val promise = if (i.total > 0) "most will download all ${i.total} parts with this account"
     else "most will download this export's parts with this account"
     val signIn = PanelStep("Sign in to Google", if (i.signedIn) StepState.Done else StepState.Active,
-        if (i.signedIn) "" else "Pick the account that made this export")
+        if (i.signedIn) "" else "Pick the account that made this export\n$TakeoutSignInNote")
     val confirm = when {
         !i.signedIn -> PanelStep("Confirm the account", StepState.Todo)
         !i.confirmed -> PanelStep("Confirm the account", StepState.Active, "$who\n$promise")
@@ -246,11 +246,9 @@ fun importNotice(s: GPhotosStatus, passwordPart: Int = -1, passwordTotal: Int = 
             else -> base
         }
     }
-    val expired = s.exports.filter { it.expired }.map { it.id }.toSet()
-    s.parts.firstOrNull { it.state == "sign_in" && it.exportId.isNotBlank() && it.exportId !in expired }?.let {
-        return ImportNotice(ImportNoticeKind.SignIn, "Google Photos import paused", "Sign in again to continue", ongoing = false,
-            exportId = it.exportId, conversationId = convOf(it.exportId), opensBrowser = true)
-    }
+    // A download paused for a new sign-in ends its notification quietly: the Google Photos account
+    // shows "needs sign-in" on the Accounts page instead (login-and-health.md).
+    if (s.parts.any { it.state == "sign_in" && it.exportId == lastExport }) return null
     if (lastExport == null) return null
     // Folder and picked parts have no export: their run is not told apart from earlier ones, so only "Imported" shows.
     val group = if (lastExport.isNotBlank()) s.parts.filter { it.exportId == lastExport } else emptyList()

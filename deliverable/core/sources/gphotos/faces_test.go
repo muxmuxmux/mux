@@ -22,10 +22,14 @@ func TestFacesNeeded(t *testing.T) {
 	if _, err := people.NewEngine(st).Recompute(ctx); err != nil {
 		t.Fatal(err)
 	}
-	jobs, err := FacesNeeded(ctx, st, 0)
+	jobs, err := FacesNeeded(ctx, st, 0, nil)
 	// Alice is alone in IMG_0003; Bob and Carol are only in photos with others.
 	if err != nil || len(jobs) != 1 || jobs[0].NativeID != "alice ford" || jobs[0].URI != "content://media/external/images/media/3" {
 		t.Fatalf("%+v %v", jobs, err)
+	}
+	// A person the app tried already in this run is left out, so its next batch moves on.
+	if skipped, _ := FacesNeeded(ctx, st, 0, map[string]bool{"alice ford": true}); len(skipped) != 0 {
+		t.Errorf("a tried person offered again: %+v", skipped)
 	}
 	ok, err := SetFace(ctx, st, "alice ford", "mxc://most.local/face")
 	if err != nil || !ok {
@@ -37,7 +41,7 @@ func TestFacesNeeded(t *testing.T) {
 	if _, err = people.NewEngine(st).Recompute(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if jobs, _ = FacesNeeded(ctx, st, 0); len(jobs) != 0 {
+	if jobs, _ = FacesNeeded(ctx, st, 0, nil); len(jobs) != 0 {
 		t.Errorf("offered again: %+v", jobs)
 	}
 }
