@@ -102,8 +102,8 @@ Parts of 50 GB are read the same way as small ones: as a stream, with memory bou
 reader's buffers and one sidecar at a time; progress shows in MB and GB. A broken download resumes
 by HTTP `Range` from the last byte read when the server offers it; when it does not, the part
 starts again from the beginning, which for 50 GB costs the whole download again, so the part's line
-says "This server can't resume; a break starts the part again". Across an app restart, a part
-resumes from its last byte once the user signs in again, when `Range` is offered **[unverified]**.
+says "This server can't resume; a break starts the part again". Across an app restart or a reboot,
+the import carries on by itself (see [Surviving a restart](#surviving-a-restart)).
 A 50 GB part in the watched folder is read in place; **Delete after reading** stays off unless the
 user turns it on.
 
@@ -134,54 +134,124 @@ arrives.
    browser as **Download in most**, not the ordinary link browser.
 3. **Sign-in, in plain words.** Tapping **Download in most** first explains, before anything opens:
    "Takeout's links need you to be signed in to Google. most opens Google's own page in an in-app
-   browser; you sign in there. While the download runs, most holds that browser's Google cookies in
-   memory to fetch the files. They are a full sign-in to your Google account, so most never saves
-   them, never logs them, and forgets them when the download ends or the app stops. You may need to
-   sign in again for each monthly export." with **Continue** and **Cancel**.
-4. **The in-app browser.** **Continue** opens a full-screen WebView (edge to edge, padded for the
-   system bars and the keyboard, so the password field stays visible; turning the phone keeps the
-   page and the downloads) on Google's account chooser, continuing to the export's Manage page (or
-   its first part link): the export belongs to one Google account, and the user may be signed in
-   to several, so the user picks it. The user signs in there, and taps **Download** on each part; Takeout asks for the
-   password again before a download, which happens in the same WebView. Google may refuse to sign
-   in inside an embedded browser ("This browser or app may not be secure", or a
-   `disallowed_useragent` page) **[unverified]**; the browser then says so and points to the
-   [fallback](#fallback-a-watched-folder-and-a-file-picker). The browser shows each part of the
-   export as the core reads it: its state, megabytes read and photos read.
+   browser; you sign in there. Until the export is downloaded, most keeps that browser's Google
+   cookies encrypted on this phone, so the import carries on after a restart. They are a full
+   sign-in to your Google account: most never logs them and deletes them when the import ends, when
+   you stop it, or when the links expire. You may need to sign in again for each monthly export."
+   with **Continue** and **Cancel**.
+4. **The in-app browser.** **Continue** opens the [Takeout browser](#the-takeout-browser): a
+   full-screen WebView on Google's account chooser, continuing to the export's Manage page (or its
+   first part link), with a guide panel above it. The export belongs to one Google account, and the
+   user may be signed in to several, so the user picks it. The user signs in there; Takeout asks
+   for the password again before a download, which happens in the same WebView. Google may refuse
+   to sign in inside an embedded browser ("This browser or app may not be secure", or a
+   `disallowed_useragent` page) **[unverified]**; the panel then says so and points to the
+   [fallback](#fallback-a-watched-folder-and-a-file-picker).
 5. **Confirming the account, once for the whole export.** Captured cookies are never used on their
    own. When the export's page has loaded in the chosen account, the browser reads every part's
    download link from the page (links to `takeout.google.com/…download?j=<job>&i=<part>…`;
-   **[unverified]** against the current page). A dialog names the Google account the page is
-   signed in with (on screen only, never logged) and says "most will download all N parts of this
-   export with this account", with **Confirm**, **Cancel** and **Pick another**. The account's index
+   **[unverified]** against the current page). The panel's second step names the Google account the
+   page is signed in with (on screen only, never logged) and says "most will download all N parts
+   with this account", with **Confirm account** and **Pick another** inline. The account's index
    (`/u/N/` or `authuser=N`) rides on every part link. A download that answers with a sign-in page,
    401 or 403 says "Google asked to sign in again, or this export belongs to a different Google
    account; open the export in most and pick another account".
-6. **Downloading every part with no more taps.** After **Confirm**, the browser opens each part's
-   link itself, one after another. The first usually brings Google's password prompt; the user
-   completes it once in the browser, and the browser carries on. Each part's download is captured
-   by the WebView's download listener (the WebView itself downloads nothing): its final URL, file
-   name and size, the browser's cookies and its user agent go to the core (`gphotos.download`),
-   together with the part's own Takeout link, which the core tries when the final URL no longer
-   works. The core reads the parts one at a time. When the page lists no links (or reading them
-   fails), the user taps **Download** on each part instead, as before. The browser may be closed
-   once every part is handed over; the downloads go on in the core.
-   - If Google asks for the password again for a later part, the browser says "Google wants your
-     password again to continue (part 5 of 12)" and waits for it.
+6. **Downloading every part with no more taps.** After **Confirm account**, the browser opens each
+   part's link itself, one after another. The first usually brings Google's password prompt; the
+   user completes it once in the browser, and the browser carries on. Each part's download is
+   captured by the WebView's download listener (the WebView itself downloads nothing): its final
+   URL, file name and size, the browser's cookies and its user agent go to the core
+   (`gphotos.download`), together with the part's own Takeout link, which the core tries when the
+   final URL no longer works. The core reads the parts one at a time. When the page lists no links
+   (or reading them fails), the user taps **Download** on each part instead, as before. Once every
+   part is handed over, the panel says it is safe to close; the downloads go on in the core.
+   - If Google asks for the password again for a later part, the panel's highlighted step says
+     "Google wants your password again (part 5 of 12)" and the browser waits for it.
    - A part whose download is refused later (its cookies or link no longer work) shows "Sign in
-     again" in the bar and in Settings; **Download in most** opens the browser again and hands over
-     only the parts not yet read.
-   - Cookies live only in the queued downloads' memory and are dropped when each finishes or on
-     **Stop**. After the app restarts mid-queue, the bar asks to sign in again (one tap, then the
-     unfinished parts carry on).
+     again" in the bar, in Settings and in the [notification](#the-import-notification); **Download
+     in most** opens the browser again and hands over only the parts not yet read.
    - When the links have expired (a week after the email), the bar says so and offers the guided
      export setup **[not built yet]**.
 7. **Streaming in the core.** The core fetches the URL with Go's HTTP client, the cookies and the
    user agent, and pipes the body straight into the archive reader (see [Streaming](#streaming)).
-   Nothing touches the disk; memory stays bounded by the reader's buffers. The cookies live only in
-   that download job's memory and are dropped when the job ends, fails or is cancelled; they are
-   never written to the store, the log, a crash report or an error message. Download URLs are not
-   logged either, because they carry tokens.
+   No part of the archive touches the disk; memory stays bounded by the reader's buffers. Cookies
+   and download URLs are never written to the database, the log, a crash report or an error
+   message; how they are kept until the import ends is in
+   [Surviving a restart](#surviving-a-restart).
+
+### The Takeout browser
+
+The browser is the WebView with a guide panel at its top, edge to edge, in Material 3 colours that
+follow the system's light or dark theme. Turning the phone keeps the page, the panel's state and
+the hand-over. The system bars, a cut-out and the keyboard pad it, so the password field stays above
+the keyboard.
+
+**The steps.** The panel lists four steps, each done (a tick), active (highlighted, with its
+details), or still to come (dimmed):
+
+1. **Sign in to Google**: active until the export's page has loaded in an account.
+2. **Confirm the account**: active once it has. It names the account, says "most will download all
+   N parts with this account" (or "this export's parts" when the page lists none), and holds
+   **Confirm account** and **Pick another**. Until the user confirms, nothing is handed over.
+3. **Handing parts to most…**: a progress bar of parts handed over, "2 of 6 handed over", when the
+   page's links give the total, or "2 parts so far" when they don't. A part the core has already
+   read counts as handed over. When Google asks for the password again, this step is highlighted in
+   the error colour: "Google wants your password again (part 3 of 6)".
+4. **Safe to close**: reached once every part is handed over: "Downloads continue in the
+   background" with a prominent **Continue in background**, which closes the browser and returns to
+   where the user came from (the email's bar or Settings), where the progress goes on.
+
+When Google refuses to sign in inside the browser, the panel shows that in place of the steps, with
+the fallback.
+
+**Overall progress.** Under the steps, a compact bar with one line, as the core reports it: "Part 2
+of 6 · 1.4 of 50 GB · 1,240 photos". The part is the one being read; the sizes are summed over the
+parts; "of 50 GB" appears only when every part's size is known, else the line says how much is read
+("1.4 GB"). The bar follows the bytes when every size is known, else the parts read, and moves
+without an end when neither is known. **Details** expands one line per part ("Part 1 · read ·
+3,120 photos", "Part 2 · reading 34% · 1,240 photos", "Part 3 · Waiting for Wi-Fi").
+
+**Cancel.** The top bar's action is **Cancel**. While parts are still to be handed over, it asks
+"Stop importing?" with "Parts already handed over keep downloading.", and three choices:
+
+- **Stop all** stops every part, deletes the stored cookies and closes the browser.
+- **Keep downloading** closes the browser; the parts already handed over carry on.
+- **Back** returns to the browser.
+
+Once every part is handed over, the main action is **Continue in background**, and **Cancel** moves
+into the overflow menu. There it asks the same question, and **Stop all** still stops everything.
+Pressing Back on the phone goes back a page in the browser, and on its first page acts as
+**Cancel**.
+
+**Typing.** While the keyboard is up (the password), the panel collapses to a slim bar with the
+current step's title, so the page keeps its room. Tapping the slim bar opens the panel again.
+
+### The import notification
+
+While a part is downloaded or read (from the browser, the watched folder or a picked file), an
+ongoing notification shows the progress, on its own channel "Google Photos import": low importance,
+no sound, no vibration, alerting once.
+
+- **Title** "Importing Google Photos"; **text** the overall progress line ("Part 2 of 6 · 1.4 of
+  50 GB · 1,240 photos"). Its progress bar is determinate when the bytes or the parts give a total,
+  indeterminate otherwise.
+- **States**: "Waiting for Wi-Fi · …" while paused by the Wi-Fi only setting; "Sign in again to
+  continue" when the stored sign-in is gone or refused, which opens the browser on the export;
+  "Google wants your password again" while the browser waits for it, which brings the browser back;
+  and an error ("Part 3 couldn't be read: …"), which opens the import's place.
+- **Tap** opens the export email's conversation, with its import bar, or Settings → People &
+  contacts → Google Photos when the part has no export email. **Stop** stops every part, as **Stop
+  all** does.
+- **On finish**, it becomes an ordinary dismissible notification: "Imported · 8,412 photos · 96
+  people · 41 places", from the whole photo index.
+- The waiting, sign-in and error states are dismissible and posted once each; only the running
+  progress is ongoing. After the app restarts, a resumed import shows it again.
+- It is a standard progress notification on every Android version, not a promoted Live Update: an
+  import runs for hours and nothing about it is urgent at a glance, which Android's Live Update
+  rules ask for. Its accent is the app's own colour.
+- The core runs inside `most`'s foreground service (see
+  [apps.md](apps.md#background-connection-android)), so a long download is not stopped when the app
+  is in the background; the notification is separate from the service's own.
 
 ### In the email's conversation
 
@@ -215,14 +285,16 @@ fails, and **Download in most** on the export's card hands it over again. When t
 `Accept-Ranges: bytes`, a retry asks for the rest with an HTTP `Range` request and the stream
 continues where it stopped; otherwise the part starts again from the beginning, which is safe
 because reading is idempotent (see [Incremental exports](#incremental-exports)). Whether Takeout's
-download URLs honour `Range` is **[unverified]**. Cookies are needed for a resume too: after the app
-stops, an unfinished part waits for the user to sign in again.
+download URLs honour `Range` is **[unverified]**. After the app stops, the import resumes on its
+own (see [Surviving a restart](#surviving-a-restart)).
 
-**Stop, and the app stopping.** **Stop** ends the part being read; it waits as "Stopped" until it
-is handed over again. When the app stops mid-part, the next start marks a downloaded part "Stopped
-when the app closed; open the export in most again to continue" (its cookies are gone), and a
-folder part is read again at the next look. Reading a part again from the start writes no duplicate
-rows. A part handed over without a size takes the server's length, and is the same part when
+**Stop, and the app stopping.** **Stop** (in the bar, Settings and the notification) and **Stop
+all** (in the browser) stop every part: the part being read and those waiting. They wait as
+"Stopped" until they are handed over again, and the stored sign-in is deleted. When the app stops
+mid-part, the next start resumes the downloaded parts (see
+[Surviving a restart](#surviving-a-restart)); a part with no stored sign-in is marked "Stopped when
+the app closed; open the export in most again to continue", and a folder part is read again at the
+next look. Reading a part again from the start writes no duplicate rows. A part handed over without a size takes the server's length, and is the same part when
 handed over again.
 
 **The log.** Each part read writes one line: its origin, index, state, bytes read and size,
@@ -231,6 +303,38 @@ name, a URL or a cookie.
 
 **Expiry.** The email says until when the files can be downloaded (a week on the user's export);
 the card shows that date. A new monthly email starts the same flow for that export.
+
+### Surviving a restart
+
+A 50 GB import takes hours, and the app may be stopped or the phone restarted in between. The import
+picks up by itself, with no new sign-in:
+
+- **The queue is stored.** For each export handed over, the database keeps the export's ID, the
+  chosen account's index, the browser's user agent, the links' expiry and, per part, its index,
+  size, bytes read, the offset it can resume from and its state. The part's own Takeout link and its
+  final download URL carry tokens, so they are kept in the secret store with the cookies.
+- **The cookies are kept encrypted.** The browser's Google cookies for the export are kept only in
+  the encrypted secret store (`secrets.enc`, with a Keystore-wrapped key on Android), the same store
+  that holds Google Chat's cookies, under `gphotos/takeout/<export ID>`. They are never written to
+  the database, the preferences, the log, a crash report or an error message.
+- **They are deleted** as soon as the first of these happens: the export's last queued part ends
+  (read, failed, or refused), **Stop** or **Stop all**, **Forget Google Photos data**, or the links
+  expire (the email's date, else 7 days after the hand-over). Expired ones are swept at start and
+  every hour.
+- **Resuming.** At start (including after a reboot, through the boot receiver that starts the
+  service) the core loads the stored queue and its cookies and continues the unfinished parts, one at
+  a time, under the Wi-Fi only rule. A `.zip` part resumes with an HTTP `Range` request from the
+  start of the first entry whose photos were not yet written; a `.tgz` part starts again from the
+  beginning, because a gzip stream cannot be picked up in the middle once the reader's state is
+  gone. A server that ignores `Range` also starts the part again. Either way no row is written twice.
+- **Refused.** When Google refuses the stored sign-in (a sign-in page, 401 or 403), the part shows
+  "Sign in again to continue", in the bar, Settings and the notification, and the stored cookies are
+  deleted.
+- **The notification comes back** with the resumed import (see
+  [The import notification](#the-import-notification)).
+- **The trade-off.** While an import is pending, a full Google session sits on the phone,
+  encrypted. It is the same trade-off `most` makes for Google Chat's cookies (see
+  [safety.md](safety.md)): it lets the import finish unattended, and it lasts at most a week.
 
 ### Fallback: a watched folder and a file picker
 
@@ -594,4 +698,13 @@ places such as Vienna and Lisbon) and dummy media entries, and check:
   the download writes no file;
 - the current email's structure (a Manage page behind the account chooser, the "until" date, no
   part links), with fictional IDs;
-- that Google Photos identities only ever appear in suggestions and never auto-merge by name.
+- that Google Photos identities only ever appear in suggestions and never auto-merge by name;
+- surviving a restart, with a fake server and a fake secret store: a core stopped mid-part and a new
+  core on the same store and secret store resume a `.zip` part with `Range` from the stored offset,
+  with no duplicate rows; the cookies never appear in the database; they are deleted when the queue
+  finishes, on Stop, on Forget and once the links expire.
+
+Kotlin unit tests check the [Takeout browser](#the-takeout-browser)'s panel as a pure function of
+its state (the steps of each state, the hand-over label, the safe-to-close condition, the Cancel
+wording), the overall progress line, and the [import notification](#the-import-notification)'s
+text, progress and state for each part state.

@@ -287,6 +287,18 @@ The sender-logo state of [sender-logos.md](sender-logos.md) is a local cache, ne
 - Global preferences (see [Preferences](#preferences)): `logos.bimi` (`0` turns BIMI off; absent
   means on) and `logos.favicon` (`1` turns website icons on; absent means off).
 
+## Unsubscribed senders
+
+Unsubscribing (see [email.md](email.md#unsubscribe)) is user-curated state, keyed by the sender's
+lowercased address so it can later sync between devices:
+
+- `unsubscribe(address, account_id, method, ts, muted)`: one row per sender the user unsubscribed
+  from. `account_id` is the account that received the email; `method` is `one_click`, `mailto` or
+  `browser` (the way used, see [email.md](email.md#the-ways-in-order)); `ts` is when; `muted = 1`
+  while the sender's new emails do not notify. Unsubscribing again replaces the row and keeps
+  `muted` unless the user checks Mute.
+- No unsubscribe URI or address is stored: they are read from the cached email when needed.
+
 ## Tracking
 
 Tracking (see [tracking.md](tracking.md)) keeps what it derived in three tables, all removable by

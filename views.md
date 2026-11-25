@@ -726,6 +726,10 @@ The user acts on many hub rows at once.
     ones from every row and leaves the half-checked ones as they are.
   - **Profile…**, when the user has a custom profile, assigns every selected row to the picked
     profile, or **Automatic** returns them to automatic.
+  - **Unsubscribe…**, while a selected row is an email thread: one confirmation for every distinct
+    sender of the selected email threads that offers Unsubscribe (see
+    [email.md](email.md#several-senders-at-once)); nothing is sent before it is confirmed. Its
+    snackbar says "Unsubscribed from 3 senders", and has no Undo.
   - **Delete chats…**, only when every selected row has Delete chat… on its own menu (a single chat
     conversation). The confirmation states the count, and how many are deleted on their network
     and how many only on this device; nothing is deleted before it is confirmed.
@@ -1562,6 +1566,14 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   archive or move to Inbox, delete, mark read or unread, star or unstar, label, move to label and
   report spam. Each email bubble has the same actions for its one message behind a "⋯" control, and
   shows a star when the message is starred.
+- When the latest email from the thread's sender offers it and passed the authentication gate (see
+  [email.md](email.md#unsubscribe)), the thread's "⋯" has **Unsubscribe…** (**Unsubscribe again…**
+  once unsubscribed), and the sender line of that sender's latest email in the thread carries a
+  small **Unsubscribe** chip, as Gmail shows it, until the sender is unsubscribed. Both open the
+  same confirmation. Once the sender is
+  unsubscribed, a line at the top of the thread says "Unsubscribed on <date>", or "Still receiving
+  after unsubscribing on <date>" with **Mute** and **Report spam**, and the "⋯" offers **Mute
+  sender** or **Unmute sender**.
 
 ### Message bubbles
 
@@ -2425,6 +2437,14 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
 - **Google Photos**: a Google Photos export email's thread shows an export chip in the hub and an
   import bar pinned at the top of its conversation (see
   [google-photos.md](google-photos.md#in-the-emails-conversation)).
+- **The Takeout browser** (see [google-photos.md](google-photos.md#the-takeout-browser)): Google's
+  page under a guide panel with four steps (Sign in to Google, Confirm the account, Handing parts to
+  most…, Safe to close), each done, active or still to come; **Confirm account** and **Pick
+  another** inline; the parts handed over as a bar; the overall line "Part 2 of 6 · 1.4 of 50 GB ·
+  1,240 photos" with expandable **Details**; **Cancel**, which asks "Stop importing?" with **Stop
+  all**, **Keep downloading** and **Back**; and, once every part is handed over, **Continue in
+  background**, with **Cancel** in the overflow. The panel shrinks to a slim bar while the keyboard
+  is up.
 - **Google Photos**: opens the Google Photos screen (see
   [google-photos.md](google-photos.md#settings)): the export card when an export is ready, the
   import status, Wi-Fi only, the watched folder, Import now, Import an export file…, Delete after

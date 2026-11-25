@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -35,11 +36,17 @@ type gphotosRuntime struct {
 	queued map[string]bool
 	// backoff replaces gphotos.DefaultBackoff in tests.
 	backoff []time.Duration
+	// transport replaces the download transport in tests.
+	transport http.RoundTripper
+	// sweeping is set once the hourly sweep of expired Takeout sign-ins runs.
+	sweeping bool
 }
 
 type gphotosJob struct {
 	name string
-	run  func(ctx context.Context) (*gphotos.Part, gphotos.Counts, error)
+	// exportID is a download's export, whose stored sign-in goes when its last part ends.
+	exportID string
+	run      func(ctx context.Context) (*gphotos.Part, gphotos.Counts, error)
 	// uri is a watched folder's document, deleted after reading when the user turned that on.
 	uri string
 }
@@ -118,6 +125,7 @@ func (c *Core) gphotosWorker() {
 		r.mu.Lock()
 		delete(r.queued, job.name)
 		r.mu.Unlock()
+		c.gphotosJobEnded(job, err)
 		// One line per part, counts and bytes only: never a name, a URL or a cookie.
 		ev := c.log.Info()
 		if err != nil {
@@ -195,9 +203,9 @@ func openImport(fd int, path, name string) (*os.File, error) {
 	return f, nil
 }
 
-// recoverGPhotos settles parts a stopped app left half-read (google-photos.md "Resuming"): a
-// download needs the user to sign in again, since its cookies lived only in memory; a folder part
-// is read again from the start at the next look. Reading again is idempotent.
+// recoverGPhotos settles parts a stopped app left half-read (google-photos.md "Surviving a
+// restart"): a download with a stored sign-in resumes; one without needs the user to sign in
+// again; a folder part is read again from the start at the next look. Reading again is idempotent.
 func (c *Core) recoverGPhotos() {
 	// An index read before the Accounts entry existed gets its account now.
 	if s, err := gphotos.IndexStats(c.ctx, c.Store); err == nil && s.Photos > 0 {
@@ -205,11 +213,13 @@ func (c *Core) recoverGPhotos() {
 			c.publishAccount(gphotos.AccountID)
 		}
 	}
-	n, err := gphotos.RecoverParts(c.ctx, c.Store, c.now())
-	if err != nil {
-		c.log.Warn().Err(err).Msg("Couldn't settle Google Photos parts")
-	} else if n > 0 {
-		c.log.Info().Int("parts", n).Msg("Google Photos parts stopped when the app closed")
+	c.gphotosResume()
+	c.gphotos.mu.Lock()
+	start := !c.gphotos.sweeping
+	c.gphotos.sweeping = true
+	c.gphotos.mu.Unlock()
+	if start {
+		go c.gphotosSweeper()
 	}
 }
 
@@ -252,18 +262,12 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		if !strings.HasPrefix(p.URL, "https://") {
 			return nil, ok, errors.New("not a download link")
 		}
-		d := &gphotos.Downloader{Store: c.Store, Net: &c.gphotos.net, Backoff: c.gphotos.backoff, Now: c.now,
-			WifiOnly: func() bool { return c.gphotosSettings().WifiOnly },
-			Progress: func(*gphotos.Part) { c.publish(map[string]any{"type": "gphotos.changed"}) }}
-		req := p
-		name := p.Name
-		if name == "" {
-			name = fmt.Sprintf("%s#%d", p.ExportID, p.Index)
+		p.Resume = 0
+		// Kept for a restart: the cookies and links in the secret store, the queue in the database.
+		if err := c.gphotosStoreHandOver(p); err != nil {
+			c.log.Warn().Str("error", fmt.Sprintf("%T", err)).Msg("Couldn't keep a Takeout part for a restart")
 		}
-		queued := c.gphotosEnqueue(gphotosJob{name: name, run: func(ctx context.Context) (*gphotos.Part, gphotos.Counts, error) {
-			return d.Download(ctx, req)
-		}})
-		return map[string]bool{"queued": queued}, ok, nil
+		return map[string]bool{"queued": c.gphotosQueueDownload(p)}, ok, nil
 
 	case "gphotos.import":
 		p, err := parse[struct {
@@ -350,6 +354,8 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		return map[string]bool{"ok": true}, ok, nil
 
 	case "gphotos.cancel":
+		// Stop (and Stop all): every part stops, the part being read and those waiting, and the
+		// stored sign-ins are deleted (google-photos.md "Stop, and the app stopping").
 		c.gphotos.mu.Lock()
 		if c.gphotos.cancel != nil {
 			c.gphotos.cancel()
@@ -359,6 +365,11 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		}
 		c.gphotos.queue = nil
 		c.gphotos.mu.Unlock()
+		c.gphotosDropAllTakeouts()
+		if err := gphotos.StopQueued(c.ctx, c.Store, c.now()); err != nil {
+			return nil, ok, err
+		}
+		c.publish(map[string]any{"type": "gphotos.changed"})
 		return map[string]bool{"ok": true}, ok, nil
 
 	case "gphotos.set_settings":
@@ -556,6 +567,7 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		}
 		c.gphotos.queue = nil
 		c.gphotos.mu.Unlock()
+		c.gphotosDropAllTakeouts()
 		if err := gphotos.Forget(c.ctx, c.Store); err != nil {
 			return nil, ok, err
 		}

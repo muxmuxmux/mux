@@ -263,6 +263,83 @@ Outlook's IMAP server has none of Gmail's extensions: no thread IDs, no labels a
 - Each Outlook account is one rail entry, like a Gmail account (see
   [views.md](views.md#channel-rail)), titled with its address.
 
+## Unsubscribe
+
+Newsletters and other list mail name in their headers how to stop receiving them. `most` offers
+**Unsubscribe** for such mail, on Gmail and Outlook alike. It acts only on the user's tap and after
+a confirmation, never by itself and never in the background.
+
+### Detection
+
+- **Headers:** `List-Unsubscribe` (RFC 2369) is a comma-separated list of URIs, each in angle
+  brackets. The first `https:` URI and the first `mailto:` URI are kept, in either order. Anything
+  else is ignored: `http:` and other schemes, text outside brackets, an unclosed bracket, a
+  `mailto:` without an address. `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058)
+  marks the `https:` URI as one-click.
+- **Which message decides:** the sender is the `From` address of the thread's latest email from
+  someone else. The latest stored email from that address, in any thread and on any account,
+  decides whether Unsubscribe is offered and how. Its headers are read from its cached raw message;
+  without one, nothing is offered.
+- **Authentication gate:** Unsubscribe is offered only when that email passed DMARC for its own
+  `From` domain, by the same rule as Tracking (see
+  [tracking.md](tracking.md#the-authentication-gate)): the topmost `Authentication-Results` header,
+  written by the account provider's receiving server, says `dmarc=pass` with an aligned
+  `header.from` (`AuthResult.Authenticated` in `sources/gmail/authresults.go`). A fail, `none`, an
+  unaligned pass or no header offers nothing, so a spoofed email can never make `most` send a request
+  or an email.
+- **Privacy:** unsubscribe URIs carry tokens that identify the user. They are read from the cached
+  message only when needed, are not stored anywhere else, and are never logged; errors name at most
+  the host. Only the URI of the browser way goes to the app, to open it.
+
+### The ways, in order
+
+The first way the email offers is used:
+
+1. **One-click** (an `https:` URI with the one-click header): the core sends an HTTPS `POST` to the
+   URI with the body `List-Unsubscribe=One-Click` (`application/x-www-form-urlencoded`). The request
+   carries no cookies and no credentials, a neutral `User-Agent` (`Mozilla/5.0 (compatible)`), and
+   times out after 15 seconds. It follows at most 3 redirects, each only to `https:` and only one
+   that keeps the `POST` (307 or 308); a redirect to `http:`, or one that would turn the request into
+   a `GET`, fails it. Any `2xx` answer is success; anything else fails with its status.
+2. **Email** (a `mailto:` URI): an email from the account that received the message, to the
+   `mailto:` address, with the URI's `subject` and `body` (each "unsubscribe" when absent), sent
+   through the normal sending path (see [Sending](#gmail-p1)) like any new email. The confirmation
+   says it sends an email from that account.
+3. **Web page** (an `https:` URI without the one-click header): the page opens in the in-app browser
+   (see [links.md](links.md)), where the user finishes. The core never fetches it, because a `GET` to
+   such a link can confirm the address to the sender or need the user's input.
+
+### Confirmation and after
+
+- **Confirmation:** "Unsubscribe from <sender>?" with "most will ask <domain> to stop sending you
+  these emails." For an email it adds "This sends an email from <account>."; for a web page,
+  "<domain>'s unsubscribe page opens in the browser." Two check boxes, both off: **Also archive
+  their emails** and **Mute their future emails**. Nothing happens before **Unsubscribe** is tapped.
+  A failed one-click request or email shows its error and records nothing.
+- **Unsubscribed:** the sender is marked "Unsubscribed on <date>" (for a web page, "Unsubscribe page
+  opened on <date>"), shown as a line at the top of every email thread whose latest email from
+  someone else is theirs. The mark is user-curated state that survives restarts (see
+  [data-model.md](data-model.md#unsubscribed-senders)).
+- **Archive:** with the box checked, every email thread on the receiving account whose emails from
+  others all come from that sender is archived, as Archive would (see [Actions](#actions)).
+- **Mute:** a muted sender's new emails still arrive and count as unread, but never notify. The
+  thread's "⋯" offers **Mute sender** or **Unmute sender** once the sender is unsubscribed.
+- **Still receiving:** senders may take days to stop. When an email from the sender arrives more than
+  7 days after the unsubscribe, the thread's line becomes "Still receiving after unsubscribing on
+  <date>", with **Mute** (while not muted) and **Report spam** (the thread's Report spam, see
+  [Actions](#actions)). `most` has no block or filter of its own for email.
+- Unsubscribe stays in the thread's "⋯" after unsubscribing, labelled **Unsubscribe again…**, while
+  the latest email still offers it.
+
+### Several senders at once
+
+The hub's multi-select offers **Unsubscribe…** (see [views.md](views.md#multi-select)) for selected
+email threads. It finds each distinct sender whose latest email offers Unsubscribe and passes the
+authentication gate, and shows one confirmation: the senders by name, how many are one-click, how
+many send an email from which account, and how many need their web page, which are skipped there and
+can be opened from their own thread. The same two check boxes apply to every sender. Each sender is
+handled in the order above; the snackbar says how many were unsubscribed and how many failed.
+
 ## Rendering
 
 - **Summary:** every email has a one-line plain-text summary, "Subject — first lines", which

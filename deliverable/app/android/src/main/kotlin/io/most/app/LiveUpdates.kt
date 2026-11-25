@@ -154,7 +154,7 @@ object LiveUpdates {
 
     /** The tracker slot's height (notification_progress_tracker_height) and the glyph's inset in the circle. */
     private const val TRACKER_DP = 20f
-    private const val GLYPH_INSET = 0.17f
+    private const val GLYPH_INSET = 0.12f
 
     private fun build(context: Context, s: LiveSpec, now: Long): Notification {
         val id = notificationId(s.conversationId)

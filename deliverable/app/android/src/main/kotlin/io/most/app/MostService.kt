@@ -72,6 +72,8 @@ class MostService : Service() {
                         "core.ready", "account.removed" -> {
                             LocalNetwork.refresh()
                             if (evt.type() == "core.ready") {
+                                // A resumed import shows its notification again after a restart.
+                                ImportNotification.onChanged(this@MostService)
                                 launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
                                 launch(Dispatchers.IO) { NetworkLogos.load(Api(AndroidCore)) }
                             }
@@ -103,6 +105,8 @@ class MostService : Service() {
                         "profiles.changed" -> launch(Dispatchers.IO) { Notifications.onProfilesChanged(this@MostService) }
                         "bitchat.tx" -> BitchatRadio.onTx(evt)
                         "bitchat.state" -> BitchatRadio.onState(this@MostService, evt)
+                        // The Google Photos import's progress notification (google-photos.md "The import notification").
+                        "gphotos.changed" -> ImportNotification.onChanged(this@MostService)
                         "localsend.state" -> LocalSendAndroid.onState(this@MostService, evt)
                         "localsend.offer" -> LocalSendAndroid.onOffer(this@MostService, evt)
                         "localsend.offer_ended" -> LocalSendAndroid.onOfferEnded(this@MostService, evt)

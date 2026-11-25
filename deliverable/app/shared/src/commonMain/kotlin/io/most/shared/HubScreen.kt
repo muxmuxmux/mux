@@ -403,6 +403,7 @@ fun HubScreen(
                     BulkAction.Labels -> bulkDialog = BulkDialog(BulkDialog.Kind.Labels, rows)
                     BulkAction.Profile -> bulkDialog = BulkDialog(BulkDialog.Kind.Profile, rows)
                     BulkAction.Delete -> bulkDialog = BulkDialog(BulkDialog.Kind.Delete, rows)
+                    BulkAction.Unsubscribe -> bulkDialog = BulkDialog(BulkDialog.Kind.Unsubscribe, rows)
                 }
             })
         else TopAppBar(title = {
@@ -625,6 +626,17 @@ fun HubScreen(
                 }, onDismiss = close)
             }
             BulkDialog.Kind.Delete -> BulkDeleteDialog(api, rows, onConfirm = { done("Deleted") { HubBulk.delete(api, rows) } }, onDismiss = close)
+            // One confirmation for every sender (email.md "Several senders at once"); no Undo.
+            BulkDialog.Kind.Unsubscribe -> BulkUnsubscribeDialog(api, rows, onConfirm = { ids, archive, mute ->
+                close()
+                selection = HubSelection.None
+                scope.launch {
+                    val message = try { unsubscribeRunMessage(api.unsubscribe(ids, archive, mute, bulk = true)) }
+                        catch (e: Exception) { e.rethrowCancellation(); e.message ?: "Unsubscribe failed" }
+                    refresh.trySend(Unit)
+                    snackbar.showSnackbar(message, duration = SnackbarDuration.Short)
+                }
+            }, onDismiss = close)
         }
     }
     }

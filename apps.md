@@ -52,7 +52,8 @@ disclaimer.
 - Notifications use MessagingStyle, one notification per conversation (see Android notifications
   below).
 - The app is sideloaded for personal use; Play Store policy does not apply.
-- The APK ships `libc++_shared.so` in `jniLibs/arm64-v8a`.
+- The C++ runtime is linked statically into `libmost.so`, so the APK ships no `libc++_shared.so`
+  (see [chat-networks.md](chat-networks.md#building-connectors)).
 - The launcher icon is `most`'s existing logo in `plan/logo/` ("most" is Slovak for "bridge"): a
   bridge deck over two arches above water, white on a teal-to-blue background. It shows no
   third-party brand.
@@ -208,6 +209,12 @@ disclaimer.
 - **Live Updates** (see [tracking.md](tracking.md#android-live-updates)): deliveries, flights and
   scheduled rides post on the silent "Live updates" channel, one ongoing notification per tracking
   chat, promoted on Android 16 and later when Android allows it.
+- **Google Photos import** (see [google-photos.md](google-photos.md#the-import-notification)): while
+  an export is downloaded or read, one ongoing progress notification on its own "Google Photos
+  import" channel (low importance, silent, alerting once): "Importing Google Photos", "Part 2 of 6 ·
+  1.4 of 50 GB · 1,240 photos", with **Stop**. Its waiting, sign-in and error states and the final
+  "Imported · …" are dismissible. It is a standard progress notification, not a promoted Live
+  Update.
 
 ### Reminders and alarms (Android)
 
