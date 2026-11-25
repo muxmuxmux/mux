@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"most/core/sources/devicecalendar"
 	"most/core/store"
 )
 
@@ -59,12 +60,17 @@ func (r *restartCore) waitFor(t *testing.T, what string, pred func(map[string]an
 	t.Fatalf("no %s event", what)
 }
 
-// openCore starts a core on dir with the clock and waits until it is ready. The caller stops it.
+// openCore starts a core on dir with the clock (nil: the real one) and waits until it is ready. The
+// caller stops it.
 func openCore(t *testing.T, dir string, clock *testClock, send func(int64, string, string) (*store.Item, error)) *restartCore {
 	t.Helper()
 	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
 	t.Setenv("HOME", os.Getenv("HOME"))
-	c, err := New(Config{DataDir: dir, LogLevel: "warn", Networks: []string{"none"}, Now: clock.Now, SendScheduled: send})
+	var now func() time.Time
+	if clock != nil {
+		now = clock.Now
+	}
+	c, err := New(Config{DataDir: dir, LogLevel: "warn", Networks: []string{"none"}, Now: now, SendScheduled: send})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,5 +326,57 @@ func TestSendLaterAcrossRestart(t *testing.T) {
 		if n := sends.count(text); n != want {
 			t.Errorf("%q sent %d times in all, want %d", text, n, want)
 		}
+	}
+}
+
+// TestEventReminderAcrossRestart: an event reminder that came due while the core was off fires once
+// at the next start while its event has not ended (calendar-meetings.md "Event reminders"); a
+// further start does not repeat it.
+func TestEventReminderAcrossRestart(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now().UnixMilli()
+	const minute = int64(60_000)
+	c1 := openCore(t, dir, nil, nil)
+	req := devicecalendar.Request{
+		Network: "androidcalendar", WindowStart: now - 24*60*minute, WindowEnd: now + 24*60*minute,
+		Calendars: []devicecalendar.Calendar{
+			{ID: "1", AccountName: "alice@example.com", AccountType: "com.google", Name: "Personal", Owner: "alice@example.com", Access: 700, Visible: true},
+		},
+		Instances: []devicecalendar.Instance{
+			// Its 5-minute reminder came due 2 minutes ago.
+			{EventID: "1", CalendarID: "1", Begin: now + 3*minute, End: now + 30*minute, Title: "Standup"},
+			// Ended while the core was off: its reminder is not shown late.
+			{EventID: "2", CalendarID: "1", Begin: now - 10*minute, End: now - minute, Title: "Coffee"},
+		},
+		Reminders: map[string][]int{"1": {5}, "2": {1}},
+	}
+	call(t, c1.Core, "calendar.device_sync", req)
+	call(t, c1.Core, "calendar.set_reminders", map[string]any{"on": true})
+	// The core last fired reminders 20 minutes ago, then stopped.
+	if err := c1.Store.SetPref(c1.ctx, devicecalendar.PrefScope, "reminded_until", itoa64(now-20*minute)); err != nil {
+		t.Fatal(err)
+	}
+	c1.Shutdown()
+
+	reminded := func(e map[string]any) bool { return e["type"] == "event.reminder" }
+	c2 := openCore(t, dir, nil, nil)
+	c2.waitFor(t, "event.reminder", reminded)
+	c2.fireCalendar()
+	var titles []any
+	for _, e := range c2.Events() {
+		if reminded(e) {
+			titles = append(titles, e["title"])
+		}
+	}
+	if len(titles) != 1 || titles[0] != "Standup" {
+		t.Fatalf("reminders after the start = %v", titles)
+	}
+	c2.Shutdown()
+
+	c3 := openCore(t, dir, nil, nil)
+	defer c3.Shutdown()
+	c3.fireCalendar()
+	if n := c3.count(reminded); n != 0 {
+		t.Fatalf("a second start repeated %d reminders", n)
 	}
 }

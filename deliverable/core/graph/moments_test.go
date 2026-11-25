@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -109,6 +110,46 @@ func TestStarAndCadence(t *testing.T) {
 }
 
 // TestBirthdayNotify: off by default; on, it fires once on the day after 9:00, never at night.
+// TestBirthdayNotifyAcrossRestart: a birthday announcement whose 9:00 passed while most was off is
+// made once when Graph opens again the same day (before 21:00), and a further restart does not
+// repeat it.
+func TestBirthdayNotifyAcrossRestart(t *testing.T) {
+	f := newFixture(t)
+	f.person("Alice", "card", "androidcontacts/device/a")
+	f.on()
+	f.ingest(birthdayCard("a", "1990-11-23"))
+	if err := f.g.SetNotifyInTown(f.ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	f.now = time.Date(2026, 11, 23, 8, 0, 0, 0, f.loc)
+	if n, _ := f.g.DueBirthdays(f.ctx); n != nil {
+		t.Fatal("fired before 9")
+	}
+	reopen := func() {
+		f.g.Close()
+		g, err := New(f.dir, f.st.DB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.Now = func() time.Time { return f.now }
+		g.Location = func() *time.Location { return f.loc }
+		t.Cleanup(g.Close)
+		f.g = g
+	}
+	// Off from 8:00 to 11:00.
+	f.now = time.Date(2026, 11, 23, 11, 0, 0, 0, f.loc)
+	reopen()
+	n, err := f.g.DueBirthdays(f.ctx)
+	if err != nil || len(n) != 1 || !strings.HasPrefix(n[0].Text, "Alice's birthday") {
+		t.Fatalf("notices after the restart %+v %v", n, err)
+	}
+	f.now = f.now.Add(time.Hour)
+	reopen()
+	if n, _ = f.g.DueBirthdays(f.ctx); n != nil {
+		t.Fatalf("a second restart announced again: %+v", n)
+	}
+}
+
 func TestBirthdayNotify(t *testing.T) {
 	f := newFixture(t)
 	f.person("Nadja", "card", "androidcontacts/device/a")
