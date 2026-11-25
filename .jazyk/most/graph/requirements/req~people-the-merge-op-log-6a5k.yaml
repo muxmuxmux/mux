@@ -12,6 +12,4 @@ edges:
 sources:
 - doc: people.md
   section: /people/the-merge-op-log
-  quote: |-
-    - Manual changes are stored as an append-only log:
-      `merge_op(op_id, ts, kind, args)`, where `kind` is `merge`, `split` or `rename`.
+  quote: '`merge_op(op_id, ts, kind, args)`, where `kind` is `merge`, `split`, `rename` or `dismiss` for'

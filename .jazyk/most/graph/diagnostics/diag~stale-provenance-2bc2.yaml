@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-2bc2
+rule: stale-provenance
+severity: warning
+subjects:
+- req:data-model-thread-classification-jxmz
+message: req:data-model-thread-classification-jxmz's quote no longer locates in data-model.md#/data-model/thread-classification

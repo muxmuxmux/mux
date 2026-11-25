@@ -15,7 +15,4 @@ edges:
 sources:
 - doc: data-model.md
   section: /data-model/outbound-tables-p2
-  quote: |-
-    - `blast(id, body_template, created_ts)` and `blast_recipient(blast_id, person_id,
-      channel_identity_id, item_id, status, error)`. `item_id` is NULL until sent; `status` is `queued`,
-      `sent`, `delivered`, `read` or `failed`.
+  quote: '`blast(id, body_template, created_ts, confirmed_ts, status)` and `blast_recipient(id, blast_id,'

@@ -13,11 +13,4 @@ entities:
 sources:
 - doc: roadmap.md
   section: /roadmap/phase-1-core-4-5-weeks
-  quote: |-
-    - The store and the model exactly as in [data-model.md](data-model.md), with FTS5 and blobs.
-    - `localmx` complete, as in [chat-networks.md](chat-networks.md).
-    - The `gmail` and `gcontacts` sources.
-    - The `people` component.
-    - The schema-first API with its event stream and required queries.
-    - Login flows and account health.
-    - `deps.lock` and the bump script.
+  quote: The `gmail` and `github` sources, with Outlook in the `gmail` source.

@@ -7,3 +7,4 @@ subjects:
 - README.md
 - email.md
 message: README.md:40:3 links to email.md which does not exist. Create the document or fix the link.
+lifecycle: resolved

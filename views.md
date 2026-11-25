@@ -1475,9 +1475,11 @@ and from the picture on a group's profile for that group.
   also offers, besides the network pictures:
   - the person's **BIMI logo**, when one of their authenticated domains has a valid one, labelled
     "Brand logo", with a ✓ when it comes from a Verified Mark Certificate. It is offered for a
-    shared domain too, where it is never shown without this pin;
-  - **Website icon from <domain>**, when the person has exactly one email domain, it is used by no
-    other person and it has an authenticated sender. The icon is fetched when the screen opens, even
+    shared domain too, where it is never shown without this pin unless the person is a brand sender
+    on it;
+  - **Website icon from <domain>**, when the person has exactly one email domain, it is a candidate
+    for the person (used by no other person, or the person is a brand sender on it, see
+    [sender-logos.md](sender-logos.md#the-domain-heuristic)) and it has an authenticated sender. The icon is fetched when the screen opens, even
     while Settings' website icons are off (within the daily cache of
     [sender-logos.md](sender-logos.md#lookups-and-caching)); the tile shows "Loading…" until then,
     or "No icon" when the site has none. A risk note sits under the grid: "Any website can use

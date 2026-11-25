@@ -1,4 +1,0 @@
-# Jazyk decision: an entity reviewed against its requirements. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/review.json
-id: ent:bridge-connectors
-facts: 03b46a5e972de50e

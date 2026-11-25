@@ -149,3 +149,28 @@ func TestSenderLogosEndToEnd(t *testing.T) {
 		t.Fatalf("bimi off: bank = %q", a)
 	}
 }
+
+// TestLogosTurnedOnSoon (sender-logos.md "Lookups and caching"): turning website icons on schedules
+// a pass within seconds; while a pass runs, another is asked for right after it.
+func TestLogosTurnedOnSoon(t *testing.T) {
+	c, _ := newBareCore(t)
+	c.logos.mu.Lock()
+	c.logos.next = c.now().Add(time.Hour)
+	c.logos.mu.Unlock()
+	call(t, c, "logos.set_settings", map[string]any{"favicon": true})
+	c.logos.mu.Lock()
+	next := c.logos.next
+	c.logos.running, c.logos.next = true, c.now().Add(time.Hour)
+	c.logos.mu.Unlock()
+	if d := next.Sub(c.now()); d > logosOnDelay {
+		t.Fatalf("next pass in %v", d)
+	}
+	call(t, c, "logos.set_settings", map[string]any{"bimi": true})
+	c.logos.mu.Lock()
+	again := c.logos.again
+	c.logos.running = false
+	c.logos.mu.Unlock()
+	if !again {
+		t.Fatal("no pass asked for after the running one")
+	}
+}

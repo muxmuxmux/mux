@@ -10,9 +10,7 @@ entities:
 sources:
 - doc: data-model.md
   section: /data-model/thread-classification
-  quote: |-
-    Every conversation and every activity stores `thread_kind` (`person`, `group` or `standalone`) and,
-    for person threads, `thread_person_id`.
+  quote: Every conversation and every activity stores `thread_kind` (`person`, `group`, `marketplace` or
 - doc: views.md
   section: /views/threads
   quote: |-

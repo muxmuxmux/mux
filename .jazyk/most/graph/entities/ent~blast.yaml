@@ -8,9 +8,3 @@ not_about:
 - req:readme-non-goals-kjz6
 definition: One message composed once and sent individually to many persons.
 parent: ent:store
-mentions:
-- doc: data-model.md
-  section: /data-model/outbound-tables-p2
-  quote: |-
-    - `blast(id, body_template, created_ts)` and `blast_recipient(blast_id, person_id,
-      channel_identity_id, item_id, status, error)`.

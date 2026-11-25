@@ -7,3 +7,4 @@ subjects:
 - README.md
 - data-model.md
 message: README.md:32:3 links to data-model.md which does not exist. Create the document or fix the link.
+lifecycle: resolved

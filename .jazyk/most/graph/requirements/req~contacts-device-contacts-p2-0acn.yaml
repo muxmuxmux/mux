@@ -11,7 +11,5 @@ edges:
   type: dependency
 sources:
 - doc: contacts.md
-  section: /contacts/device-contacts-p2
-  quote: |-
-    - On macOS, the Swift helper reads Contacts.framework (`CNContactStore`) and pushes contacts through
-      `ingest`.
+  section: /contacts/device-contacts-on-macos-p2
+  quote: On macOS, the Swift helper reads Contacts.framework (`CNContactStore`) and pushes contacts through

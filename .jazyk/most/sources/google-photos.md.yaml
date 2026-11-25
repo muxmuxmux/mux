@@ -1,0 +1,768 @@
+# Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/source.json
+sections:
+  /google-photos:
+    title: Google Photos
+    kind: root
+    order: 0
+    raw: |
+      # Google Photos
+
+      `most` reads the user's Google Photos library **metadata** from Google Takeout exports: when each
+      photo was taken, the city it was taken in and the people the user named in it. It uses that to
+      suggest merging people, to link people who appear in photos together, and to show on a person's
+      profile how long the user has known them and where they have been together. It is P1, at the
+      user's request.
+
+      It never stores a photo, never uploads anything and never writes an archive to disk when it
+      downloads one. The only thing kept is a small index row per photo (see [The photo index](#the-photo-index)).
+    hash: 42af20d2270a871e
+  /google-photos/avatars:
+    title: Avatars
+    kind: heading
+    order: 13
+    parent: /google-photos
+    raw: |
+      ## Avatars
+
+      - For each person with a Google Photos identity, the candidates are the photos **on this phone** in
+        which that person is the **only** tagged person, newest first (at most 12).
+      - The contact profile's [Choose photo](views.md#choose-photo) shows them under **From Google
+        Photos**. Picking one crops it to the face found by **on-device face detection** (ML Kit face
+        detection, bundled model): the largest face, with a margin, as a square. This is detection only:
+        no face embedding is computed or kept and nothing is compared between photos. The crop screen
+        opens with that square so the user can adjust it; **Use photo** stores it as the person's own photo.
+        The photo is copied into the app's cache for cropping, like a gallery pick.
+      - People with no solo photo on the phone get no candidates.
+    hash: d2a57c4932acdb71
+  /google-photos/co-occurrence-and-places:
+    title: Co-occurrence and places
+    kind: heading
+    order: 9
+    parent: /google-photos
+    raw: |
+      ## Co-occurrence and places
+
+      While Graph is on and its **Google Photos** source is on:
+
+      - People tagged together in a photo become a Graph link of kind **`photo`** (see
+        [graph.md](graph.md#edge-kinds)), weighted by the number of photos, with evidence in words: "12
+        photos together, last in Aug 2026".
+      - **Places together**: per person, the cities of the photos the person is in, with counts and the
+        last date: "Vienna · 14 photos · Aug 2026", and the **first place together**.
+      - **Known since**: the first photo of the person: "Known since Mar 2015 (photos)".
+      - **Last seen together**: the newest photo of the person.
+    hash: a1970a82439cd3e6
+  /google-photos/every-google-photos-name-is-a-person:
+    title: Every Google Photos name is a person
+    kind: heading
+    order: 11
+    parent: /google-photos
+    raw: |
+      ## Every Google Photos name is a person
+
+      - Each Google Photos identity is a person in `most` from the start, merged or not: it has a
+        profile (with its photos, places and Graph sections), and it is a node on the Graph page, linked
+        to the people it is photographed with. A person that is only a Google Photos name is in the
+        `directory` tier like other directory people, but Graph treats it as known: it takes part in
+        links and has Graph sections. Its badge is the Google Photos network's. Merging later works as
+        usual.
+      - **Its picture.** A Google Photos person with no picture at all gets one from a photo on this
+        phone in which they are the only person tagged: the largest face found by on-device face
+        detection (no recognition, no embedding), cropped to a square and stored as the Google Photos
+        identity's picture. A photo with several people tagged is never used, since detection alone
+        cannot tell which face is whose. Contact photos, network pictures and the user's own choice
+        always win over it. It runs in the background after matching, a few people at a time.
+      - **Cover faces.** Google Photos shows a cover face per person; Takeout is not known to export it
+        (no per-person image, no face box in the sidecars, no People folder) **[unverified until the
+        next export's unknown-key counts]**.
+    hash: b32f77702f39b550
+  /google-photos/getting-the-archives:
+    title: Getting the archives
+    kind: heading
+    order: 5
+    parent: /google-photos
+    raw: |
+      ## Getting the archives
+    hash: b8f43f254431d452
+  /google-photos/getting-the-archives/fallback-a-watched-folder-and-a-file-picker:
+    title: 'Fallback: a watched folder and a file picker'
+    kind: heading
+    order: 2
+    parent: /google-photos/getting-the-archives
+    raw: |
+      ### Fallback: a watched folder and a file picker
+
+      For when the in-app sign-in is refused, or the user prefers to download in a browser:
+
+      - **Watched folder.** **Watch a folder for exports** opens Android's folder picker (the Storage
+        Access Framework, as for [Quick Share arrivals](nearby-share.md#the-files-a-folder-grant)), opened
+        at `Download/`. Android 11 and later refuse the root of `Download/` itself, so the user picks a
+        folder inside it, for example a `Download/Takeout` folder they save exports to. `most` keeps a
+        persisted read grant (and a write grant, used only to delete a part when the user turned that on).
+        Archives that appear there (`takeout-*.zip` and `takeout-*.tgz`, including multi-part names such as
+        `takeout-20261124T010203Z-001.zip`) are read automatically: at start, on resume, when MediaStore
+        reports a change, and every 15 minutes while the service runs. A file is read once its size is
+        the same at two looks (a new file is looked at again a minute later); a `.crdownload`, `.part`
+        or `.tmp` name is never read.
+      - **File picker.** **Import an export file…** picks one archive part with the system file picker.
+        It is read in place, through the file's descriptor, not copied.
+      - **Reading a document.** The app opens the document with the Storage Access Framework and hands
+        the core the open descriptor; the core takes its own duplicate before answering, and the app
+        closes its one. The core never reopens the file by a path: on Android, `/proc/self/fd/<n>` leads
+        back to the file's path in shared storage, which MediaProvider refuses to an app that holds only
+        a document grant. A descriptor that cannot seek is read as a stream (a zip by its local headers).
+      - **Errors say what failed**: "This file isn't a Takeout zip or tgz", "Android didn't give most
+        access to this folder — pick it again", or "The file couldn't be read: <reason>".
+      - Either way, a part read before (the same name and size) is not read again unless it stopped
+        half-way. A part that failed, to open or to read, is not tried again on every look: it is tried
+        again once its size or change time differs, or when the user taps **Import now**. Its error shows
+        once in the status.
+      - **Delete after reading** (off by default): once a part is read in full, `most` deletes the file
+        from the watched folder. A part from the file picker is never deleted.
+    hash: ab16612f8bb9f670
+  /google-photos/getting-the-archives/in-the-app-download-and-read-in-one-stream:
+    title: 'In the app: download and read in one stream'
+    kind: heading
+    order: 0
+    parent: /google-photos/getting-the-archives
+    raw: |
+      ### In the app: download and read in one stream
+
+      The main path. Nothing is saved on the phone: each part is downloaded by the core and read as it
+      arrives.
+
+      1. **The email.** Takeout's "Your Google data is ready to download" email (from
+         `noreply@google.com`, one per export) reaches `most` through the Gmail account it already syncs.
+         On the user's export it links only the export's **Manage** page,
+         `https://takeout.google.com/manage/archive/<archive ID>`, wrapped in Google's account chooser
+         (`accounts.google.com/AccountChooser?continue=<that page>`), says "You can download your files
+         until <date>", and names the products ("Google Photos"). It lists no part links and no part
+         count. The core recognises it by its sender, its subject and that link, and reads the date. An
+         email that does list part download links (`takeout.google.com/…download?j=<job>&i=<part>`),
+         as older exports did, is read the same way, with one link per part. The "scheduled" and "has
+         started" emails are not exports ready to download. Only English is read for now. A message that
+         failed DMARC is ignored, and only links on `takeout.google.com` are ever opened.
+      2. **The card.** Settings → People & contacts → **Google Photos** then shows a card: "Google Photos
+         export ready · links expire 2 Dec" (with "· 6 parts" when the email lists them, and "· 2 parts
+         read" once some are read), with **Download in most**. An export whose links have expired says so
+         ("Links expired on 2 Dec; ask Takeout for a new export") and offers nothing. Exports whose listed
+         parts are all read show as done.
+         **Tapping the email's own links** (Manage, or a part's Download link) opens the same Takeout
+         browser as **Download in most**, not the ordinary link browser.
+      3. **Sign-in, in plain words.** Tapping **Download in most** first explains, before anything opens:
+         "Takeout's links need you to be signed in to Google. most opens Google's own page in an in-app
+         browser; you sign in there. While the download runs, most holds that browser's Google cookies in
+         memory to fetch the files. They are a full sign-in to your Google account, so most never saves
+         them, never logs them, and forgets them when the download ends or the app stops. You may need to
+         sign in again for each monthly export." with **Continue** and **Cancel**.
+      4. **The in-app browser.** **Continue** opens a full-screen WebView (edge to edge, padded for the
+         system bars and the keyboard, so the password field stays visible; turning the phone keeps the
+         page and the downloads) on Google's account chooser, continuing to the export's Manage page (or
+         its first part link): the export belongs to one Google account, and the user may be signed in
+         to several, so the user picks it. The user signs in there, and taps **Download** on each part; Takeout asks for the
+         password again before a download, which happens in the same WebView. Google may refuse to sign
+         in inside an embedded browser ("This browser or app may not be secure", or a
+         `disallowed_useragent` page) **[unverified]**; the browser then says so and points to the
+         [fallback](#fallback-a-watched-folder-and-a-file-picker). The browser shows each part of the
+         export as the core reads it: its state, megabytes read and photos read.
+      5. **Confirming the account, once for the whole export.** Captured cookies are never used on their
+         own. When the export's page has loaded in the chosen account, the browser reads every part's
+         download link from the page (links to `takeout.google.com/…download?j=<job>&i=<part>…`;
+         **[unverified]** against the current page). A dialog names the Google account the page is
+         signed in with (on screen only, never logged) and says "most will download all N parts of this
+         export with this account", with **Confirm**, **Cancel** and **Pick another**. The account's index
+         (`/u/N/` or `authuser=N`) rides on every part link. A download that answers with a sign-in page,
+         401 or 403 says "Google asked to sign in again, or this export belongs to a different Google
+         account; open the export in most and pick another account".
+      6. **Downloading every part with no more taps.** After **Confirm**, the browser opens each part's
+         link itself, one after another. The first usually brings Google's password prompt; the user
+         completes it once in the browser, and the browser carries on. Each part's download is captured
+         by the WebView's download listener (the WebView itself downloads nothing): its final URL, file
+         name and size, the browser's cookies and its user agent go to the core (`gphotos.download`),
+         together with the part's own Takeout link, which the core tries when the final URL no longer
+         works. The core reads the parts one at a time. When the page lists no links (or reading them
+         fails), the user taps **Download** on each part instead, as before. The browser may be closed
+         once every part is handed over; the downloads go on in the core.
+         - If Google asks for the password again for a later part, the browser says "Google wants your
+           password again to continue (part 5 of 12)" and waits for it.
+         - A part whose download is refused later (its cookies or link no longer work) shows "Sign in
+           again" in the bar and in Settings; **Download in most** opens the browser again and hands over
+           only the parts not yet read.
+         - Cookies live only in the queued downloads' memory and are dropped when each finishes or on
+           **Stop**. After the app restarts mid-queue, the bar asks to sign in again (one tap, then the
+           unfinished parts carry on).
+         - When the links have expired (a week after the email), the bar says so and offers the guided
+           export setup **[not built yet]**.
+      7. **Streaming in the core.** The core fetches the URL with Go's HTTP client, the cookies and the
+         user agent, and pipes the body straight into the archive reader (see [Streaming](#streaming)).
+         Nothing touches the disk; memory stays bounded by the reader's buffers. The cookies live only in
+         that download job's memory and are dropped when the job ends, fails or is cancelled; they are
+         never written to the store, the log, a crash report or an error message. Download URLs are not
+         logged either, because they carry tokens.
+    hash: 6481f869a3cdf00b
+  /google-photos/getting-the-archives/in-the-email-s-conversation:
+    title: In the email's conversation
+    kind: heading
+    order: 1
+    parent: /google-photos/getting-the-archives
+    raw: |
+      ### In the email's conversation
+
+      The export email's own conversation is where the import is started, without going to Settings. It
+      is a shortcut to the same state as the Settings card, not a second import:
+
+      - **The hub row.** The email's thread carries a small chip: "Export ready" while it can be
+        downloaded, "Importing" while a part is read, "Imported" once done, "Expired" after its links
+        stop working, and "Needs attention" when a part failed or needs a new sign-in.
+      - **The import bar.** Opening the conversation shows the email as usual, with a bar pinned at its
+        top in the style of Tracking's floating status card:
+        - before downloading: "Google Photos export · 6 parts · expires 2 Dec" (the part count only when
+          the email lists the parts), with **Download in most**, which opens the same sign-in step and
+          Takeout browser as the Settings card;
+        - while downloading: one line per part ("Part 1 · reading 34% · 1,240 photos", "Part 2 · Waiting
+          for Wi-Fi"), and **Stop**;
+        - after: "Imported · 8,412 photos · 96 people · 41 places" (from the whole photo index), with
+          **Google Photos settings**, which opens Settings → People & contacts → Google Photos;
+        - on errors: the part's error with **Retry**, which opens the Takeout browser again; after the
+          links expire, "Links expired — request a new export" and nothing to tap.
+      - Every later monthly export email gets its own bar the same way. A notification when an export
+        is ready ("Google Photos export ready — tap to import") is not built yet.
+
+      **Wi-Fi only.** A setting, on by default: downloads run only on an unmetered network. On a metered
+      network a running download pauses ("Waiting for Wi-Fi") and resumes when the phone is back on
+      Wi-Fi. The app tells the core whenever the network changes.
+
+      **Resuming.** The core keeps each part's progress (bytes read, sidecars read, its state). A
+      connection that breaks is retried with backoff (5 s, 15 s, 45 s, 2 min, 5 min); after that the part
+      fails, and **Download in most** on the export's card hands it over again. When the server answered the first request with
+      `Accept-Ranges: bytes`, a retry asks for the rest with an HTTP `Range` request and the stream
+      continues where it stopped; otherwise the part starts again from the beginning, which is safe
+      because reading is idempotent (see [Incremental exports](#incremental-exports)). Whether Takeout's
+      download URLs honour `Range` is **[unverified]**. Cookies are needed for a resume too: after the app
+      stops, an unfinished part waits for the user to sign in again.
+
+      **Stop, and the app stopping.** **Stop** ends the part being read; it waits as "Stopped" until it
+      is handed over again. When the app stops mid-part, the next start marks a downloaded part "Stopped
+      when the app closed; open the export in most again to continue" (its cookies are gone), and a
+      folder part is read again at the next look. Reading a part again from the start writes no duplicate
+      rows. A part handed over without a size takes the server's length, and is the same part when
+      handed over again.
+
+      **The log.** Each part read writes one line: its origin, index, state, bytes read and size,
+      attempts, and the counts (sidecars, new, updated, unchanged, skipped, people, with a place), never a
+      name, a URL or a cookie.
+
+      **Expiry.** The email says until when the files can be downloaded (a week on the user's export);
+      the card shows that date. A new monthly email starts the same flow for that export.
+    hash: 4506703afac9d051
+  /google-photos/guided-export-setup:
+    title: Guided export setup
+    kind: heading
+    order: 3
+    parent: /google-photos
+    raw: |
+      ## Guided export setup
+
+      **Set up export** (on the Google Photos page, and when adding the account) walks the user through
+      asking Takeout for a scheduled export:
+
+      1. What is imported: the photos' details only (people's names, places, dates), never the photo
+         files; and which account to pick (the one that holds the photos).
+      2. The Takeout browser opens on `https://takeout.google.com/?pli=1` through Google's account chooser,
+         with the same account confirmation as downloads. A guide strip above the page lists the steps
+         and the user does each on Google's page: **Deselect all**; select only **Google Photos** with
+         **All photo albums included**; **Next step**; **Send download link via email**; **Export every 2
+         months for 1 year**; file type **.tgz**; size **50 GB**; **Create export**. most does not click
+         or fill anything on the page (Takeout's page structure is **[unverified]** and changes; a
+         guide that clicks for the user could pick the wrong thing unseen). A link that preselects only
+         Google Photos (a `products` parameter) is **[unverified]** and not used.
+      3. "Done. Google will email you when it's ready (it can take hours or days). most will spot the
+         email and show **Download in most**."
+    hash: 4333faa0aec60358
+  /google-photos/incremental-exports:
+    title: Incremental exports
+    kind: heading
+    order: 19
+    parent: /google-photos
+    raw: |
+      ## Incremental exports
+
+      - A monthly "only new and updated items" export is read like the first. Each photo is keyed as
+        above, so a photo seen again replaces its row: its people and place become the new ones, which is
+        how a name added in Google Photos arrives.
+      - Reading the same part again changes nothing: the rows and tags written are the same.
+      - A photo deleted in Google Photos is not in a later export and stays in the index until
+        **Forget**, because "new and updated" exports do not list deletions.
+    hash: 9d47aa6867ae9c63
+  /google-photos/large-parts:
+    title: Large parts
+    kind: heading
+    order: 4
+    parent: /google-photos
+    raw: |
+      ## Large parts
+
+      Parts of 50 GB are read the same way as small ones: as a stream, with memory bounded by the
+      reader's buffers and one sidecar at a time; progress shows in MB and GB. A broken download resumes
+      by HTTP `Range` from the last byte read when the server offers it; when it does not, the part
+      starts again from the beginning, which for 50 GB costs the whole download again, so the part's line
+      says "This server can't resume; a break starts the part again". Across an app restart, a part
+      resumes from its last byte once the user signs in again, when `Range` is offered **[unverified]**.
+      A 50 GB part in the watched folder is read in place; **Delete after reading** stays off unless the
+      user turns it on.
+    hash: 9cebfde478c27232
+  /google-photos/later-steps:
+    title: Later steps
+    kind: heading
+    order: 17
+    parent: /google-photos
+    raw: |
+      ## Later steps
+
+
+      Designed in, not built yet:
+
+      - **A Google Photos picture when a contact has none**: a setting (on by default) that gives a
+        person with no picture at all (no identity picture, no chosen photo, only initials) their newest
+        solo photo, face-cropped, as an automatic picture, never over any other picture, and never over
+        the user's own choice.
+      - **On this day**: a Graph moment "3 years ago you were in Lisbon with Alice", on the anniversary of
+        a photo day with someone, shown in the person's thread and on their profile; with its own switch
+        in Settings → Graph.
+      - **Trips**: photo clusters (consecutive days in one city away from the user's own city) confirm a
+        Tracking trip on those dates or add one, marked "From your photos" (see
+        [tracking.md](tracking.md)).
+      - **Last seen together** for Keep in touch: a photo together counts as contact in a person's
+        rhythm.
+      - **Group events**: many co-tagged people on one day (five or more in a day's photos) as one
+        event, "Ana's wedding · 42 photos with 18 people".
+      - **Search**: hub search has no search of phone photos; "photos with Alice in Vienna" waits for it.
+    hash: a90620d4024c4e1b
+  /google-photos/on-the-accounts-page:
+    title: On the Accounts page
+    kind: heading
+    order: 2
+    parent: /google-photos
+    raw: |
+      ## On the Accounts page
+
+      Google Photos is an entry on the Accounts page like a network, though it is a special case: there
+      is no sign-in kept and no connection, only exports.
+
+      - **Add a network** lists **Google Photos (Takeout exports)** while there is none. Adding it starts
+        the [guided export setup](#guided-export-setup) and creates the account `gphotos:takeout`
+        ("Google Photos").
+      - The account's card shows its status: "934 photos · 11 people · 32 places · last import 25 Nov",
+        and while parts are read, "Reading part 3 of 12". Tapping it opens Settings → People & contacts →
+        Google Photos, where **Forget Google Photos data** also removes the account.
+      - The account also appears on its own once an export has been read in any other way.
+    hash: 6ee33b3dc41db92b
+  /google-photos/people:
+    title: People
+    kind: heading
+    order: 8
+    parent: /google-photos
+    raw: |
+      ## People
+
+      - Each distinct name in `people[]` becomes one identity on the network **`gphotos`** ("Google
+        Photos"), with the native ID the name's key (lower case, accents kept, spaces folded) and the
+        display name the spelling seen most often. Its provenance is account `gphotos:takeout`, origin
+        `directory`, relation `photo` ("Named in your Google Photos").
+      - A Google Photos identity carries **no keys**, and it is not a contact card. It joins a person only
+        through a merge suggestion the user accepts, or a manual merge (see
+        [people.md](people.md#merge-rules)). A name match alone never merges it: rule 3's unique-full-name
+        link does not apply to it.
+      - It is a person the user knows: they named that face themselves. So it takes part in suggestions
+        under the existing rules, as a `directory` person: suggested against people the user chats with or
+        has a contact card for, by name (the words of one name all appear in the other), against contact
+        card names and chat display names, in the same suggestion cards ("Named in your Google Photos" as
+        the candidate's line). Two Google Photos names are never suggested together.
+      - Per identity, the core derives (from the photo index, when asked): how many photos, the first and
+        the last photo's dates, and the cities with how many photos each. They show on the profile while
+        Graph is on (see [graph.md](graph.md#from-google-photos)).
+    hash: cbd7bc38de055bdc
+  /google-photos/people/people-without-a-name:
+    title: People without a name
+    kind: heading
+    order: 0
+    parent: /google-photos/people
+    raw: |
+      ### People without a name
+
+      - Takeout does not seem to export unnamed face groups at all: no cluster ID, no face box, no
+        `people` entry without a name, no People album folders **[unverified until the user's own export
+        confirms it]**. The first real export is checked for each of these, reporting counts only.
+      - **Counting, every part.** The reader counts `people` entries with an empty or missing name, and
+        the key names it does not know (top-level keys, and `people.<key>` inside an entry), and logs both
+        with the part's line: counts and key names only, never values.
+      - **If an unnamed entry carries anything else** (any other key with a value, which could be a
+        stable group ID), it becomes an identity on `gphotos` named "Unnamed person #N" (native ID
+        `unnamed/<hash of that key and value>`, so the same group is one identity across photos and
+        exports), with its photos, places and co-tags. It is never suggested; it joins a contact only by
+        a manual merge (**Link to contact**) and can be renamed. An unnamed entry with nothing else is
+        counted only. The profile's **Name this person** and **Link to contact** buttons are not built
+        yet; the Edit screen's merge and the rename do the same.
+      - **If it does not**, unnamed people come in by naming them in Google Photos itself (Google Photos →
+        Collections → People, tap a face, **Add a name**): the next monthly "new and updated" export
+        carries the name in every photo of that group, and the person arrives as above.
+      - **Name people** (on the Google Photos page) says how many people are named so far, explains
+        that faces not named in Google Photos cannot come in, and offers **Open Google Photos → People**
+        (the app through its App Link, else the site), where the user names faces; the next export brings
+        them in. The first real export part carried no unnamed entries, no face boxes and no group IDs.
+      - On-device face recognition (face embeddings and clustering) is **deferred by the user**; nothing
+        computes or keeps face data. Face detection only crops an avatar from a photo already tied to a
+        named person (see [Avatars](#avatars)); it identifies no one and stores nothing.
+    hash: bbc3ae7a0668407f
+  /google-photos/photos-on-the-map:
+    title: Photos on the Map
+    kind: heading
+    order: 14
+    parent: /google-photos
+    raw: |
+      ## Photos on the Map
+
+      - The [Map](graph.md#map) has a **Photos** chip: the photos of the index that have a place, drawn
+        at their coarse location (a tenth of a degree) as thumbnails, those close together on screen
+        grouped into one with a count, newest on top. The people's blobs of faces stay, so the user sees
+        where people live and the photos taken with them together. A second chip picks the time: **All
+        time**, **Last 12 months** or **Last 5 years**.
+      - Tapping a cluster lists its photos in a sheet ("Vienna · 14 photos"), each opening the in-app
+        viewer; a photo not on the phone is a card with its date, place and people.
+      - **From a profile**, a "Places together" row shows 2 to 4 of its photos (opening the viewer), and
+        its **On the map** opens the Map centred on that city with the Photos layer on and filtered to
+        the person: a **Photos with Alice ✕** chip says so, and clearing it shows everyone's photos.
+      - The viewer's **Show on map** opens the Map's Photos layer centred on that photo's place.
+    hash: c44e8ef83a871fdd
+  /google-photos/photos-on-this-phone:
+    title: Photos on this phone
+    kind: heading
+    order: 10
+    parent: /google-photos
+    raw: |
+      ## Photos on this phone
+
+      Many of the exported photos are also on the phone (the camera roll). Matching them lets `most` show
+      them and crop avatars from them.
+
+      - **Opt-in.** **Match photos on this phone** asks for `READ_MEDIA_IMAGES` and `READ_MEDIA_VIDEO`
+        (Android 13+; `READ_EXTERNAL_STORAGE` before). Without them nothing is matched, and the profile's
+        photo strip says so with **Allow photo access**. With Android 14's partial access ("Select
+        photos"), only the photos the user selected are matched.
+      - **Matching.** The app reads MediaStore's images **and videos** (ID, display name, size, date
+        taken) and the core matches each to an index row: the same file name (case ignored, a `(1)`
+        counter ignored) and a taken time within 2 seconds, or the same name and the same size. A name
+        with several candidates matches none. The match keeps the MediaStore ID and content URI on the
+        index row.
+      - **When.** Matching runs on its own, in the background: right after every part is read, when the
+        app starts (at most once a day), and when MediaStore reports new photos while the phone is
+        charging (debounced by 10 minutes). It logs counts only.
+    hash: 2c87570d9e77e3d5
+  /google-photos/photos-with-a-person:
+    title: Photos with a person
+    kind: heading
+    order: 12
+    parent: /google-photos
+    raw: |
+      ## Photos with a person
+
+      - **On the profile**, in its Photos section, while the person has a Google Photos identity:
+        **Photos with <name>**, a grid of the photos they are tagged in, newest first (at most 60, with
+        **Show all** for the rest).
+        A photo on this phone shows as its thumbnail and opens in `most`'s own
+        [media viewer](views.md#media-viewer) (never an outside app), swiping through the strip's photos;
+        one that is not on the phone shows as a placeholder with its date and city.
+      - **In the rail**: a **Google Photos** entry (in the top section, after Graph, while any Google
+        Photos person exists) lists the Google Photos people, named
+        ones and any "Unnamed person #N", each with their picture, name, photo count, first and last date
+        and top place, sorted by photo count (or by most recent, or by name). Tapping one opens their
+        **photo timeline**, as does **All photos** on the profile, and **Photos** in the person view of a
+        merged contact: their photos grouped by day, newest first (photos are browsed back in time, unlike
+        a chat), each day headed with its place and date ("Vienna · 3 Aug 2026") and the other people
+        tagged that day as small pictures; a photo on the phone is a thumbnail loaded through MediaStore
+        and opens full screen, one that is not is a card with its date, place and people. Nothing is
+        copied. The person view of a merged contact reaches it through the profile's Photos card (**See
+        all**).
+      - **On a Graph link** ("How they're connected"): a `photo` link says "12 photos together" and
+        shows the photos both are tagged in, the same way.
+    hash: 8c757e38a956fa59
+  /google-photos/settings:
+    title: Settings
+    kind: heading
+    order: 18
+    parent: /google-photos
+    raw: |
+      ## Settings
+
+      Settings → People & contacts → **Google Photos**:
+
+      - the export card, when an export email is waiting (see [above](#in-the-app-download-and-read-in-one-stream));
+      - the status: last import, photos read, people found, and each part's progress or error, with
+        **Stop** while one is read;
+      - **Wi-Fi only** (on);
+      - the watched folder with **Watch a folder for exports** or **Change**, **Import now** (looks at
+        the folder now), **Stop watching**, **Import an export file…**, and **Delete after reading** (off);
+      - **Match photos on this phone**, with how many exported photos are on the phone;
+      - **Forget Google Photos data**, which asks first and deletes the photo index, the part progress
+        and every Google Photos identity's provenance, so identities nobody merged disappear;
+      - the privacy note: "most reads only the photos' details (when, the city, the names you gave). It
+        never copies or uploads a photo, and downloads are read as they arrive, never saved."
+    hash: 05adb4310b862f40
+  /google-photos/streaming:
+    title: Streaming
+    kind: heading
+    order: 6
+    parent: /google-photos
+    raw: |
+      ## Streaming
+
+      The reader reads only the JSON sidecars and skips every photo and video without keeping it.
+
+      - **`.tgz`**: a gzip stream of a tar archive, read front to back. Media entries are skipped as they
+        pass (the bytes are read through and dropped, never buffered whole); a `.json` entry of at most
+        1 MB is read and parsed.
+      - **`.zip` from a file** (the file picker, the watched folder): read through its central directory,
+        which lists every entry and where it starts; only the `.json` entries are opened, so media bytes
+        are not even read.
+      - **`.zip` from a download**: there is no seeking in a stream, so it is read entry by entry by its
+        local file headers. An entry whose header gives its sizes is skipped by its size. An entry written
+        with a data descriptor (sizes after the data) is read through: a deflated one by inflating it to
+        its end, a stored one by scanning for the descriptor and checking its CRC and length. ZIP64 sizes
+        are read. When an entry cannot be read this way, the part fails with "This zip can't be read as a
+        stream; download it in a browser and use the watched folder, or switch the export to .tgz" rather
+        than spilling to a temporary file. This is the other reason `.tgz` is recommended.
+      - Memory is bounded: one sidecar at a time, plus the names and sizes of the part's media entries
+        (to pair them with sidecars) and the part's pending changes, written every 500 sidecars.
+      - A sidecar that is not valid JSON, or not a photo sidecar, is skipped and counted. A part that ends
+        early (a truncated download) keeps everything read so far and is retried.
+    hash: a9aa4ebc0cfa7dba
+  /google-photos/tests:
+    title: Tests
+    kind: heading
+    order: 20
+    parent: /google-photos
+    raw: |-
+      ## Tests
+
+      Go tests build small `.tgz` and `.zip` archives in memory with fictional sidecars (Alice, Bob,
+      places such as Vienna and Lisbon) and dummy media entries, and check:
+
+      - that media bytes are skipped (a reader that fails when a media entry is read);
+      - people, co-occurrence and place extraction;
+      - that importing the same archive twice, and an overlapping "new and updated" archive, changes
+        nothing beyond the update;
+      - truncated sidecar names and the `.supplemental-metadata` variants;
+      - multi-part exports, with a sidecar and its media in different parts;
+      - streamed zips with data descriptors;
+      - the download path against local fake HTTP servers that require a cookie: a cut resumed by
+        `Range`, a server that ignores `Range` (the part starts again), expired links (404 and 410), a
+        part that keeps failing while the next part still works, Stop and start again, Wi-Fi lost
+        mid-part with Wi-Fi only on, and an app restart mid-part, each with no duplicate rows; and that
+        the download writes no file;
+      - the current email's structure (a Manage page behind the account chooser, the "until" date, no
+        part links), with fictional IDs;
+      - that Google Photos identities only ever appear in suggestions and never auto-merge by name.
+    hash: 3b44eec2153b4ff1
+  /google-photos/the-phone-s-own-photos:
+    title: The phone's own photos
+    kind: heading
+    order: 15
+    parent: /google-photos
+    raw: |
+      ## The phone's own photos
+
+      `most` also indexes the photos and videos on the phone itself, whether or not Takeout is set up, so
+      the Map and the suggestions below cover photos Google never tagged.
+
+      - **Permissions.** The same photo access as matching (`READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, or
+        partial access), plus `ACCESS_MEDIA_LOCATION`, without which Android strips the location from a
+        photo's EXIF. They are asked together by **Match photos on this phone**.
+      - **What is kept**, in `most.db`, per photo: its MediaStore ID and content URI, when it was taken,
+        its type, its folder (album), and its place: the gazetteer city and the location rounded to a
+        hundredth of a degree (about 1 km). The precise point is read from EXIF and dropped: a kilometre
+        is enough to place a photo on the map and to say two people were in the same place, and a precise
+        point would say where the user lives. Nothing is copied, nothing leaves the phone, and no
+        location is ever logged.
+      - **When.** Incrementally, on its own, whether or not Google Photos is set up: once each time the
+        app starts, as soon as photo access is granted, and 30 seconds after MediaStore reports new items
+        while the app runs. The app lists MediaStore, the core says which items are new, and the app reads
+        the EXIF of at most 300 new photos per batch; while more remain and the app is open or the phone
+        charging, the next batch follows a few seconds later, so the first full pass finishes without
+        running on battery in the background (a pass that stopped carries on at the next start or
+        return to the app). Photos gone from the phone leave the index. Videos are indexed with their time
+        and folder only.
+      - **Where they were taken.** Without `ACCESS_MEDIA_LOCATION`, Android hides the location in a
+        photo's EXIF. When phone photos are indexed but none has a place and that access is off, the
+        Google Photos page and the Map's Photos layer say "Allow most to read where your photos were
+        taken", which asks for it (or opens the app's settings when Android no longer asks). Once it is
+        granted, the pictures indexed without it are read again for their place, in batches under the
+        same rules, once each: each row records whether its location was read with the access.
+      - **One sync per pass.** The full list of MediaStore IDs goes to the core once at the start of a
+        pass; later batches read the new items from that list. A change MediaStore reports, or a new start,
+        begins a new pass.
+      - **On the Map**, the Photos layer shows these photos too (once each: a phone photo that is also a
+        Google Photos photo shows as the latter, with its people). The person filter keeps the photos the
+        person is tagged in or was linked to.
+    hash: 23798f59a6ac5e05
+  /google-photos/the-phone-s-own-photos/may-be-in-this-photo:
+    title: '"May be in this photo"'
+    kind: heading
+    order: 0
+    parent: /google-photos/the-phone-s-own-photos
+    raw: |
+      ### "May be in this photo"
+
+      When a phone photo was taken where and when a person is known to have been, `most` suggests that
+      they may be in it. Suggestions only; nothing is linked until the user accepts.
+
+      - **Sources**, each with its own reason line:
+        - the person's Google Photos photos within 3 hours and 25 km of it (another photo of the same
+          moment, from Takeout): "Alice may be in this photo · you were both in Vienna on 3 Aug";
+        - phone calendar events with them as an attendee whose place is in the same city and whose time
+          covers the photo (an hour either side): "… · you were both at an event in Vienna on 3 Aug";
+        - a location they shared in a chat, within 25 km and 2 hours either side of when it was sent:
+          "… · they shared their location in Vienna on 3 Aug";
+        - a live location they shared (see [location-sharing.md](location-sharing.md)), at its start and
+          at its newest point, each within 25 km and an hour either side: "… · they were sharing their
+          live location in Vienna on 3 Aug";
+        - a Tracking flight, train, bus, hotel, car, restaurant or event they share with the user (named
+          among its passengers, or one of its emails or messages came from or went to them), in one of
+          its cities (the hotel's or event's address, the flight's ends) from 3 hours before it starts to
+          3 hours after it ends: "… · you were on the same flight, in Lisbon on 10 Aug" (or "at the same
+          hotel", "at the same event").
+      - **Accept** links the photo to the person: it then shows in their Photos, their timeline and the
+        Map's person filter. **Not right** dismisses that pair for good. Both are kept by the person's
+        identity, so they follow merges.
+      - They show on the person's profile as **Photos taken near Alice** (a strip to review, each with
+        Accept and Not right), and in the viewer under an untagged phone photo.
+    hash: 0ccfda93f87b460f
+  /google-photos/the-photo-index:
+    title: The photo index
+    kind: heading
+    order: 7
+    parent: /google-photos
+    raw: |
+      ## The photo index
+
+      Everything `most` keeps is in `most.db` (see [data-model.md](data-model.md#google-photos)), one row
+      per photo:
+
+      - **Key**: the title (folded to lower case) and the taken time in seconds. The same photo appears in
+        several album folders and in "Photos from <year>", and again in a later "new and updated" export;
+        all are one row. The size is not part of the key, because a sidecar and its media can be in
+        different parts.
+      - **Taken time**, the title, the media entry's path the sidecar names, and the media file's **size**
+        once that entry has been seen in any part.
+      - **Place**: the city from the on-device [gazetteer](graph.md#the-gazetteer): the most populous
+        place within 12 km of the photo's location (so a photo in a city's centre takes the city, not one
+        of its districts), else the nearest place within 50 km, with its region and country, and the location rounded to a
+        tenth of a degree (about 10 km), for grouping trips. The precise location is never stored.
+      - **People**: the names tagged in it, as name keys.
+      - **On this phone**: when the photo is matched to a file on the phone (see
+        [Photos on this phone](#photos-on-this-phone)), its MediaStore ID and content URI.
+      - **Content key**: Takeout gives no hash of the file, and reading the media bytes to hash them is
+        exactly what the reader avoids, so the photo's content key is its size plus its taken time. A
+        SHA-256 of the file is not computed.
+
+      No caption, no description, no photo URL, no media bytes and no thumbnail are kept.
+    hash: 2b1dbb890e876e86
+  /google-photos/what-an-export-holds:
+    title: What an export holds
+    kind: heading
+    order: 1
+    parent: /google-photos
+    raw: |
+      ## What an export holds
+
+      Each photo or video in the archive (`Takeout/Google Photos/<album or "Photos from 2019">/…`) has a
+      JSON **sidecar** beside it. The fields `most` reads:
+
+      | Field | Meaning |
+      |---|---|
+      | `title` | The photo's original file name, such as `IMG_20190704_181501.jpg` |
+      | `photoTakenTime.timestamp` | When it was taken, in Unix seconds as a string |
+      | `geoData`, `geoDataExif` | `latitude`, `longitude` (and altitude); `0, 0` means no location. `geoData` is Google's (which the user may have edited), `geoDataExif` the camera's; `geoData` wins |
+      | `people` | `[{"name": "…"}]`: the face groups the user named that appear in this photo |
+      | `description` | The user's caption; not read |
+
+      Everything else (`imageViews`, `url`, `creationTime`, `googlePhotosOrigin`, album `metadata.json`
+      files, `print-subscriptions.json`, `shared_album_comments.json`,
+      `user-generated-memory-titles.json`) is skipped. A JSON file counts as a sidecar only when it has a
+      `title` and a `photoTakenTime`.
+
+      **[unverified]** on the user's own export (the first one is on its way):
+
+      - the field names and the `people` array as above, as community parsers describe them;
+      - that `people` lists only face groups the user **named**: community reports agree that an unnamed
+        face group leaves no trace in the sidecar (no ID, no bounding box), see
+        [People without a name](#people-without-a-name);
+      - that Takeout splits a multi-part export only between files, so every entry is whole in one part
+        and each part can be read on its own. A sidecar and its photo may still land in different parts.
+    hash: dd4492086af6d682
+  /google-photos/what-an-export-holds/sidecar-names:
+    title: Sidecar names
+    kind: heading
+    order: 0
+    parent: /google-photos/what-an-export-holds
+    raw: |
+      ### Sidecar names
+
+      The sidecar's name is the media file's name plus a suffix, and Takeout cuts long names:
+
+      - current exports: `IMG_1234.jpg.supplemental-metadata.json`;
+      - older exports: `IMG_1234.jpg.json`;
+      - names cut to fit Takeout's limit of about 51 characters, which cuts the suffix first
+        (`….jpg.supplemental-metad.json`, `….jpg.suppl.json`, `….jpg.s.json`) and then the media name
+        itself (`IMG_20190704_181501_HDR_very_long_na.json`);
+      - a duplicate name in one folder carries a counter at the end of the sidecar but inside the media
+        name: the sidecar `IMG_1234.jpg.supplemental-metadata(1).json` belongs to `IMG_1234(1).jpg`.
+
+      The photo's identity never depends on the sidecar's name: it is read from the JSON (`title` and
+      `photoTakenTime`). The name only pairs a sidecar with its media entry in the same folder, to learn
+      the media file's size: the media name is the sidecar name without `.json`, without a counter, and
+      without any leading part of `.supplemental-metadata`, with the counter put back before the media
+      name's extension; a cut name pairs with the one media entry in its folder that starts with it.
+    hash: 63f655a80acc7391
+  /google-photos/where-they-probably-live:
+    title: Where they probably live
+    kind: heading
+    order: 16
+    parent: /google-photos
+    raw: |
+      ## Where they probably live
+
+      For a person with no address of their own (no `lives_at` from a contact card or another source),
+      the photo index may say where they probably live:
+
+      - Their tagged photos are grouped into **days** (one day in one city counts once, so a single
+        day's burst of photos is one day). A city qualifies when it holds at least 40% of the person's
+        photo days, those days fall in at least 3 different months (or at least 2 seasons), and there are
+        at least 3 of them, so one trip does not count.
+      - The profile shows it under About as **Probably lives in Vienna**, marked inferred, with its
+        evidence: "in 18 photos on 9 days across 5 months, from your Google Photos".
+      - **Accept** makes it the person's city (a fact stated by the user, which shows as their city on
+        the profile and on the Map); **Not right** dismisses it for that city. Both are the user's
+        decisions, kept in `graph.db` by the person's identity. An inferred city never replaces an address
+        from a contact card or anything else.
+      - On the [Map](graph.md#map), a person with no other place shows at the inferred city with a
+        distinct "inferred" marker (a dashed ring around their face) until the user accepts or dismisses
+        it.
+    hash: fa599b09231ba4a2
+  /google-photos/why-takeout:
+    title: Why Takeout
+    kind: heading
+    order: 0
+    parent: /google-photos
+    raw: |
+      ## Why Takeout
+
+      The Google Photos Library API no longer gives an app read access to the user's library or to the
+      people in it: since 31 March 2025 an app may read only the photos it uploaded itself, and the API
+      never exposed face groups. The only complete source is the user's own Takeout export.
+
+      The user has a **scheduled export**: Google Photos only, every month for a year, the first one
+      complete and the rest "only new and updated items". Takeout emails a download link for each export.
+      Archives can be `.zip` or `.tgz`, split into parts of a chosen size (1, 2, 4, 10 or 50 GB). The user
+      picked `.zip` in 2 GB parts; `.tgz` is recommended (see [Streaming](#streaming)), and both are read.
+    hash: 5a0805cf31981285

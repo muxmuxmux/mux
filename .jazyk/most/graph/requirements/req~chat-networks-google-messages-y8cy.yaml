@@ -7,7 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/google-messages-sms-mms-and-rcs-p1
-  quote: |-
-    - **Login** uses Google account cookies, then a confirmation by tapping an emoji on the phone. QR
-      login no longer works. The cookie step runs in an embedded webview and maps onto the generic login
-      steps (see [login-and-health.md](login-and-health.md)).
+  quote: '**Login** uses Google account cookies, then a confirmation by tapping an emoji on the phone.'

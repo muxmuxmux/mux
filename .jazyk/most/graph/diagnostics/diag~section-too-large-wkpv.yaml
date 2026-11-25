@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:section-too-large-wkpv
+rule: section-too-large
+severity: warning
+subjects:
+- roadmap.md#/roadmap/priorities
+message: roadmap.md#/roadmap/priorities is 7644 chars (cap 6000); split the section

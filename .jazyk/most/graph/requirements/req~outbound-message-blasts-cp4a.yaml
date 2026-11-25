@@ -7,5 +7,5 @@ entities:
 - ent:person
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/message-blasts
-  quote: A blast composes one message once and sends it to a list of persons or groups.
+  section: /outbound-features/broadcasts
+  quote: A broadcast composes one message once and sends it to a list of persons or groups.

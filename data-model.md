@@ -277,6 +277,9 @@ The sender-logo state of [sender-logos.md](sender-logos.md) is a local cache, ne
   `From` domain or a registrable parent of it), `fail`, or another verdict (`none`, `unaligned`, …).
 - `domain_auth(org_domain, result, ts, last_fail_ts)`: the latest verdict per organisational domain,
   and the time of its latest DMARC fail.
+- `sender_bulk(address, bulk, ts)`: whether the latest message with a Gmail verdict per sender
+  address (lowercased), by message date, was bulk mail (`1`) or not (`0`) (see
+  [sender-logos.md](sender-logos.md#automated-senders)).
 - `sender_logo(org_domain, kind, status, blob, verified, detail, checked_ts)`: one row per domain and
   kind (`bimi` or `favicon`). `status` is `ok`, `none` (no record, no icon) or `invalid` (a check
   failed; `detail` says which); `blob` is the PNG's mxc URI in the blob store when `ok`; `verified`

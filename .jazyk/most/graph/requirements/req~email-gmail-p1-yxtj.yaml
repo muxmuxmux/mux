@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: email.md
   section: /email/gmail-p1
-  quote: '- **Threads:** each `X-GM-THRID` is one conversation.'
+  quote: '**Threads:** each `X-GM-THRID` is one conversation of kind `email_thread`, titled with the thread''s'

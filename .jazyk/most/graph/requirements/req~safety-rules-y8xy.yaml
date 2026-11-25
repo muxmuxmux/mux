@@ -9,6 +9,4 @@ entities:
 sources:
 - doc: safety.md
   section: /account-safety/rules
-  quote: |-
-    - `most` never automates sends. Every message is sent by a human action, except throttled blasts and
-      scheduled sends the user created (see [outbound.md](outbound.md)).
+  quote: '`most` never automates sends. Every message is sent by a human action, except throttled broadcasts and'

@@ -7,7 +7,4 @@ entities:
 sources:
 - doc: roadmap.md
   section: /roadmap/priorities
-  quote: |-
-    | P3 | Instagram, LINE, X, Google Voice, Google Chat, Teams | chat |
-    | P3 | Native SMS read fallback (Android) | chat |
-    | P3 | NotificationListener fallback (Android) | chat |
+  quote: '| P3 | Google Voice, Teams | chat |'

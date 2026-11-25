@@ -1,44 +1,223 @@
 # Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
 # yaml-language-server: $schema=https://jazyk.org/schemas/source.json
 sections:
-  /calendar-and-meetings-p2:
-    title: Calendar and meetings (P2)
+  /calendar-and-meetings:
+    title: Calendar and meetings
     kind: root
     order: 0
     raw: |
-      # Calendar and meetings (P2)
+      # Calendar and meetings
+
+      **`most` is not a calendar app.** Calendar events only supplement conversations: an event appears in
+      the conversation with the people in it, and enters the inbox shortly before it starts. `most` has no
+      agenda, upcoming list, day grid or RSVP screens; the phone's calendar app does that.
 
       Calendar events and Zoom meetings become items that deduplicate into activities (see
-      [dedup.md](dedup.md)). Both sources are P2.
-    hash: ae9905c19e34a52e
-  /calendar-and-meetings-p2/google-calendar:
-    title: Google Calendar
+      [dedup.md](dedup.md)). The phone's calendar is P1, pulled forward at the user's request. The Google
+      Calendar API source and Zoom are P2; [plan/zoom.md](plan/zoom.md) holds the Zoom plan, which is on hold.
+    hash: 46602ec08938ab7e
+  /calendar-and-meetings/google-calendar-api-deferred:
+    title: Google Calendar API (deferred)
     kind: heading
-    order: 0
-    parent: /calendar-and-meetings-p2
+    order: 2
+    parent: /calendar-and-meetings
     raw: |
-      ## Google Calendar
+      ## Google Calendar API (deferred)
 
-      `most` supports several Google Calendar accounts.
+      The `gcal` source is deferred indefinitely: Gmail has no Google OAuth grant to reuse, so it would
+      need the user's own Google Cloud project and OAuth client, which is not worth its setup. The phone's calendar provider already holds every Google account the
+      phone syncs, without a new OAuth scope, a change to the user's consent screen, or polling over the
+      network. `gcal` is worth building only for a Google account that is on neither the phone nor the Mac,
+      or for RSVP from `most`. When it is built:
 
-      - The `gcal` source reuses the Gmail Google Cloud project and the same Google account's grant.
+      - `most` supports several Google Calendar accounts.
+      - The `gcal` source needs its own Google Cloud project and OAuth client.
       - It uses the `calendar.readonly` scope, and later `calendar.events` for RSVP. Both are sensitive,
-        not restricted, scopes.
+        not restricted, scopes. The user adds them to their own consent screen; `most` shows the steps.
       - It syncs with `events.list` plus a `syncToken`, polling every few minutes. It does not use
         `events.watch`, which needs a public HTTPS webhook.
       - It expands recurring events within the window from 30 days ago to 90 days ahead.
-      - Each subscribed calendar is a conversation, and each event is an item.
-      - Events appear in their attendees' person timelines and, when upcoming, in the hub's Agenda strip.
-    hash: e994e52239558470
-  /calendar-and-meetings-p2/zoom:
-    title: Zoom
+      - Its events are stored exactly like the phone calendar's: one `event` conversation per series.
+    hash: 802f296f5b11a15e
+  /calendar-and-meetings/phone-calendar-on-android-p1:
+    title: Phone calendar on Android (P1)
+    kind: heading
+    order: 0
+    parent: /calendar-and-meetings
+    raw: |
+      ## Phone calendar on Android (P1)
+
+      The `androidcalendar` source reads the phone's own calendar provider (`CalendarContract`: calendars,
+      event instances, attendees and reminders). It covers every account the phone syncs (Google,
+      Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
+
+      - **Access.** `most` reads the calendar only once `READ_CALENDAR` is granted. The permission is
+        asked for only after the user taps **Use phone calendar** on the Accounts screen, or was already
+        granted for the attachment event picker. When access is turned off, the
+        calendar accounts say "Calendar access off" and nothing is read.
+      - **Accounts.** Each phone account that has calendars `most` reads is one `most` account of kind
+        `calendar` and network `androidcalendar`, named after the phone account (`me@gmail.com`,
+        "My calendar"). Its health line says "Synced N events". Profiles take calendar accounts as
+        members like any other account (see [views.md](views.md#profiles)), so a work Google account's
+        events can belong to Work.
+      - **Which calendars.** By default `most` reads every visible calendar the user owns or can edit.
+        Read-only calendars the user subscribed to (holidays, a colleague's shared calendar, birthdays)
+        are off by default. A calendar account's settings (Accounts, then the account) list its calendars,
+        each with a **Show** switch; a change syncs at once.
+      - **Window.** Each sync reads every event instance from 30 days ago to 14 days ahead. Instances in
+        that window that are no longer on the phone are removed; older instances stay as history. A
+        calendar switched off, or an account removed from the phone, loses all its events.
+      - **When it syncs.** At start, when the calendar provider reports a change (after a 5-second settle),
+        and every 30 minutes while the service runs. A read identical to the last one is not sent to the
+        core again.
+    hash: de6f2cb1ee8ae1e3
+  /calendar-and-meetings/phone-calendar-on-android-p1/deduplication:
+    title: Deduplication
+    kind: heading
+    order: 3
+    parent: /calendar-and-meetings/phone-calendar-on-android-p1
+    raw: |
+      ### Deduplication
+
+      Each event item is attached to an activity (see [dedup.md](dedup.md)) with these keys:
+
+      - `ical_uid`: the event's iCalendar UID (the provider's `UID_2445`), plus the instance's start for
+        an instance of a recurring series. The first instance of a series also carries the bare UID, so
+        the series' invitation email joins it. Whether Google's sync adapter fills `UID_2445` is
+        **[unverified]**; the meeting keys below still match when it does not.
+      - `zoom_id` plus the instance start, for every Zoom meeting id in the location and description.
+      - `meet_code`, for a Meet link of an event that does not repeat (a recurring event reuses its code).
+
+      So the invitation email in Gmail, the calendar event and the meeting are one activity. The event
+      card shows the other sources of its activity as chips ("Invite · Gmail"); tapping one opens that
+      conversation.
+    hash: 71d13fca0a19abd9
+  /calendar-and-meetings/phone-calendar-on-android-p1/event-card:
+    title: Event card
+    kind: heading
+    order: 4
+    parent: /calendar-and-meetings/phone-calendar-on-android-p1
+    raw: |
+      ### Event card
+
+      An event item shows as an event card in the person view, a group or merged group, All activity and
+      the channel view:
+
+      - the title (struck through when cancelled), when it is ("Tomorrow 14:00–15:00", "All day"), and
+        where;
+      - the calendar's colour as a small mark, with the calendar's name;
+      - the attendees, up to three names and "+N", and the user's own RSVP as a plain line (Going, Maybe,
+        Declined, or "Not answered"); answering is done in the calendar app;
+      - **Join** when it has a meeting link, the source chips of its activity, and **Open in calendar**,
+        which opens the event in the phone's calendar app.
+    hash: b9f43e0e8fcab5ac
+  /calendar-and-meetings/phone-calendar-on-android-p1/event-reminders:
+    title: Event reminders
+    kind: heading
+    order: 5
+    parent: /calendar-and-meetings/phone-calendar-on-android-p1
+    raw: |
+      ### Event reminders
+
+      - **Event reminders** are off by default, because the phone's calendar app already reminds. They
+        are set on a calendar account's settings: a global **Event reminders** switch, and a **Remind**
+        switch per calendar that overrides it.
+      - When a calendar reminds, `most` posts a reminder at each of the event's alert times ("Team sync ·
+        In 10 min"), with **Join** when the event has a link; tapping the notification opens the event's
+        conversation.
+      - Reminders use the core's timer and the platform's exact alarm, like chat reminders (see
+        [views.md](views.md#reminders-and-snooze)). A reminder missed while the phone was off fires on the
+        next start if the event has not ended; nothing fires twice.
+      - Cancelled events and events the user declined do not remind.
+    hash: fd1fe22954e6a980
+  /calendar-and-meetings/phone-calendar-on-android-p1/events-in-threads:
+    title: Events in threads
+    kind: heading
+    order: 0
+    parent: /calendar-and-meetings/phone-calendar-on-android-p1
+    raw: |
+      ### Events in threads
+
+      - Each event **series** is one conversation of kind `event`: a single event, or a recurring event
+        with all its instances. Each instance in the window is one `event` item whose `ts` is its start.
+      - An event's attendees are linked to its items as `email` identities (role `attendee`, the organizer
+        as `host`). They resolve to persons through their email keys, contact cards and the people graph,
+        so an attendee address lands on the same merged person as that person's other email addresses,
+        chats and Slack. The user's own addresses (the calendar's owner, and every identity of the user's
+        own person) are left out.
+      - The thread is decided by the **exact set of other attendees**, as persons:
+        - exactly one other person: that person's thread, the same merged thread as their chats and
+          emails (the common case: a 1:1 with Dave appears in Dave's thread, between his emails and Slack
+          messages);
+        - exactly the other members of an existing group (a merged group's members together): that
+          group's thread. A single group an event joins becomes the anchor of its own thread, so the
+          group's timeline holds the chat and the event;
+        - anything else (no other attendee, or a set no group has): a standalone row titled after the
+          event ("Dentist", "Offsite planning").
+      - Tapping the row opens that thread: the person view, the group, or for a standalone event its
+        channel view.
+      - Profiles apply as to any conversation: an event follows its calendar account's profile, so a
+        person's thread in one profile does not show events of a calendar account that is in another.
+    hash: c9a0cae3a095858e
+  /calendar-and-meetings/phone-calendar-on-android-p1/meeting-links-and-join:
+    title: Meeting links and Join
+    kind: heading
+    order: 2
+    parent: /calendar-and-meetings/phone-calendar-on-android-p1
+    raw: |
+      ### Meeting links and Join
+
+      - `most` finds a meeting link in the event's location and description: Zoom (`zoom.us/j/…`,
+        `zoom.us/w/…`, `zoommtg://…`), Google Meet (`meet.google.com/abc-defg-hij`) and Microsoft Teams
+        (`teams.microsoft.com/l/meetup-join/…`, `teams.live.com/meet/…`). The first one found is the
+        event's join link.
+      - An event card with a join link has a **Join** button labelled with the service ("Join Zoom").
+        Join opens the link; Android hands it to the Zoom, Meet or Teams app when installed, otherwise to
+        the browser.
+    hash: 99ab49737961fd3c
+  /calendar-and-meetings/phone-calendar-on-android-p1/surfacing:
+    title: Surfacing
     kind: heading
     order: 1
-    parent: /calendar-and-meetings-p2
-    raw: |-
-      ## Zoom
+    parent: /calendar-and-meetings/phone-calendar-on-android-p1
+    raw: |
+      ### Surfacing
 
-      `most` supports several Zoom accounts.
+      - An event instance **surfaces** (enters the inbox) one hour before it starts. An instance of a
+        daily series, and an all-day event, surfaces at the midnight its day starts, in the phone's time
+        zone. Other recurring series surface like single events, one hour before each instance.
+      - Before it surfaces, an instance is invisible: it is not in the hub and not in any timeline.
+      - An event conversation's hub time is the surface time of its latest surfaced instance, so the
+        thread rises to the top of the inbox when the event surfaces. The core's shared timer wakes at the
+        next surface time and re-sorts the hub.
+      - Events never count as unread and never notify as messages.
+      - Each item stores the instance's title, start, end, all-day flag, time zone, location, description
+        (up to 2,000 characters), organizer, attendees with their RSVP, the user's own RSVP, the
+        calendar's name and colour, the reminder minutes, whether it is cancelled, its iCalendar UID, and
+        its meeting link.
+    hash: c0f3a1f0641a275a
+  /calendar-and-meetings/phone-calendar-on-macos-p2:
+    title: Phone calendar on macOS (P2)
+    kind: heading
+    order: 1
+    parent: /calendar-and-meetings
+    raw: |
+      ## Phone calendar on macOS (P2)
+
+      The Mac app reads the macOS Calendar store through EventKit as the `maccalendar` network, the same
+      way and with the same behaviour as the Android source. This gives the Mac every account the Mac's
+      Calendar app syncs, without Google sign-in.
+    hash: 031161461aa020a7
+  /calendar-and-meetings/zoom-p2:
+    title: Zoom (P2)
+    kind: heading
+    order: 3
+    parent: /calendar-and-meetings
+    raw: |-
+      ## Zoom (P2)
+
+      `most` supports several Zoom accounts. [plan/zoom.md](plan/zoom.md) holds the plan and its open
+      questions.
 
       - Each Zoom account authorizes through its own unpublished General (user-managed) OAuth app, because
         Zoom only lets an unpublished app be authorized inside the developer's own account. For an account
@@ -48,17 +227,4 @@ sections:
         details for occurrences and `join_url`.
       - Past meetings and participant lists may need a paid Zoom plan **[unverified]**.
       - Meetings deduplicate against calendar events on the meeting id plus the occurrence start.
-    hash: c1e4725c64f4174c
-coverage:
-  /calendar-and-meetings-p2:
-    state: covered
-    note: 'Both sentences: "Calendar events and Zoom meetings become items" and "The Google Calendar and Zoom sources are P2".'
-    claimedBy: g11
-  /calendar-and-meetings-p2/google-calendar:
-    state: covered
-    note: Opening sentence plus one requirement per bullet.
-    claimedBy: g11
-  /calendar-and-meetings-p2/zoom:
-    state: covered
-    note: Opening sentence plus one requirement per bullet.
-    claimedBy: g11
+    hash: 96ade5a9b9d75b8a

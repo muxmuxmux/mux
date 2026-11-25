@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-7xgs
+rule: stale-provenance
+severity: warning
+subjects:
+- req:readme-non-goals-kjz6
+message: req:readme-non-goals-kjz6's quote no longer locates in README.md#/most/non-goals

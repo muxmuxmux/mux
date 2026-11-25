@@ -30,7 +30,7 @@ sections:
                                            │ activity   │  dedup cluster: event + zoom + invite email
                                            └────────────┘
       ```
-    hash: 55b7027226afa938
+    hash: e35c08cc555cf2e0
   /data-model/account:
     title: Account
     kind: heading
@@ -41,12 +41,17 @@ sections:
 
       An account is one login.
 
-      - Its `kind` is one of `chat`, `email`, `calendar` or `meetings`.
+      - Its `kind` is one of `chat`, `email`, `contacts`, `calendar`, `meetings`, `code`, `calls`,
+        `files` or `tracking`.
       - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
-        `imap`, `pop3`, `gcal`, `zoom` or `imessage`.
+        `outlook`, `imap`, `pop3`, `androidcontacts`, `androidcalendar`, `maccalendar`, `gcal`, `zoom`,
+        `imessage`, `github`, `androidcalllog`, `quickshare` or `tracking` (see [tracking.md](tracking.md)).
+      - A phone calendar account (`androidcalendar`) is one account the phone syncs calendars for (see
+        [calendar-meetings.md](calendar-meetings.md#phone-calendar-on-android-p1)).
       - For a bridge network, an account maps 1:1 to a bridgev2 `UserLogin`.
-      - Gmail and Google Calendar for the same Google account are two accounts that share one OAuth grant.
-    hash: 74dc00fa4f7911c2
+      - Gmail accounts log in with app passwords; there is no Google OAuth grant. Outlook accounts log in
+        with OAuth through the user's own Entra app registration (see [email.md](email.md)).
+    hash: 6aec533d0fcd2087
   /data-model/activity:
     title: Activity
     kind: heading
@@ -59,6 +64,51 @@ sections:
       Zoom meeting and the invitation email. Its match keys are stored in
       `activity_key(activity_id, type, value)`. [dedup.md](dedup.md) defines the keys and rules.
     hash: ee402d6461a5f5c6
+  /data-model/archive-reminders-and-labels:
+    title: Archive, reminders and labels
+    kind: heading
+    order: 12
+    parent: /data-model
+    raw: |-
+      ## Archive, reminders and labels
+
+      These are user-curated state keyed by the same stable thread keys as pins, so they can later sync
+      between devices (see [sync.md](sync.md)). A key names a whole thread: archiving or labelling a
+      person thread covers all of the person's 1:1 channels.
+
+      - `archive(thread_key, archived, archived_ts, updated_ts)`: a thread is archived while `archived =
+        1` and it has no activity after `archived_ts`. A newer message unarchives it with no write, and
+        unarchiving keeps the row with `archived = 0`. This is separate from the conversation's own
+        archive flag, which holds what the network reports (see [Conversation](#conversation)).
+      - `reminder(thread_key, due_ts, notify, archive, created_ts, fired_ts)`: one per thread, a snooze
+        (see [views.md](views.md#reminders-and-snooze)). New snoozes have `notify = 1` and `archive = 1`:
+        they notify and hide the thread until they fire. `archive = 0` rows come from the earlier Remind
+        me without archiving and still fire; the v10 upgrade turned the old notification-less snoozes
+        (`notify = 0`) into `notify = 1`.
+        `fired_ts` is NULL until it fires; a fired row stays, so the hub keeps the row at the top, until
+        the user opens the thread or clears it.
+      - `label(id, name, color, created_ts, updated_ts)` and `label_thread(label_id, thread_key,
+        added_ts)`: user labels (see [views.md](views.md#labels)) and the threads that carry them.
+        Deleting a label deletes its `label_thread` rows.
+    hash: 0f16112d442ec788
+  /data-model/chosen-photo:
+    title: Chosen photo
+    kind: heading
+    order: 9
+    parent: /data-model
+    raw: |
+      ## Chosen photo
+
+      A person's chosen photo (see [people.md](people.md#person-name-and-picture)) is a preference in
+      `most_pref`, scope `person:<network>/<native_id>` like the default send channel, key `photo`. A
+      group thread's is under scope `conv:<native_id>` of one of its conversations, key `photo`. The
+      value is JSON with no local row IDs: `{"identity":"<network>/<native_id>"}` names an identity's
+      picture (`{"conversation":"<native_id>"}` a conversation's, for a group), `{"blob":"<mxc uri>"}`
+      a photo of the user's own in the local blob store, and `{"logo":"bimi"}`, `{"logo":"favicon"}` or
+      `{"logo":"initials"}` a person's sender logo or initials (see
+      [sender-logos.md](sender-logos.md#picture-priority)). No value means Automatic. The people engine
+      applies a person's choice when it computes `person.avatar`; the hub applies a group's.
+    hash: 36969a7fad3778ff
   /data-model/code-block-1:
     title: ''
     kind: code-block
@@ -82,7 +132,7 @@ sections:
                                            │ activity   │  dedup cluster: event + zoom + invite email
                                            └────────────┘
       ```
-    hash: ff9746706447438b
+    hash: 5bd64398fc0e5067
   /data-model/conversation:
     title: Conversation
     kind: heading
@@ -94,16 +144,122 @@ sections:
       A conversation is a container for items, always within one account. It is one of:
 
       - a chat room, 1:1 or group
-      - an email thread: one Gmail `X-GM-THRID`, or for generic IMAP, one `References` chain
-      - a calendar, one per subscribed calendar
+      - an email thread: one Gmail `X-GM-THRID`, or for Outlook and generic IMAP, one `References` chain
+      - a calendar event series: one single or recurring event, whose instances are its items
       - a Zoom account's meeting list
+      - a GitHub issue, pull request or discussion (see [github.md](github.md))
+      - a tracked delivery, flight or booking (see [tracking.md](tracking.md))
 
-      Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `calendar`
-      or `meetings`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
+      Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `event`,
+      `meetings` or `thread`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
+      The pin flag is the network's own pinned or favourite mark; hub pins are stored separately (see
+      [Pins](#pins)). The archive flag is the network's own state (a Gmail thread out of the Inbox, a
+      chat the network removed); the user's archive in `most` is stored separately (see
+      [Archive, reminders and labels](#archive-reminders-and-labels)).
 
       For a bridge network, a conversation maps 1:1 to a bridgev2 portal. `localmx` creates it when the
       connector calls `CreateRoom`.
-    hash: f0651ec188b8533f
+
+      `request_chat(conversation_id)` lists the chat conversations that are pending message requests
+      (see [requests.md](requests.md)). `localmx` keeps it equal to the message-request flag of each
+      portal's `m.bridge` state, which bridgev2 updates whenever the connector reports a change; the v11
+      upgrade fills it from the stored `m.bridge` state.
+
+      `request(id, account_id, kind, native_id, name, handle, avatar, context, url, ts, notified)` holds
+      the requests that are not chats, as last read from their network: `kind` is `friend` (Discord),
+      `chat` (Reddit), `repo_invite` or `org_invite` (GitHub). `native_id` is the network's key (user ID,
+      room ID, invitation ID or organization), unique per account and kind; a read replaces the account's
+      rows of that kind. `notified` is set once the request was announced (or seeded on the first read).
+    hash: 65f53f7cd71a8a10
+  /data-model/default-send-channel:
+    title: Default send channel
+    kind: heading
+    order: 8
+    parent: /data-model
+    raw: |
+      ## Default send channel
+
+      A person's default send channel (see [views.md](views.md#reply-channel)) is a preference in
+      `most_pref`, scope `person:<network>/<native_id>` (the same stable anchor form as a person pin, so it
+      survives merges and splits and can sync), key `default_channel`. Its value names the channel without
+      local row IDs: a 1:1 conversation by its native ID, or an email address with its sending account.
+      When the anchor's person holds several such preferences after a merge, the most recently set wins.
+    hash: d747226cfaf9f20e
+  /data-model/drafts:
+    title: Drafts
+    kind: heading
+    order: 11
+    parent: /data-model
+    raw: |
+      ## Drafts
+
+      Composer drafts (see [views.md](views.md#drafts)) are stored in `draft(thread_key, text,
+      updated_ts)`, one row per draft.
+
+      - `thread_key` uses the pin keys (see [Pins](#pins)): `conv:<native_id>` for a channel view's
+        draft, which is also a group or standalone thread's, and `person:<network>/<native_id>` for a
+        person view's.
+      - An empty draft deletes its row.
+    hash: 8b0e18aa5e01c751
+  /data-model/google-photos:
+    title: Google Photos
+    kind: heading
+    order: 15
+    parent: /data-model
+    raw: |
+      ## Google Photos
+
+      The photo index of [google-photos.md](google-photos.md#the-photo-index):
+
+      - `gphotos_photo(id, photo_key, title, taken_ts, size, media_path, city, region, country, lat1,
+        lon1, local_id, local_uri, updated_ts)`: one row per photo. `photo_key` is the folded title and
+        the taken time in seconds; `media_path` is the media entry the sidecar names, for its size; `lat1` and `lon1` are the location rounded to 0.1°, null without one;
+        `local_id` and `local_uri` are the matched MediaStore image, empty when none.
+      - `gphotos_tag(photo_id, name_key)`: the names tagged in a photo; `name_key` is the `gphotos`
+        identity's native ID.
+      - `gphotos_media(path, size)`: the media entries seen in any part (folder and file name), to give a
+        photo its size when its sidecar was in another part.
+      - `gphotos_part(id, name, size, origin, export_id, part_index, state, bytes, sidecars, photos,
+        error, attempts, updated_ts, done_ts)`: each archive part's progress, one per name and size;
+        `origin` is `download`, `folder` or `file`, and a downloaded part keeps its export's ID and its
+        index among the export's links.
+    hash: 16cea7a00c4cfef5
+  /data-model/graph-database:
+    title: Graph database
+    kind: heading
+    order: 23
+    parent: /data-model
+    raw: |
+      ## Graph database
+
+      Graph (see [graph.md](graph.md)) keeps everything it holds in its own SQLite file, `graph.db`,
+      beside `most.db`. It is not part of the main store's schema or its upgrades: the main store has no
+      Graph table, and deleting `graph.db` is a complete "off". It names identities by
+      `<network>/<native_id>` and items by native ID, never by a row ID of `most.db`, and has no foreign
+      key into it.
+
+      - `g_meta(key, value)`: Graph's own schema version, its state (`on` or `paused`), each source's
+        switch (`source/<id>` = `on` or `off`), the notification switches, the user's city, the ICS feeds,
+        each scanning source's cursor and the Telegram poll times.
+      - `graph.disabled`, a marker file beside `graph.db`, means Graph was turned off; without it and
+        without `graph.db`, Graph starts on.
+      - `g_entity(id, type, key, label, attrs)`: one row per entity, unique by type and key (see
+        [graph.md](graph.md#entities)).
+      - `g_observation(id, source, account_id, source_ref, pointer_url, handling, observed_ts, extractor,
+        extractor_version, raw, raw_hash)`: one row per sighting; `raw` is the minimal extracted fields as
+        JSON, never media. Unique by source, `source_ref`, extractor and `raw_hash`.
+      - `g_claim(id, subject, predicate, object, value, qualifiers, valid_from, valid_to, method,
+        confidence, status, created_ts)`: `subject` and `object` are `g_entity` rows; `value` and
+        `qualifiers` are JSON.
+      - `g_claim_evidence(claim_id, observation_id, role)`, `role` `supports` or `contradicts`, and
+        `g_claim_link(from_claim, to_claim, kind)`, `kind` `supersedes`, `derived_from`, `contradicts`,
+        `corroborates` or `part_of`.
+      - `g_user_op(op_id, ts, kind, args)`: the user's decisions, append-only (see
+        [graph.md](graph.md#the-users-word)).
+      - `g_signal(key, kind, subject, state, until_ts, ref_ts, updated_ts)`: the state of one card the
+        user saw or acted on, keyed by a stable signal key such as
+        `birthday:<network>/<native_id>:<year>`. `state` is `seen`, `dismissed`, `snoozed` or `fine`.
+    hash: 14330b6e589bacc0
   /data-model/identity:
     title: Identity
     kind: heading
@@ -123,15 +279,59 @@ sections:
       | WhatsApp | JID / LID | phone (E.164) when known |
       | Signal / Telegram | UUID / user id | phone if shared |
       | iMessage / SMS / RCS | handle | phone **or** email |
-      | Messenger / Instagram / Discord / LinkedIn / Slack / X | user id | usually none (Slack: work email) |
+      | Messenger / Instagram / Discord / LinkedIn / Slack / X | user id | usually none (Slack: none at the pinned connector, see [people.md](people.md)) |
       | Email | address | email |
       | Google Calendar attendee | email | email |
       | Zoom participant / host | email or Zoom user id | email |
+      | GitHub | lowercased login | `github` (the login), and email when the profile shows a public one |
 
       - Phone keys are normalized to E.164.
       - Email keys are lowercased. For Gmail addresses, dots and `+tags` are folded when matching; the
         stored address itself is never rewritten.
-    hash: eec6fd7bb8bbbc76
+    hash: a0aed6c7f1cded21
+  /data-model/identity/contact-cards:
+    title: Contact cards
+    kind: heading
+    order: 0
+    parent: /data-model/identity
+    raw: |
+      ### Contact cards
+
+      A contact card is an identity on a contacts network: `androidcontacts` (P1) or
+      `maccontacts` (P2).
+
+      - Its `native_id` is `<account_id>/<card id>`, for example the People API `resourceName`.
+      - Its display name and avatar are the card's name and photo.
+      - Its identity keys are the card's phones (E.164) and emails.
+      - A card is never a participant in a conversation.
+      - File imports (see [directory.md](directory.md#file-imports)) are cards on the contacts networks
+        `linkedinexport` and `fbexport`. Codes saved from
+        [Connect](views.md#connect) are cards on the contacts network `qrcontacts` (see
+        [people.md](people.md#connect-codes)).
+    hash: 560e0e4cb538d2b4
+  /data-model/identity/identity-sources:
+    title: Identity sources
+    kind: heading
+    order: 1
+    parent: /data-model/identity
+    raw: |
+      ### Identity sources
+
+      `identity_source(identity_id, account_id, origin, relation, first_seen, last_seen, sync_gen, uses)`
+      records how each account knows an identity (see [directory.md](directory.md#provenance)):
+
+      - `origin` is `chat`, `directory`, `email`, `search`, `lookup` or `card`; one row per identity,
+        account and origin.
+      - `relation` is the directory's relation (`address_book`, `contact`, `friend`, `connection`,
+        `member`, `correspondent`, `photo`), empty for other origins.
+      - `sync_gen` is the directory pass that last saw the row; `uses` counts the user's taps, merges and
+        messages that kept a `search` row alive.
+      - An identity also keeps `extra`, a JSON object with its handle, profile URL, company and title, for
+        display and search. A contact card's `extra.raw_phones` lists its numbers that are not E.164, as
+        written; they are shown with the card's phones but are not keys. Its `extra.phone_country_hint`
+        maps each phone key read in a hinted country to the hint (`address` or `identity`, see
+        [contacts.md](contacts.md#phone-contacts-on-android-p1)).
+    hash: 4c9c555093bc951e
   /data-model/item:
     title: Item
     kind: heading
@@ -145,18 +345,63 @@ sections:
       | kind | Source | Key fields |
       |---|---|---|
       | `message` | bridges, iMessage | the Matrix event content (JSON) as emitted by bridgev2 |
-      | `email` | Gmail / IMAP / POP3 | Message-ID, X-GM-MSGID, from/to/cc identities, subject, stripped text, `blob_ref` to the raw MIME |
-      | `event` | Google Calendar | iCalUID, recurringEventId + originalStartTime, start/end/tz, attendees + RSVP, location, description, conferenceData |
+      | `email` | Gmail / Outlook / IMAP / POP3 | Message-ID, X-GM-MSGID, from/to/cc identities, subject, stripped text, `blob_ref` to the raw MIME |
+      | `event` | phone calendar, Google Calendar | one instance: iCalUID, recurringEventId + originalStartTime, start/end/tz, attendees + RSVP, location, description, conferenceData |
       | `meeting` | Zoom | meeting id, occurrence id/start, topic, join_url, host, start/duration |
-      | `call` | bridges (WhatsApp/Messenger call notices) | treated like messages |
+      | `call` | bridges (WhatsApp/Messenger/Telegram call notices), the phone's call log ([phone.md](phone.md)) | the call's state and type; phone calls add direction, duration, SIM and the number |
+      | `pending` | WhatsApp (a message not decrypted yet) | the placeholder's Matrix content; silent until the real message replaces it and turns it into a `message` (see [chat-networks.md](chat-networks.md#whatsapp-messages-waiting-for-decryption)) |
+      | `github` | GitHub | type (`opening`, `comment`, `review`, `review_comment`), GitHub id and node id, markdown body, author login, `html_url`, review state, path and line, reaction counts and the user's own reactions |
+      | `tracking` | Tracking ([tracking.md](tracking.md)) | what it is (`source`: `email`, `sms`, `service` or `reminder`), the source item's ID, native ID, conversation and network, sender name, subject, whether it was authenticated, `markup` or `rules`, the stage or change it brought, and a service checkpoint's time, text and place |
 
       - Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.
+        One that the network rejected keeps `send_status = failed` and is not applied.
+      - A live location's newest point is one row of relation type `live` per live location (native ID
+        `most.live:<target>`), replaced by each update, so earlier points are not kept (see
+        [location-sharing.md](location-sharing.md#telegram-updates)).
+      - A reply keeps its target in the Matrix content (`m.relates_to.m.in_reply_to`); the channel view
+        reads the target's sender and summary from the store when it lists the reply.
+      - The user's own messages carry a `send_status`: `pending`, `retrying`, `failed`, `sent`,
+        `delivered` or `read`. Status only moves forward from `sent`: a late "sent" never undoes
+        `delivered` or `read`.
       - Every item has the common columns `id`, `account_id`, `conversation_id`, `kind`,
         `sender_identity_id`, `ts`, `summary`, `activity_id` (nullable), `payload` (JSON) and `blob_ref`.
+      - `blob_ref` names a file in the blob store, except for Quick Share arrivals (see
+        [nearby-share.md](nearby-share.md)), whose `blob_ref` is the file's Android content URI
+        (`content://…`): the file stays where Quick Share saved it and is never copied.
       - `ts` is the send or receive time. For events and meetings, `ts` is the **start time**, so they sort
-        into the timeline where they happen.
+        into the timeline where they happen. An event conversation's `last_activity_ts` is the surface
+        time of its latest surfaced instance, or 0 while none has surfaced (see
+        [calendar-meetings.md](calendar-meetings.md#surfacing)).
       - `summary` is the one-line text shown in list rows.
-    hash: 37032b7a55b910a8
+    hash: 807b1742329cf1a4
+  /data-model/item-texts:
+    title: Item texts
+    kind: heading
+    order: 18
+    parent: /data-model
+    raw: |
+      ## Item texts
+
+      Text the device derives from an item, for voice-note transcription and translation (see
+      [views.md](views.md#voice-notes-and-translation)), is stored in
+      `item_text(item_native_id, kind, lang, source_lang, text, engine, updated_ts)`, one row per item and
+      kind.
+
+      - `kind` is one of:
+        - `transcript`: a voice note's transcript; `lang` is the language it was heard in;
+        - `translation`: a received message (or its transcript) translated; `lang` is the target and
+          `source_lang` the detected source language;
+        - `original`: the user's own text before translate-and-send; `lang` is its language and
+          `source_lang` is empty. The item itself holds the translation that was sent.
+        - `transliteration`: the Cyrillic text a Mongolian message written in Latin letters was read as
+          before it was translated; `lang` is `mn`.
+      - `engine` names the engine and model that produced it, for example `whisper/ggml-small-q5_1` or
+        `mlkit`.
+      - Rows are keyed by the item's native ID, not its local row ID, so they mean the same on every
+        device. A new transcript or translation of the same kind replaces the old one.
+      - These rows are local caches of on-device work, except `original`, which only this device has.
+        They are never sent to a network or a cloud service.
+    hash: 2d8238e4010eb2f1
   /data-model/item/participants:
     title: Participants
     kind: heading
@@ -169,25 +414,57 @@ sections:
       `from`, `to`, `cc`, `bcc`, `attendee`, `host` or `participant`. This table makes "everything with
       one person" a single indexed query.
     hash: 7138916aa666e2ea
+  /data-model/one-time-codes:
+    title: One-time codes
+    kind: heading
+    order: 17
+    parent: /data-model
+    raw: |
+      ## One-time codes
+
+      [One-time code](views.md#one-time-codes) state is user-curated and local, in two tables:
+
+      - `otp_rule(id, kind, value, label, created_ts)`: the user's **Not a code** rules, unique per kind
+        and value. `kind` is `sender` (a lowercased email address or sender ID), `domain` (a lowercased
+        registrable domain), `subject` (a normalised subject start: folded, lower case, without
+        `Re:`/`Fwd:`, cut before the first `:`, `@`, `-` separator or digit) or `chat` (a conversation's
+        native ID). `label` is what the settings list shows (the chat's title).
+      - `otp_detection(id, item_id, conversation_id, network, sender, sender_name, subject, masked, why,
+        score, ts)`: the last 20 codes offered, for Settings → Notifications → One-time codes. `masked` is the code with
+        all but its last two characters hidden; the code itself is never stored here. Older rows are
+        deleted as new ones arrive.
+    hash: d06c70bb6e34835e
   /data-model/outbound-tables-p2:
     title: Outbound tables (P2)
     kind: heading
-    order: 8
+    order: 22
     parent: /data-model
     raw: |
       ## Outbound tables (P2)
 
-      - `blast(id, body_template, created_ts)` and `blast_recipient(blast_id, person_id,
-        channel_identity_id, item_id, status, error)`. `item_id` is NULL until sent; `status` is `queued`,
-        `sent`, `delivered`, `read` or `failed`.
-      - `scheduled_send(id, conversation_id | blast_id, draft_payload, due_ts, mode, status)`, where
-        `mode` is `native` or `local` and `status` is `pending`, `sent`, `sent_late`, `cancelled` or
-        `failed`.
-      - `privacy_override(conversation_id, incognito)`: a NULL `conversation_id` holds the global setting.
+      - `blast(id, body_template, created_ts, confirmed_ts, status)` and `blast_recipient(id, blast_id,
+        position, thread_key, person_id, conversation_id, network, name, text, status, error,
+        item_native_id, attempts, sent_ts)`: one row per recipient, in review order, with the resolved
+        text and the conversation it goes to. `item_native_id` is empty until sent; `status` is `queued`,
+        `sending`, `sent`, `failed` or `cancelled`. Delivery and read come from the sent item. These
+        are the [broadcasts](outbound.md#broadcasts)' tables; they keep the feature's earlier name,
+        "blast", so existing databases need no migration.
+      - `scheduled_send(id, conversation_id, text, reply_to, due_ts, status, error, item_id, sent_ts,
+        created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
+        `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item.
+        `scheduled_original(scheduled_id, original)` keeps the draft a translated scheduled message was
+        translated from; a message without a row was not translated. A broadcast's
+        scheduled sends (P2) will add a nullable `blast_id`, and network-native scheduling (P2) a `mode`.
+      - A conversation's unread start, set by Mark unread from a message, is a `most_pref` row: scope
+        `unread_from`, key the conversation id, value the message's native id. Marking the conversation
+        read removes it.
+      - A chat's read receipt override is a `most_pref` row: scope `receipts`, key the chat's stable
+        thread key, value `always` or `never`. The global receipt policy is not a row; it lives in the
+        core's settings (see [chat-networks.md](chat-networks.md#incognito)).
       - `pending_receipt(conversation_id, up_to_item_id)` holds read receipts withheld while incognito.
 
       [outbound.md](outbound.md) describes these features.
-    hash: a1d829499f17443f
+    hash: f4214c1f30032d2d
   /data-model/person:
     title: Person
     kind: heading
@@ -201,25 +478,230 @@ sections:
       `contacts` or `manual`.
 
       Groups are not persons. A group conversation lists its participant identities instead.
-    hash: 997e0c46c331aa38
+
+      - The manual grouping log is `merge_op(op_id, ts, kind, args)`; [people.md](people.md) defines its
+        kinds and arguments.
+      - The person holding the user's own identities is marked `is_self` (see [people.md](people.md)).
+        The identities the user marked as their own, and the candidates they dismissed, are user-curated
+        state in `self_identity(network, native_id, state, ts)` (see
+        [people.md](people.md#marking-yourself)). The email items whose direction comes only from such a
+        mark are listed in `self_mail(item_native_id)`, so unmarking restores exactly those.
+      - Each person stores its `tier` (`engaged`, `card` or `directory`, see
+        [people.md](people.md#tiers-and-directory-identities)), recomputed with the grouping.
+    hash: 9ef9f17d076357e3
+  /data-model/pins:
+    title: Pins
+    kind: heading
+    order: 10
+    parent: /data-model
+    raw: |
+      ## Pins
+
+      Hub pins (see [views.md](views.md)) are stored in `pin(thread_key, pinned, position, updated_ts)`,
+      one row per thread the user ever pinned.
+
+      - `thread_key` names the thread without local row IDs, so it means the same on every device:
+        - `conv:<native_id>` for a group or standalone thread, the conversation's native ID; for a
+          merged group, the anchor conversation's;
+        - `person:<network>/<native_id>` for a person thread, one of the person's identities (the
+          anchor). The pin follows the person that holds the anchor identity.
+      - `position` orders the pinned rows, lowest first.
+      - Unpinning keeps the row with `pinned = 0`, so a later sync can resolve conflicts
+        last-writer-wins per `thread_key` by `updated_ts`.
+      - When a split moves a pin's anchor identity off the person, the pin is re-anchored to an identity
+        that stayed.
+    hash: 6644a8590a475f3f
+  /data-model/preferences:
+    title: Preferences
+    kind: heading
+    order: 19
+    parent: /data-model
+    raw: |
+      ## Preferences
+
+      Small user settings are stored in `pref(scope, key, value, updated_ts)`.
+
+      - `scope` is empty for a global setting, or `conv:<native_id>` for a per-conversation one.
+      - Global keys: `transcribe.auto` (`1` or `0`), `transcribe.model` (the installed speech model),
+        `translate.target` (the translation language, a BCP-47 code), `logos.bimi` and `logos.favicon`
+      (see [Sender logos](#sender-logos)), `hub.rail_open` (`1` while the
+        channel rail is left open), `hub.rail_labels` (`1` while the open rail is at its labels stage), `hub.channel` (the selected rail channel: `group:<group>`,
+        `net:<network>`, `acct:<account id>`, `trk:<tracking type>`, `kind:<thread kind>`, a top entry's
+        key such as `archived`, or `label:<label id>`; absent for Inbox), `hub.rail_layout` (the rail's
+        order and hidden entries, as JSON: `order`, the top entries', groups' and labels' keys in the
+        user's order; `members`, each group's members' keys in order; `hidden`, the hidden keys; see
+        [views.md](views.md#channel-rail)), `hub.rail_expanded` (the keys of the rail's expanded groups,
+        `group:<group>`, separated by commas; absent when every group is folded), `profile.active` (the active
+        profile's ID, or `everything`; absent for Global) and `notify.quiet` (quiet hours, see
+        [Profiles](#profiles)).
+      - Per-conversation keys: `translate.incoming` (`1` while Always translate incoming is on),
+        `translate.incoming_from` (the incoming source language; absent means Detect; an older
+        `mn-Latn` value is read as `mn` and rewritten), `translate.incoming_to` (the incoming target; absent means the
+        translation language),
+        `translate.send` (the target language while Always for this conversation is on) and
+        `translate.send_last` and `translate.send_from` (the target and source language last picked
+        for translate-and-send there).
+      - The `replies` scope holds the suggested-reply settings (see
+        [suggested-replies.md](suggested-replies.md)): `system`, `learned`, `chats` and `notifications`
+        (`0` when off; absent means on), `candidates` (10, 20 or 30), `half_life_days`
+        (7 to 365), `min_confidence` (the threshold in percent, 5 to 80; absent means 40), `built_ts`
+        (when the backfill or the last Rebuild finished) and `model_version` (the bank's layout at that
+        build; an older one is rebuilt at start).
+      - Removing a setting deletes its row.
+    hash: 6dbbc64174ef9ba0
+  /data-model/profiles:
+    title: Profiles
+    kind: heading
+    order: 21
+    parent: /data-model
+    raw: |
+      ## Profiles
+
+      Profiles (see [views.md](views.md#profiles)) are user-curated state keyed by stable IDs and keys, so
+      they can later sync between devices (see [sync.md](sync.md)).
+
+      - `profile(id, name, icon, color, position, notify, muted_until, schedule, outside, summary_ts,
+        created_ts, updated_ts)`: one row per profile.
+        - `id` is `global` for Global, which always exists, or a random 16-hex-digit ID.
+        - `notify` is `on`, `silent` or `off`. `muted_until` is a time in ms, `-1` for "until turned back
+          on", or 0.
+        - `schedule` is JSON, a list of weekly windows: `[{"days":[1,2,3,4,5],"start":"09:00",
+          "end":"17:00"}]`, days 1 (Monday) to 7, an `end` at or before `start` crossing midnight. Empty
+          means no schedule. `outside` is `mute`, `silent` or `summary`.
+        - `summary_ts` is the end of the last held period a summary was announced for.
+      - `profile_member(profile_id, member_key, mode, added_ts)`, one row per profile, key and mode:
+        - `acct:<account id>` with mode `include`: an account member;
+        - `person:<network>/<native_id>` with mode `include`: a person member, anchored at one of the
+          person's identities like a pin;
+        - a thread key (see [Pins](#pins)) with mode `assign`: the thread is assigned to this profile. A
+          thread key is assigned to at most one profile; Global's assignments use `profile_id = global`;
+        - a thread key with mode `exclude`: the thread is excluded from this profile. Assigning a thread
+          removes its exclusions, and excluding it from its assigned profile removes the assignment;
+        - `repo:<account id>/<owner>/<name>` with mode `include`: a repository member, the GitHub
+          conversations of that repository on that account (see [github.md](github.md#repositories));
+          `repo:<account id>/<owner>/*` covers every repository of the owner. Owner and name are
+          lowercased.
+      - Several keys can name one thread after persons merge; the earliest assignment row wins.
+      - When a split moves a person member's or a thread key's anchor identity off the person, the row is
+        re-anchored to an identity that stayed, as pins are.
+      - Deleting a profile deletes its member rows. Removing an account keeps its `acct:` rows.
+      - Quiet hours are the global preference `notify.quiet`, JSON: `{"windows":[{"days":[1,…,7],
+        "start":"22:00","end":"07:00"}],"mode":"silent","summary_ts":0}` with `mode` `silent`, `summary`
+        or `mute`.
+    hash: 9bf679adc5eded36
+  /data-model/reply-bank:
+    title: Reply bank
+    kind: heading
+    order: 20
+    parent: /data-model
+    raw: |
+      ## Reply bank
+
+      The learned suggested replies (see [suggested-replies.md](suggested-replies.md)) are user-curated
+      state in seven tables. They hold raw text only for eligible short replies, never whole messages,
+      and no foreign key to conversations or accounts, so deleting a chat or account leaves them intact.
+
+      - `reply_group(id, norm, intent, lang, uses, score, score_ts, last_ts, pinned, pin_text,
+        suppressed, updated_ts)`: one row per group. `norm` is the normalised form that names it
+        (unique); `score` is the decayed score as of `score_ts`; `pin_text` is the pinned phrase as the
+        user typed it; `suppressed` is set by Delete.
+      - `reply_variant(group_id, text, uses, last_ts)`: each exact form the user sent, for the display
+        form and the Settings page.
+      - `reply_stat(group_id, kind, key, uses)`: counts per group, of kind `lang` (per detected
+        language), `contact` (per conversation key, `conv:<native_id>`), `feature` (per feature of the
+        message it answered) and `pair` (key empty: how often it answered someone's message).
+      - `reply_use(item_native_id, group_id, ts)`: each counted sent message, by native ID and time
+        only, so a message counts once and a half-life change can recompute the scores.
+      - `reply_context(key, uses)`: the baseline over every message the user answered, whatever the
+        reply: key `""` is how many, and each other key a feature with its count (the contact features
+        name a conversation key). No text.
+      - `reply_shown(item_native_id, surface, ts)`: each incoming message learned suggestions showed
+        for, by native ID, where (`chat` or `notification`) and when; rows older than 30 days are
+        dropped. No text. It feeds "Shown N times this week" on the Settings page.
+      - `reply_vector(item_native_id, label, contact, features, model, vec, ts)`: one row per message
+        the user answered, keyed by the native ID of his reply: the vector of the message he answered
+        (`vec`, little-endian float32; `model` names how it was made: `lex1` for the built-in lexical
+        vectors, `lex1*0.70+blink64m-1` for them joined with the language model's), the group norm he answered it with (`label`, "" for something else), the
+        conversation key, the message's features (a JSON list) and the time. No text. It feeds the
+        similar messages (see [suggested-replies.md](suggested-replies.md#similar-messages)); Rebuild
+        rewrites it, and only the rows of the embedder in use are read. The language model itself is a
+        file beside the database, `models/blink-multilingual-64M.most`, not a table (see
+        [suggested-replies.md](suggested-replies.md#language-model)).
+      - Clear all learned data deletes every row of the seven tables. The settings stay in `pref`.
+    hash: 3511cec56a126916
   /data-model/secrets:
     title: Secrets
     kind: heading
-    order: 10
+    order: 25
     parent: /data-model
     raw: |-
       ## Secrets
 
       - OAuth refresh tokens and bridge session keys are encrypted with a key wrapped by the Android
         Keystore or the macOS Keychain.
+      - Native sources keep their credentials (email app passwords, GitHub tokens) in a secret store
+        outside the database, keyed by account. The user's Telegram `api_hash` is kept there too, under
+        `telegram/api_hash`; `settings.json` keeps only the `api_id`, which is not secret. GitHub tokens
+        are kept under `github/<login>/token`, and the client ID of the user's own GitHub OAuth App under
+        `github/oauth_client_id`. The key that encrypts the Matrix crypto store at rest is kept under
+        `matrix/pickle_key`. Outlook refresh tokens are kept under `<account>/refresh_token`, and the
+        client ID of the user's own Entra app registration under `outlook/oauth_client_id`.
+      - Google Chat's session cookies are kept under `googlechat/<login ID>/cookies`, never in the
+        database: the core's database connection takes them out of every write of a Google Chat login's
+        bridgev2 metadata and puts them back when the login loads (see
+        [chat-networks.md](chat-networks.md#google-chat-p1)). Deleting the login deletes the entry.
+      - KDE Connect's device identity (its device ID, private key and certificate) is kept under
+        `kdeconnect/identity`. Its settings and the paired devices' pinned certificates, which are not
+        secret, are the `kdeconnect.config` meta value (see [kdeconnect.md](kdeconnect.md)).
+      - Tracking's live-update services keep the user's API keys under `tracking/<service>/key`
+        (`aftership`, `ship24`, `aviationstack`, `aeroapi`).
+      - On Android, the secret store is `secrets.enc` in the app's private data directory, encrypted with
+        AES-256-GCM under a random data key. The data key is stored only wrapped by an AES key that lives
+        in the Android Keystore and never leaves it (`secrets.key`). The app unwraps the data key at start
+        and hands it to the core in memory; it is never written in the clear or logged.
+      - Elsewhere (macOS until the Keychain wrapping lands, and tests), the secret store is `secrets.json`,
+        a file only the app can read, relying on the operating system's file encryption.
+      - Moving to the encrypted store keeps every secret:
+        - Secrets in a plaintext `secrets.json` are copied into `secrets.enc`, and `secrets.json` is
+          deleted only after the copy reads back.
+        - An `api_hash` found in `settings.json` is moved to the secret store the same way: it is written
+          and read back first, and only then removed from `settings.json`. Telegram's login lives in the
+          database and is not touched.
+        - If the encrypted store cannot be opened (for example the Keystore key is gone), the unreadable
+          file is kept aside, and the user enters what is lost again; nothing is logged out.
       - bridgev2 keeps its session data in its own tables. For the MVP, the database file relies on the
         operating system's file encryption. Encrypting the whole file with SQLCipher is the alternative,
         decided during Phase 1.
-    hash: 2ca628dc0cf5852a
+    hash: 61fb5a8f63fa9962
+  /data-model/sender-logos:
+    title: Sender logos
+    kind: heading
+    order: 13
+    parent: /data-model
+    raw: |
+      ## Sender logos
+
+      The sender-logo state of [sender-logos.md](sender-logos.md) is a local cache, never synced:
+
+      - `sender_auth(address, domain, org_domain, result, ts)`: the latest Gmail DMARC verdict per sender
+        address (lowercased), by message date. `result` is `pass` (DMARC passed and `header.from` is the
+        `From` domain or a registrable parent of it), `fail`, or another verdict (`none`, `unaligned`, …).
+      - `domain_auth(org_domain, result, ts, last_fail_ts)`: the latest verdict per organisational domain,
+        and the time of its latest DMARC fail.
+      - `sender_bulk(address, bulk, ts)`: whether the latest message with a Gmail verdict per sender
+        address (lowercased), by message date, was bulk mail (`1`) or not (`0`) (see
+        [sender-logos.md](sender-logos.md#automated-senders)).
+      - `sender_logo(org_domain, kind, status, blob, verified, detail, checked_ts)`: one row per domain and
+        kind (`bimi` or `favicon`). `status` is `ok`, `none` (no record, no icon) or `invalid` (a check
+        failed; `detail` says which); `blob` is the PNG's mxc URI in the blob store when `ok`; `verified`
+        marks a VMC. `checked_ts` drives the daily cache.
+      - Global preferences (see [Preferences](#preferences)): `logos.bimi` (`0` turns BIMI off; absent
+        means on) and `logos.favicon` (`1` turns website icons on; absent means off).
+    hash: 8ad7e226933cfd45
   /data-model/storage-layout:
     title: Storage layout
     kind: heading
-    order: 9
+    order: 24
     parent: /data-model
     raw: |
       ## Storage layout
@@ -228,13 +710,24 @@ sections:
 
       - `most.db` holds:
         - bridgev2's own tables (portal, ghost, message, user_login, …), which `most` leaves untouched
+        - mautrix-go's `crypto_*` and `mx_*` tables of the Matrix network's end-to-end encryption, with
+          their own version tables (see [matrix.md](matrix.md#end-to-end-encryption))
         - the `most_*` tables for the model above
-        - an FTS5 index over item summaries, stripped bodies and person names
+        - an FTS5 index over item summaries, stripped bodies, voice-note transcripts (`item_text` rows
+          of kind `transcript`), person names, and identity names and handles
+        - `most_source_state(account_id, key, value)`, each native source's sync state, such as an email
+          account's UIDVALIDITY and last seen UID. A chat account's directory sync keeps its state there
+          too, under `dir/` keys: the mode, the open pass's generation and cursor, the next due time, the
+          backoff, the day's budget use, the last full pass, the count and the last error. A GitHub account
+          keeps its inbox cursor (`Last-Modified`, poll interval, rate-limit state) under `gh/inbox` and
+          each thread's notification ID, reason, read state, state, CI, ETags and comment cursor under
+          `gh/thread/<owner>/<repo>/<type>/<number>`
+      - `graph.db` holds Graph's data, only while Graph is on or paused (see [Graph database](#graph-database)).
       - `blobs/` holds media and raw MIME, content-addressed by SHA-256, fetched lazily and evictable.
         Raw email stays on the server, so local MIME is only a cache.
 
       Every view is a query over these tables. Nothing is stored twice.
-    hash: e3a7d806ec6eb319
+    hash: c37dacc1a8e199b7
   /data-model/storage-layout/indexes:
     title: Indexes
     kind: heading
@@ -251,6 +744,25 @@ sections:
       - `identity_key(type, value)`
       - `person_identity(identity_id)`
     hash: 324bad9b13728cd4
+  /data-model/the-phone-s-own-photos:
+    title: The phone's own photos
+    kind: heading
+    order: 16
+    parent: /data-model
+    raw: |
+      ## The phone's own photos
+
+      The index of [google-photos.md](google-photos.md#the-phones-own-photos):
+
+      - `device_photo(id, media_id, uri, taken_ts, mime, folder, city, region, country, lat2, lon2,
+        scanned_ts)`: one row per MediaStore item (`media_id` is `i<id>` for a picture, `v<id>` for a
+        video). `lat2` and `lon2` are the EXIF location rounded to 0.01°, null without one.
+      - `device_photo_geo_read(photo_id)`: the phone photos whose location was read with
+        `ACCESS_MEDIA_LOCATION` granted; the others are read again once it is.
+      - `device_photo_person(photo_id, network, native_id, state, decided_ts)`: the user's Accept
+        (`accepted`) or Not right (`dismissed`) for a phone photo and a person, by one of the person's
+        identities.
+    hash: e13c38c23b3f90f8
   /data-model/thread-classification:
     title: Thread classification
     kind: heading
@@ -259,59 +771,65 @@ sections:
     raw: |
       ## Thread classification
 
-      Every conversation and every activity stores `thread_kind` (`person`, `group` or `standalone`) and,
-      for person threads, `thread_person_id`. [views.md](views.md) defines how they are computed.
-    hash: 504289b38d8ce94f
+      Every conversation and every activity stores `thread_kind` (`person`, `group`, `marketplace` or
+      `standalone`) and, for person threads, `thread_person_id`. [views.md](views.md) defines how they are
+      computed; `marketplace` applies only to Messenger Marketplace chats.
+
+      A group conversation that belongs to a merged group (see [views.md](views.md#merged-groups)) also
+      stores `thread_group_id`: the local ID of the merged group's anchor, its member with the lowest
+      row ID. It is NULL for every other conversation. Like `thread_kind`, it is derived: replaying the
+      `group_merge` and `group_split` ops of the merge-op log (see [people.md](people.md#group-merging))
+      recomputes it, so it is never synced.
+    hash: fb9d80948648df4e
+  /data-model/tracking:
+    title: Tracking
+    kind: heading
+    order: 14
+    parent: /data-model
+    raw: |
+      ## Tracking
+
+      Tracking (see [tracking.md](tracking.md)) keeps what it derived in three tables, all removable by
+      deleting the Tracking account:
+
+      - `tracking(id, conversation_id, kind, status, start_ts, end_ts, done_ts, card, archived_ts,
+        service, service_ref, next_poll_ts, poll_error, created_ts, updated_ts)`: one row per tracked
+        parcel, flight or booking, with its conversation (unique). `kind` is `delivery`, `flight`,
+        `lodging`, `car`, `train`, `bus`, `event` or `restaurant`; `status` the stage or flight status;
+        `start_ts` and `end_ts` the departure and arrival, stay or expected window; `done_ts` when it was
+        delivered or landed; `card` the folded status card as JSON; `archived_ts` when it was archived
+        automatically (0 until then). `service` and `service_ref` name its registration with a live
+        service; `next_poll_ts` is its next poll.
+      - `tracking_key(tracking_id, type, value)`: its match keys (`tn`, `order`, `flight`, `res`, `pnr`),
+        unique per type, value and row.
+      - `tracking_source(tracking_id, item_native_id, ts, authenticated, method, finding)`: each email,
+        text or service checkpoint that said something about it, with the finding as JSON. The card is
+        the fold of the authenticated rows in time order, so it can always be rebuilt.
+
+      `tracking_folded(conversation_id)` lists the email threads and text chats folded into tracking
+      chats in the hub. `tracking_trip(conversation_id, trip_conversation_id)` records which item chats each trip's own
+      conversation gathers; the hub lists the trip in their place, and the trip's preview is its items'
+      newest. It is derived and rebuilt after every change.
+
+      An email item's payload keeps `auth`, the result of the topmost `Authentication-Results` header
+      (`dmarc` and `domain`), when it is fetched. The source's own state (backfill version, scan cursor,
+      results, the services' monthly usage and backoff) is in `most_source_state` under the account
+      `tracking:device`; its settings are preferences of scope `tracking`.
+    hash: 333e5858fc6ff310
 coverage:
   /data-model:
     state: covered
     note: '"The store is person-centric" and "One SQLite database per device"; the third sentence is navigation. The diagram is its own code-block section.'
     claimedBy: g19
-  /data-model/account:
-    state: covered
-    note: Definition sentence carried with the kind requirement; one requirement per bullet.
-    claimedBy: g19
   /data-model/activity:
     state: covered
     note: Definition and activity_key storage; the dedup.md link sentence is navigation.
     claimedBy: g21
-  /data-model/conversation:
-    state: covered
-    note: Lead-in with the four kinds as values; fields paragraph; portal mapping paragraph.
-    claimedBy: g20
-  /data-model/identity:
-    state: covered
-    note: Definition, key-storage lead-in, one requirement per table row, and both normalization bullets.
-    claimedBy: g19
-  /data-model/item:
-    state: covered
-    note: Lead-in, one requirement per kind row, and one per bullet.
-    claimedBy: g20
   /data-model/item/participants:
     state: covered
     note: Both sentences carried.
     claimedBy: g21
-  /data-model/outbound-tables-p2:
-    state: covered
-    note: One requirement per table bullet; the outbound.md line is navigation.
-    claimedBy: g22
-  /data-model/person:
-    state: covered
-    note: '"Identities belong to persons through person_identity" and "Groups are not persons".'
-    claimedBy: g20
-  /data-model/secrets:
-    state: covered
-    note: One requirement per bullet.
-    claimedBy: g23
-  /data-model/storage-layout:
-    state: covered
-    note: Lead-in, three most.db sub-bullets, blobs bullet and closing sentence each carried; the "most.db holds:" line is a lead-in carried by its sub-bullets.
-    claimedBy: g22
   /data-model/storage-layout/indexes:
     state: covered
     note: Lead-in requirement carries all five index values.
     claimedBy: g22
-  /data-model/thread-classification:
-    state: covered
-    note: thread_kind storage; the views.md link sentence is navigation.
-    claimedBy: g21

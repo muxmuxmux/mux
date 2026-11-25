@@ -7,8 +7,5 @@ entities:
 - ent:bridge-connectors
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/send-later
-  quote: |-
-    - Where the network supports scheduling natively, `most` uses it, so the send happens even when the
-      device is off. Telegram schedules messages server-side; whether bridgev2 exposes it is
-      **[unverified]** and is checked per connector.
+  section: /outbound-features/send-later/network-native-scheduling-p2
+  quote: Where the network supports scheduling natively, `most` will use it, so the send happens even when

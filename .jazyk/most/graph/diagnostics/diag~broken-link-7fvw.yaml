@@ -7,3 +7,4 @@ subjects:
 - README.md
 - core-api.md
 message: README.md:31:3 links to core-api.md which does not exist. Create the document or fix the link.
+lifecycle: resolved

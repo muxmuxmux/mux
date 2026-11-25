@@ -6,5 +6,5 @@ entities:
 - ent:connection-doctor
 sources:
 - doc: login-and-health.md
-  section: /login-and-health/connection-doctor-android
-  quote: Anything else One UI is found to need is added to the connection doctor.
+  section: /login-and-health/background-checks-android
+  quote: Anything else One UI is found to need is added to the background checks.

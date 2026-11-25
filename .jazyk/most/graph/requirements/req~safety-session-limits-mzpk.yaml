@@ -8,10 +8,4 @@ entities:
 sources:
 - doc: safety.md
   section: /account-safety/session-limits
-  quote: |-
-    | Telegram, Signal | Generous limits; Signal allows 5 linked devices |
-    | WhatsApp | 4 linked-device slots; each `most` install takes one |
-    | Messenger, Instagram | Each new session raises checkpoint risk; add one device at a time, days apart |
-    | Google Messages | Likely a single active web pairing **[unverified]** |
-    | LINE | A single session |
-    | LinkedIn | Probably several sessions |
+  quote: '| WhatsApp | 4 linked-device slots; each `most` install takes one |'

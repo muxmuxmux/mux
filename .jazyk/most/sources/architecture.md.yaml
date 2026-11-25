@@ -14,7 +14,7 @@ sections:
 
       ```
       ┌──────────────── UI (Compose MP: Android / macOS) ────────────────┐
-      │ hub list · person timeline · channel view · agenda · login/merge  │
+      │ hub list · person timeline · channel view · login/merge           │
       └───────────────▲──────────────────────────────┬───────────────────┘
               events  │        (JSON over C ABI)      │ calls
       ┌───────────────┴──────────────────────────────▼───────────────────┐
@@ -27,13 +27,14 @@ sections:
       │  dedup/      activity keys (iCalUID, zoom id+start, meet code)    │
       │  localmx/    MatrixConnector+MatrixAPI → store                    │
       │  bridgev2 connectors: whatsapp · messenger · telegram · signal ·  │
-      │                       discord · linkedin · slack · …              │
-      │  sources/    gmail · imap · pop3 · gcontacts · gcal · zoom        │
+      │                       discord · instagram · linkedin · slack · …  │
+      │  sources/    gmail · imap · pop3 · gcal · zoom ·                  │
+      │              github                                               │
       └───────────────────────────────────────────────────────────────────┘
        macOS Swift helper → ingest: iMessage, Contacts.framework
        Android Kotlin     → ingest: ContactsContract, SMS read fallback (P3), NotificationListener (P3)
       ```
-    hash: c785416c7ac3a8c0
+    hash: c3baef452e8a028f
   /architecture/code-block-1:
     title: ''
     kind: code-block
@@ -42,7 +43,7 @@ sections:
     raw: |-
       ```
       ┌──────────────── UI (Compose MP: Android / macOS) ────────────────┐
-      │ hub list · person timeline · channel view · agenda · login/merge  │
+      │ hub list · person timeline · channel view · login/merge           │
       └───────────────▲──────────────────────────────┬───────────────────┘
               events  │        (JSON over C ABI)      │ calls
       ┌───────────────┴──────────────────────────────▼───────────────────┐
@@ -55,13 +56,14 @@ sections:
       │  dedup/      activity keys (iCalUID, zoom id+start, meet code)    │
       │  localmx/    MatrixConnector+MatrixAPI → store                    │
       │  bridgev2 connectors: whatsapp · messenger · telegram · signal ·  │
-      │                       discord · linkedin · slack · …              │
-      │  sources/    gmail · imap · pop3 · gcontacts · gcal · zoom        │
+      │                       discord · instagram · linkedin · slack · …  │
+      │  sources/    gmail · imap · pop3 · gcal · zoom ·                  │
+      │              github                                               │
       └───────────────────────────────────────────────────────────────────┘
        macOS Swift helper → ingest: iMessage, Contacts.framework
        Android Kotlin     → ingest: ContactsContract, SMS read fallback (P3), NotificationListener (P3)
       ```
-    hash: c819f70a946f167d
+    hash: c6cbd04e73aace56
   /architecture/platform-helpers:
     title: Platform helpers
     kind: heading
@@ -88,7 +90,7 @@ sections:
       ```
       deliverable/
         core/       Go module: api/, store/, people/, dedup/, localmx/,
-                    sources/{gmail,imap,pop3,gcontacts,gcal,zoom}/, cmd/mostd
+                    sources/{gmail,imap,pop3,gcal,zoom,github}/, cmd/mostd
         app/        Compose Multiplatform: shared/, android/, desktop/
         mac/        Swift helper: iMessage ingest, Contacts, menu bar, login item
         deps.lock   the pinned mautrix release set
@@ -97,7 +99,7 @@ sections:
       - `cmd/mostd` is a headless host for the core, used on macOS during development and for the Phase 0
         spike.
       - Code is never written inside `plan/`.
-    hash: 2a0c95f3aacddefe
+    hash: 13223d9da6ee8f4c
   /architecture/repository-layout/code-block-1:
     title: ''
     kind: code-block
@@ -107,12 +109,12 @@ sections:
       ```
       deliverable/
         core/       Go module: api/, store/, people/, dedup/, localmx/,
-                    sources/{gmail,imap,pop3,gcontacts,gcal,zoom}/, cmd/mostd
+                    sources/{gmail,imap,pop3,gcal,zoom,github}/, cmd/mostd
         app/        Compose Multiplatform: shared/, android/, desktop/
         mac/        Swift helper: iMessage ingest, Contacts, menu bar, login item
         deps.lock   the pinned mautrix release set
       ```
-    hash: 3b4022e41a397662
+    hash: d7ce9c12677a8bfc
   /architecture/the-go-core:
     title: The Go core
     kind: heading
@@ -127,7 +129,13 @@ sections:
       - Build tags can drop individual connectors from the binary to reduce its size.
       - All bridge connectors in one build share one mautrix-go version. `deps.lock` pins one upstream
         monthly release set of the bridges, and a bump script rebuilds every connector together against it.
-    hash: 1b9e96dbb86b9925
+      - A connector with no release that suits the set, such as Discord's bridgev2 port, X's
+        mautrix-twitter (whose last release lags its X Chat fixes), Beeper's LINE connector (which has
+        no Go module tags) or the community Google Chat connector, is pinned to one
+        commit of its branch instead (a branch-commit pin, recorded in `deps.lock` with its branch). It must
+        build unmodified against the release set's shared libraries. The bump script keeps that commit, or
+        moves it only when given a new one, and rebuilds and tests it with the rest.
+    hash: a6cf73ad0b9444d6
   /architecture/the-go-core/components:
     title: Components
     kind: heading
@@ -146,8 +154,72 @@ sections:
       - `localmx/` implements the Matrix side of mautrix bridgev2 on top of the store, as described in
         [chat-networks.md](chat-networks.md).
       - The bridgev2 network connectors provide the chat networks.
-      - `sources/` holds the native sources: `gmail`, `imap`, `pop3`, `gcontacts`, `gcal` and `zoom`.
-    hash: 0f8760b4dd26cc43
+      - `graph/` is Graph (see [graph.md](graph.md)), the optional layer of facts about people. It is
+        the only reader and writer of its own database, `graph.db`. It reads the main store, never the
+        other way round: no other component imports `graph` or reads `graph.db` to decide anything, and
+        the API asks it for Today only when the UI does.
+      - `sources/` holds the native sources: `gmail` (which also runs Outlook accounts, with `outlook`
+        holding Outlook's OAuth sign-in), `imap`, `pop3`, `gcal`, `zoom` and `github` (see
+        [github.md](github.md)), and the device sources the platform feeds: `devicecontacts` (the
+        phone's address book) and `devicecalendar` (the phone's calendar). `bitchat` is the Bluetooth
+        mesh peer (see [bitchat.md](bitchat.md)): the protocol runs in Go, and the platform's radio helper
+        only carries its frames. `localsend` is the LocalSend peer on the local network (see
+        [localsend.md](localsend.md)): discovery, the HTTPS server and the client all run in Go; the
+        platform only holds Android's multicast lock while it runs.
+        `kdeconnect` is the KDE Connect device (see [kdeconnect.md](kdeconnect.md)):
+        discovery, TLS links, pairing and file transfers all run in Go; the platform only holds a Wi-Fi
+        multicast lock while it runs.
+    hash: 4e26d072201bd345
+  /architecture/the-go-core/the-ui-s-reads:
+    title: The UI's reads
+    kind: heading
+    order: 1
+    parent: /architecture/the-go-core
+    raw: |
+      ### The UI's reads
+
+      - The store and every bridge share one SQLite connection pool. After a start, bridges catching up
+        fill it with writers waiting for SQLite's single write lock.
+      - The reads the hub's first screen waits on are the hub list, accounts, profiles, labels and
+        prefs. They use their own small read-only pool on the same file instead. In WAL mode these
+        readers never wait for a writer, so the hub is answered as soon as the store is open, while
+        networks start and catch up (see [views.md](views.md#opening-the-app)).
+      - Search (hub search and the other search fields, see [views.md](views.md#search)) reads through
+        the same read-only pool, people included, so it never waits for a people recomputation, a reply
+        bank write or any other writer.
+    hash: e6541af092ab3c04
+  /architecture/the-go-core/timers-and-wake-ups:
+    title: Timers and wake-ups
+    kind: heading
+    order: 2
+    parent: /architecture/the-go-core
+    raw: |
+      ### Timers and wake-ups
+
+      The core keeps every on-device schedule (snoozes, send later, connection keepalives, polls) and has
+      one timer loop for them. On Android an exact alarm wakes a sleeping phone for that timer (see
+      [apps.md](apps.md#reminders-and-alarms-android)). Each wake-up costs battery, so only due work sets
+      the exact alarm:
+
+      - **Exact:** work the user expects at its time, or a connection that drops without it. These are
+        snoozes, send later, profile summary edges, calendar surfaces and event reminders, Graph's 9:00
+        announcement on a day with something to announce, and the connection keepalive while a
+        connection needs one (see [chat-networks.md](chat-networks.md#telegram-keepalive)), at the
+        interval the wake policy sets. The core's next due time is what it reports as `timers.next`; a
+        stretched keepalive may use an inexact alarm (see [battery.md](battery.md#alarms-on-android)).
+      - **Polls:** periodic reads with no fixed moment: GitHub's inbox, message requests, the contact
+        directory's steps and Graph's Telegram polls. They never set the exact alarm. They run when the
+        core is awake anyway: while the app is open, at a keepalive pass the wake policy allows, or when
+        the device wakes. A poll that came due while the phone slept runs at the next of these.
+      - A wake-up runs only the work that is due. A keepalive pass checks connections and nothing else,
+        so it never kicks a poll early.
+      - The core logs the owner of the next exact wake-up at debug level.
+      - How often the connection keepalive wakes the phone, and whether polls run at keepalive passes, is
+        decided by the wake policy (see [battery.md](battery.md)): from 60 s up to a cap of 10 minutes,
+        depending on the screen, the last unlock, Do Not Disturb, night, Battery Saver, charging and
+        muted networks. Exact schedules are never deferred. Each wake-up is recorded in an in-memory
+        history that Settings → Battery & background shows.
+    hash: 2f29801c61d5f702
   /architecture/two-ingestion-paths-into-one-store:
     title: Two ingestion paths into one store
     kind: heading
@@ -197,26 +269,10 @@ sections:
         do not propagate.
     hash: 6d4953ff41f9214d
 coverage:
-  /architecture:
-    state: covered
-    note: 'Three intro sentences: "most is one Go core", "The core holds every connection", "The UI only renders". The diagram is its own code-block section.'
-    claimedBy: g8
   /architecture/platform-helpers:
     state: covered
     note: One requirement per bullet (macOS Swift helper, Android Kotlin code).
     claimedBy: g9
-  /architecture/repository-layout:
-    state: covered
-    note: Lead-in "The deliverable lives under" carries the layout block values; one requirement per bullet (mostd, plan/).
-    claimedBy: g10
-  /architecture/the-go-core:
-    state: covered
-    note: One requirement per bullet; the last bullet yields two (shared mautrix-go version; deps.lock and bump script).
-    claimedBy: g8
-  /architecture/the-go-core/components:
-    state: covered
-    note: Lead-in membership requirement with composition edges, plus one requirement per package bullet.
-    claimedBy: g8
   /architecture/two-ingestion-paths-into-one-store:
     state: covered
     note: Lead-in, both numbered paths (two sentences each), and the closing paragraph each carried by a requirement.

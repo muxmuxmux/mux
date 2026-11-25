@@ -151,7 +151,60 @@ func TestSenderLogoPriority(t *testing.T) {
 	}
 }
 
-// TestDomainHeuristicConflicts: a person with addresses on two organisational domains never gets a
+// TestBrandSenderLogo (sender-logos.md "The domain heuristic", "Automated senders"): on a domain
+// several people use, the no-reply sender and a bulk sender get the domain's website icon, looked
+// up once; the people who write from it do not. Only the latest bulk marker of an address counts.
+func TestBrandSenderLogo(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	now := time.Now().UnixMilli()
+	noreply := f.ident("gmail", "noreply@brand.example", "Brand", "email:noreply@brand.example")
+	news := f.ident("gmail", "news@brand.example", "Brand news", "email:news@brand.example")
+	alice := f.ident("gmail", "alice@brand.example", "Alice", "email:alice@brand.example")
+	bob := f.ident("gmail", "bob@brand.example", "Bob", "email:bob@brand.example")
+	for _, a := range []string{"noreply@brand.example", "news@brand.example", "alice@brand.example", "bob@brand.example"} {
+		if err := f.s.RecordSenderAuth(ctx, a, "brand.example", "brand.example", "pass", now-1000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.s.RecordSenderBulk(ctx, "news@brand.example", true, now-1000); err != nil {
+		t.Fatal(err)
+	}
+	// An older message without bulk headers does not replace the latest marker.
+	if err := f.s.RecordSenderBulk(ctx, "news@brand.example", false, now-5000); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.RecordSenderBulk(ctx, "alice@brand.example", false, now-1000); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetLogoSettings(ctx, store.LogoSettings{BIMI: true, Favicon: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
+	if tg := f.e.LogoTargets(); len(tg.Favicon) != 1 || tg.Favicon[0] != "brand.example" {
+		t.Fatalf("targets = %+v", tg)
+	}
+	if err := f.s.SetSenderLogo(ctx, &store.SenderLogo{OrgDomain: "brand.example", Kind: store.LogoFavicon,
+		Status: store.LogoOK, Blob: "mxc://x/brand-icon", CheckedTS: now}); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
+	for id, want := range map[int64]string{noreply: "mxc://x/brand-icon", news: "mxc://x/brand-icon", alice: "", bob: ""} {
+		if got := f.person(f.personOf(id)).Avatar; got != want {
+			t.Errorf("identity %d: avatar = %q, want %q", id, got, want)
+		}
+	}
+	// A later personal message from the newsletter address makes it a person again.
+	if err := f.s.RecordSenderBulk(ctx, "news@brand.example", false, now); err != nil {
+		t.Fatal(err)
+	}
+	f.recompute()
+	if got := f.person(f.personOf(news)).Avatar; got != "" {
+		t.Fatalf("news after a personal message: avatar = %q", got)
+	}
+}
+
+// TestDomainHeuristicConflicts:a person with addresses on two organisational domains never gets a
 // website icon; subdomains share their organisational domain.
 func TestDomainHeuristicConflicts(t *testing.T) {
 	st := &logos.State{

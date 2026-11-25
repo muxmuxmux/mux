@@ -11,6 +11,4 @@ entities:
 sources:
 - doc: roadmap.md
   section: /roadmap/phase-3-android-app-3-weeks
-  quote: |-
-    The same Compose UI with the core in the foreground service, MessagingStyle notifications,
-    battery onboarding, the connection doctor, and Google Messages on the phone where it runs there.
+  quote: battery onboarding, the background checks, and Google Messages on the phone where it runs there.

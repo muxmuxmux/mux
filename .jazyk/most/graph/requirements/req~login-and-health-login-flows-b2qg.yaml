@@ -9,4 +9,4 @@ entities:
 sources:
 - doc: login-and-health.md
   section: /login-and-health/login-flows
-  quote: '- OAuth flows for Google and Zoom map onto the same generic steps.'
+  quote: OAuth flows (GitHub's device flow, Outlook's sign-in, and Zoom later) map onto the same generic

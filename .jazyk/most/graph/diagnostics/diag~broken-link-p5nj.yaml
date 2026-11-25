@@ -7,3 +7,4 @@ subjects:
 - README.md
 - dedup.md
 message: README.md:36:3 links to dedup.md which does not exist. Create the document or fix the link.
+lifecycle: resolved

@@ -1,0 +1,100 @@
+package logos
+
+import (
+	"testing"
+
+	"most/core/store"
+)
+
+// TestNoReplyLocal (sender-logos.md "Automated senders"): the no-reply family anywhere in the local
+// part, and the automated pieces only as whole pieces.
+func TestNoReplyLocal(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"noreply@brand.example":               true,
+		"no-reply@accounts.brand.example":     true,
+		"No_Reply@brand.example":              true,
+		"do-not-reply@brand.example":          true,
+		"payments-noreply@brand.example":      true,
+		"noreply-accounts@brand.example":      true,
+		"calendar-notification@brand.example": true,
+		"security.alerts@brand.example":       true,
+		"notify+shop@brand.example":           true,
+		"mailer-daemon@brand.example":         true,
+		"postmaster@brand.example":            true,
+		"alice@brand.example":                 false,
+		"alice.smith@brand.example":           false,
+		"notifier@brand.example":              false,
+		"daemon-mailer@brand.example":         false,
+		"alertness@brand.example":             false,
+		"bob@mail.example":                    false,
+		"noreply":                             false,
+		"workspace-external@brand.example":    false,
+	} {
+		if got := NoReplyLocal(addr); got != want {
+			t.Errorf("NoReplyLocal(%q) = %v, want %v", addr, got, want)
+		}
+	}
+}
+
+// TestBrandSenderOnSharedDomain (sender-logos.md "The domain heuristic"): on a domain several
+// people use, an automated sender (no-reply style, or bulk mail) gets the logo and the website icon;
+// a person at the company does not, nor does a person mixing an automated and a personal address.
+func TestBrandSenderOnSharedDomain(t *testing.T) {
+	pass := func(a string) store.SenderAuth {
+		return store.SenderAuth{Address: a, OrgDomain: "brand.example", Result: "pass", TS: 1}
+	}
+	addrs := []string{"noreply@brand.example", "no-reply@accounts.brand.example", "news@brand.example",
+		"alice@brand.example", "bob@brand.example", "support-noreply@brand.example"}
+	senders := map[string]store.SenderAuth{}
+	for _, a := range addrs {
+		senders[a] = pass(a)
+	}
+	st := &State{
+		Auth: &store.AuthState{Senders: senders, Domains: map[string]store.DomainAuth{},
+			Bulk: map[string]bool{"news@brand.example": true}},
+		Logos: map[string]map[string]*store.SenderLogo{
+			store.LogoBIMI:    {"brand.example": {OrgDomain: "brand.example", Kind: store.LogoBIMI, Status: store.LogoOK, Blob: "mxc://x/bimi"}},
+			store.LogoFavicon: {"brand.example": {OrgDomain: "brand.example", Kind: store.LogoFavicon, Status: store.LogoOK, Blob: "mxc://x/icon"}},
+		},
+		Settings: store.LogoSettings{BIMI: true, Favicon: true},
+	}
+	persons := map[string][]string{
+		"noreply":  {"noreply@brand.example"},
+		"accounts": {"no-reply@accounts.brand.example"},
+		"news":     {"news@brand.example"},
+		"alice":    {"alice@brand.example"},
+		"bob":      {"bob@brand.example"},
+		"mixed":    {"support-noreply@brand.example", "bob@brand.example"},
+	}
+	var all [][]string
+	for _, a := range persons {
+		all = append(all, a)
+	}
+	st.DomainPersons = CountDomainPersons(all)
+	if st.DomainPersons["brand.example"] != 6 {
+		t.Fatalf("counts = %v", st.DomainPersons)
+	}
+	for name, want := range map[string]bool{"noreply": true, "accounts": true, "news": true, "alice": false, "bob": false, "mixed": false} {
+		pl := st.ForPerson(persons[name])
+		if got := pl.FaviconStatus == FaviconEligible; got != want {
+			t.Errorf("%s: favicon status %q", name, pl.FaviconStatus)
+		}
+		if got := pl.AutoBIMI != nil; got != want {
+			t.Errorf("%s: auto BIMI = %v", name, got)
+		}
+		// The picker still offers the BIMI logo to everyone on the domain.
+		if pl.BIMI == nil {
+			t.Errorf("%s: no BIMI option", name)
+		}
+	}
+	if got := Pick("", "", "", st.ForPerson(persons["noreply"]), st.Settings); got != "mxc://x/bimi" {
+		t.Fatalf("noreply picture = %q", got)
+	}
+	st.Settings.BIMI = false
+	if got := Pick("", "", "", st.ForPerson(persons["noreply"]), st.Settings); got != "mxc://x/icon" {
+		t.Fatalf("noreply picture without BIMI = %q", got)
+	}
+	if got := Pick("", "", "", st.ForPerson(persons["alice"]), st.Settings); got != "" {
+		t.Fatalf("alice picture = %q", got)
+	}
+}

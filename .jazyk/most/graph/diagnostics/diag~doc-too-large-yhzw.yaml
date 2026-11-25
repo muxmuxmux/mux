@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:doc-too-large-yhzw
+rule: doc-too-large
+severity: warning
+subjects:
+- tracking.md#/tracking-deliveries-and-flights
+message: tracking.md has 43 sections (cap 40); split the document

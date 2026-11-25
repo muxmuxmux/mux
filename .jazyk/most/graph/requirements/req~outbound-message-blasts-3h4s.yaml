@@ -6,5 +6,5 @@ entities:
 - ent:blast
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/message-blasts
-  quote: '- The body supports `{first_name}` personalization.'
+  section: /outbound-features/broadcasts/recipients-and-channels
+  quote: 'The body supports `{first_name}`: the first word of the person''s name, or "everyone" in a group.'

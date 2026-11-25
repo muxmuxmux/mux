@@ -35,17 +35,58 @@ sections:
       - [views.md](views.md): threads, the hub list, the person view and the channel view.
       - [chat-networks.md](chat-networks.md): bridge networks through mautrix bridgev2 and `localmx`,
         including Google Messages.
-      - [email.md](email.md): Gmail, and later generic IMAP and POP3.
-      - [contacts.md](contacts.md): Google Contacts and device address books.
+      - [networks.md](networks.md): every network's surfaces and capabilities, the two tables that
+        declare them, the checklist for adding a network, the audit and its known gaps.
+      - [email.md](email.md): Gmail and Outlook, and later generic IMAP and POP3.
+      - [sender-logos.md](sender-logos.md): company logos as email senders' pictures: Gmail's DMARC
+        verdict, BIMI with mark certificates, opt-in website icons and the domain heuristic.
+      - [outlook-setup.md](outlook-setup.md): registering the Microsoft Entra app that Outlook's sign-in
+        needs.
+      - [contacts.md](contacts.md): device address books, which also carry Google contacts.
+      - [phone.md](phone.md): the phone's own call history on Android, in each person's timeline.
+      - [nearby-share.md](nearby-share.md): files received by Quick Share (and AirDrop through Quick Share)
+        as threads per sending device; AirDrop arrivals on the Mac later.
+      - [google-photos.md](google-photos.md): Google Photos Takeout exports, downloaded and read as a
+        stream for their metadata only: people's names, when and where, for suggestions and Graph.
+      - [directory.md](directory.md): each chat account's contact directory, provenance, sync limits and
+        people search across networks.
       - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
+      - [shopping.md](shopping.md): orders, returns and refunds, store and marketplace messages and
+        price watches, from emails and texts, built on Tracking.
+      - [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads.
+      - [tracking.md](tracking.md): deliveries, flights and other bookings found in emails and texts, one
+        chat each with a status card, optional live updates, reminders, past trips and a two-year backfill.
+      - [requests.md](requests.md): message requests, friend requests and invitations per network, and
+        the Requests view.
       - [imessage.md](imessage.md): iMessage on macOS.
+      - [matrix.md](matrix.md): the user's own Matrix accounts on any homeserver, with end-to-end
+        encryption and verification by recovery key.
+      - [bitchat.md](bitchat.md): Bitchat, the opt-in Bluetooth mesh for nearby chats without internet.
+      - [xmpp.md](xmpp.md): XMPP (Jabber) accounts, and Bonjour chat with nearby clients on the same Wi-Fi.
+      - [localsend.md](localsend.md): LocalSend, opt-in file and text sharing with devices on the same Wi-Fi.
+      - [kdeconnect.md](kdeconnect.md): KDE Connect, the opt-in local-network link to the user's computers.
+      - [irc.md](irc.md): IRC servers and bouncers (soju, ZNC): channels and queries, history and the
+        battery cost of a live connection.
       - [login-and-health.md](login-and-health.md): login flows and per-account health.
       - [apps.md](apps.md): the Compose Multiplatform UI, the macOS app and the Android app.
-      - [outbound.md](outbound.md): message blasts, incognito mode and send later.
+      - [battery.md](battery.md): the wake policy (how often the phone wakes, and why), Settings → Battery &
+        background and the wake history.
+      - [graph.md](graph.md): Graph, the optional on-device layer of facts about people, their sources,
+        shown on each person's profile (stories and statuses, facts, life events, connections), as
+        birthday notifications, and on a world map.
+      - [outbound.md](outbound.md): broadcasts, incognito mode and send later.
+      - [location-sharing.md](location-sharing.md): live locations: what each connector bridges, the
+        live card in chats, live positions on the Map, and sharing a live location where the network
+        keeps it moving (Telegram, Matrix), with one-time locations elsewhere.
+      - [suggested-replies.md](suggested-replies.md): Android's smart replies on notifications, and the
+        replies learned on the device from the user's own short messages (on by default), shown in chats
+        and notifications only when the model is confident.
       - [sync.md](sync.md): syncing user-curated state between devices.
+      - [links.md](links.md): opening links, the long-press link sheet, the on-device checks for
+        suspicious links and the optional Google Safe Browsing check.
       - [safety.md](safety.md): account safety, session limits and running beside Beeper.
       - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
-    hash: dfe66518fdba6805
+    hash: 782936c1d3798cce
   /most/goals:
     title: Goals
     kind: heading
@@ -54,14 +95,15 @@ sections:
     raw: |
       ## Goals
 
-      - One hub list that mixes chats, email threads and, later, calendar events and meetings.
+      - One hub list that mixes chats, email threads, GitHub threads, tracked deliveries and flights and,
+        later, calendar events and meetings.
       - A person-centric view: one person's WhatsApp, Messenger, SMS/RCS, Telegram, emails, iMessages,
         events and meetings in one timeline, with each per-channel conversation still reachable.
       - No duplicates across sources. A calendar event, its Zoom meeting and the invitation email are one
         item.
       - Everything is stored locally on each device, and the model behaves the same on Android and macOS.
       - `most` at least matches Beeper's cross-network merging of one person's chats.
-    hash: ce5cbb0a18d1b7cb
+    hash: cb6b0e68258680dd
   /most/license:
     title: License
     kind: heading
@@ -72,7 +114,9 @@ sections:
 
       `most` is licensed under **AGPL-3.0**, because it links the AGPL-licensed mautrix bridges.
       mautrix-go and whatsmeow are MPL-2.0, and beeper/platform-imessage is MIT; all are compatible.
-    hash: d41ef04e59c7e598
+      Settings → About links the source code and lists every bundled component with its licence (see
+      [views.md](views.md#about)); `deliverable/NOTICE` holds the same list in text.
+    hash: b7c7ecd4a6227649
   /most/non-goals:
     title: Non-goals
     kind: heading
@@ -83,8 +127,8 @@ sections:
 
       - No hosted backend and no relay in v1.
       - `most` never becomes Android's default SMS app.
-      - No automated or bulk sending outside the throttled, user-initiated blast feature.
-    hash: 4fd13c6075b58095
+      - No automated or bulk sending outside the throttled, user-initiated broadcast feature.
+    hash: d63f281abfbdb286
   /most/priorities:
     title: Priorities
     kind: heading
@@ -108,20 +152,16 @@ coverage:
     claimedBy: g3
   /most/documents:
     state: non-normative
-    note: 'Navigation only: each bullet links a document and says what it describes; the linked documents own every fact.'
-    claimedBy: g4
+    note: 'Navigation only: each item says which document describes what, and the owning documents state the facts. Added lines, all navigation: [networks.md](networks.md): every network''s surfaces and capabilities, the two tables that declare them, the checklist for adding a network, the audit and its known gaps. [email.md](email.md): Gmail and Outlook, and later generic IMAP and POP3. [sender-logos.md](sender-logos.md): company logos as email senders'' pictures: Gmail''s DMARC verdict, BIMI with mark certificates, opt-in website icons and the domain heuristic. [outlook-setup.md](outlook-setup.md): registering the Microsoft Entra app that Outlook''s sign-in needs. [contacts.md](contacts.md): device address books, which also carry Google contacts. [phone.md](phone.md): the phone''s own call history on Android, in each person''s timeline. [nearby-share.md](nearby-share.md): files received by Quick Share (and AirDrop through Quick Share) as threads per sending device; AirDrop arrivals on the Mac later. [google-photos.md](google-photos.md): Google Photos Takeout exports, downloaded and read as a stream for their metadata only: people''s names, when and where, for suggestions and Graph. [directory.md](directory.md): each chat account''s contact directory, provenance, sync limits and people search across networks. [shopping.md](shopping.md): orders, returns and refunds, store and marketplace messages and price watches, from emails and texts, built on Tracking. [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads. [tracking.md](tracking.md): deliveries, flights and other bookings found in emails and texts, one chat each with a status card, optional live updates, reminders, past trips and a two-year backfill. Also requests, imessage, matrix, bitchat, xmpp, localsend, kdeconnect, irc, login-and-health, apps, battery, graph, outbound, location-sharing, suggested-replies, sync, links, safety and roadmap entries: each only names the document and its topic.'
+    claimedBy: g95
   /most/goals:
     state: covered
-    note: readme-goals-53yt, -p97b, -cpae, -mysn, -h671, -shm7.
-    claimedBy: g3
+    note: Hub list goal revised in req:readme-goals-53yt (added lines "One hub list that mixes chats, email threads, GitHub threads, tracked deliveries and flights and, later, calendar events and meetings."); person view req:readme-goals-p97b; no duplicates req:readme-goals-cpae; local storage req:readme-goals-mysn; same model on Android and macOS req:readme-goals-h671; Beeper parity req:readme-goals-shm7.
+    claimedBy: g95
   /most/license:
     state: covered
-    note: 'Both sentences: "most is licensed under AGPL-3.0" and "Every library most links".'
-    claimedBy: g4
-  /most/non-goals:
-    state: covered
-    note: readme-non-goals-tg0k, -w104, -kjz6.
-    claimedBy: g3
+    note: 'AGPL-3.0 req:readme-license-mb02; compatible library licences req:readme-license-k8tc; added lines: Settings → About links source and lists components with licences req:readme-license-8mmz; `deliverable/NOTICE` holds the same list req:readme-license-by4k.'
+    claimedBy: g95
   /most/priorities:
     state: covered
     note: 'Lead-in and bullets: "Every most feature carries a priority", "P1 features are the MVP", "P3 features are built only if wanted" (P2 value carried in the lead-in requirement). The roadmap.md link line is navigation.'

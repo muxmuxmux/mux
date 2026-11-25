@@ -2,6 +2,27 @@ package gmail
 
 import "testing"
 
+// TestIsBulk (sender-logos.md "Automated senders"): List-Unsubscribe without List-Post, or
+// Precedence bulk or junk; a discussion-list post is not bulk mail.
+func TestIsBulk(t *testing.T) {
+	for name, c := range map[string]struct {
+		head string
+		want bool
+	}{
+		"plain":       {"From: alice@brand.example\r\nSubject: hi\r\n", false},
+		"unsubscribe": {"From: news@brand.example\r\nList-Unsubscribe: <https://brand.example/u>\r\n", true},
+		"list post":   {"From: alice@brand.example\r\nList-Unsubscribe: <mailto:u@lists.example>\r\nList-Post: <mailto:l@lists.example>\r\n", false},
+		"bulk":        {"From: a@brand.example\r\nPrecedence: Bulk\r\n", true},
+		"junk":        {"From: a@brand.example\r\nPrecedence: junk\r\n", true},
+		"list":        {"From: a@brand.example\r\nPrecedence: list\r\n", false},
+		"in body":     {"From: a@brand.example\r\n\r\nList-Unsubscribe: <https://brand.example/u>\r\n", false},
+	} {
+		if got := IsBulk([]byte(c.head + "\r\nbody\r\n")); got != c.want {
+			t.Errorf("%s: IsBulk = %v, want %v", name, got, c.want)
+		}
+	}
+}
+
 func TestAuthResults(t *testing.T) {
 	gm := ParseAuthResults("mx.google.com;\r\n       dkim=pass header.i=@example.com header.s=s1;\r\n       spf=pass (google.com: domain of bounce@example.com designates 192.0.2.1 as permitted sender) smtp.mailfrom=bounce@example.com;\r\n       dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=example.com")
 	if gm.Server != "mx.google.com" || gm.DMARC != "pass" || gm.Domain != "example.com" {

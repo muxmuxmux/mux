@@ -7,6 +7,4 @@ entities:
 sources:
 - doc: email.md
   section: /email/gmail-p1
-  quote: |-
-    - **Sending:** SMTP, with the threading headers (`In-Reply-To`, `References`) that keep a reply in
-      its thread.
+  quote: '**Sending:** a message typed in an email thread is a reply-all over SMTP, with the threading'

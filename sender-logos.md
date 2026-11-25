@@ -28,8 +28,10 @@ domain, as judged by Gmail.
   never gets a logo, for any of its senders.
 - Only Gmail accounts give results; Outlook mail carries no Gmail header, so it does not authenticate
   a sender (it does not count against one either).
-- Messages already on the device are read once for their results from the cached raw MIME, so
-  existing senders count without waiting for new mail.
+- With each verdict `most` also keeps whether that message was **bulk mail**, for the latest
+  message per sender address (see [Automated senders](#automated-senders)).
+- Messages already on the device are read once for their results and bulk markers from the cached
+  raw MIME, so existing senders count without waiting for new mail.
 - The parsing is one small helper in the email source (`sources/gmail/authresults.go`), shared with
   Tracking and every other feature that needs the authentication verdict.
 
@@ -93,7 +95,7 @@ animation. The core checks and rasterises them itself, so the app only ever sees
 A domain's website icon (its favicon) is much weaker evidence than BIMI: **any website can use
 another company's logo as its icon, and a lookalike domain could show a familiar logo.** Website
 icons are therefore **off by default** (see [Settings](#settings)), and even when on they apply only
-to a domain that the domain heuristic marks as a candidate.
+to a person for whom the domain heuristic makes the domain a candidate.
 
 - Only the authenticated sender's organisational domain is fetched, over HTTPS, in this order: the
   `<link rel="icon">` or `<link rel="apple-touch-icon">` on `https://<domain>/` (only links on the
@@ -107,19 +109,46 @@ to a domain that the domain heuristic marks as a candidate.
 
 ### The domain heuristic
 
-The heuristic applies to BIMI logos and website icons alike, whether website icons are on or off. Per organisational domain, `most` counts
-how many distinct **people** have an email address on it: any email of any of their identities,
-contact cards included. Several addresses on one person count once, so
-`notifications@bank.example` and `alerts@bank.example` merged into one "Bank" person count as one.
+The heuristic applies to BIMI logos and website icons alike, whether website icons are on or off. It
+keeps a company's logo off a **person** who emails from the company's domain (a colleague at
+`example.com`), while the company's own automated mail (`noreply@example.com`) gets it.
+
+Per organisational domain, `most` counts how many distinct **people** have an email address on it:
+any email of any of their identities, contact cards included. Several addresses on one person count
+once, so `notifications@bank.example` and `alerts@bank.example` merged into one "Bank" person count
+as one.
 
 - A domain used by more than one person is a **shared mail domain**: a free mail provider, a
-  company with many employees, a university. It never gets a BIMI logo or a website icon
-  automatically. Free mail
-  providers are recognised this way, from the user's own data; no list is shipped.
-- A domain used by exactly one person is a **candidate**. Only candidates get a BIMI logo or a
-  website icon automatically.
+  company with many employees, a university. Free mail providers are recognised this way, from the
+  user's own data; no list is shipped.
+- A domain is a **candidate** for a person when either:
+  - the person is the only one with an address on it; or
+  - the person is a **brand sender** on it: every one of the person's addresses on that domain is
+    [automated](#automated-senders). `noreply@brand.example` is a brand sender on `brand.example`
+    however many other people (`alice@brand.example`, `bob@brand.example`) use it; Alice and Bob are
+    not, and on a shared domain they get no logo.
+- Only a candidate domain gives a person a BIMI logo or a website icon automatically. A shared
+  domain that is not a candidate for the person never does.
 - A person with email addresses on more than one organisational domain never gets a website icon,
   automatically or in the picker: the domains conflict.
+
+### Automated senders
+
+A sender address is **automated** when either holds:
+
+- **No-reply style local part.** The part before `@`, lowercased with `.`, `-`, `_` and `+` removed,
+  contains `noreply` or `donotreply` (`noreply`, `no-reply`, `do_not_reply`, `payments-noreply`,
+  `noreply-accounts`); or, split at `.`, `-`, `_` and `+`, one of its pieces is `notification`,
+  `notifications`, `notify`, `alert`, `alerts`, `mailer-daemon` (the pieces `mailer` then `daemon`)
+  or `postmaster` (`calendar-notification`, `security-alerts`).
+- **Bulk mail.** The address's latest message with a Gmail verdict carried `List-Unsubscribe` and no
+  `List-Post`, or `Precedence: bulk` or `Precedence: junk`. A post to a discussion list, which a
+  person writes, carries `List-Post` and does not count; neither does `Precedence: list`.
+
+Nothing else makes a sender automated: there is no list of brands or no-reply addresses. A person
+who writes from an automated-looking address on a free mail provider (`bob.noreply@mail.example`)
+would show the provider's logo; such addresses are rare, and the user can pin initials on the
+person.
 
 ## Picture priority
 
@@ -129,20 +158,21 @@ A person's picture is the first of:
    identity's picture, the user's own photo, the BIMI logo, the website icon, or initials;
 2. a **contact or network photo** (the Automatic choice of [people.md](people.md#person-name-and-picture));
 3. the **BIMI logo**, while BIMI is on: of the person's authenticated sender domains that are
-   candidates (used by this person only, see [the domain heuristic](#the-domain-heuristic)) and
-   have a valid logo, the one with the most recent authenticated mail;
-4. the **website icon**, while website icons are on, the person's only domain is a candidate and it
-   has an authenticated sender;
+   candidates for the person (used by this person only, or the person is a brand sender on it, see
+   [the domain heuristic](#the-domain-heuristic)) and have a valid logo, the one with the most
+   recent authenticated mail;
+4. the **website icon**, while website icons are on, the person's only domain is a candidate for the
+   person and it has an authenticated sender;
 5. **initials**.
 
 A pinned BIMI logo or website icon that is no longer available (the certificate expired, the domain
 failed DMARC, the domain became shared) falls back to the order above, from step 2. A pinned website
 icon is shown even while the global switch is off: the user chose it for this person.
 
-A shared domain's BIMI logo is never shown automatically: a friend on a free mail provider, or one
-of several people at a company, must not get the provider's or the company's logo. The picker still
-offers the **Brand logo** of any person whose authenticated domain has a valid BIMI logo, shared or
-not, so the user can pin it by hand.
+A shared domain's BIMI logo is never shown automatically on a person who is not a brand sender on
+it: a friend on a free mail provider, or one of several people at a company, must not get the
+provider's or the company's logo. The picker still offers the **Brand logo** of any person whose
+authenticated domain has a valid BIMI logo, shared or not, so the user can pin it by hand.
 
 ## Lookups and caching
 
@@ -151,8 +181,10 @@ not, so the user can pin it by hand.
   cached for 24 hours per domain, failures and "no logo" included. A domain is looked up again only
   after that, and only while it still has an authenticated sender.
 - Website icons are fetched in the background only while the global switch is on, and only for
-  candidate domains; the picker fetches one on demand for the person it is open for (see
-  [views.md](views.md#choose-photo)), within the same daily cache.
+  domains that are a candidate for some person; the picker fetches one on demand for the person it
+  is open for (see [views.md](views.md#choose-photo)), within the same daily cache.
+- Turning BIMI or website icons on starts a lookup pass within seconds, not at the next hourly
+  poll; if a pass is running at that moment, another follows right after it.
 - Turning BIMI off stops every BIMI lookup and hides every BIMI logo, pinned ones included: a person
   whose pinned choice is the BIMI logo shows the next picture in the order above.
 - DNS lookups go through the **system resolver**: on Android the platform's DNS resolver for the

@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/networks-and-priorities
-  quote: '| P3 | X | mautrix-twitter | XChat E2EE supported |'
+  quote: '| **P1** | X (Twitter) DMs | mautrix-twitter (one pinned `main` commit) | Pure Go, with X Chat end-to-end encryption; pulled forward from P3 at the user''s request. Suspension risk. See below |'

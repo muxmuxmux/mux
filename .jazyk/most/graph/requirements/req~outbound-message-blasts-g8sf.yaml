@@ -7,5 +7,5 @@ entities:
 - ent:email-source
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/message-blasts
+  section: /outbound-features/broadcasts/recipients-and-channels
   quote: '- Email recipients get individual emails, never one email with every recipient in To or BCC.'

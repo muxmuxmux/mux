@@ -11,22 +11,262 @@ sections:
   /apps/android-app:
     title: Android app
     kind: heading
-    order: 2
+    order: 3
     parent: /apps
     raw: |
       ## Android app
 
       - The Go core runs inside a foreground service that holds every socket, IMAP IDLE included.
       - The foreground service uses the `specialUse` or `remoteMessaging` type, never `dataSync`, which
-        Android 15 caps at 6 hours a day.
-      - The app asks for a battery-optimization exemption during onboarding and offers the connection
-        doctor (see [login-and-health.md](login-and-health.md)).
-      - Notifications use MessagingStyle, with inline reply and one notification channel per source.
+        Android 15 caps at 6 hours a day. While Bitchat runs in Always mode it adds the
+        `connectedDevice` type (see [bitchat.md](bitchat.md#permissions)). While KDE Connect runs, the
+        app holds a Wi-Fi multicast lock (see [kdeconnect.md](kdeconnect.md#android)).
+      - The app asks for a battery-optimization exemption during onboarding and shows any failing
+        background check inline on Accounts (see
+        [login-and-health.md](login-and-health.md#background-checks-android)).
+      - Notifications use MessagingStyle, one notification per conversation (see Android notifications
+        below).
       - The app is sideloaded for personal use; Play Store policy does not apply.
       - The APK ships `libc++_shared.so` in `jniLibs/arm64-v8a`.
+      - The launcher icon is `most`'s existing logo in `plan/logo/` ("most" is Slovak for "bridge"): a
+        bridge deck over two arches above water, white on a teal-to-blue background. It shows no
+        third-party brand.
+        - The adaptive icon's foreground is `most-mark.svg` as a VectorDrawable, its background is the
+          teal-to-blue gradient of `most-icon.svg`, and its monochrome layer is the mark alone, for themed
+          icons.
+        - Legacy and round launcher PNGs come from the `most-icon` PNGs, for launchers without adaptive
+          icons.
       - Google Messages pairs on the phone only when gmessages runs there (see
         [chat-networks.md](chat-networks.md)).
-    hash: 0a675ca3814b3521
+      - Quick Share arrivals (see [nearby-share.md](nearby-share.md)) read one folder through a
+        persisted Storage Access Framework grant, and optionally Quick Share's own notifications through
+        a `NotificationListenerService` that ignores every other app's notifications.
+    hash: 2d7138bd44ab7895
+  /apps/android-app/android-incoming-calls:
+    title: Android incoming calls
+    kind: heading
+    order: 3
+    parent: /apps/android-app
+    raw: |-
+      ### Android incoming calls
+
+      - When a call rings (see [chat-networks.md](chat-networks.md#incoming-calls-p1)), the app checks
+        whether the network's own app is installed:
+        - **Not installed:** a CallStyle incoming-call notification rings on the "Calls" channel, with
+          the caller's name and picture. It opens full screen over the lock screen, on a screen that says
+          the call cannot be answered here, with **Dismiss** and **Open chat** (the conversation in
+          `most`). The notification's own buttons are Android's fixed CallStyle **Decline**, which only
+          stops `most`'s ring, and **Answer**, which opens the chat.
+        - **Installed:** that app rings itself, because it is the network's real client. `most` posts a
+          silent heads-up notification instead, so two apps do not ring at once, with **Open in WhatsApp**
+          (or Telegram, Messenger) and **Dismiss**. Answering happens in that app.
+      - The notification is withdrawn after 60 seconds, or when a missed-call or ended item arrives in
+        that conversation.
+      - "Open in …" deep-links to the caller's chat in the native app, and falls back to opening the app:
+
+      | App | Package | Deep link |
+      |---|---|---|
+      | WhatsApp | `com.whatsapp`, then `com.whatsapp.w4b` | `https://wa.me/<phone>`, when the caller's phone number is known |
+      | Telegram | `org.telegram.messenger` | `tg://openmessage?user_id=<id>` **[unverified]** |
+      | Messenger | `com.facebook.orca` | `fb-messenger://user/<id>` **[unverified]** |
+
+      - A group call opens the native app itself, because none of these apps has a public deep link to a
+        group chat by its id.
+      - The app declares these packages in `<queries>`, which Android 11 and later require before an app
+        can see whether another app is installed.
+      - **Full-screen intents:** a CallStyle notification needs a full-screen intent, or a foreground
+        service tied to the call. On Android 14 and later, `USE_FULL_SCREEN_INTENT` is granted by default
+        only to calling and alarm apps installed from Google Play; a sideloaded app keeps it unless the
+        user turns it off **[unverified on One UI]**. The app checks
+        `NotificationManager.canUseFullScreenIntent()`. When it is off, the call shows as a plain heads-up
+        notification instead, and Accounts shows a warning row linking to the "Full-screen notifications" setting (see
+        [login-and-health.md](login-and-health.md#background-checks-android)).
+    hash: df4205f1a2922347
+  /apps/android-app/android-notifications:
+    title: Android notifications
+    kind: heading
+    order: 1
+    parent: /apps/android-app
+    raw: |
+      ### Android notifications
+
+      - Each conversation with unread messages has one MessagingStyle notification, which lists its recent
+        messages with each sender's name and picture. A group shows its title and picture.
+      - **Email** threads are MessagingStyle conversations with their senders, laid out like Gmail's (see
+        [email.md](email.md#notifications)): each email is a message from its sender, the subject in bold
+        and, on the newest, the body. As conversations, they show the sender's picture in the icon slot,
+        never the app's icon. Everything else stays as for a chat.
+      - Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, LINE, Google Chat, each email source) has its own
+        notification channel, so its sound and importance are set in Android's settings per source. A
+        network with several accounts has one channel per account (see
+        [login-and-health.md](login-and-health.md#several-accounts-per-network)).
+      - Every message channel (per source, per account, per profile, Global) and the Reminders channel
+        alert: high importance, the default sound and the default vibration, so a message is noticed with
+        the phone on vibrate. Facebook Marketplace chats use the Messenger channel like any Messenger chat.
+      - Android keeps a channel's settings once it exists, so channels made before vibration was on are
+        replaced once, at start: each old `messages_…` channel becomes a `msg2_…` channel (and
+        `reminders` becomes `reminders2`) with the same name and group, keeping the importance and sound
+        the user chose, with vibration on; the old channel is then deleted.
+      - Message notifications are grouped under one summary, so many conversations collapse into one
+        stack.
+      - Each notification has two actions:
+        - **Reply** sends the text the user typed inline, only when the user taps send. Nothing is ever
+          sent automatically. The sent reply then shows in the notification, or why it failed.
+          - Its choices are the learned suggestions that clear the confidence threshold, at most 5. When
+            there are none, it has no choices, so the system's own smart replies can show instead (System
+            UI shows an app's choices in place of generated ones, not both); contextual actions may show
+            either way. **System suggestions in notifications** turns the system's off (see
+            [suggested-replies.md](suggested-replies.md#system-suggestions-android)). A choice is sent
+            only when the user taps it, like typed text.
+          - In Incognito or Manual mode its label says what replying reveals: "Reply · sends a read
+            receipt" (Manual) or "Reply · marks read on WhatsApp" (Incognito, on WhatsApp, Signal and
+            Instagram).
+        - **Mark read** marks the conversation read on its network and dismisses the notification.
+      - A notification is dismissed when the conversation is read, in `most` or on another device.
+      - **Tapping** a message, reminder or call notification opens its conversation on top of whatever
+        `most` shows, whether `most` was open, in the background or not running; tapping it again does
+        not open a second copy. A summary opens the hub in the summary's profile. The conversation's
+        launcher shortcut opens it the same way.
+      - **Pictures:** an incoming photo, sticker or GIF shows inline in its message. A GIF or a video
+        shows its first frame. The picture is a downscaled copy (at most 1024 pixels on its long side) of
+        the stored file, kept in the app's cache and shared with System UI through the app's
+        FileProvider, read-only. A voice note shows "Voice message" and a file shows "File: <name>". If
+        a picture cannot be read, the message shows its text label instead.
+      - **Lock screen:** every message notification has a public version for a secure lock screen that
+        hides sensitive content. It names only the network and the number of new messages, with no
+        sender, text or picture; Android's lock-screen settings decide which version is shown.
+      - **Network icon:** the notification's small icon, shown in the status bar and the notification
+        header, is the network's monochrome glyph, the same mark the app uses everywhere (envelope for
+        email, the WhatsApp bubble for WhatsApp). The header keeps the app name. The icons are vector
+        drawables generated from the app's glyph set by `deliverable/scripts/gen-network-icons.py`.
+      - **Avatars:** the sender's picture is the one the app shows for them: their chosen, contact or
+        network photo, else their sender logo (see [sender-logos.md](sender-logos.md#picture-priority)),
+        else the app's letter avatar: the first letter in bold on the theme's secondary container colour,
+        as the in-app avatar draws it, in the phone's light or dark theme. In a one-to-one chat the chat's
+        picture is the sender's. A one-time code's notification shows its sender's picture too.
+      - The sender's picture and a group's picture carry
+        the network's icon as a badge at the lower right, like the hub's avatars, following the network
+        icon setting (see [views.md](views.md#network-branding)). With colour icons on, the badge is the
+        colour icon: the brand's mark on its brand colour, gradient or white, as in the app. With
+        one-colour icons, or for the generic glyph, it is the dark glyph in a light grey circle. The badge
+        has a thin transparent ring separating it from the picture. The service reads the setting when it
+        starts, so notifications posted after a boot follow it before the app is opened, and follows a
+        change at once; a notification already shown keeps its badge until it is posted again.
+      - **Profiles** (see [views.md](views.md#profiles)): the profile that owns a notification (see
+        [chat-networks.md](chat-networks.md#profiles-and-notifications)) decides how it is shown.
+        - Each custom profile has its own notification **channel group**, named after the profile, with one
+          channel, "<Profile> messages". Its notifications post there, so Android's settings can turn a
+          whole profile off or give it its own sound. Renaming a profile renames them; deleting it deletes
+          them. Global keeps the per-source channels above.
+        - Each custom profile's notifications stack under their own **summary**, titled with the profile's
+          name; Global's stack as before.
+        - The small icon stays the network's glyph. The header text names the profile before the network
+          ("Work · WhatsApp"), and the notification's accent colour is the profile's colour. **[unverified
+          on One UI]** whether Samsung shows the accent colour for conversation notifications; the header
+          text names the profile either way. Global's notifications carry Global's name and colour in the
+          same way while the user has a custom profile; without one they look as before profiles.
+        - A message delivered **silently** is posted on the same channel with no sound, vibration or
+          heads-up. A held message is not posted, but is kept in the conversation's notification, so the
+          next message that does notify shows it too.
+        - A **summary** the core announces is posted as one notification in the profile's stack: "Work · 12
+          messages in 5 chats", with a line per chat. Tapping it opens the hub with that profile active.
+        - Calls keep the "Calls" channel and reminders the "Reminders" channel.
+      - The app tells the core the phone's time zone at start and when it changes, for schedules.
+      - The core decides which messages notify, the same way for every delivery path (see
+        [chat-networks.md](chat-networks.md#notifications)). The app shows a notification for each one,
+        except for the conversation open on screen.
+      - **One-time codes** (see [views.md](views.md#one-time-codes)):
+        - A message with a code posts on the "One-time codes" channel (high importance, vibration)
+          instead of its conversation's notification. The title is the grouped code, the text is the
+          issuer and source, the subtext says when it expires, and `setTimeoutAfter` withdraws it at
+          expiry.
+        - Its actions are **Copy 123 456**, **Why?** and **Not a code**. **Why?** and **Not a code**
+          open `most` at the code's source view; **Not a code** opens it with the rule choices shown.
+        - **Copy** starts `CopyCodeActivity`, a translucent
+          activity with no UI. It copies the code with `ClipDescription.EXTRA_IS_SENSITIVE`, withdraws
+          the notification and finishes. Starting an activity collapses the shade, so the user is back
+          in the app they were signing in to; a broadcast would leave the shade open. **[unverified on
+          One UI]** that the shade collapses.
+        - Android 13 and later confirm the copy themselves, so `most` adds no toast there. Android 10–12
+          get a short "Code copied" toast.
+        - On a secure lock screen the public version reads "Verification code" and the issuer, with no
+          code. Copy from the lock screen asks to unlock first.
+        - While `most` is in the foreground, no code notification is posted; the in-app banner shows the
+          code.
+        - With **Copy codes automatically** on, the service copies a high-confidence code as it arrives
+          if the keyguard is not locked. The core leaves out codes below the threshold and those a
+          user rule rules out, so neither is ever copied. Writing the clipboard from the background is allowed on Android
+          10 and later, where only reading is restricted **[unverified on Android 16 and One UI]**.
+
+      - **Live Updates** (see [tracking.md](tracking.md#android-live-updates)): deliveries, flights and
+        scheduled rides post on the silent "Live updates" channel, one ongoing notification per tracking
+        chat, promoted on Android 16 and later when Android allows it.
+    hash: 8d8d7a3af222aac2
+  /apps/android-app/background-connection-android:
+    title: Background connection (Android)
+    kind: heading
+    order: 0
+    parent: /apps/android-app
+    raw: |
+      ### Background connection (Android)
+
+      - The foreground service starts with the app, after the phone boots and after the app is updated.
+      - When the phone's network changes, when it leaves Doze and when the screen turns on, the core sends
+        a keepalive on each chat connection that can take one (WhatsApp, Messenger's encrypted chat,
+        Signal's `/v1/keepalive` (see [chat-networks.md](chat-networks.md#signal-p1)) and Telegram's plain
+        ping; see [chat-networks.md](chat-networks.md#telegram-keepalive)); Matrix's check
+        interrupts its waiting long-poll so the next sync runs at once (see
+        [matrix.md](matrix.md#sync-and-battery)). A short wake
+        lock keeps the phone awake while the check runs.
+      - A keepalive that goes unanswered reconnects that connection only if it has been connected for at
+        least 15 seconds. A connection that is connecting or has just reconnected, as after a network
+        change, is left to the network's own reconnect, so the two never race.
+      - Reconnecting is serialized per account: while one reconnect runs, another request for the same
+        account does nothing. WhatsApp and Messenger's encrypted chat reconnect their own socket; any
+        other reconnect loads a fresh client and connects it, because a client that was disconnected
+        cannot always connect again (Telegram's cannot).
+      - A connection that ends in an error that is not about signing in (`UNKNOWN_ERROR`) is reconnected
+        automatically after 10 s, 30 s, 2 min, 5 min and then every 10 min, until it connects. A
+        sign-in error (`BAD_CREDENTIALS`, `LOGGED_OUT`) waits for the user to log in again.
+      - The app also reports the last unlock (`ACTION_USER_PRESENT`), Do Not Disturb changes, the
+        battery level, whether the network is metered and which message notification channels are off,
+        for the wake policy (see [battery.md](battery.md#inputs)).
+      - The core writes the phone's state (screen, Doze, power saving, charging, network) to the
+        diagnostic log each time it changes, so a dropped connection can be matched to what the phone was
+        doing (see [login-and-health.md](login-and-health.md)).
+      - Each dropped connection is logged at info with what the phone was doing.
+    hash: 5c22ca092791ecf1
+  /apps/android-app/reminders-and-alarms-android:
+    title: Reminders and alarms (Android)
+    kind: heading
+    order: 2
+    parent: /apps/android-app
+    raw: |
+      ### Reminders and alarms (Android)
+
+      - The core tells the app its next exact due time: the earliest snooze, send-later message,
+        connection keepalive (every 60 s to 10 min while a connection needs one, as the wake policy sets;
+        see [battery.md](battery.md) and [chat-networks.md](chat-networks.md#telegram-keepalive)) or other due work. Polls never count (see
+        [architecture.md](architecture.md#timers-and-wake-ups)). The app sets an exact alarm
+        for it with `AlarmManager.setExactAndAllowWhileIdle`, which wakes the service in Doze; the service
+        then asks the core to fire what is due. When the core marks the wake-up not exact (a stretched
+        connection check; see [battery.md](battery.md#alarms-on-android)), the app sets an inexact
+        `setAndAllowWhileIdle` alarm instead.
+      - The app holds `USE_EXACT_ALARM` (Android 13 and later) and `SCHEDULE_EXACT_ALARM` on Android 12.
+        If exact alarms are not allowed, it falls back to an inexact alarm that is still allowed in Doze,
+        and Settings → Notifications shows an **Exact alarms** row warning that snoozes, send later and
+        reminders may come late (see [views.md](views.md#notification-settings)). When Android allows
+        exact alarms again, the app sets the alarm again as exact.
+      - After a reboot or an app update, a receiver for `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` starts
+        the service; the service asks the core for its next due time and sets the alarm, and the core
+        fires at once what came due while the phone was off.
+      - The alarm is set for an absolute time, so a time zone change does not move it. When the clock is
+        set (`TIME_SET`) or the time zone changes, the app asks the core to fire what is now due and sets
+        the alarm again for the core's next due time.
+      - A snooze that comes due posts a notification on the "Reminders" channel, naming the chat
+        ("Snoozed: <chat>"). Tapping it opens the chat.
+      - The same mechanism serves the core's other exact schedules.
+    hash: 15801411e023ec72
   /apps/macos-app:
     title: macOS app
     kind: heading
@@ -40,10 +280,217 @@ sections:
       - The app uses native menus through Compose Desktop's MenuBar and a native window title bar.
       - Notifications go through the Swift helper.
     hash: 835084c6b6bf3dbe
+  /apps/network-marks:
+    title: Network marks
+    kind: heading
+    order: 2
+    parent: /apps
+    raw: |
+      ## Network marks
+
+      The app shows each network's mark to say which network a message or chat is on, the way unified
+      inboxes do. The one-colour marks come from Simple Icons (simpleicons.org), pinned in
+      `deliverable/deps.lock`, whose SVG files are released under CC0 1.0. Simple Icons only has
+      one-colour marks, so the colour network icons (see [views.md](views.md#network-branding)) take
+      the brand's current official multi-colour mark from its owner's brand resources or from the
+      official file mirrored on Wikimedia Commons: Gmail (2020), Slack (2019), Google Messages (2022),
+      Messenger (2020), Telegram and LinkedIn. Instagram's and Telegram's official gradients are taken
+      from the same files. A brand that asked Simple Icons to remove its mark (LinkedIn, Slack) keeps the
+      app's own glyph in the one-colour icons. Outlook's owner's marks are not in Simple Icons and its
+      official logo is not bundled, so Outlook keeps the app's own glyph in both styles. The trademarks belong to their owners; `most` is not
+      affiliated with or endorsed by them, and uses the marks only to identify the networks. The app
+      icon is `most`'s own bridge logo. `deliverable/NOTICE` records the sources, licences and this
+      disclaimer.
+    hash: bc9b4c0e68c3d1c2
+  /apps/on-device-language-tools:
+    title: On-device language tools
+    kind: heading
+    order: 4
+    parent: /apps
+    raw: |
+      ## On-device language tools
+
+      Voice-note transcription and translation (see
+      [views.md](views.md#voice-notes-and-translation)) run entirely on the device. Message text and audio
+      never leave it for these features; the only network traffic is the one-time model downloads the user
+      taps.
+    hash: 80895ccd3cd15393
+  /apps/on-device-language-tools/macos:
+    title: macOS
+    kind: heading
+    order: 2
+    parent: /apps/on-device-language-tools
+    raw: |
+      ### macOS
+
+      - The macOS app uses the same whisper.cpp build and models. Translation on macOS uses Apple's
+        on-device Translation framework, because ML Kit is Android only.
+    hash: 17b646da5439e7ba
+  /apps/on-device-language-tools/transcription-whisper-cpp:
+    title: 'Transcription: whisper.cpp'
+    kind: heading
+    order: 0
+    parent: /apps/on-device-language-tools
+    raw: |
+      ### Transcription: whisper.cpp
+
+      - The engine is **whisper.cpp** (pinned in `deps.lock`), built from source into the app as a JNI
+        library, `libmost_whisper.so`, with a **multilingual** Whisper model: `ggml-base-q5_1` (about
+        60 MB) or `ggml-small-q5_1` (about 190 MB), downloaded on the user's tap from the whisper.cpp model
+        repository on Hugging Face, checked against its pinned SHA-256 and stored in the app's private
+        files.
+      - The voice note's stored media (Opus in Ogg, AAC or AMR, depending on the network) is decoded with
+        the platform's media decoders to 16 kHz mono PCM, then transcribed in one pass on a background
+        thread.
+      - Why whisper.cpp and not the platform's on-device recognizer:
+        - Android's `SpeechRecognizer.createOnDeviceSpeechRecognizer` (API 31+) is built for live
+          microphone audio. Since API 33 it can read audio from a file descriptor
+          (`RecognizerIntent.EXTRA_AUDIO_SOURCE`), but which languages it covers depends on the
+          recognition service and the language packs installed on the phone.
+        - ML Kit's on-device speech recognition (GenAI, alpha) takes files, but covers about 15 locales
+          in its basic mode and about 20 in its advanced mode.
+        - Neither covers Slovak or Mongolian. Whisper's multilingual models cover English, Slovak and
+          Mongolian, take a file directly, and behave the same on every phone and on macOS.
+      - Language coverage:
+
+      | Engine | English | Slovak | Mongolian |
+      |---|---|---|---|
+      | whisper.cpp (multilingual base or small) | Yes, good | Yes; small is clearly better than base | Yes, but weak: expect rough transcripts |
+      | Android on-device `SpeechRecognizer` | Yes | Not offered as an on-device pack **[unverified]** | No |
+      | ML Kit GenAI speech recognition | Yes | No | No |
+
+      - Cost: `libmost_whisper.so` adds about 1.7 MB to the APK (arm64 only). Transcribing uses several CPU
+        cores for a few seconds per minute of audio with the base model, and longer with small.
+    hash: 40d4e8cb5b025a32
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair:
+    title: 'Translation: three engines, routed per language pair'
+    kind: heading
+    order: 1
+    parent: /apps/on-device-language-tools
+    raw: |
+      ### Translation: three engines, routed per language pair
+
+      Translation uses up to three on-device engines. For each source and target pair the first one that
+      can do it is used:
+
+      1. **Gemini Nano** through ML Kit GenAI's Prompt API (`com.google.mlkit:genai-prompt`), only when
+         the phone reports the on-device model as available. It runs in Android's AICore on the device;
+         `most` never calls a cloud model. ML Kit GenAI lists Samsung phones from the Galaxy S25, so on
+         the Galaxy S23 it is expected to be unavailable and is skipped. The app checks it at run time.
+      2. **ML Kit on-device Translation** (`com.google.mlkit:translate`), when it covers both languages.
+      3. **OPUS-MT** (Helsinki-NLP, Apache-2.0) for Mongolian, which ML Kit lacks: `opus-mt-mul-en` for
+         Mongolian → English and `opus-mt-en-mul` (target token `>>mon<<`) for English → Mongolian. A
+         pair such as Slovak → Mongolian pivots through English: ML Kit for Slovak → English, then
+         OPUS-MT.
+
+      The engine that made a translation is stored with it and shown in the message's **Info**.
+    hash: 2e93f0d67b9717b5
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/cost:
+    title: Cost
+    kind: heading
+    order: 4
+    parent: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
+    raw: |
+      #### Cost
+
+      - ML Kit Translation and Language ID add about 22 MB to the APK: the translation engine's native
+        library (`libtranslate_jni.so`, about 16 MB), Language ID's library and model (about 1.3 MB), and
+        their Java code with Google Play services' base libraries.
+      - ONNX Runtime adds about 36 MB to the APK (`libonnxruntime.so`, arm64 only), and the GenAI Prompt
+        API about 1 MB of code.
+      - OPUS-MT models: about 114 MB per direction, downloaded on demand. While a model is loaded it uses
+        about 250 MB of memory; it is released after a few minutes without use.
+    hash: 55e6d59e71f8801a
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/coverage:
+    title: Coverage
+    kind: heading
+    order: 3
+    parent: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
+    raw: |
+      #### Coverage
+
+      | | English | Slovak | Mongolian |
+      |---|---|---|---|
+      | ML Kit Translation (59 languages) | Yes | Yes | No |
+      | OPUS-MT (`mul-en`, `en-mul`) | Yes | Through English | Yes, low quality |
+      | Gemini Nano | Where available **[unverified]** | Where available **[unverified]** | Where available **[unverified]** |
+      | ML Kit Language ID (over 100 languages) | Yes | Yes | Yes (Cyrillic) |
+    hash: 6bc94ce0bb69a1b5
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/ml-kit:
+    title: ML Kit
+    kind: heading
+    order: 1
+    parent: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
+    raw: |
+      #### ML Kit
+
+      - ML Kit **Language ID** (`com.google.mlkit:language-id`) detects the source language for every
+        engine.
+      - ML Kit's terms state that input data is processed fully on the device and that ML Kit does not
+        send the input or its output to Google. Language ID's model ships inside the app; each translation
+        model, about 30 MB, is downloaded from Google on the user's tap.
+      - ML Kit otherwise sends usage metrics (language pair, input size, errors) to Google through the
+        Google data-transport library. `most` removes that library's upload service from the app's
+        manifest, so these metrics are not sent.
+    hash: 0abca5c5dfef6a7a
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/no-phone-home-from-the-libraries:
+    title: No phone-home from the libraries
+    kind: heading
+    order: 0
+    parent: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
+    raw: |
+      #### No phone-home from the libraries
+
+      The language libraries' own background components were audited in the merged manifest:
+
+      - ML Kit's data-transport upload is disabled (see below). Its init provider and component discovery
+        only register ML Kit's local components.
+      - ONNX Runtime's telemetry provider is removed (see OPUS-MT below).
+      - The GenAI Prompt API (Gemini Nano) adds no components of its own; it talks to Android's AICore
+        service on the device.
+
+      After a dependency upgrade, the merged manifest is checked again for new providers, services or
+      receivers that send data.
+    hash: b377baf480504f0d
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/opus-mt:
+    title: OPUS-MT
+    kind: heading
+    order: 2
+    parent: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
+    raw: |
+      #### OPUS-MT
+
+      - The models are the int8-quantized ONNX exports of `opus-mt-mul-en` and `opus-mt-en-mul` published
+        as `Xenova/opus-mt-mul-en` and `Xenova/opus-mt-en-mul` on Hugging Face: an encoder, a decoder,
+        the source SentencePiece model and the vocabulary, about 114 MB per direction. Each direction is
+        downloaded only on the user's tap with its size shown, from a pinned revision, checked file by file
+        against its SHA-256 (`deps.lock`), and kept in the app's private files.
+      - They run on **ONNX Runtime** for Android (`com.microsoft.onnxruntime:onnxruntime-android`) with
+        greedy decoding, one sentence at a time. The SentencePiece tokenization is done in Kotlin.
+      - ONNX Runtime's Android library starts its own HTTP telemetry client at launch, through an
+        androidx-style content provider (`ai.onnxruntime.TelemetryInitializer`). `most` removes that
+        provider from the app's manifest and also turns telemetry off on the ONNX Runtime environment
+        before any model is loaded, so ONNX Runtime sends nothing.
+      - Why these models: per direction, the best Apache-2.0 or CC-BY model by Tatoeba BLEU that exists in
+        a format a phone can run. For Mongolian → English, `opus-mt-mul-en` scores 13.5 against 4.2 for the
+        dedicated `mon-eng` model. For English → Mongolian, the dedicated `eng-mon` model scores 10.2
+        against 8.5, but it exists only in Marian's own format; converting and hosting it would need a
+        server, which `most` does not have. CTranslate2 conversions exist only for `mul-en` (and the
+        published `en-mul` one has no weights), so ONNX Runtime is the one runtime that serves both
+        directions.
+      - Mongolian written in Latin letters is transliterated to Cyrillic first by a rule-based
+        transliterator with a small chat-slang dictionary, in Kotlin on the device (see
+        [views.md](views.md#mongolian-in-latin-letters)). ML Kit Language ID does not recognize
+        romanised Mongolian, so this applies whenever the source is Mongolian (set for the conversation,
+        picked in the bubble or the composer): Latin-letter words are converted, Cyrillic ones are kept.
+      - **Quality is low.** Short, simple sentences come out usable; longer or colloquial ones often come
+        out wrong. Every OPUS-MT translation is labelled "Low-quality translation (OPUS-MT)" in the bubble
+        and in the translate-and-send preview.
+    hash: 219e498fe46b03a5
   /apps/push-fallback:
     title: Push fallback
     kind: heading
-    order: 3
+    order: 5
     parent: /apps
     raw: |-
       ## Push fallback
@@ -62,7 +509,7 @@ sections:
       The UI is **Kotlin Compose Multiplatform**: one codebase for Android and for Compose Desktop on
       macOS. Every screen is built once:
 
-      - the hub list, with the Agenda strip
+      - the hub list
       - the person timeline
       - the channel view
       - compose
@@ -72,12 +519,8 @@ sections:
 
       The UI renders what the core returns over the C ABI and forwards user actions to it (see
       [core-api.md](core-api.md)).
-    hash: c165fb158eb161f2
+    hash: 2733b102a619fead
 coverage:
-  /apps/android-app:
-    state: covered
-    note: 'One requirement per bullet: foreground service, service type, battery exemption and connection doctor, MessagingStyle, sideloaded, libc++_shared.so, Google Messages pairing.'
-    claimedBy: g6
   /apps/macos-app:
     state: covered
     note: 'One requirement per bullet: login-item helper, Swift helper, native menus, notifications.'
@@ -86,7 +529,3 @@ coverage:
     state: covered
     note: Both sentences in "If Android background execution fails the Phase 0 exit criteria...".
     claimedBy: g7
-  /apps/shared-ui:
-    state: covered
-    note: '"The UI is one Kotlin Compose Multiplatform codebase", "Every screen is built once" (with all seven list items as values), "The UI renders what the core returns".'
-    claimedBy: g6

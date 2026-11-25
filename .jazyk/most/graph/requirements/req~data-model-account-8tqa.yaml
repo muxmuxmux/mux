@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: data-model.md
   section: /data-model/account
-  quote: '- Its `kind` is one of `chat`, `email`, `calendar` or `meetings`.'
+  quote: Its `kind` is one of `chat`, `email`, `contacts`, `calendar`, `meetings`, `code`, `calls`,

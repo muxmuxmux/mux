@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: data-model.md
   section: /data-model/item
-  quote: '| `email` | Gmail / IMAP / POP3 | Message-ID, X-GM-MSGID, from/to/cc identities, subject, stripped text, `blob_ref` to the raw MIME |'
+  quote: '| `email` | Gmail / Outlook / IMAP / POP3 | Message-ID, X-GM-MSGID, from/to/cc identities, subject, stripped text, `blob_ref` to the raw MIME |'

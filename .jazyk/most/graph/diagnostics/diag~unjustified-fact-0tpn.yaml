@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:unjustified-fact-0tpn
+rule: unjustified-fact
+severity: error
+subjects:
+- ent:google-contacts-source
+message: 'ent:google-contacts-source is unjustified: every section that mentioned it is gone'

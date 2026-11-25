@@ -7,7 +7,7 @@ entities:
 - ent:user
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/incognito-mode
+  section: /outbound-features/incognito-mode
   quote: |-
     - When incognito is switched off, the user chooses whether the withheld read receipts are sent or
       stay unsent.

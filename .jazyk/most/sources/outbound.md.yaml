@@ -1,28 +1,143 @@
 # Jazyk source: a document as the graph last reflected it, used to spot edits. Written by jazyk.
 # yaml-language-server: $schema=https://jazyk.org/schemas/source.json
 sections:
-  /outbound-features-p2:
-    title: Outbound features (P2)
+  /outbound-features:
+    title: Outbound features
     kind: root
     order: 0
     raw: |
-      # Outbound features (P2)
+      # Outbound features
 
-      Message blasts, incognito mode and send later are P2. Their tables are listed in
-      [data-model.md](data-model.md).
-    hash: 921590138945629c
-  /outbound-features-p2/incognito-mode:
+      Broadcasts and send later on the device are P1; incognito mode and network-native scheduling
+      are P2. Their tables are listed in [data-model.md](data-model.md).
+    hash: 2403f540aa3488cf
+  /outbound-features/broadcasts:
+    title: Broadcasts
+    kind: heading
+    order: 0
+    parent: /outbound-features
+    raw: |
+      ## Broadcasts
+
+      A broadcast composes one message once and sends it to a list of persons or groups. These rules are
+      mandatory; no feature overrides them.
+    hash: 3664bfc8043855be
+  /outbound-features/broadcasts/ban-safety:
+    title: Ban safety
+    kind: heading
+    order: 3
+    parent: /outbound-features/broadcasts
+    raw: |
+      ### Ban safety
+
+      Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends:
+
+      - Sends are throttled per network: after each send, the next one on that network waits a random
+        20 to 60 seconds.
+      - A hard cap limits broadcast sends per network per hour: 30 on Meta networks (WhatsApp, Messenger,
+        Instagram) and 60 on every other network. Sends over the cap wait for the next hour.
+      - A warning appears when a broadcast has more than 20 recipients on Meta networks.
+      - A broadcast never sends to an identity the user has no prior conversation with: the recipient's
+        conversation must already hold at least one message.
+      - A broadcast never sends on Discord, which treats bulk messages from a user account as self-bot use
+        (see [safety.md](safety.md)). The default channel of a recipient is then another network's, and
+        a recipient reachable only on Discord is shown as not eligible: "Discord chats never get broadcasts".
+      - A broadcast never sends on X either, whose automation rules forbid bulk or automated DMs (see
+        [safety.md](safety.md)). A recipient reachable only on X is shown as not eligible: "X chats never
+        get broadcasts".
+      - A broadcast never sends on IRC, where repeated text in queries looks like spam and gets the user
+        banned from the network (see [irc.md](irc.md#safety)): "IRC chats never get broadcasts".
+      - A broadcast never sends on LINE, whose terms forbid operating the service with bots or other
+        technical means (see [safety.md](safety.md)). A recipient reachable only on LINE is shown as not
+        eligible: "LINE chats never get broadcasts".
+      - A broadcast never sends on Google Chat, whose session is the user's whole Google account: bulk
+        sends from an unofficial client could get the account locked (see [safety.md](safety.md)). A
+        recipient reachable only on Google Chat is shown as not eligible: "Google Chat chats never get
+        broadcasts".
+      - A broadcast never sends on the nearby exchanges: Bitchat (see [bitchat.md](bitchat.md)),
+        LocalSend (see [localsend.md](localsend.md)), KDE Connect (see [kdeconnect.md](kdeconnect.md))
+        and Bonjour chat (see [xmpp.md](xmpp.md#bonjour-chat)). A broadcast is a throttled queue that
+        sends over minutes or hours, and these reach only devices in Bluetooth range or on the same Wi-Fi
+        at the moment of sending, so a queued send would fail or go to whoever is nearby later. A
+        recipient reachable only there is shown as not eligible: "Bitchat chats never get broadcasts",
+        and the same for LocalSend, KDE Connect and Bonjour.
+    hash: 419721dd4c6d2677
+  /outbound-features/broadcasts/recipients-and-channels:
+    title: Recipients and channels
+    kind: heading
+    order: 0
+    parent: /outbound-features/broadcasts
+    raw: |
+      ### Recipients and channels
+
+      - **Broadcasts**, in Settings → Messaging, lists past broadcasts with their progress and starts a **New
+        broadcast**. **New broadcast** is also a row of the New conversation screen (see
+        [views.md](views.md#new-conversation)).
+      - The recipients are persons picked by search, the threads of one or more user labels (see
+        [views.md](views.md#labels)), or both. A person or group in several picks is one recipient.
+      - Each person gets an individual 1:1 message on one of their existing 1:1 conversations: by
+        default the one the user last sent on, else the most recently active one. The user can change it
+        per recipient, among that person's existing 1:1 chats and 1:1 email threads (see
+        [views.md](views.md#reply-channel)). A broadcast never creates a group and never starts a new 1:1: a
+        "new chat" channel is not offered to a broadcast.
+      - A group chat from a label gets the message in that group, on the member conversation chosen like
+        a merged group's reply channel. Group email threads, Marketplace chats, standalone threads and the
+        user's own person are never recipients.
+      - Email recipients get individual emails, never one email with every recipient in To or BCC.
+      - The body supports `{first_name}`: the first word of the person's name, or "everyone" in a group.
+    hash: fe6b64583f724669
+  /outbound-features/broadcasts/review-and-confirm:
+    title: Review and confirm
+    kind: heading
+    order: 1
+    parent: /outbound-features/broadcasts
+    raw: |
+      ### Review and confirm
+
+      Nothing is sent until the user confirms the review.
+
+      - **Review** lists every recipient with the channel the message goes on (network glyph, network and
+        account) and the resolved text.
+      - Recipients that cannot be sent to are listed apart with the reason and are not sent to:
+        no existing 1:1 conversation, a conversation with no messages yet, or a kind that is never a
+        recipient.
+      - The review shows the warnings (see [Ban safety](#ban-safety)) and how long the throttled sends
+        will take.
+      - **Send to N** asks once more ("Send N messages? This cannot be undone"). Only that confirmation
+        creates the broadcast. The core checks every recipient again and refuses the broadcast if any is not
+        allowed.
+    hash: 590326d42688cbde
+  /outbound-features/broadcasts/sending-status-and-retry:
+    title: Sending, status and retry
+    kind: heading
+    order: 2
+    parent: /outbound-features/broadcasts
+    raw: |
+      ### Sending, status and retry
+
+      - The core sends each message through the same path as Send, one recipient at a time per network,
+        in the review's order.
+      - The broadcast's screen lists every recipient with its status: queued, sending, sent or failed with the
+        error, and delivered or read where the network reports it.
+      - **Retry failed** puts only the failed recipients back in the queue; sent ones are never sent
+        again. **Stop** cancels every recipient still queued.
+      - The queue is stored in `blast_recipient`, so it survives restarts and works offline: a recipient
+        whose account is not connected waits, and is sent once the account is back.
+      - A send that was in progress when the core stopped is never repeated on its own. It is marked
+        failed ("interrupted; check the chat before retrying"), so a restart cannot send a duplicate.
+    hash: 1d83b0895537e81f
+  /outbound-features/incognito-mode:
     title: Incognito mode
     kind: heading
     order: 1
-    parent: /outbound-features-p2
+    parent: /outbound-features
     raw: |
       ## Incognito mode
 
-      Incognito mode is a global toggle with per-conversation overrides.
+      The receipt policy is built and described in [chat-networks.md](chat-networks.md#incognito): the
+      Normal, Incognito and Manual modes, the typing switch, per-network modes and per-chat overrides. The
+      rest of this section is P2:
 
-      - While incognito is on, `most` never forwards read receipts or typing notifications to the network.
-        Chats are marked read only locally.
       - When incognito is switched off, the user chooses whether the withheld read receipts are sent or
         stay unsent.
       - The UI tells the user that sending a reply implicitly marks the chat read on most networks
@@ -31,80 +146,74 @@ sections:
         session, regardless of receipts. Each connector is checked for whether presence can be suppressed,
         through bridgev2 presence settings and Telegram's privacy settings.
       - For email, incognito also blocks remote images, which are blocked by default anyway.
-    hash: 96bada1efe21fdae
-  /outbound-features-p2/message-blasts:
-    title: Message blasts
-    kind: heading
-    order: 0
-    parent: /outbound-features-p2
-    raw: |
-      ## Message blasts
-
-      A blast composes one message once and sends it to a list of persons or groups.
-
-      - Each recipient gets an individual 1:1 message on that person's reply channel: the channel last
-        used, or one chosen per recipient. A blast never creates a group.
-      - The body supports `{first_name}` personalization.
-      - Before sending, a preview lists each recipient's channel and resolved text.
-      - The UI shows each recipient's delivery and read status, and can retry failed sends.
-      - Email recipients get individual emails, never one email with every recipient in To or BCC.
-    hash: 343a38d8e3a3dd88
-  /outbound-features-p2/message-blasts/ban-safety:
-    title: Ban safety
-    kind: heading
-    order: 0
-    parent: /outbound-features-p2/message-blasts
-    raw: |
-      ### Ban safety
-
-      Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends:
-
-      - Sends are throttled per network with randomized delays of tens of seconds, and a hard cap per hour.
-      - A warning appears when a blast has more than about 20 recipients on Meta networks.
-      - A blast never sends to an identity the user has no prior conversation with.
-    hash: d35db2cc16121df1
-  /outbound-features-p2/send-later:
+    hash: baa174151890efd9
+  /outbound-features/send-later:
     title: Send later
     kind: heading
     order: 2
-    parent: /outbound-features-p2
-    raw: |-
+    parent: /outbound-features
+    raw: |
       ## Send later
 
-      Send later schedules a message per conversation or per person, and also works for blasts.
+      Send later schedules one message in one conversation for a time the user picks.
+    hash: 9655125cb5dc4172
+  /outbound-features/send-later/network-native-scheduling-p2:
+    title: Network-native scheduling (P2)
+    kind: heading
+    order: 1
+    parent: /outbound-features/send-later
+    raw: |-
+      ### Network-native scheduling (P2)
 
-      - Where the network supports scheduling natively, `most` uses it, so the send happens even when the
-        device is off. Telegram schedules messages server-side; whether bridgev2 exposes it is
-        **[unverified]** and is checked per connector.
-      - Otherwise the core schedules the send locally, in `scheduled_send`.
-        - On Android, `AlarmManager.setExactAndAllowWhileIdle` wakes the foreground service, which needs
-          the `SCHEDULE_EXACT_ALARM` or `USE_EXACT_ALARM` permission.
-        - On macOS, a timer in the login-item helper fires the send.
-      - If the device was off or offline at the due time, `most` sends on the next start and marks the
-        message "sent late", or asks first, depending on a user setting.
-      - Scheduled messages show in the conversation as pending bubbles that can be edited, sent now or
-        cancelled.
+      Where the network supports scheduling natively, `most` will use it, so the send happens even when
+      the device is off. Telegram schedules messages server-side; whether bridgev2 exposes it is
+      **[unverified]** and is checked per connector.
+    hash: 5cf619a5a8a178d6
+  /outbound-features/send-later/send-later-on-the-device-p1:
+    title: Send later on the device (P1)
+    kind: heading
+    order: 0
+    parent: /outbound-features/send-later
+    raw: |
+      ### Send later on the device (P1)
+
+      - The composer's Send menu has a **Send later…** entry. It starts at the next 9:00 (today before
+        8:00, otherwise tomorrow), never a time in the past, and offers presets (In 1 hour, This evening,
+        Tomorrow 9:00, Monday 9:00) and a custom date and time; a time in the past is refused (see
+        [views.md](views.md#composer)). Send then schedules the composer's text on the composer's
+        channel, and the composer clears.
+      - Send later combines with the composer's translate mode: what is scheduled is the translation the
+        preview shows, not the original. The scheduled message is sent as the translated text; it
+        remembers that it was translated, and keeps the original only for that mark.
+      - After scheduling, a snackbar confirms the time ("Scheduled for Tomorrow 9:00") with **Undo**,
+        which cancels it.
+      - Each pending message shows in its chat as a pending bubble, in the channel, person and merged
+        group views, with **Send now**, **Edit**, **Change time** and **Cancel** (see
+        [views.md](views.md#pending-scheduled-messages)), and the hub row of its thread carries a clock
+        mark. The UI lists one chat's pending messages with `scheduled.list` given its conversations, and
+        follows the `scheduled.changed` event, which names the conversations whose queue changed: on
+        scheduling, editing, cancelling, and when a message is claimed, sent or fails.
+      - Only what the user explicitly scheduled is ever sent; nothing is scheduled automatically.
+      - The core keeps the queue in `scheduled_send` (see [data-model.md](data-model.md)) and sends each
+        message at its due time through the same path as Send.
+      - On Android, the core's one wake-up timer covers send later as well as reminders (see
+        [apps.md](apps.md#reminders-and-alarms-android)): its next due time is the earliest of both, the app sets one exact alarm with
+        `AlarmManager.setExactAndAllowWhileIdle` for it, and the alarm wakes the foreground service and
+        the core even in Doze, which then sends what is due.
+      - On macOS, a timer in the login-item helper fires the send.
+      - Whenever the core starts, it sends everything that is due. A message sent more than two minutes
+        after its time is marked **sent late**.
+      - A message that cannot be sent (for example while its network is still connecting) is tried again
+        every minute for an hour after its time, then marked **failed** with the error. A failed message
+        is sent again only when the user taps **Send now**.
+      - A message that was being sent when `most` stopped is marked failed, not sent again, because it may
+        already have gone out; the user checks the conversation and decides.
+      - In a conversation, **Send later…** is in the Send menu of the person and merged-group composers,
+        and is a **Later** button beside Send in the channel view.
+      - A **Scheduled** screen, reached from the hub's overflow menu (while messages are scheduled) and
+        from Settings → Messaging, lists every pending message with its
+        conversation, time and text. Each can be edited (text and time), sent now or cancelled. Sent,
+        failed and cancelled messages stay listed for a week, with the error for a failed one.
       - Scheduled email is sent with plain SMTP at the due time, because Gmail's native schedule-send is
         not available over IMAP and SMTP.
-    hash: f9ff24827097b061
-coverage:
-  /outbound-features-p2:
-    state: covered
-    note: '"Message blasts, incognito mode and send later are P2"; the data-model link sentence is navigation.'
-    claimedBy: g30
-  /outbound-features-p2/incognito-mode:
-    state: covered
-    note: Opening sentence plus one requirement per bullet.
-    claimedBy: g31
-  /outbound-features-p2/message-blasts:
-    state: covered
-    note: Opening sentence plus one requirement per bullet.
-    claimedBy: g30
-  /outbound-features-p2/message-blasts/ban-safety:
-    state: covered
-    note: Lead-in plus one requirement per bullet.
-    claimedBy: g30
-  /outbound-features-p2/send-later:
-    state: covered
-    note: Opening sentence plus one requirement per bullet and sub-bullet.
-    claimedBy: g31
+    hash: 53085741d9b46f64

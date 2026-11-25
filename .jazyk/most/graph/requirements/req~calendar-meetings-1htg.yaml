@@ -7,5 +7,5 @@ entities:
 - ent:zoom-source
 sources:
 - doc: calendar-meetings.md
-  section: /calendar-and-meetings-p2
-  quote: Both sources are P2.
+  section: /calendar-and-meetings
+  quote: Calendar API source and Zoom are P2

@@ -11,5 +11,5 @@ edges:
   type: dependency
 sources:
 - doc: contacts.md
-  section: /contacts/device-contacts-p2
-  quote: '- On Android, Kotlin code reads `ContactsContract` and pushes contacts through `ingest`.'
+  section: /contacts/phone-contacts-on-android-p1
+  quote: '**Reading.** Kotlin code reads `ContactsContract`: each contact''s display name, phone numbers,'

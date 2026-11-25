@@ -558,8 +558,8 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
 - **Delivery:** the title is the card's lead ("Amazon: Wool socks"); the text is the stage and the
   carrier ("Out for delivery · UPS", or "Arriving today · In transit · Canada Post"). Its
   **progress** is a `ProgressStyle` bar of four equal segments between Ordered, Shipped, In
-  transit, Out for delivery and Delivered, with a point at each inner stage and a **truck**
-  tracker icon at the current stage. The **chip** reads the expected time when the expected window
+  transit, Out for delivery and Delivered, with a **truck** tracker icon at the current stage and
+  no points (the gaps between segments mark the stages). The **chip** reads the expected time when the expected window
   is today with a time ("18:00", its end), else "Today".
 - **Flight before departure:** the title is the flight and route ("AC 856 YYZ→LHR"); the text is
   the status, terminal, gate and boarding time ("On time · Terminal 1 · Gate D41 · Boards 09:10").
@@ -576,16 +576,28 @@ service](#live-updates) above, which only feed the card; a Live Update shows the
   chronometer counting down) and a bar filling over the 60 minutes, with a car tracker icon.
 - Times are local to the airport or place, as on the card.
 - **Picture:** the tracking chat's picture, as its hub row shows it (the product pictures or the
-  store's logo, see [shopping.md](shopping.md#chat-pictures)), cropped round; a chat without one
-  has none. Where it goes:
-  - **Promoted (Android 16 and later):** the progress bar's **start icon**
-    (`ProgressStyle.setProgressStartIcon`), at the left end of the bar, and no large icon, so the
-    picture does not show twice in the always-expanded notification. The tracker icon stays the
-    truck, plane or car.
-  - **Not promoted** (Android 10 to 15, the user's Live Updates switch off, or an end state): the
-    **large icon**, as for a message notification.
-  - The picture is read again at the next refresh when it could not be read (its file not there
-    yet), rather than the notification staying without one.
+  store's logo, see [shopping.md](shopping.md#chat-pictures)), cropped round, is the **large
+  icon** at the right of the notification, promoted or not, as for a message notification; a chat
+  without one has none. The progress bar has no start or end icon: that slot is 20 dp, too small
+  for a photo, and One UI draws it as a pale grey circle. The picture is read again at the next
+  refresh when it could not be read (its file not there yet), rather than the notification
+  staying without one.
+- **The bar's look (Android 16 and later)**, the same in light and dark mode:
+  - **One colour per bar**, set on every segment and as the notification's colour (`setColor`,
+    never `setColorized`, which would block promotion): `most`'s teal normally, amber for a
+    delayed flight before it departs, red for a delivery exception or a cancellation. Without a
+    colour, One UI draws the bar in its neutral near-black or near-white. Each colour is a mid
+    tone with at least 3:1 contrast against both light and dark notification backgrounds, the
+    contrast Android itself enforces on progress colours, so the system does not have to shift
+    it.
+  - The part behind the tracker is filled; the part ahead is the same colour, thinner and faded
+    (`setStyledByProgress`).
+  - **Few, even segments:** four equal ones for a delivery, one for a flight or a ride. **No
+    points**: Android draws them as 12 dp squares, too heavy on a 6 dp bar.
+  - **Tracker icon:** a filled circle in the bar's colour with the white truck, plane or car glyph
+    inside, drawn by the app at the tracker slot's 20 dp height, so it reads on a light and a dark
+    background alike. Android does not tint the tracker, so a bare white glyph would vanish in
+    light mode.
 - **What each surface can show:** the small icon is the kind's glyph (truck, plane, car) and stays
   monochrome, as Android requires of every small icon, so the **status-bar chip** is that glyph
   with the chip text and never a photo. One UI's **Now Bar** builds its card for a promoted

@@ -7,7 +7,5 @@ entities:
 - ent:foreground-service
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/send-later
-  quote: |-
-    - On Android, `AlarmManager.setExactAndAllowWhileIdle` wakes the foreground service, which needs
-        the `SCHEDULE_EXACT_ALARM` or `USE_EXACT_ALARM` permission.
+  section: /outbound-features/send-later/send-later-on-the-device-p1
+  quote: '`AlarmManager.setExactAndAllowWhileIdle` for it, and the alarm wakes the foreground service and'

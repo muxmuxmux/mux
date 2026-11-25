@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:email-oauth-1her~req:login-and-health-login-flows-b2qg
-verdict: consistent
-statements:
-  req:email-oauth-1her: 812f8ac59639cb06
-  req:login-and-health-login-flows-b2qg: d12a2ab553bcf127

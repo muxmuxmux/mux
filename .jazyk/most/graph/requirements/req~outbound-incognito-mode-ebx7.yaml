@@ -8,7 +8,7 @@ entities:
 - ent:bridge-connectors
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/incognito-mode
+  section: /outbound-features/incognito-mode
   quote: |-
     - The UI tells the user that some networks (Telegram) show "online" and "last seen" from any active
       session, regardless of receipts. Each connector is checked for whether presence can be suppressed,

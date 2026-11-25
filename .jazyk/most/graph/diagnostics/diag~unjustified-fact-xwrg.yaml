@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:unjustified-fact-xwrg
+rule: unjustified-fact
+severity: error
+subjects:
+- req:calendar-meetings-b3pe
+message: 'req:calendar-meetings-b3pe is unjustified: its quote names calendar-meetings.md#/calendar-and-meetings-p2, which no longer exists'

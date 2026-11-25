@@ -7,3 +7,4 @@ subjects:
 - README.md
 - apps.md
 message: README.md:45:3 links to apps.md which does not exist. Create the document or fix the link.
+lifecycle: resolved

@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:section-too-large-n4av
+rule: section-too-large
+severity: warning
+subjects:
+- core-api.md#/core-api/requests-and-events/required-queries
+message: core-api.md#/core-api/requests-and-events/required-queries is 18351 chars (cap 6000); split the section
