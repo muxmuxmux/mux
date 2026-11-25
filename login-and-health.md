@@ -200,33 +200,46 @@ Telegram accounts.
 
 ## Accounts page
 
-The Accounts page (reached from Settings → Accounts and from the channel rail's **+**) is grouped by
-network.
+The Accounts page (reached from Settings → Accounts, the hub's "…" menu and the channel rail's **+**)
+is a short list that scans at a glance: one tight row per account, grouped like the channel rail.
 
-- Each network that has an account is a card. Its header shows the network's icon and name in a
-  larger size, and opens the network's settings. Then each account with its health badge, its label
-  (the user's name for it, or the network's account name) and how long the state has held in
-  friendly words ("Connected · 2 hours"). The card ends with a small, plain **Add account** row in
-  the text colour, not a coloured button. Tapping an account opens its settings.
-- Networks without an account are listed compactly at the bottom under **Add a network**, one row
-  each; tapping a row opens its sign-in methods.
-- **Google Photos** is a card of its own once its account exists, and **Google Photos (Takeout
-  exports)** under **Add a network** before that, which starts the guided export setup instead of a
-  sign-in; its account's line is the photo index in numbers, and tapping it opens the Google Photos
-  page (see [google-photos.md](google-photos.md#on-the-accounts-page)).
+- **One row per account**, about 56 dp, with no card around it: the network's logo, the account's
+  name (the user's label, else the network's account name or handle), a short status (a green,
+  amber, red or grey dot and a few words, such as "Connected", "Reconnecting" or "Logged out by the
+  network"), and a chevron. Tapping the row opens the account's settings, which also link to the
+  network's settings; Google Photos opens its own page (see
+  [google-photos.md](google-photos.md#on-the-accounts-page)).
+- **Groups** follow the rail's network groups, in its order: Phone (call history, phone contacts,
+  scanned codes and calendars), Chats, Social, Email, GitHub, Nearby, then Photos and Tracking. Each
+  is a section header with its count ("Chats · 7") and a summary dot: red while one of its accounts
+  [needs attention](#needs-attention), amber while one is connecting, otherwise green (grey when
+  every account in it is). Tapping the header folds or unfolds the group. A group with an account
+  that needs attention starts unfolded, the others folded; the user's choice for each group is
+  remembered.
+- **Needs attention** is pinned above every group while any account needs it: "Needs attention ·
+  2", then each of those accounts' rows with its one-tap fix in place of the chevron (**Log in
+  again**, **Reconnect**, **Use phone contacts**, **Sign in again**). Those accounts also stay in
+  their group, red. The count is the same as the hub's **Accounts** badge.
+- **Add an account** is a folded section at the bottom, also opened by the **+** in the top bar. It
+  lists every network one signs in to (one with an account already adds another), then Bitchat,
+  LocalSend, KDE Connect, Google Photos (Takeout exports) and Tracking while they have no account,
+  and the phone's own sources to opt in to (call history, Quick Share arrivals, phone calendar).
+  Tapping a network opens its sign-in methods; Google Photos starts the guided export setup.
+  Networks without an account never mix with the real accounts.
+- **Search**: once there are more than 8 accounts, a small field above the list filters them by
+  name, label or network, and unfolds every group with a match.
 - The Logs action stays in the top bar.
 - **Issues are shown inline, only when there is one.** There is no connection doctor entry or page.
-  - An account in trouble (a red badge) shows its error text under its row, with the fix as a small
-    button on the row: **Log in again** when the fix is to sign in again (it opens the sign-in
-    methods), otherwise **Reconnect** where the account can reconnect.
-  - A network that failed to start shows the failure on its card with **View logs**.
+  - A network that failed to start shows a warning row at the top with **View logs**.
   - The phone's background checks (see [Background checks](#background-checks-android)) that fail
     each show at the top as a short warning row: what is wrong, one line on why it matters, and the
     button that opens the setting that fixes it. Nothing shows while every check passes.
+- The page uses the theme's colours in light and dark, and fits a 360 dp wide phone without
+  horizontal scrolling: long names end in an ellipsis.
 
 ### Sign-in methods
 
-**Add account** never shows the methods inline. It opens a sheet listing the network's methods with
+Adding an account never shows the methods inline. It opens a sheet listing the network's methods with
 the recommended one first, marked **Recommended**, with a one-line reason. The recommendation comes
 from the core's network list (each flow has `recommended` and `reason`):
 

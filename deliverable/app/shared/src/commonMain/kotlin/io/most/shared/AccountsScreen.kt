@@ -45,13 +45,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
- * The Accounts page, grouped by network (login-and-health.md "Accounts page"): each network with
- * accounts is a card listing them with their health, then a small "Add account"; networks without
- * one are listed compactly under "Add a network". Sign-in methods open in a sheet, recommended one
- * first. Problems show inline, only while there is one: failing background checks at the top, and
- * each account's or network's error on its row with the fix.
+ * The Accounts page (login-and-health.md "Accounts page"): the accounts that need attention pinned
+ * at the top with their fix, then one tight row per account in its network group, each group a
+ * folding section, and "Add an account" folded at the bottom. Sign-in methods open in a sheet,
+ * recommended one first.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,7 +69,6 @@ fun AccountsScreen(
     onLogs: () -> Unit = {},
     onNetworkLogs: (String) -> Unit = {},
     onAccount: (String) -> Unit = {},
-    onNetworkSettings: (String) -> Unit = {},
 ) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var nets by remember { mutableStateOf<List<NetworkInfo>>(emptyList()) }
@@ -115,96 +120,106 @@ fun AccountsScreen(
         }
     }
 
+    // Which groups the user opened or closed, remembered (login-and-health.md "Accounts page").
+    var choices by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    LaunchedEffect(api) {
+        choices = try { decodeAccountSections(api.prefs()[AccountSectionsPref]) } catch (e: Exception) { e.rethrowCancellation(); emptyMap() }
+    }
+    fun toggle(section: AccountSection) {
+        choices = choices + (section.group.key to !section.expanded)
+        val saved = encodeAccountSections(choices)
+        scope.launch { try { api.setPref(0, AccountSectionsPref, saved) } catch (e: Exception) { e.rethrowCancellation() } }
+    }
+    var query by remember { mutableStateOf("") }
+    var addOpen by remember { mutableStateOf(false) }
+    val netById = nets.associateBy { it.id }
+    // Google Photos opens its settings page; every other account its account settings.
+    fun open(acc: Account) {
+        if (acc.network == GPhotosNetwork) AppNavigation.request(NavRequest.Settings(SettingsSection.GooglePhotos.key))
+        else onAccount(acc.id)
+    }
+
     Scaffold(topBar = {
         TopAppBar(title = { Text("Accounts") }, navigationIcon = { BackIconButton(onBack) },
-            actions = { TextButton(onClick = onLogs) { Text("Logs") } })
+            actions = {
+                IconButton(onClick = { addOpen = true }) { Icon(Glyphs.Add, contentDescription = "Add an account", modifier = Modifier.size(22.dp)) }
+                TextButton(onClick = onLogs) { Text("Logs") }
+            })
     }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+        val layout = accountsLayout(accounts, choices, query)
+        val listState = rememberLazyListState()
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), state = listState) {
             // The phone's background checks, only those that fail (login-and-health.md "Background checks").
-            BackgroundIssues()
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (nets.isEmpty()) Text("Starting networks…", modifier = Modifier.padding(vertical = 8.dp))
-            val known = nets.map { it.id }.toSet()
-            for (net in nets) {
-                val mine = accounts.filter { it.network == net.id }
-                if (mine.isEmpty()) continue
-                NetworkCard(net, mine, onAccount = onAccount, onSettings = { onNetworkSettings(net.id) }, onAdd = { add(net) },
-                    onLogs = { onNetworkLogs(net.id) }, fixFor = { fixFor(it, net) })
+            item(key = "background") { BackgroundIssues() }
+            error?.let { e -> item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) } }
+            if (nets.isEmpty()) item(key = "starting") { Text("Starting networks…", modifier = Modifier.padding(16.dp)) }
+            if (accounts.size > AccountsSearchAfter) item(key = "search") {
+                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search accounts") },
+                    leadingIcon = { Icon(Glyphs.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             }
-            // Accounts of sources that are not networks one signs in to, such as phone contacts and
-            // Bitchat. Bitchat has one account at most, so its card has no Add account (bitchat.md).
-            val others = accounts.filter { it.network !in known && it.network != PhoneNetwork && it.network != ArrivalsNetwork && it.network != GPhotosNetwork }
-            for ((network, list) in others.groupBy { it.network }) {
-                NetworkCard(NetworkInfo(id = network, displayName = networkLabel(network), running = true), list,
-                    onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(network) },
-                    fixFor = { fixFor(it, null) })
+            // Networks that failed to start, with their logs.
+            for (net in nets.filter { it.startError.isNotBlank() }) item(key = "start:${net.id}") {
+                IssueRow("${net.displayName.ifBlank { networkLabel(net.id) }} failed to start: ${net.startError}",
+                    AccountFix("View logs") { onNetworkLogs(net.id) })
             }
-            // The phone's call history is a network like the others, with its own Phone card (phone.md "In the hub").
-            val phone = accounts.filter { it.network == PhoneNetwork }
-            val callAccess by CallHistoryHook.access.collectAsState()
-            if (phone.isNotEmpty() || callHistoryPromptShown(callAccess)) {
-                NetworkCard(NetworkInfo(id = PhoneNetwork, displayName = networkLabel(PhoneNetwork), running = true), phone,
-                    onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(PhoneNetwork) },
-                    fixFor = { fixFor(it, null) }, extra = { CallHistoryPrompt() })
-            }
-            // Quick Share arrivals, the same way: their own card, with the opt-in inside (nearby-share.md).
-            val arrivalAccounts = accounts.filter { it.network == ArrivalsNetwork }
-            val arrivalsAccess by ArrivalsHook.access.collectAsState()
-            if (arrivalAccounts.isNotEmpty() || arrivalsPromptShown(arrivalsAccess)) {
-                NetworkCard(NetworkInfo(id = ArrivalsNetwork, displayName = networkLabel(ArrivalsNetwork), running = true), arrivalAccounts,
-                    onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(ArrivalsNetwork) },
-                    fixFor = { fixFor(it, null) }, extra = { ArrivalsPrompt() })
-            }
-            // Google Photos: its own card, opening its settings page (google-photos.md "On the Accounts page").
-            val gphotos = accounts.filter { it.network == GPhotosNetwork }
-            if (gphotos.isNotEmpty()) {
-                NetworkCard(NetworkInfo(id = GPhotosNetwork, displayName = networkLabel(GPhotosNetwork), running = true), gphotos,
-                    onAccount = { AppNavigation.request(NavRequest.Settings(SettingsSection.GooglePhotos.key)) }, onSettings = null,
-                    onAdd = null, onLogs = { onNetworkLogs(GPhotosNetwork) }, fixFor = { fixFor(it, null) })
-            }
-            PhoneCalendarCard()
-            val unused = nets.filter { n -> accounts.none { it.network == n.id } && n.id != TrackingNetwork }
-            val bitchatAddable = BitchatHook.requestPermissions != null && accounts.none { it.network == "bitchat" }
-            // LocalSend has one account at most too (localsend.md).
-            val localsendAddable = LocalSendHook.available && accounts.none { it.network == "localsend" }
-            // KDE Connect has one account at most, like Bitchat (kdeconnect.md).
-            val kdeAddable = KdeConnectHook.available && accounts.none { it.network == "kdeconnect" }
-            // Tracking has one account at most; adding it turns Tracking on and runs the backfill (tracking.md).
-            val trackingAddable = trackingSupported && accounts.none { it.network == TrackingNetwork }
-            val gphotosAddable = GPhotosHook.openSetup != null && accounts.none { it.network == GPhotosNetwork }
-            if (unused.isNotEmpty() || bitchatAddable || localsendAddable || kdeAddable || trackingAddable || gphotosAddable) {
-                Spacer(Modifier.height(16.dp))
-                Text("Add a network", style = MaterialTheme.typography.titleMedium)
-                Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    Column {
-                        for (net in unused) AddNetworkRow(net, onClick = { add(net) })
-                        if (bitchatAddable) AddNetworkRow(
-                            NetworkInfo(id = "bitchat", displayName = "Bitchat (nearby mesh)", running = true),
-                            onClick = { addingBitchat = true },
-                        )
-                        if (localsendAddable) AddNetworkRow(
-                            NetworkInfo(id = "localsend", displayName = "LocalSend (nearby sharing)", running = true),
-                            onClick = { addingLocalSend = true },
-                        )
-                        if (kdeAddable) AddNetworkRow(
-                            NetworkInfo(id = "kdeconnect", displayName = "KDE Connect (your computers)", running = true),
-                            onClick = { addingKdeConnect = true },
-                        )
-                        if (gphotosAddable) AddNetworkRow(
-                            NetworkInfo(id = GPhotosNetwork, displayName = "Google Photos (Takeout exports)", running = true),
-                            onClick = { addingGPhotos = true },
-                        )
-                        if (trackingAddable) AddNetworkRow(
-                            NetworkInfo(id = TrackingNetwork, displayName = "Tracking (deliveries and flights)", running = true),
-                            onClick = {
-                                scope.launch {
-                                    try { api.trackingSet(enabled = true); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                                }
-                            },
-                        )
-                    }
+            layout.attentionTitle?.let { title ->
+                item(key = "attention") { SectionHeader(title, dot = Health(HealthLevel.Bad, "").color, expanded = null, onClick = null) }
+                items(layout.attention, key = { "attention:${it.id}" }) { acc ->
+                    AccountListRow(acc, fixFor(acc, netById[acc.network]), onClick = { open(acc) })
                 }
             }
+            for (section in layout.sections) {
+                item(key = "group:${section.group.key}") {
+                    SectionHeader(section.title, dot = sectionDot(section), expanded = section.expanded, onClick = { toggle(section) })
+                }
+                if (section.expanded) items(section.accounts, key = { "acct:${it.id}" }) { acc ->
+                    AccountListRow(acc, fix = null, onClick = { open(acc) })
+                }
+            }
+            if (query.isNotBlank() && layout.sections.isEmpty()) item(key = "nomatch") {
+                Text("No account matches", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // Networks that can be added, and the phone's own sources to opt in to, collapsed at the bottom.
+            item(key = "add") { SectionHeader("Add an account", dot = null, expanded = addOpen, onClick = { addOpen = !addOpen }) }
+            if (addOpen) item(key = "add:list") {
+                Column {
+                    val addable = nets.filter { it.id != TrackingNetwork }
+                    for (net in addable) AddNetworkRow(net, onClick = { add(net) })
+                    if (BitchatHook.requestPermissions != null && accounts.none { it.network == "bitchat" }) AddNetworkRow(
+                        NetworkInfo(id = "bitchat", displayName = "Bitchat (nearby mesh)", running = true),
+                        onClick = { addingBitchat = true },
+                    )
+                    // LocalSend, KDE Connect, Google Photos and Tracking have one account at most.
+                    if (LocalSendHook.available && accounts.none { it.network == "localsend" }) AddNetworkRow(
+                        NetworkInfo(id = "localsend", displayName = "LocalSend (nearby sharing)", running = true),
+                        onClick = { addingLocalSend = true },
+                    )
+                    if (KdeConnectHook.available && accounts.none { it.network == "kdeconnect" }) AddNetworkRow(
+                        NetworkInfo(id = "kdeconnect", displayName = "KDE Connect (your computers)", running = true),
+                        onClick = { addingKdeConnect = true },
+                    )
+                    if (GPhotosHook.openSetup != null && accounts.none { it.network == GPhotosNetwork }) AddNetworkRow(
+                        NetworkInfo(id = GPhotosNetwork, displayName = "Google Photos (Takeout exports)", running = true),
+                        onClick = { addingGPhotos = true },
+                    )
+                    if (trackingSupported && accounts.none { it.network == TrackingNetwork }) AddNetworkRow(
+                        NetworkInfo(id = TrackingNetwork, displayName = "Tracking (deliveries and flights)", running = true),
+                        onClick = {
+                            scope.launch {
+                                try { api.trackingSet(enabled = true); error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                            }
+                        },
+                    )
+                    // The phone's call history, Quick Share arrivals and calendar: opt-ins, not sign-ins.
+                    val callAccess by CallHistoryHook.access.collectAsState()
+                    if (callHistoryPromptShown(callAccess)) CallHistoryPrompt()
+                    val arrivalsAccess by ArrivalsHook.access.collectAsState()
+                    if (arrivalsPromptShown(arrivalsAccess)) ArrivalsPrompt()
+                    PhoneCalendarCard()
+                }
+            }
+            item(key = "bottom") { Spacer(Modifier.height(24.dp)) }
         }
     }
     adding?.let { net ->
@@ -222,46 +237,60 @@ fun AccountsScreen(
 /** The inline fix for an account's problem: a short label and what it does. */
 private class AccountFix(val label: String, val run: () -> Unit)
 
-/** One network with its accounts and a small "Add account" row. */
+/** A group's summary dot: red while one of its accounts needs attention, else amber while one connects, else green. */
+private fun sectionDot(s: AccountSection): Color {
+    val levels = s.accounts.map { accountHealth(it).level }
+    return when {
+        s.failing > 0 -> Health(HealthLevel.Bad, "").color
+        HealthLevel.Busy in levels -> Health(HealthLevel.Busy, "").color
+        levels.all { it == HealthLevel.Unknown } -> Health(HealthLevel.Unknown, "").color
+        else -> Health(HealthLevel.Good, "").color
+    }
+}
+
+/** A section header: a chevron when it folds, its title with the count, and its summary dot. */
 @Composable
-private fun NetworkCard(
-    net: NetworkInfo,
-    accounts: List<Account>,
-    onAccount: (String) -> Unit,
-    onSettings: (() -> Unit)?,
-    onAdd: (() -> Unit)?,
-    onLogs: () -> Unit,
-    fixFor: (Account) -> AccountFix?,
-    /** Anything the card offers after its accounts, such as the call history's prompt. */
-    extra: @Composable () -> Unit = {},
-) {
-    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Column(Modifier.padding(vertical = 4.dp)) {
-            Row(
-                Modifier.fillMaxWidth().then(if (onSettings != null) Modifier.clickable(onClick = onSettings) else Modifier)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NetworkIcon(net.id, 30)
-                Spacer(Modifier.width(12.dp))
-                Text(net.displayName.ifBlank { networkLabel(net.id) }, style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                if (onSettings != null) Text("Settings", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            if (net.startError.isNotBlank()) {
-                IssueRow("Failed to start: ${net.startError}", AccountFix("View logs", onLogs))
-            }
-            for (acc in accounts) AccountRow(acc, fixFor(acc), onClick = { onAccount(acc.id) })
-            extra()
-            if (onAdd != null) {
-                Row(Modifier.padding(start = 6.dp, top = 2.dp, bottom = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onAdd)
-                    .padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Glyphs.Add, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Add account", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-                }
+private fun SectionHeader(title: String, dot: Color?, expanded: Boolean?, onClick: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        if (dot != null) Spacer(Modifier.padding(end = 10.dp).size(8.dp).clip(CircleShape).background(dot))
+        if (expanded != null) Icon(SettingsGlyphs.Chevron, contentDescription = if (expanded) "Collapse" else "Expand",
+            modifier = Modifier.size(20.dp).rotate(if (expanded) 90f else 0f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** One account in one 56 dp row: its network's logo, its name, its status in a few words, and a chevron or its fix. */
+@Composable
+private fun AccountListRow(acc: Account, fix: AccountFix?, onClick: () -> Unit) {
+    val health = accountHealth(acc)
+    // An address book shows what it last synced (contacts.md), not "Connected".
+    val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
+    val status = buildList {
+        add(if (synced) acc.stateMessage else health.label)
+        if (acc.prefs.muted) add("muted")
+    }.joinToString(" · ")
+    val name = when {
+        acc.network == "gmessages" && acc.prefs.label.isBlank() -> "Google Messages (SMS/RCS)"
+        acc.network == GPhotosNetwork -> "Google Photos"
+        else -> accountDisplayName(acc)
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        NetworkIcon(acc.network, 24)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.size(8.dp).clip(CircleShape).background(health.color))
+                Spacer(Modifier.width(6.dp))
+                Text(status, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (health.level == HealthLevel.Bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        if (fix != null) FixButton(fix)
+        else Icon(SettingsGlyphs.Chevron, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -305,34 +334,6 @@ private fun AddNetworkRow(net: NetworkInfo, onClick: () -> Unit) {
 /** The name an account goes by: the user's label, else the network's account name. */
 fun accountDisplayName(acc: Account): String =
     acc.prefs.label.ifBlank { acc.remoteName.ifBlank { acc.id.substringAfter(':') } }
-
-@Composable
-private fun AccountRow(acc: Account, fix: AccountFix?, onClick: () -> Unit) {
-    val health = accountHealth(acc)
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.size(12.dp).clip(CircleShape).background(health.color))
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(accountDisplayName(acc), fontWeight = FontWeight.Medium)
-            if (acc.network == "gmessages" && acc.prefs.label.isBlank() && acc.remoteName.isNotBlank()) {
-                Text("SMS/RCS, paired via ${acc.remoteName}", style = MaterialTheme.typography.bodySmall)
-            }
-            val since = if (acc.updatedTs > 0) " · " + friendlyTime(acc.updatedTs, MinuteClock.now) else ""
-            // An address book shows when it last synced and how much (contacts.md), not "Connected since".
-            val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
-            Text(if (synced) acc.stateMessage + since else health.label + since,
-                style = MaterialTheme.typography.bodySmall, color = health.color)
-            if (health.level == HealthLevel.Bad) {
-                val detail = listOf(acc.stateMessage, acc.stateError).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-                if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-            if (acc.prefs.muted) Text("Notifications muted", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (fix != null) FixButton(fix)
-    }
-}
 
 /**
  * A network's sign-in methods (login-and-health.md "Sign-in methods"): the recommended one first,
