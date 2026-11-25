@@ -154,6 +154,21 @@ func monthYear(ms int64, loc *time.Location) string {
 // photoFacts are a person's facts from the photo index: known since, how many photos and the
 // newest, and the places together (graph.md "From Google Photos").
 func (g *Graph) photoFacts(ctx context.Context, p *Person) ([]Fact, error) {
+	facts, _, err := g.photoFactsAndArea(ctx, p)
+	return facts, err
+}
+
+// photoArea is the city with the most of a person's photo days (graph.md "Where people live":
+// Most seen in), set only when they have no home of their own and "Probably lives in" does not
+// qualify.
+type photoArea struct {
+	city          string
+	days, months  int
+	photos, total int
+}
+
+// photoFactsAndArea are photoFacts and the person's photo area.
+func (g *Graph) photoFactsAndArea(ctx context.Context, p *Person) ([]Fact, *photoArea, error) {
 	var keys []any
 	for _, a := range p.anchors {
 		if k, ok := strings.CutPrefix(a, SourceGPhotos+"/"); ok {
@@ -161,13 +176,13 @@ func (g *Graph) photoFacts(ctx context.Context, p *Person) ([]Fact, error) {
 		}
 	}
 	if len(keys) == 0 || !g.SourceOn(ctx, SourceGPhotos) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	rows, err := g.main.QueryContext(ctx, `SELECT DISTINCT p.id, p.taken_ts, p.city FROM most_gphotos_photo p
 		JOIN most_gphotos_tag t ON t.photo_id = p.id WHERE t.name_key IN (`+strings.TrimSuffix(strings.Repeat("?,", len(keys)), ",")+`)
 		ORDER BY p.taken_ts`, keys...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	type cityStat struct {
@@ -186,7 +201,7 @@ func (g *Graph) photoFacts(ctx context.Context, p *Person) ([]Fact, error) {
 		var id, ts int64
 		var city string
 		if err = rows.Scan(&id, &ts, &city); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		count++
 		if first == 0 || ts < first {
@@ -216,8 +231,9 @@ func (g *Graph) photoFacts(ctx context.Context, p *Person) ([]Fact, error) {
 		allDays[day] = true
 	}
 	if err = rows.Err(); err != nil || count == 0 {
-		return nil, err
+		return nil, nil, err
 	}
+	var area *photoArea
 	loc := g.loc()
 	ev := []Evidence{{Source: SourceGPhotos, Label: "Your Google Photos export"}}
 	photos := "1 photo"
@@ -262,6 +278,7 @@ func (g *Graph) photoFacts(ctx context.Context, p *Person) ([]Fact, error) {
 			out = append(out, Fact{Predicate: PredLivesIn, Label: "Lives in", Text: city,
 				Sources: []Evidence{{Source: "user", Label: "You accepted it, from your Google Photos"}}})
 		} else {
+			qualified := false
 			for _, c := range cities {
 				share := float64(len(c.days)) / float64(max(1, len(allDays)))
 				if len(c.days) < minHomeDays || share < minHomeShare || (len(c.months) < minHomeMonths && len(c.seasons) < minHomeSeasons) {
@@ -274,10 +291,18 @@ func (g *Graph) photoFacts(ctx context.Context, p *Person) ([]Fact, error) {
 				if c.count > 1 {
 					n = fmt.Sprintf("%d photos", c.count)
 				}
+				qualified = true
 				out = append(out, Fact{Predicate: "photo_home", Label: "Probably lives in", Text: c.name,
 					Sources: []Evidence{{Source: SourceGPhotos, Label: fmt.Sprintf("Inferred: in %s on %d days across %d months, from your Google Photos",
 						n, len(c.days), len(c.months))}}})
 				break
+			}
+			if !qualified && decision == "" {
+				for _, c := range cities {
+					if area == nil || len(c.days) > area.days || (len(c.days) == area.days && len(c.months) > area.months) {
+						area = &photoArea{city: c.name, days: len(c.days), months: len(c.months), photos: c.count, total: len(allDays)}
+					}
+				}
 			}
 		}
 	}
@@ -298,5 +323,5 @@ func (g *Graph) photoFacts(ctx context.Context, p *Person) ([]Fact, error) {
 		}
 		out = append(out, Fact{Predicate: "photo_place", Label: "Places together", Text: text, Sources: ev})
 	}
-	return out, nil
+	return out, area, nil
 }

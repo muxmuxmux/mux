@@ -152,6 +152,10 @@ github.com/ggml-org/whisper.cpp  v1.9.5  d2a764c648779feb36d44363f212a29b00aad1a
 #   https://download.geonames.org/export/dump/
 #   output cities.tsv.gz  sha256 b24e2fb63253712e8bf14eb36abe60371d4fa6e3566f61aaa42cae1caa097c54
 
+# Phone number places (graph.md "Where people live", NOTICE): libphonenumber's offline geocoding
+# data (Apache-2.0, metadata 9.0.32), used as embedded by github.com/nyaruka/phonenumbers v1.8.1,
+# pinned by go.mod and go.sum (core/go.mod). Nothing is downloaded at build or run time.
+
 # KDE Connect (kdeconnect.md "Protocol"): most implements protocol version 8 in Go with the
 # standard library only; nothing is vendored or linked. The behaviour was checked against these
 # commits (GPL; read as reference, no code copied):

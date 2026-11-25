@@ -92,6 +92,15 @@
     },
     {
       "group": "data",
+      "name": "libphonenumber offline geocoding data",
+      "version": "9.0.32, as bundled by github.com/nyaruka/phonenumbers v1.8.1",
+      "license": "Apache-2.0",
+      "url": "https://github.com/google/libphonenumber/tree/master/resources/geocoding",
+      "note": "Phone number prefix to city or region, used on the device to guess where people live (graph.md \"Where people live\"). Embedded unaltered in the phonenumbers Go module.",
+      "texts": ["licenses/texts/Apache-2.0.txt"]
+    },
+    {
+      "group": "data",
       "name": "GeoNames gazetteer",
       "version": "cities15000, dump of 2026-11-23",
       "license": "CC-BY-4.0",

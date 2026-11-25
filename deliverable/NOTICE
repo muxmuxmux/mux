@@ -133,6 +133,13 @@ the Creative Commons Attribution 4.0 License (https://creativecommons.org/licens
 was compacted (Latin-script alternate names, rounded coordinates) by
 deliverable/scripts/build-gazetteer.py. Data © GeoNames contributors.
 
+Phone number places
+-------------------
+Graph guesses where people live from their phone numbers' prefixes with libphonenumber's offline
+geocoding data (https://github.com/google/libphonenumber, resources/geocoding, metadata 9.0.32),
+licensed under the Apache License 2.0 and embedded unaltered in the Go module
+github.com/nyaruka/phonenumbers v1.8.1 (MIT). The lookup runs on the device and contacts no host.
+
 Map tiles
 ---------
 Graph's map, like location messages, draws OpenStreetMap tiles: © OpenStreetMap contributors,
