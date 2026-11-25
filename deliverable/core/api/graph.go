@@ -454,6 +454,43 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		}
 		return map[string]bool{"photos_on": c.graph.MapPhotosOn(ctx)}, ok, nil
 
+	case "graph.map.guesses":
+		// The Map's Guesses button, remembered (graph.md "Map").
+		p, err := parse[struct {
+			On bool `json:"on"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.graph.SetMapGuessesOn(ctx, p.On); err != nil {
+			return nil, ok, err
+		}
+		return map[string]bool{"guesses_on": c.graph.MapGuessesOn(ctx)}, ok, nil
+
+	case "graph.location":
+		// Where a person lives, with every candidate (graph.md "Where people live").
+		p, err := parse[struct {
+			PersonID int64 `json:"person_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		loc, err := c.graph.PersonLocation(ctx, p.PersonID)
+		return map[string]any{"location": loc}, ok, err
+
+	case "graph.location.set":
+		// The location picker: Automatic, a candidate, or a custom place.
+		p, err := parse[graph.LocationPick](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		loc, err := c.graph.SetPersonLocation(ctx, p)
+		if err != nil {
+			return nil, ok, err
+		}
+		c.publish(map[string]any{"type": "graph.changed"})
+		return map[string]any{"location": loc}, ok, nil
+
 	case "graph.geocode.pending":
 		// Exact addresses (graph.md "Exact addresses"): the next addresses for the phone's
 		// geocoder. Neither the addresses nor the points are ever logged.

@@ -75,6 +75,9 @@ type LocationPlace struct {
 	Lon     float64 `json:"lon"`
 	// Address is the written address, for directions, when the place is one.
 	Address string `json:"address,omitempty"`
+	// ExactLat and ExactLon are the geocoded point of an exact place; Lat and Lon stay its city.
+	ExactLat float64 `json:"exact_lat,omitempty"`
+	ExactLon float64 `json:"exact_lon,omitempty"`
 }
 
 // LocationCandidate is one source's answer to where a person lives.
@@ -263,7 +266,7 @@ func placeKey(precision string, p LocationPlace) string {
 	case PrecisionRegion:
 		return "region/" + p.Country + "/" + geo.Fold(p.Region)
 	case PrecisionExact:
-		return fmt.Sprintf("exact/%.4f/%.4f", p.Lat, p.Lon)
+		return fmt.Sprintf("exact/%.4f/%.4f", p.ExactLat, p.ExactLon)
 	}
 	return fmt.Sprintf("city/%s/%s", p.Country, geo.Fold(p.City))
 }

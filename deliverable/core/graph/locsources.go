@@ -110,7 +110,7 @@ func cardCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locatio
 		place.Address = claimText(c, today)
 		if q := geocodeQuery(c); q != "" {
 			if pt := exact[AddressKey(q)]; pt != nil {
-				place.Lat, place.Lon, precision = pt.lat, pt.lon, PrecisionExact
+				place.ExactLat, place.ExactLon, precision = pt.lat, pt.lon, PrecisionExact
 			}
 		}
 		ev := "Phone contact card"

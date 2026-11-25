@@ -612,7 +612,8 @@ the source. The candidates are then combined into one place per person with one 
   other. Each candidate's **support** combines its own certainty with the others' as independent
   evidence (1 − the product of 1 − certainty): a candidate that agrees at the same or a finer
   precision counts in full, a coarser one that agrees counts half, and one that disagrees at the
-  same or a coarser precision takes away half its certainty. Each candidate is scored by its
+  same or a coarser precision, and is at least as certain, takes away half its certainty (so a
+  phone's country code never casts doubt on a card address). Each candidate is scored by its
   support times its precision's weight (exact 1, city 0.9, region 0.6, country 0.4), so a likely
   city beats a certain country. The highest score is the person's **place**; on a tie, the finer
   place, then the higher certainty. Its support is the place's certainty.
