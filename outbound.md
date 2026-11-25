@@ -76,6 +76,10 @@ Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends
 - A broadcast never sends on LINE, whose terms forbid operating the service with bots or other
   technical means (see [safety.md](safety.md)). A recipient reachable only on LINE is shown as not
   eligible: "LINE chats never get broadcasts".
+- A broadcast never sends on Google Chat, whose session is the user's whole Google account: bulk
+  sends from an unofficial client could get the account locked (see [safety.md](safety.md)). A
+  recipient reachable only on Google Chat is shown as not eligible: "Google Chat chats never get
+  broadcasts".
 
 ## Incognito mode
 

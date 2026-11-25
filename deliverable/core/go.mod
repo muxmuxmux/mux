@@ -3,6 +3,7 @@ module most/core
 go 1.27.3
 
 require (
+	github.com/Deniel9204/mautrix-googlechat v0.2609.3-0.20261028200540-5eeada18f6ed
 	github.com/Teamwork/mailstrip v0.0.0-20160509132136-e1c70b98b074
 	github.com/beeper/line v0.0.0-20261119170508-1941271aac93
 	github.com/bwmarrin/discordgo v0.27.0

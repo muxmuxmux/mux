@@ -24,8 +24,8 @@ What is built (shipped in the app) on main at 7f873f5, checked against the regis
 - **Other:** [GitHub](../github.md), [Tracking](../tracking.md) (deliveries, flights and bookings
   from emails and texts).
 
-Researched, not built: **Google Chat** (rejected for account risk; a read-only Gmail-notification
-path is proposed in [chat-networks.md](../chat-networks.md#google-chat-p3-not-built)) and
+**Google Chat** is built at the user's request through the community Go connector
+([chat-networks.md](../chat-networks.md#google-chat-p1)); researched, not built:
 **Atlassian** (this catalogue only). Everything else below is planned (P2, P3) or only surveyed.
 
 **How this was checked.**
@@ -117,7 +117,7 @@ Legend:
 | Generic IMAP, POP3 | email | Planned (P2) | go-lib (same code as Gmail) | password / app password | Threads from References |
 | macOS contacts and calendar | contacts, calendar | Planned (P2) | helper CNContactStore, EventKit | permission | |
 | Google Voice | chat | Planned (P3) | bv2 mautrix-gvoice | cookies | Sending shells out to Electron for signatures |
-| Google Chat | chat | **Researched, not built** | legacy mautrix-googlechat (Python); only a pre-alpha community Go port | cookies | Rejected for account risk; a read-only Gmail-notification path is proposed ([chat-networks.md](../chat-networks.md#google-chat-p3-not-built)) |
+| Google Chat | chat | **Built (P1)** | Deniel9204/mautrix-googlechat, a community Go bridgev2 port (pre-alpha, AGPL) | cookies | Built at the user's request; cookies only in the secret store ([chat-networks.md](../chat-networks.md#google-chat-p1)) |
 | Microsoft Teams | chat | Planned (P3) | bv2 beeper/teams (personal), community YourSandwich/mautrix-teams (work) | device code / client tokens | Both experimental |
 | Native SMS read fallback | chat | Planned (P3, Android) | helper Telephony provider | READ_SMS | Read-only, no RCS |
 | NotificationListener fallback | chat (any app) | Planned (P3, Android) | NL | notification access | No history, no media |
@@ -159,7 +159,7 @@ Legend:
 | Reddit | social chat | **Built** ([chat-networks.md](../chat-networks.md#reddit-p1)) | `most`'s own Matrix-based connector | no | done | Data API closed to personal use |
 | Microsoft Teams (work/school) | work chat | Planned (P3) | community bv2 YourSandwich/mautrix-teams (client tokens, no Azure app); or Graph with the user's Entra app, polling | no (bv2) / user app + tenant consent (Graph) | M (bv2) / L | Depends on employer policy |
 | Skype | — | — | retired 5 May 2025 (moved to Teams Free) | — | — | Dead |
-| Google Chat | work chat | Researched, not built ([chat-networks.md](../chat-networks.md#google-chat-p3-not-built)) | port mautrix-googlechat (Python, cookies); Deniel9204/mautrix-googlechat is a pre-alpha Go port; or Google Chat's notification emails in Gmail, read-only | no | L (connector) / S (email pointers) | Rejected for account risk; Chat API needs Workspace + GCP |
+| Google Chat | work chat | Built (P1) ([chat-networks.md](../chat-networks.md#google-chat-p1)) | port mautrix-googlechat (Python, cookies); Deniel9204/mautrix-googlechat is a pre-alpha Go port; or Google Chat's notification emails in Gmail, read-only | no | L (connector) / S (email pointers) | Rejected for account risk; Chat API needs Workspace + GCP |
 | Zulip | work chat | — | bv2 mautrix/zulip (v0.2511.0) | no | S–M | Only if used |
 | Mattermost | work chat | — | community bv2 (bostrot, Apache-2.0; aiku), or the Go `Client4` | no | S–M | Only if used |
 | Rocket.Chat, Nextcloud Talk | work chat | — | go-lib / api with personal token (community bv2 sntxrr/matrix-nctalk for Talk) | no | M each | Only if used |
@@ -372,19 +372,18 @@ Now intended behaviour and built at a pinned `main` commit:
   a bundled runtime. US-only service.
 - **Features:** SMS DMs and groups, MMS media. **Effort M** (Mac), L (Android).
 
-### Google Chat (researched, not built)
+### Google Chat (built, P1)
 
 - The official Chat API needs a Business or Enterprise Workspace account and a GCP project with an
   OAuth client (`chat.messages`, `chat.spaces`); consumer Gmail is not supported. Real-time delivery
   needs the Workspace Events API with Pub/Sub, or polling.
 - mautrix-googlechat's master is Python with cookies. Its Go `megabridge` branch has been stale since
   2025-04, and its licence exceptions cover only Beeper and Element. The only active Go option is
-  Deniel9204/mautrix-googlechat, which is pre-alpha. Porting is **L**.
-- Decision (2026-11-24): not built, because a cookie login would give a young single-author
-  connector the session of the user's main Google account. See
-  [chat-networks.md](../chat-networks.md#google-chat-p3-not-built). The zero-risk alternative proposed
-  there is read-only: Google Chat's notification emails, which already arrive in Gmail, shown as
-  pointer items with an Open in Google Chat action.
+  Deniel9204/mautrix-googlechat, which is pre-alpha.
+- Decision (2026-11-24, first not built for account risk, then built at the user's request after
+  the risks were explained): `most` embeds Deniel9204/mautrix-googlechat at one pinned commit,
+  keeps the cookies only in the secret store, and offers a browser login and a paste fallback. See
+  [chat-networks.md](../chat-networks.md#google-chat-p1).
 
 ### Microsoft Teams (P3) and Skype
 

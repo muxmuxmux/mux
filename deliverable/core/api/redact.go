@@ -26,6 +26,9 @@ var sensitiveKeys = map[string]bool{
 	"login_input": true, "input": true, "fields": true, "qr": true, "qr_code": true, "pairing_code": true,
 	"secrets_key": true, "private_key": true, "noise_key": true, "identity_key": true, "adv_secret": true, "pickle": true,
 	"recovery_key": true, "pickle_key": true, "passphrase": true,
+	// Google session cookies by name, as keys of a logged cookie map (chat-networks.md "Google Chat")
+	"sid": true, "hsid": true, "ssid": true, "osid": true, "apisid": true, "sapisid": true, "lsid": true,
+	"sidcc": true, "compass": true,
 	// a one-time code's source view (views.md "One-time codes")
 	"match": true, "display": true,
 	// message content
@@ -52,7 +55,7 @@ var secretPatterns = []struct {
 	repl string
 }{
 	// Cookie header strings and single name=value pairs of known session cookies.
-	{regexp.MustCompile(`(?i)\b(c_user|xs|datr|fr|sb|lsd|sessionid|ds_user_id|csrftoken|SAPISID|__Secure-[\w-]+|SID|HSID|SSID|APISID|OSID)=[^;\s"&]+`), "$1=" + redacted},
+	{regexp.MustCompile(`(?i)\b(c_user|xs|datr|fr|sb|lsd|sessionid|ds_user_id|csrftoken|SAPISID|__Secure-[\w-]+|__Host-[\w-]+|SID|HSID|SSID|APISID|OSID|LSID|SIDCC|COMPASS)=[^;\s"&]+`), "$1=" + redacted},
 	{regexp.MustCompile(`(?i)\b(bearer|oauth)\s+[A-Za-z0-9._~+/=-]{8,}`), "$1 " + redacted},
 	{regexp.MustCompile(`(?i)([?&](?:access_token|token|key|fb_dtsg|jazoest|sig|signature|code|auth)=)[^&\s"]+`), "$1" + redacted},
 	// Telegram bot tokens.

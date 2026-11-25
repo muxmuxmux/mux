@@ -99,7 +99,7 @@ data class NetworkColours(
 /** The Simple Icons slug of a network that has a real mark, or null. */
 fun simpleIconsSlug(network: String): String? = when (network) {
     "gmessages" -> "googlemessages"
-    "whatsapp", "telegram", "messenger", "instagram", "signal", "discord", "reddit", "x", "line", "github", "gmail", "matrix", "xmpp", "localsend" -> network
+    "whatsapp", "telegram", "messenger", "instagram", "signal", "discord", "reddit", "x", "line", "googlechat", "github", "gmail", "matrix", "xmpp", "localsend" -> network
     else -> null
 }
 

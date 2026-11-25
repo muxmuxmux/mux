@@ -24,6 +24,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | Discord, several accounts, pulled forward from P2 at the user's request | chat |
 | **P1** | X (Twitter) DMs and X Chat, several accounts, pulled forward from P3 at the user's request ([chat-networks.md](chat-networks.md#x-p1)) | chat |
 | **P1** | LINE through Beeper's connector, several accounts, pulled forward from P3 at the user's request ([chat-networks.md](chat-networks.md#line-p1)) | chat |
+| **P1** | Google Chat through the community connector, several accounts, pulled forward from P3 at the user's request after the account risks were explained; cookies only in the secret store ([chat-networks.md](chat-networks.md#google-chat-p1)) | chat |
 | **P1** | Instagram DMs, several accounts, pulled forward from P3 at the user's request ([chat-networks.md](chat-networks.md#instagram-p1)) | chat |
 | **P1** | XMPP (Jabber), several accounts, at the user's request; unencrypted, OMEMO later ([xmpp.md](xmpp.md)) | chat |
 | **P1** | Bonjour chat (link-local XMPP) with nearby clients on the same Wi-Fi, opt-in, at the user's request ([xmpp.md](xmpp.md#bonjour-chat)) | chat |
@@ -62,7 +63,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | P2 | Per-conversation Incognito overrides, network-native send later | feature |
 | P2 | Matrix: native OAuth 2.0 login (MAS), emoji and QR device verification, invites, spaces as labels | chat |
 | P2 | On-device voice-note transcription and translation | feature |
-| P3 | Google Voice, Google Chat, Teams | chat |
+| P3 | Google Voice, Teams | chat |
 | P3 | Native SMS read fallback (Android) | chat |
 | P3 | NotificationListener fallback (Android) | chat |
 

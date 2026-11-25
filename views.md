@@ -314,7 +314,7 @@ list) is narrowed to the space beside it.
   order:
   1. **Phone**: the phone's call history while it is in use (see [phone.md](phone.md#in-the-hub)).
   2. **Chats**: the messaging networks, WhatsApp, Messenger, Telegram, Signal, Google Messages (SMS
-     and RCS), Slack, Discord, Matrix, IRC, XMPP, LINE and any other chat network. Google Messages
+     and RCS), Slack, Discord, Matrix, IRC, XMPP, LINE, Google Chat and any other chat network. Google Messages
      is here, not under Phone: its SMS and RCS threads are conversations with people, read and
      answered like any chat, while Phone holds only calls.
   3. **Social**: Reddit, X, Instagram and LinkedIn.
@@ -533,7 +533,7 @@ Network identity is shown by each network's icon:
 
 - Text labels for networks use the normal secondary text colour, never the network's brand colour.
 - Every network icon in the app is one style. WhatsApp, Telegram, Messenger, Instagram, Google
-  Messages, Signal, Discord, Reddit, X, LINE, GitHub, Gmail, Matrix, XMPP and LocalSend show their real marks, from Simple Icons
+  Messages, Signal, Discord, Reddit, X, LINE, Google Chat, GitHub, Gmail, Matrix, XMPP and LocalSend show their real marks, from Simple Icons
   (see [apps.md](apps.md#network-marks)). With colour icons on, Gmail, Slack, Google Messages,
   Messenger, Telegram and LinkedIn show their owners' current official marks instead (see below).
   With one-colour icons, LinkedIn and Slack, whose owners had their marks removed from Simple Icons,
@@ -551,7 +551,7 @@ Network identity is shown by each network's icon:
 - **Colour network icons** (on by default; Settings → Appearance turns them off). Each icon is the
   brand's own logo, in a circle for avatar badges and inline icons and in a rounded square for the
   rail's tiles. Most are the mark in white on the shape filled with the brand colour: WhatsApp
-  #25D366, Signal #3B45FD, Discord #5865F2, X black, Matrix black, LINE #00C300, XMPP #002B5C, LinkedIn #0A66C2 (its white "in"), Outlook
+  #25D366, Signal #3B45FD, Discord #5865F2, X black, Matrix black, LINE #00C300, Google Chat #34A853 (Simple Icons' colour, the same green as phone, told apart by its mark), XMPP #002B5C, LinkedIn #0A66C2 (its white "in"), Outlook
   #0078D4 (the app's Outlook glyph), Bitchat
   green on black, KDE Connect #1D99F3, LocalSend #008080, IRC teal #00897B, Bonjour chat amber #F57C00 (distinct from Reddit #FF4500), generic email #EA4335, phone and calls green #34A853, calendar Google blue
   #4285F4, contacts slate #546E7A, Marketplace #0866FF and Quick Share arrivals blue #1E88E5. The
