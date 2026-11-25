@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -29,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -44,6 +47,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +72,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -76,6 +81,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -125,9 +133,9 @@ data class GraphMapData(
     val myCity: GraphCity? = null,
     /** Exact addresses: the switch, whether the Map's question was answered, and progress. */
     val geocode: GeocodeStatus = GeocodeStatus(),
-    /** The Photos button's remembered state: off until turned on (graph.md "Layers"). */
+    /** The Photos checkbox's remembered state: off until turned on (graph.md "Layers"). */
     val photosOn: Boolean = false,
-    /** The Guesses button's remembered state: off until turned on (graph.md "Map"). */
+    /** The Guesses checkbox's remembered state: off until turned on (graph.md "Map"). */
     val guessesOn: Boolean = false,
 )
 
@@ -151,6 +159,21 @@ fun mapBand(zoom: Int): String = when {
 }
 
 const val WorldMinZoom = 1
+
+/** Retries a missing tile or data response with bounded backoff while its view still needs it. */
+internal suspend fun <T : Any> retryMapRequest(fetch: suspend () -> T?): T? {
+    var backoff = 1_000L
+    repeat(4) { attempt ->
+        if (attempt > 0) {
+            delay(backoff)
+            backoff *= 2
+        }
+        val loaded = try { fetch() } catch (e: Exception) { e.rethrowCancellation(); null }
+        currentCoroutineContext().ensureActive()
+        if (loaded != null) return loaded
+    }
+    return null
+}
 
 /** Where the map opens: the user's city, a given place, or the world. */
 fun initialCamera(data: GraphMapData?, focus: GraphMapPlace?): GeoCamera = when {
@@ -185,7 +208,7 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
     val thumbAsked = remember { HashSet<String>() }
     val measurer = rememberTextMeasurer()
     val initials = remember { HashMap<String, TextLayoutResult>() }
-    val tiles = remember { mutableStateMapOf<String, ImageBitmap?>() }
+    val tiles = remember { mutableStateMapOf<String, ImageBitmap>() }
     val tilePx = with(LocalDensity.current) { 256.dp.toPx() }
     val density = LocalDensity.current
     val accent = MaterialTheme.colorScheme.primary
@@ -201,28 +224,26 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
         val proj = MapProjection(camera, tilePx.toDouble(), w.toDouble(), h.toDouble())
         val z = camera.capped().level
         val needed = proj.visibleTiles().map { (pos, t) -> t to pos }
-        LaunchedEffect(needed.map { it.first }) {
-            for ((t, _) in needed) {
-                val key = "${t.first}/${t.second}/${t.third}"
-                if (tiles.containsKey(key)) continue
-                tiles[key] = null
-                // A tile that fails is retried twice, then forgotten so the next move asks again
-                // (graph.md "Tiles fill in while loading").
-                launch {
-                    var img: ImageBitmap? = null
-                    for (attempt in 0 until 3) {
-                        img = runCatching { services.mapTile(t.first, t.second, t.third) }.getOrNull()
-                        if (img != null) break
-                        kotlinx.coroutines.delay(800L * (attempt + 1))
+        val visible = needed.map { it.first }.distinct()
+        for ((level, column, row) in visible) {
+            // A still-visible tile keeps its request when the viewport changes around it.
+            key(level, column, row) {
+                LaunchedEffect(services) {
+                    val cacheKey = "$level/$column/$row"
+                    if (cacheKey !in tiles) {
+                        retryMapRequest { services.mapTile(level, column, row) }?.let { tiles[cacheKey] = it }
                     }
-                    if (img != null) tiles[key] = img else tiles.remove(key)
                 }
             }
-            // Keep memory bounded: drop far-off levels once many tiles are held.
+        }
+        LaunchedEffect(visible) {
+            // Keep visible tiles and favour nearby levels for the fallback while panning and zooming.
             if (tiles.size > 300) {
-                val keep = needed.map { "${it.first.first}/${it.first.second}/${it.first.third}" }.toSet()
-                tiles.keys.filter { k -> k !in keep && kotlin.math.abs((k.substringBefore('/').toIntOrNull() ?: 0) - proj.tileZoom) > 2 }
-                    .forEach { tiles.remove(it) }
+                val keep = visible.map { (level, column, row) -> "$level/$column/$row" }.toSet()
+                val excess = tiles.size - 300
+                tiles.keys.filter { it !in keep }
+                    .sortedByDescending { kotlin.math.abs(it.substringBefore('/').toInt() - proj.tileZoom) }
+                    .take(excess).forEach { tiles.remove(it) }
             }
         }
         val band = mapBand(z)
@@ -573,12 +594,12 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     var error by remember { mutableStateOf<String?>(null) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
     // The Photos layer (google-photos.md "Photos on the Map"): this screen's own choice (a tap on
-    // the Photos button, or opened with Photos on from a profile), else the remembered one; its
+    // the Photos checkbox, or opened with Photos on from a profile), else the remembered one; its
     // person filter and time range. People and live locations are always shown (graph.md "Layers").
     var photosChoice by rememberSaveable { mutableStateOf<Boolean?>(if (photosOn) true else null) }
     val photosLayer = mapPhotosOn(photosChoice, data?.photosOn ?: false)
     var photoFilter by rememberSaveable { mutableStateOf(photoPerson) }
-    // The Guesses button (graph.md "Map"): this screen's tap, else the remembered choice.
+    // The Guesses checkbox (graph.md "Map"): this screen's tap, else the remembered choice.
     var guessesChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val guessesOn = guessesChoice ?: (data?.guessesOn ?: false)
     var photoRange by rememberSaveable { mutableStateOf(0) }
@@ -610,14 +631,14 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
             return@LaunchedEffect
         }
         val fresh = loadedBase != q.base
-        if (fresh) { photosLoading = true; photosError = null; mapPhotos = emptyList() } else kotlinx.coroutines.delay(120)
-        try {
-            mapPhotos = api.gphotosMapCells(q)
+        if (fresh) { photosLoading = true; photosError = null; mapPhotos = emptyList() } else delay(120)
+        val refreshed = retryMapRequest { api.gphotosMapCells(q) }
+        if (refreshed != null) {
+            mapPhotos = refreshed
             loadedBase = q.base
             photosError = null
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            if (fresh) photosError = "Couldn't load photos"
+        } else if (fresh) {
+            photosError = "Couldn't load photos"
         }
         photosLoading = false
     }
@@ -668,9 +689,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     suspend fun reload() = refreshLock.withLock {
         refreshing = true
         try {
-            data = api.graphMap()
-        } catch (e: Exception) {
-            e.rethrowCancellation()
+            retryMapRequest { api.graphMap() }?.let { data = it }
         } finally {
             refreshing = false
         }
@@ -827,27 +846,29 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                             if (c != null) moveTo(GeoCamera(c.lat, c.lon, 10)) else askCity = true
                         },
                         onZoom = { dir -> zoomBy(dir) },
-                        onShare = { searchOpen = false; shareState.start() },
-                        guessesOn = guessesOn,
-                        onGuesses = {
-                            val on = !guessesOn
-                            guessesChoice = on
-                            scope.launch { runCatching { api.graphSetMapGuesses(on) } }
-                        },
-                        photosOn = photosLayer, photosLoading = photosLoading,
-                        onPhotos = {
-                            val on = !photosLayer
+                        onShare = { searchOpen = false; shareState.start() })
+                    val layerControlsBottom = if (pickFor == 0L) 32.dp else 72.dp
+                    if (!shareState.framing) Column(
+                        Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = layerControlsBottom)
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), RoundedCornerShape(12.dp)),
+                    ) {
+                        MapLayerOption("Photos", photosLayer, loading = photosLoading, onChange = { on ->
                             photosChoice = on
-                            // The progress shows at once, before the first request is even sent.
+                            // Show progress as soon as the layer is turned on.
                             if (on) { photosLoading = true; photosError = null }
                             scope.launch { runCatching { api.graphSetMapPhotos(on) } }
                         })
+                        MapLayerOption("Guesses", guessesOn, onChange = { on ->
+                            guessesChoice = on
+                            scope.launch { runCatching { api.graphSetMapGuesses(on) } }
+                        })
+                    }
                     // A fresh photo load: a thin progress line along the top of the map.
                     if (photosLoading && !shareState.framing) androidx.compose.material3.LinearProgressIndicator(
                         Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp))
                     photosError?.let { msg ->
                         Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = layerControlsBottom + 108.dp, start = 12.dp, end = 12.dp)
                                 .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp))
                     }
                     ShareFraming(shareState, shareLayer, "most map", attribution = ShareBrand.MapAttribution, onError = { error = it })
@@ -991,23 +1012,27 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     }
 }
 
+/** The map's floating layer checklist (graph.md "Layer controls"). */
+@Composable
+private fun MapLayerOption(label: String, checked: Boolean, loading: Boolean = false, onChange: (Boolean) -> Unit) {
+    Row(Modifier.toggleable(checked, role = Role.Checkbox, onValueChange = onChange)
+        .heightIn(min = 48.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium)
+        if (loading) {
+            Spacer(Modifier.width(8.dp))
+            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+        }
+    }
+}
+
 /** The map's floating controls, bottom right: search, my location, zoom in, zoom out, share. */
 @Composable
 fun MapControls(zoom: Double, modifier: Modifier, onSearch: () -> Unit, onMyLocation: () -> Unit, onZoom: (Int) -> Unit,
-    onShare: (() -> Unit)? = null, photosOn: Boolean = false, onPhotos: (() -> Unit)? = null, photosLoading: Boolean = false,
-    guessesOn: Boolean = false, onGuesses: (() -> Unit)? = null) {
+    onShare: (() -> Unit)? = null) {
     val state = zoomControls(zoom)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
-        // Photos, on top of the stack: tinted while on (graph.md "Layers").
-        if (onPhotos != null) Box(contentAlignment = Alignment.Center) {
-            MapControlButton(if (photosLoading) "Photos loading" else if (photosOn) "Photos on" else "Photos off", enabled = true,
-                onClick = onPhotos, selected = photosOn) { Icon(Glyphs.Gallery, null, Modifier.size(22.dp)) }
-            // Loading: a progress ring around the button until the first photos are drawn.
-            if (photosLoading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(48.dp), strokeWidth = 2.5.dp)
-        }
-        // Guesses: shows or hides the people whose place is only a guess (graph.md "Map").
-        if (onGuesses != null) MapControlButton(if (guessesOn) "Guesses shown" else "Guesses hidden", enabled = true, onClick = onGuesses,
-            selected = guessesOn) { Text("≈", fontSize = 22.sp) }
         MapControlButton("Search places", enabled = true, onClick = onSearch) { Icon(Glyphs.Search, null, Modifier.size(22.dp)) }
         MapControlButton("My location", enabled = true, onClick = onMyLocation) { Icon(Glyphs.Place, null, Modifier.size(22.dp)) }
         MapControlButton("Zoom in", enabled = state.canZoomIn, onClick = { onZoom(1) }) { Text("+", fontSize = 22.sp) }
@@ -1017,11 +1042,11 @@ fun MapControls(zoom: Double, modifier: Modifier, onSearch: () -> Unit, onMyLoca
 }
 
 @Composable
-internal fun MapControlButton(label: String, enabled: Boolean, onClick: () -> Unit, selected: Boolean = false, content: @Composable () -> Unit) {
+internal fun MapControlButton(label: String, enabled: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     androidx.compose.material3.Surface(shape = CircleShape,
-        color = if (selected) colors.primaryContainer.copy(alpha = 0.95f) else colors.surface.copy(alpha = 0.88f),
-        contentColor = (if (selected) colors.onPrimaryContainer else colors.onSurface).copy(alpha = if (enabled) 1f else 0.38f), shadowElevation = 3.dp,
+        color = colors.surface.copy(alpha = 0.88f),
+        contentColor = colors.onSurface.copy(alpha = if (enabled) 1f else 0.38f), shadowElevation = 3.dp,
         modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
         Box(Modifier.fillMaxSize().clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) { content() }
     }

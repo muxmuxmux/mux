@@ -75,15 +75,16 @@ private class AndroidDeviceServices(private val context: Context) : DeviceServic
 
     override suspend fun mapTile(z: Int, x: Int, y: Int): ImageBitmap? = withContext(Dispatchers.IO) {
         val file = File(context.cacheDir, "tiles/$z/$x/$y.png")
-        val fresh = file.exists() && System.currentTimeMillis() - file.lastModified() < SevenDays
-        if (!fresh) {
-            val bytes = tileSlots.withPermit { httpGet("https://tile.openstreetmap.org/$z/$x/$y.png", "image/png") }
-            if (bytes != null) {
-                file.parentFile?.mkdirs()
-                file.writeBytes(bytes)
-            }
+        val cached = if (file.exists()) BitmapFactory.decodeFile(file.path)?.asImageBitmap() else null
+        if (cached != null && System.currentTimeMillis() - file.lastModified() < SevenDays) return@withContext cached
+        val bytes = tileSlots.withPermit { httpGet("https://tile.openstreetmap.org/$z/$x/$y.png", "image/png") }
+            ?: return@withContext cached
+        val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return@withContext cached
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.writeBytes(bytes)
         }
-        if (!file.exists()) null else BitmapFactory.decodeFile(file.path)?.asImageBitmap()
+        image
     }
 
     private fun label(a: Address): String =
