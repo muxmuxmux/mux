@@ -797,8 +797,13 @@ links through cgo.
   phone sends an encrypted backup once, and each conversation backfills from it within the shared
   human-like limits. If the user declines, messages start at linking. Contacts and groups arrive
   from the phone's sync after linking.
-- **Health:** signalmeow keeps its websockets alive and reconnects with backoff, so it has no wake
-  check. When the keepalive goes unanswered, the core makes it reconnect its websockets. If the user
+- **Health:** signalmeow keeps its websockets alive with a ping every 30 seconds and reconnects with
+  backoff, but its ping doesn't run while the phone sleeps. So Signal has a wake check: after a
+  wake-up the core sends one keepalive request (`GET /v1/keepalive`, the request Signal's own
+  clients send on the websocket) and waits up to 8 seconds. The check runs when the phone's network
+  changes, when it leaves Doze, when the screen turns on, and beside other networks' scheduled
+  keepalives; Signal schedules none of its own, so it adds no wake-ups. When the keepalive goes
+  unanswered, the core makes it reconnect its websockets. If the user
   removes the device in Signal > Linked devices, or the phone stays offline long enough for Signal to
   unlink it, the account turns red with "log in again".
 - **Build:** `libsignal-ffi` is built from source at exactly the libsignal version the pinned
@@ -950,7 +955,9 @@ terms (see [safety.md](safety.md)).
   request, which the user can accept. A chat with oneself is a `dm` too.
 - **Identities** are X users, keyed by their numeric user ID, named by their display name without a
   network suffix, else by their @handle. The connector reports each user's handle as a
-  `twitter:<handle>` identifier, which people search shows as the identity's handle. X exposes no
+  `twitter:<handle>` identifier, which `localmx` stores as the identity's handle, whether the user
+  came from a chat or the directory: people search shows it, and a scanned `x.com/<handle>` code
+  matches the identity by it (see [views.md](views.md#connect)). X exposes no
   phones or emails of other users, so X identities carry no keys and join persons only by a name
   suggestion or a manual merge (see [people.md](people.md#merge-rules)). X has no directory sync and
   no name search; typing an @handle in people search looks that one user up on X, on the strict

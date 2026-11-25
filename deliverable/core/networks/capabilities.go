@@ -38,14 +38,27 @@ func (c Capabilities) fields() map[string]Capability {
 	return map[string]Capability{"broadcasts": c.Broadcasts, "requests": c.Requests, "wake": c.Wake, "directory": c.Directory}
 }
 
-// BroadcastRefusal returns why broadcasts never send on a network, or "" when they may. Sources
-// that are not bridge networks (email, GitHub, the nearby exchanges) decide in the broadcast code.
+// BroadcastRefusal returns why broadcasts never send on a network, or "" when they may: a bridge
+// network's Caps.Broadcasts, or a source's row in sourceBroadcasts.
 func BroadcastRefusal(network string) string {
-	n, ok := registry[network]
-	if !ok || n.Caps.Broadcasts.Supported {
+	c, ok := sourceBroadcasts[network]
+	if n, isNet := registry[network]; isNet {
+		c, ok = n.Caps.Broadcasts, true
+	}
+	if !ok || c.Supported {
 		return ""
 	}
-	return n.Caps.Broadcasts.Reason
+	return c.Reason
+}
+
+// sourceBroadcasts decides broadcasts for the chat sources that are not bridge networks, the
+// nearby exchanges (outbound.md "Ban safety"): a broadcast is a throttled, queued send over hours,
+// and these reach only devices in range or on the same Wi-Fi at the moment of sending. Email and
+// GitHub are absent: email takes broadcasts, GitHub threads are not chats.
+var sourceBroadcasts = map[string]Capability{
+	"bitchat":    No("Bitchat chats never get broadcasts"),
+	"localsend":  No("LocalSend chats never get broadcasts"),
+	"kdeconnect": No("KDE Connect chats never get broadcasts"),
 }
 
 // Reasons shared by several networks.
@@ -90,7 +103,7 @@ var declared = map[string]Capabilities{
 	"signal": {
 		Broadcasts: Yes("throttled"),
 		Requests:   Yes("message requests, accept and delete"),
-		Wake:       No(`signalmeow keeps its websockets alive (chat-networks.md "Signal")`),
+		Wake:       Yes(`wakeSignal, one /v1/keepalive on the websocket (chat-networks.md "Signal")`),
 		Directory:  No(`contacts arrive from the phone's sync after linking (chat-networks.md "Signal")`),
 	},
 	"linkedin": {
@@ -154,7 +167,7 @@ var declared = map[string]Capabilities{
 		Directory:  No(chatsOnly),
 	},
 	"bonjour": {
-		Broadcasts: Yes("throttled"),
+		Broadcasts: No("Bonjour chats never get broadcasts"),
 		Requests:   No("peers on the Wi-Fi have no requests"),
 		Wake:       No(`runs on the Wi-Fi link only while the app wants it (xmpp.md "Bonjour chat")`),
 		Directory:  No("peers appear as the Wi-Fi announces them"),

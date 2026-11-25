@@ -4,7 +4,9 @@ package networks
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 
@@ -102,5 +104,31 @@ func TestSignalUsernameLink(t *testing.T) {
 	}
 	if n, _ := Get("signal"); n.OwnHandle == nil {
 		t.Error("Signal reads its own handle")
+	}
+}
+
+// Signal's wake check (chat-networks.md "Signal"): a keepalive that fails within its wait is
+// unanswered, so the core resets the websockets; an answered one, or a check whose time ran out,
+// is not. A login that is not Signal's is not checked.
+func TestSignalWakeCheck(t *testing.T) {
+	if n, _ := Get("signal"); n.Wake == nil || n.Reset == nil {
+		t.Fatal("Signal needs a wake check for its reset to run")
+	}
+	if n, _ := Get("signal"); n.KeepaliveWanted == nil || n.KeepaliveWanted(&bridgev2.UserLogin{}) {
+		t.Error("Signal must not schedule keepalive wake-ups of its own")
+	}
+	if got := signalKeepalive(context.Background(), func(context.Context) error { return nil }); got != (WakeResult{Checked: true}) {
+		t.Errorf("answered: %+v", got)
+	}
+	if got := signalKeepalive(context.Background(), func(context.Context) error { return errors.New("closed") }); got != (WakeResult{Checked: true, Unanswered: true}) {
+		t.Errorf("failed: %+v", got)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := signalKeepalive(ctx, func(c context.Context) error { return c.Err() }); got.Unanswered {
+		t.Errorf("the check ran out of time, which is not unanswered: %+v", got)
+	}
+	if got := wakeSignal(context.Background(), &bridgev2.UserLogin{}); got != (WakeResult{}) {
+		t.Errorf("a login without a Signal client: %+v", got)
 	}
 }

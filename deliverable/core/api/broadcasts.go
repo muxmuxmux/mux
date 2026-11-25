@@ -153,8 +153,9 @@ func (c *Core) previewBroadcast(p broadcastPreviewParams) (*broadcastPreview, er
 // network's Caps.Broadcasts (outbound.md "Ban safety"): Discord treats bulk messages from a user
 // account as self-bot use, X suspends accounts for bulk or automated DMs, LINE's terms forbid
 // operating the service with bots (safety.md), on IRC repeated text gets the user banned (irc.md
-// "Safety"), and Google Chat runs on the session of the whole Google account, which bulk sends
-// could get locked (safety.md "Google Chat").
+// "Safety"), Google Chat runs on the session of the whole Google account, which bulk sends could
+// get locked (safety.md "Google Chat"), and the nearby exchanges (Bitchat, LocalSend, KDE Connect,
+// Bonjour) reach only the devices in range at the moment of sending.
 func broadcastRefusal(network string) (string, bool) {
 	r := networks.BroadcastRefusal(network)
 	return r, r != ""
