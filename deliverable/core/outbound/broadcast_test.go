@@ -228,6 +228,46 @@ func TestInterruptedSendIsNeverRepeated(t *testing.T) {
 	}
 }
 
+// TestQueueResumesAfterRestart: a broadcast half sent when the core stopped carries on after the
+// restart, throttled, and every recipient gets the message exactly once.
+func TestQueueResumesAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.conv(t, "whatsapp", "alice")
+	f.conv(t, "whatsapp", "bob")
+	f.conv(t, "whatsapp", "carol")
+	id := f.broadcast(t, [2]string{"alice", "a"}, [2]string{"bob", "b"}, [2]string{"carol", "c"})
+	f.now = time.Now()
+	f.step(t)
+	if len(f.sender.sent) != 1 {
+		t.Fatalf("sent %v before the stop", f.sender.sent)
+	}
+
+	// The core was off for ten minutes.
+	now := f.now.Add(10 * time.Minute)
+	r2 := NewRunner(f.st, f.sender)
+	r2.Now = func() time.Time { return now }
+	r2.Delay = func() time.Duration { return MinDelay }
+	if n, err := r2.Start(ctx); err != nil || n != 0 {
+		t.Fatalf("recovered %d, %v", n, err)
+	}
+	for i := 0; i < 10; i++ {
+		if _, err := r2.Step(ctx); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(MinDelay)
+	}
+	if len(f.sender.sent) != 3 || f.sender.sent[0] != "a" || f.sender.sent[1] != "b" || f.sender.sent[2] != "c" {
+		t.Fatalf("sent %v, want each recipient once", f.sender.sent)
+	}
+	b, _ := f.st.GetBroadcast(ctx, id)
+	for _, rc := range b.Recipients {
+		if rc.Status != "sent" {
+			t.Errorf("%s = %s", rc.Name, rc.Status)
+		}
+	}
+}
+
 func TestThrottleContinuesAfterRestart(t *testing.T) {
 	f := newFixture(t)
 	f.conv(t, "whatsapp", "nadja")
