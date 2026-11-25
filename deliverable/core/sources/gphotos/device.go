@@ -152,8 +152,14 @@ func NeedsLocation(ctx context.Context, st *store.Store, limit int) ([]DevicePho
 // deviceMapPhotos are the phone's photos with a place for the Map that are not also Google Photos
 // photos (those show once, with their people): everyone's, or the ones linked to a person.
 func deviceMapPhotos(ctx context.Context, st *store.Store, personID int64, since int64, limit int) ([]PersonPhoto, error) {
-	where := `d.lat2 IS NOT NULL AND d.taken_ts >= ? AND NOT EXISTS (SELECT 1 FROM most_gphotos_photo g WHERE g.local_uri = d.uri)`
-	args := []any{since}
+	return deviceMapPhotosWhere(ctx, st, personID, since, "", nil, limit)
+}
+
+// deviceMapPhotosWhere is deviceMapPhotos narrowed by an extra clause (" AND …") and its arguments.
+func deviceMapPhotosWhere(ctx context.Context, st *store.Store, personID int64, since int64, extra string, extraArgs []any,
+	limit int) ([]PersonPhoto, error) {
+	where := `d.lat2 IS NOT NULL AND d.taken_ts >= ? AND NOT EXISTS (SELECT 1 FROM most_gphotos_photo g WHERE g.local_uri = d.uri)` + extra
+	args := append([]any{since}, extraArgs...)
 	if personID != 0 {
 		where += ` AND d.id IN (SELECT dp.photo_id FROM most_device_photo_person dp JOIN most_identity i ON i.network = dp.network AND i.native_id = dp.native_id
 			JOIN most_person_identity pi ON pi.identity_id = i.id WHERE pi.person_id = ? AND dp.state = 'accepted')`

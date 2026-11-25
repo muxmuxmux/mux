@@ -572,6 +572,9 @@ them and crop avatars from them.
   badge ("📷 34") instead of covering it (see [graph.md](graph.md#layers)), so the user sees where
   people live and the photos taken with them together. While Photos is on, a chip picks the
   time: **All time**, **Last 12 months** or **Last 5 years**.
+- The photos are counted per map cell in the core and only the cells in view (with a margin) are
+  sent, so the layer's first photos show in well under a second on a library of tens of thousands
+  of photos (see [graph.md](graph.md#layers)).
 - Tapping a group of photos on its own lists its photos in a sheet ("Vienna · 14 photos"), each
   opening the in-app viewer; a blob with a photo badge opens the combined sheet, People here and
   Photos here. A photo not on the phone is a card with its date, place and people.

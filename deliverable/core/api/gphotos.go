@@ -513,14 +513,39 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 
 	case "gphotos.map_photos":
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
-			Since    int64 `json:"since"`
+			PersonID int64  `json:"person_id"`
+			Since    int64  `json:"since"`
+			Cell     string `json:"cell"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
+		// One cell's photos, for the sheet a tap on a group of photos opens.
+		if p.Cell != "" {
+			list, total, err := gphotos.MapPhotosIn(c.ctx, c.Store, p.PersonID, p.Since, p.Cell, 300)
+			return map[string]any{"photos": list, "total": total}, ok, err
+		}
 		list, total, err := gphotos.MapPhotos(c.ctx, c.Store, p.PersonID, p.Since, 5000)
 		return map[string]any{"photos": list, "total": total}, ok, err
+
+	case "gphotos.map_cells":
+		// The Photos layer: per-cell counts in the viewport, at the zoom's grid (google-photos.md
+		// "Photos on the Map").
+		p, err := parse[struct {
+			PersonID int64   `json:"person_id"`
+			Since    int64   `json:"since"`
+			Zoom     int     `json:"zoom"`
+			South    float64 `json:"south"`
+			West     float64 `json:"west"`
+			North    float64 `json:"north"`
+			East     float64 `json:"east"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		cells, err := gphotos.MapCells(c.ctx, c.Store, gphotos.MapQuery{PersonID: p.PersonID, Since: p.Since, Zoom: p.Zoom,
+			South: p.South, West: p.West, North: p.North, East: p.East})
+		return map[string]any{"cells": cells}, ok, err
 
 	case "gphotos.faces_needed":
 		// People with a Google Photos name and no picture, with the phone photos still to try. The

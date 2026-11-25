@@ -1516,8 +1516,9 @@ while the app runs. A section with nothing to show is not there at all.
    events** and **Keep in touch** (see [graph.md](graph.md#on-the-profile)).
 4. **Photos**: the strip of photos with the person (see
    [google-photos.md](google-photos.md#photos-with-a-person)).
-5. **Places**: the places together, each with **On the map** (see
-   [graph.md](graph.md#from-google-photos)).
+5. **Places**: the places together, each with **On the map** and **Directions** (see
+   [graph.md](graph.md#from-google-photos) and [graph.md](graph.md#directions)). The address row
+   in About has **Directions** too; an inferred home's says "Approximate: city only".
 6. **Connections**: the connections graph (see [graph.md](graph.md#connections)) and **Shared
    groups**: the group threads the person takes part in, most recent first, the five newest with
    **See all**. Tapping one opens its channel view.

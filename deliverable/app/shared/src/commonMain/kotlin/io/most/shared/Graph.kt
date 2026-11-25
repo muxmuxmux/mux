@@ -373,6 +373,8 @@ fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null, incl
     onPhotoMap: ((String) -> Unit)? = null) {
     var facts by remember(personId) { mutableStateOf<List<GraphFact>>(emptyList()) }
     var why by remember { mutableStateOf<GraphFact?>(null) }
+    val maps = rememberMapsOpener()
+    var mapsNote by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(personId) {
         facts = runCatching { api.graphFacts(personId) }.getOrDefault(emptyList())
         api.client.events.collect {
@@ -402,14 +404,27 @@ fun GraphAbout(api: Api, personId: Long, onMap: ((String) -> Unit)? = null, incl
                         TextButton(onClick = { scope.launch { runCatching { api.graphPhotoHome(personId, f.text, false) } } }) { Text("Not right") }
                     }
                 }
-                if (f.predicate == "photo_place" && onPhotoMap != null) {
-                    // The Map with this person's photos there (google-photos.md "Photos on the Map").
-                    TextButton(onClick = { onPhotoMap(f.text.substringBefore(" · ")) }) { Text("On the map") }
-                } else if (onMap != null && (f.predicate == "lives_at" || f.predicate == "lives_in" || f.predicate == "photo_place")) {
-                    TextButton(onClick = { onMap(f.text.substringBefore(" · ")) }) { Text("On the map") }
+                val target = factTarget(f.predicate, f.text, "")
+                Column(horizontalAlignment = Alignment.End) {
+                    if (f.predicate == "photo_place" && onPhotoMap != null) {
+                        // The Map with this person's photos there (google-photos.md "Photos on the Map").
+                        TextButton(onClick = { onPhotoMap(f.text.substringBefore(" · ")) }) { Text("On the map") }
+                    } else if (onMap != null && (f.predicate == "lives_at" || f.predicate == "lives_in" || f.predicate == "photo_place")) {
+                        TextButton(onClick = { onMap(f.text.substringBefore(" · ")) }) { Text("On the map") }
+                    }
+                    // Directions in the phone's maps app (graph.md "Directions"); an inferred home is its city only.
+                    if (target != null) {
+                        TextButton(onClick = { mapsNote = maps.directions(target) }) { Text("Directions") }
+                        if (target.approximate) Text(ApproximateNote, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
+    }
+    mapsNote?.let { note ->
+        AlertDialog(onDismissRequest = { mapsNote = null }, confirmButton = { TextButton(onClick = { mapsNote = null }) { Text("OK") } },
+            text = { Text(note) })
     }
     why?.let { f ->
         val all = f.sources + f.others.flatMap { o -> o.sources.map { it.copy(note = "Says " + o.text) } }

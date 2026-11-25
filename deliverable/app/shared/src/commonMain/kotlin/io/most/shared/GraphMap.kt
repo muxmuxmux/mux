@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -165,8 +166,8 @@ val GeoCameraSaver: Saver<GeoCamera?, List<Double>> = Saver(
 @Composable
 fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (GeoCamera) -> Unit, modifier: Modifier = Modifier,
     onGlide: (GeoCamera) -> Unit = onCamera, hideLabels: Boolean = false, onPerson: (Long) -> Unit = {},
-    photos: List<GPhotosPersonPhoto> = emptyList(), exactHomes: Boolean = true,
-    onPhotos: (List<GPhotosPersonPhoto>) -> Unit = {}, onCombined: (GraphMapCluster, List<GPhotosPersonPhoto>) -> Unit = { _, _ -> },
+    photos: List<GPhotosMapCell> = emptyList(), exactHomes: Boolean = true,
+    onPhotos: (List<GPhotosMapCell>) -> Unit = {}, onCombined: (GraphMapCluster, List<GPhotosMapCell>) -> Unit = { _, _ -> },
     onCluster: (GraphMapCluster) -> Unit) {
     val services = rememberDeviceServices()
     val faces = remember { mutableStateMapOf<Long, ImageBitmap>() }
@@ -263,14 +264,15 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
         // rest group by screen cell, and from the spread zoom small groups open up.
         val thumbPx = with(density) { photoThumbDp(camera.zoom).dp.toPx() }
         val merged = remember(photos, placed, camera, w, h) {
-            val idx = ArrayList<Int>(); val px = ArrayList<Float>(); val py = ArrayList<Float>()
+            val idx = ArrayList<Int>(); val px = ArrayList<Float>(); val py = ArrayList<Float>(); val counts = ArrayList<Int>()
             for ((i, ph) in photos.withIndex()) {
                 val s = screenOf(ph.lat, ph.lon)
                 if (s.x < -thumbPx || s.y < -thumbPx || s.x > w + thumbPx || s.y > h + thumbPx) continue
-                idx.add(i); px.add(s.x); py.add(s.y)
+                idx.add(i); px.add(s.x); py.add(s.y); counts.add(ph.count.coerceAtLeast(1))
             }
             val sb = placed.blobs.indices.map { i -> ScreenBlob(placed.x[i], placed.y[i], (layouts[placed.blobs[i].key]?.second?.radius ?: 0f) * placed.scales[i]) }
-            val m = mergePhotos(sb, px.toFloatArray(), py.toFloatArray(), thumbPx, thumbPx * 1.3f, spread = camera.zoom >= PhotoSpreadZoom)
+            val m = mergePhotos(sb, px.toFloatArray(), py.toFloatArray(), thumbPx, thumbPx * 1.3f, spread = camera.zoom >= PhotoSpreadZoom,
+                counts = counts.toIntArray())
             // Back to indices into [photos].
             MergedPhotos(m.attached.map { l -> l.map { idx[it] } }, m.groups.map { g -> g.copy(members = g.members.map { idx[it] }) })
         }
@@ -374,14 +376,14 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
                         // A subtle shadow and a hairline edge in the surface colour, never a hard outline.
                         drawRoundRect(Color.Black.copy(alpha = 0.14f * alpha), tl + Offset(0f, 1.5f), sz, cr)
                         // A group of several shows a second card behind it: a stack.
-                        if (g.members.size > 1) drawRoundRect(surface.copy(alpha = 0.85f * alpha), tl + Offset(3f, -3f), sz, cr)
+                        if (g.count > 1) drawRoundRect(surface.copy(alpha = 0.85f * alpha), tl + Offset(3f, -3f), sz, cr)
                         val img = coverOf(g.members)
                         if (img != null) drawImage(img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),
                             dstOffset = IntOffset(tl.x.roundToInt(), tl.y.roundToInt()), dstSize = IntSize(thumbPx.roundToInt(), thumbPx.roundToInt()), alpha = alpha)
                         else drawRoundRect(placeholder.copy(alpha = alpha), tl, sz, cr)
                         drawRoundRect(surface.copy(alpha = 0.7f * alpha), tl, sz, cr, style = Stroke(width = 1f))
-                        if (g.members.size > 1) {
-                            val t = measurer.measure("${g.members.size}", TextStyle(color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold))
+                        if (g.count > 1) {
+                            val t = measurer.measure("${g.count}", TextStyle(color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold))
                             val pad = 3f
                             val bx = tl.x + thumbPx - t.size.width - pad * 2
                             val by = tl.y + thumbPx - t.size.height
@@ -448,7 +450,7 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
                         }
                         // A combined cluster: the photo-stack badge at the blob's lower right.
                         val att = merged.attached.getOrNull(i).orEmpty()
-                        if (att.isNotEmpty()) drawPhotoBadge(photoBadgeCenter(c.x, c.y, layout.radius * s), badgeHalf, att.size,
+                        if (att.isNotEmpty()) drawPhotoBadge(photoBadgeCenter(c.x, c.y, layout.radius * s), badgeHalf, att.sumOf { photos.getOrNull(it)?.count ?: 1 },
                             coverOf(att), surface, onSurface, placeholder, measurer, a)
                     }
                 }
@@ -557,16 +559,52 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     var photoRange by rememberSaveable { mutableStateOf(0) }
     var photoSheet by remember { mutableStateOf<List<GPhotosPersonPhoto>?>(null) }
     // A combined cluster's sheet.
+    // A tapped person's card, with Directions (graph.md "Directions"), and what the maps app said.
+    var personCard by remember { mutableStateOf<MapPersonCard?>(null) }
+    var mapsNote by remember { mutableStateOf<String?>(null) }
+    val maps = rememberMapsOpener()
     var combined by remember { mutableStateOf<Pair<GraphMapCluster, List<GPhotosPersonPhoto>>?>(null) }
     // The exact addresses question was answered (or dismissed) while the map is open.
     var askedExact by remember { mutableStateOf(false) }
-    val mapPhotos by androidx.compose.runtime.produceState(emptyList<GPhotosPersonPhoto>(), photosLayer, photoFilter, photoRange) {
-        value = if (!photosLayer) emptyList() else runCatching {
-            val back = PhotoRanges[photoRange].second
-            api.gphotosMapPhotos(photoFilter, if (back == 0L) 0L else nowMillis() - back).photos
-        }.getOrDefault(emptyList())
-    }
     val scope = rememberCoroutineScope()
+    // The Photos layer's cells for what is on screen (google-photos.md "Photos on the Map"): counted
+    // in the core for the viewport and a margin, read again as the map moves to new cells. A fresh
+    // load (turned on, another person or range) shows its progress until the first cells arrive.
+    var mapPhotos by remember { mutableStateOf<List<GPhotosMapCell>>(emptyList()) }
+    var photosLoading by remember { mutableStateOf(false) }
+    var photosError by remember { mutableStateOf<String?>(null) }
+    var loadedBase by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    val photoQuery = camera?.takeIf { photosLayer && mapSize.width > 0 }?.let { c ->
+        photoCellQuery(c, with(LocalDensity.current) { 256.dp.toPx().toDouble() }, mapSize.width.toDouble(), mapSize.height.toDouble(),
+            photoFilter, PhotoRanges[photoRange].second, nowMillis())
+    }
+    LaunchedEffect(photoQuery) {
+        val q = photoQuery
+        if (q == null) {
+            mapPhotos = emptyList(); photosLoading = false; photosError = null; loadedBase = null
+            return@LaunchedEffect
+        }
+        val fresh = loadedBase != q.base
+        if (fresh) { photosLoading = true; photosError = null; mapPhotos = emptyList() } else kotlinx.coroutines.delay(120)
+        try {
+            mapPhotos = api.gphotosMapCells(q)
+            loadedBase = q.base
+            photosError = null
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            if (fresh) photosError = "Couldn't load photos"
+        }
+        photosLoading = false
+    }
+    LaunchedEffect(photosError) { if (photosError != null) { kotlinx.coroutines.delay(4000); photosError = null } }
+    // A tapped group of photos: its photos are read from the core, then the sheet opens.
+    fun openPhotos(cells: List<GPhotosMapCell>, then: (List<GPhotosPersonPhoto>) -> Unit) {
+        val q = photoQuery ?: return
+        scope.launch {
+            try { then(api.gphotosCellPhotos(q.personId, q.since, cells)) }
+            catch (e: Exception) { e.rethrowCancellation(); photosError = "Couldn't load photos" }
+        }
+    }
     val reducedMotion = rememberReducedMotion()
     val tilePx = with(LocalDensity.current) { 256.dp.toPx().toDouble() }
     var moving by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -639,13 +677,14 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                     val exactHomes = !shareState.framing
                     WorldPeopleMap(api, d, cam, onCamera = { moving?.cancel(); heading = null; camera = it.capped() },
                         modifier = Modifier.fillMaxSize().onSizeChanged { mapSize = it }, onGlide = { moveTo(it) },
-                        hideLabels = shareState.namesHidden, onPerson = { onOpenProfile(it) },
+                        hideLabels = shareState.namesHidden, onPerson = { id -> d.people[id.toString()]?.let { personCard = mapPersonCard(it) } ?: onOpenProfile(id) },
                         photos = if (photosLayer && !shareState.framing) mapPhotos else emptyList(),
                         exactHomes = exactHomes,
-                        onPhotos = { photoSheet = it }, onCombined = { c, ps -> combined = c to ps }) { c ->
+                        onPhotos = { cells -> openPhotos(cells) { photoSheet = it } },
+                        onCombined = { c, cells -> openPhotos(cells) { combined = c to it } }) { c ->
                         val points = c.people.mapNotNull { d.people[it.toString()] }.filter { it.lat != 0.0 || it.lon != 0.0 }.map { it.mapPoint(exactHomes) }
                         when (val t = clusterTap(c.people, points, cam, tilePx, mapSize.width.toDouble(), mapSize.height.toDouble())) {
-                            is ClusterTap.Person -> onOpenProfile(t.personId)
+                            is ClusterTap.Person -> d.people[t.personId.toString()]?.let { personCard = mapPersonCard(it) } ?: onOpenProfile(t.personId)
                             ClusterTap.Sheet -> sheet = c
                             is ClusterTap.Zoom -> moveTo(t.camera)
                         }
@@ -675,7 +714,9 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                             onClick = { photoRange = (photoRange + 1) % PhotoRanges.size }, label = { Text(PhotoRanges[photoRange].first) })
                     }
                     // Live positions, never inside a shared picture (location-sharing.md "On the Map").
-                    if (!shareState.framing) LiveRingsOverlay(api, live, cam, onPerson = { onOpenProfile(it) })
+                    if (!shareState.framing) LiveRingsOverlay(api, live, cam, onPerson = { id ->
+                        live.firstOrNull { it.personId == id }?.let { personCard = livePersonCard(it, nowMillis()) } ?: onOpenProfile(id)
+                    })
                     if (d.bands["country"].isNullOrEmpty()) {
                         Text("Nobody on the map yet: people appear here from the addresses on your phone contacts.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface,
@@ -712,16 +753,52 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                         },
                         onZoom = { dir -> zoomBy(dir) },
                         onShare = { searchOpen = false; shareState.start() },
-                        photosOn = photosLayer,
+                        photosOn = photosLayer, photosLoading = photosLoading,
                         onPhotos = {
                             val on = !photosLayer
                             photosChoice = on
+                            // The progress shows at once, before the first request is even sent.
+                            if (on) { photosLoading = true; photosError = null }
                             scope.launch { runCatching { api.graphSetMapPhotos(on) } }
                         })
+                    // A fresh photo load: a thin progress line along the top of the map.
+                    if (photosLoading && !shareState.framing) androidx.compose.material3.LinearProgressIndicator(
+                        Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp))
+                    photosError?.let { msg ->
+                        Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                                .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp))
+                    }
                     ShareFraming(shareState, shareLayer, "most map", attribution = ShareBrand.MapAttribution, onError = { error = it })
                 }
             }
         }
+    }
+    personCard?.let { pc ->
+        ModalBottomSheet(onDismissRequest = { personCard = null }) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(pc.name, "", pc.avatar, api, size = 48)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(pc.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (pc.line.isNotBlank()) Text(pc.line, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (pc.target.approximate) Text(ApproximateNote, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { mapsNote = maps.directions(pc.target) }) { Text("Directions") }
+                    OutlinedButton(onClick = { mapsNote = maps.show(pc.target) }) { Text("Open in maps") }
+                    TextButton(onClick = { personCard = null; onOpenProfile(pc.personId) }) { Text("Profile") }
+                }
+            }
+        }
+    }
+    mapsNote?.let { note ->
+        androidx.compose.material3.AlertDialog(onDismissRequest = { mapsNote = null },
+            confirmButton = { TextButton(onClick = { mapsNote = null }) { Text("OK") } }, text = { Text(note) })
     }
     // Exact addresses are asked about once (graph.md "Asked once").
     val dd = data
@@ -771,6 +848,8 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        // Directions to where they live (graph.md "Directions").
+                        TextButton(onClick = { mapsNote = maps.directions(mapPersonTarget(p)) }) { Text("Directions") }
                     }
                 }
                 Text("Photos here", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
@@ -821,6 +900,8 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        // Directions to where they live (graph.md "Directions").
+                        TextButton(onClick = { mapsNote = maps.directions(mapPersonTarget(p)) }) { Text("Directions") }
                     }
                 }
                 item { Spacer(Modifier.padding(16.dp)) }
@@ -832,12 +913,16 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
 /** The map's floating controls, bottom right: search, my location, zoom in, zoom out, share. */
 @Composable
 fun MapControls(zoom: Double, modifier: Modifier, onSearch: () -> Unit, onMyLocation: () -> Unit, onZoom: (Int) -> Unit,
-    onShare: (() -> Unit)? = null, photosOn: Boolean = false, onPhotos: (() -> Unit)? = null) {
+    onShare: (() -> Unit)? = null, photosOn: Boolean = false, onPhotos: (() -> Unit)? = null, photosLoading: Boolean = false) {
     val state = zoomControls(zoom)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
         // Photos, on top of the stack: tinted while on (graph.md "Layers").
-        if (onPhotos != null) MapControlButton(if (photosOn) "Photos on" else "Photos off", enabled = true, onClick = onPhotos,
-            selected = photosOn) { Icon(Glyphs.Gallery, null, Modifier.size(22.dp)) }
+        if (onPhotos != null) Box(contentAlignment = Alignment.Center) {
+            MapControlButton(if (photosLoading) "Photos loading" else if (photosOn) "Photos on" else "Photos off", enabled = true,
+                onClick = onPhotos, selected = photosOn) { Icon(Glyphs.Gallery, null, Modifier.size(22.dp)) }
+            // Loading: a progress ring around the button until the first photos are drawn.
+            if (photosLoading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(48.dp), strokeWidth = 2.5.dp)
+        }
         MapControlButton("Search places", enabled = true, onClick = onSearch) { Icon(Glyphs.Search, null, Modifier.size(22.dp)) }
         MapControlButton("My location", enabled = true, onClick = onMyLocation) { Icon(Glyphs.Place, null, Modifier.size(22.dp)) }
         MapControlButton("Zoom in", enabled = state.canZoomIn, onClick = { onZoom(1) }) { Text("+", fontSize = 22.sp) }
