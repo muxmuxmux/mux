@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-incoming-calls-2qb3
+statement: When a call rings, the Android app checks whether the network's own app is installed.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-incoming-calls
+  quote: 'When a call rings (see [chat-networks.md](chat-networks.md#incoming-calls-p1)), the app checks whether the network''s own app is installed:'

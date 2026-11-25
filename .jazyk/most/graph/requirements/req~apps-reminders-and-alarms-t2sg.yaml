@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-reminders-and-alarms-t2sg
+statement: The same exact-alarm mechanism serves the core's other exact schedules.
+entities:
+- ent:android-app
+- ent:core
+sources:
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: The same mechanism serves the core's other exact schedules.

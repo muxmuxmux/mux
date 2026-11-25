@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: views.md
   section: /views/hub-list
-  quote: '- It shows one row per thread, sorted by last activity.'
+  quote: It shows one row per thread.

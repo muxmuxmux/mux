@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-incoming-calls-v832
+statement: The CallStyle incoming-call notification is given a full-screen intent, or a foreground service tied to the call, as Android requires.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-incoming-calls
+  quote: '**Full-screen intents:** a CallStyle notification needs a full-screen intent, or a foreground service tied to the call.'

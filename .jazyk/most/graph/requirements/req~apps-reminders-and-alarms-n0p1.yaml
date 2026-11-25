@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-reminders-and-alarms-n0p1
+statement: The alarm is set for an absolute time, so a time zone change does not move it.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: The alarm is set for an absolute time, so a time zone change does not move it.

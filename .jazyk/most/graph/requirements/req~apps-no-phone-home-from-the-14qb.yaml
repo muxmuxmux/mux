@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-no-phone-home-from-the-14qb
+statement: ML Kit's data-transport upload is disabled, and ML Kit's init provider and component discovery register only ML Kit's local components.
+entities:
+- ent:translation
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/no-phone-home-from-the-libraries
+  quote: |-
+    ML Kit's data-transport upload is disabled (see below). Its init provider and component discovery
+      only register ML Kit's local components.

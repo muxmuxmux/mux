@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-r2j8
+statement: The foreground service reads the network icon setting when it starts and follows a change at once; a notification already shown keeps its badge until posted again.
+entities:
+- ent:foreground-service
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: The service reads the setting when it starts, so notifications posted after a boot follow it before the app is opened, and follows a change at once; a notification already shown keeps its badge until it is posted again.

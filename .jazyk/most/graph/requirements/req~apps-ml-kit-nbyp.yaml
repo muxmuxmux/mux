@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-ml-kit-nbyp
+statement: Language ID's model ships inside the app.
+entities:
+- ent:translation
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/ml-kit
+  quote: |-
+    Language ID's model ships inside the app; each translation
+      model, about 30 MB, is downloaded from Google on the user's tap.

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-translation-three-engines-tms5
+statement: On the Galaxy S23, Gemini Nano is expected to be unavailable (ML Kit GenAI lists Samsung phones from the Galaxy S25) and translation skips it.
+entities:
+- ent:translation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
+  quote: |-
+    ML Kit GenAI lists Samsung phones from the Galaxy S25, so on
+       the Galaxy S23 it is expected to be unavailable and is skipped.

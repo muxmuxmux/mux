@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-opus-mt-jwxc
+statement: Mongolian written in Latin letters is transliterated to Cyrillic before translation by a rule-based transliterator with a small chat-slang dictionary, in Kotlin on the device.
+entities:
+- ent:translation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/opus-mt
+  quote: |-
+    Mongolian written in Latin letters is transliterated to Cyrillic first by a rule-based
+      transliterator with a small chat-slang dictionary, in Kotlin on the device (see
+      [views.md](views.md#mongolian-in-latin-letters)).

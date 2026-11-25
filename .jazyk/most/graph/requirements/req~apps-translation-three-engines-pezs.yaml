@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-translation-three-engines-pezs
+statement: The second translation engine is ML Kit on-device Translation (`com.google.mlkit:translate`), used when it covers both languages of the pair.
+entities:
+- ent:translation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
+  quote: '**ML Kit on-device Translation** (`com.google.mlkit:translate`), when it covers both languages.'

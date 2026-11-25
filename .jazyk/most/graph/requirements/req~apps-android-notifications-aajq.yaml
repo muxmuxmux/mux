@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-aajq
+statement: A notification picture is a downscaled copy (at most 1024 pixels on its long side) of the stored file, kept in the app's cache and shared read-only with System UI through the app's FileProvider.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: The picture is a downscaled copy (at most 1024 pixels on its long side) of the stored file, kept in the app's cache and shared with System UI through the app's FileProvider, read-only.

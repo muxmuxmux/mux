@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-9aye
+statement: The wake policy input "Notification channels off" on Android is each `msg2_<network>` and `msg2_<account>` channel with importance none, plus `areNotificationsEnabled`; it does not apply on macOS.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: '| Notification channels off | Each `msg2_<network>` and `msg2_<account>` channel with importance none, and `areNotificationsEnabled` | Not applicable |'

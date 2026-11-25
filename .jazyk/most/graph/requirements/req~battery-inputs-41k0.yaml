@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-41k0
+statement: The wake policy input "App open" comes from `app.visible` on both Android and macOS.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: '| App open | `app.visible` | `app.visible` |'

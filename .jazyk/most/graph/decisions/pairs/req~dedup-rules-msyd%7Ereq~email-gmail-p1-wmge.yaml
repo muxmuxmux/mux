@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:dedup-rules-msyd~req:email-gmail-p1-wmge
-verdict: consistent
-statements:
-  req:dedup-rules-msyd: 716b0304497cffed
-  req:email-gmail-p1-wmge: 531637b7b70f8a03

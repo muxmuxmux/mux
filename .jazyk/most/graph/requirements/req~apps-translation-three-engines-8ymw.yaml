@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-translation-three-engines-8ymw
+statement: The engine that made a translation is stored with the translation.
+entities:
+- ent:translation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
+  quote: The engine that made a translation is stored with it and shown in the message's **Info**.

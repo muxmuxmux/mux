@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-translation-three-engines-bx11
+statement: The third translation engine is OPUS-MT (Helsinki-NLP, Apache-2.0) for Mongolian, using `opus-mt-mul-en` for Mongolian → English and `opus-mt-en-mul` with target token `>>mon<<` for English → Mongolian.
+entities:
+- ent:translation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
+  quote: |-
+    **OPUS-MT** (Helsinki-NLP, Apache-2.0) for Mongolian, which ML Kit lacks: `opus-mt-mul-en` for
+       Mongolian → English and `opus-mt-en-mul` (target token `>>mon<<`) for English → Mongolian.

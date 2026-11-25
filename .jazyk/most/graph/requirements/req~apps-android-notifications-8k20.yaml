@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-8k20
+statement: With colour icons on, the notification badge is the colour icon; with one-colour icons or the generic glyph, it is the dark glyph in a light grey circle; the badge has a thin transparent ring separating it from the picture.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: 'With colour icons on, the badge is the colour icon: the brand''s mark on its brand colour, gradient or white, as in the app. With one-colour icons, or for the generic glyph, it is the dark glyph in a light grey circle. The badge has a thin transparent ring separating it from the picture.'

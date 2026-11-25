@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-the-ui-s-reads-psdb
+statement: Search (hub search and the other search fields), people included, reads through the same read-only pool, so it never waits for a people recomputation, a reply bank write or any other writer.
+entities:
+- ent:store
+- ent:core
+- ent:people
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/the-ui-s-reads
+  quote: |-
+    reads through
+      the same read-only pool, people included, so it never waits for a people recomputation, a reply
+      bank write or any other writer.

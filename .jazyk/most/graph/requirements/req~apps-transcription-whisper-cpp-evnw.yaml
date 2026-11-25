@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-transcription-whisper-cpp-evnw
+statement: whisper.cpp transcription quality is good for English, usable for Slovak (small clearly better than base), and weak for Mongolian, with rough transcripts expected.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/transcription-whisper-cpp
+  quote: '| whisper.cpp (multilingual base or small) | Yes, good | Yes; small is clearly better than base | Yes, but weak: expect rough transcripts |'

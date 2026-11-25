@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-fs8g
+statement: Copy starts `CopyCodeActivity`, a translucent activity with no UI that copies the code with `ClipDescription.EXTRA_IS_SENSITIVE`, withdraws the notification and finishes, collapsing the shade.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: '**Copy** starts `CopyCodeActivity`, a translucent activity with no UI. It copies the code with `ClipDescription.EXTRA_IS_SENSITIVE`, withdraws the notification and finishes. Starting an activity collapses the shade, so the user is back in the app they were signing in to; a broadcast would leave the shade open.'

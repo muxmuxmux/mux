@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-timers-and-wake-ups-a900
+statement: Exact schedules are never deferred by the wake policy.
+entities:
+- ent:wake-policy
+- ent:core
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: Exact schedules are never deferred.

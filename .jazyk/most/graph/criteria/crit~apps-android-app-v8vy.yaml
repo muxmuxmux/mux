@@ -9,3 +9,4 @@ provenance:
     from:
     - req:apps-android-app-jhg3
     reasoning: One observable notification exercising style, inline reply and per-source channel.
+stale: true

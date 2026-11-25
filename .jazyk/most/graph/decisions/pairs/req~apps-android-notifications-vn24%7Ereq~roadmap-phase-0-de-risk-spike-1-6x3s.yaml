@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:apps-android-notifications-vn24~req:roadmap-phase-0-de-risk-spike-1-6x3s
+verdict: consistent
+statements:
+  req:apps-android-notifications-vn24: c87dd629d915e3cc
+  req:roadmap-phase-0-de-risk-spike-1-6x3s: e14e5867056a550b

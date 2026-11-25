@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-timers-and-wake-ups-5mcw
+statement: The core reports its next due time as `timers.next`; a stretched keepalive may use an inexact alarm.
+entities:
+- ent:core
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: |-
+    The core's next due time is what it reports as `timers.next`; a
+      stretched keepalive may use an inexact alarm

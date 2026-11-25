@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-2ky3
+statement: The core records when the screen went off and the last unlock itself, from the changes and reasons of the `device.state` reports.
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: |-
+    The core records when the screen went off and the last unlock itself, from the reports' changes and
+    reasons.

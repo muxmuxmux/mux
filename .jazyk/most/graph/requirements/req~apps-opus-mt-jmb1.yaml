@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-opus-mt-jmb1
+statement: Every OPUS-MT translation is labelled "Low-quality translation (OPUS-MT)" in the bubble and in the translate-and-send preview.
+entities:
+- ent:translation
+- ent:ui
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/opus-mt
+  quote: |-
+    Every OPUS-MT translation is labelled "Low-quality translation (OPUS-MT)" in the bubble
+      and in the translate-and-send preview.

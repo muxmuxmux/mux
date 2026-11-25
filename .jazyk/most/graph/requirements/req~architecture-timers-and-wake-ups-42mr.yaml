@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-timers-and-wake-ups-42mr
+statement: Polls run only when the core is awake anyway (while the app is open, at a keepalive pass the wake policy allows, or when the device wakes); a poll that came due while the phone slept runs at the next of these.
+entities:
+- ent:core
+- ent:wake-policy
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: |-
+    They run when the
+      core is awake anyway: while the app is open, at a keepalive pass the wake policy allows, or when
+      the device wakes. A poll that came due while the phone slept runs at the next of these.

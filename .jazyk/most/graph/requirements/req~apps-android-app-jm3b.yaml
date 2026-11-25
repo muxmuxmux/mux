@@ -1,10 +1,9 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:apps-android-app-jm3b
-statement: The Android app asks for a battery-optimization exemption during onboarding and offers the connection doctor.
+statement: The Android app asks for a battery-optimization exemption during onboarding and shows any failing background check inline on Accounts.
 entities:
 - ent:android-app
-- ent:connection-doctor
 edges:
 - a: ent:android-app
   b: ent:connection-doctor
@@ -12,4 +11,4 @@ edges:
 sources:
 - doc: apps.md
   section: /apps/android-app
-  quote: The app asks for a battery-optimization exemption during onboarding and shows any failing
+  quote: The app asks for a battery-optimization exemption during onboarding and shows any failing background check inline on Accounts

@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-opus-mt-rt3v
+statement: ONNX Runtime is the one runtime used for OPUS-MT because it serves both directions, while CTranslate2 conversions exist only for `mul-en` (the published `en-mul` one has no weights).
+entities:
+- ent:translation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/opus-mt
+  quote: |-
+    CTranslate2 conversions exist only for `mul-en` (and the
+      published `en-mul` one has no weights), so ONNX Runtime is the one runtime that serves both
+      directions.

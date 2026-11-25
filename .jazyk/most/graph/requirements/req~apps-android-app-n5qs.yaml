@@ -1,7 +1,7 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:apps-android-app-n5qs
-statement: The APK ships `libc++_shared.so` in `jniLibs/arm64-v8a`.
+statement: The C++ runtime is linked statically into `libmost.so`, so the APK ships no `libc++_shared.so`.
 entities:
 - ent:android-app
 sources:

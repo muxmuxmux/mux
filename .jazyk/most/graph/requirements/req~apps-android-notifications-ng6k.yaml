@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-ng6k
+statement: Global's notifications carry Global's name and colour while the user has a custom profile; without one they look as before profiles.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: Global's notifications carry Global's name and colour in the same way while the user has a custom profile; without one they look as before profiles.

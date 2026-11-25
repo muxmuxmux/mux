@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-incoming-calls-swbm
+statement: For Telegram, "Open in …" targets package `org.telegram.messenger` with the deep link `tg://openmessage?user_id=<id>` [unverified].
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-incoming-calls
+  quote: '| Telegram | `org.telegram.messenger` | `tg://openmessage?user_id=<id>` **[unverified]** |'

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-gm2s
+statement: 'In a notification, a voice note shows "Voice message", a file shows "File: <name>", and an unreadable picture falls back to its text label.'
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: 'A voice note shows "Voice message" and a file shows "File: <name>". If a picture cannot be read, the message shows its text label instead.'

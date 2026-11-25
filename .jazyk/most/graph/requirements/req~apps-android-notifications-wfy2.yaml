@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-wfy2
+statement: The core decides which messages notify, the same way for every delivery path.
+entities:
+- ent:core
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: The core decides which messages notify, the same way for every delivery path

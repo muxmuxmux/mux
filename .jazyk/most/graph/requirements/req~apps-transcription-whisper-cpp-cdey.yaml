@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-transcription-whisper-cpp-cdey
+statement: The voice note's stored media (Opus in Ogg, AAC or AMR) is decoded with the platform's media decoders to 16 kHz mono PCM, then transcribed in one pass on a background thread.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/transcription-whisper-cpp
+  quote: The voice note's stored media (Opus in Ogg, AAC or AMR, depending on the network) is decoded with the platform's media decoders to 16 kHz mono PCM, then transcribed in one pass on a background thread.

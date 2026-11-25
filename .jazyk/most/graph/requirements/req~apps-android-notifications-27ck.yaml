@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-27ck
+statement: Every message notification has a public version for a secure lock screen that names only the network and the number of new messages, with no sender, text or picture.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: '**Lock screen:** every message notification has a public version for a secure lock screen that hides sensitive content. It names only the network and the number of new messages, with no sender, text or picture; Android''s lock-screen settings decide which version is shown.'

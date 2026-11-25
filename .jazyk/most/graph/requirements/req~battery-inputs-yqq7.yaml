@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-yqq7
+statement: The wake policy inputs "Charging, battery level" come from `BatteryManager.isCharging` and `BATTERY_PROPERTY_CAPACITY` on Android and from the IOKit power source on macOS.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: '| Charging, battery level | `BatteryManager.isCharging`, `BATTERY_PROPERTY_CAPACITY` | IOKit power source |'

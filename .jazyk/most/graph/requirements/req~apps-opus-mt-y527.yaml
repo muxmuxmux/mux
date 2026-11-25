@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-opus-mt-y527
+statement: For each translation direction, most uses the best Apache-2.0 or CC-BY model by Tatoeba BLEU that exists in a format a phone can run.
+entities:
+- ent:translation
+- ent:most
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/opus-mt
+  quote: |-
+    Why these models: per direction, the best Apache-2.0 or CC-BY model by Tatoeba BLEU that exists in
+      a format a phone can run.

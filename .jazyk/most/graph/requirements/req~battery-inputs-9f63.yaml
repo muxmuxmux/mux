@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-9f63
+statement: After a core start, the screen-off time counts from the start and the last unlock is unknown until the next unlock.
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: |-
+    After a core start, the screen-off time counts from the start and the last unlock is
+    unknown until the next one.

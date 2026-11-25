@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-2n17
+statement: The wake policy input "Quiet hours" is the notification quiet hours, on both Android and macOS.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: '| Quiet hours | The notification quiet hours (see [chat-networks.md](chat-networks.md#profiles-and-notifications)) | Same |'

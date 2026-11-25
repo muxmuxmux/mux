@@ -12,6 +12,4 @@ edges:
 sources:
 - doc: views.md
   section: /views/hub-list
-  quote: |-
-    - Upcoming events and meetings for today and the next 24 hours also show in a pinned **Agenda** strip
-      at the top of the hub.
+  quote: There is no agenda view.

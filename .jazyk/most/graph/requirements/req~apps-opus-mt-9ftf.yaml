@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-opus-mt-9ftf
+statement: For Mongolian → English, most uses `opus-mt-mul-en`, which scores 13.5 against 4.2 for the dedicated `mon-eng` model.
+entities:
+- ent:translation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/opus-mt
+  quote: |-
+    For Mongolian → English, `opus-mt-mul-en` scores 13.5 against 4.2 for the
+      dedicated `mon-eng` model.

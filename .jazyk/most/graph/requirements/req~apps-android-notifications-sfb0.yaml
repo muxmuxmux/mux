@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-sfb0
+statement: The Reply action's choices are the learned suggestions that clear the confidence threshold, at most 5.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: Its choices are the learned suggestions that clear the confidence threshold, at most 5.

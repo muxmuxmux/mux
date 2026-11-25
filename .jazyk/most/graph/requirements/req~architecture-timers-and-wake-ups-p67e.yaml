@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-timers-and-wake-ups-p67e
+statement: Each wake-up is recorded in an in-memory history that Settings → Battery & background shows.
+entities:
+- ent:core
+- ent:ui
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: |-
+    Each wake-up is recorded in an in-memory
+      history that Settings → Battery & background shows.

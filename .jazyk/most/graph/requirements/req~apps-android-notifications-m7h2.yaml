@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-m7h2
+statement: Each custom profile's notifications stack under their own summary titled with the profile's name; Global's stack as before.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: Each custom profile's notifications stack under their own **summary**, titled with the profile's name; Global's stack as before.

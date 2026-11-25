@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-reminders-and-alarms-mq4w
+statement: When the clock is set (`TIME_SET`) or the time zone changes, the Android app asks the core to fire what is now due and sets the alarm again for the core's next due time.
+entities:
+- ent:android-app
+- ent:core
+sources:
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: When the clock is set (`TIME_SET`) or the time zone changes, the app asks the core to fire what is now due and sets the alarm again for the core's next due time.

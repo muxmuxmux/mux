@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-9mx1
+statement: Email thread notifications show the sender's picture in the icon slot, never the app's icon, and otherwise behave as for a chat.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: As conversations, they show the sender's picture in the icon slot, never the app's icon. Everything else stays as for a chat.

@@ -1,0 +1,14 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-timers-and-wake-ups-yxjq
+statement: The wake policy decides how often the connection keepalive wakes the phone, from 60 s up to a cap of 10 minutes, and whether polls run at keepalive passes, depending on the screen, the last unlock, Do Not Disturb, night, Battery Saver, charging and muted networks.
+entities:
+- ent:wake-policy
+- ent:core
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: |-
+    decided by the wake policy (see [battery.md](battery.md)): from 60 s up to a cap of 10 minutes,
+      depending on the screen, the last unlock, Do Not Disturb, night, Battery Saver, charging and
+      muted networks.

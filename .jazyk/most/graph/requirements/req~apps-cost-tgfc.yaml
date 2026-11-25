@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-cost-tgfc
+statement: While an OPUS-MT model is loaded it uses about 250 MB of memory, and it is released after a few minutes without use.
+entities:
+- ent:translation
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/cost
+  quote: |-
+    While a model is loaded it uses
+      about 250 MB of memory; it is released after a few minutes without use.

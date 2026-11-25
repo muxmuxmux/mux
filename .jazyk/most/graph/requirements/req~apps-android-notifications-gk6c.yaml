@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-gk6c
+statement: The notification Reply action sends the inline-typed text only when the user taps send; nothing is ever sent automatically.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: '**Reply** sends the text the user typed inline, only when the user taps send. Nothing is ever sent automatically.'

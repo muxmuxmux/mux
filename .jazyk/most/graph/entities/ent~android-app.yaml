@@ -4,3 +4,10 @@ id: ent:android-app
 name: Android App
 definition: The most app on Android, running the core in a foreground service.
 parent: ent:most
+mentions:
+- doc: apps.md
+  section: /apps/android-app
+  quote: The app asks for a battery-optimization exemption during onboarding and shows any failing
+- doc: apps.md
+  section: /apps/android-app
+  quote: Notifications use MessagingStyle, one notification per conversation

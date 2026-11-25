@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-translation-three-engines-y6kb
+statement: Gemini Nano runs in Android's AICore on the device, and `most` never calls a cloud model for translation.
+entities:
+- ent:translation
+- ent:most
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
+  quote: |-
+    It runs in Android's AICore on the device;
+       `most` never calls a cloud model.

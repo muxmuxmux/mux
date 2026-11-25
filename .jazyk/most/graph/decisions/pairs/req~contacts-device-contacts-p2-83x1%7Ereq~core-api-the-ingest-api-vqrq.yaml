@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:contacts-device-contacts-p2-83x1~req:core-api-the-ingest-api-vqrq
-verdict: consistent
-statements:
-  req:contacts-device-contacts-p2-83x1: a737f30aec80c408
-  req:core-api-the-ingest-api-vqrq: f009a618ae8a7663

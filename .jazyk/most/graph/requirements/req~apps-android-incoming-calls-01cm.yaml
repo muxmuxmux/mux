@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-incoming-calls-01cm
+statement: The incoming-call notification is withdrawn after 60 seconds, or when a missed-call or ended item arrives in that conversation.
+entities:
+- ent:android-app
+- ent:conversation
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-incoming-calls
+  quote: The notification is withdrawn after 60 seconds, or when a missed-call or ended item arrives in that conversation.

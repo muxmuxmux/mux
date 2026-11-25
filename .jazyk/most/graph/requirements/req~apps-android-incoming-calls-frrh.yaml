@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-incoming-calls-frrh
+statement: '"Open in …" deep-links to the caller''s chat in the native app, and falls back to opening the app.'
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-incoming-calls
+  quote: '"Open in …" deep-links to the caller''s chat in the native app, and falls back to opening the app:'

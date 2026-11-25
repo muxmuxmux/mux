@@ -9,3 +9,4 @@ provenance:
     from:
     - req:apps-android-app-jhg3
     reasoning: Covers one channel per source as a distinct outcome.
+stale: true

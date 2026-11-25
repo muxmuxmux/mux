@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-the-policy-j6b0
+statement: The wake policy is a table of rules applied in the order listed.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/the-policy
+  quote: |-
+    It is a table
+    of rules, applied in this order.

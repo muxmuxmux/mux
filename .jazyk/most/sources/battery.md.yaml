@@ -369,11 +369,23 @@ coverage:
     state: covered
     note: Opening sentence (wake-ups cost battery) is motivation; req:battery-axc2 (wake policy in core), req:battery-29pa (policy decides per kind with reason), req:battery-zt84 (Settings screen shows policy).
     claimedBy: g4
+  /battery/inputs:
+    state: covered
+    note: 'Lead-in: req:battery-inputs-2j3g. Table rows: 41k0, z2st, y0y3, 6p4c, x79x, yqq7, 8kn1, mqxk, 9aye, 83kf, 2n17, kq56. Closing paragraph: 2ky3, 9f63. Table header and separator lines state nothing beyond the rows.'
+    claimedBy: g10
   /battery/kinds-of-wake-up:
     state: covered
     note: req:battery-kinds-of-wake-up-0dpe (three kinds), -ga91 (exact schedules), -dy9c (connection check), -wmtp (polls).
     claimedBy: g4
+  /battery/settings:
+    state: covered
+    note: 'Preference scope: req:battery-settings-g7vq; Wake-ups slider: pznq; Instant: ttrk; Balanced: vjz7; Battery saver: c61v; Longest interval: zvrw; Night: ya1z; Keep nearby features: 0af3 (its continuation line is only a cross-reference link).'
+    claimedBy: g10
   /battery/the-cap:
     state: covered
     note: req:battery-the-cap-7nyw (10-minute cap or lower Longest interval), req:battery-the-cap-7xqs (dropped connection catches up within cap).
     claimedBy: g4
+  /battery/the-policy:
+    state: covered
+    note: 'Evaluation triggers: req:battery-the-policy-z8ns; ordered rule table: req:battery-the-policy-j6b0. The rules themselves live in the child sections.'
+    claimedBy: g10

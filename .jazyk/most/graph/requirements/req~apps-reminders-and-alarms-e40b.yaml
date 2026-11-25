@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-reminders-and-alarms-e40b
+statement: The Android app sets an exact alarm for the next due time with `AlarmManager.setExactAndAllowWhileIdle`, which wakes the service in Doze, and the service then asks the core to fire what is due.
+entities:
+- ent:android-app
+- ent:foreground-service
+- ent:core
+sources:
+- doc: apps.md
+  section: /apps/android-app/reminders-and-alarms-android
+  quote: The app sets an exact alarm for it with `AlarmManager.setExactAndAllowWhileIdle`, which wakes the service in Doze; the service then asks the core to fire what is due.

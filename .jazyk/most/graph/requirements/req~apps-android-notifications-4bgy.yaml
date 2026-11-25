@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-4bgy
+statement: A notification's small icon is the network's monochrome glyph, the same mark the app uses everywhere, and the header keeps the app name.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: '**Network icon:** the notification''s small icon, shown in the status bar and the notification header, is the network''s monochrome glyph, the same mark the app uses everywhere (envelope for email, the WhatsApp bubble for WhatsApp). The header keeps the app name.'

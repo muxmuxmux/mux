@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-incoming-calls-407h
+statement: For a group call, "Open in …" opens the native app itself, since none of these apps has a public deep link to a group chat by its id.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-incoming-calls
+  quote: A group call opens the native app itself, because none of these apps has a public deep link to a group chat by its id.

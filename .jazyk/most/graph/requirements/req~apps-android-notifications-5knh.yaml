@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-5knh
+statement: Tapping a message, reminder or call notification opens its conversation on top of whatever most shows, whether most was open, in the background or not running, and tapping again does not open a second copy.
+entities:
+- ent:android-app
+- ent:conversation
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: '**Tapping** a message, reminder or call notification opens its conversation on top of whatever `most` shows, whether `most` was open, in the background or not running; tapping it again does not open a second copy.'

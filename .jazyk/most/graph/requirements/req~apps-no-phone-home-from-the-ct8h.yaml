@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-no-phone-home-from-the-ct8h
+statement: The GenAI Prompt API (Gemini Nano) adds no components of its own to the manifest and talks only to Android's AICore service on the device.
+entities:
+- ent:translation
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/no-phone-home-from-the-libraries
+  quote: |-
+    The GenAI Prompt API (Gemini Nano) adds no components of its own; it talks to Android's AICore
+      service on the device.

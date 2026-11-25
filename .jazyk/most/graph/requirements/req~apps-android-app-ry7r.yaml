@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-app-ry7r
+statement: Legacy and round launcher PNGs come from the `most-icon` PNGs, for launchers without adaptive icons.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app
+  quote: Legacy and round launcher PNGs come from the `most-icon` PNGs, for launchers without adaptive icons.

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-zt69
+statement: Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, LINE, Google Chat, each email source) has its own notification channel, so its sound and importance are set per source in Android's settings.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: Each source (WhatsApp, Telegram, Messenger, Instagram, Google Messages, Signal, LINE, Google Chat, each email source) has its own notification channel, so its sound and importance are set in Android's settings per source.

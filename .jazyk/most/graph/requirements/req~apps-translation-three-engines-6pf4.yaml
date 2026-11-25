@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-translation-three-engines-6pf4
+statement: Translation uses up to three on-device engines and, for each source and target language pair, uses the first engine in order that can translate that pair.
+entities:
+- ent:translation
+- ent:most
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair
+  quote: |-
+    Translation uses up to three on-device engines. For each source and target pair the first one that
+    can do it is used:

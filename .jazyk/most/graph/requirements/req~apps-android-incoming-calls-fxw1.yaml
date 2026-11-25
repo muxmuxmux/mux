@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-incoming-calls-fxw1
+statement: When the network's own app is not installed, the Android app rings a CallStyle incoming-call notification on the "Calls" channel showing the caller's name and picture.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-incoming-calls
+  quote: '**Not installed:** a CallStyle incoming-call notification rings on the "Calls" channel, with the caller''s name and picture.'

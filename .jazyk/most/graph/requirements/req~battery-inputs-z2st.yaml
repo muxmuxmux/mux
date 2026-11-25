@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-z2st
+statement: The wake policy input "Screen on, and since when it is off" comes from `ACTION_SCREEN_ON` / `OFF` and `PowerManager.isInteractive` on Android and from display sleep notifications on macOS.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: '| Screen on, and since when it is off | `ACTION_SCREEN_ON` / `OFF`, `PowerManager.isInteractive` | Display sleep notifications |'

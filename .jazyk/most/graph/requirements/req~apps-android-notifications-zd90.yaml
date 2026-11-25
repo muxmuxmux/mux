@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-zd90
+statement: A profile's notification keeps the network glyph as small icon, its header names the profile before the network ("Work · WhatsApp"), and its accent colour is the profile's colour.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: The small icon stays the network's glyph. The header text names the profile before the network ("Work · WhatsApp"), and the notification's accent colour is the profile's colour.

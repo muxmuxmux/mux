@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:apps-android-notifications-gm2s~req:apps-push-fallback-2a1j
+verdict: consistent
+statements:
+  req:apps-android-notifications-gm2s: 0d0b19a8989338ba
+  req:apps-push-fallback-2a1j: 7810b09e0d790977

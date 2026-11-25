@@ -1,0 +1,16 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-timers-and-wake-ups-khfe
+statement: 'Exact-alarm work is work the user expects at its time or a connection that drops without it: snoozes, send later, profile summary edges, calendar surfaces and event reminders, Graph''s 9:00 announcement on a day with something to announce, and the connection keepalive while a connection needs one, at the interval the wake policy sets.'
+entities:
+- ent:core
+- ent:wake-policy
+- ent:graph
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: |-
+    These are
+      snoozes, send later, profile summary edges, calendar surfaces and event reminders, Graph's 9:00
+      announcement on a day with something to announce, and the connection keepalive while a
+      connection needs one

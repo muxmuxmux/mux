@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-app-mj7p
+statement: 'The Android launcher icon is most''s existing logo in `plan/logo/`: a bridge deck over two arches above water, white on a teal-to-blue background.'
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app
+  quote: 'The launcher icon is `most`''s existing logo in `plan/logo/` ("most" is Slovak for "bridge"): a bridge deck over two arches above water, white on a teal-to-blue background.'

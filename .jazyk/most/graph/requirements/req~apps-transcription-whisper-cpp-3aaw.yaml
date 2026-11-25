@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-transcription-whisper-cpp-3aaw
+statement: '`libmost_whisper.so` adds about 1.7 MB to the APK and is built for arm64 only.'
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/on-device-language-tools/transcription-whisper-cpp
+  quote: 'Cost: `libmost_whisper.so` adds about 1.7 MB to the APK (arm64 only).'

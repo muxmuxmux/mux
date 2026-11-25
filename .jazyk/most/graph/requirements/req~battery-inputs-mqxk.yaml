@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-inputs-mqxk
+statement: The wake policy inputs "Network, metered" come from the `ConnectivityManager` active network and `isActiveNetworkMetered` on Android and from the Network framework path on macOS.
+entities:
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/inputs
+  quote: '| Network, metered | `ConnectivityManager` active network, `isActiveNetworkMetered` | Network framework path |'

@@ -528,10 +528,26 @@ sections:
       [core-api.md](core-api.md)).
     hash: 2733b102a619fead
 coverage:
+  /apps/android-app:
+    state: covered
+    note: 'Foreground service: 9hk4, ft7r, 2zyc (Bitchat connectedDevice); KDE Connect multicast lock: 0a30; battery exemption + Accounts check: jm3b; MessagingStyle per conversation: jhg3; sideloaded: 4des; static C++ runtime: n5qs; launcher icon: mj7p, yxnz, r652, ry7r; Google Messages pairing: tcqv; Quick Share: kc2m, 78aa.'
+    claimedBy: g4
+  /apps/android-app/android-incoming-calls:
+    state: covered
+    note: Ring check 2qb3; not-installed CallStyle fxw1, jcj4, xpfx; installed wemq, ecrk; withdrawal 01cm; Open-in deep links frrh, kdg3 (WhatsApp), swbm (Telegram), amp9 (Messenger); group call 407h; <queries> vzt1; full-screen intents v832, hzdf, ef2j, tkcz, gqzp. Table header rows carry no content beyond the row requirements.
+    claimedBy: g5
+  /apps/android-app/android-notifications:
+    state: covered
+    note: 'Per-conversation MessagingStyle: frhk, 4snm; email: zgmk, 9mx1; channels: zt69, h3zr, z30n, herb, rr7s (migration); summary stack: zagf; actions: 34b5, gk6c, qsxx, sfb0, bs21, vh82, er3s, vxk9, h873; dismissal: 0rf3; tapping: 5knh, wg5a, paj7; pictures: 0x17, aajq, gm2s; lock screen: 27ck; network icon: 4bgy, thxs; avatars/badge: jbw9, 6cgj, cjtf, 8k20, r2j8; profiles: vfcq, 34g8, m7h2, zd90, ng6k, k97d, tve1, ecd1, k87s; time zone: n2cn; core decides/app shows: wfy2, vn24; one-time codes: 4fw4, qk3m, fs8g, 4df1, 784v, 7nh7, saap; Live Updates: tg2x; Google Photos import: h09j, 05j7. Not extracted as obligations: the [unverified on One UI] notes on accent colour and shade collapse, and "Writing the clipboard from the background is allowed on Android 10 and later, where only reading is restricted" — platform facts/verification notes, not behaviour of most.'
+    claimedBy: g4
   /apps/android-app/background-connection-android:
     state: covered
     note: 'Every bullet yields requirements: service start triggers; keepalive on phone-state changes; Matrix long-poll interrupt; wake lock; 15 s unanswered-keepalive rule; no racing with network reconnect; per-account serialized reconnect; own-socket vs fresh-client reconnect; UNKNOWN_ERROR backoff schedule; sign-in errors wait for login; wake-policy inputs reported; phone state logged on change; dropped connections logged at info.'
     claimedBy: g105
+  /apps/android-app/reminders-and-alarms-android:
+    state: covered
+    note: 'Next due time: ac63, r7ke; exact alarm: e40b; inexact when not exact: jvm1; permissions: s1zz; fallback + warning row: v3jt; re-exact: 1q9n; reboot/update: 77c6; absolute time: n0p1; TIME_SET/time zone: mq4w; snooze notification: zt5k; other schedules: t2sg.'
+    claimedBy: g4
   /apps/macos-app:
     state: covered
     note: 'One requirement per bullet: login-item helper, Swift helper, native menus, notifications.'
@@ -540,6 +556,42 @@ coverage:
     state: covered
     note: 'Each sentence carries one requirement on most: marks shown per network; one-colour marks from Simple Icons; colour marks from official brand files; Instagram/Telegram gradients; LinkedIn/Slack own glyph; Outlook own glyph both styles; trademark disclaimer; app icon bridge logo; NOTICE records sources.'
     claimedBy: g105
+  /apps/on-device-language-tools:
+    state: covered
+    note: On-device only tafd; no text/audio leaves, only user-tapped model downloads 8ebc.
+    claimedBy: g5
+  /apps/on-device-language-tools/macos:
+    state: covered
+    note: 'Both sentences extracted: req:apps-macos-0x2r (same whisper.cpp build and models), req:apps-macos-7fxf (Apple Translation framework on macOS).'
+    claimedBy: g8
+  /apps/on-device-language-tools/transcription-whisper-cpp:
+    state: covered
+    note: Engine/build 8gmb; model choice tcyd; download/verify/store hd4x; decode and one-pass transcription cdey; language coverage and cross-platform behavior 4gns; whisper.cpp quality row evnw; APK size 3aaw; CPU cost h5qe. The "Why whisper.cpp" bullets about SpeechRecognizer and ML Kit, and their table rows, describe rejected outside engines (rationale), imposing no obligation on most beyond 4gns.
+    claimedBy: g5
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair:
+    state: covered
+    note: 'Routing lead-in: 6pf4; Gemini Nano item: ajjf, y6kb, tms5, t3qv; ML Kit Translation item: pezs; OPUS-MT item: bx11, cnkx; engine stored/shown: 8ymw, 728b.'
+    claimedBy: g6
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/cost:
+    state: covered
+    note: 'ML Kit APK size: req:apps-cost-3db3; ONNX Runtime and GenAI APK size: k1z2; OPUS-MT download size: x82w; memory and release: tgfc.'
+    claimedBy: g7
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/coverage:
+    state: covered
+    note: The coverage table (engines × English/Slovak/Mongolian) is carried by req:apps-coverage-b3r2, quoting its header row.
+    claimedBy: g7
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/ml-kit:
+    state: covered
+    note: xv4z (Language ID detects source language), dm1p (on-device processing per ML Kit terms), nbyp (Language ID model ships in app), 4wx7 (translation models downloaded on tap), 9cr2 (data-transport upload service removed).
+    claimedBy: g6
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/no-phone-home-from-the-libraries:
+    state: covered
+    note: 'Items: 14qb (ML Kit upload/components), rc2j (ONNX telemetry removed), ct8h (GenAI Prompt API no components), wkww (manifest recheck after upgrades). The lead-in "The language libraries'' own background components were audited in the merged manifest:" reports a completed audit; its standing content is carried by the items.'
+    claimedBy: g6
+  /apps/on-device-language-tools/translation-three-engines-routed-per-language-pair/opus-mt:
+    state: covered
+    note: 'Models: req:apps-opus-mt-gntj; download: kgw6; runtime: c2k8; tokenization: 50mp; telemetry off: dtsw; model choice: y527, 9ftf, zgya, rt3v; transliteration: jwxc, 26tm; quality: emx2; label: jmb1.'
+    claimedBy: g7
   /apps/push-fallback:
     state: covered
     note: Both sentences in "If Android background execution fails the Phase 0 exit criteria...".

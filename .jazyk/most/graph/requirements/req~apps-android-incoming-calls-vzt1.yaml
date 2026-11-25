@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-incoming-calls-vzt1
+statement: The Android app declares the WhatsApp, Telegram and Messenger packages in `<queries>` so it can see whether they are installed on Android 11 and later.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-incoming-calls
+  quote: The app declares these packages in `<queries>`, which Android 11 and later require before an app can see whether another app is installed.

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-app-2zyc
+statement: While Bitchat runs in Always mode, the foreground service adds the `connectedDevice` type.
+entities:
+- ent:foreground-service
+- ent:bitchat
+sources:
+- doc: apps.md
+  section: /apps/android-app
+  quote: While Bitchat runs in Always mode it adds the `connectedDevice` type

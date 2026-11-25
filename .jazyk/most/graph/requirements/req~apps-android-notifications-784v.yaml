@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:apps-android-notifications-784v
+statement: On a secure lock screen a code notification's public version reads "Verification code" and the issuer, with no code, and Copy asks to unlock first.
+entities:
+- ent:android-app
+sources:
+- doc: apps.md
+  section: /apps/android-app/android-notifications
+  quote: On a secure lock screen the public version reads "Verification code" and the issuer, with no code. Copy from the lock screen asks to unlock first.

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:architecture-timers-and-wake-ups-8bj5
+statement: A wake-up runs only the work that is due; a keepalive pass checks connections and nothing else, so it never kicks a poll early.
+entities:
+- ent:core
+sources:
+- doc: architecture.md
+  section: /architecture/the-go-core/timers-and-wake-ups
+  quote: |-
+    - A wake-up runs only the work that is due. A keepalive pass checks connections and nothing else,
+      so it never kicks a poll early.

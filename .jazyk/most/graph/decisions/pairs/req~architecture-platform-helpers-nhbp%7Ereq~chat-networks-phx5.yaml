@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:architecture-platform-helpers-nhbp~req:chat-networks-phx5
-verdict: consistent
-statements:
-  req:architecture-platform-helpers-nhbp: ab1f685cdca30573
-  req:chat-networks-phx5: c8a3c1d9d775c208
