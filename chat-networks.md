@@ -1175,7 +1175,12 @@ store, and it needs nothing `localmx` lacked.
   join persons by that exact key.
 - **Directory and search:** the connector lists no contacts and has no user search, so there is no
   directory sync and people search never reaches it. New 1:1 chats start only on the user's tap,
-  with identities `most` already has.
+  with identities `most` already has or with an email address on [Connect](views.md#connect):
+  the connector opens a DM from an email (`create_dm` with the address as the invitee) but has no
+  lookup that only checks one, so the tap itself asks Google.
+- **Connect code:** the account's Google email, which the connector reads at login into the login's
+  remote profile. Google Chat has no link to a person, so the code is the bare address with "Start
+  a chat with me in Google Chat" (see [views.md](views.md#connect)).
 - **Capabilities** come from the connector: text with formatting and mentions, replies, edits,
   deletes, reactions, read receipts, typing, media both ways, renaming spaces and changing their
   description, and per-chat mute, which reaches Google Chat. **Delete chat leaves the space** (or

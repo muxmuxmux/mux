@@ -484,7 +484,8 @@ type connectMessageParams struct {
 	AccountID string `json:"account_id"`
 	// NativeID is the network's user ID when the code carries it (Discord, Messenger, LinkedIn).
 	NativeID string `json:"native_id"`
-	// Identifier is a phone number (E.164) or "@username" the network resolves.
+	// Identifier is a phone number (E.164) or "@username" the network resolves, or an email address
+	// on a network that starts chats by email (Capabilities.StartByEmail).
 	Identifier string `json:"identifier"`
 }
 
@@ -517,6 +518,13 @@ func (c *Core) connectMessage(p connectMessageParams) (*store.Conversation, erro
 	identifier := strings.TrimSpace(p.Identifier)
 	if identifier == "" {
 		return nil, errors.New("this code names no one to message")
+	}
+	if email := people.NormalizeEmail(identifier); email != "" {
+		// An email has no lookup on its own; only a connector that opens a DM from one takes it.
+		if !networks.StartsByEmail(p.Network) {
+			return nil, fmt.Errorf("%s can't start a chat from an email address", networkDisplayName(p.Network))
+		}
+		return c.startChatByEmail(p.Network, accountID, email)
 	}
 	t := c.directoryTarget(accountID)
 	if t == nil {

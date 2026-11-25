@@ -37,12 +37,16 @@ type Capabilities struct {
 	// LiveLocationSend: whether Share live location is offered (Network.LiveLocation), or why
 	// only a one-time location is (location-sharing.md "Sending").
 	LiveLocationSend Capability `json:"live_location_send"`
+	// StartByEmail: whether an email address starts a 1:1 through the connector's ResolveIdentifier,
+	// so Connect offers "Message on <network>" for a scanned email (views.md "Connect").
+	// The app's emailChatNetworks (Connect.kt) lists the same networks.
+	StartByEmail Capability `json:"start_by_email"`
 }
 
 // fields lists the capabilities by name, for the tests and the docs.
 func (c Capabilities) fields() map[string]Capability {
 	return map[string]Capability{"broadcasts": c.Broadcasts, "requests": c.Requests, "wake": c.Wake, "directory": c.Directory,
-		"live_location_receive": c.LiveLocationReceive, "live_location_send": c.LiveLocationSend}
+		"live_location_receive": c.LiveLocationReceive, "live_location_send": c.LiveLocationSend, "start_by_email": c.StartByEmail}
 }
 
 // BroadcastRefusal returns why broadcasts never send on a network, or "" when they may: a bridge
@@ -56,6 +60,12 @@ func BroadcastRefusal(network string) string {
 		return ""
 	}
 	return c.Reason
+}
+
+// StartsByEmail reports whether a network's connector starts a 1:1 from an email address.
+func StartsByEmail(network string) bool {
+	n, ok := registry[network]
+	return ok && n.Caps.StartByEmail.Supported
 }
 
 // sourceBroadcasts decides broadcasts for the chat sources that are not bridge networks, the
@@ -76,6 +86,9 @@ const (
 	noLiveNetwork = "the network has no live location"
 	noLiveBridged = "the connector bridges no live location"
 	noLiveSend    = "the connector sends only a one-time location, if any"
+	// Start by email reasons: no pinned connector but Google Chat's declares an email lookup.
+	noEmailPhone = "the connector starts chats from a phone number, not an email"
+	noEmailID    = "the connector starts chats from a user ID or username, not an email"
 )
 
 // declared is every network's capabilities, in one table so a new network's row is reviewed
@@ -88,6 +101,7 @@ var declared = map[string]Capabilities{
 		Directory:           Yes("the address book WhatsApp synced, search, phone lookup"),
 		LiveLocationReceive: No("the connector bridges only the start; most follows later positions only if WhatsApp sends them to linked devices [unverified]"),
 		LiveLocationSend:    No("how WhatsApp delivers updates is [unverified]; a one-time location is sent instead"),
+		StartByEmail:        No(noEmailPhone),
 	},
 	"telegram": {
 		Broadcasts:          Yes("throttled"),
@@ -96,6 +110,7 @@ var declared = map[string]Capabilities{
 		Directory:           Yes("contacts, search, phone and username lookup"),
 		LiveLocationReceive: Yes("most reads the live location edits the connector drops, from the login's gotd updates"),
 		LiveLocationSend:    Yes("telegramLive: inputMediaGeoLive, then editMessage updates and stopped"),
+		StartByEmail:        No(noEmailID),
 	},
 	"messenger": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -104,6 +119,7 @@ var declared = map[string]Capabilities{
 		Directory:           Yes("search while typing, the friends export"),
 		LiveLocationReceive: No("the connector bridges only the start, as a notice; updates stay in Messenger"),
 		LiveLocationSend:    No(noLiveSend),
+		StartByEmail:        No(noEmailID),
 	},
 	"instagram": {
 		Broadcasts:          Yes("throttled, with the Meta hourly cap (outbound.md)"),
@@ -112,6 +128,7 @@ var declared = map[string]Capabilities{
 		Directory:           Yes("search while typing, on the strict default limits"),
 		LiveLocationReceive: No("the connector bridges only the start, as a notice; updates stay in Instagram"),
 		LiveLocationSend:    No(noLiveSend),
+		StartByEmail:        No(noEmailID),
 	},
 	"gmessages": {
 		Broadcasts:          Yes("throttled"),
@@ -120,6 +137,7 @@ var declared = map[string]Capabilities{
 		Directory:           Yes("the paired phone's contacts, phone and email lookup"),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveSend),
+		StartByEmail:        No(noEmailPhone),
 	},
 	"signal": {
 		Broadcasts:          Yes("throttled"),
@@ -128,6 +146,7 @@ var declared = map[string]Capabilities{
 		Directory:           Yes(`one phone lookup by contact discovery per scan or search; no listing or search (directory.md "Signal contact discovery")`),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
+		StartByEmail:        No(noEmailPhone),
 	},
 	"linkedin": {
 		Broadcasts:          Yes("throttled"),
@@ -136,6 +155,7 @@ var declared = map[string]Capabilities{
 		Directory:           Yes("typeahead search while typing, the Connections.csv export"),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
+		StartByEmail:        No(noEmailID),
 	},
 	"slack": {
 		Broadcasts:          Yes("throttled"),
@@ -144,6 +164,7 @@ var declared = map[string]Capabilities{
 		Directory:           Yes("workspace members (Directory), email lookup"),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
+		StartByEmail:        No("the connector declares no email lookup (LookupEmail false)"),
 	},
 	"discord": {
 		Broadcasts:          No("Discord chats never get broadcasts"),
@@ -152,6 +173,7 @@ var declared = map[string]Capabilities{
 		Directory:           No(chatsOnly),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
+		StartByEmail:        No(noEmailID),
 	},
 	"reddit": {
 		Broadcasts:          Yes("throttled"),
@@ -160,6 +182,7 @@ var declared = map[string]Capabilities{
 		Directory:           No(chatsOnly),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
+		StartByEmail:        No(noEmailID),
 	},
 	"x": {
 		Broadcasts:          No("X chats never get broadcasts"),
@@ -168,6 +191,7 @@ var declared = map[string]Capabilities{
 		Directory:           Yes("@handle lookup"),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
+		StartByEmail:        No(noEmailID),
 	},
 	"line": {
 		Broadcasts:          No("LINE chats never get broadcasts"),
@@ -176,6 +200,7 @@ var declared = map[string]Capabilities{
 		Directory:           No("no directory sync and no live search (directory.md)"),
 		LiveLocationReceive: No(noLiveBridged + " [unverified]"),
 		LiveLocationSend:    No(noLiveSend),
+		StartByEmail:        No(noEmailID),
 	},
 	"googlechat": {
 		Broadcasts:          No("Google Chat chats never get broadcasts"),
@@ -184,6 +209,7 @@ var declared = map[string]Capabilities{
 		Directory:           No("the connector lists no contacts and has no user search (directory.md)"),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
+		StartByEmail:        Yes(`ResolveIdentifier with the address and createChat: create_dm invites it; there is no lookup that only checks (chat-networks.md "Google Chat")`),
 	},
 	"matrix": {
 		Broadcasts:          Yes("throttled"),
@@ -192,6 +218,7 @@ var declared = map[string]Capabilities{
 		Directory:           No("most never queries an identity server (matrix.md)"),
 		LiveLocationReceive: Yes("MSC3489 beacon_info and beacons, stable and unstable names, in most's Matrix connector"),
 		LiveLocationSend:    Yes("matrixLive: a beacon_info state event, beacons, and beacon_info with live false"),
+		StartByEmail:        No("Matrix IDs, not emails; most never queries an identity server (matrix.md)"),
 	},
 	"irc": {
 		Broadcasts:          No("IRC chats never get broadcasts"),
@@ -200,6 +227,7 @@ var declared = map[string]Capabilities{
 		Directory:           No(chatsOnly),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
+		StartByEmail:        No("IRC has nicks, not emails"),
 	},
 	"xmpp": {
 		Broadcasts:          Yes("throttled"),
@@ -208,6 +236,7 @@ var declared = map[string]Capabilities{
 		Directory:           No(chatsOnly),
 		LiveLocationReceive: No("the connector drops pubsub events, which carry XEP-0080 positions"),
 		LiveLocationSend:    No("a PEP publish reaches every presence subscriber, not one chat"),
+		StartByEmail:        No("XMPP addresses look like emails but are JIDs; they are scanned as xmpp: codes"),
 	},
 	"bonjour": {
 		Broadcasts:          No("Bonjour chats never get broadcasts"),
@@ -216,5 +245,6 @@ var declared = map[string]Capabilities{
 		Directory:           No("peers appear as the Wi-Fi announces them"),
 		LiveLocationReceive: No(noLiveNetwork),
 		LiveLocationSend:    No(noLiveNetwork),
+		StartByEmail:        No("names local to the Wi-Fi"),
 	},
 }

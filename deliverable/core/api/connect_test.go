@@ -219,3 +219,16 @@ func TestConnectMessageNeedsALoggedInNetwork(t *testing.T) {
 		t.Fatalf("unknown network: %q", msg)
 	}
 }
+
+// An email starts a chat only on a network whose connector opens a DM from one (start_by_email):
+// Telegram refuses it without a lookup, and Google Chat needs a logged-in account.
+func TestConnectMessageByEmail(t *testing.T) {
+	c, _ := newBareCore(t)
+	if msg := callErr(c, "connect.message", map[string]any{"network": "telegram", "account_id": "telegram:1", "identifier": "bob@example.com"}); !strings.Contains(msg, "can't start a chat from an email") {
+		t.Fatalf("Telegram took an email: %q", msg)
+	}
+	msg := callErr(c, "connect.message", map[string]any{"network": "googlechat", "identifier": "bob@example.com"})
+	if msg == "" || strings.Contains(msg, "from an email") {
+		t.Fatalf("Google Chat without an account: %q", msg)
+	}
+}

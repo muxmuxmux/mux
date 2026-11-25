@@ -46,6 +46,7 @@ The core's capabilities, per network (`networks.list` → `capabilities`):
 | `directory` | The account's contacts or a user search feed the directory (see [directory.md](directory.md#directory-sources)). |
 | `live_location_receive` | A received live location keeps moving in the chat and on the Map (see [location-sharing.md](location-sharing.md#what-each-connector-does)). |
 | `live_location_send` | **Share live location** is offered: a start, updates and a stop (see [location-sharing.md](location-sharing.md#sending)). Where it is not, chats that take locations offer **Send current location**. |
+| `start_by_email` | A scanned email address offers **Message on <network>** on Connect, and `connect.message` starts the 1:1 through the connector's `ResolveIdentifier` with the address (see [views.md](views.md#connect)). Only Google Chat's connector starts a DM from an email; no other pinned connector declares an email lookup. |
 
 ## Adding a network
 
@@ -60,14 +61,14 @@ the step is forgotten.
 |---|---|---|
 | Docs: the network's own section or doc, linked from [README.md](README.md) and listed here | `chat-networks.md` or `<network>.md` | review |
 | Core registration, login flows, recommended flow | `deliverable/core/networks/<network>.go` (`register`) | `api_test.go` `networks.list` |
-| Core capabilities: broadcasts, requests, wake, directory, live location | `networks/capabilities.go` `declared` | `TestEveryNetworkDeclaresEveryCapability` |
+| Core capabilities: broadcasts, requests, wake, directory, live location, start by email | `networks/capabilities.go` `declared` | `TestEveryNetworkDeclaresEveryCapability` |
 | App row: name, kind, colour, rail group, Connect code and scan, Call option, Incognito note, live card note | `NetworkSpecs.kt` | `TestAppNetworkSpecsListEveryNetwork`, `NetworkSpecsTest` |
 | Mark: the Simple Icons mark, or the app's own glyph | `BrandMarks.kt`, `Glyphs.kt` `networkGlyph` | `NetworkSpecsTest.everyNetworkHasItsNameColourMarkAndRailGroup` |
 | Icon colours: brand colour, backdrop, official mark | `NetworkColours.kt` `networkColours` | same |
 | Rail group (Chats, Social, Nearby…) | `RailGroups.kt` | same |
-| Connect code: the profile link built from a phone, username or ID | `Connect.kt` `profileLink`, `views.md` "Connect" | `NetworkSpecsTest.connectCodesFollowTheSpecs` |
+| Connect code: the profile link built from a phone, username, ID or (Google Chat) email | `Connect.kt` `profileLink`, `views.md` "Connect" | `NetworkSpecsTest.connectCodesFollowTheSpecs` |
 | Connect scan: the network's profile links and invites | `Connect.kt` `parseWebLink`, `parseScan` | `NetworkSpecsTest.scannedLinksFollowTheSpecs` |
-| Message on <network> from a scan | `Connect.kt` `messageTargets`, core `connect.message` | `ConnectTest` |
+| Message on <network> from a scan | `Connect.kt` `messageTargets` (`emailChatNetworks` for an email), core `connect.message` | `ConnectTest`, `TestAppEmailNetworksFollowTheCore` |
 | Call option | `CallOptions.kt` `callApps` | `NetworkSpecsTest.callOptionsFollowTheSpecs` |
 | Notification channel and small icon | Android `Notifications.kt` (from `NetworkSpecs`), `NotificationIcons.kt` | review |
 | Account settings and network settings sections | `AccountSettings.kt`, `login-and-health.md` "Network settings" | review |
@@ -104,7 +105,7 @@ deliberately not supported with the reason in `NetworkSpecs`, `Capabilities` or 
 | X | Y | Y | Y | Y | Y (opens chat) | N | N | Y (lookup) |
 | IRC | Y | N | N | N | N | N | Y | N |
 | LINE | Y | N | N | Y | N | N | N | N |
-| Google Chat | Y | N (email chip) | N | Y (space invitations) | N | N | N | N |
+| Google Chat | Y | Y (the account's email, no link) | N (an email offers Message on) | Y (space invitations) | N | N | N | N |
 | XMPP | Y | Y | Y | N | N | Y | N | N |
 | Bonjour | Y | N | N | N | N | N | N | N |
 | Bitchat | Y | Y (verify code) | Y | – | N | N | – | – |

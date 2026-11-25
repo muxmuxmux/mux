@@ -2593,6 +2593,18 @@ in the hub's top bar, beside the "…" menu (one tap).
   - Matrix: `https://matrix.to/#/<Matrix ID>`, the account's full Matrix ID
     (`@name:example.org`), the link Matrix clients share and open as the user (see
     [matrix.md](matrix.md#connect));
+  - Google Chat: the account's Google email, the address the connector learned at login, as the
+    bare address (not `mailto:`, which is the email chip's code), with "Start a chat with me in
+    Google Chat" under it. Google documents no link that opens a chat with a person by email: its
+    help page starts a chat with **New chat** and a typed name or email
+    ([support.google.com/chat/answer/7652736](https://support.google.com/chat/answer/7652736)),
+    finding a DM by email needs the Chat API with an OAuth client (`spaces.findDirectMessage`,
+    [developers.google.com](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces/findDirectMessage)),
+    and a DM's web address names its space, which exists only once the chat does
+    (`chat.google.com/dm/<id>`, **[unverified]**). So the code is the address itself: `most`'s
+    scanner reads it as an email and offers **Message on Google Chat**, and a phone camera shows the
+    text. Until the connector has learned the address the chip still shows, and the card says
+    "Your Google Chat address shows here once Google Chat has connected" instead of a code;
   - email: `mailto:<address>`, one chip per address;
   - phone: `tel:<number>`;
   - Bitchat: Bitchat's own verification code, `bitchat://verify?…`, signed by the device's Bitchat
@@ -2601,22 +2613,25 @@ in the hub's top bar, beside the "…" menu (one tap).
   There is no all-in-one code: each code shares one way to reach the person, the one the user picks.
   Slack has no profile link that works outside a workspace, so it has no code. Google Messages is
   reached by phone number, so its code is the phone chip. IRC nicks belong to one server and are
-  not reserved, LINE's add-friend link needs the LINE ID the connector doesn't know, and Google Chat
-  has no link to a person (its people are found by email, the email chip), so none of them has a
-  code. LocalSend, KDE Connect and Quick Share find devices on the Wi-Fi and have no address to
+  not reserved, and LINE's add-friend link needs the LINE ID the connector doesn't know, so none of
+  them has a code. LocalSend, KDE Connect and Quick Share find devices on the Wi-Fi and have no address to
   share. Which networks have a code is listed in [networks.md](networks.md).
 - **Captions.** A code that only works when the other person can do something about it has one
   line under the handle on the card: "Works if they can find you by phone number" (a Telegram phone
-  link), "Works if your number is findable on Signal" (a Signal phone link) and "Scan with Bitchat
-  to verify" (a phone camera can't use it). A contact's codes say "their" instead of "your".
+  link), "Works if your number is findable on Signal" (a Signal phone link), "Scan with Bitchat
+  to verify" (a phone camera can't use it) and "Start a chat with me in Google Chat" (an address,
+  not a link). A contact's codes say "their" instead of "your", and "Start a chat with them in
+  Google Chat".
   Profile links carry no caption.
 - **Share and Copy.** Under the code the card has **Share** and **Copy link** (**Copy number**,
-  **Copy address** or **Copy code** for a phone, email or Bitchat code).
+  **Copy address** or **Copy code** for a phone, email or Google Chat address, or Bitchat code). A
+  card without a code (Google Chat before its address is known) has neither button.
   - **Share** opens the system share sheet with a picture and a text. The picture is the code
     1024 px wide on white with a margin, and under it the person's name and the network and handle,
     so it makes sense on its own. The text is a short line with the link, which the receiver can
-    tap without scanning: "Add me on WhatsApp: https://wa.me/…", "My email: …", or for Bitchat,
-    whose code is not a link, "Verify me on Bitchat: bitchat://verify?…". The picture is kept in
+    tap without scanning: "Add me on WhatsApp: https://wa.me/…", "My email: …", "Start a chat with
+    me in Google Chat: alice@example.com", or for Bitchat, whose code is not a link, "Verify me on
+    Bitchat: bitchat://verify?…". The picture is kept in
     the app's cache, one file per network that each share overwrites; other networks' pictures go
     after a day.
   - On a contact's codes the button names whose code it is, "Share Nadja's WhatsApp", and the
@@ -2641,6 +2656,7 @@ in the hub's top bar, beside the "…" menu (one tap).
   | GitHub, Reddit profile links | opens the browser or app | none | the profile | none | unverified |
   | Matrix `matrix.to/#/<Matrix ID>` | opens a Matrix client that claims matrix.to links, else matrix.to's page listing clients | not documented | the user | none | unverified |
   | `tel:`, `mailto:` | offers to call or write | none | the dialer or a draft | never dials or sends by itself | unverified |
+  | Google Chat address (bare email) | shows the text, may offer to write an email | Google Chat has no scanner | nothing by itself; `most`'s scanner offers Message on Google Chat | the other person types it into New chat | no link: docs; camera: unverified |
 - **Sharing a contact.** **Share** on a contact profile opens the same screen in share mode: its
   title is the person's name, and the chips and codes are built the same way from that person's
   identities (phones, emails, usernames and network IDs), with the same card, wrapping chips and
@@ -2678,7 +2694,12 @@ in the hub's top bar, beside the "…" menu (one tap).
     network that starts chats by phone: WhatsApp, Signal, Telegram and Messages. The tap looks the
     number up on that network; when it has no account there the card says so ("Not on Signal").
     Signal's lookup is one contact discovery request (see
-    [directory.md](directory.md#signal-contact-discovery)). A profile link
+    [directory.md](directory.md#signal-contact-discovery)). For an email address (a `mailto:` code,
+    a bare address, a Google Chat code or a contact card's email) it is offered on each logged-in
+    network whose connector starts a 1:1 from an email (the core's `start_by_email` capability):
+    Google Chat. Google Chat has no lookup that only checks an address, so the tap asks Google
+    to open the DM with that address, and when Google refuses the card says it couldn't start the
+    chat. A profile link
     that names only a username the network can't look up (a LinkedIn or Instagram profile) offers
     no **Message on**;
   - **Open link** opens a URL in the browser;
