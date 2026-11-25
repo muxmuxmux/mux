@@ -10,54 +10,135 @@ sections:
 
       Address books link identities on different networks into one person (see [people.md](people.md)).
     hash: d99521e921a87866
-  /contacts/device-contacts-p2:
-    title: Device contacts (P2)
+  /contacts/device-contacts-on-macos-p2:
+    title: Device contacts on macOS (P2)
     kind: heading
-    order: 1
+    order: 2
     parent: /contacts
     raw: |
-      ## Device contacts (P2)
+      ## Device contacts on macOS (P2)
 
       - On macOS, the Swift helper reads Contacts.framework (`CNContactStore`) and pushes contacts through
-        `ingest`.
-      - On Android, Kotlin code reads `ContactsContract` and pushes contacts through `ingest`.
-    hash: ad08a5a39f7bfe02
-  /contacts/google-contacts-p1:
-    title: Google Contacts (P1)
+        the same request.
+    hash: 9bf6e40d0f069279
+  /contacts/google-contacts:
+    title: Google contacts
     kind: heading
     order: 0
     parent: /contacts
     raw: |
-      ## Google Contacts (P1)
+      ## Google contacts
 
-      - The `gcontacts` source reads the People API connections of each Google account with the
-        `contacts.readonly` scope.
-      - It rides the same OAuth grant as Gmail for that Google account.
-      - Each contact's phones and emails become identity keys, which drive auto-merge.
-    hash: ed537212e385bbd2
+      `most` has no Google Contacts source. Google contacts reach it through the phone's own address book:
+      Android syncs every Google account's contacts to the phone, and `most` reads them as phone contacts
+      (below). A direct People API source would need the user's own Google Cloud project and OAuth client,
+      which is not worth its setup for a personal app when the phone already holds the same contacts.
+    hash: fe9e561dbb3e42da
+  /contacts/google-photos-names:
+    title: Google Photos names
+    kind: heading
+    order: 5
+    parent: /contacts
+    raw: |-
+      ## Google Photos names
+
+      The names the user gave face groups in Google Photos arrive from Takeout exports as identities on
+      the `gphotos` network, not as contact cards: they carry no phone or email, and a name alone never
+      merges, so they are only suggested (see [google-photos.md](google-photos.md)).
+    hash: 10a50001ccc36022
   /contacts/network-contact-names:
     title: Network contact names
     kind: heading
-    order: 2
+    order: 3
     parent: /contacts
-    raw: |-
+    raw: |
       ## Network contact names
 
       Contact names that networks provide, such as WhatsApp push names and Telegram contacts, are used
       only for merge suggestions, never for auto-merge.
-    hash: 930177bc79117499
+    hash: f423a7c889fa9e89
+  /contacts/network-directories-and-file-imports:
+    title: Network directories and file imports
+    kind: heading
+    order: 4
+    parent: /contacts
+    raw: |
+      ## Network directories and file imports
+
+      Each chat account's own contact list (WhatsApp's synced address book, Telegram contacts, Google
+      Messages' phone contacts, Slack workspace members) and the user's own LinkedIn and Facebook exports
+      are imported as described in [directory.md](directory.md). An export is stored as contact cards, on
+      the contacts networks `linkedinexport` and `fbexport`.
+    hash: 8833a2b9de1c6372
+  /contacts/phone-contacts-on-android-p1:
+    title: Phone contacts on Android (P1)
+    kind: heading
+    order: 1
+    parent: /contacts
+    raw: |
+      ## Phone contacts on Android (P1)
+
+      The phone's own address book is the easiest way to link SMS/RCS, WhatsApp and Telegram contacts by
+      phone number, and it needs no sign-in. It is also how Google contacts arrive: keep contact sync on
+      for the Google account in the phone's settings.
+
+      - **Opt-in.** `most` asks for `READ_CONTACTS` only after the user taps **Use phone contacts**, in
+        Settings → People & contacts or on the Suggestions screen. Until then it never reads the address book.
+      - **Reading.** Kotlin code reads `ContactsContract`: each contact's display name, phone numbers,
+        email addresses and thumbnail photo.
+      - **Graph fields.** The same read also takes each contact's dated events (birthday, anniversary,
+        other), postal addresses, and company and job title. The core hands them to Graph (see
+        [graph.md](graph.md#card-facts)) only while Graph is on, and otherwise discards them: they never
+        become part of the card or the main store. The one exception is that a postal address's country
+        may hint the country of the card's numbers (below), whether Graph is on or not.
+      - **Cards.** It hands them to the core in one `contacts.device_sync` request, which writes each
+        contact as a contact card (see [data-model.md](data-model.md#contact-cards)):
+        - network `androidcontacts`, `native_id` `device/<lookup key>`, under one account
+          `androidcontacts:device` of kind `contacts`;
+        - its name is the contact's full display name. When the phone's display name has fewer words than
+          the structured name (prefix, given, middle, family, suffix), the structured name is used; when
+          the name is a single word and the contact has a company, the company follows in parentheses
+          ("Dave's (Auto Repair)"). Its picture is the thumbnail, kept as a blob;
+        - phones become `phone` keys through `NormalizePhone`, read in the SIM's country, else the locale's;
+          emails become `email` keys through `NormalizeEmail`;
+        - a number written without a country code that is not a possible number in that country, such as
+          a foreign number, is read in a country the contact itself hints, in this order:
+          1. **address**: the country of one of the contact's postal addresses, as written on the address,
+             else its city or full text placed through Graph's on-device gazetteer (see
+             [graph.md](graph.md)). The address is only read for this; it is not stored on the card;
+          2. **identity**: the countries of the full international numbers of the other identities in the
+             person the card belongs to at the time of the sync (a WhatsApp or Signal number, say).
+
+          A hinted country counts only when the number is a valid number there (libphonenumber's validity
+          check, not merely a possible length). The number then becomes a `phone` key like any other, so
+          it merges, and the card's `extra.phone_country_hint` records which hint gave its country
+          (number → `address` or `identity`; a number with no entry was written with its country code or
+          read in the SIM's country). When hints give different valid numbers, or no hint gives a valid
+          one, no country is guessed;
+        - a number no country reads that way, such as a foreign number with no hint or a short code, is
+          kept on the card as written (whitespace collapsed, once each) and shown on the profile after the
+          card's phone keys. It is never a key, so it never merges; adding the country code on the phone,
+          or a hint appearing, turns it into a key on the next sync. A value with no digit at all is
+          dropped;
+        - a card never takes part in a conversation.
+      - **Staying current.** It syncs when the app starts and whenever the address book changes (a
+        `ContentObserver`, debounced so a burst of changes is one sync). Each sync is complete, so a
+        contact deleted on the phone loses its card. Only one sync runs at a time. At start it first
+        compares a cheap fingerprint (the contact count and the latest change time) and skips the full
+        read when a sync ran in the last 10 minutes and nothing changed. The fingerprint includes a format
+        version, raised when a newer version keeps more of a card, so the first start after such an update
+        syncs in full and fills in existing cards.
+      - **Health.** The Accounts screen shows the phone contacts account as "Synced <N> contacts · <time>"
+        after a sync, "Contacts access off" (needing attention) when the permission is revoked, and an
+        error when a sync fails.
+      - **Turning it off.** If the permission is revoked, the next start removes every phone-contact card.
+      - Settings → People & contacts (see [views.md](views.md#contact-settings)) shows **Phone contacts**: on, or
+        not granted with the **Use phone contacts** button.
+    hash: 9a5e099dde53c30f
 coverage:
   /contacts:
     state: covered
     note: '"Address books link identities on different networks into one person".'
-    claimedBy: g15
-  /contacts/device-contacts-p2:
-    state: covered
-    note: One requirement per bullet.
-    claimedBy: g15
-  /contacts/google-contacts-p1:
-    state: covered
-    note: One requirement per bullet.
     claimedBy: g15
   /contacts/network-contact-names:
     state: covered

@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:section-too-large-g3qe
+rule: section-too-large
+severity: warning
+subjects:
+- google-photos.md#/google-photos/getting-the-archives/in-the-app-download-and-read-in-one-stream
+message: google-photos.md#/google-photos/getting-the-archives/in-the-app-download-and-read-in-one-stream is 6274 chars (cap 6000); split the section

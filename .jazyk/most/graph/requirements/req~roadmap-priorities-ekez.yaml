@@ -7,13 +7,4 @@ entities:
 sources:
 - doc: roadmap.md
   section: /roadmap/priorities
-  quote: |-
-    | P2 | Google Calendar, several accounts | calendar |
-    | P2 | Zoom, several accounts | meetings |
-    | P2 | iMessage (macOS only) | chat |
-    | P2 | Generic IMAP and POP3 | email |
-    | P2 | Signal, Discord, LinkedIn, Slack | chat |
-    | P2 | Device contacts on macOS and Android | contacts |
-    | P2 | Cross-device sync of merges, pins and archive | feature |
-    | P2 | Message blasts, incognito mode, send later | feature |
-    | P2 | Cross-network group merging | feature |
+  quote: '| P2 | Zoom, several accounts | meetings |'

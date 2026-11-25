@@ -7,3 +7,4 @@ subjects:
 - README.md
 - calendar-meetings.md
 message: README.md:42:3 links to calendar-meetings.md which does not exist. Create the document or fix the link.
+lifecycle: resolved

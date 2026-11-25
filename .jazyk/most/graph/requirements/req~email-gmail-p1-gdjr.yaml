@@ -8,6 +8,4 @@ entities:
 sources:
 - doc: email.md
   section: /email/gmail-p1
-  quote: |-
-    - **Push:** IMAP IDLE, one connection per account, on INBOX or on All Mail to see everything. On
-      Android, IDLE runs in the same foreground service as the bridges.
+  quote: '**Push:** IMAP IDLE, one connection per account, on All Mail (the mailbox with the `\All`'

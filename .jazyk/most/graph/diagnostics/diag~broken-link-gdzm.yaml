@@ -7,3 +7,4 @@ subjects:
 - README.md
 - safety.md
 message: README.md:48:3 links to safety.md which does not exist. Create the document or fix the link.
+lifecycle: resolved

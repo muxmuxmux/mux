@@ -7,5 +7,5 @@ entities:
 - ent:email-source
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/incognito-mode
+  section: /outbound-features/incognito-mode
   quote: '- For email, incognito also blocks remote images, which are blocked by default anyway.'

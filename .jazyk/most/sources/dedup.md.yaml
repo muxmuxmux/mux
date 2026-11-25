@@ -22,7 +22,7 @@ sections:
       A "Coffee with Nadja" Google Calendar event that has a Zoom link, the matching Zoom meeting, and the
       Gmail invitation email form one activity. It appears once in the hub and once in Nadja's timeline,
       with a Join button.
-    hash: 90b7b0baf1e34ba3
+    hash: 53fd4ae258d6fc24
   /deduplication/match-keys:
     title: Match keys
     kind: heading
@@ -50,9 +50,14 @@ sections:
     raw: |-
       ## Priority
 
-      Calendar and Zoom sources are P2. At P1, the Gmail source already extracts `ical_uid` keys from
-      `text/calendar` parts, so calendar invitations deduplicate as soon as the calendar source exists.
-    hash: eef857aeaa833bd0
+      The phone calendar source is P1 (see [calendar-meetings.md](calendar-meetings.md#deduplication));
+      the Google Calendar API and Zoom sources are P2. The Gmail source extracts `ical_uid`, `zoom_id` and
+      `meet_code` keys from `text/calendar` parts, so an invitation joins its calendar event.
+
+      - The event card shows the other items of its activity as source chips (see
+        [calendar-meetings.md](calendar-meetings.md#event-card)). Hiding the invitation email's own hub row
+        once its event exists is not built yet.
+    hash: 76f22b9231dd437e
   /deduplication/rules:
     title: Rules
     kind: heading
@@ -87,10 +92,6 @@ coverage:
     state: covered
     note: Lead-in, one requirement per key row, and the regex fallback sentence.
     claimedBy: g24
-  /deduplication/priority:
-    state: covered
-    note: Both sentences carried.
-    claimedBy: g25
   /deduplication/rules:
     state: covered
     note: One requirement per rule bullet.

@@ -7,3 +7,4 @@ subjects:
 - README.md
 - login-and-health.md
 message: README.md:44:3 links to login-and-health.md which does not exist. Create the document or fix the link.
+lifecycle: resolved

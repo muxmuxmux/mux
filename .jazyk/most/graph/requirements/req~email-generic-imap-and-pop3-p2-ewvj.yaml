@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: email.md
   section: /email/generic-imap-and-pop3-p2
-  quote: '- Generic IMAP and POP3 reuse the same email code as Gmail.'
+  quote: Generic IMAP and POP3 reuse the same email code as Gmail and Outlook.

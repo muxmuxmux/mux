@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/networks-and-priorities
-  quote: '| P3 | LINE | beeper/line | Single session |'
+  quote: '| **P1** | LINE | Beeper''s `beeper/line` (one pinned `main` commit) | Pure Go, MIT; pulled forward from P3 at the user''s request. One desktop-class session, unofficial-client risk. See below |'

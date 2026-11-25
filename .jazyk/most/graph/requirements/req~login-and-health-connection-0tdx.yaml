@@ -8,7 +8,5 @@ entities:
 - ent:core
 sources:
 - doc: login-and-health.md
-  section: /login-and-health/connection-doctor-android
-  quote: |-
-    The Android app has a "connection doctor" screen that checks the battery and background settings the
-    core needs to stay connected, and links to the settings that fix them.
+  section: /login-and-health/background-checks-android
+  quote: The Android app checks the battery and background settings the core needs to stay connected.

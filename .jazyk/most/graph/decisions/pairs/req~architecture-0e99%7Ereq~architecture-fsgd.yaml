@@ -1,7 +1,0 @@
-# Jazyk decision: two requirements judged against each other. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
-id: req:architecture-0e99~req:architecture-fsgd
-verdict: consistent
-statements:
-  req:architecture-0e99: fdba0875fb6bac99
-  req:architecture-fsgd: c4db2445ed5af34f

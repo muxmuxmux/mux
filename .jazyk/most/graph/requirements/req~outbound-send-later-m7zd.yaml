@@ -7,5 +7,5 @@ entities:
 - ent:core
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/send-later
-  quote: '- Otherwise the core schedules the send locally, in `scheduled_send`.'
+  section: /outbound-features/send-later/send-later-on-the-device-p1
+  quote: The core keeps the queue in `scheduled_send` (see [data-model.md](data-model.md)) and sends each

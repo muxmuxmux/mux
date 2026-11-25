@@ -7,6 +7,4 @@ entities:
 sources:
 - doc: data-model.md
   section: /data-model/conversation
-  quote: |-
-    Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `calendar`
-    or `meetings`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
+  quote: Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_thread`, `event`,

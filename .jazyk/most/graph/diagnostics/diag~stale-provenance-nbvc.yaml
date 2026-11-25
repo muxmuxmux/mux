@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-nbvc
+rule: stale-provenance
+severity: warning
+subjects:
+- req:dedup-priority-32gz
+message: req:dedup-priority-32gz's quote no longer locates in dedup.md#/deduplication/priority

@@ -8,6 +8,4 @@ entities:
 sources:
 - doc: safety.md
   section: /account-safety/rules
-  quote: |-
-    - `most` never creates cloud resources such as GCP projects, OAuth clients or Zoom apps. It ships
-      step-by-step instructions, and the user creates them.
+  quote: '`most` never creates cloud resources such as GCP projects, OAuth clients, Microsoft Entra app'

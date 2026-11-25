@@ -8,7 +8,4 @@ entities:
 sources:
 - doc: people.md
   section: /people/merge-rules
-  quote: |-
-    3. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
-       shared key but similar display names (Messenger "Nadia Nadja" and WhatsApp "Nadja"), `most`
-       suggests merging them. One tap accepts a suggestion.
+  quote: '**Suggest, never auto-merge, on name similarity.** When identities on different networks have no'

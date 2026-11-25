@@ -1,4 +1,0 @@
-# Jazyk decision: an entity reviewed against its requirements. Written by jazyk.
-# yaml-language-server: $schema=https://jazyk.org/schemas/review.json
-id: ent:channel-view
-facts: b08743e220dda4c1

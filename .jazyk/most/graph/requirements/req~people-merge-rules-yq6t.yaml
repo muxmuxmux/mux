@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: people.md
   section: /people/merge-rules
-  quote: 4. **Manual merges and splits always win** over automatic grouping.
+  quote: '**Manual merges and splits always win** over automatic grouping.'

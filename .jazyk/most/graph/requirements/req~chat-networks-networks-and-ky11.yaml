@@ -7,4 +7,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/networks-and-priorities
-  quote: '| P2 | LinkedIn | mautrix-linkedin | Pure Go |'
+  quote: '| **P1** | LinkedIn | mautrix-linkedin | Pure Go; pulled forward from P2 at the user''s request. See below |'

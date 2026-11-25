@@ -7,6 +7,4 @@ entities:
 sources:
 - doc: email.md
   section: /email/gmail-p1
-  quote: |-
-    - **Protocol:** IMAP and SMTP with XOAUTH2, using Gmail's IMAP extensions: `X-GM-THRID` (thread id),
-      `X-GM-MSGID` (stable message id) and `X-GM-LABELS` (labels). These fields need raw fetch items.
+  quote: '**Protocol:** IMAP (`imap.gmail.com:993`) and SMTP (`smtp.gmail.com:465`), using Gmail''s IMAP'

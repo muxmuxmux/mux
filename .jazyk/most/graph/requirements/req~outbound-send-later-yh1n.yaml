@@ -12,7 +12,5 @@ transition:
   trigger: user cancels
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/send-later
-  quote: |-
-    - Scheduled messages show in the conversation as pending bubbles that can be edited, sent now or
-      cancelled.
+  section: /outbound-features/send-later/send-later-on-the-device-p1
+  quote: Each pending message shows in its chat as a pending bubble, in the channel, person and merged

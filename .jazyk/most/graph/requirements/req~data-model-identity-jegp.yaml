@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: data-model.md
   section: /data-model/identity
-  quote: '| Messenger / Instagram / Discord / LinkedIn / Slack / X | user id | usually none (Slack: work email) |'
+  quote: '| Messenger / Instagram / Discord / LinkedIn / Slack / X | user id | usually none (Slack: none at the pinned connector, see [people.md](people.md)) |'

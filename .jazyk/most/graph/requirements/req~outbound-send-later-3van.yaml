@@ -11,7 +11,5 @@ transition:
   trigger: next start after a missed due time
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/send-later
-  quote: |-
-    - If the device was off or offline at the due time, `most` sends on the next start and marks the
-      message "sent late", or asks first, depending on a user setting.
+  section: /outbound-features/send-later/send-later-on-the-device-p1
+  quote: Whenever the core starts, it sends everything that is due. A message sent more than two minutes

@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: email.md
   section: /email/rendering
-  quote: '- The full HTML opens in a sandboxed WebView or WKWebView with JavaScript off.'
+  quote: '**Sandbox:** the web view has JavaScript, file access, content access and storage off. The page'

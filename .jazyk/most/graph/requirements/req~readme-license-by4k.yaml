@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:readme-license-by4k
+statement: '`deliverable/NOTICE` holds the same list of bundled components and their licences in text.'
+entities:
+- ent:most
+sources:
+- doc: README.md
+  section: /most/license
+  quote: '[views.md](views.md#about)); `deliverable/NOTICE` holds the same list in text.'

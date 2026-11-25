@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:unjustified-fact-0q16
+rule: unjustified-fact
+severity: error
+subjects:
+- req:outbound-ban-safety-60ze
+message: 'req:outbound-ban-safety-60ze is unjustified: its quote names outbound.md#/outbound-features-p2/message-blasts/ban-safety, which no longer exists'

@@ -8,7 +8,5 @@ entities:
 - ent:person
 sources:
 - doc: people.md
-  section: /people/person-header
-  quote: |-
-    The person view's header lists the person's identities (phones, emails, network handles) and offers
-    merge and split actions.
+  section: /people/contact-profile
+  quote: The contact profile (see [views.md](views.md#contact-profile)) lists the person's identities by

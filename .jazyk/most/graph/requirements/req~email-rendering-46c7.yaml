@@ -8,6 +8,4 @@ entities:
 sources:
 - doc: email.md
   section: /email/rendering
-  quote: |-
-    - Email bodies show with quoted text and signatures stripped, using Gmail's `div.gmail_quote`
-      heuristic plus an email_reply_parser port (`Teamwork/mailstrip`).
+  quote: '**Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an'

@@ -6,5 +6,5 @@ entities:
 - ent:connection-doctor
 sources:
 - doc: login-and-health.md
-  section: /login-and-health/connection-doctor-android
+  section: /login-and-health/background-checks-android
   quote: '- "Put unused apps to sleep" is off, or `most` is exempt.'

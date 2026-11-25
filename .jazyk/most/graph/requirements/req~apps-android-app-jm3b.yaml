@@ -12,6 +12,4 @@ edges:
 sources:
 - doc: apps.md
   section: /apps/android-app
-  quote: |-
-    - The app asks for a battery-optimization exemption during onboarding and offers the connection
-      doctor (see [login-and-health.md](login-and-health.md)).
+  quote: The app asks for a battery-optimization exemption during onboarding and shows any failing

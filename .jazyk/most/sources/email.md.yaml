@@ -14,16 +14,16 @@ sections:
   /email/generic-imap-and-pop3-p2:
     title: Generic IMAP and POP3 (P2)
     kind: heading
-    order: 2
+    order: 4
     parent: /email
     raw: |-
       ## Generic IMAP and POP3 (P2)
 
-      - Generic IMAP and POP3 reuse the same email code as Gmail.
+      - Generic IMAP and POP3 reuse the same email code as Gmail and Outlook.
       - Threads come from `References` and `In-Reply-To`, falling back to the normalized subject plus the
         participants.
       - POP3 polls, and keeps read state locally.
-    hash: af77407f26737e82
+    hash: f3bf6b514be6500a
   /email/gmail-p1:
     title: Gmail (P1)
     kind: heading
@@ -34,71 +34,453 @@ sections:
 
       `most` supports several Gmail accounts at once, each its own account.
 
-      - **Protocol:** IMAP and SMTP with XOAUTH2, using Gmail's IMAP extensions: `X-GM-THRID` (thread id),
-        `X-GM-MSGID` (stable message id) and `X-GM-LABELS` (labels). These fields need raw fetch items.
-      - **Libraries:** `emersion/go-imap` v2, `go-message` and `go-sasl`.
-      - **Push:** IMAP IDLE, one connection per account, on INBOX or on All Mail to see everything. On
-        Android, IDLE runs in the same foreground service as the bridges.
-      - **Threads:** each `X-GM-THRID` is one conversation.
-      - **Sending:** SMTP, with the threading headers (`In-Reply-To`, `References`) that keep a reply in
-        its thread.
-      - **Archive** removes the Inbox label.
-      - **Read state** syncs through IMAP `\Seen`.
+      - **Protocol:** IMAP (`imap.gmail.com:993`) and SMTP (`smtp.gmail.com:465`), using Gmail's IMAP
+        extensions: `X-GM-THRID` (thread id), `X-GM-MSGID` (stable message id) and `X-GM-LABELS` (labels).
+        These fields need raw fetch items.
+      - **Libraries:** `emersion/go-imap` v1, `go-message`, `go-smtp` and `go-sasl`. go-imap v1 returns
+        raw fetch items; the v2 beta client rejects the `X-GM-*` items.
+      - **Push:** IMAP IDLE, one connection per account, on All Mail (the mailbox with the `\All`
+        special-use attribute), so received, sent and archived messages all arrive. On Android, IDLE runs
+        in the same foreground service as the bridges. A dropped connection reconnects with backoff; a
+        rejected login marks the account `BAD_CREDENTIALS` and is not retried in a tight loop.
+      - **First sync:** a new account fetches the newest 200 messages of All Mail. Later syncs fetch every
+        message newer than the last one seen. Flags and labels of the last 30 days are refreshed on
+        connect and every 15 minutes, and those of every stored message on connect and every 6 hours, so
+        older messages never keep a stale read state.
+      - **Threads:** each `X-GM-THRID` is one conversation of kind `email_thread`, titled with the thread's
+        subject. Each message is one `email` item keyed by its `Message-ID`, so a sent message that comes
+        back through IMAP is the same item.
+      - **Authentication:** each fetched message keeps the result of its topmost `Authentication-Results`
+        header, the one the user's mail server added (`mx.google.com` for Gmail): the DMARC result and
+        the From domain it was checked for. Tracking uses it as its anti-phishing gate (see
+        [tracking.md](tracking.md#the-authentication-gate)), and sender logos keep the latest Gmail
+        verdict per sender address and domain (see
+        [sender-logos.md](sender-logos.md#authenticated-senders)). One shared helper of the email source
+        parses it (`sources/gmail/authresults.go`); headers lower in the message are never used.
+      - **Participants:** every address in `From`, `To` and `Cc` is a `gmail` identity whose native ID is
+        the lowercased address and whose `email` key is that address. The account's own address is the
+        account's login, so it belongs to the self person. An address the user marked as their own (see
+        [people.md](people.md#marking-yourself)) belongs to the self person too.
+      - **Direction:** an email counts as sent by the user when its sender is the account's address, it
+        is in the sent folder, or its sender is an address the user marked as their own. Marking and
+        unmarking an address updates the stored email from it, so reply learning, "you replied" markers
+        and thread direction follow the mark.
+      - **Sending:** a message typed in an email thread is a reply-all over SMTP, with the threading
+        headers (`In-Reply-To`, `References`) that keep it in its thread and a `Re:` subject. It is sent
+        only when the user taps Send.
+      - **Replying to one message:** an email's **Reply** and **Reply all** answer that message, not the
+        thread's latest: Reply goes to its `Reply-To` or sender, Reply all also to everyone else on it
+        except the user. The reply carries that message's `In-Reply-To` and `References` and is sent from
+        the account that received it.
+      - **New email:** a new message with recipients, a subject and a body starts a new thread. It is
+        stored at once in a new `email_thread` conversation of the sending account. When Gmail files the
+        sent message in All Mail, the item moves by `Message-ID` into the conversation of its Gmail thread
+        and the provisional conversation is removed.
+      - **Sending account:** for a new email to a contact, the default account is the Gmail account the
+        user last sent to that address from; otherwise the primary account, the Gmail account added
+        first. The user can pick another.
+      - **Drafts** sync with Gmail's Drafts mailbox (the `\Drafts` special-use mailbox), text only:
+        - **Kinds:** a draft that replies in a Gmail thread is that thread's composer draft in `most` (the
+          channel view's draft of the email thread). A draft of a new email is a standalone draft with its
+          account, To, Cc, Subject and body, which the Drafts view lists.
+        - **Export:** a draft typed in `most` is saved to Gmail 10 seconds after typing stops, never on
+          every keystroke: the new version is appended to Drafts with `\Draft`, and the previous version
+          moves to Trash. A reply draft carries the thread's `In-Reply-To` and `References` and goes to
+          the reply-all recipients. Clearing the draft in `most` deletes it in Gmail; sending removes it.
+        - **Import:** Gmail's drafts are read on connect and every 5 minutes, on a connection of their own.
+          A draft deleted in Gmail is deleted in `most` unless it was edited there since.
+        - **Identity:** each saved draft is remembered by its Gmail UID and its `Message-ID`. When Gmail
+          does not show a just-saved draft at once, the `Message-ID` still finds it: the next import learns
+          its UID, and a draft deleted in Gmail before its UID was known is still recognised as deleted,
+          so no draft is left orphaned or saved twice.
+        - **Conflicts:** the newest edit wins. When both sides changed since the last sync, the Gmail
+          version is kept and the `most` version is saved as a separate standalone draft, so no text is
+          lost.
+        - **Scope:** drafts carry text only; attachments of Gmail drafts are not imported and `most`
+          does not attach files to drafts. Draft messages in All Mail are never shown as emails. Only email
+          drafts sync; chat drafts stay on the device.
+        - The person view's composer, while it targets **Email · <address>**, keeps the new email as a
+          standalone draft (recipient, subject and text, saved shortly after typing pauses). Returning to
+          the address continues that draft; sending removes it, and clearing the text and subject deletes
+          it.
+        - A **Reply** or **Reply all** started from an email bubble in the person view writes into that
+          email thread's draft, the same draft as the thread's channel view, so it syncs like any reply
+          draft. Closing the reply bar keeps that draft; sending removes it.
+      - **Archive** removes the Inbox label. A thread is archived in `most` when none of its messages
+        carries the Inbox label and at least one of them is from someone else; a thread of only the user's
+        own messages stays visible.
+      - **Read state** syncs through IMAP `\Seen` both ways: opening a thread sets `\Seen` on its unseen
+        messages, and a message read elsewhere stops counting as unread at the next sync.
+      - **Unread count:** as in Gmail's Inbox, only Inbox threads count as unread. A thread's unread count is
+        the number of its unseen messages while it is in the Inbox, and 0 once it is archived: mail that
+        filters skip the Inbox with, or that was archived unread, stays unseen in Gmail but is not unread
+        in `most`. Its messages keep their real `\Seen` state, so moving the thread back to the Inbox
+        counts them again.
+
+      - **Deletions:** a message expunged from All Mail on the server (deleted, moved to Trash or Spam
+        elsewhere) is removed from `most` at the next check: on an expunge reported during IDLE and at
+        every full refresh. A thread left without messages is removed too.
+      - **Waking:** when the device reports a network change, the screen turning on or the end of Doze,
+        each Gmail connection is checked: IDLE is ended, and a connection that does not answer within
+        10 seconds is closed and reconnected at once. An account waiting to reconnect retries right away,
+        unless its login was rejected.
+    hash: 56938ff432037289
+  /email/gmail-p1/actions:
+    title: Actions
+    kind: heading
+    order: 1
+    parent: /email/gmail-p1
+    raw: |
+      ### Actions
+
+      Email threads and single messages offer these actions. Each runs only on the user's tap, takes
+      effect in `most` at once and is applied to Gmail over IMAP, queued until the connection is up:
+
+      | Action | On Gmail | On a thread |
+      |---|---|---|
+      | Delete | moves the message to Trash (the `\Trash` mailbox) | every message |
+      | Archive | removes the Inbox label | every message |
+      | Move to Inbox | adds the Inbox label | every message |
+      | Mark read | sets `\Seen` | every unseen message |
+      | Mark unread | clears `\Seen` | the latest message from someone else |
+      | Star, Unstar | sets or clears `\Flagged` | star: the latest message; unstar: every message |
+      | Label, Remove label | adds or removes a user label (`X-GM-LABELS`) | every message |
+      | Move to label | adds the label and removes the Inbox label | every message |
+      | Report spam | moves the message to Spam (the `\Junk` mailbox) | every message |
+
+      - The labels offered are the account's own Gmail labels, listed from IMAP at each connect.
+      - Marking a thread unread returns to the previous screen, so opening the thread does not mark it read
+        again.
+    hash: 511cf90b6585561a
+  /email/gmail-p1/login:
+    title: Login
+    kind: heading
+    order: 2
+    parent: /email/gmail-p1
+    raw: |
+      ### Login
+
+      An account logs in through the generic login UI (see [login-and-health.md](login-and-health.md))
+      with an app password, the only method. The credential goes to the secret store (see
+      [data-model.md](data-model.md#secrets)), never the database, the settings file or the log.
+
+      - **App password:** the user enters the Gmail address and a 16-character app password. IMAP logs in
+        with `LOGIN` and SMTP with `AUTH PLAIN`. The login is verified against IMAP before the account is
+        saved; a rejected password asks again. The step shows how to create an app password: turn on
+        2-Step Verification, then create one at `myaccount.google.com/apppasswords`.
+      - There is no Google sign-in (OAuth): it would need the user's own Google Cloud project and OAuth
+        client, which is not worth its setup here.
       - **Calendar invites:** `text/calendar` parts are indexed as activity keys (see
         [dedup.md](dedup.md)). Once the matching event exists, the invitation email is hidden from the hub.
-    hash: bd0ed3e74a30ad39
-  /email/gmail-p1/oauth:
-    title: OAuth
+    hash: 0c276b34e54c16b1
+  /email/gmail-p1/lookback-for-tracking:
+    title: Lookback for Tracking
     kind: heading
     order: 0
     parent: /email/gmail-p1
     raw: |
-      ### OAuth
+      ### Lookback for Tracking
 
-      - One Google Cloud project with an OAuth client covers Gmail (a restricted scope), Contacts and
-        Calendar (sensitive scopes). There are separate OAuth clients for desktop and Android.
-      - The app's publishing status is "In production" and unverified, for under 100 users: users see a
-        one-time warning screen, and refresh tokens do not expire after 7 days as they would in Testing
-        mode.
-      - Scopes are added incrementally, per feature.
-      - For a Google Workspace domain the user administers, the admin marks the OAuth client as
-        **Trusted** (Admin console → Security → API controls → App access control), which removes the
-        unverified-app block for that domain.
-      - App passwords are the fallback when OAuth login breaks.
-      - The user creates the GCP project and the OAuth clients under their own Google account, following
-        step-by-step instructions that ship with `most`.
-    hash: fc6a92d57388cedd
-  /email/rendering:
-    title: Rendering
+      When Tracking is turned on, and again on its **Scan again** (see
+      [tracking.md](tracking.md#lookback)), each Gmail and Outlook account searches its server once for
+      likely bookings and orders of the last two years (Tracking's setting): Gmail with `UID SEARCH X-GM-RAW` on All Mail,
+      Outlook with `UID SEARCH SINCE` and an OR of `SUBJECT` and `BODY` phrases. It uses a separate,
+      short-lived, read-only connection (`EXAMINE`, `BODY.PEEK`), fetches at most the newest 600 matches
+      not stored yet, and stores them like a first sync: in their threads, silently, with their
+      authentication result. It runs as a poll, never in Doze or offline, and resumes after an
+      interruption because stored messages are skipped by Message-ID.
+    hash: 0869a117a0332cff
+  /email/notifications:
+    title: Notifications
+    kind: heading
+    order: 3
+    parent: /email
+    raw: |
+      ## Notifications
+
+      On Android an email thread's notification is a conversation with its senders, laid out like Gmail's
+      (see [apps.md](apps.md#android-notifications)). It applies to every email source (Gmail, Outlook,
+      generic email). The rest is as for a chat: one notification per thread, the network's small icon,
+      the profile header, Reply and Mark read, the lock-screen version that names only the network and
+      the count, and the grouping under the profile's summary.
+
+      - **Sender:** the From display name, or the address when it has none, or else the item's sender
+        name.
+      - **Subject:** the email's subject, or "(no subject)".
+      - **Body:** the email's stripped plain text (quoted history and signatures removed, see
+        [Rendering](#rendering)), whitespace runs within a line collapsed and blank-line runs kept to one,
+        cut at a word boundary to at most 600 characters with an ellipsis. An email without stored text
+        uses its summary.
+      - **Picture:** the sender's, exactly as the app shows them: the contact's or network photo, else the
+        sender logo (BIMI or website icon, following the sender-logo settings, see
+        [sender-logos.md](sender-logos.md#picture-priority)), else the app's letter avatar, with the
+        network badge (see [apps.md](apps.md#android-notifications), Avatars). It is the conversation's
+        picture, so Android shows it in the notification's icon slot, never the app's icon.
+      - **One new email:** a one-to-one conversation with the sender: the title is the sender, the message
+        the subject in bold, then the body.
+      - **Several new emails in the thread:** each email is a message from its sender, the subject in bold;
+        the newest also shows its body. With more than one sender, the conversation's title lists the
+        distinct senders, newest first, joined with commas, and its picture is the newest sender's.
+        Up to the last 7 emails show.
+      - A reply sent from the notification, or why it failed, shows as the user's own message.
+    hash: 175142b2bd2e94ba
+  /email/outlook-p1-at-the-user-s-request:
+    title: Outlook (P1, at the user's request)
     kind: heading
     order: 1
     parent: /email
     raw: |
+      ## Outlook (P1, at the user's request)
+
+      `most` supports several Outlook accounts at once, each its own account: personal Microsoft accounts
+      (outlook.com, hotmail.com, live.com, msn.com) and, where the work tenant allows it, Microsoft 365
+      work or school accounts. Outlook runs the same email code as Gmail: the same items, rendering,
+      attachments, read state, notifications, replies and new emails. Only what Outlook's IMAP server lacks
+      differs, as listed below.
+    hash: 08b6ac5ab70c9058
+  /email/outlook-p1-at-the-user-s-request/login:
+    title: Login
+    kind: heading
+    order: 1
+    parent: /email/outlook-p1-at-the-user-s-request
+    raw: |
+      ### Login
+
+      - **Steps:** the first step asks for the Outlook address and the client ID of the user's own app
+        registration (filled in from the last time). The second step opens Microsoft's sign-in page in the
+        login webview (see [login-and-health.md](login-and-health.md)), with the address as the login hint.
+        The user signs in and consents there, with whatever second factor the account uses.
+      - **Flow:** the authorization code flow with PKCE (S256) against the `common` endpoint
+        (`login.microsoftonline.com/common/oauth2/v2.0/authorize`). The redirect URI is
+        `https://login.microsoftonline.com/common/oauth2/nativeclient`. The webview reads the `code` (or
+        the `error`) from the redirect's address and hands it to the core, which checks the `state` and
+        redeems the code with the PKCE verifier. No client secret exists or is needed.
+      - **Scopes:** `https://outlook.office.com/IMAP.AccessAsUser.All`,
+        `https://outlook.office.com/SMTP.Send`, `offline_access` and `openid`.
+      - **Verification:** the new token logs in to IMAP before the account is saved; a rejected login
+        shows Microsoft's answer and asks again.
+      - **Tokens:** the refresh token goes to the secret store (see [data-model.md](data-model.md#secrets))
+        under the account, never the database, the settings file or the log. The client ID of the user's
+        registration is kept under `outlook/oauth_client_id`. Access tokens live only in memory, are renewed
+        a few minutes before they expire, and a renewed refresh token replaces the stored one. When
+        Microsoft refuses the refresh token (revoked, expired after about 90 days unused, password
+        changed), the account turns red with "log in again".
+      - **Personal or work:** the ID token's tenant tells them apart. The personal-account tenant
+        (`9188040d-6c67-4c5b-b112-36a304b66dad`) uses `outlook.office365.com:993` and
+        `smtp-mail.outlook.com:587`; any other tenant uses `outlook.office365.com:993` and
+        `smtp.office365.com:587`. SMTP on port 587 starts TLS with STARTTLS.
+      - **Work accounts** work only when the tenant allows it: IMAP and authenticated SMTP must be on for
+        the mailbox, and the tenant must let users consent to the app (or an admin consents for it).
+        Whether a given tenant allows this is **[unverified]** until tried.
+    hash: 6c8c287d52caab81
+  /email/outlook-p1-at-the-user-s-request/look:
+    title: Look
+    kind: heading
+    order: 3
+    parent: /email/outlook-p1-at-the-user-s-request
+    raw: |
+      ### Look
+
+      - Outlook's colour is Microsoft's Outlook blue, #0078D4 **[unverified as the official value]**.
+      - Microsoft's marks are not in Simple Icons, so Outlook uses the app's own glyph (an envelope with
+        an "O" tile), like LinkedIn and Slack, in both the one-colour and the colour icons: white on the
+        Outlook blue in colour. Microsoft's own Outlook logo is not bundled.
+      - Each Outlook account is one rail entry, like a Gmail account (see
+        [views.md](views.md#channel-rail)), titled with its address.
+    hash: 81e2b5ecda06bddd
+  /email/outlook-p1-at-the-user-s-request/what-differs-from-gmail:
+    title: What differs from Gmail
+    kind: heading
+    order: 2
+    parent: /email/outlook-p1-at-the-user-s-request
+    raw: |
+      ### What differs from Gmail
+
+      Outlook's IMAP server has none of Gmail's extensions: no thread IDs, no labels and no All Mail.
+
+      - **Push:** IMAP IDLE on the Inbox, one connection per account, with the same reconnect, backoff,
+        waking and `BAD_CREDENTIALS` handling as Gmail.
+      - **First sync:** the newest 200 messages of the Inbox and the newest 50 of Sent Items. Later syncs
+        fetch every newer message. Sent Items is read on connect and every 15 minutes, so replies sent
+        from other Outlook apps join their threads.
+      - **Mailboxes** are found by their special-use attributes (`\Sent`, `\Trash`, `\Junk`, `\Archive`,
+        `\Drafts`), else by Outlook's English names (Sent Items, Deleted Items, Junk Email, Archive,
+        Drafts).
+      - **Threads** come from `References` and `In-Reply-To`: a message joins the conversation of any
+        stored message it refers to, else the thread of the first `References` entry, else a thread of its
+        own. A new email sent from `most` stays in its own conversation, which replies join.
+      - **Participants** are `outlook` identities, keyed by the lowercased address with its `email` key,
+        so they merge with the same person's Gmail and chat identities by email.
+      - **Sent copies:** Outlook files a message sent over SMTP in Sent Items itself, with the same
+        `Message-ID` **[unverified]**; a sent copy whose `Message-ID` is already stored is not stored again.
+      - **Archive and leaving the Inbox:** a message that leaves the Inbox elsewhere (archived, moved to
+        a folder, deleted) stays in `most` as archived, because the Inbox connection cannot tell where it
+        went. **Delete** in `most` still deletes it.
+      - **Unread count** and archive state follow the Gmail rules, with "in the Inbox" meaning in
+        Outlook's Inbox folder.
+      - **Drafts** stay on the device: Outlook drafts are not imported, and drafts typed in `most` are not
+        saved to Outlook.
+      - **Actions:**
+
+      | Action | On Outlook | On a thread |
+      |---|---|---|
+      | Delete | moves the message to Deleted Items (`\Trash`) | every message in the Inbox |
+      | Archive | moves the message to Archive (`\Archive`) | every message in the Inbox |
+      | Mark read | sets `\Seen` | every unseen message |
+      | Mark unread | clears `\Seen` | the latest message from someone else |
+      | Star, Unstar | sets or clears `\Flagged` (Outlook's flag) | star: the latest message; unstar: every message |
+      | Report spam | moves the message to Junk Email (`\Junk`) | every message in the Inbox |
+
+        Move to Inbox and labels are not offered: Outlook has folders, not labels, and `most` does not
+        track messages outside the Inbox. Messages that are not in the Inbox (sent copies, archived
+        messages) change only in `most`.
+    hash: bb6e445f453e7d98
+  /email/outlook-p1-at-the-user-s-request/why-oauth:
+    title: Why OAuth
+    kind: heading
+    order: 0
+    parent: /email/outlook-p1-at-the-user-s-request
+    raw: |
+      ### Why OAuth
+
+      Outlook cannot use an app password the way Gmail does:
+
+      - Microsoft ended Basic authentication (a username and password sent to the server) for
+        outlook.com accounts on 16 September 2024, for every protocol: "Basic Authentication no longer
+        available to access any Outlook account". POP and IMAP clients must use Modern Authentication
+        (OAuth 2.0) instead ([Microsoft
+        support](https://support.microsoft.com/en-US/support/known-issues/modern-authentication-methods-now-needed-to-continue-syncing-outlook-email-in-non-microsoft-email-ap)).
+      - App passwords count as Basic authentication there. Users report that IMAP logins with an app
+        password get `NO LOGIN` from `outlook.office365.com` since about 1 October 2024, and a Microsoft
+        support answer of February 2026 says IMAP and POP are blocked at the server for username-and-
+        password apps even though Outlook's settings page still offers them. Microsoft's app-password page
+        still says app passwords work with IMAP, but no current report of that working was found.
+        SMTP with an app password may still work **[unverified]**; it is not used.
+      - Microsoft 365 work accounts lost Basic authentication for IMAP and POP in October 2022. Basic
+        authentication for SMTP AUTH stays until December 2026, when it is turned off by default for
+        existing tenants; the final removal date is to be announced in the second half of 2027. OAuth
+        SMTP is not affected.
+
+      So Outlook signs in with OAuth 2.0 (XOAUTH2 over IMAP and SMTP). That needs a Microsoft Entra app
+      registration with a client ID, and `most` never creates one (see [safety.md](safety.md)). The user
+      registers their own, following [outlook-setup.md](outlook-setup.md). Until a client ID is entered,
+      the Outlook login stops at its first step and nothing is sent to Microsoft.
+
+      - Public client IDs of other mail apps (for example Thunderbird's) would work technically, but using
+        another publisher's registration breaks Microsoft's terms and that publisher's, and the consent
+        screen would name the other app. `most` does not use them.
+      - Microsoft Graph mail would need the same app registration and adds nothing that IMAP lacks for
+        this source, so it is not used.
+    hash: 828320a9a368a31e
+  /email/rendering:
+    title: Rendering
+    kind: heading
+    order: 2
+    parent: /email
+    raw: |
       ## Rendering
 
-      - Email bodies show with quoted text and signatures stripped, using Gmail's `div.gmail_quote`
-        heuristic plus an email_reply_parser port (`Teamwork/mailstrip`).
-      - The full HTML opens in a sandboxed WebView or WKWebView with JavaScript off.
-      - Remote images are blocked by default.
-    hash: 9e8df169954fd286
+      - **Summary:** every email has a one-line plain-text summary, "Subject — first lines", which
+        notifications, hub previews and search use. It comes from the plain-text part, or from the HTML
+        when that is all the email has (or when its text part is really HTML): tags, style and script
+        blocks, comments, hidden preheader text and zero-width padding are dropped, entities decoded,
+        whitespace collapsed, quoted history and signatures removed, and the result truncated. Only real
+        HTML tags count as markup: plain text keeps its angle brackets, and `<https://…>` links and
+        `<name@host>` addresses lose only their brackets. Stored summaries that still hold markup or
+        bracketed links are cleaned once when the core starts.
+      - **Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an
+        email_reply_parser port (`Teamwork/mailstrip`). URLs in the text are links.
+      - **HTML emails** render inline where they are read, in the thread's bubble, through the platform's
+        web engine: an Android WebView per email (on macOS, WKWebView). The view is as tall as its
+        content, never scrolls inside, and is created only when the bubble comes on screen. Views are
+        reused as the list scrolls, so a long thread scrolls smoothly.
+      - **Stable heights:** a bubble takes its final height before its web view has measured, so the
+        thread does not jump while emails load:
+        - its height is the one measured the last time it was shown at about the same width, which the
+          app reports to the core and the core keeps in the email item; otherwise a 180 dp placeholder;
+        - the page's measurements are coalesced: the bubble changes size once, animated, after the page
+          and its images have settled (about a second), and afterwards it only grows;
+        - an email whose remembered height still fits does not change size at all, so a reopened thread
+          lays out exactly, including where it opens at "New messages";
+        - remembered heights carry a measurement version; heights measured by an older version are
+          ignored and measured again.
+      - **Measuring:** the height is the content's own, measured only after the fit to width, while the
+        web view is no taller than what it measured, so the view's size never feeds back into the page.
+        Styles that tie a page's height to the view are neutralized first: `vh` and percentage heights and
+        minimum heights (`100vh` wrappers, `height="100%"` tables) become automatic, so a newsletter is
+        as tall as its content, not as tall as the screen.
+      - **Maximum height:** an inline HTML email is at most 60% of the screen height, and never more than
+        480 dp. A longer one fades out at the bottom with **Show more**, which opens the full-screen viewer
+        (pinch zoom, pan, selectable text). An email that fits shows in full, with no button.
+      - **Quoted history** stays collapsed behind "Show quoted text". The core splits the HTML at the
+        quote markers mail clients use: Gmail's `div.gmail_quote`, `blockquote type="cite"` (Apple Mail,
+        Thunderbird), `div.moz-cite-prefix`, Yahoo's `div.yahoo_quoted` and Outlook's `div#divRplyFwdMsg`
+        with everything after it.
+      - **The core** prepares the HTML from the cached raw MIME: it inlines `cid:` images as `data:` URIs
+        and splits off the quoted history.
+      - **The app sanitizes** that HTML with the OWASP Java HTML Sanitizer before rendering. Unlike a
+        safelist that allows or drops whole `style` attributes, it parses inline CSS property by property,
+        so layout tables and inline styles survive while `url()`, `expression()` and positioning that could
+        overlay the app are dropped. The policy:
+        - keeps text formatting, lists, tables with their layout attributes, links, images and inline
+          styles from a safe CSS property set;
+        - drops scripts, styles sheets, forms and inputs, iframes, objects, embeds, `meta` and `base`, all
+          event-handler attributes, and every URL whose scheme is not `http`, `https`, `mailto`, `tel` or
+          (for images) `data:image`;
+        - removes tracking pixels: images sized 1×1 or smaller and images from known tracker hosts. They
+          stay removed even after remote images are loaded.
+      - **Sandbox:** the web view has JavaScript, file access, content access and storage off. The page
+        carries the core's Content-Security-Policy, which forbids scripts, frames and forms and, unless
+        remote images were allowed, every remote load; the web view also blocks network loads until then.
+      - **Remote images** are blocked by default. One prompt covers the whole view, never one per email:
+        when any email in a thread or a person view has blocked remote images, a small banner at the top
+        of the timeline offers:
+        - **Load once:** remote images load in every email of this thread or view, including emails that
+          render later while scrolling, until the app restarts. The core also remembers each of those
+          emails, so a shop email's product pictures may be fetched for its order's chat (see
+          [shopping.md](shopping.md#chat-pictures));
+        - **Always for this contact:** the core remembers the approval for the person behind each sender
+          of the blocked emails, so every email from that person, in every thread and on every account,
+          loads its images from then on. It is stored against the sender's identity and applies to every
+          identity of the person holding it, so it survives merges and follows a split identity. A sender
+          who belongs to no person is approved as that sender alone.
+        - Tracking pixels stay removed either way.
+      - A person approved for remote images shows "Remote images: always load" with **Revoke** in their
+        contact profile.
+      - **Links** never open inside the web view. Tapping one opens it at once, in the in-app browser or
+        the browser app, unless it looks suspicious, which shows the warning sheet first; long-pressing one
+        shows the link sheet with its full real address (see [links.md](links.md)). The core compares each
+        link's text in the email's HTML with its address, and a link in an email that failed DMARC always
+        warns (see [links.md](links.md#suspicious-links)). Plain-text emails' links behave the same.
+      - **Width:** an HTML email's bubble uses the full width of the timeline, not the narrower width of
+        text bubbles, and the email fills the bubble edge to edge.
+      - **Fit to width:** an inline email never scrolls sideways. It lays out at the bubble's width, with
+        images limited to that width and long words and URLs wrapping. When its content is still wider (a
+        fixed 600 px newsletter table), the core of the page is scaled down with CSS `zoom` so it fits
+        exactly; the measured height is that of the scaled page, and the scale is remembered with the
+        height so the email opens at once at its fitted size next time.
+      - **Gestures:** the inline web view takes no gestures of its own, so one-finger drags always scroll
+        the timeline. A tap reaches the email (links, see below). A two-finger pinch opens the full-screen
+        viewer, which zooms and pans natively with sharp text; "Full screen" opens it too. Zooming in place
+        inside the timeline was rejected: a zoomed web view has to own drags to pan, which takes scrolling
+        away from the list, and scaling its picture blurs the text.
+      - **Attachments** show under the email's body, one card each: a file-type icon, the file name and
+        its size. Images shown inside the HTML through `cid:` are not listed, unless the email also marks
+        them as attachments.
+        - **Previews:** an image attachment shows a thumbnail and a PDF its first page, but only when the
+          email's raw MIME is already cached on the device; otherwise the card shows the icon. Nothing is
+          downloaded for a preview.
+        - **Tap** opens the attachment in the system viewer. The core takes it from the cached raw MIME,
+          or else fetches just that MIME part over IMAP (`BODY.PEEK[<part>]`) on a separate connection,
+          streaming it to a file in the app's storage, up to 50 MB. The card shows the download's
+          progress and any error.
+        - **Long-press or "⋯"** offers Save to Downloads, Share and Open with.
+        - Saved attachment files are a cache, removed with the app's other caches.
+      - **Dark mode:** HTML emails render on a light card in both themes. Inverting colours breaks many
+        designed emails and their images, so `most` does not transform them.
+    hash: 9ee084b4f963e14b
 coverage:
   /email:
     state: covered
     note: Both sentences in "Email is a native source".
     claimedBy: g26
-  /email/generic-imap-and-pop3-p2:
-    state: covered
-    note: One requirement per bullet.
-    claimedBy: g27
-  /email/gmail-p1:
-    state: covered
-    note: Opening sentence plus one requirement per bullet.
-    claimedBy: g26
-  /email/gmail-p1/oauth:
-    state: covered
-    note: One requirement per bullet.
-    claimedBy: g26
-  /email/rendering:
-    state: covered
-    note: One requirement per bullet.
-    claimedBy: g27

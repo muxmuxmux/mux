@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:unjustified-fact-6dyj
+rule: unjustified-fact
+severity: error
+subjects:
+- req:contacts-google-contacts-p1-0yq6
+message: 'req:contacts-google-contacts-p1-0yq6 is unjustified: its quote names contacts.md#/contacts/google-contacts-p1, which no longer exists'

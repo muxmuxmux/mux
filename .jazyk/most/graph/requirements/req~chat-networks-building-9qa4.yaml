@@ -8,6 +8,4 @@ entities:
 sources:
 - doc: chat-networks.md
   section: /chat-networks/building-connectors
-  quote: |-
-    - On Android, the Signal connector links `libc++_shared.so`, which the APK ships in
-      `jniLibs/arm64-v8a`.
+  quote: C++ runtime is linked statically into `libmost.so`, so the APK ships no `libc++_shared.so`.

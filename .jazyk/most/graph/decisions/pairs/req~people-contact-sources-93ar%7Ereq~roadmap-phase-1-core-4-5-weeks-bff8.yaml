@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:people-contact-sources-93ar~req:roadmap-phase-1-core-4-5-weeks-bff8
+verdict: consistent
+statements:
+  req:people-contact-sources-93ar: efeb296548274e66
+  req:roadmap-phase-1-core-4-5-weeks-bff8: b9f3f9132d81e787

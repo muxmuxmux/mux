@@ -6,7 +6,7 @@ entities:
 - ent:zoom-source
 sources:
 - doc: calendar-meetings.md
-  section: /calendar-and-meetings-p2/zoom
+  section: /calendar-and-meetings/zoom-p2
   quote: |-
     - Each Zoom account authorizes through its own unpublished General (user-managed) OAuth app, because
       Zoom only lets an unpublished app be authorized inside the developer's own account. For an account

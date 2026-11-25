@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:unjustified-fact-qhfd
+rule: unjustified-fact
+severity: error
+subjects:
+- req:views-group-rows-b792
+message: 'req:views-group-rows-b792 is unjustified: its quote names views.md#/views/person-view/group-rows, which no longer exists'

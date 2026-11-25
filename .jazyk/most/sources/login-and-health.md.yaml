@@ -11,33 +11,284 @@ sections:
   /login-and-health/account-health:
     title: Account health
     kind: heading
-    order: 1
+    order: 4
     parent: /login-and-health
     raw: |
       ## Account health
 
-      - Every account shows a health badge.
+      - Every account shows a health badge on the Accounts screen.
       - A bridge account's badge reflects its bridgev2 `BridgeState`.
       - A native source's badge reflects its connection and sync errors.
-    hash: cc3b4fcf67c84e70
-  /login-and-health/connection-doctor-android:
-    title: Connection doctor (Android)
+      - The badge is green while connected or syncing, amber while connecting or reconnecting, and red when
+        the account is logged out or in error. It names the state in words and says since when it holds.
+      - A red badge also shows the network's error message, and says when the fix is to log in again.
+      - A network that failed to start shows the failure on its Accounts card.
+      - A Google Messages account is titled "Google Messages (SMS/RCS)", with "paired via" and the
+        Google account as its subtitle, so it does not read as an email account.
+      - A Slack account is named by its workspace, for example "Slack · Acme", without the user's email
+        that the connector adds to the login's name. Each workspace is its own account.
+      - A Reddit account is named by its username ("Reddit · u/name"). When Reddit no longer accepts the
+        stored session cookies, it is red with "log in again" (see
+        [chat-networks.md](chat-networks.md#session-renewal-and-health)).
+      - A Matrix account is named by its Matrix ID ("Matrix · @name:example.org"). When the homeserver
+        signs the device out, it is red with "log in again" (see [matrix.md](matrix.md#login)).
+      - A GitHub account is named by its login ("GitHub · matusfaro"). While rate limited it is amber with
+        "Rate limited until <time>"; a rejected or expired token is red with "sign in again" (see
+        [github.md](github.md#rate-limits)).
+      - An IRC account is named "<nick> on <network>". While its connection is closed because `most` is
+        not open (see [irc.md](irc.md#battery-and-connection)), it is grey with "Paused while most is
+        closed"; a refused password or certificate is red with "log in again".
+    hash: 876de2c1cf158c43
+  /login-and-health/accounts-page:
+    title: Accounts page
+    kind: heading
+    order: 3
+    parent: /login-and-health
+    raw: |
+      ## Accounts page
+
+      The Accounts page (reached from Settings → Accounts and from the channel rail's **+**) is grouped by
+      network.
+
+      - Each network that has an account is a card. Its header shows the network's icon and name in a
+        larger size, and opens the network's settings. Then each account with its health badge, its label
+        (the user's name for it, or the network's account name) and how long the state has held in
+        friendly words ("Connected · 2 hours"). The card ends with a small, plain **Add account** row in
+        the text colour, not a coloured button. Tapping an account opens its settings.
+      - Networks without an account are listed compactly at the bottom under **Add a network**, one row
+        each; tapping a row opens its sign-in methods.
+      - **Google Photos** is a card of its own once its account exists, and **Google Photos (Takeout
+        exports)** under **Add a network** before that, which starts the guided export setup instead of a
+        sign-in; its account's line is the photo index in numbers, and tapping it opens the Google Photos
+        page (see [google-photos.md](google-photos.md#on-the-accounts-page)).
+      - The Logs action stays in the top bar.
+      - **Issues are shown inline, only when there is one.** There is no connection doctor entry or page.
+        - An account in trouble (a red badge) shows its error text under its row, with the fix as a small
+          button on the row: **Log in again** when the fix is to sign in again (it opens the sign-in
+          methods), otherwise **Reconnect** where the account can reconnect.
+        - A network that failed to start shows the failure on its card with **View logs**.
+        - The phone's background checks (see [Background checks](#background-checks-android)) that fail
+          each show at the top as a short warning row: what is wrong, one line on why it matters, and the
+          button that opens the setting that fixes it. Nothing shows while every check passes.
+    hash: 0b9f0263e3588ad7
+  /login-and-health/accounts-page/account-settings:
+    title: Account settings
     kind: heading
     order: 2
+    parent: /login-and-health/accounts-page
+    raw: |
+      ### Account settings
+
+      Each account has a settings screen with:
+
+      - **Label:** a name for the account that replaces the network's account name on Accounts and in
+        notifications. Empty restores the network's name.
+      - **Notifications:** **On** or **Muted** (no notifications from this account; messages still
+        arrive), and a shortcut to the account's Android notification channel where it has one.
+      - **Contacts sync**:
+        - chat accounts: the account's directory sync, Off, On demand or Weekly, with its status, budget
+          use, **Remove synced contacts** and, for LinkedIn and Messenger, the file imports (see
+          [directory.md](directory.md#sync-modes) and [views.md](views.md#contact-settings));
+        - address-book accounts: Off, On demand or Weekly, once the core offers it; until then the row
+          says it syncs automatically.
+      - **Servers** (Discord accounts only): the account's guilds, by name, each with a switch that
+        bridges it (see [chat-networks.md](chat-networks.md#discord-p1)). All are off until the user turns
+        one on. A change takes effect when the account next connects; after any change the section offers
+        **Reconnect now** once. While the account is not connected the section says so instead of a list.
+      - **Team mentions** (GitHub accounts only): one block per organisation the user is in, with
+        **Ignore team-only mentions** and, when GitHub lists the user's teams, a checkbox per team, plus
+        **Refresh teams** (see [github.md](github.md#team-mentions)). Ignored team mentions arrive
+        silently. A change applies at once.
+      - **Encryption** (Matrix accounts only): the device ID and fingerprint, whether the device is
+        verified, the restored key backup, and the recovery key field with **Verify** (see
+        [matrix.md](matrix.md#verification-and-key-backup)).
+      - **Bitchat** (the Bitchat account only): Bitchat's switch, mode, nickname, peers in range and
+        **Forget identity** (see [bitchat.md](bitchat.md#what-the-user-sees)).
+      - **LocalSend** (the LocalSend account only): LocalSend's switch, mode, alias, "Visible to nearby
+        devices as <alias>", devices nearby and fingerprint (see
+        [localsend.md](localsend.md#what-the-user-sees)).
+      - **KDE Connect** (the KDE Connect account only): its switch, mode, device name, devices with Pair,
+        Accept, Reject, Ping and Unpair, Add by IP address and **Forget identity** (see
+        [kdeconnect.md](kdeconnect.md#what-the-user-sees)).
+      - **Info:** the login ID, the network, when it was added, its state and since when, and its last
+        error.
+      - **Actions**, each something the core can do safely:
+        - **Reconnect:** connects the account again with a fresh client, which also catches up on
+          chats. A second tap while it runs does nothing more.
+        - **Log in again:** opens the sign-in methods. Signing in to the same account reuses this
+          account's chats and data.
+        - **View logs:** the diagnostic log filtered to the account's network.
+        - **Remove account:** removes the account from this device only. It never logs out or unlinks the
+          session on the network (see [safety.md](safety.md)): the network still lists this device (for
+          example under WhatsApp's Linked devices) until the user removes it there. The account's
+          conversations and messages are deleted from this device. The user confirms twice, and the
+          second confirmation says plainly what happens and what does not.
+    hash: daacf997231e5fea
+  /login-and-health/accounts-page/network-settings:
+    title: Network settings
+    kind: heading
+    order: 1
+    parent: /login-and-health/accounts-page
+    raw: |
+      ### Network settings
+
+      Each network has a settings screen with:
+
+      - **Notifications:** a shortcut to the network's Android notification channel.
+      - Options the core supports for that network. They are kept in `settings.json` and take effect the
+        next time `most` starts:
+        - Slack: **Mute channels by default** (on by default; DMs and mentions still notify).
+        - LinkedIn: **Conversations to sync**, how many recent conversations a sync fetches.
+        - Matrix: **Private read receipts** (off) and **Mute large rooms by default** (on) (see
+          [matrix.md](matrix.md#network-settings)).
+      - Telegram: how the connection is kept alive (see
+        [chat-networks.md](chat-networks.md#telegram-keepalive)) and the app keys setup.
+      - **Background:** any failing [background check](#background-checks-android), inline as on Accounts;
+        nothing while every check passes.
+    hash: d54b1e9149578641
+  /login-and-health/accounts-page/sign-in-methods:
+    title: Sign-in methods
+    kind: heading
+    order: 0
+    parent: /login-and-health/accounts-page
+    raw: |
+      ### Sign-in methods
+
+      **Add account** never shows the methods inline. It opens a sheet listing the network's methods with
+      the recommended one first, marked **Recommended**, with a one-line reason. The recommendation comes
+      from the core's network list (each flow has `recommended` and `reason`):
+
+      | Network | Recommended | Why |
+      |---|---|---|
+      | WhatsApp | QR code | Most reliable |
+      | Telegram | QR code | Most reliable; no code by SMS |
+      | Messenger | Cookies (sign in on the web) | Least likely to be flagged |
+      | LinkedIn | Cookies; "Email and password (may not work)" is listed second | Most reliable |
+      | Slack | Browser | Works with every workspace's sign-in |
+      | Reddit | Browser | The only method; sign in on Reddit's own page |
+      | Matrix | Password, with a username, Matrix ID or email; Single sign-on is listed second | Works on most servers; no username needed when the server accepts email |
+      | Signal | Link as a device (QR code), the only method | Your number stays on your phone |
+      | Google Messages | Google account, the only method | The only method Google accepts; you confirm with an emoji on your phone |
+      | Discord | QR code; Browser is listed second and Token (advanced) last | No password typed here; you approve it in the Discord app |
+      | X | Browser, the only method, then the X Chat passcode | Signs in on x.com itself; nothing to copy |
+      | LINE | QR code; Email and password is listed second | No password typed here; you approve it in the LINE app |
+      | Google Chat | Browser; Paste from a desktop browser is listed second | Nothing to copy; you sign in on Google's own page |
+      | Instagram | Browser (sign in on instagram.com), the only method | Least likely to be flagged; Instagram's own checks run on its page |
+      | Gmail | App password, the only method | No Google Cloud project needed |
+      | IRC | Bouncer (soju, ZNC); then Libera.Chat, OFTC and Other server | Keeps history while the phone sleeps |
+      | Outlook | Sign in with Microsoft, the only method, after the client ID of the user's own app registration ([outlook-setup.md](outlook-setup.md)) | Microsoft no longer accepts app passwords for IMAP |
+      | XMPP | JID and password, the only method | The only method; your JID and password |
+      | Bonjour | Set up (a nickname and when it runs), the only method | No account: pick the name people on your Wi-Fi see |
+      | GitHub | Personal access token; Sign in with GitHub (device flow) is recommended instead once an OAuth App client ID is saved | No GitHub app needed / Fewer steps; your GitHub client is already set up |
+
+      The sheet repeats the network's warnings and notes (the Meta pacing rule for WhatsApp, Messenger and
+      Instagram, the Google Messages
+      pairing note, Signal's linking steps: Signal → Settings → Linked devices → Link a new device, up to 5
+      linked devices, Google Chat's warning that the session is the whole Google account's and to use a
+      secondary account if there is one)
+      and, when the network already has an account, that logging in the same account again replaces this
+      device's link to it.
+    hash: 234559457b4fd6e3
+  /login-and-health/background-checks-android:
+    title: Background checks (Android)
+    kind: heading
+    order: 6
     parent: /login-and-health
     raw: |-
-      ## Connection doctor (Android)
+      ## Background checks (Android)
 
-      The Android app has a "connection doctor" screen that checks the battery and background settings the
-      core needs to stay connected, and links to the settings that fix them. On Samsung One UI it checks:
+      The Android app checks the battery and background settings the core needs to stay connected. There is
+      no separate screen for them: a check that fails shows inline, as a warning row at the top of Accounts
+      (and in each network's settings) with a button to the setting that fixes it. A check that passes
+      shows nothing.
 
-      - Battery for `most` is set to **Unrestricted**.
+      On Samsung One UI it checks:
+
+      - Battery for `most` is set to **Unrestricted**: battery optimization is off and background activity
+        is not restricted.
       - `most` is in **Never sleeping apps** (Battery → Background usage limits).
       - "Put unused apps to sleep" is off, or `most` is exempt.
       - "Remove permissions if app is unused" is off.
 
-      Anything else One UI is found to need is added to the connection doctor.
-    hash: 04c23cb008855b07
+      On every Android device, Samsung included, it also checks:
+
+      - Notifications are allowed, so messages can alert.
+      - Data Saver does not restrict `most`'s background data.
+      - Full-screen notifications are allowed, so an incoming call can show over the lock screen
+        (Android 14 and later).
+
+      On other devices the battery check is named after Android's own setting (battery optimization off,
+      background activity allowed), and the two One UI sleeping-app checks are left out.
+
+      Each failing check shows a button that opens the setting that fixes it. When the exact
+      settings page cannot be opened on this device, the button opens the closest page that can, such as
+      the app's battery or info page.
+
+      One UI does not let apps read Never sleeping apps or "Put unused apps to sleep". Those two show as
+      "check by hand" warning rows until the user marks each one done after checking it, with **Mark
+      done**. The mark is kept on the device; once marked, the row no longer shows.
+
+      Each One UI check gives numbered steps, including the path through Settings for when its button
+      opens a different page:
+
+      - **Unrestricted:** tap the button, allow most to always run in the background if Android asks, or
+        choose Unrestricted on most's Battery page (Settings → Apps → most → Battery).
+      - **Never sleeping apps:** the button opens Never sleeping apps, or else Background usage limits or
+        the Battery page. The list starts empty: tap + (Add apps), tick most and tap Add. If most is in
+        Sleeping apps or Deep sleeping apps, remove it there.
+      - **Put unused apps to sleep:** the button opens Background usage limits, or else the Battery page.
+        Turn the switch off, or keep most in Never sleeping apps.
+
+      Each of these two One UI checks also has a button to the Battery page, one tap from Background usage
+      limits.
+
+      Anything else One UI is found to need is added to the background checks.
+    hash: 5b2412a04efcdb71
+  /login-and-health/diagnostic-log:
+    title: Diagnostic log
+    kind: heading
+    order: 5
+    parent: /login-and-health
+    raw: |
+      ## Diagnostic log
+
+      The core writes one log for itself and every bridge. The app shows it on a **Logs** screen, reached
+      from Accounts, so a stuck login or a dropped connection can be diagnosed on the device:
+
+      - The log can be filtered to one bridge (WhatsApp, Telegram, Messenger, Google Messages, LinkedIn,
+        Slack, Reddit) or to the core alone, and to warnings and errors only.
+      - Each entry shows its time, level, bridge and message; tapping it shows all its fields.
+      - A debug switch raises the log detail until the app restarts.
+      - The visible entries can be copied as text, to share them for diagnosis.
+      - On Android, the log also records each change of the phone's state: screen on or off, Doze, power
+        saving, charging and the network type.
+      - The log never contains passwords, cookies, tokens or message text.
+    hash: a97438eb7720611d
+  /login-and-health/login-errors:
+    title: Login errors
+    kind: heading
+    order: 1
+    parent: /login-and-health
+    raw: |
+      ## Login errors
+
+      A login never fails silently. Whatever goes wrong is shown on the login screen, above the step's
+      fields or web page, in an error block whose text can be selected and copied:
+
+      - an error from starting a login, from Continue (`login.submit`), from Back, or from a step that
+        waits (QR code, pairing code, emoji, Google's or GitHub's browser step), including one that arrives
+        while the step waits;
+      - a step that comes back after Continue: the core marks the answer `repeated` and puts what the
+        network added to the step's text in `error` (for example "That token was refused"). When the
+        network added nothing, the block says "That didn't work. The network didn't say why. Check the
+        value and try again.";
+      - a cookie step whose submit fails, above the web page, and an `extract_js` error inside it.
+
+      The block's **Details** shows the raw text behind the message (the full error or the step's
+      instructions), **Copy** copies both, and **View logs** opens the diagnostic log filtered to the
+      network. A call that takes more than 45 seconds says it is taking longer than usual, with the same
+      link to the logs.
+    hash: f68b57cdb4276011
   /login-and-health/login-flows:
     title: Login flows
     kind: heading
@@ -50,20 +301,188 @@ sections:
 
       - bridgev2 `LoginProcess` steps (QR code, cookies, user input, webview) map onto generic UI steps
         defined by bridgev2's `login-step.schema.json`.
-      - OAuth flows for Google and Zoom map onto the same generic steps.
+      - OAuth flows (GitHub's device flow, Outlook's sign-in, and Zoom later) map onto the same generic
+        steps. There is no Google sign-in; Gmail uses an app password.
+      - Native sources offer their logins as networks too: Gmail's app-password login is one user input
+        step (address and app password) whose instructions explain how to create the app password.
+        GitHub's token login is one user input step (the token) whose instructions explain how to create
+        a classic token; its device-flow login is a user input step (the client ID of the user's own OAuth
+        App), then a code step showing the user code with **Open github.com/login/device** (see
+        [github.md](github.md#accounts-and-login)). Outlook's login is a user input step (the address and
+        the client ID of the user's own Entra app), then a cookies step on Microsoft's sign-in page whose
+        fields, the authorization code and its state or Microsoft's error, are read from the redirect's
+        address by the step's script (see
+        [email.md](email.md#outlook-p1-at-the-users-request)).
       - Steps that collect cookies run in an embedded webview.
       - Each device logs in to each account on its own.
-    hash: 46296c8affedccb9
-coverage:
-  /login-and-health/account-health:
-    state: covered
-    note: One requirement per bullet.
-    claimedBy: g29
-  /login-and-health/connection-doctor-android:
-    state: covered
-    note: Opening sentence; the "On Samsung One UI it checks:" lead-in is carried by the four check requirements; closing sentence.
-    claimedBy: g29
-  /login-and-health/login-flows:
-    state: covered
-    note: Opening sentence plus one requirement per bullet.
-    claimedBy: g29
+
+      The login UI renders every part of a step that `most`'s connectors use:
+
+      - A `select` input field is shown as a picker of its options, for example Messenger's choice of how
+        to finish two-factor sign-in. The user picks one before continuing.
+      - A cookie step's fields are read from every source type the schema defines:
+        - cookies, from the cookie domain each field names;
+        - local storage keys;
+        - request headers and request body fields, from the page's requests whose URL matches the field's
+          `request_url_regex`.
+        - A `Cookie` request header is read from the webview's cookie store for the latest matching
+          request URL, because the webview does not show that header to the app. It is read again until
+          the step is submitted, so it holds the cookies set by signing in, such as LinkedIn's `li_at`.
+      - A network can list which of its connector's login flows `most` offers and in what order. Flows it
+        does not list are hidden, and starting one is refused. LinkedIn offers "Cookies" first, then "Email and
+        password (may not work)" (see [chat-networks.md](chat-networks.md#linkedin-p1)). Slack offers "Browser"
+        first, then "Email code", and hides its "Slack app" flow (see
+        [chat-networks.md](chat-networks.md#slack-p1)). Reddit offers one flow, "Browser", a cookie step on
+        Reddit's chat page (see [chat-networks.md](chat-networks.md#reddit-p1)). Matrix offers "Password" first, then
+        "Single sign-on", a homeserver step and a cookie step on the server's own sign-in page, each
+        followed by an optional recovery key step (see [matrix.md](matrix.md#login)). Its password step
+        takes a username, a full Matrix ID, or the email or phone number on the account, signed in on the
+        homeserver the step names, and its hint says how to sign in without a remembered username. XMPP offers one flow, "JID
+        and password", and Bonjour chat one setup step, a nickname and when it runs (see [xmpp.md](xmpp.md)). Signal offers only its linked-device QR login,
+        "Link as a device"; registering `most` as the primary device is never offered (see
+        [chat-networks.md](chat-networks.md#signal-p1)). Discord offers "QR code" first, then "Browser",
+        then "Token (advanced)", and hides its email-and-password flow (see
+        [chat-networks.md](chat-networks.md#discord-p1)). X offers one flow, "Browser", a cookie step on
+        x.com followed by the X Chat passcode, and hides its username-and-password flow (see
+        [chat-networks.md](chat-networks.md#x-p1)). Instagram offers one flow, "Browser", a cookie
+        step on instagram.com, and hides its two username-and-password flows (see
+        [chat-networks.md](chat-networks.md#instagram-p1)). LINE offers "QR code" first, then "Email and
+        password", each followed by a PIN typed into the LINE app (see
+        [chat-networks.md](chat-networks.md#line-p1)). Google Chat offers "Browser" first, a cookie step on
+        `chat.google.com`, then `most`'s own "Paste from a desktop browser", a masked step that takes a
+        request copied from a desktop browser's developer tools, a `Cookie` header or a JSON object of the
+        cookies; both carry its account warning (see [chat-networks.md](chat-networks.md#google-chat-p1)).
+        A network can also give a flow its own name, such
+        as Slack's "Browser" for the connector's "Auth token & cookie".
+      - A network can add a hint to one of its connector's steps, such as LinkedIn's note on its
+        password step that LinkedIn may ask the user to verify it's them, or X's note on its passcode
+        step that only a few wrong passcodes are allowed. It can also give its cookie
+        steps a user agent when the connector sets none, and choose which of a field's sources a step
+        reads, such as Slack's token, read only from local storage for the workspace the page has open.
+        It can replace a cookie step's instructions written for a desktop browser's developer tools, and
+        give a step with none a `wait_for_url_pattern`, such as X's signed-in pages.
+      - A password field is masked. Values typed into a login step are passed to the connector and never
+        stored or written to the log; the log names only the step and its first field.
+      - A wait step marked `can_cancel` shows a Back button. Back stops the wait and shows the step the
+        connector returns instead, such as LinkedIn's choice of verification method. Going back does not
+        end the login.
+      - A cookie step's `extract_js` runs in every page the webview loads, once the page has a head and a
+        body, because scripts are injected before the page exists. The values its promise resolves to fill
+        their fields, which is how `special` sources such as a reCAPTCHA or OAuth token are read. If the
+        promise rejects, the login shows the error until the next page starts loading.
+      - When Google refuses to sign in inside the webview ("disallowed_useragent", or its "This browser
+        or app may not be secure" page at `/signin/rejected`), the step says so and suggests going back
+        and signing in another way, such as with an email address, or for Google Chat, Paste from a
+        desktop browser.
+      - A field read from the `User-Agent` request header gets the user agent the page was loaded with,
+        because the webview may not show that header to the app.
+      - A network can name the pages of its cookie step that load as a desktop site, with a desktop user
+        agent and matching client hints, while every other page keeps the webview's own: Google Chat's
+        `chat.google.com`, which shows phones an app download page, while sign-in on
+        `accounts.google.com` stays on the phone's user agent. A page offering the network's phone app
+        (by its text or its Play Store link) makes the webview load the network's web client as a desktop
+        site instead, once; if that still offers the app, the step says so (see
+        [chat-networks.md](chat-networks.md#google-chat-p1)).
+      - A cookie step's `initial_cookies` are set before its URL loads.
+      - When a cookie step asks for a desktop user agent, the webview also sends desktop client hints
+        that match it: not mobile, the user agent's platform, and its Chrome version.
+      - A QR step whose code is a link the network's app on this same device can open offers a button
+        to open it here, below the code: **Open in Telegram on this device** for Telegram's `tg://login`
+        link, **Open in Discord on this device** for Discord's `https://discord.com/ra/` link and **Open
+        in LINE on this device** for LINE's `https://line.me/` login link.
+      - The webview ignores links to app schemes such as `intent:`, `linkedin:`, `slack:`, `reddit:`, `discord:`, `twitter:` or `instagram:`, which would otherwise
+        replace the sign-in page with an error page.
+      - **The login browser** takes the whole screen in its own full-screen window over the login
+        screen, edge to edge inside the system bars, with Cancel, the page's address and Reload above the
+        page and the count of login values and Continue below it. The webview has a fixed full size and
+        no scrolling parent, so the page itself scrolls and zooms. It follows the screen when the phone
+        rotates and keeps its page and sign-in, because the activity handles rotation itself. The
+        keyboard pushes the page up rather than covering the field being typed in. Back goes back a page
+        in the webview, and leaves the login only from its first page. Hidden steps, which finish a login
+        in the background, keep a 1-pixel webview on the login screen.
+      - The webview lays pages out with its real height. A webview sized to its content lays pages out
+        with a viewport height of 0, so a page sized by `100vh` or `100dvh` shows only its background,
+        which is what LinkedIn's sign-in page did.
+      - The webview never sends the `X-Requested-With` header naming the app.
+      - Above the webview, a line shows the page's address with a Reload button, so a blank page is not a
+        dead end. When the step asks for a desktop user agent, a switch also reloads the sign-in page as
+        the phone site, with the webview's own user agent, or back as the desktop site. Switching drops
+        the browser headers collected so far.
+      - A cookie step shows `most`'s own one-line hint above the webview instead of the connector's
+        instructions, which bridges write for pasting cookies by hand. A network's warning is shown there
+        too, such as Google Chat's that the session is the whole Google account's.
+      - **A cookie step never submits by itself.** Once every required field has a value and the page URL
+        matches `wait_for_url_pattern`, it stops and asks (see [Confirming the account](#confirming-the-account)).
+        Continue, once every required field is present, asks the same way. This holds for every network
+        with a cookie step: Messenger, Instagram, LinkedIn, Slack, Reddit, Discord, X, Google Chat,
+        Matrix single sign-on, and Outlook's sign-in.
+      - A step is submitted once at a time. While a submit is in flight, Continue is off and a second
+        submit is ignored. A submit that waited while another one finished the login gets that success
+        rather than running again, and an attempt that fails after the login moved on or succeeded shows
+        no error.
+      - When a phone site leaves required values missing, a note under the count suggests the desktop
+        site.
+    hash: c74e22f9f9c5ddee
+  /login-and-health/login-flows/confirming-the-account:
+    title: Confirming the account
+    kind: heading
+    order: 0
+    parent: /login-and-health/login-flows
+    raw: |
+      ### Confirming the account
+
+      A cookie step ends with a confirmation over the page: "Use this <network> account?", naming the
+      account the page is signed in to, with **Confirm** and **Cancel**.
+
+      - The account is found by the network's probe, a script run in the page, where the network has one
+        (Google Chat's reads each signed-in Google account's address from its `chat.google.com/u/N/`
+        page). Its result is shown only in this dialog: it is never logged, never sent to the core and
+        never stored. A network without a probe, or a probe that finds nothing, says that `most` couldn't
+        tell which account it is and asks the user to check that the page shows the account they mean.
+      - **Several accounts:** when the probe finds more than one signed-in account, the dialog lists them,
+        with the one the page shows preselected, and the user picks one before Confirm. A network whose
+        connector can use only one of them says so: Google Chat's connector always talks to the first
+        account signed in (`/u/0`), so picking another one makes Confirm sign the login browser out and
+        load Google's sign-in for only that account, prefilled with its address. After signing in again it
+        is the only account, and so the one the bridge uses. Other networks have no picker: Slack's cookie
+        step already reads the token of the workspace the page has open, and Discord, X, Reddit, LinkedIn
+        and the Meta networks sign the browser in to one account at a time.
+      - **Cancel** closes the dialog and keeps the page, so the user can switch accounts on it; the same
+        values are not asked about again, and changed ones are. Cancel above the page leaves the login.
+      - **Confirm** submits the values once. If the network refuses them, the error shows and Continue
+        can confirm again.
+      - A network can run its step in its own webview profile (Google Chat does), so it starts signed out
+        and holds none of the sign-ins of the user's other steps or in-app browsers, and its cookies are
+        cleared from that profile when the step closes. Without the webview's profile support, it shares
+        the login browser's cookies, and its account switch signs the login browser out of Google.
+    hash: ce6d1802f5c87717
+  /login-and-health/several-accounts-per-network:
+    title: Several accounts per network
+    kind: heading
+    order: 2
+    parent: /login-and-health
+    raw: |
+      ## Several accounts per network
+
+      One network can have several accounts on one device, for example two WhatsApp numbers or two
+      Telegram accounts.
+
+      - Each login is its own bridgev2 user login of the one bridge for that network, and its own
+        `most_account` (`<network>:<login id>`). Its conversations, items and health badge belong to it.
+      - The same chat seen from two accounts (a group both numbers are in) is two conversations, one per
+        account, because bridgev2 keys portals by the receiving login. A reply goes out through the
+        account the conversation is on. Notifications from a network with several accounts name the
+        account, for example "WhatsApp · +421 900 000 000".
+      - People grouping sees one identity per network user, whichever account saw it, so the same
+        contact writing to both accounts is one person with two conversations. Each account's own user is
+        the user, like a single account's: both count as self.
+      - Accounts lists every account under its network (see [Accounts page](#accounts-page)). Each
+        network's **Add account** opens its sign-in methods. Logging in a different account adds it beside
+        the existing ones and never logs them out (see [safety.md](safety.md)). Logging in the same account
+        again replaces this device's link to it, which the sheet says. The Meta pacing rule still
+        applies: add Meta sessions one at a time, days apart.
+      - Each account has its own notification channel (named after the network and the account), so two
+        WhatsApp numbers can ring differently. A network with one account keeps its single channel.
+      - Telegram's app keys (`api_id`, `api_hash`) are per device, not per account; every Telegram
+        account on the device uses them.
+    hash: 58b002eaab90308f

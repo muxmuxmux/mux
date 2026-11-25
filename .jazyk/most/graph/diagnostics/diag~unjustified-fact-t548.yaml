@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:unjustified-fact-t548
+rule: unjustified-fact
+severity: error
+subjects:
+- req:views-bubbles-and-reply-e6rq
+message: 'req:views-bubbles-and-reply-e6rq is unjustified: its quote names views.md#/views/person-view/bubbles-and-reply, which no longer exists'

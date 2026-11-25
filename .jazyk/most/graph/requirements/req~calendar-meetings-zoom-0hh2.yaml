@@ -7,5 +7,5 @@ entities:
 - ent:dedup
 sources:
 - doc: calendar-meetings.md
-  section: /calendar-and-meetings-p2/zoom
+  section: /calendar-and-meetings/zoom-p2
   quote: '- Meetings deduplicate against calendar events on the meeting id plus the occurrence start.'

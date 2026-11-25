@@ -1,7 +1,7 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:readme-goals-53yt
-statement: most provides one hub list that mixes chats, email threads and, later, calendar events and meetings.
+statement: most provides one hub list that mixes chats, email threads, GitHub threads, tracked deliveries and flights and, later, calendar events and meetings.
 entities:
 - ent:most
 - ent:hub-list
@@ -12,4 +12,6 @@ edges:
 sources:
 - doc: README.md
   section: /most/goals
-  quote: One hub list that mixes chats, email threads and, later, calendar events and meetings.
+  quote: |-
+    One hub list that mixes chats, email threads, GitHub threads, tracked deliveries and flights and,
+      later, calendar events and meetings.

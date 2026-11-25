@@ -7,6 +7,4 @@ entities:
 sources:
 - doc: data-model.md
   section: /data-model/account
-  quote: |-
-    - Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,
-      `imap`, `pop3`, `gcal`, `zoom` or `imessage`.
+  quote: Its `network` is one of the bridge networks (`whatsapp`, `messenger`, `telegram`, …), `gmail`,

@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-gjp3
+rule: stale-provenance
+severity: warning
+subjects:
+- req:email-rendering-46c7
+message: req:email-rendering-46c7's quote no longer locates in email.md#/email/rendering

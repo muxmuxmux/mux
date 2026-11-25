@@ -7,7 +7,5 @@ entities:
 - ent:conversation
 sources:
 - doc: chat-networks.md
-  section: /chat-networks/cross-network-group-merging-p2
-  quote: |-
-    The same group on two networks (for example "Fords Adam Nadja Eve" on both WhatsApp and Messenger)
-    can be merged manually into one hub row.
+  section: /chat-networks/cross-network-group-merging
+  quote: can be merged manually into one hub row

@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:unjustified-fact-487e
+rule: unjustified-fact
+severity: error
+subjects:
+- req:people-person-header-f7w9
+message: 'req:people-person-header-f7w9 is unjustified: its quote names people.md#/people/person-header, which no longer exists'

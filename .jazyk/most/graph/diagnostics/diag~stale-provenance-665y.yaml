@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:stale-provenance-665y
+rule: stale-provenance
+severity: warning
+subjects:
+- req:views-channel-view-3c4f
+message: req:views-channel-view-3c4f's quote no longer locates in views.md#/views/channel-view

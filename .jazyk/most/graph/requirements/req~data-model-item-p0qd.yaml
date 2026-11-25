@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: data-model.md
   section: /data-model/item
-  quote: '| `event` | Google Calendar | iCalUID, recurringEventId + originalStartTime, start/end/tz, attendees + RSVP, location, description, conferenceData |'
+  quote: '| `event` | phone calendar, Google Calendar | one instance: iCalUID, recurringEventId + originalStartTime, start/end/tz, attendees + RSVP, location, description, conferenceData |'

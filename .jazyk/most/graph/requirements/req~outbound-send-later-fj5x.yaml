@@ -7,5 +7,5 @@ entities:
 - ent:login-item-helper
 sources:
 - doc: outbound.md
-  section: /outbound-features-p2/send-later
+  section: /outbound-features/send-later/send-later-on-the-device-p1
   quote: '- On macOS, a timer in the login-item helper fires the send.'
