@@ -192,6 +192,8 @@ func statusOf(err error) int {
 // retryPlan says what happens after an error.
 func retryPlan(err error) string {
 	switch {
+	case isDBLocked(err):
+		return "retried in seconds to minutes"
 	case errors.Is(err, ErrBadCredentials):
 		return "pass stops until the user signs in again"
 	case isStop(err):
