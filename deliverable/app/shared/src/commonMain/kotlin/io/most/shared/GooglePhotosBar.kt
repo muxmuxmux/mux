@@ -1,0 +1,155 @@
+package io.most.shared
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+
+// The import bar in a Takeout export email's conversation, and its chip in the hub
+// (google-photos.md "In the email's conversation"): a shortcut to the same state as Settings.
+
+/** The latest Google Photos status, shared by the hub chips, the import bars and Settings. */
+object GPhotosState {
+    val status = MutableStateFlow<GPhotosStatus?>(null)
+}
+
+/** Keeps [GPhotosState] current: at start, and whenever the core says Google Photos or mail changed. */
+@Composable
+fun GPhotosStatusSync(api: Api) {
+    LaunchedEffect(api) {
+        suspend fun load() {
+            try { GPhotosState.status.value = api.gphotosStatus() } catch (e: Exception) { e.rethrowCancellation() }
+        }
+        load()
+        // New mail can bring an export email; a burst of it reloads at most every 15 seconds.
+        var lastMail = 0L
+        api.client.events.collect {
+            when (it.type()) {
+                "gphotos.changed" -> load()
+                "item.added" -> if (nowMillis() - lastMail > 15_000) { lastMail = nowMillis(); load() }
+            }
+        }
+    }
+}
+
+/** Room at the top of the conversation so the bar does not cover the email. */
+val GPhotosBarClearance = 120.dp
+
+/** What an export's bar says. */
+enum class ExportBarKind { Ready, Downloading, Imported, Failed, Expired }
+
+data class ExportBar(
+    val kind: ExportBarKind,
+    val title: String,
+    /** One line per part while downloading, or the error. */
+    val lines: List<String> = emptyList(),
+    /** The hub chip: "Export ready", "Importing", "Imported", "Needs attention", "Expired". */
+    val chip: String,
+)
+
+private val activeStates = setOf("reading", "waiting", "queued")
+
+/** The bar of export [e], from its parts and the index's numbers. */
+fun exportBar(e: GPhotosExport, parts: List<GPhotosPart>, stats: GPhotosStats): ExportBar {
+    val mine = parts.filter { it.exportId == e.id }.sortedBy { it.index }
+    val active = mine.filter { it.state in activeStates && !(it.state == "queued" && it.error.isNotBlank()) }
+    val failed = mine.filter { it.state == "failed" || it.state == "sign_in" || (it.state == "queued" && it.error.isNotBlank()) }
+    val done = mine.count { it.state == "done" }
+    fun lineOf(p: GPhotosPart): String = "Part ${p.index + 1} · " + io.most.shared.partLine(p).substringAfter(" · ")
+    return when {
+        active.isNotEmpty() -> ExportBar(ExportBarKind.Downloading, "Google Photos export · importing" +
+            (if (done > 0) " · $done read" else ""), mine.filter { it.state != "done" }.map(::lineOf), "Importing")
+        failed.isNotEmpty() && !e.expired -> ExportBar(ExportBarKind.Failed, "Google Photos export · a part needs attention",
+            failed.map(::lineOf), "Needs attention")
+        done > 0 && (e.parts == 0 || done >= e.parts) -> ExportBar(ExportBarKind.Imported,
+            "Imported · ${stats.photos} photos · ${stats.people} people · ${stats.places} places", emptyList(), "Imported")
+        e.expired -> ExportBar(ExportBarKind.Expired, "Links expired — request a new export", emptyList(), "Expired")
+        else -> ExportBar(ExportBarKind.Ready, "Google Photos export" + (if (e.parts > 0) " · ${e.parts} parts" else "") +
+            (if (done > 0) " · $done read" else "") + " · expires ${shortDate(e.expires)}", emptyList(), "Export ready")
+    }
+}
+
+/** The export whose email is in conversation [conversationIds], if any. */
+fun exportOf(status: GPhotosStatus?, conversationIds: Collection<Long>): GPhotosExport? =
+    status?.exports?.firstOrNull { it.conversationId != 0L && it.conversationId in conversationIds }
+
+/** The hub chip of a thread whose conversations hold an export email, or null. */
+@Composable
+fun GPhotosHubChip(conversationIds: Collection<Long>) {
+    val status by GPhotosState.status.collectAsState()
+    val e = exportOf(status, conversationIds) ?: return
+    val bar = exportBar(e, status?.parts.orEmpty(), status?.stats ?: GPhotosStats())
+    val color = when (bar.kind) {
+        ExportBarKind.Failed -> MaterialTheme.colorScheme.errorContainer
+        ExportBarKind.Expired -> MaterialTheme.colorScheme.surfaceVariant
+        else -> MaterialTheme.colorScheme.primaryContainer
+    }
+    Box(Modifier.padding(horizontal = 4.dp).clip(RoundedCornerShape(8.dp)).background(color).padding(horizontal = 6.dp, vertical = 1.dp)) {
+        Text(bar.chip, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+/** The import bar pinned at the top of an export email's conversation. */
+@Composable
+fun GPhotosExportBar(api: Api, conversationId: Long, modifier: Modifier = Modifier) {
+    val status by GPhotosState.status.collectAsState()
+    val e = exportOf(status, listOf(conversationId)) ?: return
+    val s = status ?: return
+    val bar = exportBar(e, s.parts, s.stats)
+    val scope = rememberCoroutineScope()
+    var signIn by remember { mutableStateOf(false) }
+    val canOpen = GPhotosHook.openExport != null
+    Surface(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f), shadowElevation = 6.dp, tonalElevation = 3.dp) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+            Text(bar.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                color = if (bar.kind == ExportBarKind.Failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            for (l in bar.lines) Text(l, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (bar.kind == ExportBarKind.Downloading && s.metered && s.settings.wifiOnly) {
+                Text("Waiting for Wi-Fi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when (bar.kind) {
+                    ExportBarKind.Ready -> if (canOpen) Button(onClick = { signIn = true }) { Text("Download in most") }
+                    ExportBarKind.Failed -> if (canOpen) Button(onClick = { signIn = true }) { Text("Retry") }
+                    ExportBarKind.Downloading -> TextButton(onClick = {
+                        scope.launch { try { api.gphotosCancel() } catch (x: Exception) { x.rethrowCancellation() } }
+                    }) { Text("Stop") }
+                    else -> {}
+                }
+                if (bar.kind != ExportBarKind.Expired) {
+                    TextButton(onClick = { AppNavigation.request(NavRequest.Settings(SettingsSection.GooglePhotos.key)) }) { Text("Google Photos settings") }
+                }
+            }
+        }
+    }
+    if (signIn) {
+        AlertDialog(onDismissRequest = { signIn = false }, title = { Text("Sign in to Google") }, text = { Text(GPhotosSignInText) },
+            confirmButton = { Button(onClick = { signIn = false; GPhotosHook.openExport?.invoke(e.links, e.id) }) { Text("Continue") } },
+            dismissButton = { TextButton(onClick = { signIn = false }) { Text("Cancel") } })
+    }
+}

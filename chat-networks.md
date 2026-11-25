@@ -1048,6 +1048,19 @@ store, and it needs nothing `localmx` lacked.
     - The webview passes the user agent of the page that collected the cookies, the desktop one, as
       the connector's optional `user_agent` field, so the connector's requests present the same
       browser as the page that last used the session.
+    - **Which account:** the connector always uses account 0, the first Google account signed in:
+      its API, event stream and token URLs are fixed to `chat.google.com/u/0`, and the override is
+      not exported, so `most` cannot point it at `/u/N` without changing it. So the step runs in its
+      own webview profile and starts signed out, and the user signs in to only the account they
+      mean. Nothing is submitted until the user confirms the account the dialog names (see
+      [login-and-health.md](login-and-health.md#confirming-the-account)). If several accounts are
+      signed in and the user picks one that is not first, Confirm signs that profile out and opens
+      Google's sign-in for only that account, prefilled; signed in again, it is account 0.
+    - Seen on the phone with ceeb088, before the confirmation: the login webview was already signed
+      in to three Google accounts, so the step submitted at once, a second after it started, with
+      the cookies of the whole three-account session; the connector's `/mole/world` request for
+      account 0 came back without its `WIZ_global_data`, and the login failed. Why account 0's page
+      had no data is **[unverified]**.
   - **Paste from a desktop browser**: `most`'s own step, for when Google refuses the webview. On a
     computer, the user opens a private window, signs in at `chat.google.com`, copies any request to
     it from the developer tools with **Copy as cURL (bash)**, and closes the window without signing

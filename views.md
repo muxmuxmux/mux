@@ -613,6 +613,8 @@ Network identity is shown by each network's icon:
     "WhatsApp, Telegram and 2 more".
 - With one-colour icons, an avatar's badge is that icon in a small neutral circle. Where an icon sits
   on a coloured surface, such as the Send button, it sits in the same neutral circle.
+- Android message notifications' avatars carry the same badge and follow the same setting (see
+  [apps.md](apps.md#android-notifications)).
 - **Several accounts on one network.** When the user has more than one account on a network, the
   account a conversation is on is named next to the network, as a short account label such as
   "WhatsApp · +1 613…" (the account's phone, address or name, shortened). This shows on the channel
@@ -2253,6 +2255,9 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
   opt-in while it is not (see [contacts.md](contacts.md#phone-contacts-on-android-p1)).
 - The global **Search networks while typing** switch, on by default.
 - One status line per account's directory.
+- **Google Photos**: a Google Photos export email's thread shows an export chip in the hub and an
+  import bar pinned at the top of its conversation (see
+  [google-photos.md](google-photos.md#in-the-emails-conversation)).
 - **Google Photos**: opens the Google Photos screen (see
   [google-photos.md](google-photos.md#settings)): the export card when an export is ready, the
   import status, Wi-Fi only, the watched folder, Import now, Import an export file…, Delete after

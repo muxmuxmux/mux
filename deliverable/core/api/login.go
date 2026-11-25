@@ -64,6 +64,9 @@ type LoginStepResponse struct {
 	// Desktop names the pages of a cookie step the web view loads as a desktop site
 	// (login-and-health.md), such as Google Chat's chat page; nil for none.
 	Desktop *networks.DesktopPages `json:"desktop,omitempty"`
+	// AccountPicker is how the cookie step finds and picks the signed-in account
+	// (login-and-health.md "Confirming the account"); nil for none.
+	AccountPicker *networks.AccountPicker `json:"account_picker,omitempty"`
 }
 
 // stepProblem is the text a network added to a step it showed again: the new instructions without
@@ -328,6 +331,7 @@ func (c *Core) afterStep(s *loginSession, step *bridgev2.LoginStep, err error) (
 	if step.Type == bridgev2.LoginStepTypeCookies && !s.native {
 		if n, err := networks.Get(s.network); err == nil {
 			resp.Desktop = n.CookieDesktop
+			resp.AccountPicker = n.CookieAccounts
 		}
 	}
 	if step.Type == bridgev2.LoginStepTypeComplete {

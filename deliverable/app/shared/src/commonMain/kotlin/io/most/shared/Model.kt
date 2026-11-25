@@ -165,6 +165,10 @@ data class CookiesParams(
     val jsRequired: Boolean = false,
     /** Set by the login screen from the step's response, not by the connector. */
     val desktop: DesktopPages? = null,
+    val accountPicker: AccountPicker? = null,
+    /** The network's ID and name, for the confirmation sheet and its warning. */
+    val networkId: String = "",
+    val networkLabel: String = "",
 )
 
 @Serializable
@@ -190,6 +194,8 @@ data class LoginStepResponse(
     val error: String = "",
     /** A cookie step's pages loaded as a desktop site (login-and-health.md), or null. */
     val desktop: DesktopPages? = null,
+    /** How a cookie step finds and picks the signed-in account, or null. */
+    val accountPicker: AccountPicker? = null,
 )
 
 /**
