@@ -1453,14 +1453,15 @@ and a short, fixed list of titled sections.
   them, the line names the person's networks instead ("WhatsApp · Telegram · Email"). The user's
   own profile says "You · Settings › People & contacts › My addresses".
 - **Actions**: round tonal icon buttons with a word under each, only the ones used most:
-  - **Message** opens the person view. When the person has more than one channel, a small ▾ beside
-    it opens a picker of their channels (network glyph, network and account), and picking one opens
-    that channel view. A person with no chat yet but a network where one can be started gets
-    Message too: the person view's composer starts the chat on that network on Send. The user's own
-    profile, and a person who cannot be written to at all (see [Opening a person](#opening-a-person)),
-    have no Message.
+  - **Message** opens the person view with its normal reply channel selection, including the
+    person's default send channel. A person with no chat yet but a network where one can be
+    started gets Message too. The user's own profile and a person who cannot be written to have no
+    Message (see [Opening a person](#opening-a-person)).
   - **Call** (see [Call](#call)), when there is a way to call them.
-- The stories strip, when there are stories, sits right under the actions.
+  - **Star** or **Starred**, when Graph offers Keep in touch for this person. Tapping toggles the
+    same star used by Graph's Keep in touch.
+- The connections graph appears directly below the header actions when it has connections to show.
+  The stories strip follows it when there are stories.
 
 ### Profile menu
 
@@ -1472,9 +1473,10 @@ icon (see [Buttons](#buttons)); a group with no item shows nothing.
    Both open the [Edit screen](#edit-screen), where merging and splitting happen.
 3. **Mute** or **Unmute**, for every chat conversation of the person (none for a person reached only
    by email); **Snooze…**, with **Unsnooze** while a snooze is pending or **Clear** once it has
-   come due; **Archive** or **Unarchive** (see [Reminders and snooze](#reminders-and-snooze) and
-   [Archive](#archive)).
-4. **Labels…** (see [Labels](#labels)).
+   come due; **Archive conversation** or **Unarchive conversation**. Archiving confirms that the
+   thread moved to the hub's **Archived** filter, where it can be restored (see [Archive](#archive)).
+4. **Labels…** (see [Labels](#labels)); **Translation** when translation is available for the
+   person's conversations; **Remote images** when automatic image loading is approved for the person.
 5. **This is me** (see [people.md](people.md#marking-yourself)); on the user's own profile instead
    **This isn't me** when it holds identities the user marked, and the note **From your accounts:
    can't be undone**, never tappable, when it holds identities from accounts.
@@ -1490,10 +1492,11 @@ Under the header come the sections, always in this order. Each is a rounded card
 tapping the title collapses or expands it, and a collapsed section stays collapsed on every profile
 while the app runs. A section with nothing to show is not there at all.
 
-1. **Recent**: the person's three newest items across their channels, each with its network glyph,
-   "You: " for the user's own, one line of text and its time. Tapping one opens the person view;
-   **All activity** opens [All activity](#all-activity).
-2. **Channels and identities**:
+1. **Connections**: the connections graph (see [graph.md](graph.md#connections)), directly after
+   the header actions.
+2. **About**: Graph's facts, including inferred ones with **Accept** and **Not right**, then **Life
+   events** and **Keep in touch** (see [graph.md](graph.md#on-the-profile)).
+3. **Channels and identities**:
    - one compact row per identity: the network glyph, the display name, and the handle (a phone
      number, an email address, or the network's user name or ID) with why it belongs to the person
      and how it is known in small type. Identities on one network that share a phone number are one
@@ -1510,20 +1513,14 @@ while the app runs. A section with nothing to show is not there at all.
      only place it is set (see [Reply channel](#reply-channel));
    - the networks where the person is known but has no conversation yet, each with **Message** (see
      [directory.md](directory.md)).
-3. **About**: Graph's facts, including inferred ones with **Accept** and **Not right**, then **Life
-   events** and **Keep in touch** (see [graph.md](graph.md#on-the-profile)).
 4. **Photos**: the strip of photos with the person (see
    [google-photos.md](google-photos.md#photos-with-a-person)).
 5. **Places**: the places together, each with **On the map** and **Directions** (see
    [graph.md](graph.md#from-google-photos) and [graph.md](graph.md#directions)). The address row
-   in About has **Directions** too; an inferred home's says "Approximate: city only".
-6. **Connections**: the connections graph (see [graph.md](graph.md#connections)) and **Shared
-   groups**: the group threads the person takes part in, most recent first, the five newest with
-   **See all**. Tapping one opens its channel view.
-7. **Trips and orders**, when any involve the person. **[not built yet]**
-8. **Preferences**, collapsed at first: **Remote images: always load** with **Revoke** when the
-   person is approved for remote images in emails (see [email.md](email.md#rendering)), and
-   [Translation](#per-conversation-translation-settings).
+   in About has **Directions** too. An inferred home's says "Approximate: city only".
+6. **Recent**: the person's three newest items across their channels, each with its network glyph,
+   "You: " for the user's own, one line of text and its time. Tapping one opens the person view.
+   **All activity** opens [All activity](#all-activity).
 
 ### Layout
 
@@ -2001,14 +1998,15 @@ Cyrillic are left as they are, and then the message is translated ("өөр га�
 
 #### Per-conversation translation settings
 
-The contact profile and the group profile have a **Translation** section with the conversation's
-settings, the same ones the composer's translate mode and the bubble menu use, so they always agree:
+Open **⋮ → Translation** on a contact profile to choose **My language** and **Their language**.
+The same pair is used in both directions across the person's existing 1:1 conversations. With
+**Detect from message** selected for their language, incoming translation detects the source from
+each message. Pick a different language from your own to turn on **Always translate when
+sending**. The **Always translate incoming** switch works independently. Outgoing translation still
+previews the message before sending.
 
-- **Incoming**: the source language (**Detect** or a language), the target language, and **Always
-  translate incoming**.
-- **Outgoing**: the send pair (from and to), and **Always translate when sending**.
-
-A contact profile's settings apply to all of the person's 1:1 conversations.
+The group profile has its own **Translation** section with incoming source and target, outgoing
+source and target, and the two switches. The settings agree with the composer and bubble menu.
 
 #### Translation models
 

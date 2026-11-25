@@ -214,8 +214,10 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
                     onMessage = { id ->
-                        // Back to the person view when the profile was opened from it.
-                        if (stack.screens.getOrNull(stack.size - 2) == Screen.Person(id)) pop() else replace(Screen.Person(id))
+                        // Open a fresh person view so a previous network filter cannot override the default.
+                        val previous = stack.screens.getOrNull(stack.size - 2) as? Screen.Person
+                        if (previous?.personId == id) pop()
+                        replace(Screen.Person(id))
                     },
                     onAllActivity = { push(Screen.Activity(it)) },
                     onEdit = { push(Screen.EditPerson(it)) },

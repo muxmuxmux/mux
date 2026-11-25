@@ -49,10 +49,9 @@ class PersonEntryTest {
 
     @Test
     fun aGooglePhotosOnlyProfileShowsItsSections() {
-        // Graph on, a Google Photos identity, places and facts: Channels, About, Photos, Places, Connections.
         val sections = profileSections(ProfileContent(identityRows = 1, graphOn = true, aboutFacts = 2, places = 1, googlePhotos = true))
-        assertEquals(listOf(ProfileSection.Channels, ProfileSection.About, ProfileSection.Photos, ProfileSection.Places,
-            ProfileSection.Connections), sections)
+        assertEquals(listOf(ProfileSection.Connections, ProfileSection.About, ProfileSection.Channels,
+            ProfileSection.Photos, ProfileSection.Places), sections)
     }
 
     @Test

@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -84,6 +85,7 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
     var globalPrefs by mutableStateOf<Map<String, String>?>(null)
         private set
     val conversationPrefs = mutableStateMapOf<Long, Map<String, String>>()
+    private val conversationPrefLoads = mutableMapOf<Long, Job>()
 
     // ---- translation state (Translation.kt) ----
     /** item ID → translation languages whose models are missing; the bubble asks before downloading. */
@@ -133,18 +135,25 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
         scope.launch { try { globalPrefs = api.prefs() } catch (_: Exception) {} }
     }
 
-    fun loadConversation(conversationId: Long) {
-        if (conversationId == 0L || conversationPrefs.containsKey(conversationId)) return
-        conversationPrefs[conversationId] = emptyMap()
-        scope.launch {
+    fun loadConversation(conversationId: Long): Job? {
+        conversationPrefLoads[conversationId]?.let { return it }
+        if (conversationId == 0L || conversationPrefs.containsKey(conversationId)) return null
+        val load = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val prefs = api.prefs(conversationId)
                 // The old separate "Mongolian (Latin)" source is plain Mongolian now; rewrite it once.
                 val legacy = prefs.filterValues { it == MongolianLatin.LEGACY_CODE }.keys
                 conversationPrefs[conversationId] = prefs.mapValues { MongolianLatin.normalize(it.value) ?: it.value }
                 for (k in legacy) api.setPref(conversationId, k, "mn")
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+            } finally {
+                conversationPrefLoads.remove(conversationId)
+            }
         }
+        conversationPrefLoads[conversationId] = load
+        load.start()
+        return load
     }
 
     fun setGlobal(key: String, value: String) {
@@ -153,9 +162,21 @@ class ItemTextState(internal val api: Api, private val scope: CoroutineScope = M
     }
 
     fun setConversation(conversationId: Long, key: String, value: String) {
-        val cur = conversationPrefs[conversationId] ?: emptyMap()
-        conversationPrefs[conversationId] = if (value.isEmpty()) cur - key else cur + (key to value)
+        cacheConversationPref(conversationId, key, value)
         scope.launch { try { api.setPref(conversationId, key, value) } catch (_: Exception) {} }
+    }
+
+    internal suspend fun saveConversationPrefs(conversationId: Long, values: Map<String, String>) {
+        for ((key, value) in values) {
+            if (conversationPrefs[conversationId]?.get(key).orEmpty() == value) continue
+            api.setPref(conversationId, key, value)
+            cacheConversationPref(conversationId, key, value)
+        }
+    }
+
+    private fun cacheConversationPref(conversationId: Long, key: String, value: String) {
+        val cur = conversationPrefs[conversationId].orEmpty()
+        conversationPrefs[conversationId] = if (value.isEmpty()) cur - key else cur + (key to value)
     }
 
     internal fun remember(t: ItemText) {

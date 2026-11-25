@@ -8,7 +8,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -95,29 +94,5 @@ fun EmailImagesBanner(api: Api, scope: RemoteImagesScope) {
                 }
             }
         }) { Text("Always for this contact", style = MaterialTheme.typography.labelMedium) }
-    }
-}
-
-/** The contact profile's "Remote images: always load · Revoke" row, shown only when approved. */
-@Composable
-fun RemoteImagesProfileRow(api: Api, personId: Long) {
-    var always by remember(personId) { mutableStateOf(false) }
-    val co = rememberCoroutineScope()
-    LaunchedEffect(personId) {
-        always = try { api.emailRemoteImagesPerson(personId).alwaysRemote } catch (e: Exception) { e.rethrowCancellation(); false }
-    }
-    if (!always) return
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Remote images: always load", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        TextButton(onClick = {
-            co.launch {
-                try {
-                    always = api.emailRemoteImagesPerson(personId, revoke = true).alwaysRemote
-                    EmailRenderCache.clearPrepared()
-                } catch (e: Exception) {
-                    e.rethrowCancellation()
-                }
-            }
-        }) { Text("Revoke") }
     }
 }

@@ -32,15 +32,13 @@ import androidx.compose.ui.unit.dp
 // this file only places them.
 
 /** The profile's sections, in the order they show (views.md "Sections"). */
-enum class ProfileSection(val title: String, val collapsedAtFirst: Boolean = false) {
-    Recent("Recent"),
-    Channels("Channels and identities"),
+enum class ProfileSection(val title: String) {
+    Connections("Connections"),
     About("About"),
+    Channels("Channels and identities"),
     Photos("Photos"),
     Places("Places"),
-    Connections("Connections"),
-    Trips("Trips and orders"),
-    Preferences("Preferences", collapsedAtFirst = true),
+    Recent("Recent"),
 }
 
 /** What the profile knows before drawing, to decide which sections can have anything in them. */
@@ -55,9 +53,6 @@ data class ProfileContent(
     val aboutFacts: Int = 0,
     val places: Int = 0,
     val googlePhotos: Boolean = false,
-    val groups: Int = 0,
-    val trips: Int = 0,
-    val channels: Int = 0,
 )
 
 /**
@@ -72,9 +67,7 @@ fun profileSections(c: ProfileContent): List<ProfileSection> = ProfileSection.en
         ProfileSection.About -> c.aboutFacts > 0 || (c.graphOn && !c.isSelf)
         ProfileSection.Photos -> c.googlePhotos && !c.isSelf
         ProfileSection.Places -> c.places > 0
-        ProfileSection.Connections -> (c.graphOn && !c.isSelf) || c.groups > 0
-        ProfileSection.Trips -> c.trips > 0
-        ProfileSection.Preferences -> c.channels > 0
+        ProfileSection.Connections -> c.graphOn && !c.isSelf
     }
 }
 
@@ -101,8 +94,8 @@ enum class ProfileAction(val label: String) {
     Pin("Pin"), Unpin("Unpin"), AllActivity("All activity"),
     Rename("Rename…"), Merge("Merge with…"), Split("Split…"),
     Mute("Mute"), Unmute("Unmute"), Snooze("Snooze…"), Unsnooze("Unsnooze"), ClearSnooze("Clear"),
-    Archive("Archive"), Unarchive("Unarchive"),
-    Labels("Labels…"),
+    Archive("Archive conversation"), Unarchive("Unarchive conversation"),
+    Labels("Labels…"), Translation("Translation"), RemoteImages("Remote images"),
     ThisIsMe("This is me"), ThisIsntMe("This isn't me"),
     /** A note, never enabled: marks from accounts cannot be undone (people.md "Marking yourself"). */
     FromAccounts("From your accounts: can't be undone"),
@@ -122,6 +115,8 @@ data class ProfileMenuState(
     val reminder: ReminderInfo? = null,
     val identityRows: Int = 0,
     val canShare: Boolean = false,
+    val canTranslate: Boolean = false,
+    val loadsRemoteImages: Boolean = false,
     /** The user's own person's identities the user marked (This isn't me removes those marks). */
     val selfMarked: Int = 0,
     /** The user's own person holds identities from accounts, which cannot be unmarked. */
@@ -149,7 +144,11 @@ fun profileMenu(s: ProfileMenuState): List<List<ProfileAction>> {
                 add(if (s.archived) ProfileAction.Unarchive else ProfileAction.Archive)
             }
         },
-        buildList { if (thread) add(ProfileAction.Labels) },
+        buildList {
+            if (thread) add(ProfileAction.Labels)
+            if (s.canTranslate && !s.isSelf) add(ProfileAction.Translation)
+            if (s.loadsRemoteImages) add(ProfileAction.RemoteImages)
+        },
         buildList {
             if (!s.isSelf) add(ProfileAction.ThisIsMe)
             if (s.isSelf && s.selfMarked > 0) add(ProfileAction.ThisIsntMe)
@@ -179,6 +178,8 @@ fun profileActionIcon(a: ProfileAction): ImageVector = when (a) {
     ProfileAction.Unsnooze, ProfileAction.ClearSnooze -> MenuGlyphs.Undo
     ProfileAction.Archive, ProfileAction.Unarchive -> Glyphs.Archive
     ProfileAction.Labels -> Glyphs.Tag
+    ProfileAction.Translation -> Glyphs.Translate
+    ProfileAction.RemoteImages -> Glyphs.Eye
     ProfileAction.ThisIsMe -> Glyphs.Contact
     ProfileAction.ThisIsntMe -> MenuGlyphs.Undo
     ProfileAction.FromAccounts -> Glyphs.Contact
@@ -214,7 +215,7 @@ fun profileSummary(facts: List<GraphFact>, networks: List<String>): String {
 /** Which sections the user collapsed; it holds for every profile while the app runs. */
 object ProfileSectionPrefs {
     private val collapsed = mutableStateMapOf<ProfileSection, Boolean>()
-    fun isCollapsed(s: ProfileSection): Boolean = collapsed[s] ?: s.collapsedAtFirst
+    fun isCollapsed(s: ProfileSection): Boolean = collapsed[s] ?: false
     fun toggle(s: ProfileSection) { collapsed[s] = !isCollapsed(s) }
 }
 
@@ -272,7 +273,7 @@ fun ProfileCard(section: ProfileSection, action: (@Composable () -> Unit)? = nul
     }
 }
 
-/** A small heading inside a section card ("Default send channel", "Shared groups"). */
+/** A small heading inside a section card ("Default send channel"). */
 @Composable
 fun ProfileSubheading(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,

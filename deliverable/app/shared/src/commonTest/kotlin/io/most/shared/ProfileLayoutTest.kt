@@ -8,14 +8,14 @@ import kotlin.test.assertTrue
 class ProfileLayoutTest {
     private val everything = ProfileContent(
         recent = 3, identityRows = 2, reachable = 1, graphOn = true, aboutFacts = 4, places = 2,
-        googlePhotos = true, groups = 3, trips = 1, channels = 2,
+        googlePhotos = true,
     )
 
     @Test
     fun sectionsComeInTheirFixedOrder() {
         assertEquals(
-            listOf(ProfileSection.Recent, ProfileSection.Channels, ProfileSection.About, ProfileSection.Photos,
-                ProfileSection.Places, ProfileSection.Connections, ProfileSection.Trips, ProfileSection.Preferences),
+            listOf(ProfileSection.Connections, ProfileSection.About, ProfileSection.Channels,
+                ProfileSection.Photos, ProfileSection.Places, ProfileSection.Recent),
             profileSections(everything),
         )
     }
@@ -23,20 +23,17 @@ class ProfileLayoutTest {
     @Test
     fun emptySectionsAreLeftOut() {
         assertEquals(emptyList(), profileSections(ProfileContent()))
-        // A person known only on WhatsApp, with Graph off: their chat, their identity and preferences.
-        assertEquals(listOf(ProfileSection.Recent, ProfileSection.Channels, ProfileSection.Preferences),
-            profileSections(ProfileContent(recent = 1, identityRows = 1, channels = 1)))
-        // Shared groups alone keep Connections; reachable networks alone keep Channels.
-        assertEquals(listOf(ProfileSection.Channels, ProfileSection.Connections),
-            profileSections(ProfileContent(reachable = 1, groups = 2)))
-        assertFalse(ProfileSection.Trips in profileSections(everything.copy(trips = 0)))
+        assertEquals(listOf(ProfileSection.Channels, ProfileSection.Recent),
+            profileSections(ProfileContent(recent = 1, identityRows = 1)))
+        assertEquals(listOf(ProfileSection.Channels), profileSections(ProfileContent(reachable = 1)))
+        assertFalse(ProfileSection.Connections in profileSections(everything.copy(graphOn = false)))
         assertFalse(ProfileSection.Places in profileSections(everything.copy(places = 0)))
         assertFalse(ProfileSection.Photos in profileSections(everything.copy(googlePhotos = false)))
     }
 
     @Test
     fun theUsersOwnProfileGetsNoGraphSectionsButAbout() {
-        val self = everything.copy(isSelf = true, groups = 0)
+        val self = everything.copy(isSelf = true)
         val shown = profileSections(self)
         assertTrue(ProfileSection.About in shown)
         assertFalse(ProfileSection.Photos in shown)
@@ -45,8 +42,8 @@ class ProfileLayoutTest {
     }
 
     @Test
-    fun onlyPreferencesStartCollapsed() {
-        assertEquals(listOf(ProfileSection.Preferences), ProfileSection.entries.filter { it.collapsedAtFirst })
+    fun sectionsStartExpanded() {
+        assertTrue(ProfileSection.entries.none(ProfileSectionPrefs::isCollapsed))
     }
 
     @Test
@@ -93,6 +90,14 @@ class ProfileLayoutTest {
             listOf(listOf(ProfileAction.AllActivity), listOf(ProfileAction.Rename), listOf(ProfileAction.Copy)),
             profileMenu(ProfileMenuState(isSelf = true, hasThread = false, chats = 2, identityRows = 1)),
         )
+    }
+
+    @Test
+    fun preferencesAppearInTheMenuWhenAvailable() {
+        val groups = profileMenu(ProfileMenuState(canTranslate = true, loadsRemoteImages = true))
+        assertTrue(listOf(ProfileAction.Labels, ProfileAction.Translation, ProfileAction.RemoteImages) in groups)
+        assertEquals("Archive conversation", ProfileAction.Archive.label)
+        assertEquals("Unarchive conversation", ProfileAction.Unarchive.label)
     }
 
     @Test

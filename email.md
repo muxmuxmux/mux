@@ -410,7 +410,7 @@ handled in the order above; the snackbar says how many were unsubscribed and how
     who belongs to no person is approved as that sender alone.
   - Tracking pixels stay removed either way.
 - A person approved for remote images shows "Remote images: always load" with **Revoke** in their
-  contact profile.
+  contact profile's **⋮ → Remote images** dialog.
 - **Links** never open inside the web view. Tapping one opens it at once, in the in-app browser or
   the browser app, unless it looks suspicious, which shows the warning sheet first; long-pressing one
   shows the link sheet with its full real address (see [links.md](links.md)). The core compares each

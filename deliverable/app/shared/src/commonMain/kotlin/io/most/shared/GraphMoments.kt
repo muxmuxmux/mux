@@ -24,7 +24,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -184,44 +183,34 @@ fun MomentLines(api: Api, moments: List<GraphMoment>) {
 private val cadences = listOf(0 to "Automatic", 7 to "Every week", 14 to "Every 2 weeks", 30 to "Every month",
     91 to "Every 3 months", 182 to "Every 6 months", 365 to "Every year", -1 to "Never")
 
-/** Star and Keep in touch on the contact profile (graph.md "Starred and cadence"). */
+/** Cadence, rhythm and reminders on the contact profile (graph.md "Keep in touch"). */
 @Composable
-fun GraphKeepRow(api: Api, personId: Long) {
-    val on = LocalGraph.current?.state == "on"
-    var keep by remember(personId) { mutableStateOf<GraphKeep?>(null) }
+fun GraphKeepRow(k: GraphKeep, enabled: Boolean, onAction: (String, Long) -> Unit, onCadence: (Int) -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(personId, on) { keep = if (on) runCatching { api.graphKeep(personId) }.getOrNull() else null }
-    val k = keep ?: return
     Text("Keep in touch", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
     if (k.rhythm.isNotBlank()) Text(k.rhythm, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp))
     if (k.due) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(k.dueLine, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.weight(1f))
-            TextButton(onClick = { scope.launch { runCatching { api.graphAct(k.key, "snooze") }; keep = runCatching { api.graphKeep(personId) }.getOrDefault(k) } }) {
+            TextButton(onClick = { onAction("snooze", 0) }, enabled = enabled) {
                 Text("Snooze a month")
             }
-            TextButton(onClick = { scope.launch { runCatching { api.graphAct(k.key, "fine", k.lastTs) }; keep = runCatching { api.graphKeep(personId) }.getOrDefault(k) } }) {
+            TextButton(onClick = { onAction("fine", k.lastTs) }, enabled = enabled) {
                 Text("Fine as it is")
             }
         }
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { scope.launch { keep = runCatching { api.graphStar(personId, !k.starred) }.getOrDefault(k) } }) {
-            Text(if (k.starred) "★ Starred" else "☆ Star")
+    Box(Modifier.padding(horizontal = 16.dp)) {
+        TextButton(onClick = { menu = true }, enabled = enabled) {
+            val cadence = cadences.firstOrNull { it.first == k.cadenceDays }?.second ?: "Every ${k.cadenceDays} days"
+            Text("Keep in touch: $cadence")
         }
-        Box {
-            TextButton(onClick = { menu = true }) {
-                Text("Keep in touch: " + (cadences.firstOrNull { it.first == k.cadenceDays }?.second ?: "Every ${k.cadenceDays} days"))
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                for ((days, label) in cadences) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text(label) }, onClick = {
-                    menu = false
-                    scope.launch { keep = runCatching { api.graphCadence(personId, days) }.getOrDefault(k) }
-                })
-            }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            for ((days, label) in cadences) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text(label) }, onClick = {
+                menu = false
+                onCadence(days)
+            })
         }
     }
 }
