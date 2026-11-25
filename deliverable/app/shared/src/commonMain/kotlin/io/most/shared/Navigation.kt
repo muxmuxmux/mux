@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
@@ -196,6 +198,161 @@ fun NavEntries(entries: List<StackEntry>, holder: SaveableStateHolder, content: 
 fun rememberBackStack(vararg start: Screen): BackStack =
     rememberSaveable(saver = BackStack.Saver) { BackStack(*start) }
 
+/** How long a slide may stay part-way with no back gesture moving it before it is snapped to its end. */
+const val NavSettleTimeoutMs = 1000L
+
+/** How long a back gesture may go without reporting progress before it counts as lost and settles. */
+const val NavGestureStaleMs = 4000L
+
+/**
+ * The slide between the screens of [stack] (views.md "Opening screens"): the stack as last shown at
+ * rest, the back gesture's preview of a pop, and how open the front screen is.
+ *
+ * Every path comes to rest. A change of the stack always ends with [settled] equal to the stack it
+ * played to, also when its animation is interrupted or its coroutine cancelled. A cancelled gesture
+ * settles the screen back in place. A back gesture moves the screens only while no change of the
+ * stack is playing, so it can never take over a slide that is still running. [watch] snaps anything
+ * still part-way after [NavSettleTimeoutMs] (or after a gesture that went silent for
+ * [NavGestureStaleMs]) to its end.
+ */
+@Stable
+class NavMotion(private val stack: BackStack) {
+    /** The stack as last shown at rest; a difference from the live stack is a change still to show. */
+    var settled by mutableStateOf(stack.entries.toList())
+        private set
+
+    /** The back gesture's preview of a pop, before it commits. */
+    var gesture by mutableStateOf<NavTransition?>(null)
+        private set
+
+    /** True from a back gesture's first progress until it is committed or cancelled. */
+    var gestureActive by mutableStateOf(false)
+        private set
+
+    /** Counts the gesture's progress events, so the watchdog restarts its wait on each one. */
+    private var gestureTick by mutableStateOf(0L)
+
+    /** The transition [open] describes; another one starts from its own start. */
+    private var animating by mutableStateOf<NavTransition?>(null)
+
+    /** How open the front screen of the transition on screen is (1 = covering the one below). */
+    val open = Animatable(1f)
+
+    /** Called with the ids of the entries that left the stack, once their slide is over. */
+    var onGone: (Set<Long>) -> Unit = {}
+
+    private fun live(): List<StackEntry> = stack.entries.toList()
+
+    /** The change of the stack still to be shown, if any. */
+    fun pending(): NavTransition? = navTransition(settled, live())
+
+    /** The transition on screen: a change of the stack, or else the back gesture's preview. */
+    fun transition(): NavTransition? = pending() ?: gesture
+
+    /** How open the front screen of the transition on screen is. */
+    fun openNow(): Float {
+        val t = transition() ?: return 1f
+        return if (t == animating) open.value else t.direction.from
+    }
+
+    /** Plays the stack's changes as they happen, each from the shown stack to the live one. Returns only when cancelled. */
+    suspend fun run() {
+        snapshotFlow { pending() }.collectLatest { t -> if (t != null) play(t, live()) }
+    }
+
+    /** Slides [t] to the stack [after], then rests there however the slide ends. */
+    suspend fun play(t: NavTransition, after: List<StackEntry>) {
+        try {
+            if (animating != t) {
+                open.snapTo(t.direction.from)
+                animating = t
+            }
+            open.animateTo(t.direction.to, tween(if (t.direction == NavDirection.Pop) 250 else 300, easing = FastOutSlowInEasing))
+        } finally {
+            // Only state changes here, no suspending and no move of [open]: whatever interrupted the
+            // slide keeps [open], and at rest [open] is not read.
+            val now = live()
+            // Done, interrupted by another change of [open], or the host left: the stack is still
+            // [after], so rest there.
+            if (now == after) settleAt(after)
+            // A newer change of the stack took over and plays from the stack shown at rest. An entry
+            // opened and closed again meanwhile was never shown at rest: forget it here.
+            else (after.ids() - now.ids() - settled.ids()).takeIf { it.isNotEmpty() }?.let(onGone)
+        }
+    }
+
+    private fun List<StackEntry>.ids(): Set<Long> = map { it.id }.toSet()
+
+    /** Shows [after] at rest. A next transition snaps [open] to its own start. */
+    private fun settleAt(after: List<StackEntry>) {
+        val gone = settled.ids() - after.ids()
+        settled = after
+        animating = null
+        gesture = null
+        if (gone.isNotEmpty()) onGone(gone)
+    }
+
+    /** The back gesture moved to [progress] (0 = just started, 1 = all the way). */
+    suspend fun gestureProgress(progress: Float) {
+        gestureActive = true
+        gestureTick++
+        // A change of the stack is still sliding: the gesture leaves it alone.
+        if (pending() != null) return
+        val entries = live()
+        if (entries.size < 2) return
+        val g = gesture?.takeIf { it.front.id == entries.last().id }
+            ?: NavTransition(entries[entries.size - 2], entries.last(), NavDirection.Pop).also { gesture = it }
+        animating = g
+        open.snapTo(1f - progress.coerceIn(0f, 1f))
+    }
+
+    /** The back gesture was let go without Back: the screen settles back in place. */
+    suspend fun gestureCancelled() {
+        gestureActive = false
+        val g = gesture ?: return
+        try {
+            if (animating == g && pending() == null) open.animateTo(1f, tween(150))
+        } finally {
+            // Unless a new gesture took over, rest in place, whatever stopped the animation.
+            if (!gestureActive && gesture == g) restInPlace()
+        }
+    }
+
+    /** The back gesture completed Back: the top screen closes and its slide plays out. */
+    fun gestureCommitted() {
+        gestureActive = false
+        // Nothing left to close (a second Back while the last screen was already closing): the
+        // preview, if any, settles back in place.
+        if (!stack.pop()) restInPlace()
+    }
+
+    /** The top screen in place, with no gesture preview. */
+    private fun restInPlace() {
+        if (pending() != null) return // a change of the stack plays and settles by itself
+        animating = null
+        gesture = null
+    }
+
+    /** Snaps whatever is part-way to its end: the live stack shown, the top screen in place. */
+    fun settleNow() {
+        gestureActive = false
+        if (pending() != null) settleAt(live()) else restInPlace()
+    }
+
+    /**
+     * The watchdog: a transition still part-way after [NavSettleTimeoutMs] with no gesture moving
+     * it, or whose gesture went silent for [NavGestureStaleMs], snaps to its end; a silent gesture
+     * also stops counting as active. Returns only when cancelled.
+     */
+    suspend fun watch() {
+        snapshotFlow { Triple(transition(), gestureActive, gestureTick) }.collectLatest { (t, active, _) ->
+            if (t == null && !active) return@collectLatest
+            delay(if (active) NavGestureStaleMs else NavSettleTimeoutMs)
+            settleNow()
+        }
+    }
+}
+
 /**
  * Shows [stack] (views.md "Opening screens"): the top screen, and during a change the two screens
  * sliding. Each entry keeps its saved state while it is on the stack; the bottom entry (the hub)
@@ -206,62 +363,21 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
     val holder = rememberSaveableStateHolder()
     val reducedMotion = rememberReducedMotion()
     val scope = rememberCoroutineScope()
-    // The stack as last shown at rest; a difference from the live stack is a running transition.
-    var settled by remember { mutableStateOf(stack.entries.toList()) }
-    // The predictive back gesture's preview of a pop, before it commits.
-    var gesture by remember { mutableStateOf<NavTransition?>(null) }
-    // The transition [open] describes; another one starts from its own start.
-    var animating by remember { mutableStateOf<NavTransition?>(null) }
-    val open = remember { Animatable(1f) }
-    val transition by remember { derivedStateOf { navTransition(settled, stack.entries.toList()) ?: gesture } }
+    val motion = remember(stack) { NavMotion(stack) }
+    motion.onGone = { gone -> gone.forEach { holder.removeState(it) } }
+    val transition by remember(motion) { derivedStateOf { motion.transition() } }
 
-    LaunchedEffect(stack) {
-        snapshotFlow { navTransition(settled, stack.entries.toList()) }.collectLatest { t ->
-            if (t == null) return@collectLatest
-            val after = stack.entries.toList()
-            if (animating != t) {
-                open.snapTo(t.direction.from)
-                animating = t
-            }
-            open.animateTo(t.direction.to, tween(if (t.direction == NavDirection.Pop) 250 else 300, easing = FastOutSlowInEasing))
-            val gone = settled.map { it.id }.toSet() - after.map { it.id }.toSet()
-            settled = after
-            animating = null
-            gesture = null
-            gone.forEach { holder.removeState(it) }
-        }
-    }
+    LaunchedEffect(motion) { motion.run() }
+    LaunchedEffect(motion) { motion.watch() }
 
     PlatformPredictiveBackHandler(
         enabled = stack.size > 1,
-        onProgress = { p ->
-            val current = transition
-            if (current == null || current == gesture) {
-                if (gesture == null) {
-                    val back = stack.entries[stack.size - 2]
-                    gesture = NavTransition(back, stack.top, NavDirection.Pop)
-                    animating = gesture
-                }
-                scope.launch { open.snapTo(1f - p) }
-            }
-        },
-        onCancel = {
-            val g = gesture
-            if (g != null) scope.launch {
-                open.animateTo(1f, tween(150))
-                if (gesture == g && navTransition(settled, stack.entries.toList()) == null) {
-                    gesture = null
-                    animating = null
-                }
-            }
-        },
-        onBack = { stack.pop() },
+        onProgress = { p -> scope.launch { motion.gestureProgress(p) } },
+        onCancel = { scope.launch { motion.gestureCancelled() } },
+        onBack = { scope.launch { motion.gestureCommitted() } },
     )
 
-    fun openNow(): Float {
-        val t = transition ?: return 1f
-        return if (t == animating) open.value else t.direction.from
-    }
+    fun openNow(): Float = motion.openNow()
 
     val topId = stack.top.id
     Box(modifier.fillMaxSize()) {
