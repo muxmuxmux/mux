@@ -174,10 +174,42 @@ func Candidate(subject, text, from string) bool {
 	return false
 }
 
+// tollFreeCodes are the North American toll-free area codes.
+var tollFreeCodes = map[string]bool{"800": true, "833": true, "844": true, "855": true, "866": true, "877": true, "888": true}
+
+// TollFree reports a North American toll-free number: +1 and a toll-free area code, or the ten
+// digits without the country code.
+func TollFree(phone string) bool {
+	var d strings.Builder
+	for _, r := range phone {
+		if r >= '0' && r <= '9' {
+			d.WriteRune(r)
+		}
+	}
+	s := d.String()
+	if len(s) == 11 && s[0] == '1' {
+		s = s[1:]
+	}
+	return len(s) == 10 && tollFreeCodes[s[:3]]
+}
+
+// carrierShortCodes are carriers' own SMS short codes (tracking.md "Texts"). UPS's is in its SMS
+// terms; FedEx's and Amazon's are [unverified].
+var carrierShortCodes = map[string]string{"69877": "ups", "463339": "fedex", "262966": "amazon"}
+
+// SMSCarrier is the carrier a text's sender is, by its short code; "" for none.
+func SMSCarrier(handle string) string {
+	return carrierShortCodes[strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(handle), "+"))]
+}
+
 // SMSSenderTrusted reports whether a text's sender counts as authenticated (tracking.md "The
-// authentication gate"): a short code (3 to 6 digits) or an alphanumeric or business sender ID, never
-// a regular phone number. phone is the sender's phone number when it has one.
+// authentication gate"): a short code (3 to 6 digits), a North American toll-free number, or an
+// alphanumeric or business sender ID, never another phone number. phone is the sender's phone number
+// when it has one.
 func SMSSenderTrusted(handle, phone string) bool {
+	if TollFree(phone) || phone == "" && TollFree(handle) {
+		return true
+	}
 	digits := 0
 	for _, r := range phone {
 		if r >= '0' && r <= '9' {
