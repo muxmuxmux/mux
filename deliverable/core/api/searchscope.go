@@ -34,7 +34,7 @@ func (c *Core) railScopeOf(rail store.HubFilter, profileID string) (*railScope, 
 	if err := c.fillHubMutes(&f); err != nil {
 		return nil, err
 	}
-	threads, err := c.Store.ListThreads(ctx, f)
+	threads, err := c.reads.ListThreads(ctx, f)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +63,7 @@ func (c *Core) railScopeOf(rail store.HubFilter, profileID string) (*railScope, 
 		}
 	}
 	if len(rail.Networks) > 0 || len(rail.AccountIDs) > 0 {
-		accounts, err := c.Store.ListAccounts(ctx)
+		accounts, err := c.reads.ListAccounts(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -99,7 +99,7 @@ func (c *Core) railScopeOf(rail store.HubFilter, profileID string) (*railScope, 
 }
 
 func (c *Core) collectPersons(into map[int64]bool, q string, args ...any) error {
-	rows, err := c.Store.DB.QueryContext(c.ctx, q, args...)
+	rows, err := c.reads.DB.QueryContext(c.ctx, q, args...)
 	if err != nil {
 		return err
 	}
@@ -146,11 +146,11 @@ func (c *Core) scoreLive(r *directory.Result) {
 			ids = append(ids, h.PersonID)
 		}
 	}
-	sums, err := c.people.Summaries(c.ctx, ids)
+	sums, err := c.peopleReads.Summaries(c.ctx, ids)
 	if err != nil {
 		sums = nil
 	}
-	counts, _ := c.Store.PersonMessageCounts(c.ctx, ids)
+	counts, _ := c.reads.PersonMessageCounts(c.ctx, ids)
 	var starred, cadence map[int64]bool
 	if c.graph != nil {
 		if idx, err := c.graph.SearchIndex(c.ctx); err == nil && idx != nil {

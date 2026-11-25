@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"most/core/logos"
@@ -50,7 +51,8 @@ type Engine struct {
 
 	suggestions      []*Suggestion
 	groupSuggestions []*GroupSuggestion
-	marketplaceOnly  map[int64]bool
+	// marketplaceOnly is swapped whole at each recomputation, so reading it never waits for one.
+	marketplaceOnly atomic.Pointer[map[int64]bool]
 	// logoTargets and domainPersons are the sender-logo lookups due and the persons per email
 	// domain, as of the last recomputation (sender-logos.md).
 	logoTargets   logos.Targets
@@ -60,13 +62,12 @@ type Engine struct {
 // IsMarketplaceOnly reports whether every identity of a person is seen only in Marketplace chats,
 // as of the last recomputation; such persons are kept out of the new-conversation contact list.
 func (e *Engine) IsMarketplaceOnly(p *PersonSummary) bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if len(p.Identities) == 0 || len(e.marketplaceOnly) == 0 {
+	mp := e.marketplaceOnly.Load()
+	if mp == nil || len(p.Identities) == 0 || len(*mp) == 0 {
 		return false
 	}
 	for _, ii := range p.Identities {
-		if !e.marketplaceOnly[ii.ID] {
+		if !(*mp)[ii.ID] {
 			return false
 		}
 	}
@@ -483,7 +484,8 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	if snap.marketplaceOnly, err = e.loadMarketplaceOnly(ctx); err != nil {
 		return nil, fmt.Errorf("marketplace identities: %w", err)
 	}
-	e.marketplaceOnly = snap.marketplaceOnly
+	mp := snap.marketplaceOnly
+	e.marketplaceOnly.Store(&mp)
 	change.Classify = time.Since(t1)
 	change.Threads = tThreads
 	change.Groups = tGroups

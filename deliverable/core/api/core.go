@@ -142,7 +142,10 @@ type Core struct {
 	// dmMedia caches, per bridge login, what the network takes in a 1:1 (media.go).
 	dmMedia sync.Map
 
-	people      *people.Engine
+	people *people.Engine
+	// peopleReads answers people search over the read pool, so search never waits for a
+	// recomputation or another writer (architecture.md "The UI's reads").
+	peopleReads *people.Engine
 	peopleDirty chan struct{}
 	peopleWG    sync.WaitGroup
 

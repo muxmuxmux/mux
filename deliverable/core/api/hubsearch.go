@@ -81,7 +81,7 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 				hits[id] = h
 			}
 		}
-		names, err := c.Store.PersonNames(ctx)
+		names, err := c.reads.PersonNames(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -119,7 +119,7 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		if len(ids) > 3*maxHubResults {
 			ids = ids[:3*maxHubResults]
 		}
-		sums, err := c.people.Summaries(ctx, ids)
+		sums, err := c.peopleReads.Summaries(ctx, ids)
 		if err != nil {
 			return nil, err
 		}
@@ -133,7 +133,7 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		if err != nil {
 			return nil, err
 		}
-		counts, err := c.Store.PersonMessageCounts(ctx, ids)
+		counts, err := c.reads.PersonMessageCounts(ctx, ids)
 		if err != nil {
 			return nil, err
 		}
@@ -166,7 +166,7 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 				convIDs = append(convIDs, t.ConversationIDs...)
 			}
 		}
-		convCounts, err := c.Store.ConversationMessageCounts(ctx, convIDs)
+		convCounts, err := c.reads.ConversationMessageCounts(ctx, convIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -214,7 +214,7 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 	out := rankAll(rs, maxHubResults)
 	for _, r := range out {
 		if r.Message != nil {
-			r.Message.Item, _ = c.Store.GetItem(ctx, r.Message.Ref)
+			r.Message.Item, _ = c.reads.GetItem(ctx, r.Message.Ref)
 		}
 	}
 	return out, nil
@@ -236,7 +236,7 @@ func (c *Core) rankedMessages(in hubSearchIn, fq string, personClose map[int64]f
 			q.Convs = map[int64]bool{}
 		}
 	}
-	hits, err := c.Store.SearchItems(c.ctx, q)
+	hits, err := c.reads.SearchItems(c.ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +248,7 @@ func (c *Core) rankedMessages(in hubSearchIn, fq string, personClose map[int64]f
 			convs = append(convs, h.ConversationID)
 		}
 	}
-	counts, err := c.Store.ConversationMessageCounts(c.ctx, convs)
+	counts, err := c.reads.ConversationMessageCounts(c.ctx, convs)
 	if err != nil {
 		return nil, err
 	}

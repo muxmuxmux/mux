@@ -289,3 +289,46 @@ func TestHubSearchSpeed(t *testing.T) {
 		t.Fatalf("slowest query took %v", worst)
 	}
 }
+
+// TestHubSearchNotBehindWriters (architecture.md "The UI's reads"): search reads through the
+// read pool, so a writer holding the write lock (a people recomputation, a reply-bank write) or a
+// recomputation in progress never delays it.
+func TestHubSearchNotBehindWriters(t *testing.T) {
+	c, _ := newBareCore(t)
+	seedSearchFixture(t, c)
+	ctx := context.Background()
+	// A writer holds the write lock for the whole test, as a long recomputation would.
+	conn, err := c.Store.DB.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err = conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.ExecContext(ctx, `ROLLBACK`) //nolint:errcheck
+	if _, err = conn.ExecContext(ctx, `UPDATE most_person SET display_name = display_name WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	// And the people engine recomputes in the background meanwhile.
+	go func() { _, _ = c.people.Recompute(context.Background()) }()
+	for _, q := range []string{"ba", "kemo", "zadi"} {
+		start := time.Now()
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.searchQuery(searchQueryParams{Query: q, Scope: "hub"})
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%q waited behind the writer", q)
+		}
+		if d := time.Since(start); d > 400*time.Millisecond {
+			t.Fatalf("%q took %v behind a writer", q, d)
+		}
+	}
+}

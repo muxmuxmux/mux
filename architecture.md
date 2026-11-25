@@ -78,6 +78,9 @@ The core consists of these packages:
   prefs. They use their own small read-only pool on the same file instead. In WAL mode these
   readers never wait for a writer, so the hub is answered as soon as the store is open, while
   networks start and catch up (see [views.md](views.md#opening-the-app)).
+- Search (hub search and the other search fields, see [views.md](views.md#search)) reads through
+  the same read-only pool, people included, so it never waits for a people recomputation, a reply
+  bank write or any other writer.
 
 ### Timers and wake-ups
 
