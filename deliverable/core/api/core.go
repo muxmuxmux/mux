@@ -61,6 +61,11 @@ type Config struct {
 	// time.Now and time.Local.
 	Now      func() time.Time `json:"-"`
 	Location *time.Location   `json:"-"`
+	// SendScheduled stands in for sending a scheduled message in tests; nil sends it.
+	SendScheduled func(convID int64, text, replyTo string) (*store.Item, error) `json:"-"`
+	// OnEvent is the event handler from the start, so no event of the start is missed (tests);
+	// SetEventHandler replaces it.
+	OnEvent func([]byte) `json:"-"`
 }
 
 // now is the core's clock (Config.Now in tests).
@@ -186,6 +191,7 @@ type Core struct {
 	drafts       drafts
 	reminderWake chan struct{}
 	reminderMu   sync.Mutex
+	summaryMu    sync.Mutex // one profile-summary pass at a time
 
 	// graph is Graph (graph.go, graph.md): optional, in its own graph.db; nil only if it failed to open.
 	graph *graph.Graph
@@ -200,6 +206,8 @@ type Core struct {
 
 	// replies is the learned suggested-reply bank (replies.go, suggested-replies.md).
 	replies replyEngine
+	// lm is the language model of suggested replies (replymodel.go).
+	lm langModel
 
 	// linkSB is the optional Safe Browsing check of links (links.go, links.md "Safe Browsing").
 	linkSB links.SafeBrowsing
@@ -293,6 +301,9 @@ func New(cfg Config) (*Core, error) {
 			continue
 		}
 		c.bridges[id] = &bridgeHandle{net: n}
+	}
+	if cfg.OnEvent != nil {
+		c.SetEventHandler(cfg.OnEvent)
 	}
 	c.startWG.Add(1)
 	go func() {
@@ -480,7 +491,12 @@ func (c *Core) startAll() {
 	c.publish(map[string]any{"type": "core.ready"})
 	// The reply bank's first build, or a rebuild after a model update, in the background
 	// (suggested-replies.md "Backfill and Rebuild").
-	c.maybeBackfillReplies()
+	// It loads a downloaded language model first, so it runs on its own goroutine.
+	c.peopleWG.Add(1)
+	go func() {
+		defer c.peopleWG.Done()
+		c.maybeBackfillReplies()
+	}()
 	// Reminders start once the UI listens, so ones that came due while the device was off notify.
 	c.peopleWG.Add(1)
 	go c.reminderLoop()

@@ -50,6 +50,9 @@ It also offers the actions the hub, person view and merge screens need:
   suggestions and their clusters, accept or dismiss a suggestion, merge chosen members of a
   cluster (dismissing them against the rest), dismiss a set of persons against each other, merge,
   split and rename
+- the user's own identities (see [people.md](people.md#marking-yourself)): mark a person or an
+  identity as the user's own, remove a mark, list My addresses with the "Is this you?" candidates,
+  and answer a candidate
 - hub pins (see [views.md](views.md#pinning)): pin, unpin and reorder
 - sender logos (see [sender-logos.md](sender-logos.md)): get and set the two switches
   (`logos.settings`, `logos.set_settings`), and a person's logo options for the photo picker

@@ -19,7 +19,7 @@ sealed interface Feature {
 val Feature.supported: Boolean get() = this is Feature.Yes
 
 /** What kind of source a network is, for the checklist in networks.md. */
-enum class NetworkKind { Chat, Email, Code, Nearby, Phone }
+enum class NetworkKind { Chat, Email, Code, Nearby, Phone, Photos }
 
 /**
  * One network's row. Every field is required, so adding a network means deciding every one of
@@ -145,6 +145,11 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         callApp = Feature.No("no calls"), liveLocation = NoLive, receiptNote = FollowsMode),
     NetworkSpec(ArrivalsNetwork, "Quick Share", NetworkKind.Nearby, Color(0xFF1E88E5), RailGroup.Nearby,
         connectCode = Feature.No("arrivals only; most sends nothing by Quick Share (nearby-share.md)"),
+        connectScan = Feature.No("no links"),
+        callApp = Feature.No("no calls"), liveLocation = NoLive, receiptNote = FollowsMode),
+    // Google Photos Takeout exports: no chats, no sign-in kept, only the photo index (google-photos.md).
+    NetworkSpec("gphotos", "Google Photos", NetworkKind.Photos, Color(0xFFFBBC04), RailGroup.Chats,
+        connectCode = Feature.No("names from photos, no account to connect to"),
         connectScan = Feature.No("no links"),
         callApp = Feature.No("no calls"), liveLocation = NoLive, receiptNote = FollowsMode),
     NetworkSpec("gmail", "Gmail", NetworkKind.Email, Color(0xFFD93025), RailGroup.Email,

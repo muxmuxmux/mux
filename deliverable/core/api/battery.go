@@ -38,9 +38,11 @@ type batteryState struct {
 	// screenOffSince is when the screen last went off; lastUnlock the last unlock report.
 	screenOffSince time.Time
 	lastUnlock     time.Time
-	// lastPollPass is when polls last ran; wakeUntil lets polls run for a short while after a
-	// device wake even when the policy holds them for wake-ups.
+	// lastPollPass is when polls last ran, kept across restarts (passLoaded: read back); wakeUntil
+	// lets polls run for a short while after a device wake even when the policy holds them for
+	// wake-ups.
 	lastPollPass time.Time
+	passLoaded   bool
 	wakeUntil    time.Time
 	history      *wakepolicy.History
 	// cached is the last decision and when it was made; it is dropped when an input changes.
@@ -303,8 +305,38 @@ func (c *Core) keepDecision(d wakepolicy.Decision) {
 	}
 }
 
+// lastPollPassPref keeps when polls last ran, so a restart does not start a pass early.
+const lastPollPassPref = "last_poll_pass"
+
+// loadPollPass reads the last poll pass's time back after a start, once. A time ahead of the clock
+// (the clock was set back) is ignored.
+func (c *Core) loadPollPass() {
+	b := &c.battery
+	b.mu.Lock()
+	loaded := b.passLoaded
+	b.mu.Unlock()
+	if loaded {
+		return
+	}
+	var last time.Time
+	if prefs, err := c.Store.Prefs(c.ctx, batteryScope); err == nil {
+		if ms, err := strconv.ParseInt(prefs[lastPollPassPref], 10, 64); err == nil && ms > 0 {
+			last = time.UnixMilli(ms)
+		}
+	}
+	b.mu.Lock()
+	if !b.passLoaded {
+		b.passLoaded = true
+		if b.lastPollPass.IsZero() && !last.After(time.Now()) {
+			b.lastPollPass = last
+		}
+	}
+	b.mu.Unlock()
+}
+
 // pollsAllowed reports whether a poll pass may run now (battery.md "Polls").
 func (c *Core) pollsAllowed() bool {
+	c.loadPollPass()
 	d := c.wakeDecision()
 	now := time.Now()
 	b := &c.battery
@@ -337,9 +369,14 @@ func (c *Core) pollsHeldUntil() int64 {
 }
 
 func (c *Core) markPollPass() {
+	now := time.Now()
 	c.battery.mu.Lock()
-	c.battery.lastPollPass = time.Now()
+	c.battery.lastPollPass = now
+	c.battery.passLoaded = true
 	c.battery.mu.Unlock()
+	if err := c.Store.SetPref(c.ctx, batteryScope, lastPollPassPref, strconv.FormatInt(now.UnixMilli(), 10)); err != nil && c.ctx.Err() == nil {
+		c.log.Warn().Err(err).Msg("Failed to keep the last poll pass")
+	}
 }
 
 // openPollWindow lets polls run for a short while after a device wake.

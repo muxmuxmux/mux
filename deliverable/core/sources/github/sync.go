@@ -159,9 +159,13 @@ func (a *Account) setState(ctx context.Context, state, msg string) {
 	}
 }
 
-// Run polls until ctx ends.
+// Run polls until ctx ends. After a restart the first poll keeps the cadence from the last one
+// (github.md "Sync"): a start is not a reason to poll early.
 func (a *Account) Run(ctx context.Context) {
 	a.setState(ctx, sources.StateConnecting, "")
+	if a.resume(ctx) && !a.wait(ctx) {
+		return
+	}
 	for ctx.Err() == nil {
 		err := a.Poll(ctx)
 		if a.synced != nil {
@@ -179,37 +183,64 @@ func (a *Account) Run(ctx context.Context) {
 			<-ctx.Done()
 			return
 		}
-		due := a.NextDue()
-		kicked := false
-		for {
-			wait := time.Until(due)
-			if kicked {
-				wait = time.Until(a.earliest())
-			}
-			if wait <= 0 {
-				break
-			}
-			t := time.NewTimer(wait)
-			select {
-			case <-ctx.Done():
-				t.Stop()
-				return
-			case <-t.C:
-			case <-a.kick:
-				t.Stop()
-				kicked = true
-				continue
-			}
-			break
-		}
-		if !kicked && a.opts.Hold != nil && a.opts.Hold() {
-			select {
-			case <-ctx.Done():
-				return
-			case <-a.kick:
-			}
+		if !a.wait(ctx) {
+			return
 		}
 	}
+}
+
+// wait waits until the next poll is due, or a kick allows one sooner, and while the wake policy
+// holds polls. It returns false when ctx ends.
+func (a *Account) wait(ctx context.Context) bool {
+	due := a.NextDue()
+	kicked := false
+	for {
+		wait := time.Until(due)
+		if kicked {
+			wait = time.Until(a.earliest())
+		}
+		if wait <= 0 {
+			break
+		}
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return false
+		case <-t.C:
+		case <-a.kick:
+			t.Stop()
+			kicked = true
+			continue
+		}
+		break
+	}
+	if !kicked && a.opts.Hold != nil && a.opts.Hold() {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-a.kick:
+		}
+	}
+	return ctx.Err() == nil
+}
+
+// resume reads the last poll's time and X-Poll-Interval from the stored inbox cursor, so the cadence
+// carries across a restart. It reports whether an earlier poll was found; an account that synced
+// before shows as connected until its next poll says otherwise.
+func (a *Account) resume(ctx context.Context) bool {
+	var in inboxState
+	if _, err := a.opts.Store.SourceStateJSON(ctx, a.opts.AccountID, inboxKey, &in); err != nil || in.LastPoll == 0 {
+		return false
+	}
+	a.mu.Lock()
+	a.lastPoll = time.UnixMilli(in.LastPoll)
+	a.pollEvery = max(time.Duration(in.PollEvery)*time.Second, time.Minute)
+	a.mu.Unlock()
+	if in.Initialized {
+		a.setState(ctx, sources.StateConnected, "")
+	}
+	return true
 }
 
 // reportPoll turns a poll's outcome into the account's health (login-and-health.md).
@@ -260,6 +291,8 @@ type inboxState struct {
 	PollEvery    int    `json:"poll_every"`
 	LastFull     int64  `json:"last_full"`
 	Initialized  bool   `json:"initialized"`
+	// LastPoll is when the inbox was last read, so the cadence survives a restart.
+	LastPoll int64 `json:"last_poll,omitempty"`
 }
 
 const inboxKey = "gh/inbox"
@@ -322,6 +355,7 @@ func (a *Account) Poll(ctx context.Context) error {
 	a.mu.Lock()
 	a.pollEvery = max(time.Duration(in.PollEvery)*time.Second, time.Minute)
 	a.mu.Unlock()
+	in.LastPoll = now.UnixMilli()
 	a.noteRate()
 	// The inbox answered: the account is up, filling in on its first sync (login-and-health.md).
 	if in.Initialized || resp.NotModified {

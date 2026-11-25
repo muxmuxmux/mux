@@ -912,6 +912,60 @@ func TestRemindersAndArchiving(t *testing.T) {
 	}
 }
 
+// TestRemindersAcrossRestart: a check-in reminder that came due while the core was off fires once
+// when a new engine starts on the same store before departure, and never again after another start.
+func TestRemindersAcrossRestart(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.live()
+	f.email(f.now, "info@aircanada.ca", "Air Canada", "Booking confirmation",
+		"Booking reference: QX7K2B\nAC 856 Sat 12 Dec 2026\nToronto (YYZ) 18:30 - London Heathrow (LHR) 06:40\n", "",
+		"mx.google.com; dmarc=pass header.from=aircanada.ca")
+	f.scan()
+	dep := time.Date(2026, 12, 12, 18, 30, 0, 0, toronto)
+	f.now = dep.Add(-30 * time.Hour)
+	if n := f.e.FireReminders(ctx); n != 0 {
+		t.Fatalf("fired %d before check-in opened", n)
+	}
+	// Off from 30 hours to 20 hours before departure.
+	f.now = dep.Add(-20 * time.Hour)
+	e2 := New(f.e.o)
+	if n := e2.FireReminders(ctx); n != 1 || f.sink.notified() != 1 {
+		t.Fatalf("after the restart fired %d, notified %d", n, f.sink.notified())
+	}
+	e3 := New(f.e.o)
+	if n := e3.FireReminders(ctx); n != 0 {
+		t.Fatalf("a second restart fired %d again", n)
+	}
+	if due := e3.NextReminderDue(ctx); due != 0 {
+		t.Fatalf("a fired reminder is still due at %v", time.UnixMilli(due))
+	}
+
+	// The core stopped after storing the reminder but before marking it: the next start notifies
+	// the stored reminder once more (not a second item), marks it, and stops.
+	if err := f.st.SetSourceState(ctx, AccountID, fmt.Sprintf("reminded/%d/checkin", f.all()[0].id), ""); err != nil {
+		t.Fatal(err)
+	}
+	e4 := New(f.e.o)
+	if n := e4.FireReminders(ctx); n != 1 || f.sink.notified() != 2 {
+		t.Fatalf("after a stop before the mark fired %d, notified %d", n, f.sink.notified())
+	}
+	if n := New(f.e.o).FireReminders(ctx); n != 0 {
+		t.Fatalf("fired %d after the mark", n)
+	}
+	f.sink.mu.Lock()
+	var ids []int64
+	for _, it := range f.sink.items {
+		if strings.Contains(it.NativeID, "/reminder/") {
+			ids = append(ids, it.ID)
+		}
+	}
+	f.sink.mu.Unlock()
+	if len(ids) != 2 || ids[0] != ids[1] || ids[0] == 0 {
+		t.Fatalf("reminder notices = %v, want the one item notified twice", ids)
+	}
+}
+
 func TestAfterShipPolling(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

@@ -40,11 +40,14 @@ var DefaultBackoff = []time.Duration{5 * time.Second, 15 * time.Second, 45 * tim
 
 // Request is one part to download, as the in-app browser captured it.
 type Request struct {
-	URL      string `json:"url"`
-	Name     string `json:"name"`
-	Size     int64  `json:"size"`
-	ExportID string `json:"export_id"`
-	Index    int    `json:"index"`
+	URL string `json:"url"`
+	// SourceURL is the part's own Takeout link; the core tries it once when URL, the captured final
+	// download address, is refused or gone.
+	SourceURL string `json:"source_url"`
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	ExportID  string `json:"export_id"`
+	Index     int    `json:"index"`
 	// Cookies are Cookie header values by the URL or host they were read for.
 	Cookies   map[string]string `json:"cookies"`
 	UserAgent string            `json:"user_agent"`
@@ -269,6 +272,11 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 					fetchErr = errRestart
 					break
 				}
+				continue
+			}
+			if (errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired)) && offset == 0 && req.SourceURL != "" && req.SourceURL != req.URL {
+				// The captured address no longer works: the part's own link, with the same cookies.
+				req.URL, req.SourceURL = req.SourceURL, ""
 				continue
 			}
 			if errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired) || ctx.Err() != nil {

@@ -29,6 +29,10 @@ Adding the online softmax regression (weight 0.2 beside kNN 0.5) gave 87 / 9 at 
 
 ## 1. Multilingual sentence embeddings
 
+Decided on 2026-11-25: the static `blink-multilingual-64M` table, in the Go core, is now intended
+behaviour, in [suggested-replies.md](../suggested-replies.md#language-model) with its replay. What
+follows is the research behind it.
+
 | Model | Licence | Size (int8) | Slovak | Runtime |
 |---|---|---|---|---|
 | `intfloat/multilingual-e5-small` | MIT | 118 MB ONNX (470 MB fp32) | yes | ONNX Runtime + XLM-R SentencePiece (250k vocab) |

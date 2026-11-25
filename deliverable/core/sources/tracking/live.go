@@ -70,6 +70,9 @@ func (e *Engine) LiveCandidates(ctx context.Context) ([]trk.LiveEntry, error) {
 		card := trk.BuildCard(c.conv, &c.d, loc)
 		entry := trk.LiveEntryOf(card, &c.d, loc, c.updated)
 		entry.Line = e.latestLine(ctx, c.id)
+		if conv, err := e.st().GetConversation(ctx, c.conv); err == nil && conv != nil {
+			entry.Avatar = e.st().ChatPicture(ctx, conv)
+		}
 		out = append(out, entry)
 	}
 	return out, nil

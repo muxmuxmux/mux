@@ -425,7 +425,9 @@ A message that passes the rules above is then delivered by the profiles its conv
 - **Summaries.** At the start of a profile's next schedule window, or at the end of quiet hours, the
   core announces a summary: the profile (or quiet hours) and its conversations that got messages
   while held and are still unread, with how many. Nothing is announced when they were all read
-  meanwhile. A summary is announced once, even across restarts.
+  meanwhile. A summary is announced once, even across restarts. When `most` was off across several
+  windows or quiet-hours periods, the next start announces one combined summary covering every held
+  period since the last summary, so nothing held is left out.
 - Reminders the user set always notify; they are explicit requests.
 - **Incoming calls** ignore schedules and quiet hours but follow **Off** and timed mutes: outside a
   schedule a call is delivered silently, so it is seen but not heard.

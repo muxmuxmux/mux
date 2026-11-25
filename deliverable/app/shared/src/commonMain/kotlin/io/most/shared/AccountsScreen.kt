@@ -72,6 +72,7 @@ fun AccountsScreen(
     var addingBitchat by remember { mutableStateOf(false) }
     var addingLocalSend by remember { mutableStateOf(false) }
     var addingKdeConnect by remember { mutableStateOf(false) }
+    var addingGPhotos by remember { mutableStateOf(false) }
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
     var trackingSupported by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -130,7 +131,7 @@ fun AccountsScreen(
             }
             // Accounts of sources that are not networks one signs in to, such as phone contacts and
             // Bitchat. Bitchat has one account at most, so its card has no Add account (bitchat.md).
-            val others = accounts.filter { it.network !in known && it.network != PhoneNetwork && it.network != ArrivalsNetwork }
+            val others = accounts.filter { it.network !in known && it.network != PhoneNetwork && it.network != ArrivalsNetwork && it.network != GPhotosNetwork }
             for ((network, list) in others.groupBy { it.network }) {
                 NetworkCard(NetworkInfo(id = network, displayName = networkLabel(network), running = true), list,
                     onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(network) },
@@ -152,6 +153,13 @@ fun AccountsScreen(
                     onAccount = onAccount, onSettings = null, onAdd = null, onLogs = { onNetworkLogs(ArrivalsNetwork) },
                     fixFor = { fixFor(it, null) }, extra = { ArrivalsPrompt() })
             }
+            // Google Photos: its own card, opening its settings page (google-photos.md "On the Accounts page").
+            val gphotos = accounts.filter { it.network == GPhotosNetwork }
+            if (gphotos.isNotEmpty()) {
+                NetworkCard(NetworkInfo(id = GPhotosNetwork, displayName = networkLabel(GPhotosNetwork), running = true), gphotos,
+                    onAccount = { AppNavigation.request(NavRequest.Settings(SettingsSection.GooglePhotos.key)) }, onSettings = null,
+                    onAdd = null, onLogs = { onNetworkLogs(GPhotosNetwork) }, fixFor = { fixFor(it, null) })
+            }
             PhoneCalendarCard()
             val unused = nets.filter { n -> accounts.none { it.network == n.id } && n.id != TrackingNetwork }
             val bitchatAddable = BitchatHook.requestPermissions != null && accounts.none { it.network == "bitchat" }
@@ -161,7 +169,8 @@ fun AccountsScreen(
             val kdeAddable = KdeConnectHook.available && accounts.none { it.network == "kdeconnect" }
             // Tracking has one account at most; adding it turns Tracking on and runs the backfill (tracking.md).
             val trackingAddable = trackingSupported && accounts.none { it.network == TrackingNetwork }
-            if (unused.isNotEmpty() || bitchatAddable || localsendAddable || kdeAddable || trackingAddable) {
+            val gphotosAddable = GPhotosHook.openSetup != null && accounts.none { it.network == GPhotosNetwork }
+            if (unused.isNotEmpty() || bitchatAddable || localsendAddable || kdeAddable || trackingAddable || gphotosAddable) {
                 Spacer(Modifier.height(16.dp))
                 Text("Add a network", style = MaterialTheme.typography.titleMedium)
                 Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -178,6 +187,10 @@ fun AccountsScreen(
                         if (kdeAddable) AddNetworkRow(
                             NetworkInfo(id = "kdeconnect", displayName = "KDE Connect (your computers)", running = true),
                             onClick = { addingKdeConnect = true },
+                        )
+                        if (gphotosAddable) AddNetworkRow(
+                            NetworkInfo(id = GPhotosNetwork, displayName = "Google Photos (Takeout exports)", running = true),
+                            onClick = { addingGPhotos = true },
                         )
                         if (trackingAddable) AddNetworkRow(
                             NetworkInfo(id = TrackingNetwork, displayName = "Tracking (deliveries and flights)", running = true),
@@ -200,6 +213,7 @@ fun AccountsScreen(
     }
     if (addingBitchat) BitchatSetupSheet(api, onDismiss = { addingBitchat = false }, onAdded = { addingBitchat = false })
     if (addingLocalSend) LocalSendSetupSheet(api, onDismiss = { addingLocalSend = false }, onAdded = { addingLocalSend = false })
+    if (addingGPhotos) GPhotosSetupSheet(api, onDismiss = { addingGPhotos = false })
     if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
 }
 
