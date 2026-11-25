@@ -185,7 +185,7 @@ object HubBulk {
 
 /** A bulk action's dialog and the rows it was opened for. */
 data class BulkDialog(val kind: Kind, val rows: List<Thread>) {
-    enum class Kind { Snooze, Labels, Profile, Delete }
+    enum class Kind { Snooze, Labels, Profile, Delete, Unsubscribe }
 }
 
 /**
@@ -197,7 +197,7 @@ enum class BulkAction(val label: String) {
     MarkRead("Mark as read"), MarkUnread("Mark as unread"), Pin("Pin to top"), Unpin("Unpin"),
     Unsnooze("Unsnooze"), ClearSnooze("Clear"), Unarchive("Unarchive"), Unmute("Unmute"),
     SelectAll("Select all"), Archive("Archive"), Snooze("Snooze…"), ChangeSnooze("Change snooze time…"), Mute("Mute"),
-    Labels("Labels…"), Profile("Profile…"), Delete("Delete chats…"),
+    Labels("Labels…"), Profile("Profile…"), Unsubscribe("Unsubscribe…"), Delete("Delete chats…"),
 }
 
 /** The bar's icons (at most three) and its overflow, in order. */
@@ -232,6 +232,8 @@ fun selectionActions(selected: List<Thread>, allSelected: Boolean, hasCustomProf
         if (chats.any { !it.muted }) add(BulkAction.Mute)
         add(BulkAction.Labels)
         if (hasCustomProfile) add(BulkAction.Profile)
+        // Email threads' senders (email.md "Several senders at once").
+        if (selected.any { it.isEmailOnly() }) add(BulkAction.Unsubscribe)
         if (selected.isNotEmpty() && selected.all { it.canDeleteChat() }) add(BulkAction.Delete)
     }
     return SelectionActions(icons, overflow)
@@ -252,6 +254,7 @@ private fun BulkAction.glyph() = when (this) {
     BulkAction.Snooze, BulkAction.ChangeSnooze -> Glyphs.Snooze
     BulkAction.Labels -> Glyphs.Tag
     BulkAction.Profile -> Glyphs.Layers
+    BulkAction.Unsubscribe -> MenuGlyphs.Leave
     BulkAction.Delete -> MenuGlyphs.Delete
 }
 

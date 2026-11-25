@@ -65,6 +65,9 @@ fun friendlyTime(ts: Long, now: Long = nowMillis()): String {
     }
 }
 
+/** A calendar date, "Nov 25", with the year when it is not this year: "Nov 25, 2025". */
+fun calendarDate(ts: Long, now: Long = nowMillis()): String = date(localParts(ts), localParts(now))
+
 /** A day header for timelines: "Today", "Yesterday", then the friendly date. */
 fun friendlyDay(ts: Long, now: Long = nowMillis()): String {
     val t = localParts(ts)

@@ -164,6 +164,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
 
     // Pending scheduled messages of this chat (views.md "Pending scheduled messages").
     val pendingSends = rememberPendingSends(api, setOf(conversationId))
+    // Unsubscribe for an email thread's sender (email.md "Unsubscribe").
+    val unsubscribe = rememberUnsubscribe(api, conv)
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -227,7 +229,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         OpenInAppMenuItems(openInApp, dismiss, openUrl)
                         TrackingMenuItems(trackingCard, conv, dismiss, onError = { error = it })
                     })
-                EmailThreadMenu(api, conv, onBack, extra = { dismiss -> OpenInAppMenuItems(openInApp, dismiss, openUrl) })
+                EmailThreadMenu(api, conv, onBack, extra = { dismiss ->
+                    UnsubscribeMenuItems(unsubscribe, dismiss)
+                    OpenInAppMenuItems(openInApp, dismiss, openUrl)
+                })
                 GitHubThreadMenu(api, conv, githubThread, onLeave = onBack, onError = { error = it })
             },
         )
@@ -236,6 +241,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
             val emailImages = rememberRemoteImages("conv:$conversationId")
             EmailImagesBanner(api, emailImages)
+            UnsubscribeBar(unsubscribe, onLeave = onBack)
             // A tracking chat's card floats over the timeline, collapsed to one line (tracking.md "Collapsed and expanded").
             val pinned = trackingCard.card?.takeIf { conv?.network == TrackingNetwork }
             // A Google Photos export email's import bar (google-photos.md "In the email's conversation").
@@ -286,7 +292,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         item.via?.let { TrackingViaLabel(it, onOpenConversation) }
                         val system = item.systemLine()
                         if (system != null) SystemLine(system)
-                        else if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
+                        else if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r },
+                            LocalUnsubscribeChip provides unsubscribe?.sender?.takeIf { it.offered && it.unsubscribed == null }?.let { s -> s.itemId to { unsubscribe.ask() } }) {
                             EmailBubble(api, item, conv?.title.orEmpty(), onLeave = onBack, images = emailImages)
                         }
                         else if (item.kind == "event") CalendarEventCard(api, item)

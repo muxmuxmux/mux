@@ -114,6 +114,12 @@ those accounts.
   stories, and never logs the session out or touches the account's other sessions. When Instagram
   asks for a checkpoint, the user clears it in the Instagram app; `most` does not retry the login on
   its own.
+- Unsubscribing from email (see [email.md](email.md#unsubscribe)) happens only on the user's tap
+  and its confirmation, and only for mail that passed DMARC for its own domain, so a spoofed email
+  can never make `most` send a request or an email. The one-click request carries no cookies or
+  credentials; an unsubscribe email names the account it is sent from before the user confirms; a
+  plain unsubscribe link is never fetched, only opened in the browser. Unsubscribe URIs are never
+  stored or logged. Tests use fictional headers and fake servers, never a real sender.
 - Requests (see [requests.md](requests.md)) are accepted, declined or deleted only by the user's
   tap on that one request, never automatically and never in bulk. The user chose Accept wherever
   the network's own client can accept. Each action is the call the network's own client makes when
