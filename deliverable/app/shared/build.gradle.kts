@@ -47,6 +47,9 @@ kotlin {
             implementation("androidx.camera:camera-view:1.4.2")
             implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
             implementation("com.google.mlkit:barcode-scanning:17.3.0")
+            // Google Photos avatars (google-photos.md "Avatars"): the bundled face detection model,
+            // detection only, to frame a crop.
+            implementation("com.google.mlkit:face-detection:16.1.7")
             implementation("com.google.zxing:core:3.5.3")
         }
     }

@@ -283,6 +283,8 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                 SettingsSection.Messaging -> MessagingPage(api, nav)
                 SettingsSection.Replies -> SuggestedRepliesPage(api)
                 SettingsSection.Contacts -> PeopleAndContactsPage(api, nav)
+                // Google Photos (google-photos.md "Settings").
+                SettingsSection.GooglePhotos -> GooglePhotosPage(api)
                 // Tracking's settings (tracking.md "What the user sees").
                 SettingsSection.Tracking -> Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { TrackingSettingsSection(api) }
                 SettingsSection.Privacy -> PrivacyPage(api, nav)
@@ -352,6 +354,7 @@ private fun PeopleAndContactsPage(api: Api, nav: SettingsNav) {
     SettingsHeader("Contacts")
     PhoneContactsCard()
     Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { ContactDirectoriesCard(api) }
+    SettingsLinkRow("gphotos", nav, "Takeout exports: the names you gave people, when and where")
     Text("Each account's contacts sync is in that account's settings, on Accounts.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))

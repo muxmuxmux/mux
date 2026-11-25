@@ -178,6 +178,7 @@ the connection the Telegram account already holds), the ICS feeds the user adds,
 | **Telegram birthdays** (`tg.birthdays`) | Contacts and calendar | Contacts' birthdays as Telegram shares them (`contacts.getBirthdays`), at most every 7 hours | `born_on` claims | **Telegram**, through the logged-in account | On |
 | **Event emails** (`mail.events`) | Event feeds | Registration and ticket emails from Luma, Eventbrite, Meetup and Partiful already in Gmail, and the invitations of Facebook events | Events you are going to, and who else is | Nothing | On |
 | **Calendar feeds** (`ics`) | Event feeds | The ICS feeds you subscribe to by pasting their link (a Luma calendar, a Meetup group) | Events with the people who attend them | **The feed's host**, hourly, only for feeds you added | On |
+| **Google Photos** (`gphotos`) | Photos | The photo index of the Google Photos exports you imported: when each photo was taken, its city and the names you gave the people in it (see [google-photos.md](google-photos.md)) | Photo links, places together, known since, last seen together | A Google Photos export imported | On |
 | **Conversation rhythm** (`history`) | Your messages and mail | When the user and each person talked, and who wrote last. It reads times and directions only, never message text | Fading and reconnect | Nothing | On |
 
 - Each source has its own switch under the main one. A source that is switched off is not read and
@@ -338,6 +339,21 @@ The person's facts: birthday (with the age when the year is known), anniversarie
 work (title and company), city and addresses. Each row names its source in small type; tapping it
 opens Why do I see this?, which also lists disagreeing values ("Says 15 March"). A city row has
 **On the map**, which opens the [Map](#map) centred on that city.
+
+### From Google Photos
+
+While the **Google Photos** source is on, About also shows what the photo index (see
+[google-photos.md](google-photos.md)) says about the person, from the photos their Google Photos
+identity is tagged in. It is computed from the main store when the profile is drawn; nothing is
+copied into `graph.db`:
+
+- **Known since**: the month of the first photo: "Mar 2015 (photos)".
+- **In your photos**: the number and the newest: "34 photos · last together Aug 2026".
+- **Places together**: one row per city, most photos first, at most 5: "Vienna · 14 photos · Aug
+  2026"; the first place together is marked "first".
+
+Each row's source is "Your Google Photos export". A city row also says when it matches the
+person's city from a contact card ("also where they live"), which confirms it.
 
 ### Life events
 
@@ -674,12 +690,15 @@ is sent anywhere.
 | `thread` | Both were addressed together on an email (from, to or cc, at most 20 people on it) | 0.5 per email, at most 3 |
 | `meeting` | Both attend the same phone calendar event | 1 per event, at most 4 |
 | `org` | Both work at the same `org` (card company) | 1.5 |
+| `photo` | Both are tagged in the same Google Photos photo (at most 20 people tagged in it) | 0.25 per photo, at most 3 |
 | `introduced` | An email whose subject is an introduction ("Intro", "Introduction", "Introducing", "Meet …", "Connecting you", Slovak "Zoznámenie", "Predstavujem") names both | 1 |
 
 - Only persons in the `engaged` or `card` tier count, never the user, people hidden from Graph, or
   group chats the user archived. A pair's weight is the sum over its kinds.
 - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
-  the event's title, the org's name), so **how they know each other** can be said in words.
+  the event's title, the org's name, the photos' cities), so **how they know each other** can be
+  said in words. A `photo` link says how many photos and the month of the last: "12 photos
+  together, last in Aug 2026".
 
 ### Circles
 
@@ -717,7 +736,8 @@ knows, which answers "Who do I know at…":
   holds names, dates or addresses from Graph), is never sent anywhere, and is deleted whole with
   **Delete Graph's data**, per source with **Forget**, or per person with **Hide from Graph**.
 - Graph keeps no track of where anyone is and polls no presence or last-seen. Places are city
-  centroids from the gazetteer, never a precise point.
+  centroids from the gazetteer, never a precise point; the Google Photos index keeps a photo's city
+  and its location rounded to about 10 km, never the precise point.
 - Graph's only requests are Telegram's story and birthday calls on the Telegram connection, within
   the limits above, the ICS feeds the user adds, and map tiles. It never sends, reacts, follows or
   marks anything seen unless the user taps Mark seen.
