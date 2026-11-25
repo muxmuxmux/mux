@@ -68,6 +68,7 @@ type Account struct {
 	pollEvery  time.Duration // X-Poll-Interval
 	lastState  string
 	stopped    bool // the token was rejected
+	reauth     bool // the token lacks read:org or read:user
 
 	// Sparse logging (github.md "Sync"): unchanged polls are counted and summarised with each full
 	// pass; a low rate limit and a backoff are logged once when they start and end.
@@ -238,7 +239,7 @@ func (a *Account) resume(ctx context.Context) bool {
 	a.pollEvery = max(time.Duration(in.PollEvery)*time.Second, time.Minute)
 	a.mu.Unlock()
 	if in.Initialized {
-		a.setState(ctx, sources.StateConnected, "")
+		a.okState(ctx, sources.StateConnected)
 	}
 	return true
 }
@@ -252,7 +253,7 @@ func (a *Account) reportPoll(ctx context.Context, err error) {
 	}
 	switch {
 	case err == nil:
-		a.setState(ctx, sources.StateConnected, "")
+		a.okState(ctx, sources.StateConnected)
 	case errors.Is(err, ErrBadCredentials):
 		a.mu.Lock()
 		a.stopped = true
@@ -269,6 +270,40 @@ func (a *Account) reportPoll(ctx context.Context, err error) {
 		a.setState(ctx, sources.StateTransient, err.Error())
 		a.log.Warn().Err(err).Msg("GitHub poll failed")
 	}
+}
+
+// NeedsReauthMessage is the health message of a token without the people pass's scopes.
+const NeedsReauthMessage = "GitHub needs new permissions: Sign in again"
+
+// okState reports a working account: state, or NEEDS_REAUTH while the token GitHub last described
+// lacks read:org or read:user (github.md "New permissions"). The inbox keeps polling either way.
+func (a *Account) okState(ctx context.Context, state string) {
+	missing := a.MissingScopes()
+	a.mu.Lock()
+	was := a.reauth
+	a.reauth = len(missing) > 0
+	a.mu.Unlock()
+	if len(missing) > 0 {
+		if !was {
+			a.log.Info().Strs("missing", missing).Msg("GitHub token lacks scopes the people pass needs; asking to sign in again")
+		}
+		a.setState(ctx, sources.StateNeedsReauth, NeedsReauthMessage)
+		return
+	}
+	if was {
+		a.log.Info().Msg("GitHub token has the people pass's scopes again")
+	}
+	a.setState(ctx, state, "")
+}
+
+// MissingScopes lists the people pass's scopes the token lacks, from the X-OAuth-Scopes GitHub
+// last sent; nil while GitHub has not said (fine-grained tokens never say).
+func (a *Account) MissingScopes() []string {
+	scopes, ok := a.client.Scopes()
+	if !ok {
+		return nil
+	}
+	return MissingPeopleScopes(scopes)
 }
 
 // noteRate logs, once each way, when the hourly request budget runs low and when it recovers.
@@ -359,9 +394,9 @@ func (a *Account) Poll(ctx context.Context) error {
 	a.noteRate()
 	// The inbox answered: the account is up, filling in on its first sync (login-and-health.md).
 	if in.Initialized || resp.NotModified {
-		a.setState(ctx, sources.StateConnected, "")
+		a.okState(ctx, sources.StateConnected)
 	} else {
-		a.setState(ctx, sources.StateBackfilling, "")
+		a.okState(ctx, sources.StateBackfilling)
 	}
 	if resp.NotModified {
 		a.unchanged++
@@ -895,7 +930,8 @@ func equalCounts(a, b map[string]int) bool {
 // identity returns the github identity of a login, with its github key (github.md "Sync").
 func (a *Account) identity(ctx context.Context, u ghUser) (int64, error) {
 	login := lower(u.Login)
-	if login == "" {
+	if login == "" || people.IsGitHubBot(login, u.Type) {
+		// An app or bot is never a person (github.md "Sync", Apps are not authors).
 		return 0, nil
 	}
 	st := a.opts.Store

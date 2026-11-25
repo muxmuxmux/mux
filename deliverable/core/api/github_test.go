@@ -209,14 +209,18 @@ func TestGitHubTokenErrorsShowInTheStep(t *testing.T) {
 	}
 	submit("ghp_wrong", "401 Bad credentials")
 	gh.Lock(func() { gh.Scopes = "read:user" })
-	submit("  \""+tok+"\"\n", "missing the scopes notifications and repo")
-	gh.Lock(func() { gh.Scopes = "notifications, repo"; gh.SSO = true })
+	submit("  \""+tok+"\"\n", "missing the scopes notifications, repo and read:org")
+	gh.Lock(func() { gh.Scopes = "notifications, repo, read:org, read:user"; gh.SSO = true })
 	submit(tok, "single sign-on")
 	gh.Lock(func() { gh.SSO = false; gh.RateLimited = 120 })
 	submit(tok, "limiting requests")
 	gh.Lock(func() { gh.Scopes = "-"; gh.InboxForbidden = true; gh.Token = "github_pat_fine" })
 	submit("github_pat_fine", "fine-grained token")
-	gh.Lock(func() { gh.Scopes = "notifications, repo"; gh.InboxForbidden = false; gh.Token = tok })
+	gh.Lock(func() {
+		gh.Scopes = "notifications, repo, read:org, read:user"
+		gh.InboxForbidden = false
+		gh.Token = tok
+	})
 	res := call(t, core, "login.submit", map[string]any{"login_id": s.LoginID, "step_id": "most.github.token", "input": map[string]string{"token": " " + tok + "\n"}})
 	if !strings.Contains(string(res), `"done":true`) {
 		t.Fatalf("a pasted token with spaces did not sign in: %s", res)

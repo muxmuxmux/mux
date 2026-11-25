@@ -84,7 +84,9 @@ type Server struct {
 	// polls answer authorization_pending first.
 	DeviceClient  string
 	DevicePending int
-	// Scopes is the X-OAuth-Scopes header of /user ("-" for none, as for a fine-grained token).
+	// Login is the token's user ("Matus" when empty).
+	Login string
+	// Scopes is the X-OAuth-Scopes header of every answer ("-" for none, as for a fine-grained token).
 	Scopes string
 	// SSO answers the inbox with 403 and an X-GitHub-SSO header, as for an organisation token not
 	// authorised for SAML single sign-on.
@@ -111,7 +113,7 @@ type RepoInvite struct {
 
 // New starts a fake GitHub that accepts token.
 func New(token string) *Server {
-	s := &Server{Token: token, Users: map[string]string{}, nextID: 1000, Scopes: "notifications, repo", lastModified: time.Now().Add(-time.Hour).Truncate(time.Second)}
+	s := &Server{Token: token, Users: map[string]string{}, nextID: 1000, Scopes: "notifications, repo, read:org, read:user", lastModified: time.Now().Add(-time.Hour).Truncate(time.Second)}
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
 }
@@ -254,6 +256,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials"})
 		return
 	}
+	if s.Scopes != "-" {
+		w.Header().Set("X-OAuth-Scopes", s.Scopes)
+	}
 	w.Header().Set("X-RateLimit-Remaining", "4990")
 	w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
 	if s.RateLimited > 0 {
@@ -266,8 +271,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	switch {
 	case p == "/user":
-		if s.Scopes != "-" {
-			w.Header().Set("X-OAuth-Scopes", s.Scopes)
+		if s.Login != "" {
+			writeJSON(w, 200, map[string]any{"login": s.Login, "name": ""})
+			return
 		}
 		writeJSON(w, 200, map[string]any{"login": "Matus", "name": "Matus Faro"})
 	case strings.HasPrefix(p, "/users/"):

@@ -161,6 +161,7 @@ func (c *Core) removeGoogleOAuth() {
 // startSources starts every native-source account found in the store.
 func (c *Core) startSources() {
 	c.removeGoogleOAuth()
+	c.removeGitHubSystemIdentities()
 	c.resummarizeEmails()
 	c.inboxOnlyUnread()
 	accounts, err := c.Store.ListAccountsByNetwork(c.ctx, gmail.Network)

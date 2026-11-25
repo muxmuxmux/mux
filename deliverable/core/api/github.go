@@ -12,6 +12,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
+	"most/core/people"
 	"most/core/secrets"
 	"most/core/sources"
 	"most/core/sources/github"
@@ -191,7 +192,7 @@ func (c *Core) githubNetworkInfo() *NetworkInfo {
 	info := &NetworkInfo{ID: github.Network, DisplayName: "GitHub", Running: true, State: "RUNNING",
 		Flows: []LoginFlow{{
 			ID: "token", Name: "Personal access token",
-			Description: "Paste a classic token with the notifications and repo scopes; the sign-in explains how to create one.",
+			Description: "Paste a classic token with the notifications, repo, read:org and read:user scopes; the sign-in explains how to create one.",
 		}, {
 			ID: "device", Name: "Sign in with GitHub",
 			Description: "Uses an OAuth App you create on GitHub with Device Flow on; the sign-in explains how.",
@@ -206,7 +207,7 @@ func (c *Core) githubNetworkInfo() *NetworkInfo {
 
 const githubTokenInstructions = `GitHub's notifications only work with a classic personal access token (fine-grained tokens are refused).
 1. On GitHub open Settings → Developer settings → Personal access tokens → Tokens (classic), or github.com/settings/tokens/new.
-2. Name it "most", choose an expiration, and tick the scopes "notifications" and "repo" (or "public_repo" for public repositories only).
+2. Name it "most", choose an expiration, and tick the scopes "notifications", "repo" (or "public_repo" for public repositories only), "read:org" and "read:user". The last two let most read your organizations, teams and private contributions for People from GitHub.
 3. Choose Generate token and copy the token (it starts with ghp_).
 4. For an organisation with SAML single sign-on, choose Configure SSO next to the token and authorise it.
 Paste the token below. It stays on this device; revoke it on the same page any time.`
@@ -542,4 +543,66 @@ func (c *Core) handleGitHub(method string, params json.RawMessage) (any, bool, e
 		return prof, true, err
 	}
 	return nil, false, nil
+}
+
+// removeGitHubSystemIdentities removes, once, the identities earlier versions made of GitHub's own
+// addresses and bots (github.md "GitHub addresses are not people"): an identity on any network
+// whose address is a GitHub system address, every github identity of a bot, and every system
+// address used as a key. Items keep their text and headers; only the link to the identity goes
+// (the store sets their sender to none and drops their participant rows). Local only.
+func (c *Core) removeGitHubSystemIdentities() {
+	const key = "migrated:github_system_identities_v1"
+	if done, err := c.Store.Meta(c.ctx, key); err != nil || done != "" {
+		return
+	}
+	ctx := c.ctx
+	rows, err := c.Store.DB.QueryContext(ctx, `SELECT id, network, native_id FROM most_identity
+		WHERE native_id LIKE '%github.com' OR native_id LIKE '%[bot]'`)
+	if err != nil {
+		c.log.Warn().Err(err).Msg("Failed to look for GitHub system identities")
+		return
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		var network, native string
+		if err = rows.Scan(&id, &network, &native); err != nil {
+			rows.Close()
+			return
+		}
+		if people.IsGitHubSystemAddress(native) || network == github.Network && people.IsGitHubBot(native, "") {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	for _, id := range ids {
+		if err = c.Store.DeleteIdentity(ctx, id); err != nil {
+			c.log.Warn().Err(err).Msg("Failed to remove a GitHub system identity")
+			return
+		}
+	}
+	keys := 0
+	krows, err := c.Store.DB.QueryContext(ctx, `SELECT identity_id, value FROM most_identity_key WHERE type = 'email' AND value LIKE '%github.com'`)
+	if err != nil {
+		return
+	}
+	var drop [][2]any
+	for krows.Next() {
+		var id int64
+		var v string
+		if krows.Scan(&id, &v) == nil && people.IsGitHubSystemAddress(v) {
+			drop = append(drop, [2]any{id, v})
+		}
+	}
+	krows.Close()
+	for _, d := range drop {
+		if err = c.Store.RemoveIdentityKey(ctx, d[0].(int64), "email", d[1].(string)); err == nil {
+			keys++
+		}
+	}
+	if len(ids) > 0 || keys > 0 {
+		c.log.Info().Int("identities", len(ids)).Int("keys", keys).Msg("Removed GitHub repository, notification and bot identities")
+		c.markPeopleDirty()
+	}
+	_ = c.Store.SetMeta(ctx, key, "1")
 }

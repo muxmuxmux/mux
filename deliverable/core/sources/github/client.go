@@ -71,6 +71,16 @@ type Client struct {
 	// blockedUntil is set by a rate-limit answer.
 	blockedUntil time.Time
 	backoff      time.Duration
+	// scopes is the last X-OAuth-Scopes header; scopesSeen whether GitHub sent one.
+	scopes     string
+	scopesSeen bool
+}
+
+// Scopes is the token's scopes as GitHub last listed them (X-OAuth-Scopes), and whether it did.
+func (c *Client) Scopes() (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.scopes, c.scopesSeen
 }
 
 // NewClient returns a client for base (DefaultAPI when empty).
@@ -202,6 +212,9 @@ func (c *Client) Do(ctx context.Context, r Request) (*Response, error) {
 		return nil, err
 	}
 	c.noteLimits(resp.Header)
+	if v, ok := resp.Header["X-Oauth-Scopes"]; ok && resp.StatusCode != http.StatusUnauthorized {
+		c.scopes, c.scopesSeen = strings.Join(v, ","), true
+	}
 	out := &Response{Status: resp.StatusCode, Body: data, Header: resp.Header, ETag: resp.Header.Get("ETag"),
 		LastModified: resp.Header.Get("Last-Modified")}
 	switch {

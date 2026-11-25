@@ -214,6 +214,10 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 			rows.Close()
 			return nil, err
 		}
+		if typ == "email" && IsGitHubNoreply(value) {
+			// GitHub no-reply addresses never link anyone (github.md "Matching").
+			continue
+		}
 		if i, ok := snap.byID[id]; ok {
 			snap.idents[i].Keys = append(snap.idents[i].Keys, matchKey(typ, value))
 		}
