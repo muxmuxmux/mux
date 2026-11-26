@@ -22,6 +22,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -91,6 +92,7 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
             busy = false
         }
     }, onError = { error = it })
+    val browser = LocalUriHandler.current
     val linkedin = network == "linkedin"
     val title = "${networkLabel(network)} Import"
 
@@ -99,7 +101,12 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
         if (legacy) {
             Text("This import was saved before imports belonged to individual accounts.")
         } else if (linkedin) {
-            Text("In LinkedIn, open Settings › Data privacy › Get a copy of your data and choose Connections. Pick the downloaded ZIP or Connections.csv.")
+            Text("In a desktop browser, confirm the same LinkedIn account and open Data privacy › Download your data. Select Connections if offered. LinkedIn also includes connections in the larger archive.")
+            Text("When LinkedIn emails you, download the archive within 72 hours. Then choose the ZIP or Connections.csv below.")
+            TextButton(onClick = {
+                runCatching { browser.openUri("https://www.linkedin.com/psettings/data-privacy/") }
+                    .onFailure { error = "Couldn't open LinkedIn Data Privacy" }
+            }, enabled = !busy) { Text("Open LinkedIn Data Privacy") }
         } else {
             Text("In Facebook, open Accounts Center › Your information and permissions › Export your information. Choose Friends and followers, then JSON. Pick the ZIP or your_friends.json.")
         }

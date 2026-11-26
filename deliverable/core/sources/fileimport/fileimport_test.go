@@ -121,3 +121,15 @@ func TestFacebookSharedNamesStaySeparate(t *testing.T) {
 		t.Fatalf("rows: %+v, %v", rows, err)
 	}
 }
+
+func TestLinkedInConnectionsWithoutEmailCompanyOrPosition(t *testing.T) {
+	rows, err := ParseLinkedIn([]byte("First Name,Last Name,URL,Connected On\nAlice,Example,https://www.linkedin.com/in/alice-example,12 Jan 2024\n"))
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("expected one connection, got %v, %v", rows, err)
+	}
+	row := rows[0]
+	if row.Name != "Alice Example" || row.URL != "https://www.linkedin.com/in/alice-example" || row.Date != "2024-01-12" ||
+		len(row.Emails) != 0 || row.Company != "" || row.Position != "" {
+		t.Fatalf("unexpected connection: %+v", row)
+	}
+}
