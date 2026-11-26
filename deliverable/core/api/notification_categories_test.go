@@ -49,13 +49,13 @@ func TestNotificationCategoryTypedItemsAndLocalOTP(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		item := &store.Item{AccountID: account, ConversationID: id, NativeID: "$" + f.kind, Kind: f.item,
+		item := &store.Item{AccountID: account, ConversationID: id, NativeID: "$" + f.network + "/" + f.kind, Kind: f.item,
 			TS: time.Now().UnixMilli(), Summary: "Fixture message", Payload: json.RawMessage(`{}`)}
 		if f.item == "message" {
 			item.Payload = json.RawMessage(`{"msgtype":"m.text","body":"Your Example verification code is 654321. Do not share it."}`)
 		}
-		if _, err = c.Store.InsertItem(ctx, item, true); err != nil {
-			t.Fatal(err)
+		if inserted, err := c.Store.InsertItem(ctx, item, true); err != nil || !inserted {
+			t.Fatalf("insert source fixture %s: %v", f.category, err)
 		}
 		(*sink)(c).ItemAdded(ctx, item, true)
 		evt := lastEvent(events(), "item.added")
@@ -108,9 +108,9 @@ func TestNotificationCategorySummaryKeepsOtherCategoryAndSkipsBacklog(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = c.Store.InsertItem(c.ctx, &store.Item{AccountID: account, ConversationID: id, Kind: f.item,
-			NativeID: "$fixture", TS: initial.UnixMilli(), Summary: "Fixture message"}, true); err != nil {
-			t.Fatal(err)
+		if inserted, err := c.Store.InsertItem(c.ctx, &store.Item{AccountID: account, ConversationID: id, Kind: f.item,
+			NativeID: "$fixture/" + f.network, TS: initial.UnixMilli(), Summary: "Fixture message"}, true); err != nil || !inserted {
+			t.Fatalf("insert held fixture %s: %v", f.network, err)
 		}
 		if f.item == "email" {
 			mailID = id
