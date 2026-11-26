@@ -38,6 +38,7 @@ type NetworkChatCaps struct {
 	// Group limits: other members besides the user (0 = no limit), and whether a name is required.
 	GroupMinMembers   int  `json:"group_min_members,omitempty"`
 	GroupMaxMembers   int  `json:"group_max_members,omitempty"`
+	GroupNameAllowed  bool `json:"group_name_allowed"`
 	GroupNameRequired bool `json:"group_name_required,omitempty"`
 	GroupNameMaxLen   int  `json:"group_name_max_len,omitempty"`
 	// Accounts is what each logged-in account can do, so the user can pick which one starts a chat.
@@ -89,6 +90,16 @@ func (c *Core) chatLogin(network, accountID string) (*bridgeHandle, *bridgev2.Us
 		}
 	}
 	return h, logins[0], nil
+}
+
+// selectedChatLogin refuses to create a conversation through a different account after an
+// explicit choice. The empty legacy choice still uses the first account.
+func (c *Core) selectedChatLogin(network, accountID string) (*bridgev2.UserLogin, error) {
+	_, login, err := c.chatLogin(network, accountID)
+	if err == nil && accountID != "" && localmx.AccountID(network, login.ID) != accountID {
+		return nil, errors.New("the selected account is no longer connected")
+	}
+	return login, err
 }
 
 // chatLogins returns a network's running bridge and every logged-in login, by login ID, or why
@@ -157,7 +168,7 @@ func (c *Core) chatCaps(network string) *NetworkChatCaps {
 	if caps.CreateGroup {
 		caps.GroupMinMembers = max(group.Participants.MinLength, 1)
 		caps.GroupMaxMembers = group.Participants.MaxLength
-		caps.GroupNameRequired = group.Name.Required
+		caps.GroupNameAllowed, caps.GroupNameRequired = group.Name.Allowed, group.Name.Required
 		if group.Name.Allowed {
 			caps.GroupNameMaxLen = group.Name.MaxLength
 		}
@@ -341,12 +352,9 @@ func (c *Core) startChat(identityID int64, accountID string) (*store.Conversatio
 	if self && accountID != localmx.AccountID(ident.Network, networkid.UserLoginID(ident.NativeID)) {
 		return nil, errors.New("choose the account that owns this self chat")
 	}
-	_, login, err := c.chatLogin(ident.Network, accountID)
+	login, err := c.selectedChatLogin(ident.Network, accountID)
 	if err != nil {
 		return nil, err
-	}
-	if self && localmx.AccountID(ident.Network, login.ID) != accountID {
-		return nil, errors.New("the selected self chat account is not connected")
 	}
 	identifier := string(localmx.GhostMXID(ident.Network, networkid.UserID(ident.NativeID)))
 	if ident.Network == "gmessages" {
@@ -374,7 +382,7 @@ func (c *Core) startChat(identityID int64, accountID string) (*store.Conversatio
 // opens a DM from one (Capabilities.StartByEmail, views.md "Connect"). It runs only on the user's
 // tap; the connector's create call is its only lookup.
 func (c *Core) startChatByEmail(network, accountID, email string) (*store.Conversation, error) {
-	_, login, err := c.chatLogin(network, accountID)
+	login, err := c.selectedChatLogin(network, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -401,7 +409,7 @@ func (c *Core) createGroup(network, accountID, name string, identityIDs []int64)
 	if len(identityIDs) == 0 {
 		return nil, errors.New("pick at least one contact")
 	}
-	_, login, err := c.chatLogin(network, accountID)
+	login, err := c.selectedChatLogin(network, accountID)
 	if err != nil {
 		return nil, err
 	}

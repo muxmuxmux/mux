@@ -1,0 +1,280 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/event"
+	"maunium.net/go/mautrix/id"
+
+	"most/core/localmx"
+	"most/core/people"
+	"most/core/store"
+)
+
+type groupSelection struct {
+	PersonIDs []int64 `json:"person_ids"`
+	GroupIDs  []int64 `json:"group_ids"`
+}
+
+type groupCreationCandidate struct {
+	Network           string  `json:"network"`
+	DisplayName       string  `json:"display_name"`
+	AccountID         string  `json:"account_id,omitempty"`
+	IdentityIDs       []int64 `json:"identity_ids"`
+	Available         bool    `json:"available"`
+	Reason            string  `json:"reason,omitempty"`
+	GroupNameAllowed  bool    `json:"group_name_allowed"`
+	GroupNameRequired bool    `json:"group_name_required"`
+	GroupNameMaxLen   int     `json:"group_name_max_len"`
+}
+
+type groupCreationOptions struct {
+	Members           []*people.PersonSummary  `json:"members"`
+	UnresolvedMembers int                      `json:"unresolved_members"`
+	Reason            string                   `json:"reason,omitempty"`
+	Candidates        []groupCreationCandidate `json:"candidates"`
+}
+
+// groupSelectionMembers uses the current membership state. The conversation identity index also
+// holds message senders, so it cannot establish that a past sender still belongs to a group.
+func (c *Core) groupSelectionMembers(p groupSelection) (*groupCreationOptions, error) {
+	opts := &groupCreationOptions{Members: []*people.PersonSummary{}, Candidates: []groupCreationCandidate{}}
+	personIDs, rooms := map[int64]bool{}, map[int64]bool{}
+	for _, person := range p.PersonIDs {
+		personIDs[person] = true
+	}
+	rosterMissing := false
+	for _, group := range p.GroupIDs {
+		convs, _, err := c.Store.GroupConversations(c.ctx, group)
+		if err != nil {
+			return nil, err
+		}
+		rosterMissing = rosterMissing || len(convs) == 0
+		for _, conv := range convs {
+			if rooms[conv.ID] {
+				continue
+			}
+			rooms[conv.ID] = true
+			known, unresolved, err := c.copyGroupMembers(conv, personIDs)
+			if err != nil {
+				return nil, err
+			}
+			rosterMissing = rosterMissing || !known
+			opts.UnresolvedMembers += unresolved
+		}
+	}
+	ids := make([]int64, 0, len(personIDs))
+	for pid := range personIDs {
+		ids = append(ids, pid)
+	}
+	slices.Sort(ids)
+	members, err := c.people.Summaries(c.ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if member := members[id]; member == nil {
+			opts.UnresolvedMembers++
+		} else if !member.IsSelf {
+			opts.Members = append(opts.Members, member)
+		}
+	}
+	switch {
+	case rosterMissing:
+		opts.Reason = "A selected group has no current member list on this device"
+	case opts.UnresolvedMembers != 0:
+		opts.Reason = "Some selected members cannot be identified yet"
+	case len(opts.Members) == 0:
+		opts.Reason = "Choose at least one group member"
+	case len(p.GroupIDs) == 0 && len(opts.Members) < 2:
+		opts.Reason = "Choose at least two people to start a group"
+	}
+	return opts, nil
+}
+
+func (c *Core) copyGroupMembers(conv *store.Conversation, people map[int64]bool) (known bool, unresolved int, err error) {
+	if conv.Kind != "group" || conv.ThreadKind != "group" || conv.Request {
+		return false, 0, nil
+	}
+	rows, err := c.Store.DB.QueryContext(c.ctx, `
+		SELECT st.state_key, st.content, COALESCE((
+			SELECT MIN(pi.person_id) FROM most_person_identity pi
+			WHERE pi.identity_id = i.id HAVING COUNT(*) = 1
+		), 0)
+		FROM most_mx_state st LEFT JOIN most_identity i ON i.mxid = st.state_key AND i.network = ?
+		WHERE st.room_id = ? AND st.type = ?`, conv.Network, conv.NativeID, event.StateMember.Type)
+	if err != nil {
+		return false, 0, err
+	}
+	defer rows.Close()
+	login, _ := strings.CutPrefix(conv.AccountID, conv.Network+":")
+	for rows.Next() {
+		var key, content string
+		var person int64
+		if err = rows.Scan(&key, &content, &person); err != nil {
+			return false, 0, err
+		}
+		if key == localmx.OwnerMXID.String() || key == localmx.BotMXID(conv.Network).String() {
+			continue
+		}
+		ghost, isGhost := localmx.ParseGhostMXID(conv.Network, id.UserID(key))
+		if isGhost && string(ghost) == login {
+			continue
+		}
+		known = true
+		var m event.MemberEventContent
+		if err := json.Unmarshal([]byte(content), &m); err != nil || m.Membership == "" {
+			unresolved++
+			continue
+		}
+		if m.Membership != event.MembershipJoin {
+			continue
+		}
+		if !isGhost || person <= 0 {
+			unresolved++
+		} else {
+			people[person] = true
+		}
+	}
+	return known, unresolved, rows.Err()
+}
+
+func (c *Core) groupOptions(p groupSelection) (*groupCreationOptions, error) {
+	opts, err := c.groupSelectionMembers(p)
+	if err != nil {
+		return nil, err
+	}
+	for _, caps := range c.allChatCaps() {
+		if !caps.CreateGroup {
+			opts.Candidates = append(opts.Candidates, groupCandidate(opts, caps, caps.AccountID, false, nil))
+			continue
+		}
+		h, logins, err := c.chatLogins(caps.Network)
+		if err != nil {
+			opts.Candidates = append(opts.Candidates, groupCandidate(opts, caps, caps.AccountID, false, nil))
+			continue
+		}
+		for _, login := range logins {
+			_, canCreate := login.Client.(bridgev2.GroupCreatingNetworkAPI)
+			account := localmx.AccountID(caps.Network, login.ID)
+			opts.Candidates = append(opts.Candidates, groupCandidate(opts, caps, account, canCreate, groupIdentityValidator(c.ctx, h, login)))
+		}
+	}
+	return opts, nil
+}
+
+func groupIdentityValidator(ctx context.Context, h *bridgeHandle, login *bridgev2.UserLogin) func(*people.IdentityInfo) bool {
+	return func(ii *people.IdentityInfo) bool {
+		native := networkid.UserID(ii.NativeID)
+		if login.Client.IsThisUser(ctx, native) {
+			return false
+		}
+		if ii.Network == "gmessages" {
+			// Google Messages assigns participant IDs in the selected account's namespace.
+			scoped, ok := login.Client.(interface {
+				ParseUserID(networkid.UserID) (string, error)
+			})
+			if !ok || len(ii.Phones) == 0 {
+				return false
+			}
+			participant, err := scoped.ParseUserID(native)
+			return err == nil && participant != ""
+		}
+		validator, ok := h.br.Network.(bridgev2.IdentifierValidatingNetwork)
+		return !ok || validator.ValidateUserID(native)
+	}
+}
+
+func groupCandidate(s *groupCreationOptions, caps *NetworkChatCaps, account string, canCreate bool, valid func(*people.IdentityInfo) bool) groupCreationCandidate {
+	out := groupCreationCandidate{Network: caps.Network, DisplayName: caps.DisplayName, AccountID: account, IdentityIDs: []int64{},
+		GroupNameAllowed: caps.GroupNameAllowed, GroupNameRequired: caps.GroupNameRequired, GroupNameMaxLen: caps.GroupNameMaxLen}
+	switch {
+	case !canCreate:
+		out.Reason = caps.GroupReason
+		if out.Reason == "" {
+			out.Reason = "The selected account cannot create groups"
+		}
+	case s.Reason != "":
+		out.Reason = s.Reason
+	case len(s.Members) < caps.GroupMinMembers:
+		out.Reason = fmt.Sprintf("At least %d other members required", caps.GroupMinMembers)
+	case caps.GroupMaxMembers > 0 && len(s.Members) > caps.GroupMaxMembers:
+		out.Reason = fmt.Sprintf("At most %d other members allowed", caps.GroupMaxMembers)
+	default:
+		ids := make([]int64, 0, len(s.Members))
+		missing := 0
+		for _, member := range s.Members {
+			if id := chooseGroupIdentity(member, caps.Network, account, valid); id == 0 {
+				missing++
+			} else {
+				ids = append(ids, id)
+			}
+		}
+		if missing != 0 {
+			out.Reason = fmt.Sprintf("No verified identity on this account for %d selected members", missing)
+		} else {
+			out.IdentityIDs, out.Available = ids, true
+		}
+	}
+	return out
+}
+
+func chooseGroupIdentity(member *people.PersonSummary, network, account string, valid func(*people.IdentityInfo) bool) int64 {
+	best, bestRank := int64(0), 10
+	for _, ii := range member.Identities {
+		if ii.Network != network || ii.NativeID == "" || !valid(ii) {
+			continue
+		}
+		rank := identityRank(ii)
+		if !slices.ContainsFunc(ii.Sources, func(source *store.IdentitySource) bool { return source.AccountID == account }) {
+			rank += 4
+		}
+		if rank < bestRank {
+			best, bestRank = ii.ID, rank
+		} else if rank == bestRank {
+			// A tie offers no evidence for choosing which recipient account to invite.
+			best = 0
+		}
+	}
+	return best
+}
+
+func (c *Core) reviewGroupCreation(selection groupSelection, network, account, name string, reviewed []int64) (string, error) {
+	opts, err := c.groupOptions(selection)
+	if err != nil {
+		return "", err
+	}
+	if opts.Reason != "" {
+		return "", errors.New(opts.Reason)
+	}
+	for _, v := range opts.Candidates {
+		if v.Network != network || v.AccountID != account || account == "" {
+			continue
+		}
+		if !v.Available {
+			return "", errors.New(v.Reason)
+		}
+		if !slices.Equal(v.IdentityIDs, reviewed) {
+			return "", errors.New("Group members or routes changed. Review the group again.")
+		}
+		if !v.GroupNameAllowed {
+			return "", nil
+		}
+		name = strings.TrimSpace(name)
+		if v.GroupNameRequired && name == "" {
+			return "", errors.New("A group name is required on this network")
+		}
+		if v.GroupNameMaxLen > 0 && len(name) > v.GroupNameMaxLen {
+			return "", fmt.Errorf("Group name is longer than %d bytes", v.GroupNameMaxLen)
+		}
+		return name, nil
+	}
+	return "", errors.New("The selected group account is no longer available")
+}
