@@ -21,6 +21,14 @@ const reminderLead = 7 * 24 * time.Hour
 func (c *Core) handleCalendar(method string, params json.RawMessage) (result any, ok bool, err error) {
 	ctx := c.ctx
 	switch method {
+	case "calendar.group_invite_candidates":
+		req, err := parse[calendarGroupInviteParams](params)
+		if err != nil {
+			return nil, true, err
+		}
+		res, err := c.calendarGroupInviteCandidates(req)
+		return res, true, err
+
 	case "calendar.email_invites", "calendar.email_invite_for_event", "calendar.email_reply":
 		res, err := c.handleEmailCalendar(method, params)
 		return res, true, err

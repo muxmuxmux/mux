@@ -1,36 +1,18 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261126T194221Z-sidebar-calendar-editor",
+  "buildId": "android-20261126T232442Z-graph-session",
   "items": [
     {
-      "id": "sidebar-drag-grips",
-      "description": "Reorder in the sidebar by its grips.",
-      "destination": "inbox",
-      "instructions": "Enter sidebar Edit, drag a three-line grip, then swipe outside a grip and check that the rail scrolls."
+      "id": "graph-profile-return-state",
+      "description": "Keep the Graph layout when returning from a profile.",
+      "destination": "graph",
+      "instructions": "Pan or zoom, select a person and open their profile. Go back and check the same view, positions and selection."
     },
     {
-      "id": "sidebar-item-visibility",
-      "description": "Check individual sidebar visibility controls.",
-      "destination": "inbox",
-      "instructions": "In sidebar Edit, use an optional item’s eye to hide it. Reopen Edit and use the eye to show it again."
-    },
-    {
-      "id": "sidebar-group-overrides",
-      "description": "Check Automatic, Group and Ungroup in the sidebar.",
-      "destination": "inbox",
-      "instructions": "Choose a category with at least two visible members. Compare Automatic with Ungroup, then use Network groups to regroup it."
-    },
-    {
-      "id": "sidebar-developer-github",
-      "description": "Find GitHub under Developer in the sidebar.",
-      "destination": "inbox",
-      "instructions": "With a GitHub account, check the Developer header and its account row in Automatic grouping."
-    },
-    {
-      "id": "calendar-editor-account-picker",
-      "description": "Check the calendar picker in the new event editor.",
-      "destination": "calendar",
-      "instructions": "Open New event and tap the calendar field. Check the account groups and calendar colours, then close the editor without saving."
+      "id": "graph-circle-member-avatars",
+      "description": "Check the faces and explanation on a Graph circle card.",
+      "destination": "graph",
+      "instructions": "Tap a circle label at overview zoom. Check its member pictures or initials and the connection explanation. Open a profile from a face and go back to the circle."
     }
   ]
 }

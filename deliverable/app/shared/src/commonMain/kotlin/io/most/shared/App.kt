@@ -320,8 +320,10 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { openPerson(it) })
-                is Screen.GraphNetwork -> GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) },
-                    focusPerson = s.focusPerson)
+                is Screen.GraphNetwork -> androidx.compose.runtime.key(api, profiles.active) {
+                    GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) },
+                        focusPerson = s.focusPerson, profile = profiles.active)
+                }
                 is Screen.GPhotosTimeline -> GPhotosTimelineScreen(api, s.personId, s.name, onBack = { pop() },
                     onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.GraphMap -> androidx.compose.runtime.key(api, profiles.active) {
