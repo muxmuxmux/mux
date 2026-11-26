@@ -10,6 +10,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,6 +33,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,8 +46,8 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -122,7 +128,10 @@ fun MediaViewerHost(api: Api) {
         } catch (e: Exception) { e.rethrowCancellation(); listOf(first) }
     }
     val startIndex = all.indexOfFirst { it.key == first.key }.coerceAtLeast(0)
-    Dialog(onDismissRequest = { MediaViewerState.close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val photoGallery = first.photo != null
+    var showControls by remember(first.key) { mutableStateOf(true) }
+    ViewerDialog(edgeToEdge = photoGallery, hideSystemBars = photoGallery && !showControls,
+        onDismiss = { MediaViewerState.close() }) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             val pager = rememberPagerState(initialPage = startIndex) { all.size }
             var zoomed by remember { mutableStateOf(false) }
@@ -134,18 +143,28 @@ fun MediaViewerHost(api: Api) {
                 val media = all[page]
                 ViewerPage(api, media, active = page == pager.currentPage,
                     onZoom = { if (page == pager.currentPage) zoomed = it }, onDismiss = { MediaViewerState.close() },
-                    onPhotoAvailability = { photoStates[media.key] = it })
+                    onPhotoAvailability = { photoStates[media.key] = it }, showControls = showControls,
+                    onToggleControls = { showControls = !showControls })
             }
-            all.getOrNull(pager.currentPage)?.let { media ->
+            if (showControls) all.getOrNull(pager.currentPage)?.let { media ->
                 val availability = media.photo?.let { photoStates[media.key] ?: photoAvailability(it, opened = null) }
-                key(media.key) { ViewerTopBar(api, media, availability) }
+                key(media.key) {
+                    val top = Modifier.align(Alignment.TopCenter)
+                    ViewerTopBar(api, media, availability, if (photoGallery) {
+                        top.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    } else top)
+                    media.photo?.let { photo ->
+                        PhotoViewerDetails(photo, availability, Modifier.align(Alignment.BottomCenter)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)))
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ViewerTopBar(api: Api, media: ViewerMedia, availability: PhotoAvailability?) {
+private fun ViewerTopBar(api: Api, media: ViewerMedia, availability: PhotoAvailability?, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
     var forwarding by remember { mutableStateOf(false) }
@@ -156,7 +175,7 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia, availability: PhotoAvaila
         if (value == null && media.blobRef.isNotBlank()) value = runCatching { api.mediaPath("mxc://most.local/${media.blobRef}") }.getOrNull()
     }
     val fileName = media.name.takeIf { '.' in it } ?: (media.name + "." + media.mime.substringAfter('/').substringBefore(';').replace("*", "jpg"))
-    Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 4.dp)) {
+    Column(modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CloseIconButton({ MediaViewerState.close() }, tint = Color.White)
             Column(Modifier.weight(1f)) {
@@ -185,8 +204,7 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia, availability: PhotoAvaila
                 }
             }
         }
-        // A photo's place, and the people tagged in it, each opening their profile.
-        media.photo?.let { ph -> PhotoInfoRow(api, ph) }
+        media.photo?.let { ph -> PhotoPeopleRow(api, ph.people) }
         // Nobody tagged: who may be in it, to accept or dismiss (google-photos.md "May be in this photo").
         media.photo?.takeIf { it.people.isEmpty() && availability == PhotoAvailability.Available }?.let { ph -> PhotoSuggestionsRow(api, ph.uri) }
         note?.let { Text(it, color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.labelMedium, modifier = Modifier.padding(8.dp)) }
@@ -197,6 +215,19 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia, availability: PhotoAvaila
             forwarding = false
             scope.launch { note = runAction { api.forward(item.nativeId, t.conversationId) } ?: "Forwarded" }
         }, onDismiss = { forwarding = false })
+    }
+}
+
+@Composable
+private fun PhotoViewerDetails(photo: GPhotosPersonPhoto, availability: PhotoAvailability?, modifier: Modifier) {
+    val metadata = photoMetadataLine(photo)
+    val previewOnly = availability == PhotoAvailability.PreviewOnly
+    if (metadata.isBlank() && !previewOnly) return
+    Column(modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        if (metadata.isNotBlank()) {
+            Text(metadata, color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+        }
+        if (previewOnly) Text("Only the preview is available.", color = Color.White)
     }
 }
 
@@ -211,7 +242,7 @@ private class ViewerBitmap(val image: ImageBitmap, val sample: Int, val rect: So
 @Composable
 private fun ViewerPage(
     api: Api, media: ViewerMedia, active: Boolean, onZoom: (Boolean) -> Unit, onDismiss: () -> Unit,
-    onPhotoAvailability: (PhotoAvailability) -> Unit,
+    onPhotoAvailability: (PhotoAvailability) -> Unit, showControls: Boolean, onToggleControls: () -> Unit,
 ) {
     val path by produceState(media.path.ifBlank { null }, media.key) {
         if (value == null && media.blobRef.isNotBlank()) value = runCatching { api.mediaPath("mxc://most.local/${media.blobRef}") }.getOrNull()
@@ -287,6 +318,8 @@ private fun ViewerPage(
         }
     }
     val canZoom = media.photo == null || base != null || thumb != null
+    val canToggleControls = media.photo != null
+    val toggleControls by rememberUpdatedState(onToggleControls)
     fun setScale(s: Float, o: Offset) {
         scale = s.coerceIn(1f, 5f)
         offset = if (scale == 1f) Offset.Zero else o
@@ -295,12 +328,20 @@ private fun ViewerPage(
     Box(
         Modifier.fillMaxSize()
             .onSizeChanged { viewSize = it }
-            .pointerInput(media.key, canZoom) {
-                detectTapGestures(onDoubleTap = { at ->
-                    if (!canZoom) return@detectTapGestures
-                    if (scale > 1f) setScale(1f, Offset.Zero)
-                    else setScale(2.5f, (Offset(size.width / 2f, size.height / 2f) - at) * 1.5f)
-                })
+            .then(if (canToggleControls) Modifier.semantics {
+                onClick(label = if (showControls) "Hide photo controls" else "Show photo controls") {
+                    toggleControls()
+                    true
+                }
+            } else Modifier)
+            .pointerInput(media.key, canZoom, canToggleControls) {
+                detectTapGestures(
+                    onTap = if (canToggleControls) { { toggleControls() } } else null,
+                    onDoubleTap = if (canZoom) { { at ->
+                        if (scale > 1f) setScale(1f, Offset.Zero)
+                        else setScale(2.5f, (Offset(size.width / 2f, size.height / 2f) - at) * 1.5f)
+                    } } else null,
+                )
             }
             .pointerInput(media.key, canZoom) {
                 awaitEachGesture {
@@ -365,10 +406,6 @@ private fun ViewerPage(
             availability == PhotoAvailability.Unreadable ->
                 Text("The matched file could not be opened.", color = Color.White, modifier = Modifier.padding(24.dp))
             else -> Text("Loading…", color = Color.White)
-        }
-        if (availability == PhotoAvailability.PreviewOnly) {
-            Text("Only the preview is available.", color = Color.White,
-                modifier = Modifier.align(Alignment.BottomCenter).background(Color.Black.copy(alpha = 0.55f)).padding(12.dp))
         }
     }
 }

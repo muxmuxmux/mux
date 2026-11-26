@@ -11,16 +11,64 @@ import android.provider.MediaStore
 import android.widget.ImageView
 import android.widget.VideoView
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+
+@Composable
+actual fun ViewerDialog(
+    edgeToEdge: Boolean,
+    hideSystemBars: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(
+        usePlatformDefaultWidth = false, decorFitsSystemWindows = !edgeToEdge,
+    )) {
+        if (edgeToEdge) {
+            val view = LocalView.current
+            val window = (view.parent as? DialogWindowProvider)?.window
+            DisposableEffect(window) {
+                val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+                val lightStatus = controller?.isAppearanceLightStatusBars
+                val lightNav = controller?.isAppearanceLightNavigationBars
+                controller?.isAppearanceLightStatusBars = false
+                controller?.isAppearanceLightNavigationBars = false
+                onDispose {
+                    if (lightStatus != null) controller.isAppearanceLightStatusBars = lightStatus
+                    if (lightNav != null) controller.isAppearanceLightNavigationBars = lightNav
+                }
+            }
+            if (hideSystemBars) DisposableEffect(window) {
+                val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+                val bars = WindowInsetsCompat.Type.systemBars()
+                val behavior = controller?.systemBarsBehavior
+                controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller?.hide(bars)
+                onDispose {
+                    controller?.show(bars)
+                    if (behavior != null) controller.systemBarsBehavior = behavior
+                }
+            }
+        }
+        content()
+    }
+}
 
 @Composable
 actual fun rememberGallerySaver(): suspend (path: String, mime: String, name: String) -> String? {
