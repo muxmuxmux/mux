@@ -325,8 +325,15 @@ private fun rideUpdate(e: LiveEntry, clock: LiveClock): LiveSpec? {
 }
 
 /** The Live Updates at [clock]: one per candidate that gets one, in the core's order. */
-fun liveUpdates(live: TrackingLive, clock: LiveClock, showing: Set<Long>): List<LiveSpec> =
-    live.entries.mapNotNull { liveUpdateFor(it, clock, live.switches, it.conversationId in showing) }
+fun liveUpdates(
+    live: TrackingLive, clock: LiveClock, showing: Set<Long>, categories: NotificationCategories = NotificationCategories(),
+): List<LiveSpec> = live.entries.mapNotNull { entry ->
+    val category = NoticeCategory.tracking(entry.kind)
+    if (!categories.allows(category)) return@mapNotNull null
+    liveUpdateFor(entry, clock, live.switches, entry.conversationId in showing)?.takeIf {
+        it.ongoing || categories.allows(category, entry.statusTs)
+    }
+}
 
 /** A notification already in the shade, as Android lists it: its channel, whether ongoing, its chat. */
 data class LiveActive(val channel: String, val ongoing: Boolean, val conversationId: Long)

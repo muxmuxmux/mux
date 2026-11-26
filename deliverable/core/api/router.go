@@ -470,6 +470,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if strings.HasPrefix(method, "blast.") {
 			return c.handleBlasts(method, params)
 		}
+		if strings.HasPrefix(method, "notifications.") {
+			return c.handleNotificationCategories(method, params)
+		}
 		if strings.HasPrefix(method, "broadcast.") {
 			if result, ok, err := c.handleBroadcasts(method, params); ok {
 				return result, err

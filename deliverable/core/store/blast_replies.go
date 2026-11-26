@@ -118,12 +118,13 @@ func (s *Store) RecordHeldBlastNotice(ctx context.Context, itemID, groupID int64
 	return err
 }
 
-func (s *Store) HeldBlastCounts(ctx context.Context, from, to int64) (map[int64][]HeldBlastCount, error) {
+func (s *Store) HeldBlastCounts(ctx context.Context, from, to, chatStart, emailStart int64) (map[int64][]HeldBlastCount, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT i.conversation_id, n.group_id, g.name, COUNT(*),
 		SUM(CASE WHEN i.id > g.seen_item_id THEN 1 ELSE 0 END)
 		FROM most_blast_held_notice n JOIN most_item i ON i.id = n.item_id
 		JOIN most_blast_group g ON g.id = n.group_id
-		WHERE i.ts >= ? AND i.ts < ? GROUP BY i.conversation_id, n.group_id, g.name`, from, to)
+		WHERE i.ts >= ? AND i.ts < ? AND i.ts >= CASE i.kind WHEN 'email' THEN ? ELSE ? END
+		GROUP BY i.conversation_id, n.group_id, g.name`, from, to, emailStart, chatStart)
 	if err != nil {
 		return nil, err
 	}

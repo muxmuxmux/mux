@@ -39,6 +39,10 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && isEmailNetwork(conv.Network)) &&
 			!c.accountMuted(ctx, it.AccountID) && !c.emailSenderMuted(ctx, it),
 	}
+	category, noticeTS := c.itemNoticeCategory(ctx, conv, it)
+	if category != "" {
+		evt["category"], evt["notice_ts"] = category, noticeTS
+	}
 	isBlastChat := it.RelationType == "" && (it.Kind == "email" || it.Kind == "message") &&
 		c.Store.HasBlastRoute(ctx, conv.ID)
 	var blast *store.BlastIncoming
@@ -63,10 +67,12 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		for k, v := range fields {
 			evt[k] = v
 		}
-		evt["notify"] = deliver
+		allowed := c.noticeAllowed(ctx, category, noticeTS)
+		evt["notify"] = deliver && allowed
+		evt["system_allowed"] = allowed
 		// A one-time code in a message that notifies, or is held for a summary, is shown at once
 		// (views.md "One-time codes").
-		if blast != nil && fields["delivery"] == "held" {
+		if allowed && blast != nil && fields["delivery"] == "held" {
 			_ = c.Store.RecordHeldBlastNotice(ctx, it.ID, blast.GroupID)
 		}
 		if blast == nil && (deliver || fields["delivery"] == "held") {
@@ -75,7 +81,7 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 			}
 		}
 		// The notification's reply suggestions, computed only now (suggested-replies.md).
-		if blast == nil && deliver && it.Kind == "message" {
+		if allowed && blast == nil && deliver && it.Kind == "message" {
 			c.notificationReplies(ctx, conv, evt)
 		}
 	}

@@ -682,9 +682,16 @@ func (c *Core) announceBirthdays() {
 	if day == "" {
 		return
 	}
-	for _, n := range notices {
-		c.publish(map[string]any{"type": "graph.notify", "key": n.Key, "person_id": n.PersonID, "title": n.Text,
-			"avatar": n.Avatar})
+	at, err := time.ParseInLocation(time.DateOnly, day, c.location())
+	var due int64
+	if err == nil {
+		due = time.Date(at.Year(), at.Month(), at.Day(), 9, 0, 0, 0, at.Location()).UnixMilli()
+	}
+	if c.noticeAllowed(c.ctx, noticeCalendar, due) {
+		for _, n := range notices {
+			c.publish(map[string]any{"type": "graph.notify", "key": n.Key, "person_id": n.PersonID, "title": n.Text,
+				"avatar": n.Avatar, "category": noticeCalendar, "notice_ts": due})
+		}
 	}
 	if err = c.graph.MarkBirthdaysDone(c.ctx, day); err != nil {
 		c.log.Err(err).Msg("Graph failed to mark today's birthdays announced")

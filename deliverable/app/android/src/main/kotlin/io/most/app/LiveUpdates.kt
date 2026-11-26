@@ -29,6 +29,7 @@ import io.most.shared.liveShowingFrom
 import io.most.shared.LiveSpec
 import io.most.shared.LiveTracker
 import io.most.shared.MostJson
+import io.most.shared.NoticeCategory
 import io.most.shared.TrackingLive
 import io.most.shared.liveUpdates
 import kotlinx.coroutines.CoroutineScope
@@ -92,6 +93,7 @@ object LiveUpdates {
             return@synchronized
         }
         val nm = context.getSystemService(NotificationManager::class.java)
+        val categories = NotificationCategoryPolicy.current() ?: return@synchronized
         if (!canPost(context)) return@synchronized
         createChannel(context)
         // After a restart, what is still in the shade counts as showing (liveShowingFrom).
@@ -108,12 +110,23 @@ object LiveUpdates {
         val clock = LiveClock(now, today.toString(), today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
             today.atStartOfDay(zone).toInstant().toEpochMilli())
         val dismissed = dismissedUntil(context, now)
+        val entryCategories = live.entries.associate { it.conversationId to NoticeCategory.tracking(it.kind) }
+        for (active in runCatching { nm.activeNotifications.toList() }.getOrDefault(emptyList())) {
+            if (active.notification.channelId != CHANNEL) continue
+            val id = active.notification.extras.getLong(EXTRA_CONV, 0)
+            val category = NotificationCategoryPolicy.of(active.notification) ?: entryCategories[id]
+            if (!categories.allows(category)) {
+                nm.cancel(active.tag, active.id)
+                showing.remove(id)
+            }
+        }
         val promotion = Build.VERSION.SDK_INT >= LIVE_PROMOTION_SDK && nm.canPostPromotedNotifications()
-        val specs = liveUpdates(live, clock, showing).filter { s ->
+        val specs = liveUpdates(live, clock, showing, categories).filter { s ->
             s.conversationId !in dismissed && (s.ongoing || s.conversationId !in finals)
         }
         val up = HashSet<Long>()
         for (s in specs) {
+            if (!NotificationCategoryPolicy.allows(NoticeCategory.tracking(s.kind))) continue
             try {
                 nm.notify(notificationId(s.conversationId), build(context, s, now))
             } catch (e: SecurityException) {
@@ -225,7 +238,7 @@ object LiveUpdates {
                 else -> b.setShowWhen(false)
             }
             // Promotion is asked for only while the update is ongoing; an end state is an ordinary one.
-            b.addExtras(Bundle().apply { putLong(EXTRA_CONV, s.conversationId) })
+            b.addExtras(NotificationCategoryPolicy.tag(NoticeCategory.tracking(s.kind)).apply { putLong(EXTRA_CONV, s.conversationId) })
             if (s.ongoing) b.addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
             if (timeout > 0) b.setTimeoutAfter(timeout)
             if (copy != null) b.addAction(Notification.Action.Builder(null as Icon?, copyTitle, copy).build())
@@ -250,7 +263,7 @@ object LiveUpdates {
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
-            .addExtras(Bundle().apply { putLong(EXTRA_CONV, s.conversationId) })
+            .addExtras(NotificationCategoryPolicy.tag(NoticeCategory.tracking(s.kind)).apply { putLong(EXTRA_CONV, s.conversationId) })
         if (large != null) b.setLargeIcon(large)
         when {
             s.countdownTo > now -> b.setWhen(s.countdownTo).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)

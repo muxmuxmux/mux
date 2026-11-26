@@ -1,6 +1,7 @@
 package io.most.app
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationChannelGroup
 import android.app.NotificationManager
@@ -8,6 +9,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Bundle
 import android.provider.Settings
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -27,9 +29,14 @@ import io.most.shared.Account
 import io.most.shared.Conversation
 import io.most.shared.Item
 import io.most.shared.MostJson
+import io.most.shared.NoticeCategory
+import io.most.shared.NotificationCategories
 import io.most.shared.UiState
+import io.most.shared.long
 import io.most.shared.networkLabel
+import io.most.shared.visibleNotificationSummaryRows
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -81,6 +88,7 @@ object Notifications {
     const val ACTION_REPLY = "io.most.app.REPLY"
     const val ACTION_MARK_READ = "io.most.app.MARK_READ"
     private const val MAX_LINES = 7
+    private const val EXTRA_HELD_SUMMARY = "io.most.app.HELD_SUMMARY"
     private const val AVATAR_PX = 128
     /** Every network's channel exists from the start, so its notification settings open before its first message. */
     private val knownNetworks = io.most.shared.NetworkSpecs.map { it.id }
@@ -101,6 +109,7 @@ object Notifications {
     )
     private val history = HashMap<Long, ArrayDeque<Line>>()
     private val conversations = HashMap<Long, Conversation>()
+    private val categoriesByConversation = HashMap<Long, NoticeCategory?>()
     /** Each conversation's Reply action offer from its latest message's event (suggested-replies.md). */
     private val replySpecs = HashMap<Long, io.most.shared.NotificationReplySpec>()
     /** Conversations just replied to: the read that follows the reply keeps their notification. */
@@ -272,16 +281,25 @@ object Notifications {
         // is not posted but kept, so the next notification of the chat shows it too.
         val delivery = (evt["delivery"] as? JsonPrimitive)?.content.orEmpty()
         val held = delivery == "held"
-        if (evt["notify"] != JsonPrimitive(true) && !held) return
+        val sends = (evt["notify"] == JsonPrimitive(true) || held) && evt["system_allowed"] != JsonPrimitive(false)
+        if (!sends && evt["otp"] == null) return
         val item = decode<Item>(evt["item"]) ?: return
+        val category = NotificationCategoryPolicy.of(evt, when (item.kind) {
+            "email" -> NoticeCategory.Email
+            "tracking" -> null
+            else -> NoticeCategory.Chat
+        })
+        val postAllowed = NotificationCategoryPolicy.allows(category, evt.long("notice_ts") ?: item.ts)
         val blastId = (evt["blast_id"] as? JsonPrimitive)?.content?.toLongOrNull()
         val blast = blastId?.takeIf { it > 0 }?.let {
             BlastNotice(it, item.id, (evt["blast_name"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "Blast" })
         }
         // A one-time code keeps its own notification unless this message was routed to a Blast.
         if (blast == null && evt["otp"] != null &&
-            CodeNotifications.onItemAdded(context, evt, silent = held || delivery == "silent")
+            CodeNotifications.onItemAdded(context, evt, silent = held || delivery == "silent",
+                category = category, nativeAllowed = sends && postAllowed)
         ) return
+        if (!sends || !postAllowed) return
         // A GitHub thread's title carries why the user is notified, "Review · initech/api#12 …" (github.md).
         val reason = (evt["github_reason"] as? JsonPrimitive)?.content.orEmpty()
         val conv = decode<Conversation>(evt["conversation"])?.let { if (reason.isNotEmpty()) it.copy(title = "$reason · ${it.title}") else it } ?: return
@@ -295,6 +313,7 @@ object Notifications {
         val line = Line(item.summary.ifBlank { "New message" }, item.ts, item.senderName.ifBlank { conv.title }, senderKey, senderAvatar, picture,
             email = io.most.shared.emailNotificationLine(item, conv.title), blast = blast)
         synchronized(this) {
+            categoriesByConversation[conv.id] = category
             if (held) {
                 val lines = heldLines.getOrPut(conv.id) { ArrayDeque() }
                 lines.addLast(line)
@@ -318,27 +337,94 @@ object Notifications {
     /** Messages held for a profile's summary, per conversation, until the chat next notifies or is read. */
     private val heldLines = HashMap<Long, ArrayDeque<Line>>()
 
+    fun onCategorySettings(context: Context, settings: NotificationCategories) {
+        synchronized(this) {
+            val disabled = categoriesByConversation.filterValues { !settings.allows(it) }.keys
+            for (id in disabled) {
+                heldLines.remove(id)
+                history.remove(id)
+                replySpecs.remove(id)
+                keepOnNextRead.remove(id)
+                categoriesByConversation.remove(id)
+            }
+        }
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val active = runCatching { manager.activeNotifications.toList() }.getOrDefault(emptyList())
+        val changedGroups = mutableSetOf<String>()
+        val removed = mutableSetOf<String>()
+        for (posted in active) {
+            val n = posted.notification
+            val summary = n.extras?.getString(EXTRA_HELD_SUMMARY)?.let { stored ->
+                runCatching { MostJson.parseToJsonElement(stored) as? JsonObject }.getOrNull()
+            }
+            if (summary != null) {
+                onProfileSummary(context, summary, refresh = true)
+            } else if (!settings.allows(NotificationCategoryPolicy.of(n))) {
+                n.group?.takeIf { it.startsWith(GROUP_KEY) }?.let { changedGroups.add(it) }
+                removed += posted.key
+                manager.cancel(posted.tag, posted.id)
+            }
+        }
+        if (changedGroups.isEmpty()) return
+        val remaining = active.filter { it.key !in removed && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+            .groupBy { it.notification.group }
+        for (posted in active) {
+            val n = posted.notification
+            if (n.group?.let(changedGroups::contains) == true && n.flags and Notification.FLAG_GROUP_SUMMARY != 0) {
+                val children = remaining[n.group].orEmpty()
+                if (children.isEmpty()) {
+                    manager.cancel(posted.tag, posted.id)
+                } else {
+                    // Android cancels every child when its group summary is canceled. Update
+                    // the same summary silently from the remaining system notifications.
+                    runCatching {
+                        val inbox = Notification.InboxStyle()
+                        children.sortedByDescending { it.postTime }.take(6).forEach { child ->
+                            child.notification.extras?.getCharSequence(Notification.EXTRA_TITLE)?.let(inbox::addLine)
+                        }
+                        val updated = Notification.Builder.recoverBuilder(context, n)
+                            .setStyle(inbox)
+                            .setContentTitle("${children.size} conversations")
+                            .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+                            .setOnlyAlertOnce(true)
+                            .build()
+                        manager.notify(posted.tag, posted.id, updated)
+                    }
+                }
+            }
+        }
+    }
+
     /**
      * A profile's or quiet hours' summary (apps.md "Android notifications"): one notification in the
      * profile's stack with a line per chat. Tapping it opens the hub with the profile active.
      */
-    fun onProfileSummary(context: Context, evt: JsonObject) {
+    fun onProfileSummary(context: Context, evt: JsonObject, refresh: Boolean = false) {
         if (!canPost(context)) return
         val owner = ownerOf(evt)
-        val total = (evt["total"] as? JsonPrimitive)?.content?.toIntOrNull() ?: return
-        val chats = (evt["conversations"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val settings = NotificationCategoryPolicy.current() ?: return
+        val original = (evt["conversations"] as? JsonArray).orEmpty()
+        val chats = visibleNotificationSummaryRows(evt, settings)
+        val summaryID = summaryId(owner) + 50_000
+        if (refresh && chats.size == original.size) return
+        if (refresh && chats.isEmpty()) NotificationManagerCompat.from(context).cancel(summaryID)
+        val total = chats.sumOf { it.long("count")?.toInt() ?: 0 }
         if (total <= 0 || chats.isEmpty()) return
         val nm = context.getSystemService(NotificationManager::class.java)
         val channel = if (owner.id.isNotEmpty()) ensureProfileChannel(nm, owner) else ensureSummaryChannel(nm)
         val inbox = NotificationCompat.InboxStyle()
-        for (c in chats.take(7)) {
+        // A Blast may have held both chat and mail routes. Keep category data for future
+        // filtering, but combine its visible title and count.
+        val display = chats.groupBy { line -> line.long("blast_id")?.let { "blast:$it" } ?: line }
+            .values.map { lines -> lines.first() to lines.sumOf { it.long("count")?.toInt() ?: 0 } }
+        for ((c, count) in display.take(7)) {
             val title = (c["title"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "Chat" }
-            inbox.addLine("$title: ${(c["count"] as? JsonPrimitive)?.content ?: "1"}")
+            inbox.addLine("$title: $count")
         }
         val quiet = (evt["quiet"] as? JsonPrimitive)?.content == "true"
-        val what = "$total ${if (total == 1) "message" else "messages"} in ${chats.size} ${if (chats.size == 1) "chat" else "chats"}"
+        val what = "$total ${if (total == 1) "message" else "messages"} in ${display.size} ${if (display.size == 1) "chat" else "chats"}"
         val title = listOf(owner.headerBadge, what).filter { it.isNotBlank() }.joinToString(" · ")
-        val onlyChat = chats.singleOrNull()
+        val onlyChat = display.singleOrNull()?.first
         val onlyBlast = (onlyChat?.get("blast_id") as? JsonPrimitive)?.content?.toLongOrNull()
         val open = if (onlyChat != null && onlyBlast != null && onlyBlast > 0L) {
             val name = (onlyChat["title"] as? JsonPrimitive)?.content.orEmpty()
@@ -356,13 +442,19 @@ object Notifications {
             .apply { profileColor(owner)?.let { setColor(it) } }
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
+            .apply {
+                if (refresh) setSilent(true)
+                addExtras(Bundle().apply {
+                    putString(EXTRA_HELD_SUMMARY, JsonObject(evt + ("conversations" to JsonArray(chats))).toString())
+                })
+            }
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setContentIntent(PendingIntent.getActivity(context, summaryId(owner) + 7, open,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(summaryId(owner) + 50_000, n)
+            NotificationManagerCompat.from(context).notify(summaryID, n)
         } catch (e: SecurityException) {
         }
     }
@@ -428,6 +520,7 @@ object Notifications {
     fun dismiss(context: Context, conversationId: Long) {
         val removed = synchronized(this) {
             keepOnNextRead.remove(conversationId); heldLines.remove(conversationId); replySpecs.remove(conversationId)
+            categoriesByConversation.remove(conversationId)
             history.remove(conversationId) != null
         }
         NotificationManagerCompat.from(context).cancel(notificationId(conversationId))
@@ -454,13 +547,17 @@ object Notifications {
 
     /** A snooze came due (views.md "Reminders and snooze"): name the chat; tapping opens it. */
     fun onReminder(context: Context, evt: JsonObject) {
-        if (!canPost(context)) return
+        val category = NotificationCategoryPolicy.of(evt,
+            if ((evt["network"] as? JsonPrimitive)?.content in io.most.shared.EmailNetworks) NoticeCategory.Email else NoticeCategory.Chat)
+        if (evt["notify"] == JsonPrimitive(false) ||
+            !NotificationCategoryPolicy.allows(category, NotificationCategoryPolicy.timeOf(evt)) || !canPost(context)) return
         val title = (evt["title"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "A chat" }
         val conversationId = (evt["conversation_id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return
         val threadId = (evt["thread_id"] as? JsonPrimitive)?.content.orEmpty()
         val open = conversationIntent(context, conversationId, title)
         val id = 500_000 + (threadId.hashCode() and 0xffff)
         val n = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .noticeCategory(category)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Snoozed: $title")
             .setContentText("You snoozed this chat until now")
@@ -480,7 +577,7 @@ object Notifications {
      * when the event has a meeting link; tapping it opens the event's conversation.
      */
     fun onEventReminder(context: Context, evt: JsonObject) {
-        if (!canPost(context)) return
+        if (!NotificationCategoryPolicy.allows(NoticeCategory.Calendar, NotificationCategoryPolicy.timeOf(evt)) || !canPost(context)) return
         fun str(key: String) = (evt[key] as? JsonPrimitive)?.content.orEmpty()
         val title = str("title").ifBlank { "An event" }
         val conversationId = str("conversation_id").toLongOrNull() ?: return
@@ -496,6 +593,7 @@ object Notifications {
         val id = 600_000 + ((itemId * 31 + minutes).toInt() and 0xffff)
         val open = conversationIntent(context, conversationId, title)
         val n = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .noticeCategory(NoticeCategory.Calendar)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
@@ -523,7 +621,7 @@ object Notifications {
 
     /** A birthday of the day (graph.md "Birthday notifications"); tapping it opens Today. */
     fun onGraphBirthday(context: Context, evt: JsonObject) {
-        if (!canPost(context)) return
+        if (!NotificationCategoryPolicy.allows(NoticeCategory.Calendar, NotificationCategoryPolicy.timeOf(evt)) || !canPost(context)) return
         fun str(key: String) = (evt[key] as? JsonPrimitive)?.content.orEmpty()
         val nm = context.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL_BIRTHDAYS) == null) {
@@ -541,6 +639,7 @@ object Notifications {
             .putExtra(EXTRA_TAP, newTap())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val n = NotificationCompat.Builder(context, CHANNEL_BIRTHDAYS)
+            .noticeCategory(NoticeCategory.Calendar)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(str("title").ifBlank { "A birthday today" })
             .setContentText(if (str("kind") == "in_town") "Say hello" else "Say happy birthday")
@@ -595,7 +694,9 @@ object Notifications {
      * its own channel; tapping it opens Requests. The core says whether the user's switch allows it.
      */
     fun onRequest(context: Context, evt: JsonObject) {
-        if ((evt["notify"] as? JsonPrimitive)?.content != "true" || !canPost(context)) return
+        val category = NotificationCategoryPolicy.of(evt, NoticeCategory.Chat)
+        if ((evt["notify"] as? JsonPrimitive)?.content != "true" ||
+            !NotificationCategoryPolicy.allows(category, NotificationCategoryPolicy.timeOf(evt)) || !canPost(context)) return
         val req = evt["request"] as? JsonObject ?: return
         fun str(key: String) = (req[key] as? JsonPrimitive)?.content.orEmpty()
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -616,6 +717,7 @@ object Notifications {
         val who = str("name").ifBlank { "Someone" }
         val text = str("preview").ifBlank { str("context") }.ifBlank { "New request" }
         val n = NotificationCompat.Builder(context, CHANNEL_REQUESTS)
+            .noticeCategory(category)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("$who · ${io.most.shared.networkLabel(str("network"))}")
             .setContentText(text)
@@ -690,6 +792,8 @@ object Notifications {
 
     private fun post(context: Context, conversationId: Long, alert: Boolean, silent: Boolean = false) {
         if (!canPost(context)) return
+        val category = synchronized(this) { categoriesByConversation[conversationId] }
+        if (!NotificationCategoryPolicy.allows(category)) return
         val (conv, lines) = synchronized(this) { conversations[conversationId] to history[conversationId]?.toList() }
         // After the user's own reply, the choices go: they answered the message they were for.
         val spec = synchronized(this) { replySpecs[conversationId] }?.let { if (lines?.lastOrNull()?.sender == null) it.copy(choices = emptyList()) else it }
@@ -796,6 +900,7 @@ object Notifications {
             .setGroup(profile.groupKey(GROUP_KEY))
             .build()
         val n = NotificationCompat.Builder(context, channel)
+            .noticeCategory(category)
             .setSmallIcon(NotificationIcons.smallIcon(conv.network))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
@@ -829,7 +934,9 @@ object Notifications {
             }
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(notificationId(conversationId), n)
+            if (NotificationCategoryPolicy.allows(category)) {
+                NotificationManagerCompat.from(context).notify(notificationId(conversationId), n)
+            }
         } catch (e: SecurityException) {
             // Permission revoked between the check and the post.
         }
@@ -838,7 +945,9 @@ object Notifications {
 
     /** The group summaries, one per profile: shown while its conversations have notifications. */
     private fun postSummary(context: Context) {
-        val active = synchronized(this) { history.keys.mapNotNull { conversations[it] } }
+        val active = synchronized(this) {
+            history.keys.filter { NotificationCategoryPolicy.allows(categoriesByConversation[it]) }.mapNotNull { conversations[it] }
+        }
         val byProfile = active.groupBy { profileFor(it) }
         val nmc = NotificationManagerCompat.from(context)
         synchronized(summaries) {

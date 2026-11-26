@@ -198,10 +198,11 @@ type Core struct {
 	gphotos gphotosRuntime
 
 	// User-curated state (curated.go): debounced drafts and the reminder timer.
-	drafts       drafts
-	reminderWake chan struct{}
-	reminderMu   sync.Mutex
-	summaryMu    sync.Mutex // one profile-summary pass at a time
+	drafts           drafts
+	reminderWake     chan struct{}
+	reminderMu       sync.Mutex
+	summaryMu        sync.Mutex // one profile-summary pass at a time
+	noticeCategoryMu sync.Mutex
 
 	// graph is Graph (graph.go, graph.md): optional, in its own graph.db; nil only if it failed to open.
 	graph *graph.Graph

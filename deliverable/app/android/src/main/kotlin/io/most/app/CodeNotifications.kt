@@ -16,6 +16,7 @@ import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import io.most.shared.NoticeCategory
 import androidx.core.graphics.drawable.IconCompat
 import kotlinx.serialization.json.JsonPrimitive
 import io.most.shared.OneTimeCode
@@ -65,15 +66,15 @@ object CodeNotifications {
      * Handles an item.added event that carries a code. Returns true when the code was shown, so the
      * message's own notification is not posted as well.
      */
-    fun onItemAdded(context: Context, evt: JsonObject, silent: Boolean): Boolean {
+    fun onItemAdded(context: Context, evt: JsonObject, silent: Boolean, category: NoticeCategory?, nativeAllowed: Boolean): Boolean {
         val code = oneTimeCodeOf(evt) ?: return false
         if (code.expired(System.currentTimeMillis())) return false
         val copied = code.autoCopy && !locked(context) && copySensitive(context, code.code, code.issuer.ifBlank { "One-time code" })
         val withCopied = if (copied) code else code.copy(autoCopy = false)
         OneTimeCodeState.offer(withCopied)
         // While `most` is open, the banner shows the code; no notification on top of it.
-        if (Notifications.appResumed) return true
-        post(context, withCopied, silent, senderIcon(context, evt, code.network))
+        if (Notifications.appResumed || !nativeAllowed) return true
+        post(context, withCopied, silent, category, senderIcon(context, evt, code.network))
         return true
     }
 
@@ -92,7 +93,7 @@ object CodeNotifications {
         Notifications.avatarIcon(context, who.uri, network, who.letterName)
     }.getOrNull()
 
-    private fun post(context: Context, code: OneTimeCode, silent: Boolean, icon: IconCompat? = null) {
+    private fun post(context: Context, code: OneTimeCode, silent: Boolean, category: NoticeCategory?, icon: IconCompat? = null) {
         val id = notificationId(code.itemId)
         val label = code.issuer.ifBlank { "One-time code" }
         val now = System.currentTimeMillis()
@@ -112,6 +113,7 @@ object CodeNotifications {
             .build()
         val status = if (code.autoCopy) "Copied" else expiresInText(code.expiresAt, now)
         val builder = NotificationCompat.Builder(context, CHANNEL)
+            .noticeCategory(category)
             .setSmallIcon(NotificationIcons.smallIcon(code.network))
             .setContentTitle(code.display)
             .setContentText(code.source)
@@ -133,7 +135,7 @@ object CodeNotifications {
         val left = code.expiresAt - now
         if (left > 0) builder.setTimeoutAfter(left)
         try {
-            NotificationManagerCompat.from(context).notify(id, builder.build())
+            if (NotificationCategoryPolicy.allows(category)) NotificationManagerCompat.from(context).notify(id, builder.build())
         } catch (e: SecurityException) {
         }
     }

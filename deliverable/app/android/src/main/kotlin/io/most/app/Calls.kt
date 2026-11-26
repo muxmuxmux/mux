@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.content.ContextCompat
+import io.most.shared.NoticeCategory
 import io.most.shared.networkLabel
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -74,7 +75,8 @@ object Calls {
         }
         val fromMe = (item["from_me"] as? JsonPrimitive)?.booleanOrNull == true
         val ts = item.long("ts") ?: 0
-        if (fromMe || evt["notify"] != JsonPrimitive(true) || System.currentTimeMillis() - ts > RING_MS) return true
+        if (fromMe || evt["notify"] != JsonPrimitive(true) || System.currentTimeMillis() - ts > RING_MS ||
+            !NotificationCategoryPolicy.allows(NoticeCategory.Chat, ts)) return true
         // Outside a profile's schedule a call is delivered silently: seen, not heard (chat-networks.md
         // "Profiles and notifications"). The profile names itself before the network.
         ring(context, convId, conv, call, silent = evt.str("delivery") == "silent", profile = evt.str("profile_name"))
@@ -146,6 +148,7 @@ object Calls {
             b
         }
         builder.setSmallIcon(NotificationIcons.smallIcon(network))
+            .noticeCategory(NoticeCategory.Chat)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .addPerson(person)
@@ -153,12 +156,14 @@ object Calls {
             .setTimeoutAfter(RING_MS)
             .setSubText(listOf(profile, networkLabel(network)).filter { it.isNotBlank() }.joinToString(" · "))
         try {
-            nm.notify(notificationId(convId), builder.build())
+            if (NotificationCategoryPolicy.allows(NoticeCategory.Chat)) nm.notify(notificationId(convId), builder.build())
         } catch (e: Exception) {
             // IllegalArgumentException if this Android rejects the CallStyle; fall back to plain.
             Log.w(TAG, "Call notification failed: ${e.javaClass.simpleName}")
             runCatching {
-                nm.notify(notificationId(convId), builder.setStyle(null).setFullScreenIntent(null, false).build())
+                if (NotificationCategoryPolicy.allows(NoticeCategory.Chat)) {
+                    nm.notify(notificationId(convId), builder.setStyle(null).setFullScreenIntent(null, false).build())
+                }
             }
         }
     }
