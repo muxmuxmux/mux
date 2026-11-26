@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-jgxz
+statement: 'Background features lists Sender logos: a poll at most hourly, looking up each due domain at most once a day.'
+entities:
+- ent:battery-background-page
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '- Sender logos (a poll at most hourly, looking up each due domain at most once a day, see [sender-logos.md](sender-logos.md#lookups-and-caching));'

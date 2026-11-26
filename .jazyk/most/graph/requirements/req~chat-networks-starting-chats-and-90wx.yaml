@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-starting-chats-and-90wx
+statement: Signal groups need a name of at most 32 characters.
+entities:
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/starting-chats-and-groups
+  quote: 'Their group limits differ: Messenger and Google Messages groups need at least 2 other people, Telegram groups need a name, Signal groups need a name of at most 32 characters, LinkedIn groups need both a name and at least 2 other people, and Slack groups are group DMs with 2 to 8 other people.'

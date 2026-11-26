@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:criterion-missing-srys
+rule: criterion-missing
+severity: warning
+subjects:
+- req:battery-alarms-on-android-5rp8
+message: req:battery-alarms-on-android-5rp8 has no acceptance criterion; bind waits for one (derive-criteria writes them)

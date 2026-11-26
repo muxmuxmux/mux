@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:battery-live-location-xdbr~req:chat-networks-chat-actions-rrh5
+verdict: consistent
+statements:
+  req:battery-live-location-xdbr: fd28402bb3761156
+  req:chat-networks-chat-actions-rrh5: 9cbf1ac3dd92a7c3

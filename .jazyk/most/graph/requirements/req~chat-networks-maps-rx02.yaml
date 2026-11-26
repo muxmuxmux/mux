@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-maps-rx02
+statement: Where `Geocoder` has no result, Nominatim (`nominatim.openstreetmap.org`) answers instead, at most one request per second, with the same `User-Agent`, and only when the user searches or stops moving the map.
+entities:
+- ent:most
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/maps
+  quote: Where it has no result, Nominatim (`nominatim.openstreetmap.org`) answers instead, at most one request per second, with the same `User-Agent`, and only when the user searches or stops moving the map.

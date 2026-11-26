@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-incognito-cz47
+statement: Email is marked `\Seen` whenever a thread is marked read, in every receipt mode.
+entities:
+- ent:email-source
+- ent:incognito-mode
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/incognito
+  quote: Email is still marked `\Seen` whenever a thread is marked read, as before.

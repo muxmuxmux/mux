@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-chat-actions-v15v
+statement: Mark unread uses account data `m.marked_unread` and reaches the network on WhatsApp and LinkedIn, and stays on this device on Telegram, Messenger, Google Messages, Slack and Discord.
+entities:
+- ent:most
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/chat-actions
+  quote: '| Mark unread | account data `m.marked_unread` | network | this device | this device | this device | network | this device | this device |'

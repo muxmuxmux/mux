@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-5h9j
+statement: Edits from the network arrive as `m.replace` events naming the edited message's part as their message meta, and `localmx` gives each one its own event ID derived from the edited message, the part and the edit's time, so it never collides with the message it edits and a re-delivered edit is stored once.
+entities:
+- ent:localmx
+- ent:item
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: |-
+    - **Edits from the network** arrive as `m.replace` events that name the edited message's part as
+      their message meta. `localmx` gives each one an event ID of its own, from the edited message, the
+      part and the edit's time, so it never collides with the message it edits and a re-delivered edit
+      is stored once.

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-maps-mc2q
+statement: The Google Maps SDK is not used, because it would need an API key and a cloud project.
+entities:
+- ent:most
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/maps
+  quote: The Google Maps SDK would need an API key and a cloud project, so it is not used.

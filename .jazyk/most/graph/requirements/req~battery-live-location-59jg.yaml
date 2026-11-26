@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-live-location-59jg
+statement: A running live-location share is held by an Android foreground service of type `location` with its notification and a **Stop** action, and the service ends at the share's end time at the latest.
+entities:
+- ent:android-app
+- ent:most
+sources:
+- doc: battery.md
+  section: /battery/live-location
+  quote: '- A foreground service of type `location` holds it, with its notification and **Stop**; it ends at the share''s end time at the latest.'

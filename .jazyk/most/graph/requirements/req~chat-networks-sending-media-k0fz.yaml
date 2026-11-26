@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-k0fz
+statement: A voice note is recorded on the device as Ogg Opus and sent as `m.audio` with `org.matrix.msc3245.voice` and `org.matrix.msc1767.audio` (duration, waveform).
+entities:
+- ent:core
+- ent:ui
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: '| Voice note | `m.audio` with `org.matrix.msc3245.voice` and `org.matrix.msc1767.audio` (duration, waveform) | Ogg Opus, recorded on the device |'

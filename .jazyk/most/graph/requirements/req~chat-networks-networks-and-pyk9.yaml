@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-networks-and-pyk9
+statement: Matrix (any homeserver) is a P1 chat network through `most`'s own `matrix` connector (a Matrix client using mautrix-go `crypto` with goolm), for the user's real Matrix accounts with end-to-end encryption, and it is not `localmx`.
+entities:
+- ent:bridge-connectors
+- ent:most
+- ent:localmx
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/networks-and-priorities
+  quote: '| **P1** | Matrix (any homeserver) | `most`''s own `matrix` connector (Matrix client, mautrix-go `crypto` with goolm) | The user''s real Matrix accounts, with end-to-end encryption; at the user''s request. Signs in with a username, Matrix ID or email and password, or single sign-on. Not `localmx`. See [matrix.md](matrix.md#login) |'

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-google-0xzg
+statement: The user adds the `gcal` scopes to their own consent screen, and most shows the steps.
+entities:
+- ent:most
+- ent:google-calendar-source
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/google-calendar-api-deferred
+  quote: The user adds them to their own consent screen; `most` shows the steps.

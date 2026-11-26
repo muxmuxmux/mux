@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-incognito-b3h7
+statement: Google Messages sends reads only through receipts, so the read receipt modes cover it fully.
+entities:
+- ent:google-messages-connector
+- ent:incognito-mode
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/incognito
+  quote: '**Google Messages** sends reads only through receipts, so the modes cover it fully.'

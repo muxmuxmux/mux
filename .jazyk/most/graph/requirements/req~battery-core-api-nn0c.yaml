@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-core-api-nn0c
+statement: The core API call `battery.history` answers the wake history, newest first.
+entities:
+- ent:api
+sources:
+- doc: battery.md
+  section: /battery/core-api
+  quote: '- `battery.history` answers the wake history, newest first.'

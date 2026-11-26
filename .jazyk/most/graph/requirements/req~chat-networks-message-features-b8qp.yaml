@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-b8qp
+statement: Read receipts from other people arrive as `MarkRead` from a ghost and mark the user's own messages up to that point as `read`; in a group, the first member's receipt does.
+entities:
+- ent:localmx
+- ent:item
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: |-
+    - **Read receipts from other people** arrive as `MarkRead` from a ghost. They mark the user's own
+      messages up to that point as `read`; in a group, the first member's receipt does.

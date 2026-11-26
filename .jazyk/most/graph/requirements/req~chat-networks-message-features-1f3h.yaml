@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-1f3h
+statement: Telegram reports others' read receipts only in 1:1 chats, and Google Messages reports them for groups only approximately.
+entities:
+- ent:bridge-connectors
+- ent:google-messages-connector
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: |-
+    Telegram
+      reports them only in 1:1 chats, and Google Messages groups only approximately.

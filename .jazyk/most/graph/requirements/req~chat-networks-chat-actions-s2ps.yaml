@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-chat-actions-s2ps
+statement: Forward sends a copy of a message's content (its text or the same media file) to another conversation as a new message.
+entities:
+- ent:most
+- ent:item
+- ent:conversation
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/chat-actions
+  quote: '**Forward** sends a copy of a message''s content to another conversation as a new message: text, or the same media file.'

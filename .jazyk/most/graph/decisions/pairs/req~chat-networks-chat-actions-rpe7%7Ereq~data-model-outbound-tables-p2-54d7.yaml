@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-chat-actions-rpe7~req:data-model-outbound-tables-p2-54d7
+verdict: consistent
+statements:
+  req:chat-networks-chat-actions-rpe7: 53e403f35ffe0958
+  req:data-model-outbound-tables-p2-54d7: 5362b36870b87be6

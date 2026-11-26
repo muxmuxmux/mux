@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-zqse
+statement: Stickers and GIFs the user has received are offered again in the picker, newest first, so they can be sent without a file.
+entities:
+- ent:ui
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: Stickers and GIFs the user has received are offered again in the picker, newest first, so they can be sent without a file.

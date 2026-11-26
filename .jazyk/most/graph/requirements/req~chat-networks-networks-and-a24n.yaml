@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-networks-and-a24n
+statement: IRC is a P1 chat network through `most`'s own `irc` connector (ergochat/irc-go), connecting to direct servers (Libera.Chat, OFTC, any other) or the user's bouncer (soju, ZNC).
+entities:
+- ent:bridge-connectors
+- ent:most
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/networks-and-priorities
+  quote: '| **P1** | IRC | `most`''s own `irc` connector (ergochat/irc-go) | Direct servers (Libera.Chat, OFTC, any other) or the user''s bouncer (soju, ZNC); P1 at the user''s request. See [irc.md](irc.md) |'

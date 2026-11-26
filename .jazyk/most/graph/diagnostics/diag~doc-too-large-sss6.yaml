@@ -5,4 +5,4 @@ rule: doc-too-large
 severity: warning
 subjects:
 - views.md#/views
-message: views.md has 85 sections (cap 40); split the document
+message: views.md has 86 sections (cap 40); split the document

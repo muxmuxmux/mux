@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-google-ardd
+statement: The `gcal` source is deferred indefinitely and is worth building only for a Google account that is on neither the phone nor the Mac, or for RSVP from most.
+entities:
+- ent:google-calendar-source
+- ent:most
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/google-calendar-api-deferred
+  quote: |-
+    `gcal` is worth building only for a Google account that is on neither the phone nor the Mac,
+    or for RSVP from `most`.

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-core-api-wkq0
+statement: The core API call `battery.set` changes `level`, `max_minutes`, `night` and `nearby_minutes` and answers with `battery.status`.
+entities:
+- ent:api
+sources:
+- doc: battery.md
+  section: /battery/core-api
+  quote: '- `battery.set` changes `level`, `max_minutes`, `night` and `nearby_minutes`; it answers `battery.status`.'

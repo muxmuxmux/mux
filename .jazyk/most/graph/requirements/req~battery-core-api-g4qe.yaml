@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-core-api-g4qe
+statement: The core API call `battery.status` answers the settings, the inputs the wake policy saw, its decision (the interval per kind and per account with reasons, and every factor with `active`, `label` and `effect`), the next due time of each schedule, and the background features.
+entities:
+- ent:api
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/core-api
+  quote: '- `battery.status` answers the settings, the inputs the policy saw, its decision (the interval per kind and per account, each with reasons, and every factor with `active`, `label` and `effect`), the next due time of each schedule, and the background features.'

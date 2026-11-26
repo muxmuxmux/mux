@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-8nqy
+statement: If the network rejects a user's edit, reaction or delete, the related item is marked failed and no longer shown, and the UI shows the error.
+entities:
+- ent:item
+- ent:ui
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: |-
+    If the network rejects one, it is marked failed and no longer shown, and
+      the UI shows the error.

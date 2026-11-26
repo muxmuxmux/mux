@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:calendar-meetings-google-4g3b
+statement: 'The `gcal` source stores its events exactly like the phone calendar''s: one `event` conversation per series.'
+entities:
+- ent:google-calendar-source
+- ent:conversation
+- ent:android-calendar-source
+sources:
+- doc: calendar-meetings.md
+  section: /calendar-and-meetings/google-calendar-api-deferred
+  quote: '- Its events are stored exactly like the phone calendar''s: one `event` conversation per series.'

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-bsb0
+statement: Background features lists Quick Share arrivals, with the folder observer and its 15-minute scan.
+entities:
+- ent:battery-background-page
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '- Quick Share arrivals (the folder observer and its 15-minute scan);'

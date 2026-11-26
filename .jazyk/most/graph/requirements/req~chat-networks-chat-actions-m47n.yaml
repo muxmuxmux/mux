@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-chat-actions-m47n
+statement: Mute, mark unread and delete chat each act on one conversation.
+entities:
+- ent:most
+- ent:conversation
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/chat-actions
+  quote: Mute, mark unread and delete chat act on one conversation.

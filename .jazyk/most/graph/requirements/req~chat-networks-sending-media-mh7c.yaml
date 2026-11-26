@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-mh7c
+statement: Only received stickers are offered, since bridgev2 has no API for a network's sticker packs.
+entities:
+- ent:ui
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: bridgev2 has no API for a network's sticker packs, so only received stickers are offered.

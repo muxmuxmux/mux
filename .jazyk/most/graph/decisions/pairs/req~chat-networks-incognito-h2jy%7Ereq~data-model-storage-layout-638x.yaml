@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-incognito-h2jy~req:data-model-storage-layout-638x
+verdict: consistent
+statements:
+  req:chat-networks-incognito-h2jy: 07a5e36bd5969fc5
+  req:data-model-storage-layout-638x: d72d3da887295fb9

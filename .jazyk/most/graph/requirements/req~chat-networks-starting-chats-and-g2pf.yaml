@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-starting-chats-and-g2pf
+statement: LINE groups need a name of 1 to 50 characters and at least one other person.
+entities:
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/starting-chats-and-groups
+  quote: LINE groups need a name of 1 to 50 characters and at least one other person (see [LINE](#line-p1)).

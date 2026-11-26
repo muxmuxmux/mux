@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-srzk
+statement: 'Per-network support of message actions: quoted reply on WhatsApp, Telegram, Messenger and Google Messages RCS only; reactions 1 per person on all four (Telegram 3 with Premium, some chats limit the emoji); edit within 15 minutes on WhatsApp, 48 hours on Telegram, 15 minutes 5 times text only on Messenger, not on Google Messages; delete for everyone on WhatsApp for own messages within 2 days, on Telegram and Messenger, not on Google Messages; read receipts on all four; typing on WhatsApp, Telegram, Messenger and Google Messages RCS only.'
+entities:
+- ent:bridge-connectors
+- ent:google-messages-connector
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: '| Action | Matrix event | WhatsApp | Telegram | Messenger | Google Messages |'

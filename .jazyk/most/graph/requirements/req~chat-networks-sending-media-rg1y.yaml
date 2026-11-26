@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-rg1y
+statement: A file that fails the pre-send checks gets an error and is not sent; it never appears as a failed message.
+entities:
+- ent:core
+- ent:ui
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: A file that fails gets an error and is not sent; it never appears as a failed message.

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-pd5v
+statement: 'Edit limits of the pinned connectors for own text messages: WhatsApp within 15 minutes (no limit in the chat with yourself); Telegram within 48 hours; Signal within 24 hours, 10 times (no time limit in Note to Self); Messenger and Instagram within 15 minutes, 5 times; Slack the workspace''s own edit window (none when the workspace sets none, no edits when it forbids them); Discord no limit; LinkedIn within 60 minutes; X only X Chat chats with keys, within 15 minutes, 10 times; Google Messages and Reddit no edits.'
+entities:
+- ent:bridge-connectors
+- ent:core
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: 'The limits of the pinned connectors:'

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-2f5j
+statement: 'Background features lists Suggested replies: computed only when a notification is posted or a chat is opened, the bank and its similar-message vectors updated once per sent message, and Rebuild only when asked or once after the model''s layout or embedder changes, on its own goroutine.'
+entities:
+- ent:battery-background-page
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '- Suggested replies: computed only when a notification is posted or a chat is opened, the bank and its similar-message vectors updated once per sent message, and Rebuild only when asked or once after the model''s layout or embedder changes, on its own goroutine.'

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-98ea
+statement: 'The Battery & background settings page has four parts in this order, top to bottom: Right now, Background features, Wake history, and System.'
+entities:
+- ent:battery-background-page
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: The page (see [views.md](views.md#settings)) has four parts, top to bottom.

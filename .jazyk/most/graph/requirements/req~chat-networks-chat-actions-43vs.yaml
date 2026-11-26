@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-chat-actions-43vs
+statement: A forwarded copy carries no "Forwarded" label, because no network forwards natively through bridgev2.
+entities:
+- ent:most
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/chat-actions
+  quote: No network forwards natively through bridgev2, so the copy carries no "Forwarded" label.

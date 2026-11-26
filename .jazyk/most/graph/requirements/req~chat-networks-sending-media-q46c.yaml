@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-q46c
+statement: A live location is sent through Telegram (outside the connector) and Matrix (MSC3489 beacons), sharing the moving position for 15 min, 1 h or 8 h.
+entities:
+- ent:core
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: '| Live location | Telegram (outside the connector) and Matrix (MSC3489 beacons), see [location-sharing.md](location-sharing.md#sending) | the moving position for 15 min, 1 h or 8 h |'

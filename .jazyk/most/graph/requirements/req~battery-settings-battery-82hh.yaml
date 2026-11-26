@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-82hh
+statement: Above the wake history list the page shows the wake-ups in the last hour and last 24 hours (since the core started, if later), the average time between wake-ups that woke the phone (excluding "while awake" passes), and a sparkline of wake-ups per hour.
+entities:
+- ent:battery-background-page
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: 'Above the list: the wake-ups in the last hour and in the last 24 hours (since the core started, if later), the average time between wake-ups that woke the phone ("while awake" passes do not count), and a sparkline of wake-ups per hour.'

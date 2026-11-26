@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-w4xm
+statement: 'Before sending, the core applies the same checks bridgev2 does: the kind exists, the file type is not rejected, and the size, duration and caption fit.'
+entities:
+- ent:core
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: 'Before sending, it applies the same checks bridgev2 does: the kind exists, the file type is not rejected, and the size, duration and caption fit.'

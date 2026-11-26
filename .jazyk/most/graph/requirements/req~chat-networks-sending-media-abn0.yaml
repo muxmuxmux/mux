@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-abn0
+statement: 'A chat with no conversation yet (a "new chat" channel) offers what the network takes in a 1:1: the room features of one of the account''s existing 1:1s, or the connector''s 1:1 features when it has none.'
+entities:
+- ent:core
+- ent:bridge-connectors
+- ent:conversation
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: 'A chat with no conversation yet (a "new chat" channel, see [views.md](views.md#reply-channel)) offers what the network takes in a 1:1: the room features of one of the account''s existing 1:1s, or the connector''s 1:1 features when it has none.'

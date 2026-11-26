@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-networks-and-nx25~req:chat-networks-networks-and-pxf4
+verdict: consistent
+statements:
+  req:chat-networks-networks-and-nx25: 1641fbf6aa2d3a80
+  req:chat-networks-networks-and-pxf4: 6f0d4a0a2e554ec9

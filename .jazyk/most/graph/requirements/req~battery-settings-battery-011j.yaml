@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-011j
+statement: Background features lists LocalSend, KDE Connect and Bonjour, with the Wi-Fi multicast lock and run mode.
+entities:
+- ent:battery-background-page
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '- LocalSend, KDE Connect and Bonjour (the Wi-Fi multicast lock, run mode);'

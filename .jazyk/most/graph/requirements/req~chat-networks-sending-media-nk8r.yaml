@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-nk8r
+statement: Media, a location, a contact card or a calendar event is sent only after the user picks or records it and taps Send.
+entities:
+- ent:most
+- ent:ui
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: Each is sent only after the user picks or records it and taps Send.

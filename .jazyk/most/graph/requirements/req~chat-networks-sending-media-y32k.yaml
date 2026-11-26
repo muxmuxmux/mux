@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-y32k
+statement: A sticker is sent as `m.sticker`, using a sticker the user received before.
+entities:
+- ent:core
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: '| Sticker | `m.sticker` | a sticker the user received before |'

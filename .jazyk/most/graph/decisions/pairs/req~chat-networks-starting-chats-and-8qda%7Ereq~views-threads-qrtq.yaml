@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-starting-chats-and-8qda~req:views-threads-qrtq
+verdict: consistent
+statements:
+  req:chat-networks-starting-chats-and-8qda: f98a29cc130d56f2
+  req:views-threads-qrtq: 93021a98f6b37315

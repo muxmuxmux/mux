@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-qv2a
+statement: Delivery arrives as a successful message status with `delivered_to`, and `localmx` moves the user's message to `delivered`.
+entities:
+- ent:localmx
+- ent:item
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: |-
+    - **Delivery** arrives as a successful message status with `delivered_to`, and moves the user's
+      message to `delivered`.

@@ -1,0 +1,12 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-link-previews-8drf
+statement: Link preview fetching fetches only `http` and `https` pages, sends the app's `User-Agent`, and reads at most the first 256 KB.
+entities:
+- ent:most
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/link-previews
+  quote: |-
+    Only `http` and `https` pages are fetched, with the app's `User-Agent`, reading at
+      most the first 256 KB, and each result is cached on the device for a week.

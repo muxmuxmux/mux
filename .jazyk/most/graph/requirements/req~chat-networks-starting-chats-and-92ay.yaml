@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-starting-chats-and-92ay
+statement: At the pinned release, all seven P1 connectors of the monthly release set implement both the identifier-resolving and group-creating interfaces.
+entities:
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/starting-chats-and-groups
+  quote: At the pinned release, all seven P1 connectors of the monthly release set implement both interfaces.

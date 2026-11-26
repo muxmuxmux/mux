@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-e2fq
+statement: 'Right now shows the Current wake-up level: the slider level in force (e.g. "Balanced, up to 10 min"), the connection check''s interval (e.g. "Connections checked every 8 min"), polls (e.g. "Polls: on wake only") and exact schedules (e.g. "on time").'
+entities:
+- ent:battery-background-page
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '- **Current wake-up level:** which slider level is in force ("Balanced, up to 10 min"), the connection check''s interval ("Connections checked every 8 min"), polls ("Polls: on wake only") and exact schedules ("on time").'

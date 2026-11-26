@@ -1,7 +1,7 @@
 # Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
 # yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
 id: req:chat-networks-networks-and-tbzk
-statement: Signal is a P2 chat network through mautrix-signal, which needs the Rust `libsignal-ffi`.
+statement: Signal is a P1 chat network through mautrix-signal, which links the Rust `libsignal-ffi`, pulled forward from P2 at the user's request.
 entities:
 - ent:bridge-connectors
 sources:

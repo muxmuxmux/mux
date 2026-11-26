@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-message-features-3pbj~req:roadmap-phase-0-de-risk-spike-1-h65q
+verdict: consistent
+statements:
+  req:chat-networks-message-features-3pbj: 690441b76b596a78
+  req:roadmap-phase-0-de-risk-spike-1-h65q: 460c4d0c2eaebd82

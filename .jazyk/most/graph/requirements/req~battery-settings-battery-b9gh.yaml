@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-b9gh
+statement: Right now shows Active effects as one row per signal with its state and effect (e.g. "Battery Saver on → ×4", "Last unlock 14 min ago").
+entities:
+- ent:battery-background-page
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '- **Active effects:** one row per signal with its state and effect, such as "Battery Saver on → ×4" or "Last unlock 14 min ago".'

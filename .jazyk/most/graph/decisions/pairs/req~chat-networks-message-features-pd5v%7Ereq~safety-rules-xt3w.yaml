@@ -1,0 +1,7 @@
+# Jazyk decision: two requirements judged against each other. Written by jazyk.
+# yaml-language-server: $schema=https://jazyk.org/schemas/pair.json
+id: req:chat-networks-message-features-pd5v~req:safety-rules-xt3w
+verdict: consistent
+statements:
+  req:chat-networks-message-features-pd5v: d1ba2c15fd5f9f0d
+  req:safety-rules-xt3w: 9e3a83c958151615

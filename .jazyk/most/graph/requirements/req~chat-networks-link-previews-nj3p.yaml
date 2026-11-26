@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-link-previews-nj3p
+statement: YouTube links show a video card with the video's thumbnail, and the thumbnail is loaded from YouTube (`i.ytimg.com`) only when link preview fetching is on.
+entities:
+- ent:most
+- ent:ui
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/link-previews
+  quote: |-
+    YouTube links show a video card with the video's thumbnail; the thumbnail comes from YouTube
+      (`i.ytimg.com`) only when fetching is on.

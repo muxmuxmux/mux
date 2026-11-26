@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-8926
+statement: The page's Right now part is built only from the wake policy's output and reason strings, so the page never decides anything itself.
+entities:
+- ent:battery-background-page
+- ent:wake-policy
+edges:
+- a: ent:battery-background-page
+  b: ent:wake-policy
+  type: dependency
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '1. **Right now**, built only from the policy''s output and reason strings, so the page never decides anything itself:'

@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-sending-media-ehm7
+statement: The user can send media, a location, a contact card or a calendar event in any chat whose network takes it.
+entities:
+- ent:most
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media
+  quote: The user can send media, a location, a contact card or a calendar event in any chat whose network takes it.

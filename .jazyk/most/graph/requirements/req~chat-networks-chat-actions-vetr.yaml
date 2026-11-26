@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-chat-actions-vetr
+statement: Mute and unmute use account data `com.beeper.mute` and reach the network on WhatsApp, Telegram and Discord, and stay on this device on Messenger, Google Messages, LinkedIn and Slack.
+entities:
+- ent:most
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/chat-actions
+  quote: '| Mute, unmute | account data `com.beeper.mute` | network | network | this device | this device | this device | this device | network |'

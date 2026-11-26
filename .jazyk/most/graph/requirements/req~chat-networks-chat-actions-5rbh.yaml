@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-chat-actions-5rbh
+statement: Delete for me removes one message and its reactions and edits from this device only; others still see it and it is not deleted on the network.
+entities:
+- ent:most
+- ent:item
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/chat-actions
+  quote: '**Delete for me** removes one message and its reactions and edits from this device. Others still see it, and it is not deleted on the network.'

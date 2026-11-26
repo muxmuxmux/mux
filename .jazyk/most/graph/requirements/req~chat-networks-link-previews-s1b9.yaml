@@ -1,0 +1,13 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-link-previews-s1b9
+statement: '`most` shows network-made link previews as they are, at no extra cost.'
+entities:
+- ent:most
+- ent:ui
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/sending-media/link-previews
+  quote: |-
+    `most` shows these previews as they are; they
+      cost nothing extra, as the network made them.

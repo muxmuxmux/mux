@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-y15m
+statement: Computing the suggested-replies language model's vectors is a table lookup, with no ML runtime.
+entities:
+- ent:most
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: computing its vectors is a table lookup, with no ML runtime (see [suggested-replies.md](suggested-replies.md#battery)).

@@ -1,0 +1,15 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-starting-chats-and-qdf4
+statement: The core uses bridgev2's own provisioning paths for starting chats and groups, so every connector behaves the way its upstream bridge does.
+entities:
+- ent:core
+- ent:bridge-connectors
+edges:
+- a: ent:core
+  b: ent:bridge-connectors
+  type: dependency
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/starting-chats-and-groups
+  quote: 'The core uses bridgev2''s own provisioning paths, so every connector behaves the way its upstream bridge does:'

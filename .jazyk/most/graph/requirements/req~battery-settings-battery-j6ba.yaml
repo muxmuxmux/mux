@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-j6ba
+statement: Right now holds the wake-up slider, Longest interval, Night, and Keep nearby features on after leaving the app (Off, 1, 3, 5, 10 minutes) controls.
+entities:
+- ent:battery-background-page
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: '- The slider, **Longest interval**, **Night** and **Keep nearby features on after leaving the app** (Off, 1, 3, 5, 10 minutes).'

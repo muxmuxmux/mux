@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-live-location-k45d
+statement: During a live-location share the core sends an update only after the phone moved at least 25 m and at most once every 30 seconds, and sends a heartbeat every 5 minutes while still so the chat does not show the share as stale.
+entities:
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/live-location
+  quote: '- The core sends an update only after moving at least 25 m and at most once every 30 seconds, and a heartbeat every 5 minutes while still, so the chat does not show the share as stale.'

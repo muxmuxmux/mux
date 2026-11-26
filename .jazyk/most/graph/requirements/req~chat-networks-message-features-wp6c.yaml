@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-message-features-wp6c
+statement: When an edit carries `com.beeper.dont_render_edited` at the top level, the new content is shown but the message is not marked "edited".
+entities:
+- ent:localmx
+- ent:item
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/message-features
+  quote: The new content is shown, but the message is not marked "edited".

@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-core-api-dpz6
+statement: 'The core API call `device.state` takes the wake policy''s inputs: `screen_on`, `idle`, `power_save`, `charging`, `network`, `metered`, `battery_pct`, `dnd` (`off`, `priority`, `alarms`, `none`), `dnd_bypass`, `notifications_off`, `muted_channels` (network or account IDs whose channel is off) and `reason` (`unlock` for the last unlock).'
+entities:
+- ent:api
+- ent:wake-policy
+sources:
+- doc: battery.md
+  section: /battery/core-api
+  quote: '- `device.state` takes the inputs above: `screen_on`, `idle`, `power_save`, `charging`, `network`, `metered`, `battery_pct`, `dnd` (`off`, `priority`, `alarms`, `none`), `dnd_bypass`, `notifications_off`, `muted_channels` (network or account IDs whose channel is off) and `reason` (`unlock` for the last unlock).'

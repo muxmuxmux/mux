@@ -1,0 +1,10 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:chat-networks-incognito-6twa
+statement: bridgev2 sends the implicit read receipt for WhatsApp, Signal and Instagram because their connectors declare `ImplicitReadReceipts`, and the connectors have no option to turn it off.
+entities:
+- ent:bridge-connectors
+sources:
+- doc: chat-networks.md
+  section: /chat-networks/incognito
+  quote: bridgev2 sends this implicit receipt because the connector declares `ImplicitReadReceipts`, and the connector has no option to turn it off.

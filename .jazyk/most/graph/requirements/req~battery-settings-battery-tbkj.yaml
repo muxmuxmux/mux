@@ -1,0 +1,11 @@
+# Jazyk requirement: one obligation stated in your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/requirement.json
+id: req:battery-settings-battery-tbkj
+statement: Each wake history entry shows the time, the trigger (alarm, connection check, screen on, network change, Doze exit, or "while awake" for a timer pass when the CPU was already running), what ran, how long the core stayed awake for it, and the policy's reason at the time.
+entities:
+- ent:battery-background-page
+- ent:core
+sources:
+- doc: battery.md
+  section: /battery/settings-battery-background
+  quote: Each shows the time, the trigger (alarm, connection check, screen on, network change, Doze exit, or "while awake" for a timer pass when the CPU was already running), what ran, how long the core stayed awake for it, and the policy's reason at the time.
