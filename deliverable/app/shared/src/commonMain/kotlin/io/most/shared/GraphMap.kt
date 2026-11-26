@@ -372,7 +372,7 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
                 val marker = photoMarkers[i]
                 if (marker.hit(photoAt(i), tap)) { onPhotos(marker.group.photos); return@tap }
             }
-            val person = hitMapPerson(people, tap, face / 2f + 6f * density.density, ::scaleOf, ::personAt)
+            val person = hitMapPerson(people, tap, maxOf(face / 2f + 6f * density.density, 13f * density.density), ::scaleOf, ::personAt)
             if (person != null) onPerson(person) else onBlank()
         })
         Canvas(Modifier.fillMaxSize()
@@ -709,7 +709,6 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         if (pickFor != 0L || id <= 0) return
         dismissDetail()
         if (selectedPerson != id) {
-            cardHeight = 0
             selectedPerson = id
             pendingFit = id
         }
@@ -1053,51 +1052,59 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                         MapPersonCard(it.personId, it.name, it.avatar, "", MapsTarget())
                     } ?: fallback
                     val cardVisible = !shareState.framing && !searchOpen && (profile != null || selection != null)
-                    if (cardVisible) {
-                        PersonMapCard(api, profile, focused, fallback, selection,
-                            bodyHeight = with(density) { (mapSize.height * .27f).toDp().coerceIn(72.dp, 168.dp) },
-                            onProfile = { if (profile != null) onOpenProfile(profile.personId) },
-                            onPhotos = { if (profile != null) onOpenPhotos(profile.personId, profile.name) },
-                            onSelectPlace = { selectDetail(MapCardSelection.Place(it.id)) },
-                            onClose = if (selectedPerson > 0) ::clearPerson else ::dismissDetail,
-                            onExternal = { mapsNote = maps.show(it) },
-                            modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 520.dp).fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp).onSizeChanged { cardHeight = it.height })
-                    }
-                    val cardInset = with(density) { (if (cardVisible) cardHeight else 0).toDp() }
-                    if (!shareState.framing) MapControls(cam.zoom, Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = cardInset + 12.dp),
-                        onSearch = { searchOpen = true; error = null },
-                        locating = locating,
-                        onMyLocation = {
-                            if (!locating) {
-                                takeCameraControl()
-                                locating = true
-                                locate()
-                            }
-                        },
-                        onZoom = { dir -> zoomBy(dir) },
-                        onShare = { closeSearch(); shareState.start() })
-                    val layerControlsBottom = cardInset + if (pickFor == 0L) 32.dp else 72.dp
-                    if (!shareState.framing && (loaded != null || focused != null)) Row(
-                        Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = layerControlsBottom),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        MapLayerToggle("Photos", photosLayer, loading = photosLoading, onChange = { on ->
-                            if (selectedPerson > 0) focusedPhotoChoice = on else {
-                                photosChoice = on
-                                scope.launch { runCatching { api.graphSetMapPhotos(on) } }
-                            }
-                            if (on) { photosLoading = true; photosError = null }
-                        }) { Icon(Glyphs.Gallery, contentDescription = null, modifier = Modifier.size(22.dp)) }
-                        MapLayerToggle("Guesses", guessesOn, onChange = { on ->
-                            guessesChoice = on
-                            scope.launch { runCatching { api.graphSetMapGuesses(on) } }
-                        }) { Text("≈", modifier = Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
-                    }
-                    photosError?.let { msg ->
-                        Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = layerControlsBottom + 60.dp, start = 12.dp, end = 12.dp)
-                                .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp))
+                    if (!shareState.framing) {
+                        MapBottomChrome(Modifier.fillMaxSize(), pickingLocation = pickFor != 0L,
+                            card = {
+                                if (cardVisible) {
+                                    PersonMapCard(api, profile, focused, fallback, selection,
+                                        bodyHeight = with(density) { (mapSize.height * .27f).toDp().coerceIn(72.dp, 168.dp) },
+                                        onProfile = { if (profile != null) onOpenProfile(profile.personId) },
+                                        onPhotos = { if (profile != null) onOpenPhotos(profile.personId, profile.name) },
+                                        onSelectPlace = { selectDetail(MapCardSelection.Place(it.id)) },
+                                        onClose = if (selectedPerson > 0) ::clearPerson else ::dismissDetail,
+                                        onExternal = { mapsNote = maps.show(it) },
+                                        modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp).onSizeChanged { cardHeight = it.height })
+                                }
+                            },
+                            right = {
+                                MapControls(cam.zoom, Modifier.verticalScroll(rememberScrollState()),
+                                    onSearch = { searchOpen = true; error = null },
+                                    locating = locating,
+                                    onMyLocation = {
+                                        if (!locating) {
+                                            takeCameraControl()
+                                            locating = true
+                                            locate()
+                                        }
+                                    },
+                                    onZoom = { dir -> zoomBy(dir) },
+                                    onShare = { closeSearch(); shareState.start() })
+                            },
+                            left = {
+                                if (loaded != null || focused != null) Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    MapLayerToggle("Photos", photosLayer, loading = photosLoading, onChange = { on ->
+                                        if (selectedPerson > 0) focusedPhotoChoice = on else {
+                                            photosChoice = on
+                                            scope.launch { runCatching { api.graphSetMapPhotos(on) } }
+                                        }
+                                        if (on) { photosLoading = true; photosError = null }
+                                    }) { Icon(Glyphs.Gallery, contentDescription = null, modifier = Modifier.size(22.dp)) }
+                                    MapLayerToggle("Guesses", guessesOn, onChange = { on ->
+                                        guessesChoice = on
+                                        scope.launch { runCatching { api.graphSetMapGuesses(on) } }
+                                    }) { Text("≈", modifier = Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
+                                }
+                            },
+                            notice = {
+                                photosError?.let { msg ->
+                                    Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp))
+                                }
+                            })
                     }
                     ShareFraming(shareState, shareLayer, "most map", attribution = ShareBrand.MapAttribution, onError = { error = it })
                 }

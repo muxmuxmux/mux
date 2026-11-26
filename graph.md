@@ -552,7 +552,9 @@ A world map of where people live.
   zoom. It anchors to their recorded city, region, or country, and at zoom 11 or closer uses the
   exact address when available. Tapping a face selects the person and opens their map card
   (see [Directions](#directions)).
-  Faces shrink gently at wider zooms, down to a legible minimum.
+  World views at zoom 2 and wider use 9 dp faces before selection emphasis. The standard
+  face size returns smoothly by zoom 4. Packing uses the face size, and the map still picks
+  the nearest face within the tap area.
 - **Marker layout.** People who share or nearly share a place keep separate faces and tap targets.
   Markers follow their geographic anchors as the map pans or zooms. During the gesture, nearby
   markers also make room for one another and move gently toward their updated positions, carrying
@@ -563,7 +565,9 @@ A world map of where people live.
   (see [Layers](#layers)). **Guesses** includes people whose place is a guess (see
   [Where people live](#where-people-live)). Each shows its selected state and has a tooltip.
   Both are off by default and remember your choice for the next time the Map opens.
-- **Floating controls.** Over the map's bottom right corner, a vertical stack of round buttons on a
+- **Floating controls.** Both bottom control groups stay above the measured location card,
+  including while switching contacts or changing detail. The right stack scrolls when space
+  is short. Over the map's bottom right corner, a vertical stack of round buttons on a
   translucent surface that follows the light or dark theme, top to bottom:
   - **Search**: opens a focused field at the top of the map. As the user types, local people
     matches become larger and the other people fade. After a brief pause the camera fits the
