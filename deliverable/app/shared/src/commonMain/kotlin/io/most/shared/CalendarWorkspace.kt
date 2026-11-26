@@ -53,6 +53,8 @@ data class CalendarOccurrence(
     val organizer: String = "",
     val zone: String = "",
     val cancelled: Boolean = false,
+    val uid: String = "",
+    val originalStart: Long = 0,
 ) {
     val key get() = "$eventId/$start"
     val label get() = title.ifBlank { "Untitled event" }

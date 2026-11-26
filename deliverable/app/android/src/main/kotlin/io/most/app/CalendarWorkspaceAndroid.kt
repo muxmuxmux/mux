@@ -54,7 +54,7 @@ object CalendarWorkspaceAndroid {
         val projection = arrayOf(
             Instances.EVENT_ID, Instances.CALENDAR_ID, Instances.BEGIN, Instances.END, Instances.ALL_DAY,
             Instances.TITLE, Instances.EVENT_LOCATION, Instances.DESCRIPTION, Instances.ORGANIZER,
-            Instances.EVENT_TIMEZONE, Instances.STATUS,
+            Instances.EVENT_TIMEZONE, Instances.STATUS, Instances.UID_2445, Instances.ORIGINAL_INSTANCE_TIME,
         )
         val results = mutableListOf<CalendarOccurrence>()
         for (chunk in calendars.chunked(200)) {
@@ -69,7 +69,8 @@ object CalendarWorkspaceAndroid {
                         results += CalendarOccurrence(
                             cursor.getLong(0).toString(), cursor.getLong(1).toString(), start, end, allDay,
                             cursor.text(5), cursor.text(6), cursor.text(7), cursor.text(8), cursor.text(9),
-                            cursor.getInt(10) == Events.STATUS_CANCELED,
+                            cursor.getInt(10) == Events.STATUS_CANCELED, uid = cursor.text(11),
+                            originalStart = if (cursor.isNull(12)) 0 else cursor.getLong(12).let { if (allDay) allDayInZone(it, zone) else it },
                         )
                     }
                 } ?: error("Calendar could not be read")

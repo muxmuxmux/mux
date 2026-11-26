@@ -68,6 +68,34 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   lists. MOST leaves those tasks intact. Listing them in MOST requires explicit API authorization
   with the Tasks scope.
 
+### Replying to meeting invitations
+
+An incoming meeting request in an email shows its time, location, organizer and the invited account
+above the email body. It offers **Accept**, **Maybe** and **Decline** when the receiving account
+matches the invitation’s attendee and can send a verified reply. A confirmation shows the account
+the reply comes from and the organizer who will receive it. Reading, syncing and opening an invite
+leave the response unchanged.
+
+Gmail and Outlook send an iCalendar scheduling reply from the connected account over its existing
+mail connection. The reply uses the organizer declared in the invitation and contains the exact
+attendee, meeting UID, sequence and occurrence when applicable. A reply applies to the series
+unless the request names a particular occurrence. All-day dates keep their calendar dates.
+Receive-only accounts and invitations whose source, attendee, time zone or recurrence cannot be
+verified show read-only details and explain where to respond.
+
+Calendar shows the reply state for a synced event when its owner, organizer, UID and occurrence
+identify the corresponding invitation. Calendar delegates provider-specific actions to the calendar
+app when the event cannot be bound to one invitation. If there is no matching phone calendar event,
+the email card still shows the response. The mail reply does not add an event to the phone calendar.
+MOST sends one iCalendar reply to the organizer using the mailing account.
+
+Only the current request revision can be answered. Updated requests and cancellations supersede
+earlier copies even when email arrives out of order or a newer email is removed. A cancellation
+removes the reply actions.
+MOST shows the current successful response, a confirmed submission failure, or unknown delivery.
+A confirmed failure can be retried after confirmation. An unknown delivery cannot be retried
+automatically. When the sent mailbox supplies the same message ID, MOST reconciles it as sent.
+
 ### Events in threads
 
 - Each event **series** is one conversation of kind `event`: a single event, or a recurring event

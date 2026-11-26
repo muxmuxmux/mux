@@ -166,7 +166,9 @@ with an app password, the only method. The credential goes to the secret store (
 - There is no Google sign-in (OAuth): it would need the user's own Google Cloud project and OAuth
   client, which is not worth its setup here.
 - **Calendar invites:** `text/calendar` parts are indexed as activity keys (see
-  [dedup.md](dedup.md)). Once the matching event exists, the invitation email is hidden from the hub.
+  [dedup.md](dedup.md)). A meeting request shows its details and response actions in the email.
+  If the matching event hides the invitation from the hub, its details still offer the response.
+  See [Replying to meeting invitations](calendar-meetings.md#replying-to-meeting-invitations).
 
 ## Outlook (P1, at the user's request)
 
