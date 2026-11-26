@@ -479,7 +479,7 @@ func (c *Core) peopleDirectory(q directoryQuery) ([]*DirectoryRow, error) {
 		return nil, err
 	}
 	open := map[int64]int{}
-	for _, s := range c.people.Suggestions() {
+	for _, s := range c.people.Suggestions(c.discoveryHidden(c.ctx)) {
 		open[s.PersonIDs[0]]++
 		open[s.PersonIDs[1]]++
 	}

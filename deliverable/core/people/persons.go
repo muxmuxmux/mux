@@ -569,8 +569,8 @@ type SuggestionView struct {
 }
 
 // SuggestionViews returns the open suggestions with their persons.
-func (e *Engine) SuggestionViews(ctx context.Context) ([]*SuggestionView, error) {
-	sugg := e.Suggestions()
+func (e *Engine) SuggestionViews(ctx context.Context, excluded ...map[int64]bool) ([]*SuggestionView, error) {
+	sugg := e.Suggestions(excluded...)
 	if len(sugg) == 0 {
 		return []*SuggestionView{}, nil
 	}

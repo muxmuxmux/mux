@@ -636,7 +636,9 @@ the source. The candidates are then combined into one place per person with one 
 - **Who is placed.** Everyone Graph shows on a profile (see [On the profile](#on-the-profile)):
   people with a conversation or a card, Google Photos names, and GitHub co-contributors and
   teammates. The rest of the `directory` tier, the user and people hidden from Graph are never
-  placed.
+  placed. [Unanswered callers in discovery](people.md#unanswered-callers-in-discovery) are omitted
+  from the main Graph and Connections, Map people and automatic live pins, and proactive Today
+  and Keep in touch suggestions.
 - **On the map**, everyone with a place is drawn, styled by tier:
   - **certain**: the face as it is (a pin at an exact address on closer zooms);
   - **likely**: the face with a dashed ring;

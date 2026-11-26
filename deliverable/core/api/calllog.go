@@ -3,9 +3,11 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"time"
 
 	"most/core/sources/calllog"
+	"most/core/store"
 )
 
 // The phone's call history (phone.md): the platform reads CallLog.Calls and sends its rows here.
@@ -29,23 +31,38 @@ func (c *Core) handleCallLog(method string, params json.RawMessage) (result any,
 			return nil, ok, err
 		}
 		lastFull := calllog.LastFull(c.ctx, c.Store)
+		fullEvidence, err := c.Store.SourceState(c.ctx, calllog.AccountID, store.CallDiscoveryFull)
+		if err != nil {
+			return nil, ok, err
+		}
+		synced, err := c.Store.SourceState(c.ctx, calllog.AccountID, calllog.EvidenceThroughKey)
+		if err != nil {
+			return nil, ok, err
+		}
+		evidenceThrough, _ := strconv.ParseInt(synced, 10, 64)
+		account, err := c.Store.GetAccount(c.ctx, calllog.AccountID)
+		if err != nil {
+			return nil, ok, err
+		}
 		return map[string]any{
-			"last_id": last, "last_full": lastFull,
-			"full_due":      time.Since(time.UnixMilli(lastFull)) > fullReconcileEvery,
-			"notify_missed": c.calllogNotify(),
+			"last_id": last, "last_full": lastFull, "evidence_through": evidenceThrough,
+			"full_due":          time.Since(time.UnixMilli(lastFull)) > fullReconcileEvery,
+			"evidence_full_due": account == nil || account.State != "CONNECTED" || fullEvidence == "",
+			"notify_missed":     c.calllogNotify(),
 		}, ok, nil
 
 	case "calllog.sync":
 		p, err := parse[struct {
-			Region string         `json:"region"`
-			Calls  []calllog.Call `json:"calls"`
-			Full   bool           `json:"full"`
+			Region          string         `json:"region"`
+			Calls           []calllog.Call `json:"calls"`
+			Full            bool           `json:"full"`
+			EvidenceThrough int64          `json:"evidence_through"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
 		res, err := calllog.Sync(c.ctx, calllog.Options{
-			Store: c.Store, Sink: (*sink)(c), Region: p.Region, NotifyMissed: c.calllogNotify(),
+			Store: c.Store, Sink: (*sink)(c), Region: p.Region, NotifyMissed: c.calllogNotify(), EvidenceThrough: p.EvidenceThrough,
 		}, p.Calls, p.Full)
 		if err != nil {
 			return nil, ok, err

@@ -128,8 +128,8 @@ type IdentityAccount struct {
 // ClusterViews returns the clusters with their members. The anchor is listed first: the member of
 // the higher tier, then the one in the most pairs, then the more recently active one; the rest
 // follow in the same order (people.md "Suggestions").
-func (e *Engine) ClusterViews(ctx context.Context) ([]*ClusterView, error) {
-	clusters := e.Clusters()
+func (e *Engine) ClusterViews(ctx context.Context, excluded ...map[int64]bool) ([]*ClusterView, error) {
+	clusters := clusterSuggestions(e.Suggestions(excluded...))
 	out := []*ClusterView{}
 	if len(clusters) == 0 {
 		return out, nil

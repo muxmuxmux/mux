@@ -96,6 +96,7 @@ enum class ProfileAction(val label: String) {
     Mute("Mute"), Unmute("Unmute"), Snooze("Snooze…"), Unsnooze("Unsnooze"), ClearSnooze("Clear"),
     Archive("Archive conversation"), Unarchive("Unarchive conversation"),
     Labels("Labels…"), Translation("Translation"), RemoteImages("Remote images"),
+    AlwaysShow("Always show"), AutomaticVisibility("Use automatic visibility"),
     ThisIsMe("This is me"), ThisIsntMe("This isn't me"),
     /** A note, never enabled: marks from accounts cannot be undone (people.md "Marking yourself"). */
     FromAccounts("From your accounts: can't be undone"),
@@ -117,6 +118,7 @@ data class ProfileMenuState(
     val canShare: Boolean = false,
     val canTranslate: Boolean = false,
     val loadsRemoteImages: Boolean = false,
+    val discovery: DiscoveryPreference = DiscoveryPreference(),
     /** The user's own person's identities the user marked (This isn't me removes those marks). */
     val selfMarked: Int = 0,
     /** The user's own person holds identities from accounts, which cannot be unmarked. */
@@ -147,6 +149,9 @@ fun profileMenu(s: ProfileMenuState): List<List<ProfileAction>> {
             if (thread) add(ProfileAction.Labels)
             if (s.canTranslate && !s.isSelf) add(ProfileAction.Translation)
             if (s.loadsRemoteImages) add(ProfileAction.RemoteImages)
+            if (!s.isSelf && s.discovery.hasPhone) {
+                add(if (s.discovery.alwaysShow) ProfileAction.AutomaticVisibility else ProfileAction.AlwaysShow)
+            }
         },
         buildList {
             if (!s.isSelf) add(ProfileAction.ThisIsMe)
@@ -177,7 +182,8 @@ fun profileActionIcon(a: ProfileAction): ImageVector = when (a) {
     ProfileAction.Archive, ProfileAction.Unarchive -> Glyphs.Archive
     ProfileAction.Labels -> Glyphs.Tag
     ProfileAction.Translation -> Glyphs.Translate
-    ProfileAction.RemoteImages -> Glyphs.Eye
+    ProfileAction.RemoteImages, ProfileAction.AlwaysShow -> Glyphs.Eye
+    ProfileAction.AutomaticVisibility -> MenuGlyphs.Undo
     ProfileAction.ThisIsMe -> Glyphs.Contact
     ProfileAction.ThisIsntMe -> MenuGlyphs.Undo
     ProfileAction.FromAccounts -> Glyphs.Contact

@@ -238,7 +238,8 @@ func (g *Graph) Reconnect(ctx context.Context) (*ReconnectScreen, error) {
 	if err != nil {
 		return nil, err
 	}
-	cands, all, keeps, err := g.reconnectCandidates(ctx, now, hidden, states)
+	excluded := g.DiscoveryHidden(ctx)
+	cands, all, keeps, err := g.reconnectCandidates(ctx, now, hidden, states, excluded)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +250,7 @@ func (g *Graph) Reconnect(ctx context.Context) (*ReconnectScreen, error) {
 	// Waiting on you: their last message, in the last 30 days, unanswered.
 	var waitIDs []int64
 	for id, r := range all {
-		if r.LastFromThem && now.Sub(time.UnixMilli(r.LastTS)) <= waitingWindow {
+		if !excluded[id] && r.LastFromThem && now.Sub(time.UnixMilli(r.LastTS)) <= waitingWindow {
 			waitIDs = append(waitIDs, id)
 		}
 	}

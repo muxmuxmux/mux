@@ -184,7 +184,7 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 			return nil, ok, err
 		}
 		c.publishHubChanged()
-		c.publish(map[string]any{"type": "people.changed", "suggestions": len(c.people.Suggestions()) + len(c.people.GroupSuggestions())})
+		c.publishPeopleSuggestions(c.discoveryHidden(c.ctx))
 		return nil, ok, nil
 	case "group.timeline":
 		entries, err := c.Store.GroupTimeline(c.ctx, p.ConversationID, p.TimelineQuery)

@@ -83,6 +83,7 @@ func (g *Graph) Today(ctx context.Context) (*Feed, error) {
 	if err != nil {
 		return nil, err
 	}
+	excluded := g.DiscoveryHidden(ctx)
 	nowMS := now.UnixMilli()
 	days := make([][]Card, Days+1)
 	birthdaySoon := map[int64]time.Time{}
@@ -149,6 +150,7 @@ func (g *Graph) Today(ctx context.Context) (*Feed, error) {
 		}
 	}
 	for off, list := range days {
+		list = visibleDiscoveryCards(list, excluded)
 		if len(list) == 0 {
 			continue
 		}
@@ -166,7 +168,7 @@ func (g *Graph) Today(ctx context.Context) (*Feed, error) {
 			Day: d.Format(time.DateOnly), Cards: list})
 	}
 	if g.SourceOn(ctx, SourceHistory) {
-		cards, err := g.reconnectCards(ctx, now, day0, hidden, states, birthdaySoon)
+		cards, err := g.reconnectCards(ctx, now, day0, hidden, states, birthdaySoon, excluded)
 		if err != nil {
 			return nil, err
 		}
@@ -179,7 +181,7 @@ func (g *Graph) Today(ctx context.Context) (*Feed, error) {
 		var recent []Card
 		for i := len(moments) - 1; i >= 0; i-- {
 			m := moments[i]
-			if m.Kind != KindFact {
+			if m.Kind != KindFact || excluded[m.PersonID] {
 				continue
 			}
 			pp, err := g.loadPeople(ctx, []int64{m.PersonID}, nil)
@@ -216,6 +218,19 @@ func (g *Graph) Today(ctx context.Context) (*Feed, error) {
 		}
 	}
 	return feed, nil
+}
+
+func visibleDiscoveryCards(cards []Card, excluded map[int64]bool) []Card {
+	if len(excluded) == 0 {
+		return cards
+	}
+	shown := cards[:0]
+	for _, card := range cards {
+		if card.Person == nil || !excluded[card.Person.ID] {
+			shown = append(shown, card)
+		}
+	}
+	return shown
 }
 
 func kindOrder(k string) int {
@@ -581,7 +596,7 @@ func due(r *Rhythm, k Keep, now time.Time) bool {
 
 // reconnectCandidates are everyone fading or due, shown in Graph and not snoozed or fine.
 func (g *Graph) reconnectCandidates(ctx context.Context, now time.Time, hidden map[string]bool,
-	states map[string]signalState) ([]*candidate, map[int64]*Rhythm, map[string]Keep, error) {
+	states map[string]signalState, excluded map[int64]bool) ([]*candidate, map[int64]*Rhythm, map[string]Keep, error) {
 	all, err := g.rhythms(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -622,7 +637,7 @@ func (g *Graph) reconnectCandidates(ctx context.Context, now time.Time, hidden m
 	for _, id := range ids {
 		p := ps.byID[id]
 		r := all[id]
-		if !p.shown(hidden) || r == nil {
+		if !p.shown(hidden) || r == nil || excluded[id] {
 			continue
 		}
 		k := keepOf(p, keeps)
@@ -677,8 +692,8 @@ func reconnectCard(c *candidate, now, day0 time.Time, birthdaySoon map[int64]tim
 
 // reconnectCards are the day's Reconnect picks (graph.md "Reconnect").
 func (g *Graph) reconnectCards(ctx context.Context, now, day0 time.Time, hidden map[string]bool, states map[string]signalState,
-	birthdaySoon map[int64]time.Time) ([]Card, error) {
-	cands, _, _, err := g.reconnectCandidates(ctx, now, hidden, states)
+	birthdaySoon map[int64]time.Time, excluded map[int64]bool) ([]Card, error) {
+	cands, _, _, err := g.reconnectCandidates(ctx, now, hidden, states, excluded)
 	if err != nil || len(cands) == 0 {
 		return nil, err
 	}

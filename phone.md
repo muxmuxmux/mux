@@ -26,7 +26,10 @@ a call; it only reads the history and offers to open the dialer.
   `_ID`, kept by the core). Once a week, and after access is turned back on, the app sends every row
   so the core removes calls the user deleted from the phone's history.
 - Each row carries its number, type, date, duration, the dialer's cached name and the SIM (phone
-  account) it used.
+  account) it used. For [unanswered callers in discovery](people.md#unanswered-callers-in-discovery),
+  the import also retains Android's original call type, number presentation and call duration.
+  A successful full sync annotates the call rows still on the phone. Older rows without clear
+  source evidence cannot qualify.
 
 ## Calls in the model
 

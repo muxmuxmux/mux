@@ -267,7 +267,22 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
     var picked by remember { mutableStateOf<GraphConnection?>(null) }
     var seeAll by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(personId, on) { links = if (on) runCatching { api.graphAllConnections(personId, 14) }.getOrDefault(emptyList()) else emptyList() }
+    LaunchedEffect(api, personId, on) {
+        if (!on) {
+            links = emptyList()
+            return@LaunchedEffect
+        }
+        links = runCatching { api.graphAllConnections(personId, 14) }.getOrDefault(emptyList())
+        api.client.events.collect { event ->
+            if (event.type() == "discovery.changed") {
+                links = runCatching { api.graphAllConnections(personId, 14) }.getOrDefault(links)
+                if (seeAll || picked != null) {
+                    everyone = runCatching { api.graphAllConnections(personId, -1) }.getOrDefault(everyone ?: links)
+                    picked = everyone?.firstOrNull { it.person.id == picked?.person?.id }
+                }
+            }
+        }
+    }
     if (links.isEmpty()) return
     val density = LocalDensity.current
     val line = MaterialTheme.colorScheme.primary

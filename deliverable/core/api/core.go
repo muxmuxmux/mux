@@ -162,9 +162,10 @@ type Core struct {
 	people *people.Engine
 	// peopleReads answers people search over the read pool, so search never waits for a
 	// recomputation or another writer (architecture.md "The UI's reads").
-	peopleReads *people.Engine
-	peopleDirty chan struct{}
-	peopleWG    sync.WaitGroup
+	peopleReads    *people.Engine
+	peopleDirty    chan struct{}
+	discoveryDirty chan struct{}
+	peopleWG       sync.WaitGroup
 
 	// Native sources (email.md): credentials and the running Gmail accounts.
 	secrets      secrets.Store
@@ -624,6 +625,7 @@ func (c *Core) upsertLoginAccount(networkID string, loginID networkid.UserLoginI
 }
 
 func (c *Core) publishAccount(accountID string) {
+	c.markDiscoveryDirty()
 	acc, err := c.Store.GetAccount(c.ctx, accountID)
 	if err == nil && acc != nil {
 		c.publish(map[string]any{"type": "account.changed", "account": c.accountView(c.ctx, acc)})

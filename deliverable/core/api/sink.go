@@ -17,6 +17,9 @@ func (s *sink) core() *Core { return (*Core)(s) }
 
 func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	c := s.core()
+	if it.Kind == "call" || it.FromMe && (it.Kind == "message" || it.Kind == "email") {
+		c.markDiscoveryDirty()
+	}
 	if it.Kind == "email" && !it.FromMe {
 		// New email from someone else: read its signature soon (email.md "Signatures").
 		c.sigsSoonAfterMail()

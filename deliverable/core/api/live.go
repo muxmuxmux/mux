@@ -347,6 +347,7 @@ func (c *Core) liveOnMap(profile string, now time.Time) ([]LivePosition, error) 
 	if err != nil {
 		return nil, err
 	}
+	excluded := c.discoveryHidden(c.ctx)
 	out := []LivePosition{}
 	seen := map[int64]bool{}
 	for _, it := range items {
@@ -360,7 +361,7 @@ func (c *Core) liveOnMap(profile string, now time.Time) ([]LivePosition, error) 
 			}
 		}
 		pid, name, avatar, err := c.Store.PersonOfIdentity(c.ctx, *it.SenderIdentityID)
-		if err != nil || pid == 0 || seen[pid] {
+		if err != nil || pid == 0 || excluded[pid] || seen[pid] {
 			continue
 		}
 		seen[pid] = true

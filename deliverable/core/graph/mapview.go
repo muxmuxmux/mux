@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sort"
 	"time"
 
@@ -97,9 +98,10 @@ func (g *Graph) SetMapPhotosOn(ctx context.Context, on bool) error {
 }
 
 type mapCache struct {
-	at  time.Time
-	gen int64
-	res *MapResult
+	at       time.Time
+	gen      int64
+	excluded map[int64]bool
+	res      *MapResult
 }
 
 // Map builds (or returns the recent) map.
@@ -111,7 +113,8 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 	g.mapMu.Lock()
 	defer g.mapMu.Unlock()
 	gen := g.gen.Load()
-	if c := g.mapC; c != nil && c.gen == gen && g.now().Sub(c.at) < 10*time.Minute {
+	excluded := g.DiscoveryHidden(ctx)
+	if c := g.mapC; c != nil && c.gen == gen && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute {
 		out := *c.res
 		out.MyCity = g.MyCity(ctx)
 		out.PhotosOn = g.MapPhotosOn(ctx)
@@ -151,7 +154,9 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 	}
 	ids := make([]int64, 0, len(locs))
 	for id := range locs {
-		ids = append(ids, id)
+		if !excluded[id] {
+			ids = append(ids, id)
+		}
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	for _, pid := range ids {
@@ -229,7 +234,7 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 				break
 			}
 			p := ps.byAnchor[c.subject]
-			if p == nil || placed[p.ID] || seen[p.ID] || !p.shown(hidden) {
+			if p == nil || excluded[p.ID] || placed[p.ID] || seen[p.ID] || !p.shown(hidden) {
 				continue
 			}
 			seen[p.ID] = true
@@ -237,7 +242,7 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 		}
 	}
 	res.Geocode = g.GeocodeState(ctx)
-	g.mapC = &mapCache{at: g.now(), gen: gen, res: res}
+	g.mapC = &mapCache{at: g.now(), gen: gen, excluded: excluded, res: res}
 	out := *res
 	out.MyCity = g.MyCity(ctx)
 	out.PhotosOn = g.MapPhotosOn(ctx)
@@ -370,7 +375,8 @@ func (g *Graph) PersonKeepInfo(ctx context.Context, personID int64) (*KeepInfo, 
 		return nil, err
 	}
 	info := &KeepInfo{Keep: k}
-	if g.State() != StateOn || !g.SourceOn(ctx, SourceHistory) {
+	excluded := g.DiscoveryHidden(ctx)
+	if g.State() != StateOn || !g.SourceOn(ctx, SourceHistory) || excluded[personID] {
 		return info, nil
 	}
 	all, err := g.rhythms(ctx)
@@ -397,7 +403,7 @@ func (g *Graph) PersonKeepInfo(ctx context.Context, personID int64) (*KeepInfo, 
 	if err != nil {
 		return nil, err
 	}
-	cands, _, _, err := g.reconnectCandidates(ctx, now, hidden, states)
+	cands, _, _, err := g.reconnectCandidates(ctx, now, hidden, states, excluded)
 	if err != nil {
 		return nil, err
 	}

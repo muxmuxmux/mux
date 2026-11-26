@@ -142,6 +142,28 @@ old address, their own contact card. Until marked, each shows up as another pers
   for a cache to expire. Graph has no node for the user, except the one You node of Show me (see
   [graph.md](graph.md#graph-page)).
 
+### Unanswered callers in discovery
+
+A person with an identifiable, normalized public phone number may be left out of automatic
+discovery after a successful Phone history sync. Across the person's phone identities, the
+recorded calls must all be missed, declined or blocked, except for at most one confirmed incoming
+answer lasting 1–14 seconds. There must be at least one incoming call. A message alone is
+insufficient. A callback, another answered call, an answer of 15 seconds or more, or any sent
+direct message or email to the person across their linked identities keeps them visible.
+
+A matching saved contact, a manual identity link, a star, or **Always show** in the profile menu
+keeps the person visible. **Use automatic visibility** removes that override. The choice follows
+the phone identity through regrouping. The filter uses synced data. Missing call access,
+unavailable or unfinished relevant account history, ambiguous call type or number, or an
+uncertain match leaves the person visible. A dialer's cached name is a display label and does
+not prove that the person is a saved contact for this rule.
+
+The rule applies to person merge suggestions, the main Graph and Connections, Map people markers,
+counts and automatic live pins, and proactive Today and Keep in touch suggestions. Phone history,
+Inbox, unread state, ordinary notifications, direct location messages, photo browsing, deliberate
+search, the People directory and manual linking remain available. The rule is reevaluated as
+calls, messages, contacts, account readiness or linked identities change.
+
 ### Suggestions
 
 - A suggestion proposes merging two persons whose identities are on different networks, share no
