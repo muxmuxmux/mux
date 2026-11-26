@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"most/core/sources/gmail"
 	"most/core/store"
 )
 
@@ -82,6 +83,82 @@ func TestSinkOTP(t *testing.T) {
 	}
 	if v := c.settingsView(); v["otp_codes"] != false || v["otp_auto_copy"] != true {
 		t.Errorf("settings view: %v", v)
+	}
+}
+
+func TestSinkOTPConfirmCachedHTML(t *testing.T) {
+	c, events := newBareCore(t)
+	ctx := c.ctx
+	const account = "gmail:fixture"
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "email", Network: "gmail"}); err != nil {
+		t.Fatal(err)
+	}
+	conversationID, _, err := c.Store.EnsureConversation(ctx, "gmail:fixture/thread", account, "email_thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const plain = "Your verification code:845201Use this to sign in within 10 minutes."
+	const htmlFormat = "<p>Your verification code:</p><p><b>CODE</b></p><p>Use this to sign in within 10 minutes.</p>"
+	for _, tt := range []struct {
+		name   string
+		html   string
+		notify bool
+		fresh  bool
+		want   bool
+	}{
+		{"fresh", strings.ReplaceAll(htmlFormat, "CODE", "845201"), true, true, true},
+		{"history", strings.ReplaceAll(htmlFormat, "CODE", "845201"), false, true, false},
+		{"expired", strings.ReplaceAll(htmlFormat, "CODE", "845201"), true, false, false},
+		{"disagreement", strings.ReplaceAll(htmlFormat, "CODE", "845206"), true, true, false},
+		{"hidden", strings.ReplaceAll(htmlFormat, "CODE", `<span style="display:none">845201</span>`), true, true, false},
+		{"cache missing", "", true, true, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			blobRef := ""
+			if tt.html != "" {
+				raw := "MIME-Version: 1.0\r\n" +
+					"Content-Type: multipart/alternative; boundary=fixture\r\n\r\n" +
+					"--fixture\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n" + plain +
+					"\r\n--fixture\r\nContent-Type: text/html; charset=utf-8\r\n\r\n" + tt.html +
+					"\r\n--fixture--\r\n"
+				blobRef, err = c.blobs.Put([]byte(raw))
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			payload, err := json.Marshal(gmail.Payload{Text: plain, Subject: "Sign in to Example",
+				From: gmail.Address{Addr: "noreply@example.com"}, HasHTML: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ts := time.Now()
+			if !tt.fresh {
+				ts = ts.Add(-20 * time.Minute)
+			}
+			item := &store.Item{AccountID: account, ConversationID: conversationID, NativeID: "fixture/" + tt.name,
+				Kind: "email", TS: ts.UnixMilli(), Payload: payload, BlobRef: blobRef}
+			if inserted, err := c.Store.InsertItem(ctx, item, false); err != nil || !inserted {
+				t.Fatalf("insert: %v %v", inserted, err)
+			}
+			(*sink)(c).ItemAdded(ctx, item, tt.notify)
+			all := events()
+			for i := len(all) - 1; i >= 0; i-- {
+				if all[i]["type"] != "item.added" {
+					continue
+				}
+				code, has := all[i]["otp"].(map[string]any)
+				if has != tt.want || (has && code["code"] != "845201") {
+					t.Fatalf("OTP: %v, want present = %v", code, tt.want)
+				}
+				break
+			}
+			if tt.name == "fresh" || tt.name == "history" {
+				explanation, err := c.explainOTP(ctx, item.ID)
+				if err != nil || explanation.Code == nil || explanation.Code.Value != "845201" {
+					t.Fatalf("cached source explanation missing: %v", err)
+				}
+			}
+		})
 	}
 }
 
