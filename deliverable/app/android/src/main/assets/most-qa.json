@@ -15,9 +15,16 @@
       "instructions": "Open the map and switch between enabled layers."
     },
     {
-      "id": "graph-expanded-default",
-      "description": "The Graph opens with expanded spacing by default.",
-      "destination": "graph"
+      "id": "graph-1000-person-default",
+      "description": "Graph starts with a limit of 1,000 people and restores that limit on reset.",
+      "destination": "graph",
+      "instructions": "Open Graph controls and check the Max people value."
+    },
+    {
+      "id": "graph-force-layout-performance",
+      "description": "Graph uses less work to lay out large networks.",
+      "destination": "graph",
+      "instructions": "Open a populated Graph, then pan and zoom while the layout settles."
     },
     {
       "id": "new-chat-plus",
@@ -33,9 +40,21 @@
     },
     {
       "id": "calendar-period-controls",
-      "description": "Calendar has clearer period controls and more room for short events.",
+      "description": "Calendar has clearer controls for changing the period.",
       "destination": "calendar",
-      "instructions": "Change the period and check the layout of a short event, if available."
+      "instructions": "Change the period and return to today."
+    },
+    {
+      "id": "calendar-short-event-title",
+      "description": "Short Calendar events have more room for their titles.",
+      "destination": "calendar",
+      "instructions": "Look for a short timed event in the Day or Week view."
+    },
+    {
+      "id": "calendar-new-event-plus",
+      "description": "The floating plus opens the Calendar event editor when a writable calendar is visible.",
+      "destination": "calendar",
+      "instructions": "Tap New event and close the editor without saving."
     }
   ]
 }
