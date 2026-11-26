@@ -203,30 +203,38 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     var raw by remember { mutableStateOf(false) }
     var reactionPicker by remember { mutableStateOf(false) }
     val hasMedia = album != null || (item.isPicture() || item.isVideo()) && item.blobRef.isNotBlank() && !item.redacted
+    val photoHandlesPress = album != null || hasMedia && item.isPicture()
+    val showMenu = { menu = true }
+    val messagePress = Modifier.combinedClickable(onClick = {}, onLongClickLabel = "Message actions", onLongClick = showMenu)
+    val captionItem = album?.captionItem ?: item
+    val cardUrl = actions.features.openUrl.takeIf { item.isCard() && !item.redacted && it.isNotBlank() }
+    val showDeleted = canRevealDeleted && item.redacted && item.hasDeletedContent && IncognitoState.privacy.keepDeletedMessages
     val shape = RoundedCornerShape(16.dp)
     Box {
         Column(
             (if (hasMedia) Modifier.width(260.dp)
                 else Modifier.sizeIn(minWidth = regularTextBubbleMinWidth(item), maxWidth = 300.dp)).clip(shape)
                 .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                .combinedClickable(onClick = {}, onLongClick = { menu = true }),
+                .then(if (photoHandlesPress) Modifier else messagePress),
         ) {
             item.reply?.takeIf { !item.redacted }?.let { ReplyQuote(it, mine) { actions.onQuoteTap(it.nativeId) } }
-            if (album != null) AlbumStack(api, album) else if (hasMedia) BubbleMedia(api, item)
+            if (album != null) AlbumStack(api, album, onLongClick = showMenu)
+            else if (hasMedia) BubbleMedia(api, item, onLongClick = showMenu.takeIf { photoHandlesPress })
             if (item.geoPoint() != null && !item.redacted) item.live?.let { LiveLocationBubble(api, item, it) } ?: LocationPreview(item)
             if (item.isEventFile()) EventFileCard(api, item)
             if (isVoiceNote(item) && !item.redacted && item.blobRef.isNotBlank()) VoiceNotePlayer(api, item)
             // An arrival's file stays in its folder, so it keeps the plain file chip (nearby-share.md).
             if (item.hasFileChip()) { if (item.isArrival()) FileChip(api, item) else DocumentCard(api, item) }
             if (item.isArrival() && !item.redacted) ArrivalActions(item)
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                BubbleText(item, hasMedia || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
-                if (canRevealDeleted && item.redacted && item.hasDeletedContent && IncognitoState.privacy.keepDeletedMessages) {
-                    DeletedMessageAction(api, item)
+            if (!photoHandlesPress || photoBubbleHasFooter(item, captionItem.caption()) || cardUrl != null || showDeleted) {
+                val footerPress = if (photoHandlesPress) Modifier.fillMaxWidth().then(messagePress) else Modifier
+                Column(footerPress.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    BubbleText(captionItem, hasMedia || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
+                    if (showDeleted) DeletedMessageAction(api, item)
+                    if (!item.redacted && !hasMedia) LinkPreviewCard(api, item, actions.features)
+                    if (cardUrl != null) CardLink(item, cardUrl)
+                    BubbleMeta(item)
                 }
-                if (!item.redacted && !hasMedia) LinkPreviewCard(api, item, actions.features)
-                if (item.isCard() && !item.redacted && actions.features.openUrl.isNotBlank()) CardLink(item, actions.features.openUrl)
-                BubbleMeta(item)
             }
         }
         MessageMenu(item, menu, actions, onDismiss = { menu = false }, onDelete = { menu = false; confirmDelete = true },
@@ -304,11 +312,16 @@ private fun ReplyQuote(reply: ReplyPreview, mine: Boolean, onTap: () -> Unit) {
     }
 }
 
+private fun Item.showsBubbleEdit(): Boolean = edited && !redacted
+
+internal fun photoBubbleHasFooter(item: Item, caption: String): Boolean =
+    caption.isNotBlank() || item.showsBubbleEdit() || messageDeliveryLabel(item) != null
+
 /** The bubble's foot shows edits and outgoing delivery. A swipe reveals the time. */
 @Composable
 internal fun BubbleMeta(item: Item) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val edited = item.edited && !item.redacted
+    val edited = item.showsBubbleEdit()
     val delivery = messageDeliveryLabel(item)
     if (!edited && delivery == null) return
     Row(verticalAlignment = Alignment.CenterVertically) {
