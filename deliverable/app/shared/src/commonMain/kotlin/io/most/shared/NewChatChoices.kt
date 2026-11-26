@@ -7,9 +7,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 internal enum class NewChatMode(val label: String) {
-    Group("New group"),
-    Blast("New broadcast"),
-    Conversation("New conversation"),
+    Conversation("Conversation"),
+    Group("Group"),
+    Blast("Blast"),
 }
 
 @Serializable
@@ -17,8 +17,13 @@ internal data class ChatPick(
     val id: Long,
     val title: String,
     val group: Boolean = false,
+    val email: String = "",
 ) {
-    val threadId: String get() = if (group) "c:$id" else "p:$id"
+    val threadId: String get() = when {
+        email.isNotBlank() -> "email:${email.lowercase()}"
+        group -> "c:$id"
+        else -> "p:$id"
+    }
 }
 
 internal fun automaticChatMode(picks: List<ChatPick>): NewChatMode =
@@ -26,6 +31,10 @@ internal fun automaticChatMode(picks: List<ChatPick>): NewChatMode =
 
 internal fun chatSelectionProblem(mode: NewChatMode, picks: List<ChatPick>): String? {
     if (picks.isEmpty()) return "Select people or an existing group."
+    if (picks.any { it.email.isNotBlank() }) {
+        return if (mode == NewChatMode.Conversation && picks.size == 1) null
+        else "Select one email recipient by itself in Conversation."
+    }
     return when (mode) {
         NewChatMode.Conversation -> if (picks.size == 1 && !picks.single().group) null else "Select exactly one person for a conversation."
         NewChatMode.Group -> if (picks.size >= 2 || picks.any { it.group }) null else "Select at least two people or an existing group."

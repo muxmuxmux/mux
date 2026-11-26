@@ -469,9 +469,26 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		return list, true, err
 
 	case "email.draft.set":
-		p, err := parse[StandaloneDraft](params)
+		p, err := parse[struct {
+			StandaloneDraft
+			ProfileID *string `json:"profile_id"`
+		}](params)
 		if err != nil {
 			return nil, true, err
+		}
+		if p.ProfileID != nil {
+			if err := c.checkEmailComposeAccount(*p.ProfileID, p.AccountID); err != nil {
+				return nil, true, err
+			}
+			if p.ID != "" {
+				current, err := c.findStandalone(p.ID)
+				if err != nil {
+					return nil, true, err
+				}
+				if current.AccountID != p.AccountID {
+					return nil, true, errors.New("the draft belongs to another email account")
+				}
+			}
 		}
 		d, err := c.setStandalone(&StandaloneDraft{ID: p.ID, AccountID: p.AccountID, To: p.To, Cc: p.Cc, Subject: p.Subject, Body: p.Body})
 		return d, true, err
@@ -524,6 +541,7 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			ReplyToItemID int64    `json:"reply_to_item_id"`
 			ReplyAll      bool     `json:"reply_all"`
 			DraftID       string   `json:"draft_id"`
+			ProfileID     *string  `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, true, err
@@ -546,7 +564,11 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			return nil, true, errors.New("add a recipient")
 		}
 		accountID := p.AccountID
-		if accountID == "" {
+		if p.ProfileID != nil {
+			if err := c.checkEmailComposeAccount(*p.ProfileID, accountID); err != nil {
+				return nil, true, err
+			}
+		} else if accountID == "" {
 			accountID = c.defaultEmailAccount(p.To[0])
 		}
 		acc := c.gmailByID(accountID)
@@ -568,6 +590,17 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 			}
 		}
 		return it, true, err
+
+	case "email.compose_options":
+		p, err := parse[struct {
+			Address   string `json:"address"`
+			ProfileID string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		out, err := c.emailComposeOptions(p.Address, p.ProfileID)
+		return out, true, err
 
 	case "email.addresses":
 		p, err := parse[struct {
@@ -822,28 +855,27 @@ func (c *Core) connectedGmail() []emailAccountInfo {
 // defaultEmailAccount picks the sending account for an address (email.md, Sending account): the one
 // the user last sent to it from, else the primary account.
 func (c *Core) defaultEmailAccount(address string) string {
-	connected := c.connectedGmail()
+	return c.defaultEmailAccountFrom(address, c.connectedGmail())
+}
+
+func (c *Core) defaultEmailAccountFrom(address string, connected []emailAccountInfo) string {
 	if len(connected) == 0 {
 		return ""
 	}
-	rows, err := c.Store.DB.QueryContext(c.ctx, `
+	args := []any{gmail.Network, outlook.Network, people.NormalizeEmail(address)}
+	for _, a := range connected {
+		args = append(args, a.ID)
+	}
+	var id string
+	err := c.reads.DB.QueryRowContext(c.ctx, `
 		SELECT it.account_id FROM most_item it
 		JOIN most_item_identity ii ON ii.item_id = it.id AND ii.role IN ('to', 'cc')
 		JOIN most_identity i ON i.id = ii.identity_id
 		WHERE it.kind = 'email' AND it.from_me = 1 AND i.network IN (?, ?) AND i.native_id = ?
-		ORDER BY it.ts DESC LIMIT 20`, gmail.Network, outlook.Network, people.NormalizeEmail(address))
+		AND it.account_id IN (?`+strings.Repeat(",?", len(connected)-1)+`)
+		ORDER BY it.ts DESC, it.id DESC LIMIT 1`, args...).Scan(&id)
 	if err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var id string
-			if rows.Scan(&id) == nil {
-				for _, a := range connected {
-					if a.ID == id {
-						return id
-					}
-				}
-			}
-		}
+		return id
 	}
 	return connected[0].ID
 }
@@ -878,7 +910,7 @@ func (c *Core) personEmailAddresses(personID int64) ([]emailAddress, error) {
 	connected := c.connectedGmail()
 	out := []emailAddress{}
 	for _, a := range addrs {
-		e := emailAddress{Address: a, Accounts: connected, DefaultAccountID: c.defaultEmailAccount(a)}
+		e := emailAddress{Address: a, Accounts: connected, DefaultAccountID: c.defaultEmailAccountFrom(a, connected)}
 		for _, acc := range connected {
 			if acc.ID == e.DefaultAccountID {
 				e.DefaultAccount = acc.Address

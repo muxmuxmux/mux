@@ -199,6 +199,9 @@ It also offers the actions the hub, person view and merge screens need:
 - email sending (see [email.md](email.md)): composing an email, either new (account, recipients,
   subject, body) or as a Reply or Reply all to one email item, and a person's email addresses, each
   with its default sending account and the accounts it can be sent from
+  The typed-address composer can resolve a single bare email address locally, return an
+  unambiguous visible contact and eligible sending accounts for the active profile, and pass that
+  profile to the new-email send operation to recheck eligibility.
 - email actions (see [email.md](email.md#actions)): one action (delete, archive, move to Inbox,
   read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
   item, and the labels of an email account

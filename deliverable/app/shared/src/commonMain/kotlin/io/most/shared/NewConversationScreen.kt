@@ -5,11 +5,14 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -73,13 +76,18 @@ internal fun NewConversationScreen(
     var groupName by rememberSaveable { mutableStateOf("") }
     var blastName by rememberSaveable { mutableStateOf("") }
     var showInfo by remember { mutableStateOf(false) }
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     val mode = explicitMode?.let { NewChatMode.valueOf(it) } ?: automaticChatMode(picks)
     val problem = chatSelectionProblem(mode, picks)
 
     if (setup && problem == null) {
         val back = { setup = false }
         when (mode) {
-            NewChatMode.Conversation -> ConversationSetup(api, picks.single(), back, onOpenConversation, onOpenPerson)
+            NewChatMode.Conversation -> {
+                val pick = picks.single()
+                if (pick.email.isNotBlank()) TypedEmailSetup(api, pick.email, profileId, back)
+                else ConversationSetup(api, pick, back, onOpenConversation, onOpenPerson)
+            }
             NewChatMode.Group -> GroupSetup(api, picks, groupName, { groupName = it }, back, onOpenConversation, onSwitchToBlast = {
                 explicitMode = NewChatMode.Blast.name
             })
@@ -93,6 +101,7 @@ internal fun NewConversationScreen(
         picks = picks,
         mode = mode,
         query = query,
+        profileId = profileId,
         problem = problem,
         onBack = onBack,
         onQuery = { query = it },
@@ -118,6 +127,7 @@ private fun ChatPicker(
     picks: List<ChatPick>,
     mode: NewChatMode,
     query: String,
+    profileId: String,
     problem: String?,
     onBack: () -> Unit,
     onQuery: (String) -> Unit,
@@ -130,6 +140,11 @@ private fun ChatPicker(
     var groups by remember(api) { mutableStateOf<List<Thread>?>(null) }
     var peopleError by remember(api, query) { mutableStateOf<String?>(null) }
     var groupsError by remember(api) { mutableStateOf<String?>(null) }
+    val emailQuery = query.trim()
+    val accounts = LocalAccounts.current
+    var email by remember(api, emailQuery, profileId, accounts) { mutableStateOf<EmailAddressOption?>(null) }
+    var emailPending by remember(api, emailQuery, profileId, accounts) { mutableStateOf('@' in emailQuery) }
+    var emailError by remember(api, emailQuery, profileId, accounts) { mutableStateOf(false) }
     LaunchedEffect(api) {
         try { api.triggerDirectory("new_conversation") } catch (e: Exception) { e.rethrowCancellation() }
     }
@@ -151,6 +166,17 @@ private fun ChatPicker(
             peopleError = "Couldn’t load people."
         }
     }
+    LaunchedEffect(api, emailQuery, profileId, accounts) {
+        if ('@' !in emailQuery) return@LaunchedEffect
+        delay(220)
+        try {
+            email = api.emailComposeOptions(emailQuery, profileId)
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            emailError = true
+        }
+        emailPending = false
+    }
     val matchingGroups = groups.orEmpty().filter { it.title.contains(query.trim(), ignoreCase = true) }
     val selected = picks.mapTo(HashSet()) { it.threadId }
 
@@ -158,7 +184,7 @@ private fun ChatPicker(
         NewChatModes(mode, onMode, onInfo)
         OutlinedTextField(
             value = query, onValueChange = onQuery, singleLine = true,
-            placeholder = { Text("Search people and groups") },
+            placeholder = { Text("Search people, groups, or email") },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         )
         if (picks.isNotEmpty()) {
@@ -180,12 +206,32 @@ private fun ChatPicker(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 76.dp)) {
+            email?.let { target ->
+                val pick = ChatPick(0, target.address, email = target.address)
+                val checked = pick.threadId in selected
+                val network = accounts.firstOrNull { it.id == target.defaultAccountId }?.network
+                item(key = pick.threadId) {
+                    SectionLabel("Email")
+                    val description = when {
+                        !target.canCompose -> NoEmailAccount
+                        target.contactName.isNotBlank() -> target.address
+                        else -> "New email"
+                    }
+                    ChatPickRow(
+                        api, target.contactName.ifBlank { target.address }, target.contactAvatar,
+                        listOfNotNull(network), checked, { onToggle(pick) },
+                        description = description, enabled = target.canCompose || checked,
+                    )
+                    HorizontalDivider(thickness = 0.5.dp)
+                }
+            }
+            if (emailError) item { PickerReason("Couldn’t check email options.", error = true) }
             peopleError?.let { message -> item { PickerReason(message) } }
             groupsError?.let { message -> item { PickerReason(message) } }
-            if (people.isNullOrEmpty() && matchingGroups.isEmpty()) {
+            if (email == null && !emailError && people.isNullOrEmpty() && matchingGroups.isEmpty()) {
                 item {
                     when {
-                        people == null && peopleError == null || groups == null && groupsError == null -> PickerReason("Loading…")
+                        emailPending || people == null && peopleError == null || groups == null && groupsError == null -> PickerReason("Loading…")
                         peopleError == null && groupsError == null -> PickerReason("No people or groups found.")
                     }
                 }
@@ -210,7 +256,8 @@ private fun ChatPicker(
 @Composable
 private fun NewChatModes(mode: NewChatMode, onMode: (NewChatMode) -> Unit, onInfo: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 12.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 12.dp, vertical = 4.dp)
+            .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -223,7 +270,8 @@ private fun NewChatModes(mode: NewChatMode, onMode: (NewChatMode) -> Unit, onInf
                 NewChatMode.Conversation -> Glyphs.Compose
             }
             Surface(
-                modifier = Modifier.weight(1f).selectable(selected, role = Role.RadioButton, onClick = { onMode(choice) }),
+                modifier = Modifier.weight(1f).fillMaxHeight()
+                    .selectable(selected, role = Role.RadioButton, onClick = { onMode(choice) }),
                 shape = shape,
                 color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                 border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -231,10 +279,10 @@ private fun NewChatModes(mode: NewChatMode, onMode: (NewChatMode) -> Unit, onInf
                 Column(
                     Modifier.padding(horizontal = 3.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
                 ) {
                     Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(choice.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2)
+                    Text(choice.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
                 }
             }
         }
@@ -250,19 +298,23 @@ internal fun NewGroupContactRow(p: PersonSummary, api: Api, checked: Boolean, on
 }
 
 @Composable
-private fun ChatPickRow(api: Api, name: String, avatar: String, networks: List<String>, checked: Boolean, onToggle: () -> Unit) {
+private fun ChatPickRow(
+    api: Api, name: String, avatar: String, networks: List<String>, checked: Boolean, onToggle: () -> Unit,
+    description: String? = null, enabled: Boolean = true,
+) {
     Row(
-        Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = { onToggle() })
+        Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
             .padding(start = 12.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(name, networks.firstOrNull().orEmpty(), avatar, api, size = 40)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, fontWeight = FontWeight.Medium, maxLines = if (description == null) 1 else 2, overflow = TextOverflow.Ellipsis)
+            description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             NetworkBadges(networks)
         }
-        Checkbox(checked = checked, onCheckedChange = null)
+        Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

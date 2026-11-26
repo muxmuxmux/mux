@@ -9,8 +9,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class NewChatPickerTest {
     private val alice = ChatPick(1, "Alice Example")
@@ -19,6 +21,7 @@ class NewChatPickerTest {
 
     @Test
     fun automaticModeFollowsTheAudienceWhileExplicitModesHaveTheirOwnValidity() {
+        assertEquals(listOf("Conversation", "Group", "Blast"), NewChatMode.entries.map { it.label })
         assertNotNull(chatSelectionProblem(automaticChatMode(emptyList()), emptyList()))
         assertEquals(NewChatMode.Conversation, automaticChatMode(listOf(alice)))
         assertEquals(NewChatMode.Group, automaticChatMode(listOf(alice, bob)))
@@ -28,6 +31,35 @@ class NewChatPickerTest {
         assertNotNull(chatSelectionProblem(NewChatMode.Group, listOf(alice)))
         assertNull(chatSelectionProblem(NewChatMode.Group, listOf(group)))
         assertNull(chatSelectionProblem(NewChatMode.Blast, listOf(alice)))
+    }
+
+    @Test
+    fun typedEmailIsAConversationRecipientOnly() {
+        val email = ChatPick(0, "Alice+News@Example.com", email = "Alice+News@Example.com")
+        assertEquals(NewChatMode.Conversation, automaticChatMode(listOf(email)))
+        assertNull(chatSelectionProblem(NewChatMode.Conversation, listOf(email)))
+        assertNotNull(chatSelectionProblem(NewChatMode.Group, listOf(email)))
+        assertNotNull(chatSelectionProblem(NewChatMode.Blast, listOf(email)))
+        assertNotNull(chatSelectionProblem(NewChatMode.Conversation, listOf(alice, email)))
+        assertNotNull(chatSelectionProblem(automaticChatMode(listOf(group, email)), listOf(group, email)))
+        assertEquals("email:alice+news@example.com", email.threadId)
+    }
+
+    @Test
+    fun typedEmailLookupOnlyReadsTheExactRecipientAndProfileOptions() = runTest {
+        val calls = mutableListOf<Pair<String, JsonObject>>()
+        val api = fakeApi(calls) {
+            """{"address":"Alice+News@Example.com","contact_name":"Alice","default_account_id":"outlook:work","accounts":[{"id":"outlook:work","address":"work@example.com"}]}"""
+        }
+        val result = assertNotNull(api.emailComposeOptions("Alice+News@Example.com", "work"))
+        assertEquals("Alice+News@Example.com", result.address)
+        assertEquals("Alice", result.contactName)
+        assertEquals("outlook:work", result.defaultAccountId)
+        assertTrue(result.canCompose)
+        assertFalse(result.copy(accounts = emptyList()).canCompose)
+        assertEquals("email.compose_options", calls.single().first)
+        assertEquals(JsonPrimitive("Alice+News@Example.com"), calls.single().second["address"])
+        assertEquals(JsonPrimitive("work"), calls.single().second["profile_id"])
     }
 
     @Test
