@@ -106,6 +106,54 @@ func TestStoriesAndStatuses(t *testing.T) {
 	}
 }
 
+func TestWhatsAppStoryMediaLifetimeAndAccount(t *testing.T) {
+	f := newFixture(t)
+	personID := f.person("Alice", "engaged", "whatsapp/alice")
+	f.on()
+	sender, _, err := f.st.EnsureIdentity(f.ctx, "whatsapp", "alice", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range []string{"whatsapp:first", "whatsapp:second"} {
+		if err := f.st.UpsertAccount(f.ctx, &store.Account{ID: account, Kind: "chat", Network: "whatsapp"}); err != nil {
+			t.Fatal(err)
+		}
+		conversation, _, err := f.st.EnsureConversation(f.ctx, account+"-fixture-status", account, store.KindStoryFeed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := "$" + account
+		item := &store.Item{AccountID: account, ConversationID: conversation, Kind: store.KindPending,
+			NativeID: id, TS: f.now.Add(-23 * time.Hour).UnixMilli(), SenderIdentityID: &sender}
+		if _, err := f.st.InsertItem(f.ctx, item, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.st.ResolvePending(f.ctx, id, store.KindStory, "m.room.message", "Fictional photo",
+			json.RawMessage(`{"msgtype":"m.image","body":"Fictional photo"}`), account+"-blob", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	visible, err := f.g.PersonStories(f.ctx, personID)
+	if err != nil || len(visible) != 2 || visible[0].BlobRef == "" || visible[1].BlobRef == "" {
+		t.Fatalf("resolved media did not reach the viewer: %+v %v", visible, err)
+	}
+	if err := f.st.DeleteAccountData(f.ctx, "whatsapp:first"); err != nil {
+		t.Fatal(err)
+	}
+	visible, err = f.g.PersonStories(f.ctx, personID)
+	if err != nil || len(visible) != 1 || visible[0].BlobRef != "whatsapp:second-blob" {
+		t.Fatalf("incorrect media after removing one receiving account: %+v %v", visible, err)
+	}
+	if _, err := f.g.SeenTargetOf(f.ctx, "wa:$whatsapp:first"); err == nil {
+		t.Fatal("removed account still has a receipt target")
+	}
+	f.now = f.now.Add(time.Hour)
+	visible, err = f.g.PersonStories(f.ctx, personID)
+	if err != nil || len(visible) != 0 {
+		t.Fatalf("late media extended the original expiry: %+v %v", visible, err)
+	}
+}
+
 // TestTelegramBirthdays: a Telegram birthday reaches the birthday card and the notification.
 func TestTelegramBirthdays(t *testing.T) {
 	f := newFixture(t)

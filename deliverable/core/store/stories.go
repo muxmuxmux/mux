@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 )
 
 // KindStoryFeed is a private bridge portal that supplies ephemeral stories, with no chat thread.
@@ -54,10 +55,17 @@ func (s *Store) RecordProfileAbout(ctx context.Context, accountID, network strin
 	return n > 0, err
 }
 
+type ProfileAboutValue struct {
+	Text        string `json:"text"`
+	RemainingMS int64  `json:"remaining_ms,omitempty"`
+}
+
+const whatsappAboutFreshness = 24 * time.Hour
+
 // ProfileAbout returns a provider field already received on this device. For an exact chat only the
 // receiving account and a verified one-to-one participant qualify. A merged person follows the
 // newest update from its current identities, including a cleared value.
-func (s *Store) ProfileAbout(ctx context.Context, personID, conversationID int64) (string, error) {
+func (s *Store) ProfileAbout(ctx context.Context, personID, conversationID, nowMS int64) (ProfileAboutValue, error) {
 	var where string
 	var arg int64
 	switch {
@@ -68,13 +76,25 @@ func (s *Store) ProfileAbout(ctx context.Context, personID, conversationID int64
 	case personID > 0:
 		where, arg = `EXISTS (SELECT 1 FROM most_person_identity pi WHERE pi.person_id = ? AND pi.identity_id = b.identity_id)`, personID
 	default:
-		return "", nil
+		return ProfileAboutValue{}, nil
 	}
-	var body string
-	err := s.DB.QueryRowContext(ctx, `SELECT b.body FROM most_profile_about b WHERE `+where+
-		` ORDER BY b.updated_ts DESC, b.account_id, b.identity_id LIMIT 1`, arg).Scan(&body)
+	var value ProfileAboutValue
+	var network string
+	var updatedMS int64
+	err := s.DB.QueryRowContext(ctx, `SELECT b.body, i.network, b.updated_ts FROM most_profile_about b
+  JOIN most_identity i ON i.id = b.identity_id WHERE `+where+
+		` ORDER BY b.updated_ts DESC, b.account_id, b.identity_id LIMIT 1`, arg).Scan(&value.Text, &network, &updatedMS)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
+		return ProfileAboutValue{}, nil
 	}
-	return body, err
+	if err != nil {
+		return ProfileAboutValue{}, err
+	}
+	if network == "whatsapp" && value.Text != "" {
+		if updatedMS > nowMS || nowMS-updatedMS >= whatsappAboutFreshness.Milliseconds() {
+			return ProfileAboutValue{}, nil
+		}
+		value.RemainingMS = whatsappAboutFreshness.Milliseconds() - (nowMS - updatedMS)
+	}
+	return value, nil
 }
