@@ -10,6 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.service.notification.StatusBarNotification
 import android.provider.Settings
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -88,6 +91,9 @@ object Notifications {
     const val ACTION_REPLY = "io.most.app.REPLY"
     const val ACTION_MARK_READ = "io.most.app.MARK_READ"
     private const val MAX_LINES = 7
+    private const val EXTRA_STACK_TITLE = "io.most.app.STACK_TITLE"
+    private const val EXTRA_STACK_PROFILE_LABEL = "io.most.app.STACK_PROFILE_LABEL"
+    private const val EXTRA_STACK_POST = "io.most.app.STACK_POST"
     private const val EXTRA_HELD_SUMMARY = "io.most.app.HELD_SUMMARY"
     private const val AVATAR_PX = 128
     /** Every network's channel exists from the start, so its notification settings open before its first message. */
@@ -348,50 +354,29 @@ object Notifications {
                 categoriesByConversation.remove(id)
             }
         }
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val active = runCatching { manager.activeNotifications.toList() }.getOrDefault(emptyList())
-        val changedGroups = mutableSetOf<String>()
-        val removed = mutableSetOf<String>()
-        for (posted in active) {
-            val n = posted.notification
-            val summary = n.extras?.getString(EXTRA_HELD_SUMMARY)?.let { stored ->
-                runCatching { MostJson.parseToJsonElement(stored) as? JsonObject }.getOrNull()
+        synchronized(stackLock) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            val disabledPosts = pendingStackPosts.filterValues { !settings.allows(it.category) }.keys
+            for (id in disabledPosts) {
+                manager.cancel(id)
+                pendingStackPosts.remove(id)
             }
-            if (summary != null) {
-                onProfileSummary(context, summary, refresh = true)
-            } else if (!settings.allows(NotificationCategoryPolicy.of(n))) {
-                n.group?.takeIf { it.startsWith(GROUP_KEY) }?.let { changedGroups.add(it) }
-                removed += posted.key
-                manager.cancel(posted.tag, posted.id)
-            }
-        }
-        if (changedGroups.isEmpty()) return
-        val remaining = active.filter { it.key !in removed && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
-            .groupBy { it.notification.group }
-        for (posted in active) {
-            val n = posted.notification
-            if (n.group?.let(changedGroups::contains) == true && n.flags and Notification.FLAG_GROUP_SUMMARY != 0) {
-                val children = remaining[n.group].orEmpty()
-                if (children.isEmpty()) {
+            val active = runCatching { manager.activeNotifications.toList() }.getOrNull() ?: return
+            val removed = mutableSetOf<String>()
+            for (posted in active) {
+                val n = posted.notification
+                val summary = n.extras?.getString(EXTRA_HELD_SUMMARY)?.let { stored ->
+                    runCatching { MostJson.parseToJsonElement(stored) as? JsonObject }.getOrNull()
+                }
+                if (summary != null) {
+                    onProfileSummary(context, summary, refresh = true)
+                } else if (!settings.allows(NotificationCategoryPolicy.of(n))) {
+                    removed += posted.key
                     manager.cancel(posted.tag, posted.id)
-                } else {
-                    // Android cancels every child when its group summary is canceled. Update
-                    // the same summary silently from the remaining system notifications.
-                    runCatching {
-                        val inbox = Notification.InboxStyle()
-                        children.sortedByDescending { it.postTime }.take(6).forEach { child ->
-                            child.notification.extras?.getCharSequence(Notification.EXTRA_TITLE)?.let(inbox::addLine)
-                        }
-                        val updated = Notification.Builder.recoverBuilder(context, n)
-                            .setStyle(inbox)
-                            .setContentTitle("${children.size} conversations")
-                            .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
-                            .setOnlyAlertOnce(true)
-                            .build()
-                        manager.notify(posted.tag, posted.id, updated)
-                    }
                 }
             }
+            updateStacks(context, manager, active.filter { it.key !in removed }, settings)
+            scheduleStackUpdate(context)
         }
     }
 
@@ -503,10 +488,9 @@ object Notifications {
         val active = manager.activeNotifications.map { it.id }.toSet()
         for ((id, empty) in changed) {
             val notification = notificationId(id)
-            if (empty) manager.cancel(notification)
+            if (empty) cancelChild(context, id)
             else if (notification in active) post(context, id, alert = false, silent = true)
         }
-        postSummary(context)
     }
 
     fun onConversationChanged(context: Context, evt: JsonObject) {
@@ -518,13 +502,12 @@ object Notifications {
 
     /** Read here or on another device: the notification goes away. */
     fun dismiss(context: Context, conversationId: Long) {
-        val removed = synchronized(this) {
+        synchronized(this) {
             keepOnNextRead.remove(conversationId); heldLines.remove(conversationId); replySpecs.remove(conversationId)
             categoriesByConversation.remove(conversationId)
-            history.remove(conversationId) != null
+            history.remove(conversationId)
         }
-        NotificationManagerCompat.from(context).cancel(notificationId(conversationId))
-        if (removed) postSummary(context)
+        cancelChild(context, conversationId)
     }
 
     fun addOwnReply(context: Context, conversationId: Long, text: String) {
@@ -904,8 +887,14 @@ object Notifications {
             .setSubText(profile.headerBadge.ifBlank { null })
             .setGroup(profile.groupKey(GROUP_KEY))
             .build()
+        val stackPost = newTap()
         val n = NotificationCompat.Builder(context, channel)
             .noticeCategory(category)
+            .addExtras(Bundle().apply {
+                putString(EXTRA_STACK_TITLE, blast?.name ?: emailText?.title ?: conv.title)
+                putString(EXTRA_STACK_PROFILE_LABEL, profile.headerBadge)
+                putString(EXTRA_STACK_POST, stackPost)
+            })
             .setSmallIcon(NotificationIcons.smallIcon(conv.network))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
@@ -938,58 +927,166 @@ object Notifications {
                 }
             }
             .build()
-        try {
-            if (NotificationCategoryPolicy.allows(category)) {
-                NotificationManagerCompat.from(context).notify(notificationId(conversationId), n)
+        synchronized(stackLock) {
+            try {
+                if (NotificationCategoryPolicy.allows(category)) {
+                    val id = notificationId(conversationId)
+                    NotificationManagerCompat.from(context).notify(id, n)
+                    if (channelAllowsStack(nm, channel)) {
+                        pendingStackPosts[id] = PendingStackPost(profile.groupKey(GROUP_KEY), stackPost, category)
+                    }
+                    scheduleStackUpdate(context)
+                }
+            } catch (e: SecurityException) {
+                // Permission revoked between the check and the post.
             }
-        } catch (e: SecurityException) {
-            // Permission revoked between the check and the post.
         }
-        postSummary(context)
     }
 
-    /** The group summaries, one per profile: shown while its conversations have notifications. */
-    private fun postSummary(context: Context) {
-        val active = synchronized(this) {
-            history.keys.filter { NotificationCategoryPolicy.allows(categoriesByConversation[it]) }.mapNotNull { conversations[it] }
-        }
-        val byProfile = active.groupBy { profileFor(it) }
-        val nmc = NotificationManagerCompat.from(context)
-        synchronized(summaries) {
-            for (gone in summaries - byProfile.keys) nmc.cancel(summaryId(gone))
-            summaries.retainAll(byProfile.keys)
-        }
-        if (byProfile.isEmpty() || !canPost(context)) return
-        val nm = context.getSystemService(NotificationManager::class.java)
-        for ((profile, convs) in byProfile) {
-            val inbox = NotificationCompat.InboxStyle()
-            convs.sortedByDescending { it.lastActivityTs }.take(6).forEach { inbox.addLine(it.title) }
-            val summary = NotificationCompat.Builder(context, ensureChannel(nm, convs.first().network, profile))
+    private data class PendingStackPost(val group: String, val token: String, val category: NoticeCategory?)
+    private val stackLock = Any()
+    private val pendingStackPosts = HashMap<Int, PendingStackPost>()
+    private val stackHandler = Handler(Looper.getMainLooper())
+    private var stackUpdateScheduled = false
+
+    private fun cancelChild(context: Context, conversationId: Long) = synchronized(stackLock) {
+        val id = notificationId(conversationId)
+        NotificationManagerCompat.from(context).cancel(id)
+        pendingStackPosts.remove(id)
+        scheduleStackUpdate(context)
+    }
+
+    /** Android posts asynchronously. Coalesce events before reading back the children. */
+    private fun scheduleStackUpdate(context: Context, retry: Boolean = true) {
+        if (stackUpdateScheduled) return
+        stackUpdateScheduled = true
+        val app = context.applicationContext
+        stackHandler.postDelayed({
+            val settings = NotificationCategoryPolicy.current()
+            synchronized(stackLock) {
+                stackUpdateScheduled = false
+                val manager = app.getSystemService(NotificationManager::class.java)
+                val active = runCatching { manager.activeNotifications.toList() }.getOrNull()
+                if (active != null) updateStacks(app, manager, active, settings)
+                if (retry && pendingStackPosts.isNotEmpty()) scheduleStackUpdate(app, retry = false)
+            }
+        }, 250)
+    }
+
+    private fun isConversationChild(posted: StatusBarNotification): Boolean =
+        isStackConversation(posted.id, posted.tag, posted.notification.shortcutId,
+            posted.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0)
+
+    private fun channelAllowsStack(manager: NotificationManager, id: String): Boolean {
+        val channel = manager.getNotificationChannel(id) ?: return false
+        return channel.importance != NotificationManager.IMPORTANCE_NONE &&
+            channel.group?.let { manager.getNotificationChannelGroup(it)?.isBlocked } != true
+    }
+
+    /** Update a summary under the same Android key and group. Canceling it can cancel its children. */
+    private fun updateStacks(
+        context: Context,
+        manager: NotificationManager,
+        active: List<StatusBarNotification>,
+        settings: NotificationCategories?,
+    ) {
+        if (!canPost(context)) return
+        for ((group, records) in active.groupBy { it.notification.group }) {
+            val profileId = messageStackProfile(group, GROUP_KEY) ?: continue
+            val groupKey = requireNotNull(group)
+            val summaryTag = "message_stack:$groupKey"
+            val existing = records.firstOrNull {
+                it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0 &&
+                    (it.tag == summaryTag && it.id == SUMMARY_ID ||
+                        it.tag == null && it.id == summaryId(NotificationProfile(profileId)))
+            }
+            val groupedChildren = records.filter { it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+            val conversations = groupedChildren.filter(::isConversationChild)
+            for (child in conversations) {
+                val pending = pendingStackPosts[child.id] ?: continue
+                if (pending.token == child.notification.extras?.getString(EXTRA_STACK_POST)) {
+                    pendingStackPosts.remove(child.id)
+                }
+            }
+            val allowed = conversations.filter {
+                it.id !in pendingStackPosts &&
+                    NotificationCategoryPolicy.of(it.notification).let { category ->
+                        category == null || settings?.allows(category) == true
+                    } &&
+                    channelAllowsStack(manager, it.notification.channelId)
+            }.sortedByDescending { it.postTime }
+            if (allowed.isEmpty()) {
+                if (existing == null) continue
+                // Unknown children and in-flight posts also protect the group from cancellation.
+                val hasChildren = groupedChildren.isNotEmpty() || active.any {
+                    it.groupKey == existing.groupKey && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+                }
+                if (canRemoveStackSummary(hasChildren, pendingStackPosts.values.any { it.group == groupKey })) {
+                    manager.cancel(existing.tag, existing.id)
+                    continue
+                }
+            }
+            val firstChild = allowed.firstOrNull()?.notification
+            val channel = firstChild?.channelId ?: existing?.notification?.channelId ?: continue
+            val profileLabel = if (profileId.isEmpty()) {
+                firstChild?.extras?.getString(EXTRA_STACK_PROFILE_LABEL)
+            } else {
+                manager.getNotificationChannelGroup("profile_$profileId")?.name
+            }
+            val content = conversationSummary(allowed.map { child ->
+                val n = child.notification
+                val extras = n.extras
+                val knownPolicy = extras?.containsKey(EXTRA_STACK_POST) == true || NotificationCategoryPolicy.of(n) != null
+                val canMirror = knownPolicy && n.visibility == Notification.VISIBILITY_PRIVATE && n.publicVersion != null
+                val title = if (canMirror) {
+                    extras?.getString(EXTRA_STACK_TITLE)
+                        ?: extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+                } else null
+                val preview = if (canMirror && allowed.size == 1) {
+                    NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
+                        ?.messages?.lastOrNull()?.text?.toString()
+                        ?: extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+                } else null
+                StackConversation(title, preview, n.channelId, n.contentIntent.takeIf { canMirror })
+            })
+            val open = content.destination ?: PendingIntent.getActivity(context, SUMMARY_ID + 3,
+                hubIntent(context, profileId.ifEmpty { io.most.shared.GlobalProfileId }),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val public = NotificationCompat.Builder(context, channel)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("${convs.size} conversations")
-                .setSubText(profile.headerBadge.ifBlank { null })
-                .setStyle(inbox)
-                .setGroup(profile.groupKey(GROUP_KEY))
+                .setContentTitle(content.publicTitle)
+                .build()
+            val summary = NotificationCompat.Builder(context, channel)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(content.title)
+                .setContentText(content.preview)
+                .setSubText(profileLabel?.takeIf { it.isNotBlank() })
+                .apply {
+                    if (content.preview != null) {
+                        setStyle(NotificationCompat.BigTextStyle().bigText(content.preview))
+                    } else if (content.lines.isNotEmpty()) {
+                        val inbox = NotificationCompat.InboxStyle()
+                        content.lines.forEach { inbox.addLine(it) }
+                        setStyle(inbox)
+                    }
+                }
+                .setGroup(groupKey)
                 .setGroupSummary(true)
                 .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
                 .setOnlyAlertOnce(true)
-                .setAutoCancel(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(public)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                // The group summary opens the hub in the group's profile.
-                .setContentIntent(PendingIntent.getActivity(context, summaryId(profile) + 3,
-                    hubIntent(context, profile.id.ifEmpty { io.most.shared.GlobalProfileId }),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                .setContentIntent(open)
                 .build()
             try {
-                nmc.notify(summaryId(profile), summary)
-                synchronized(summaries) { summaries += profile }
+                if (existing == null) manager.notify(summaryTag, SUMMARY_ID, summary)
+                else manager.notify(existing.tag, existing.id, summary)
             } catch (e: SecurityException) {
+                // Permission revoked between the check and the post.
             }
         }
     }
-
-    private val summaries = HashSet<NotificationProfile>()
 
     private fun summaryId(profile: NotificationProfile) = if (profile.id.isEmpty()) SUMMARY_ID else SUMMARY_ID + 100_000 + (profile.id.hashCode() and 0xffff)
 

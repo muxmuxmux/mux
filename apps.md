@@ -202,8 +202,12 @@ The checklist shows only feature checks. An empty, absent or unreadable manifest
     channel, "<Profile> messages". Its notifications post there, so Android's settings can turn a
     whole profile off or give it its own sound. Renaming a profile renames them; deleting it deletes
     them. Global keeps the per-source channels above.
-  - Each custom profile's notifications stack under their own **summary**, titled with the profile's
-    name; Global's stack as before.
+  - Each custom profile's notifications stack under their own **summary**, with the profile in the
+    header. Global has its own stack. The stack summary follows the conversation notifications
+    Android reports for that group. With one conversation, it shows the child's title and available
+    text and opens the same chat or Blast. With several, it shows the conversation count and opens
+    the profile's hub. The lock-screen version hides conversation titles and text when Android
+    hides sensitive content.
   - The small icon stays the network's glyph. The header text names the profile before the network
     ("Work · WhatsApp"), and the notification's accent colour is the profile's colour. **[unverified
     on One UI]** whether Samsung shows the accent colour for conversation notifications; the header
