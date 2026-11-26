@@ -97,7 +97,9 @@ It also offers the actions the hub, person view and merge screens need:
   how it is delivered (loud, silent, held or not at all) and which profile owns it, and the core
   pushes each summary it announces
 - the contact profile (see [views.md](views.md#contact-profile)): the person of an identity, the
-  person's shared groups, and the person's All activity timeline
+  person's shared groups, and the person's All activity timeline. The `person.avatars_changed`
+  event lists the canonical `person_ids` whose resolved pictures changed. Read their current
+  projections to refresh a visible view.
 - reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with
   whether it can be used and why not, and each identity's provenance
 - conversation creation: `chat.group_options` takes `person_ids` and `group_ids` and returns the

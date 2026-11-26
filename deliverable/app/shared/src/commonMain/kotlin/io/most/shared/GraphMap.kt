@@ -185,8 +185,7 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
     photos: List<GPhotosMapCell> = emptyList(), exactHomes: Boolean = true,
     onPhotos: (List<GPhotosMapCell>) -> Unit = {}) {
     val services = rememberDeviceServices()
-    val faces = remember { mutableStateMapOf<Long, ImageBitmap>() }
-    val faceAsked = remember { HashSet<Long>() }
+    val faces = remember(api) { mutableStateMapOf<String, ImageBitmap?>() }
     val thumbs = remember { mutableStateMapOf<String, ImageBitmap>() }
     val thumbAsked = remember { HashSet<String>() }
     val measurer = rememberTextMeasurer(cacheSize = 128)
@@ -297,15 +296,14 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
         fun photoAt(i: Int): Offset = if (bodies.isEmpty()) photoMarkers[i].body.rest else motion.position(bodies[people.size + i])
 
         // The cache limits apply to decoded pictures. Every face still draws and can be tapped.
-        val wanted = remember(people) { people.asSequence().map { it.person }.take(MaxFaces).associateBy { it.id } }
-        LaunchedEffect(wanted) {
-            for ((id, person) in wanted) {
-                if (id in faces || id in faceAsked || person.avatar.isBlank()) continue
-                avatarBitmap(api, person.avatar, 96)?.let { roundFace(it, FacePx) }?.let { faces[id] = it }
-                faceAsked.add(id)
+        val wanted = remember(people) {
+            people.asSequence().map { it.person.avatar }.filter { it.isNotBlank() }.distinct().take(MaxFaces).toSet()
+        }
+        LaunchedEffect(api, wanted) {
+            for (uri in wanted) {
+                if (uri !in faces) faces[uri] = avatarBitmap(api, uri, 96)?.let { roundFace(it, FacePx) }
             }
-            if (faces.size > MaxFaces) faces.keys.filter { it !in wanted }.take(faces.size - MaxFaces).forEach { faces.remove(it); faceAsked.remove(it) }
-            if (faceAsked.size > MaxFaces * 2) faceAsked.retainAll(wanted.keys)
+            if (faces.size > MaxFaces) faces.keys.filter { it !in wanted }.take(faces.size - MaxFaces).forEach { faces.remove(it) }
         }
         val covers = remember(photoMarkers) { photoMarkers.flatMap { it.photoUris }.distinct().take(MaxThumbs).toSet() }
         LaunchedEffect(covers) {
@@ -356,7 +354,7 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
                     drawMapPhotos(marker, photoAt(i), thumbs, surface, onSurface, placeholder, measurer, photoOpacity)
                 }
                 MapLayer.People -> for ((i, marker) in people.withIndex()) {
-                    drawMapPerson(marker, personAt(i), face, faces[marker.person.id], initials, density, measurer, accent, onSurface)
+                    drawMapPerson(marker, personAt(i), face, faces[marker.person.avatar], initials, density, measurer, accent, onSurface)
                 }
                 MapLayer.Live -> {}
             }
@@ -515,8 +513,8 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
         moveTo(zoomTarget(c, heading, dir))
     }
     val close = { onBack() }
-    suspend fun reload() = refreshLock.withLock {
-        refreshing = true
+    suspend fun reload(showProgress: Boolean = true) = refreshLock.withLock {
+        refreshing = showProgress
         try {
             retryMapRequest { api.graphMap() }?.let { data = it }
         } finally {
@@ -541,7 +539,15 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     }
     // Pins appear as exact addresses are found: the map reads again when Graph changes.
     LaunchedEffect(Unit) {
-        api.client.events.collect { if (it.type() == "graph.changed") reload() }
+        api.client.events.collect { event ->
+            if (event.type() == "graph.changed") reload()
+            val ids = event.changedAvatarPeople()
+            val current = data
+            if (ids.isNotEmpty() && current != null &&
+                (current.people.values.any { it.id in ids } || current.unplaced.any { it.id in ids })) {
+                reload(showProgress = false)
+            }
+        }
     }
     PlatformBackHandler(enabled = searchOpen) { searchOpen = false }
     PlatformBackHandler(enabled = !searchOpen) { close() }
@@ -715,7 +721,9 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
         ModalBottomSheet(onDismissRequest = { personCard = null }) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(pc.name, "", pc.avatar, api, size = 48)
+                    val avatar = data?.people?.get(pc.personId.toString())?.avatar
+                        ?: live.firstOrNull { it.personId == pc.personId }?.avatar ?: pc.avatar
+                    Avatar(pc.name, "", avatar, api, size = 48)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(pc.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
