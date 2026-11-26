@@ -64,4 +64,41 @@ class PersonMapTest {
         assertEquals(listOf(1L, 2L), shown.nodes.map { it.person.id })
         assertEquals(shown, withFocusedGraphPerson(shown, all, 40, minStrength = 0, maxPeople = 2))
     }
+    @Test
+    fun namedRoutesCarryTheExactPerson() {
+        val graph: Screen = Screen.GraphNetwork(focusPerson = 42)
+        val map: Screen = Screen.GraphMap(focusPerson = 42)
+        assertEquals(graph, MostJson.decodeFromString(Screen.serializer(), MostJson.encodeToString(Screen.serializer(), graph)))
+        assertEquals(map, MostJson.decodeFromString(Screen.serializer(), MostJson.encodeToString(Screen.serializer(), map)))
+        assertEquals(0L, Screen.GraphMap(pickFor = 42).focusPerson)
+    }
+
+    @Test
+    fun photoOnlySearchUsesItsStoredPointAndSkipsMatchesWithoutAPoint() {
+        val missing = MapPersonMatch(12, "Alice")
+        assertNull(missing.searchMarker(null))
+        val photo = missing.copy(lat = 0.0, lon = -15.1, photo = true)
+        val marker = assertNotNull(photo.searchMarker(null))
+        assertEquals(12L, marker.id)
+        assertEquals(0.0, marker.lat)
+        assertEquals(-15.1, marker.lon)
+        val home = GraphMapPerson(12, "Alice", lat = 45.0, lon = -75.0)
+        assertEquals(home, photo.searchMarker(home))
+    }
+
+    @Test
+    fun choosingAnotherPlaceOrAPhotoKeepsThePersonAndOpensTheSelectedPoint() {
+        val home = PersonMapPlace("home", "Home city", 12.0, 30.0, city = "Home city", primary = true)
+        val other = PersonMapPlace("other", "Other city", 15.0, 33.0, city = "Other city")
+        val photo = GPhotosPersonPhoto(lat = 0.0, lon = 28.01, source = "device", coordinatePrecision = "hundredth_degree")
+        val selected = PersonMapFocus(42, "Alice", places = listOf(home, other), photos = listOf(photo))
+        assertEquals("Home city", selectedMapLocation(selected, null, null, null)?.title)
+        val alternative = assertNotNull(selectedMapLocation(selected, "other", null, null))
+        assertTrue(placeUri(alternative.target).startsWith("geo:0,0?q=15.0,33.0"))
+        val markedPhoto = assertNotNull(selectedMapLocation(selected, "other", photo, null))
+        assertTrue(markedPhoto.target.approximate)
+        assertTrue(placeUri(markedPhoto.target).startsWith("geo:0,0?q=0.0,28.01"))
+        assertEquals(42L, selected.personId)
+    }
+
 }

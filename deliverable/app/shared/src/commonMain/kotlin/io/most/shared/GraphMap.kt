@@ -655,9 +655,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     LaunchedEffect(matches, mapSize, searchHeight, data?.people) {
         if (matches.isEmpty() || searchQuery == fitQuery || searchHeight <= 0) return@LaunchedEffect
         val points = matches.mapNotNull { hit ->
-            val home = data?.people?.get(hit.personId.toString())
-            if (home != null) MapPoint(home.lat, home.lon)
-            else if (hit.lat != null && hit.lon != null) MapPoint(hit.lat, hit.lon) else null
+            hit.searchMarker(data?.people?.get(hit.personId.toString()))?.let { MapPoint(it.lat, it.lon) }
         }
         val target = fitPersonMap(points, mapSize.width.toDouble(), mapSize.height.toDouble(), tilePx, fitPadding,
             topInset = searchHeight.toDouble(), singleZoom = 10.0)
@@ -757,11 +755,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                         val people = visible.people.toMutableMap()
                         for (hit in matches) {
                             val id = hit.personId.toString()
-                            val home = mapData.people[id]
-                            if (home != null) people[id] = home
-                            else if (hit.lat != null && hit.lon != null) {
-                                people[id] = GraphMapPerson(hit.personId, hit.name, hit.avatar, hit.lat, hit.lon, city = hit.place)
-                            }
+                            hit.searchMarker(mapData.people[id])?.let { people[id] = it }
                         }
                         if (focused?.places?.isNotEmpty() == true) people.remove(selectedPerson.toString())
                         visible.copy(people = people)
@@ -852,7 +846,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(8.dp)).padding(8.dp))
                     }
                     if (searchOpen && !shareState.framing) {
-                        MapSearchPanel(api, searchText, { searchText = it }, matches,
+                        MapSearchPanel(api, searchText, { searchText = it }, matches, peopleEnabled = pickFor == 0L,
                             place = searchPlace.takeIf { loadedQuery == searchQuery }, onClose = ::closeSearch,
                             onPerson = { hit ->
                                 val home = loaded?.people?.get(hit.personId.toString())
@@ -878,16 +872,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                             MapPersonCard(focus.personId, focus.name, focus.avatar, fallback?.line.orEmpty(), fallback?.target ?: MapsTarget())
                         } else fallback
                         if (profile != null) {
-                            // Keep the live marker's point when it was the one the user tapped.
-                            val active = focus?.places?.firstOrNull { it.id == selectedPlace }
-                            val liveCard = fallback?.takeIf { it.line.startsWith("Live ·") }
-                            val detail = selectedPhoto?.mapLocationDetail() ?: active?.detail()
-                                ?: liveCard?.let { MapLocationDetail("Live location", it.line, it.target) }
-                                ?: focus?.places?.firstOrNull()?.detail()
-                                ?: focus?.photos?.firstOrNull()?.mapLocationDetail()
-                                ?: fallback?.takeIf { it.target.usable }?.let {
-                                    MapLocationDetail(it.line.ifBlank { "Location" }, if (it.target.approximate) "Approximate" else "", it.target)
-                                }
+                            val detail = selectedMapLocation(focus, selectedPlace, selectedPhoto, fallback)
                             PersonMapCard(api, profile, detail, focus?.photos.orEmpty(),
                                 onProfile = { onOpenProfile(profile.personId) },
                                 onPhotos = { onOpenPhotos(profile.personId, profile.name) },
@@ -981,7 +966,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
 @Composable
 private fun MapSearchPanel(
     api: Api, searchText: String, onText: (String) -> Unit, matches: List<MapPersonMatch>,
-    place: GraphMapPlace?, onClose: () -> Unit, onPerson: (MapPersonMatch) -> Unit,
+    peopleEnabled: Boolean, place: GraphMapPlace?, onClose: () -> Unit, onPerson: (MapPersonMatch) -> Unit,
     onPlace: (GraphMapPlace) -> Unit, noResults: Boolean, modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth().padding(8.dp)
@@ -992,7 +977,7 @@ private fun MapSearchPanel(
             }
             OutlinedTextField(value = searchText, onValueChange = onText, singleLine = true,
                 modifier = Modifier.weight(1f).focusRequester(rememberFocusOnShow()),
-                placeholder = { Text("Person, city, region or country") })
+                placeholder = { Text(if (peopleEnabled) "Person, city, region or country" else "City, region or country") })
         }
         if (matches.isNotEmpty() || place != null) {
             Column(Modifier.heightIn(max = 176.dp).verticalScroll(rememberScrollState())) {
@@ -1016,7 +1001,8 @@ private fun MapSearchPanel(
                 }
             }
         } else if (noResults) {
-            Text("No matching people or places", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
+            Text(if (peopleEnabled) "No matching people or places" else "No matching places",
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp))
         }
     }
 }

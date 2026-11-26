@@ -349,14 +349,17 @@ fun ProfileScreen(
                                 GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate == "photo_place" },
                                     onPhotoMap = { city -> onOpenPhotoMap(city, p.id, p.displayName) })
                             }
-                            ProfileSection.Map -> ProfileCard(section) {
-                                mapPreview?.let { ProfileMapPreview(api, it) { onOpenPersonMap(p.id) } }
+                            ProfileSection.Map -> Column {
+                                ProfileCard(section) {
+                                    mapPreview?.let { ProfileMapPreview(api, it) { onOpenPersonMap(p.id) } }
+                                }
+                                GraphStoriesStrip(api, stories) { storyAt = it }
                             }
                             ProfileSection.Connections -> Column {
                                 ProfileCard(section) {
                                     GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile) { onOpenPersonGraph(p.id) }
                                 }
-                                GraphStoriesStrip(api, stories) { storyAt = it }
+                                if (ProfileSection.Map !in sections) GraphStoriesStrip(api, stories) { storyAt = it }
                             }
                         }
                     }

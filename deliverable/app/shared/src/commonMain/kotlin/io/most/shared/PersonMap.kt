@@ -72,6 +72,9 @@ internal data class MapPersonMatch(
     val lat: Double? = null, val lon: Double? = null, val photo: Boolean = false,
 )
 
+internal fun MapPersonMatch.searchMarker(known: GraphMapPerson?): GraphMapPerson? =
+    known ?: if (lat != null && lon != null) GraphMapPerson(personId, name, avatar, lat, lon, city = place) else null
+
 @Serializable
 private data class MapPersonMatches(val people: List<MapPersonMatch> = emptyList())
 
@@ -178,6 +181,19 @@ internal fun GPhotosPersonPhoto.mapLocationDetail(): MapLocationDetail {
     return MapLocationDetail(label, notes.filter { it.isNotBlank() }.joinToString(" · "),
         MapsTarget(lat, lon, label = label, approximate = true))
 }
+
+/** Changes the marker detail within the selected person's map without choosing another person. */
+internal fun selectedMapLocation(
+    focus: PersonMapFocus?, placeId: String?, photo: GPhotosPersonPhoto?, fallback: MapPersonCard?,
+): MapLocationDetail? =
+    photo?.mapLocationDetail()
+        ?: focus?.places?.firstOrNull { it.id == placeId }?.detail()
+        ?: fallback?.takeIf { it.live }?.let { MapLocationDetail("Live location", it.line, it.target) }
+        ?: focus?.places?.firstOrNull()?.detail()
+        ?: focus?.photos?.firstOrNull()?.mapLocationDetail()
+        ?: fallback?.takeIf { it.target.usable }?.let {
+            MapLocationDetail(it.line.ifBlank { "Location" }, if (it.target.approximate) "Approximate" else "", it.target)
+        }
 
 @Composable
 internal fun MapLocationRow(detail: MapLocationDetail, onExternal: () -> Unit) {
