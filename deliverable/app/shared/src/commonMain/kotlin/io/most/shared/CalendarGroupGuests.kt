@@ -239,8 +239,11 @@ internal fun CalendarGroupMembers(
 private fun CalendarRosterAvailability(audience: CalendarGroupAudience) {
     val unavailable = audience.unavailable
     if (unavailable > 0 || audience.incomplete) {
-        Text(if (unavailable > 0) "$unavailable members are unavailable in this profile."
-            else "The phone has an incomplete roster for this room.",
+        Text(when (unavailable) {
+            0 -> "The phone has an incomplete roster for this room."
+            1 -> "1 member is unavailable in this profile."
+            else -> "$unavailable members are unavailable in this profile."
+        },
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
