@@ -722,10 +722,16 @@ While Graph is on and its **Google Photos** source is on:
 Many of the exported photos are also on the phone (the camera roll). Matching them lets `most` show
 them and crop avatars from them.
 
-- **Opt-in.** **Match photos on this phone** asks for `READ_MEDIA_IMAGES` and `READ_MEDIA_VIDEO`
-  (Android 13+; `READ_EXTERNAL_STORAGE` before). Without them nothing is matched, and the profile's
-  photo strip says so with **Allow photo access**. With Android 14's partial access ("Select
-  photos"), only the photos the user selected are matched.
+- **Opt-in.** **Match photos on this phone** asks for image and video access (Android 13+;
+  shared storage on older Android). Android 14+ can grant access to selected media. Most
+  distinguishes full image and video access from selected access and only scans visible items.
+  Settings offers **Allow full video access** when full video access is missing and matching
+  already has some media access. Expanding access requires a user tap.
+- **Scan coverage.** Images and videos are scanned independently. A successful full collection
+  scan refreshes its saved matches and removes missing items from the phone index. A selected
+  scan can add visible items and new matches while preserving existing ones. An unavailable or
+  unsuccessful collection scan preserves its previous state. A saved match may require access
+  to be restored before it can open.
 - **Matching.** The app reads MediaStore's images **and videos** (ID, display name, size, date
   taken) and the core matches each to an index row: the same file name (case ignored, a `(1)`
   counter ignored) and a taken time within 2 seconds, or the same name and the same size. A name

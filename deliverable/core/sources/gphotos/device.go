@@ -34,11 +34,20 @@ type DevicePhoto struct {
 	GeoRead bool `json:"geo_read"`
 }
 
-// DeviceSync takes the phone's complete list of MediaStore IDs: items gone from the phone leave the
-// index, and it answers which IDs are new and need reading.
-func DeviceSync(ctx context.Context, st *store.Store, ids []string) (fresh []string, removed int, err error) {
+// DeviceSync returns IDs that need reading and removes missing IDs only from complete collections.
+// Without coverage, the legacy input describes a complete snapshot.
+func DeviceSync(ctx context.Context, st *store.Store, ids []string, scan ...*ScanCoverage) (fresh []string, removed int, err error) {
+	var coverage *ScanCoverage
+	if len(scan) != 0 {
+		coverage = scan[0]
+	}
+	tx, err := st.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	known := map[string]bool{}
-	rows, err := st.DB.QueryContext(ctx, `SELECT media_id FROM most_device_photo`)
+	rows, err := tx.QueryContext(ctx, `SELECT media_id FROM most_device_photo`)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -50,21 +59,23 @@ func DeviceSync(ctx context.Context, st *store.Store, ids []string) (fresh []str
 		}
 		known[id] = true
 	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return nil, 0, err
+	}
 	rows.Close()
 	seen := map[string]bool{}
 	for _, id := range ids {
+		if !coverage.readable(id) {
+			continue
+		}
 		seen[id] = true
 		if !known[id] {
 			fresh = append(fresh, id)
 		}
 	}
-	tx, err := st.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer func() { _ = tx.Rollback() }()
 	for id := range known {
-		if !seen[id] {
+		if !seen[id] && coverage.complete(id) {
 			if _, err = tx.ExecContext(ctx, `DELETE FROM most_device_photo WHERE media_id = ?`, id); err != nil {
 				return nil, 0, err
 			}

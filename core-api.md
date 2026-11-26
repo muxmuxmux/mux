@@ -176,7 +176,11 @@ It also offers the actions the hub, person view and merge screens need:
   expiry), `gphotos.download` (one part's URL with the in-app browser's cookies and user agent,
   held in memory only), `gphotos.import` (an archive by an open descriptor `fd` the core duplicates, or by a path, for a
   picked or watched file, opened before the call returns), `gphotos.folder` (the watched folder's
-  listing; answers which parts to read), `gphotos.network` (metered or not), `gphotos.cancel`, `gphotos.set_settings`, `gphotos.match_local` (MediaStore images to match),
+  listing; answers which parts to read), `gphotos.network` (metered or not), `gphotos.cancel`, `gphotos.set_settings`, `gphotos.match_local` (MediaStore images and videos to match),
+  `devicephotos.sync` (visible MediaStore IDs); both media scans accept optional per-collection
+  `coverage` with `images` and `videos` outcomes (`complete`, `selected`, `unavailable`, or
+  `failed`). Only a complete collection can remove saved state. An omitted coverage object
+  retains the legacy complete-snapshot behavior;
   `gphotos.avatars` (a person's solo photos on the phone), and `gphotos.forget`; the event
   `gphotos.changed` when progress or the index changes, with `matched: true` after matching
   MediaStore photos so open previews can refresh

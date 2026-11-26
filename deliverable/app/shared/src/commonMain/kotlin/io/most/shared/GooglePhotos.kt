@@ -187,6 +187,15 @@ suspend fun Api.gphotosAvatars(personId: Long): List<GPhotosLocalPhoto> =
 /** Whether the platform can read Google Photos exports. */
 enum class GPhotosAccess { Unavailable, Available }
 
+enum class MediaScope { Unavailable, Selected, Full }
+
+data class PhotoLibraryAccess(
+    val images: MediaScope = MediaScope.Unavailable,
+    val videos: MediaScope = MediaScope.Unavailable,
+) {
+    val any: Boolean get() = images != MediaScope.Unavailable || videos != MediaScope.Unavailable
+}
+
 /** The platform's side of Google Photos. Android sets it at start; elsewhere it stays unavailable. */
 object GPhotosHook {
     val access = MutableStateFlow(GPhotosAccess.Unavailable)
@@ -196,6 +205,8 @@ object GPhotosHook {
 
     /** Whether most may read the phone's photos (Match photos on this phone). */
     val mediaAccess = MutableStateFlow(false)
+    val libraryAccess = MutableStateFlow(PhotoLibraryAccess())
+    var requestVideoAccess: (() -> Unit)? = null
 
     /** Whether most may post notifications (the Setup wizard's third permission). */
     val notificationsAccess = MutableStateFlow(true)
@@ -346,6 +357,7 @@ fun GooglePhotosPage(api: Api) {
     val access by GPhotosHook.access.collectAsState()
     val folder by GPhotosHook.folder.collectAsState()
     val media by GPhotosHook.mediaAccess.collectAsState()
+    val library by GPhotosHook.libraryAccess.collectAsState()
     val note by GPhotosHook.note.collectAsState()
     LaunchedEffect(reload) {
         status = try { api.gphotosStatus().also { GPhotosState.status.value = it } } catch (e: Exception) { e.rethrowCancellation(); error = e.message; status }
@@ -446,6 +458,13 @@ fun GooglePhotosPage(api: Api) {
         else -> SettingsRow("Signed out", "New exports wait until you sign in again", onClick = { settingUp = true }, value = "Set up")
     }
 
+    if (media && library.videos != MediaScope.Full && GPhotosHook.requestVideoAccess != null) {
+        SettingsRow("Allow full video access",
+            if (library.videos == MediaScope.Selected) "Most can see selected videos"
+            else "Most needs video access to find saved originals",
+            onClick = { GPhotosHook.requestVideoAccess?.invoke() })
+    }
+
     // Name people (google-photos.md "People without a name"): Takeout carries only named people.
     SettingsRow("Name people", "${s.stats.people} named so far. Faces you haven't named in Google Photos can't come in yet",
         onClick = { naming = true })
@@ -490,16 +509,17 @@ fun GooglePhotosPage(api: Api) {
                 act { api.gphotosSetSettings(deleteAfter = want) }
             }
             val locAccess by GPhotosHook.locationAccess.collectAsState()
-            if (s.device.total > 0) Text("${s.device.total} phone photos indexed · ${s.device.withPlace} with a place",
+            if (s.device.total > 0) Text("${s.device.total} phone media items indexed · ${s.device.withPlace} with a place",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp))
             if (needsPhotoLocation(s.device, locAccess) && GPhotosHook.requestLocation != null) {
                 SettingsRow(PhotoLocationPrompt, "Photos then show on the Map and in place suggestions; the place stays on this phone, rounded to about 1 km",
                     onClick = { GPhotosHook.requestLocation?.invoke() })
             }
-            SettingsRow("Match photos now", if (media) "${s.stats.local} of your exported photos are on this phone"
+            SettingsRow("Match photos now", if (media) "${s.stats.local} saved matches"
                 else "Lets most offer a person's photos as their picture; needs access to your photos",
                 onClick = { GPhotosHook.matchPhotos?.invoke() })
+
         }
         for (p in s.parts.sortedByDescending { it.updatedTs }.take(12)) {
             Text(partLine(p), style = MaterialTheme.typography.bodySmall,
