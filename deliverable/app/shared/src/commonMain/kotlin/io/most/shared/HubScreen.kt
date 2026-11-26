@@ -544,7 +544,10 @@ fun HubScreen(
                 if (session.searching) {
                     HubSearchBar(session, focus, onExit = { exitSearch() }, hint = "Search calendar events")
                 }
-                CalendarScreen(api, profiles?.activeProfile?.id, query.takeIf { session.searching })
+                if (chrome.loaded) CalendarScreen(
+                    api, profiles?.activeProfile?.id, query.takeIf { session.searching },
+                    chrome.calendarView, chrome::selectCalendarView,
+                ) else LinearProgressIndicator(Modifier.fillMaxWidth())
             } else if (photos && !session.searching) photoHubState.SaveableStateProvider(PhotosChannel.key) {
                 PhotosHubContent(api, photoStats, onOpenProfile, onOpenPhotos)
             } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {

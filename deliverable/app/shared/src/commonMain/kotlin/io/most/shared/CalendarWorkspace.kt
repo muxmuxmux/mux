@@ -85,8 +85,17 @@ suspend fun CalendarHook.allowWriting(): Boolean =
         else ask { if (result.isActive) result.resume(it) }
     }
 
-enum class CalendarView(val label: String) {
-    Schedule("Schedule"), Day("Day"), ThreeDays("3 days"), Week("Week"), Month("Month"),
+enum class CalendarView(val label: String, internal val settingKey: String) {
+    Schedule("Schedule", "schedule"),
+    Day("Day", "day"),
+    ThreeDays("3 days", "three_days"),
+    Week("Week", "week"),
+    Month("Month", "month");
+
+    companion object {
+        internal fun fromSetting(key: String?): CalendarView =
+            entries.firstOrNull { it.settingKey == key } ?: Schedule
+    }
 }
 
 internal const val CalendarDayMs = 86_400_000L
@@ -101,6 +110,17 @@ internal fun calendarMonthStart(day: Long): Long = day - calendarDateParts(day).
 internal fun calendarShiftMonth(day: Long, direction: Int): Long =
     if (direction < 0) calendarMonthStart(calendarMonthStart(day) - 1)
     else calendarMonthStart(calendarMonthStart(day) + 32)
+
+internal fun calendarMonthInYear(displayedMonth: Long, year: Int): Long {
+    val month = calendarDateParts(displayedMonth).month
+    fun daysBeforeYear(year: Int): Long {
+        val previous = year - 1L
+        return 365 * previous + previous / 4 - previous / 100 + previous / 400
+    }
+    var first = daysBeforeYear(year) - daysBeforeYear(1970)
+    repeat(month - 1) { first = calendarShiftMonth(first, 1) }
+    return first
+}
 
 internal fun calendarNavigationDay(view: CalendarView, day: Long, direction: Int): Long = when (view) {
     CalendarView.Schedule -> day + 28 * direction
@@ -126,6 +146,16 @@ internal fun calendarDayHeading(day: Long): String =
 
 internal fun calendarTimeLabel(at: Long, zone: String): String =
     zoneParts(at, zone).let { "${it.hour}:${it.minute.toString().padStart(2, '0')}" }
+
+internal const val CalendarGridMinScale = .65f
+internal const val CalendarGridMaxScale = 2.5f
+
+internal fun calendarGridScale(current: Float, factor: Float): Float =
+    (current * factor).coerceIn(CalendarGridMinScale, CalendarGridMaxScale)
+
+internal fun calendarGridAnchor(
+    oldScale: Float, newScale: Float, scroll: Float, oldCentroid: Float, newCentroid: Float,
+): Float = (scroll + oldCentroid) * (newScale / oldScale) - newCentroid
 
 internal fun calendarOnDay(event: CalendarOccurrence, day: Long, zone: String): Boolean =
     event.start < zoneMillis(day + 1, 0, 0, zone) && event.effectiveEnd > zoneMillis(day, 0, 0, zone)

@@ -3,6 +3,10 @@ package io.most.shared
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,27 +24,44 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +72,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 @Composable
 internal fun CalendarAgenda(
@@ -192,22 +214,44 @@ private fun CalendarWeekLabels() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CalendarDatePicker(
     displayedMonth: Long, day: Long, today: Long, zone: String, events: List<CalendarOccurrence>,
     calendars: Map<String, WorkspaceCalendar>,
     onMonth: (Long) -> Unit, onChoose: (Long) -> Unit, onDismiss: () -> Unit,
 ) {
-    val month = calendarDateParts(displayedMonth).month
+    val displayed = calendarDateParts(displayedMonth)
+    val month = displayed.month
     val dates = calendarViewDates(CalendarView.Month, displayedMonth)
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Choose date") },
+    var choosingYear by remember { mutableStateOf(false) }
+    val goBack = { if (choosingYear) choosingYear = false else onDismiss() }
+    AlertDialog(onDismissRequest = goBack, title = { Text(if (choosingYear) "Choose year" else "Choose date") },
         text = {
             Column {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    CalendarArrow(false, "Previous month") { onMonth(calendarShiftMonth(displayedMonth, -1)) }
-                    Text(calendarMonthHeading(displayedMonth), modifier = Modifier.weight(1f),
+                    if (!choosingYear) CalendarArrow(false, "Previous month") { onMonth(calendarShiftMonth(displayedMonth, -1)) }
+                    Text(CalendarMonths[month - 1], modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    CalendarArrow(true, "Next month") { onMonth(calendarShiftMonth(displayedMonth, 1)) }
+                    TextButton(
+                        onClick = { choosingYear = !choosingYear },
+                        modifier = Modifier.semantics {
+                            contentDescription = if (choosingYear) "Show days for ${displayed.year}"
+                                else "Choose year, ${displayed.year}"
+                        },
+                    ) {
+                        Text(displayed.year.toString())
+                        Icon(Glyphs.ArrowDown, contentDescription = null, modifier = Modifier.padding(start = 4.dp).size(14.dp))
+                    }
+                    if (!choosingYear) CalendarArrow(true, "Next month") { onMonth(calendarShiftMonth(displayedMonth, 1)) }
+                }
+                if (choosingYear) {
+                    val years = DatePickerDefaults.YearRange
+                    CalendarYears(displayed.year, years) { year ->
+                        onMonth(calendarMonthInYear(displayedMonth, year))
+                        choosingYear = false
+                    }
+                    return@Column
                 }
                 CalendarWeekLabels()
                 for (week in dates step 7) {
@@ -240,8 +284,24 @@ internal fun CalendarDatePicker(
             }
         },
         confirmButton = { TextButton(onClick = { onChoose(today) }) { Text("Today") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = { TextButton(onClick = goBack) { Text(if (choosingYear) "Back" else "Close") } },
     )
+}
+
+@Composable
+private fun CalendarYears(selectedYear: Int, years: IntRange, onSelect: (Int) -> Unit) {
+    val first = (selectedYear - years.first - 2).coerceIn(0, (years.count() - 1).coerceAtLeast(0))
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp), state = rememberLazyListState(first)) {
+        items(years.count(), key = { years.first + it }) { index ->
+            val year = years.first + index
+            TextButton(
+                onClick = { onSelect(year) },
+                modifier = Modifier.fillMaxWidth().semantics { selected = year == selectedYear },
+            ) {
+                Text(year.toString(), fontWeight = if (year == selectedYear) FontWeight.Bold else FontWeight.Normal)
+            }
+        }
+    }
 }
 
 @Composable
@@ -265,13 +325,16 @@ internal fun CalendarTimeGrid(
     calendars: Map<String, WorkspaceCalendar>, onOpen: (CalendarOccurrence) -> Unit,
     bottomSpacing: Dp = CalendarBrowseBottomSpacing,
 ) {
-    val hourHeight = 52.dp
+    val baseHourHeight = 52.dp
+    var scale by remember { mutableFloatStateOf(1f) }
+    val hourHeight = baseHourHeight * scale
+    val density = LocalDensity.current
     val timedLabelStyle = MaterialTheme.typography.labelSmall
     val measureText = rememberTextMeasurer()
     val titleLinePixels = measureText.measure(
         AnnotatedString("Ag"), style = timedLabelStyle.copy(fontWeight = FontWeight.SemiBold), maxLines = 1,
     ).size.height
-    val titleLineHeight = with(LocalDensity.current) { titleLinePixels.toDp() }
+    val titleLineHeight = with(density) { titleLinePixels.toDp() }
     val minimumHeight = maxOf(24.dp, titleLineHeight + 4.dp)
     val minimumDisplayMinutes = ceil((minimumHeight / hourHeight) * 60).toInt()
     val labelWidth = 40.dp
@@ -288,6 +351,8 @@ internal fun CalendarTimeGrid(
     }
     val blocks = timed.values.flatten()
     val gridMinutes = maxOf(24 * 60, blocks.maxOfOrNull { it.displayEnd } ?: 0)
+    val gridHeight = hourHeight * (gridMinutes / 60f)
+    val lastStartMinute = blocks.maxOfOrNull { it.start } ?: 0
     val firstTime = (blocks.minOfOrNull { it.start } ?: 9 * 60) / 60
     val viewConfiguration = LocalViewConfiguration.current
     // The visual boxes already reserve separate hit areas. Touch expansion into a neighbouring
@@ -298,7 +363,35 @@ internal fun CalendarTimeGrid(
         }
     }
     val initialHour = maxOf(0, minOf(firstTime, nowParts.hour.takeIf { todayColumn != null } ?: firstTime) - 1)
-    val scroll = rememberScrollState(with(LocalDensity.current) { (hourHeight * initialHour).roundToPx() })
+    val scroll = rememberScrollState(with(density) { (baseHourHeight * initialHour).roundToPx() })
+    var viewportHeight by remember { mutableIntStateOf(0) }
+    var measuredGridHeight by remember { mutableIntStateOf(0) }
+    var pendingScroll by remember { mutableStateOf<Float?>(null) }
+    val gridHeightPixels = with(density) { gridHeight.roundToPx() }
+    // The scroll limit grows with the new grid. Apply the anchor only once it has been measured.
+    LaunchedEffect(pendingScroll, measuredGridHeight, gridHeightPixels) {
+        val offset = pendingScroll ?: return@LaunchedEffect
+        if (measuredGridHeight == gridHeightPixels) {
+            scroll.scrollTo(offset.roundToInt())
+            if (pendingScroll == offset) pendingScroll = null
+        }
+    }
+    val zoomGrid by rememberUpdatedState { factor: Float, oldCentroid: Float, newCentroid: Float ->
+        val next = calendarGridScale(scale, factor)
+        if (next != scale || oldCentroid != newCentroid) {
+            val offset = calendarGridAnchor(scale, next, pendingScroll ?: scroll.value.toFloat(), oldCentroid, newCentroid)
+            val nextHourHeight = baseHourHeight * next
+            val nextMinimumMinutes = ceil((minimumHeight / nextHourHeight) * 60).toInt()
+            val nextGridMinutes = maxOf(24 * 60, lastStartMinute + nextMinimumMinutes)
+            val contentHeight = with(density) {
+                (nextHourHeight * (nextGridMinutes / 60f)).roundToPx() + bottomSpacing.roundToPx()
+            }
+            val scrollLimit = (contentHeight - viewportHeight).coerceAtLeast(0)
+            pendingScroll = offset.coerceIn(0f, scrollLimit.toFloat())
+            scale = next
+        }
+        true
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width(labelWidth))
@@ -327,22 +420,48 @@ internal fun CalendarTimeGrid(
             }
         }
         HorizontalDivider()
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)) {
-            Row(Modifier.fillMaxWidth()) {
-                Column(Modifier.width(labelWidth)) {
-                    for (hour in 0 until 24) Box(Modifier.height(hourHeight).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                        Text("$hour:00", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(
+            Modifier.fillMaxWidth().weight(1f)
+                .onSizeChanged { viewportHeight = it.height }
+                .semantics {
+                    val centre = viewportHeight / 2f
+                    customActions = buildList {
+                        if (scale < CalendarGridMaxScale) add(CustomAccessibilityAction("Zoom in") { zoomGrid(1.25f, centre, centre) })
+                        if (scale > CalendarGridMinScale) add(CustomAccessibilityAction("Zoom out") { zoomGrid(.8f, centre, centre) })
                     }
                 }
-                BoxWithConstraints(Modifier.weight(1f).height(hourHeight * (gridMinutes / 60f))) {
-                    val width = maxWidth / dayCount
-                    Column(Modifier.fillMaxWidth()) {
-                        repeat(24) {
-                            Box(Modifier.fillMaxWidth().height(hourHeight)) {
-                                HorizontalDivider(color = verticalLine, thickness = 1.dp)
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        var pinching = false
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.count { it.pressed } >= 2) pinching = true
+                            if (pinching) {
+                                if (event.changes.count { it.pressed && it.previousPressed } >= 2) {
+                                    zoomGrid(event.calculateZoom(),
+                                        event.calculateCentroid(useCurrent = false).y,
+                                        event.calculateCentroid(useCurrent = true).y)
+                                }
+                                event.changes.forEach { it.consume() }
                             }
-                        }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }
+                .verticalScroll(scroll),
+        ) {
+            Row(Modifier.fillMaxWidth().height(gridHeight).onSizeChanged { measuredGridHeight = it.height }) {
+                Box(Modifier.width(labelWidth).height(gridHeight)) {
+                    for (hour in 0 until 24) {
+                        Text("$hour:00", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.TopCenter).offset(y = hourHeight * hour))
+                    }
+                }
+                BoxWithConstraints(Modifier.weight(1f).height(gridHeight)) {
+                    val width = maxWidth / dayCount
+                    repeat(24) { hour ->
+                        HorizontalDivider(Modifier.offset(y = hourHeight * hour), color = verticalLine, thickness = 1.dp)
                     }
                     for ((index, date) in days.withIndex()) {
                         Box(Modifier.offset(x = width * index).height(hourHeight * 24).width(1.dp).background(verticalLine))

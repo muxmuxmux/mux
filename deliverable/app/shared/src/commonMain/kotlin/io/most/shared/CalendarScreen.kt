@@ -54,7 +54,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 @Composable
-fun CalendarScreen(api: Api, profileId: String?, query: String?) {
+fun CalendarScreen(
+    api: Api, profileId: String?, query: String?, view: CalendarView, onView: (CalendarView) -> Unit,
+) {
     val access by CalendarHook.access.collectAsState()
     if (access != CalendarAccess.On) {
         if (access == CalendarAccess.NotGranted) PhoneCalendarCard(Modifier.padding(top = 12.dp))
@@ -90,7 +92,7 @@ fun CalendarScreen(api: Api, profileId: String?, query: String?) {
         return
     }
     calendarState.SaveableStateProvider("calendar-browse") {
-        CalendarWorkspaceContent(api, settings, query, onCalendarChange = { id, shown ->
+        CalendarWorkspaceContent(api, settings, query, view, onView, onCalendarChange = { id, shown ->
             configLock.withLock {
                 api.setCalendarWorkspaceCalendar(profileId, id, shown).also { workspace = it }
             }
@@ -105,14 +107,14 @@ internal fun CalendarWorkspaceContent(
     api: Api,
     settings: CalendarWorkspace,
     query: String?,
+    view: CalendarView,
+    onView: (CalendarView) -> Unit,
     onCalendarChange: suspend (String, Boolean?) -> CalendarWorkspace,
 ) {
     val zone = localZoneId()
     val now = MinuteClock.now
     val today = calendarDay(now, zone)
     var day by rememberSaveable { mutableLongStateOf(today) }
-    var viewName by rememberSaveable { mutableStateOf(CalendarView.Schedule.name) }
-    val view = CalendarView.valueOf(viewName)
     var pickerMonth by remember { mutableStateOf<Long?>(null) }
     var showCalendars by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -155,7 +157,7 @@ internal fun CalendarWorkspaceContent(
             if (query == null) {
                 CalendarToolbar(
                     view, day, dates,
-                    onView = { viewName = it.name },
+                    onView = onView,
                     onPicker = { pickerMonth = calendarMonthStart(day) },
                     onCalendars = { showCalendars = true },
                 )
@@ -172,7 +174,7 @@ internal fun CalendarWorkspaceContent(
                     onRetry = if (calendars.isNotEmpty()) ({ showCalendars = true }) else null,
                 )
                 view == CalendarView.Month -> CalendarMonth(dates, day, today, read.events.orEmpty(), calendars, zone,
-                    onChooseDay = { day = it; viewName = CalendarView.Day.name }, onOpenEvent = open, bottomSpacing = bottomSpacing)
+                    onChooseDay = { day = it; onView(CalendarView.Day) }, onOpenEvent = open, bottomSpacing = bottomSpacing)
                 view == CalendarView.Schedule -> CalendarAgenda(read.events.orEmpty(), zone, dates.first, now,
                     onOpen = open, calendars = calendars, bottomSpacing = bottomSpacing)
                 else -> CalendarTimeGrid(dates, today, now, zone, read.events.orEmpty(), calendars, open, bottomSpacing)
