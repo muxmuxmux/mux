@@ -85,6 +85,10 @@ data class GraphNetworkLink(val a: Long = 0, val b: Long = 0, val weight: Double
 @Serializable
 data class GraphNetworkCircle(val id: Long = 0, val name: String = "", val count: Int = 0)
 
+/** Actual circle names, excluding the synthetic group of people with no links. */
+internal fun graphCircleNames(circles: List<GraphNetworkCircle>): Map<Long, String> =
+    circles.filter { it.id > 0 && it.name.isNotBlank() }.associate { it.id to it.name }
+
 /** The user, for Show me (graph.md "Show me"): the self person to draw and their links to the people sent (a is the user). */
 @Serializable
 data class GraphMe(val person: GraphPerson = GraphPerson(), val links: List<GraphNetworkLink> = emptyList())
@@ -254,6 +258,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     val shown = remember(n, people) { applyNetworkFilters(n, people) }
                     val minimum = filters.minStrength ?: 0
                     val (nodes, links) = remember(shown, showMe, minimum) { forceDataOf(shown, showMe, minimum) }
+                    val circleNames = remember(shown.circles) { graphCircleNames(shown.circles) }
                     val picked = nodes.firstOrNull { it.id == pickedId }
                     var warningDismissed by remember(people, shown.total, shown.nodes.size) { mutableStateOf(false) }
                     // As the user types, only the people whose name matches stay prominent.
@@ -261,7 +266,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                         ForceGraphView(api, nodes, links, Modifier.fillMaxSize(), highlightId = picked?.id, controller = controller,
                             spacing = filters.spacing, hideNames = shareState.namesHidden, matchIds = matches, overrides = overrides,
-                            onBackground = { pickedId = null }) { pickedId = it.id }
+                            circleNames = circleNames, onBackground = { pickedId = null }) { pickedId = it.id }
                     }
                     if (searchOpen && !shareState.framing) {
                         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)

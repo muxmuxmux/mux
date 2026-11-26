@@ -1,10 +1,16 @@
 package io.most.shared
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.TimeSource
 
@@ -318,6 +324,31 @@ class GraphPageTest {
         assertEquals(ChipRowFade(start = true, end = false), chipRowFade(300, 300))
     }
     /** The filter panel: the Filters button toggles it, ✕ and Back close it; it sits at the bottom of a phone, at the side when wide. */
+    @Test
+    fun namesAtOverviewZoomUseTheKnownCircles() {
+        val names = graphCircleNames(net.circles + listOf(
+            GraphNetworkCircle(-1, "No links", 4), GraphNetworkCircle(3, "", 1),
+        ))
+        assertEquals(mapOf(1L to "Book club", 2L to "Work"), names)
+        assertTrue(circleLabelsEnabled(hideNames = false, scale = 0.15f))
+        assertFalse(circleLabelsEnabled(hideNames = true, scale = 0.15f))
+        assertFalse(circleLabelsEnabled(hideNames = false, scale = 0.8f))
+    }
+
+    @Test
+    fun circleLabelsStayVisibleAndSeparateAroundTheSameAnchor() {
+        val viewport = Rect(0f, 0f, 240f, 160f)
+        val anchor = Offset(120f, 80f)
+        val labelSize = Size(100f, 24f)
+        val first = assertNotNull(placeCircleLabel(anchor, labelSize, viewport, emptyList()))
+        assertEquals(anchor, first.center)
+        val second = assertNotNull(placeCircleLabel(anchor, labelSize, viewport, listOf(first)))
+        assertFalse(first.overlaps(second))
+        val atEdge = assertNotNull(placeCircleLabel(Offset(1f, 1f), labelSize, viewport, emptyList()))
+        assertEquals(Offset.Zero, atEdge.topLeft)
+        assertNull(placeCircleLabel(anchor, labelSize, viewport, listOf(viewport)))
+    }
+
     @Test
     fun filterPanel() {
         val p = FilterPanelState()
