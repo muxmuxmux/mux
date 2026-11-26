@@ -42,7 +42,10 @@ internal data class CalendarRosterRoom(
 }
 
 @Serializable
-internal data class CalendarRosterMember(val key: String, val name: String = "", val emails: List<String> = emptyList())
+internal data class CalendarRosterMember(
+    val key: String, val name: String = "", val emails: List<String> = emptyList(),
+    val personId: Long = 0L, val reason: String = "",
+)
 
 @Serializable
 internal data class CalendarLocalRoster(
@@ -79,12 +82,14 @@ internal data class CalendarGroupAudience(
 
 internal fun CalendarLocalRoster.toAudience(organizer: String): CalendarGroupAudience? {
     val source = room ?: return null
-    val seats = members.distinctBy { it.key }.map { member ->
+    val contacts = members.distinctBy { it.key }.filter { it.personId > 0 }
+    val seats = contacts.map { member ->
         val emails = member.emails.mapNotNull(::calendarGuestEmail).distinctBy { it.lowercase() }
         CalendarGroupSeat(member.copy(emails = emails), email = emails.singleOrNull().orEmpty(),
             included = emails.singleOrNull()?.equals(organizer, ignoreCase = true) != true)
     }
-    return CalendarGroupAudience(source, seats, unresolvedCount, incomplete)
+    val unavailable = (unresolvedCount - contacts.count { it.reason.isNotBlank() }).coerceAtLeast(0)
+    return CalendarGroupAudience(source, seats, unavailable, incomplete)
 }
 
 internal fun calendarGuestListWithGroups(guests: List<CalendarGuest>, groups: List<CalendarGroupAudience>): List<CalendarGuest> =

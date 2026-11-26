@@ -10,17 +10,19 @@ class CalendarGroupGuestTest {
     private val organizer = "owner@example.com"
     private val room = CalendarRosterRoom(20, "Workshop", "whatsapp")
     private val local = CalendarLocalRoster(listOf(room), room.id, listOf(
-        CalendarRosterMember("one", "Alice", listOf("Alice@example.com")),
-        CalendarRosterMember("two", "Bob", listOf("bob@example.com", "bob.work@example.com")),
-        CalendarRosterMember("three", "Carol"),
-        CalendarRosterMember("owner", "Organizer", listOf("OWNER@example.com")),
-    ), unresolvedCount = 2, incomplete = true)
+        CalendarRosterMember("one", "Alice", listOf("Alice@example.com"), personId = 1),
+        CalendarRosterMember("two", "Bob", listOf("bob@example.com", "bob.work@example.com"), personId = 2),
+        CalendarRosterMember("three", "Carol", personId = 3, reason = "No known address"),
+        CalendarRosterMember("owner", "Organizer", listOf("OWNER@example.com"), personId = 4),
+        CalendarRosterMember("hidden", "Hidden person", listOf("hidden@example.com")),
+    ), unresolvedCount = 3, incomplete = true)
 
     @Test
     fun requiresConcreteRoomAndAnExplicitChoiceForAmbiguousOrMissingAddresses() {
         assertNull(local.copy(conversationId = 0).toAudience(organizer))
         val audience = local.toAudience(organizer)!!
         assertEquals(2, audience.unavailable)
+        assertEquals(4, audience.seats.size)
         assertEquals("Alice@example.com", audience.seats[0].email)
         assertTrue(audience.seats[1].needsAddress(organizer))
         assertTrue(audience.seats[2].needsAddress(organizer))
