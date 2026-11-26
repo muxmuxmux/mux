@@ -6,23 +6,24 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,6 +43,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,8 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-// The profile switcher in the rail's bottom slot, the top bar's profile chip, the swipe indicator,
-// search's scope chip and the Profile… row menu (views.md "Profiles").
+// The rail's profile switcher, the swipe indicator, and the Profile… row menu (views.md "Profiles").
 
 /** A profile's colour; Global and Everything use the theme's text colour. */
 @Composable
@@ -57,8 +62,8 @@ fun profileColor(p: Profile): Color =
     if (p.color.isBlank()) MaterialTheme.colorScheme.onSurface else labelColor(p.color)
 
 @Composable
-fun ProfileGlyph(p: Profile, size: Int = 24, tint: Color = profileColor(p)) {
-    Icon(ProfileIcons.of(p.icon.ifBlank { p.id }), contentDescription = p.name, tint = tint, modifier = Modifier.size(size.dp))
+fun ProfileGlyph(p: Profile, size: Int = 24, tint: Color = profileColor(p), description: String? = p.name) {
+    Icon(ProfileIcons.of(p.icon.ifBlank { p.id }), contentDescription = description, tint = tint, modifier = Modifier.size(size.dp))
 }
 
 /**
@@ -109,12 +114,11 @@ fun ProfileSwipeIndicator(state: ProfileState, progress: Float) {
 
 /** The switcher list: Global and the custom profiles, then Everything and Edit profiles…. */
 @Composable
-fun ProfileMenu(state: ProfileState, expanded: Boolean, onDismiss: () -> Unit) {
+private fun ProfileMenu(state: ProfileState, expanded: Boolean, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        for (p in state.profiles) ProfileMenuEntry(p, p.id == state.active) { onDismiss(); state.select(p.id) }
+        for (p in state.profiles) ProfileMenuEntry(p, p.id == state.active) { onDismiss(); onSelect(p.id) }
         HorizontalDivider()
-        ProfileMenuEntry(Profile(EverythingProfileId, "Everything", EverythingProfileId, unreadThreads = state.everythingUnread),
-            state.active == EverythingProfileId) { onDismiss(); state.select(EverythingProfileId) }
+        ProfileMenuEntry(state.everything, state.active == EverythingProfileId) { onDismiss(); onSelect(EverythingProfileId) }
         DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Edit), text = { Text("Edit profiles…") }, onClick = { onDismiss(); state.onEditProfiles(null) })
     }
 }
@@ -136,10 +140,16 @@ private fun UnreadBadge(n: Int) {
     }
 }
 
-/** The rail's bottom slot (views.md "Switching profile"): the active profile; tap for the list. */
+/** The rail's bottom slot presents the profiles directly when it widens. */
+@Composable
+fun ProfileSwitcher(state: ProfileState, onSelect: (String) -> Unit) {
+    if (LocalRailLabels.current >= 0.85f) ExpandedProfileSwitcher(state, onSelect)
+    else CompactProfileSwitcher(state, onSelect)
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ColumnScope.ProfileSwitcher(state: ProfileState) {
+private fun CompactProfileSwitcher(state: ProfileState, onSelect: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val p = state.activeProfile
     Box {
@@ -160,27 +170,48 @@ fun ColumnScope.ProfileSwitcher(state: ProfileState) {
             Text(p.name.take(8), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
         }
-        ProfileMenu(state, open) { open = false }
+        ProfileMenu(state, open, onSelect) { open = false }
     }
 }
 
-/** The top bar's chip with the active profile, Global included, while there is a custom profile (views.md "Top bar"). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ProfileChip(state: ProfileState) {
-    if (state.custom.isEmpty()) return
-    val p = state.activeProfile
-    var open by remember { mutableStateOf(false) }
-    Box(Modifier.padding(start = 8.dp)) {
-        Row(
-            Modifier.clip(RoundedCornerShape(12.dp)).background(profileColor(p).copy(alpha = 0.14f)).clickable { open = true }
-                .padding(horizontal = 8.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
+private fun ExpandedProfileSwitcher(state: ProfileState, onSelect: (String) -> Unit) {
+    val tileWidth = 64.dp * LocalDensity.current.fontScale.coerceIn(1f, 2f)
+    val profiles = listOf(state.everything) + state.profiles.ifEmpty { listOf(state.global) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        FlowRow(
+            Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.45f)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.Start,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            maxItemsInEachRow = 4,
         ) {
-            ProfileGlyph(p, 16)
-            Spacer(Modifier.width(4.dp))
-            Text(p.name, style = MaterialTheme.typography.labelLarge, color = profileColor(p), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            for (p in profiles) key(p.id) {
+                val active = p.id == state.active
+                Column(
+                    Modifier.widthIn(min = 48.dp, max = tileWidth).heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .combinedClickable(
+                            role = Role.Tab,
+                            onClick = { onSelect(p.id) },
+                            onLongClickLabel = if (p.id == EverythingProfileId) "Edit profiles" else "Edit profile",
+                            onLongClick = { state.onEditProfiles(p.id.takeUnless { it == EverythingProfileId }) },
+                        ).semantics { selected = active }
+                        .padding(horizontal = 2.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.size(32.dp)
+                        .background(if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                        ProfileGlyph(p, 20, description = null)
+                        if (p.unreadThreads > 0) RailCount(p.unreadThreads, Modifier.align(Alignment.TopEnd))
+                    }
+                    Text(p.name, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (active) FontWeight.SemiBold else null, textAlign = TextAlign.Center)
+                }
+            }
         }
-        ProfileMenu(state, open) { open = false }
     }
 }
 

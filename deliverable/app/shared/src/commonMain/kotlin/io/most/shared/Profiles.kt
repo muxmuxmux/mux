@@ -191,10 +191,12 @@ class ProfileState(private val api: Api, private val scope: CoroutineScope) {
 
     fun profile(id: String): Profile? = profiles.firstOrNull { it.id == id }
 
-    /** What the switcher shows: the active profile, or Everything. */
+    val everything: Profile
+        get() = Profile(EverythingProfileId, "Everything", EverythingProfileId, unreadThreads = everythingUnread)
+
+    /** What the compact switcher shows. */
     val activeProfile: Profile
-        get() = if (active == EverythingProfileId) Profile(EverythingProfileId, "Everything", EverythingProfileId, unreadThreads = everythingUnread)
-        else profile(active) ?: global
+        get() = if (active == EverythingProfileId) everything else profile(active) ?: global
 
     suspend fun load() {
         val list = api.profiles()

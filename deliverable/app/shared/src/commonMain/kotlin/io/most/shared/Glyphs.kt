@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.Icon
@@ -811,12 +812,24 @@ val MostLogo: ImageVector = ImageVector.Builder(name = "most", defaultWidth = 24
         }
     }.build()
 
-/** The hub's top-bar wordmark: the logo tile and "most". */
+private val HubMark = glyph("most_m") {
+    stroked(2.5f) {
+        moveTo(5.5f, 18.5f)
+        lineTo(5.5f, 5.5f)
+        lineTo(12f, 13f)
+        lineTo(18.5f, 5.5f)
+        lineTo(18.5f, 18.5f)
+    }
+}
+
+/** The hub's top-bar wordmark. */
 @Composable
 fun Wordmark() {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.foundation.Image(MostLogo, contentDescription = null, modifier = Modifier.size(26.dp))
-        androidx.compose.material3.Text("  most", style = MaterialTheme.typography.titleLarge,
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(26.dp).background(Color.Black, RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+            Icon(HubMark, contentDescription = null, tint = Color.White, modifier = Modifier.size(21.dp))
+        }
+        androidx.compose.material3.Text("most", style = MaterialTheme.typography.titleLarge,
             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
     }
 }

@@ -392,7 +392,7 @@ fun HubScreen(
             onNewLabel = { leaveSearchFor(onLabels) },
             labelFraction = chrome.railLabels.fraction,
         )
-    }, profileSwipe = profileSwipe, labels = chrome.railLabels, labelsWidth = RailLabelsWidth) {
+    }, profileSwipe = profileSwipe, labels = chrome.railLabels, labelsWidth = railLabelsWidth(maxWidth)) {
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         if (selection.active) SelectionBar(selectedRows, allSelected = selectedRows.size == shownRows.size,
             hasCustomProfile = profiles?.custom?.isNotEmpty() == true,
@@ -435,13 +435,8 @@ fun HubScreen(
         else TopAppBar(title = {
             val c = channel?.let { withSpaceName(it, allThreads) }
             val toggleRail = Modifier.clickable(enabled = !wide) { if (rail.open) chrome.closeRail(scope, wide) else rail.animateTo(scope, true) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f, fill = false)) {
-                    if (c != null) Box(toggleRail) { RailTitle(c) }
-                    else Box(toggleRail) { Wordmark() }
-                }
-                // The active profile, unless Global (views.md "Top bar").
-                profiles?.let { ProfileChip(it) }
+            Box(toggleRail) {
+                if (c != null) RailTitle(c) else Wordmark()
             }
         }, actions = {
             IncognitoBadge(api)

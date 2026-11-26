@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -313,8 +314,8 @@ private val RailTile = 40.dp
 /** The channel rail's width: a tile with [RailGap] on each side (views.md "Channel rail"). */
 val RailWidth = RailTile + RailGap * 2
 
-/** The rail's labels stage: the wider drawer with names beside the icons (views.md "Channel rail"). */
-val RailLabelsWidth = 280.dp
+/** Preferred width of the drawer with names, before the layout reserves room for the hub. */
+internal fun railLabelsWidth(windowWidth: Dp): Dp = (windowWidth / 2).coerceIn(168.dp, 208.dp)
 
 /** The compact rail's column: tightly packed tiles on the surface container colour. */
 @Composable
@@ -672,21 +673,22 @@ fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, c
                 }
             }
         }
-        if (tag != null) {
-            // A header's name is heavier and darker than an account's tag; a member's tag is smaller.
+        if (tag != null && names < 1f) {
+            // Compact captions fade as the full name appears beside the icon.
             Text(tag, fontSize = if (small) 8.sp else 9.sp, lineHeight = 10.sp, maxLines = 1, overflow = TextOverflow.Clip,
                 fontWeight = if (header != null) FontWeight.SemiBold else null,
                 color = if (header != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp))
+                modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp)
+                    .graphicsLayer { alpha = 1f - names }.clearAndSetSemantics {})
         }
     }
     if (names > 0f) {
-        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(label, maxLines = if (names == 1f) 2 else 1, overflow = TextOverflow.Ellipsis,
             style = if (small) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
             fontWeight = if (header != null) FontWeight.SemiBold else null,
             color = if (header != null || selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f).padding(end = RailGap).graphicsLayer { alpha = names })
+            modifier = Modifier.weight(1f).padding(end = RailGap).graphicsLayer { alpha = names }.clearAndSetSemantics {})
     }
     }
 }
