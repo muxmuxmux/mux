@@ -11,6 +11,7 @@ import android.provider.MediaStore
 import android.widget.ImageView
 import android.widget.VideoView
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -75,12 +76,18 @@ actual fun AnimatedMedia(path: String, isVideo: Boolean, modifier: Modifier) {
 }
 
 @Composable
-actual fun VideoPlayer(path: String, modifier: Modifier) {
+actual fun VideoPlayer(path: String, modifier: Modifier, onPlayback: ((Boolean) -> Unit)?) {
+    val playback by androidx.compose.runtime.rememberUpdatedState(onPlayback)
     AndroidView(modifier = modifier, factory = { ctx ->
         VideoView(ctx).apply {
             setMediaController(android.widget.MediaController(ctx).also { it.setAnchorView(this) })
-            setVideoURI(Uri.fromFile(File(path)))
-            setOnPreparedListener { start() }
+            setOnPreparedListener { playback?.invoke(true); start() }
+            setOnErrorListener { _, _, _ ->
+                val callback = playback
+                callback?.invoke(false)
+                callback != null
+            }
+            setVideoURI(if (isContentUri(path)) Uri.parse(path) else Uri.fromFile(File(path)))
         }
     })
 }

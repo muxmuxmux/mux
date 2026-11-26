@@ -17,7 +17,7 @@ expect fun AnimatedMedia(path: String, isVideo: Boolean, modifier: Modifier)
 
 /** Plays a video with the platform's controls, fitted. */
 @Composable
-expect fun VideoPlayer(path: String, modifier: Modifier)
+expect fun VideoPlayer(path: String, modifier: Modifier, onPlayback: ((Boolean) -> Unit)? = null)
 
 /** The number of pages of a PDF, or 0 when it cannot be read. */
 expect fun pdfPageCount(path: String): Int

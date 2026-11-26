@@ -45,18 +45,40 @@ data class GPhotosPhotoPerson(val id: Long = 0, val name: String = "", val avata
 
 @Serializable
 data class GPhotosPersonPhoto(val uri: String = "", val taken: Long = 0, val city: String = "",
-    val people: List<GPhotosPhotoPerson> = emptyList(), val lat: Double = 0.0, val lon: Double = 0.0)
+    val people: List<GPhotosPhotoPerson> = emptyList(), val lat: Double = 0.0, val lon: Double = 0.0,
+    val id: Long = 0L, val source: String = "")
 
-/** The photos on the phone as the in-app viewer's list, videos by their MediaStore address. */
-fun viewerPhotos(photos: List<GPhotosPersonPhoto>): List<ViewerMedia> = photos.filter { it.uri.isNotBlank() }.map {
-    ViewerMedia(key = "gp:" + it.uri, path = it.uri, mime = if ("/video/" in it.uri) "video/*" else "image/*",
-        name = "photo", sender = it.city, ts = it.taken, photo = it)
+internal fun photoSourceLabel(source: String): String? = when (source) {
+    "google_photos" -> "Google Photos (Takeout)"
+    "device" -> "Phone photo library"
+    else -> null
 }
 
-/** The viewer's photo actions: the photo's own, and one Set as photo per tagged person. */
-fun photoActions(photo: GPhotosPersonPhoto, canShowOnMap: Boolean): List<String> =
-    listOfNotNull("share", "open_in", "show_on_map".takeIf { canShowOnMap && photo.city.isNotBlank() }) +
-        photo.people.map { "set_photo:${it.id}" }
+internal enum class PhotoAvailability { NoLocalMatch, Loading, Available, PreviewOnly, Unreadable }
+
+/** The local match and what the viewer could actually open are different facts. */
+internal fun photoAvailability(photo: GPhotosPersonPhoto, opened: Boolean?, preview: Boolean = false): PhotoAvailability = when {
+    photo.uri.isBlank() -> PhotoAvailability.NoLocalMatch
+    opened == null -> PhotoAvailability.Loading
+    opened -> PhotoAvailability.Available
+    preview -> PhotoAvailability.PreviewOnly
+    else -> PhotoAvailability.Unreadable
+}
+
+/** Gallery entries, optionally including photos which only have details. */
+fun viewerPhotos(photos: List<GPhotosPersonPhoto>, includeUnavailable: Boolean = false): List<ViewerMedia> =
+    photos.mapIndexedNotNull { index, photo ->
+        if (photo.uri.isBlank() && !includeUnavailable) return@mapIndexedNotNull null
+        val key = if (includeUnavailable) "gp:${photo.source}:${photo.id}:$index" else "gp:${photo.uri}"
+        ViewerMedia(key = key, path = photo.uri, mime = if ("/video/" in photo.uri) "video/*" else "image/*",
+            name = "photo", ts = photo.taken, photo = photo)
+    }
+
+/** The viewer's photo actions, with media actions enabled only once the file opens. */
+fun photoActions(photo: GPhotosPersonPhoto, canShowOnMap: Boolean, canReadMedia: Boolean = photo.uri.isNotBlank()): List<String> =
+    (if (canReadMedia) listOf("share", "open_in") else emptyList()) +
+        listOfNotNull("show_on_map".takeIf { canShowOnMap && photo.city.isNotBlank() }) +
+        (if (canReadMedia) photo.people.map { "set_photo:${it.id}" } else emptyList())
 
 @Serializable
 data class GPhotosPersonPhotos(val photos: List<GPhotosPersonPhoto> = emptyList(), val total: Int = 0)
@@ -92,12 +114,14 @@ suspend fun Api.graphPhotoHome(personId: Long, city: String, accept: Boolean) {
     client.call("graph.photo_home", buildJsonObject { put("person_id", personId); put("city", city); put("accept", accept) })
 }
 
-/** A placeholder's caption: "4 Jul 2019 · Vienna". */
-fun photoCaption(p: GPhotosPersonPhoto): String {
-    val d = localParts(p.taken)
-    return listOf("${d.day} ${listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")[d.month - 1]} ${d.year}", p.city)
-        .filter { it.isNotBlank() }.joinToString(" · ")
-}
+/** A placeholder's caption, from the source's known date and place. */
+fun photoCaption(p: GPhotosPersonPhoto): String =
+    listOfNotNull(photoCaptureDate(p.taken), p.city.ifBlank { null }).joinToString(" · ")
+
+private val photoMonths = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+internal fun photoCaptureDate(taken: Long): String? =
+    taken.takeIf { it > 0 }?.let { localParts(it) }?.let { "${it.day} ${photoMonths[it.month - 1]} ${it.year}" }
 
 /** The title of the strip: "Photos with Alice" or, for a link, "12 photos together". */
 fun photosTitle(firstName: String, total: Int, together: Boolean): String = when {
@@ -127,10 +151,9 @@ fun GPhotosPersonStrip(api: Api, personId: Long, name: String, other: Long = 0) 
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val viewable = viewerPhotos(d.photos)
-            for (p in d.photos) PhotoTile(api, p) {
-                // The in-app viewer, swiping through this strip's photos on the phone.
-                MediaViewerState.openList(viewable, viewable.indexOfFirst { it.key == "gp:" + p.uri })
+            val gallery = remember(d.photos) { viewerPhotos(d.photos, includeUnavailable = true) }
+            for ((index, p) in d.photos.withIndex()) PhotoTile(api, p) {
+                MediaViewerState.openList(gallery, index)
             }
         }
         if (!showAll && d.total > d.photos.size) TextButton(onClick = { showAll = true }) { Text("Show all ${d.total}") }
@@ -139,30 +162,32 @@ fun GPhotosPersonStrip(api: Api, personId: Long, name: String, other: Long = 0) 
 
 @Composable
 private fun PhotoTile(api: Api, p: GPhotosPersonPhoto, onOpen: () -> Unit) {
-    val shape = RoundedCornerShape(8.dp)
-    if (p.uri.isNotBlank()) {
-        val image by produceState<ImageBitmap?>(null, p.uri) { value = avatarBitmap(api, "mxc://most.local/" + p.uri, 288) }
-        Box(Modifier.size(96.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onOpen)) {
-            image?.let { Image(it, contentDescription = photoCaption(p), contentScale = ContentScale.Crop, modifier = Modifier.size(96.dp)) }
-        }
-    } else {
-        // Not on this phone: the date and the city.
-        Box(Modifier.size(96.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant).padding(6.dp),
-            contentAlignment = Alignment.Center) {
-            Text(photoCaption(p), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val image by produceState<ImageBitmap?>(null, p.uri) {
+        value = if (p.uri.isNotBlank()) avatarBitmap(api, "mxc://most.local/" + p.uri, 288) else null
+    }
+    Box(Modifier.size(96.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+        .clickable(onClickLabel = "View photo details", onClick = onOpen), contentAlignment = Alignment.Center) {
+        val bitmap = image
+        if (bitmap != null) {
+            Image(bitmap, contentDescription = photoCaption(p), contentScale = ContentScale.Crop, modifier = Modifier.size(96.dp))
+        } else {
+            Text(photoCaption(p).ifBlank { "Photo details" }, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(6.dp))
         }
     }
 }
 
-/** Under the viewer's top bar: the photo's place and the people tagged in it, each opening their profile. */
+/** The photo metadata and people, each opening their profile. */
 @Composable
 fun PhotoInfoRow(api: Api, photo: GPhotosPersonPhoto) {
+    val metadata = listOfNotNull(photoSourceLabel(photo.source), photoCaptureDate(photo.taken), photo.city.ifBlank { null })
+    if (metadata.isNotEmpty()) {
+        Text(metadata.joinToString(" · "), color = androidx.compose.ui.graphics.Color.White,
+            style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+    }
+    if (photo.people.isEmpty()) return
     Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).horizontalScroll(rememberScrollState()),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (photo.city.isNotBlank()) Text(photo.city, color = androidx.compose.ui.graphics.Color.White,
-            style = MaterialTheme.typography.labelMedium)
+        verticalAlignment = Alignment.CenterVertically) {
         for (person in photo.people) {
             Row(Modifier.clickable {
                 MediaViewerState.close()
@@ -178,10 +203,12 @@ fun PhotoInfoRow(api: Api, photo: GPhotosPersonPhoto) {
 
 /** The viewer's photo menu: Show on map, and Set as each tagged person's photo, cropped to the face. */
 @Composable
-fun PhotoMenu(api: Api, photo: GPhotosPersonPhoto, onNote: (String) -> Unit) {
+fun PhotoMenu(api: Api, photo: GPhotosPersonPhoto, canReadMedia: Boolean, onNote: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val actions = photoActions(photo, GPhotosHook.showOnMap != null)
+    val actions = photoActions(photo, GPhotosHook.showOnMap != null, canReadMedia)
+        .filter { it == "show_on_map" || it.startsWith("set_photo:") }
+    if (actions.isEmpty()) return
     Box {
         TextButton(onClick = { open = true }) { Text("Photo", color = androidx.compose.ui.graphics.Color.White) }
         androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

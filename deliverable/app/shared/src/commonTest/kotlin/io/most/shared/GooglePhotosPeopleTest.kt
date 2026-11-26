@@ -2,6 +2,7 @@ package io.most.shared
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class GooglePhotosPeopleTest {
@@ -29,6 +30,35 @@ class GooglePhotosPeopleTest {
         // No place, or no map: no Show on map; nobody tagged: no Set as photo. Never Delete.
         assertEquals(listOf("share", "open_in"), photoActions(photos[2], canShowOnMap = true))
         assertEquals(listOf("share", "open_in", "set_photo:1", "set_photo:2"), photoActions(photos[0], canShowOnMap = false))
+    }
+
+    @Test
+    fun galleryDetailsStayAvailableEvenWhenOnlyTheProfileAvatarOpens() {
+        val person = GPhotosPersonRow(1, "Alice Example", avatar = "mxc://most.local/avatar", photos = 3)
+        val tagged = listOf(GPhotosPhotoPerson(person.personId, person.name))
+        val missing = GPhotosPersonPhoto(city = "Vienna", source = "google_photos", id = 11, people = tagged)
+        val unreadable = missing.copy(id = 12, uri = "content://media/external/images/media/1")
+        val readable = GPhotosPersonPhoto(uri = "content://media/external/images/media/2", source = "device", people = tagged)
+        val list = viewerPhotos(listOf(missing, unreadable, readable), includeUnavailable = true)
+        assertTrue(person.avatar.isNotBlank())
+        assertEquals(3, list.map { it.key }.distinct().size)
+        assertEquals(listOf(missing, unreadable, readable), list.map { it.photo })
+        assertEquals("", list.first().path)
+
+        assertEquals(PhotoAvailability.NoLocalMatch, photoAvailability(missing, opened = null))
+        assertEquals(PhotoAvailability.Loading, photoAvailability(unreadable, opened = null))
+        assertEquals(PhotoAvailability.Unreadable, photoAvailability(unreadable, opened = false))
+        assertEquals(PhotoAvailability.PreviewOnly, photoAvailability(unreadable, opened = false, preview = true))
+        assertEquals(PhotoAvailability.Available, photoAvailability(readable, opened = true))
+        assertEquals(listOf("show_on_map"), photoActions(missing, canShowOnMap = true))
+        assertEquals(listOf("show_on_map"), photoActions(unreadable, canShowOnMap = true, canReadMedia = false))
+        assertEquals(listOf("share", "open_in", "set_photo:1"), photoActions(readable, canShowOnMap = true))
+
+        assertEquals("Google Photos (Takeout)", photoSourceLabel(missing.source))
+        assertEquals("Phone photo library", photoSourceLabel(readable.source))
+        assertNull(photoSourceLabel(GPhotosPersonPhoto().source))
+        assertNull(photoCaptureDate(GPhotosPersonPhoto().taken))
+        assertEquals("Vienna", photoCaption(missing))
     }
 
     @Test

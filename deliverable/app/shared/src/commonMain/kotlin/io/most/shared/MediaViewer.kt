@@ -23,6 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -124,20 +126,26 @@ fun MediaViewerHost(api: Api) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             val pager = rememberPagerState(initialPage = startIndex) { all.size }
             var zoomed by remember { mutableStateOf(false) }
+            val photoStates = remember { mutableStateMapOf<String, PhotoAvailability>() }
             // A new list (the conversation loaded) starts at the opened picture.
             androidx.compose.runtime.LaunchedEffect(all.size) { if (pager.currentPage != startIndex) pager.scrollToPage(startIndex) }
             // The neighbours are composed too, so they are decoded at screen size before a swipe reaches them.
             HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, key = { all[it].key }, beyondViewportPageCount = 1) { page ->
-                ViewerPage(api, all[page], active = page == pager.currentPage,
-                    onZoom = { if (page == pager.currentPage) zoomed = it }, onDismiss = { MediaViewerState.close() })
+                val media = all[page]
+                ViewerPage(api, media, active = page == pager.currentPage,
+                    onZoom = { if (page == pager.currentPage) zoomed = it }, onDismiss = { MediaViewerState.close() },
+                    onPhotoAvailability = { photoStates[media.key] = it })
             }
-            all.getOrNull(pager.currentPage)?.let { ViewerTopBar(api, it) }
+            all.getOrNull(pager.currentPage)?.let { media ->
+                val availability = media.photo?.let { photoStates[media.key] ?: photoAvailability(it, opened = null) }
+                key(media.key) { ViewerTopBar(api, media, availability) }
+            }
         }
     }
 }
 
 @Composable
-private fun ViewerTopBar(api: Api, media: ViewerMedia) {
+private fun ViewerTopBar(api: Api, media: ViewerMedia, availability: PhotoAvailability?) {
     val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf<String?>(null) }
     var forwarding by remember { mutableStateOf(false) }
@@ -152,14 +160,19 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CloseIconButton({ MediaViewerState.close() }, tint = Color.White)
             Column(Modifier.weight(1f)) {
-                if (media.sender.isNotBlank()) Text(media.sender, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (media.ts > 0) Text(friendlyTime(media.ts, MinuteClock.now), color = Color.White.copy(alpha = 0.7f),
-                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
+                if (media.photo != null) Text("Photo details", color = Color.White)
+                else {
+                    if (media.sender.isNotBlank()) Text(media.sender, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (media.ts > 0) Text(friendlyTime(media.ts, MinuteClock.now), color = Color.White.copy(alpha = 0.7f),
+                        style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
+                }
             }
-            val p = path
-            TextButton(enabled = p != null, onClick = { p?.let { actions.share(it, media.mime, fileName) } }) { Text("Share", color = Color.White) }
-            media.photo?.let { ph -> PhotoMenu(api, ph, onNote = { note = it }) }
-            Box {
+            val p = path.takeIf { availability == null || availability == PhotoAvailability.Available }
+            if (media.photo == null || p != null) {
+                TextButton(enabled = p != null, onClick = { p?.let { actions.share(it, media.mime, fileName) } }) { Text("Share", color = Color.White) }
+            }
+            media.photo?.let { ph -> PhotoMenu(api, ph, canReadMedia = p != null, onNote = { note = it }) }
+            if (media.photo == null || p != null) Box {
                 TextButton(onClick = { more = true }) { Text("⋯", color = Color.White) }
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                     DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Download), text = { Text("Save to gallery") }, enabled = p != null, onClick = {
@@ -175,7 +188,7 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia) {
         // A photo's place, and the people tagged in it, each opening their profile.
         media.photo?.let { ph -> PhotoInfoRow(api, ph) }
         // Nobody tagged: who may be in it, to accept or dismiss (google-photos.md "May be in this photo").
-        media.photo?.takeIf { it.people.isEmpty() && it.uri.isNotBlank() }?.let { ph -> PhotoSuggestionsRow(api, ph.uri) }
+        media.photo?.takeIf { it.people.isEmpty() && availability == PhotoAvailability.Available }?.let { ph -> PhotoSuggestionsRow(api, ph.uri) }
         note?.let { Text(it, color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.labelMedium, modifier = Modifier.padding(8.dp)) }
     }
     val item = media.item
@@ -196,18 +209,30 @@ private class ViewerBitmap(val image: ImageBitmap, val sample: Int, val rect: So
  * Only the [active] page loads detail; every bitmap is let go when the page leaves.
  */
 @Composable
-private fun ViewerPage(api: Api, media: ViewerMedia, active: Boolean, onZoom: (Boolean) -> Unit, onDismiss: () -> Unit) {
+private fun ViewerPage(
+    api: Api, media: ViewerMedia, active: Boolean, onZoom: (Boolean) -> Unit, onDismiss: () -> Unit,
+    onPhotoAvailability: (PhotoAvailability) -> Unit,
+) {
     val path by produceState(media.path.ifBlank { null }, media.key) {
         if (value == null && media.blobRef.isNotBlank()) value = runCatching { api.mediaPath("mxc://most.local/${media.blobRef}") }.getOrNull()
     }
     val still = !media.isVideo && !media.animated
+    var thumbnailRead by remember(media.key) { mutableStateOf(false) }
+    var opened by remember(media.key) { mutableStateOf<Boolean?>(null) }
     // The thumbnail the strip or grid already shows (the same cache), else a small copy of the file.
     val thumb by produceState<ImageBitmap?>(null, path) {
         if (!still) return@produceState
         val uri = media.photo?.uri?.takeIf { it.isNotBlank() }
         value = if (uri != null) avatarBitmap(api, "mxc://most.local/$uri", 288)
         else path?.let { p -> withContext(Dispatchers.Default) { loadImageUpright(p, 360) ?: loadImageFile(p, 360) } }
+        thumbnailRead = true
     }
+    val availability = media.photo?.let {
+        // The thumbnail may be decoded independently of the original.
+        val result = if (still && opened == false && !thumbnailRead) null else opened
+        photoAvailability(it, result, preview = thumb != null)
+    }
+    LaunchedEffect(availability) { availability?.let(onPhotoAvailability) }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     var info by remember(media.key) { mutableStateOf<ViewerImageInfo?>(null) }
     var base by remember(media.key) { mutableStateOf<ViewerBitmap?>(null) }
@@ -224,11 +249,16 @@ private fun ViewerPage(api: Api, media: ViewerMedia, active: Boolean, onZoom: (B
     LaunchedEffect(path, viewSize) {
         val p = path ?: return@LaunchedEffect
         if (!still || viewSize.width <= 0) return@LaunchedEffect
-        val i = info ?: withContext(Dispatchers.Default) { viewerImageInfo(p) } ?: return@LaunchedEffect
+        val i = info ?: withContext(Dispatchers.Default) { runCatching { viewerImageInfo(p) }.getOrNull() }
+        if (i == null) {
+            opened = false
+            return@LaunchedEffect
+        }
         info = i
         val sample = fitSampleSize(i.width, i.height, viewSize.width, viewSize.height)
         if (base?.sample == sample) return@LaunchedEffect
         base = withContext(Dispatchers.Default) { decodeViewerImage(p, i, sample) }?.let { ViewerBitmap(it, sample) }
+        opened = base != null
     }
     LaunchedEffect(base != null) { if (base != null) baseAlpha.animateTo(1f, tween(220)) }
     var scale by remember { mutableFloatStateOf(1f) }
@@ -256,6 +286,7 @@ private fun ViewerPage(api: Api, media: ViewerMedia, active: Boolean, onZoom: (B
             detail = ViewerBitmap(img, sample, rect)
         }
     }
+    val canZoom = media.photo == null || base != null || thumb != null
     fun setScale(s: Float, o: Offset) {
         scale = s.coerceIn(1f, 5f)
         offset = if (scale == 1f) Offset.Zero else o
@@ -264,13 +295,14 @@ private fun ViewerPage(api: Api, media: ViewerMedia, active: Boolean, onZoom: (B
     Box(
         Modifier.fillMaxSize()
             .onSizeChanged { viewSize = it }
-            .pointerInput(media.key) {
+            .pointerInput(media.key, canZoom) {
                 detectTapGestures(onDoubleTap = { at ->
+                    if (!canZoom) return@detectTapGestures
                     if (scale > 1f) setScale(1f, Offset.Zero)
                     else setScale(2.5f, (Offset(size.width / 2f, size.height / 2f) - at) * 1.5f)
                 })
             }
-            .pointerInput(media.key) {
+            .pointerInput(media.key, canZoom) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     do {
@@ -278,7 +310,7 @@ private fun ViewerPage(api: Api, media: ViewerMedia, active: Boolean, onZoom: (B
                         val pressed = event.changes.count { it.pressed }
                         val zoom = event.calculateZoom()
                         val pan = event.calculatePan()
-                        if (pressed > 1 || scale > 1f) {
+                        if (canZoom && (pressed > 1 || scale > 1f)) {
                             // Zooming, or panning a zoomed picture: the pager does not get this.
                             val next = (scale * zoom).coerceIn(1f, 5f)
                             val limit = Offset(size.width * (next - 1) / 2f, size.height * (next - 1) / 2f)
@@ -305,7 +337,8 @@ private fun ViewerPage(api: Api, media: ViewerMedia, active: Boolean, onZoom: (B
         val p = path
         when {
             p != null && media.animated -> AnimatedMedia(p, media.isVideo, Modifier.fillMaxSize())
-            p != null && media.isVideo -> VideoPlayer(p, Modifier.fillMaxSize())
+            p != null && media.isVideo && availability != PhotoAvailability.Unreadable ->
+                VideoPlayer(p, Modifier.fillMaxSize(), onPlayback = media.photo?.let { { success: Boolean -> opened = success } })
             info != null && (thumb != null || base != null) -> {
                 val i = info!!
                 val t = thumb
@@ -327,7 +360,15 @@ private fun ViewerPage(api: Api, media: ViewerMedia, active: Boolean, onZoom: (B
             }
             // Not read yet, or not a picture the platform decodes: the thumbnail, fitted.
             thumb != null -> Image(thumb!!, contentDescription = media.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            availability == PhotoAvailability.NoLocalMatch ->
+                Text("No matching file was found on this phone.", color = Color.White, modifier = Modifier.padding(24.dp))
+            availability == PhotoAvailability.Unreadable ->
+                Text("The matched file could not be opened.", color = Color.White, modifier = Modifier.padding(24.dp))
             else -> Text("Loading…", color = Color.White)
+        }
+        if (availability == PhotoAvailability.PreviewOnly) {
+            Text("Only the preview is available.", color = Color.White,
+                modifier = Modifier.align(Alignment.BottomCenter).background(Color.Black.copy(alpha = 0.55f)).padding(12.dp))
         }
     }
 }
