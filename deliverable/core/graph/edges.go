@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"sort"
@@ -476,6 +477,7 @@ func (g *Graph) Connections(ctx context.Context, personID int64, limit int) ([]C
 	if err != nil {
 		return nil, err
 	}
+	n = n.discoveryView(g.DiscoveryHidden(ctx))
 	es := append([]*edge(nil), n.adj[personID]...)
 	sort.SliceStable(es, func(i, j int) bool {
 		if es[i].weight != es[j].weight {
@@ -800,6 +802,7 @@ type networkCache struct {
 	limit    int
 	unlinked bool
 	at       time.Time
+	excluded map[int64]bool
 	res      *NetworkResult
 }
 
@@ -828,19 +831,21 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 		return res, nil
 	}
 	gen := g.gen.Load()
+	excluded := g.DiscoveryHidden(ctx)
 	g.netMu.Lock()
 	defer g.netMu.Unlock()
 	key := limit
 	if unlinked {
 		key = -1 - limit
 	}
-	if c := g.netU[key]; c != nil && c.gen == gen && c.limit == limit && c.unlinked == unlinked && g.now().Sub(c.at) < 10*time.Minute {
+	if c := g.netU[key]; c != nil && c.gen == gen && c.limit == limit && c.unlinked == unlinked && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute {
 		return c.res, nil
 	}
 	n, err := g.networkOf(ctx)
 	if err != nil {
 		return nil, err
 	}
+	n = n.discoveryView(excluded)
 	var ids []int64
 	strength := map[int64]float64{}
 	for id, es := range n.adj {
@@ -962,7 +967,7 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 	if g.netU == nil {
 		g.netU = map[int]*networkCache{}
 	}
-	g.netU[key] = &networkCache{gen: gen, limit: limit, unlinked: unlinked, at: g.now(), res: res}
+	g.netU[key] = &networkCache{gen: gen, limit: limit, unlinked: unlinked, at: g.now(), excluded: excluded, res: res}
 	return res, nil
 }
 

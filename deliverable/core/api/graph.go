@@ -62,7 +62,10 @@ func (c *Core) openGraph() {
 	c.graph = g
 }
 
-func (c *Core) graphChanged() { c.publish(map[string]any{"type": "graph.changed"}) }
+func (c *Core) graphChanged() {
+	c.markDiscoveryDirty()
+	c.publish(map[string]any{"type": "graph.changed"})
+}
 
 // graphCards hands the address book's Graph fields to Graph while it is on (graph.md "Card
 // facts"); while it is off they are discarded.

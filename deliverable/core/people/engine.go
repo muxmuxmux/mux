@@ -50,8 +50,11 @@ func rank(order []string, network string) int {
 // Engine recomputes persons, thread classification and suggestions, and applies manual changes
 // through the merge-op log. It is safe for concurrent use.
 type Engine struct {
-	s  *store.Store
-	mu sync.Mutex
+	// DiscoveryExcluded is supplied by the core after opening the store and Graph. It filters
+	// automatic person suggestions without changing grouping or deliberate searches.
+	DiscoveryExcluded func(context.Context) map[int64]bool
+	s                 *store.Store
+	mu                sync.Mutex
 
 	suggestions      []*Suggestion
 	groupSuggestions []*GroupSuggestion
@@ -574,7 +577,11 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	change.Threads = tThreads
 	change.Groups = tGroups
 	t1 = time.Now()
-	sugg := e.suggest(snap, g, plans)
+	var excluded map[int64]bool
+	if e.DiscoveryExcluded != nil {
+		excluded = e.DiscoveryExcluded(ctx)
+	}
+	sugg := e.suggest(snap, g, plans, excluded)
 	change.Suggest = time.Since(t1)
 	change.Load = tLoad
 	change.SuggestionsChanged = !sameSuggestions(e.suggestions, sugg) || !sameGroupSuggestions(e.groupSuggestions, groupSugg)

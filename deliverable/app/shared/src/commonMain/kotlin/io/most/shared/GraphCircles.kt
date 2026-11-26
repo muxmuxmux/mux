@@ -39,7 +39,19 @@ fun GraphConnectionsSection(api: Api, personId: Long, onOpenProfile: (Long) -> U
     val on = LocalGraph.current?.state == "on"
     var list by remember(personId) { mutableStateOf<List<GraphConnection>>(emptyList()) }
     var why by remember { mutableStateOf<GraphConnection?>(null) }
-    LaunchedEffect(personId, on) { list = if (on) runCatching { api.graphConnections(personId) }.getOrDefault(emptyList()) else emptyList() }
+    LaunchedEffect(api, personId, on) {
+        if (!on) {
+            list = emptyList()
+            return@LaunchedEffect
+        }
+        list = runCatching { api.graphConnections(personId) }.getOrDefault(emptyList())
+        api.client.events.collect { event ->
+            if (event.type() == "discovery.changed") {
+                list = runCatching { api.graphConnections(personId) }.getOrDefault(list)
+                why = list.firstOrNull { it.person.id == why?.person?.id }
+            }
+        }
+    }
     if (list.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text("Connections", style = MaterialTheme.typography.titleSmall)

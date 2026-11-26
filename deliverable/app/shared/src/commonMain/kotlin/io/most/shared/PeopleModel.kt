@@ -453,6 +453,18 @@ suspend fun Api.searchPeople(query: String, limit: Int = 60, contacts: Boolean =
         if (forMerge) put("for_merge", true)
     })
 
+@Serializable
+data class DiscoveryPreference(val hasPhone: Boolean = false, val alwaysShow: Boolean = false)
+
+suspend fun Api.discoveryPreference(personId: Long): DiscoveryPreference =
+    client.request("people.discovery", buildJsonObject { put("person_id", personId) })
+
+suspend fun Api.setDiscoveryPreference(personId: Long, alwaysShow: Boolean): DiscoveryPreference =
+    client.request("people.discovery_set", buildJsonObject {
+        put("person_id", personId)
+        put("always_show", alwaysShow)
+    })
+
 suspend fun Api.suggestions(): List<SuggestionView> = client.request("people.suggestions")
 
 suspend fun Api.acceptSuggestion(id: String, personIds: List<Long> = emptyList(), identityIds: List<Long> = emptyList()): MergeResult =

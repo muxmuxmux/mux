@@ -12,6 +12,17 @@ class ProfileLayoutTest {
     )
 
     @Test
+    fun alwaysShowIsAvailableForAnIdentifiableCaller() {
+        fun actions(p: DiscoveryPreference, self: Boolean = false) =
+            profileMenu(ProfileMenuState(discovery = p, isSelf = self)).flatten()
+        val caller = DiscoveryPreference(hasPhone = true)
+        assertTrue(ProfileAction.AlwaysShow in actions(caller))
+        assertTrue(ProfileAction.AutomaticVisibility in actions(caller.copy(alwaysShow = true)))
+        assertTrue(ProfileAction.AlwaysShow !in actions(DiscoveryPreference()))
+        assertTrue(ProfileAction.AlwaysShow !in actions(caller, self = true))
+    }
+
+    @Test
     fun sectionsComeInTheirFixedOrder() {
         assertEquals(
             listOf(ProfileSection.Connections, ProfileSection.About, ProfileSection.Channels,

@@ -69,7 +69,7 @@ func nameWordsAll(name string) []string {
 
 // suggest finds pairs of persons on different networks, with no shared key, whose names are similar:
 // every word of one name appears in the other. Self, split-apart and dismissed pairs are skipped.
-func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Suggestion {
+func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, excluded map[int64]bool) []*Suggestion {
 	type cand struct {
 		plan     *personPlan
 		networks map[string]bool
@@ -95,7 +95,7 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan) []*Su
 	for ci, p := range plans {
 		c := &cand{plan: p, networks: map[string]bool{}, keys: map[string]bool{}, cardNames: map[string]bool{}}
 		cands[ci] = c
-		if p.self || snap.onlyInMarketplace(p.members) {
+		if p.self || excluded[p.id] || snap.onlyInMarketplace(p.members) {
 			continue
 		}
 		seenName := map[string]bool{}

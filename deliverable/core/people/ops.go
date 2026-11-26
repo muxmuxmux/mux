@@ -279,8 +279,18 @@ func (e *Engine) Accept(ctx context.Context, suggestionID string, personIDs, ide
 }
 
 // Suggestions returns the open suggestions of the last recomputation.
-func (e *Engine) Suggestions() []*Suggestion {
+func (e *Engine) Suggestions(exclusions ...map[int64]bool) []*Suggestion {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return append([]*Suggestion(nil), e.suggestions...)
+	if len(exclusions) == 0 || len(exclusions[0]) == 0 {
+		return append([]*Suggestion(nil), e.suggestions...)
+	}
+	excluded := exclusions[0]
+	out := make([]*Suggestion, 0, len(e.suggestions))
+	for _, suggestion := range e.suggestions {
+		if !excluded[suggestion.PersonIDs[0]] && !excluded[suggestion.PersonIDs[1]] {
+			out = append(out, suggestion)
+		}
+	}
+	return out
 }

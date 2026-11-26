@@ -74,6 +74,7 @@ object CallHistory {
     fun periodic(context: Context) {
         if (!::app.isInitialized) app = context.applicationContext
         if (granted(app)) syncNow()
+        else if (wasEverOn()) worker.execute { runCatching { reportState("off") } }
     }
 
     /** Call-log changes come in bursts (a call ends, the dialer updates its row); sync once they settle. */
@@ -94,12 +95,15 @@ object CallHistory {
                 AndroidCore.ensureStarted(app)
                 val state = AndroidCore.callBlocking("calllog.state", JsonObject(emptyMap())) as? JsonObject
                 val lastId = (state?.get("last_id") as? JsonPrimitive)?.longOrNull ?: 0
-                val full = (state?.get("full_due") as? JsonPrimitive)?.booleanOrNull == true
-                val rows = read(if (full) 0 else lastId)
-                if (rows.isEmpty() && !full) return@execute
+                val full = (state?.get("full_due") as? JsonPrimitive)?.booleanOrNull == true ||
+                    (state?.get("evidence_full_due") as? JsonPrimitive)?.booleanOrNull == true
+                val previous = (state?.get("evidence_through") as? JsonPrimitive)?.longOrNull ?: 0
+                val startedAt = System.currentTimeMillis()
+                val rows = read(if (full) 0 else lastId, if (full) 0 else previous)
                 AndroidCore.callBlocking("calllog.sync", buildJsonObject {
                     put("region", region())
                     put("full", full)
+                    put("evidence_through", startedAt)
                     put("calls", JsonArray(rows))
                 })
             } catch (e: Exception) {
@@ -109,16 +113,20 @@ object CallHistory {
         }
     }
 
-    private fun read(afterId: Long): List<JsonObject> {
+    private fun read(afterId: Long, changedSince: Long): List<JsonObject> {
         val cols = arrayOf(
             CallLog.Calls._ID, CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION,
             CallLog.Calls.CACHED_NAME, CallLog.Calls.PHONE_ACCOUNT_ID, CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME,
-            CallLog.Calls.FEATURES, CallLog.Calls.COUNTRY_ISO,
+            CallLog.Calls.FEATURES, CallLog.Calls.COUNTRY_ISO, CallLog.Calls.NUMBER_PRESENTATION,
         )
         val out = ArrayList<JsonObject>()
         val labels = HashMap<String, String>()
-        app.contentResolver.query(CallLog.Calls.CONTENT_URI, cols, "${CallLog.Calls._ID} > ?", arrayOf(afterId.toString()),
-            "${CallLog.Calls._ID} ASC")?.use { cur ->
+        val selection = if (changedSince > 0) "${CallLog.Calls._ID} > ? OR ${CallLog.Calls.LAST_MODIFIED} >= ?"
+            else "${CallLog.Calls._ID} > ?"
+        val args = if (changedSince > 0) arrayOf(afterId.toString(), changedSince.toString()) else arrayOf(afterId.toString())
+        val cursor = app.contentResolver.query(CallLog.Calls.CONTENT_URI, cols, selection, args, "${CallLog.Calls._ID} ASC")
+            ?: error("Call history provider returned no cursor")
+        cursor.use { cur ->
             while (cur.moveToNext()) {
                 val accountId = cur.getString(6).orEmpty()
                 val component = cur.getString(7).orEmpty()
@@ -131,8 +139,11 @@ object CallHistory {
                     put("duration", cur.getLong(4))
                     put("name", cur.getString(5).orEmpty())
                     put("sim", sim)
-                    put("video", cur.getInt(8) and CallLog.Calls.FEATURES_VIDEO != 0)
+                    val features = cur.getInt(8)
+                    put("features", features)
+                    put("video", features and CallLog.Calls.FEATURES_VIDEO != 0)
                     put("region", cur.getString(9).orEmpty().uppercase(Locale.ROOT))
+                    put("presentation", cur.getInt(10))
                 }
             }
         }

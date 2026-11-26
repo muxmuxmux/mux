@@ -21,6 +21,8 @@ func (c *Core) startPeople() {
 	c.people = people.NewEngine(c.Store)
 	c.peopleReads = people.NewEngine(c.reads)
 	c.peopleDirty = make(chan struct{}, 1)
+	c.discoveryDirty = make(chan struct{}, 1)
+	c.people.DiscoveryExcluded = c.discoveryHidden
 	if n, err := c.people.RekeyFromGhosts(c.ctx); err != nil {
 		c.log.Warn().Err(err).Msg("Failed to re-derive identity keys")
 	} else if n > 0 {
@@ -48,8 +50,9 @@ func (c *Core) startPeople() {
 		IdentityChanged:     func(int64) { c.markPeopleDirty() },
 		ConversationChanged: func(int64) { c.markPeopleDirty() },
 	}
-	c.peopleWG.Add(1)
+	c.peopleWG.Add(2)
 	go c.peopleLoop()
+	go c.discoveryLoop()
 }
 
 func (c *Core) markPeopleDirty() {
@@ -102,6 +105,7 @@ func (c *Core) peopleLoop() {
 }
 
 func (c *Core) publishPeopleChange(change *people.Change) {
+	c.markDiscoveryDirty()
 	if change.Empty() {
 		return
 	}
@@ -113,7 +117,7 @@ func (c *Core) publishPeopleChange(change *people.Change) {
 		c.kickEmailMosaics()
 	}
 	if change.Persons || change.SuggestionsChanged {
-		c.publish(map[string]any{"type": "people.changed", "suggestions": len(c.people.Suggestions()) + len(c.people.GroupSuggestions())})
+		c.publishPeopleSuggestions(c.discoveryHidden(c.ctx))
 	}
 }
 
@@ -123,7 +127,7 @@ func (c *Core) selfChanged(change *people.Change) {
 		c.graph.MainChanged()
 	}
 	c.publishPeopleChange(change)
-	c.publish(map[string]any{"type": "people.changed", "suggestions": len(c.people.Suggestions()) + len(c.people.GroupSuggestions())})
+	c.publishPeopleSuggestions(c.discoveryHidden(c.ctx))
 }
 
 func (c *Core) publishHubChanged() {
@@ -560,12 +564,29 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		return res, ok, err
 
+	case "people.discovery", "people.discovery_set":
+		p, err := parse[struct {
+			PersonID   int64 `json:"person_id"`
+			AlwaysShow bool  `json:"always_show"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if method == "people.discovery_set" {
+			if err := c.Store.SetDiscoveryPreference(ctx, p.PersonID, p.AlwaysShow); err != nil {
+				return nil, ok, err
+			}
+			c.markDiscoveryDirty()
+		}
+		pref, err := c.reads.DiscoveryPreference(ctx, p.PersonID)
+		return pref, ok, err
+
 	case "people.suggestions":
-		res, err := c.people.SuggestionViews(ctx)
+		res, err := c.people.SuggestionViews(ctx, c.discoveryHidden(ctx))
 		return res, ok, err
 
 	case "people.clusters":
-		res, err := c.people.ClusterViews(ctx)
+		res, err := c.people.ClusterViews(ctx, c.discoveryHidden(ctx))
 		return res, ok, err
 
 	case "people.cluster_merge":

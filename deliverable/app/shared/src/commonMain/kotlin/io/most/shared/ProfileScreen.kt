@@ -134,6 +134,7 @@ fun ProfileScreen(
     var translating by remember { mutableStateOf(false) }
     var showingRemoteImages by remember { mutableStateOf(false) }
     var loadsRemoteImages by remember(personId) { mutableStateOf(false) }
+    var discovery by remember(personId) { mutableStateOf(DiscoveryPreference()) }
     val snackbar = remember { SnackbarHostState() }
     val graphOn = LocalGraph.current?.state == "on"
     var keep by remember(personId, graphOn) { mutableStateOf<GraphKeep?>(null) }
@@ -152,6 +153,9 @@ fun ProfileScreen(
     suspend fun load() {
         val p = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
         person = p
+        discovery = if (p.identities.any { it.network == "androidcalllog" }) {
+            try { api.discoveryPreference(personId) } catch (e: Exception) { e.rethrowCancellation(); discovery }
+        } else DiscoveryPreference()
         emails = try { api.emailAddresses(personId) } catch (e: Exception) { e.rethrowCancellation(); emails }
         thread = if (p.isSelf || p.threadId.isBlank()) null
         else try { api.threadState(p.threadId) } catch (e: Exception) { e.rethrowCancellation(); thread }
@@ -192,12 +196,15 @@ fun ProfileScreen(
         }
     }
     LaunchedEffect(api, p?.id, graphOn) {
-        if (p != null && !p.isSelf && graphOn) {
+        if (p == null || p.isSelf || !graphOn) return@LaunchedEffect
+        suspend fun refreshKeep() {
             keep = try { api.graphKeep(p.id) } catch (e: Exception) {
                 e.rethrowCancellation()
-                null
+                keep
             }
         }
+        refreshKeep()
+        api.client.events.collect { if (it.type() == "discovery.changed") refreshKeep() }
     }
     fun changeKeep(change: suspend () -> GraphKeep) {
         if (changingKeep) return
@@ -228,7 +235,7 @@ fun ProfileScreen(
                         archived = thread?.archived == true, reminder = thread?.reminder,
                         identityRows = rows.size, canShare = onShare != null,
                         canTranslate = p.channels.isNotEmpty() && LanguageTools.translation.available,
-                        loadsRemoteImages = loadsRemoteImages,
+                        loadsRemoteImages = loadsRemoteImages, discovery = discovery,
                         selfMarked = p.selfMarked.size, selfFromAccounts = p.isSelf && p.identities.any { it.id !in p.selfMarked },
                     ))
                     ProfileMenuButton(menu) { a ->
@@ -252,6 +259,9 @@ fun ProfileScreen(
                             ProfileAction.Labels -> threadActions.dialog = p.threadId to (0L to ThreadDialog.Labels)
                             ProfileAction.Translation -> translating = true
                             ProfileAction.RemoteImages -> showingRemoteImages = true
+                            ProfileAction.AlwaysShow, ProfileAction.AutomaticVisibility -> act {
+                                discovery = api.setDiscoveryPreference(p.id, a == ProfileAction.AlwaysShow)
+                            }
                             // This is me (people.md "Marking yourself"): the person's identities become the user's own.
                             ProfileAction.ThisIsMe -> act { api.markSelf(personId = p.id) }
                             // This isn't me removes the user's own marks; marks from accounts stay.

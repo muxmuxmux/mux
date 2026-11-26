@@ -20,10 +20,10 @@ import (
 )
 
 // Network is the call history's network name.
-const Network = "androidcalllog"
+const Network = store.PhoneHistoryNetwork
 
 // AccountID is the one account of the phone's call history.
-const AccountID = Network + ":device"
+const AccountID = store.PhoneHistoryAccount
 
 // Call types of Android's CallLog.Calls.TYPE.
 const (
@@ -38,15 +38,17 @@ const (
 
 // Call is one call-log row as the platform reads it.
 type Call struct {
-	ID       int64  `json:"id"`       // CallLog.Calls._ID
-	Number   string `json:"number"`   // as dialled or received; empty for a hidden number
-	Type     int    `json:"type"`     // CallLog.Calls.TYPE
-	Date     int64  `json:"date"`     // unix ms
-	Duration int64  `json:"duration"` // seconds
-	Name     string `json:"name"`     // the dialer's cached contact name
-	SIM      string `json:"sim"`      // the phone account's label
-	Region   string `json:"region"`   // the SIM's country, for numbers without a country code
-	Video    bool   `json:"video"`
+	ID           int64  `json:"id"`       // CallLog.Calls._ID
+	Number       string `json:"number"`   // as dialled or received; empty for a hidden number
+	Type         int    `json:"type"`     // CallLog.Calls.TYPE
+	Date         int64  `json:"date"`     // unix ms
+	Duration     int64  `json:"duration"` // seconds
+	Name         string `json:"name"`     // the dialer's cached contact name
+	SIM          string `json:"sim"`      // the phone account's label
+	Region       string `json:"region"`   // the SIM's country, for numbers without a country code
+	Video        bool   `json:"video"`
+	Presentation int    `json:"presentation"` // number presentation, 0 for older importers
+	Features     int    `json:"features"`
 }
 
 // Sink receives new call items.
@@ -63,7 +65,10 @@ type Options struct {
 	Region string
 	// NotifyMissed lets a missed call less than an hour old notify (off by default; phone.md).
 	NotifyMissed bool
-	Now          func() time.Time
+	// EvidenceThrough is the platform's query start time. Zero means the importer didn't supply
+	// discovery metadata, so it cannot certify the full history.
+	EvidenceThrough int64
+	Now             func() time.Time
 }
 
 // Result says what a sync did.
@@ -74,12 +79,13 @@ type Result struct {
 }
 
 const (
-	stateLastID   = "last_id"
-	stateLastFull = "last_full"
-	nativePrefix  = "androidcalllog/call/"
-	convPrefix    = "androidcalllog/"
-	privateKey    = "private"
-	notifyWindow  = time.Hour
+	stateLastID        = "last_id"
+	stateLastFull      = "last_full"
+	EvidenceThroughKey = "evidence_through"
+	nativePrefix       = "androidcalllog/call/"
+	convPrefix         = "androidcalllog/"
+	privateKey         = "private"
+	notifyWindow       = time.Hour
 )
 
 // LastID is the highest call-log row ID stored, so the platform sends only newer rows.
@@ -147,7 +153,19 @@ func Sync(ctx context.Context, o Options, calls []Call, full bool) (*Result, err
 			return res, err
 		}
 		res.Removed = n
-		_ = st.SetSourceState(ctx, AccountID, stateLastFull, strconv.FormatInt(o.Now().UnixMilli(), 10))
+		if err = st.SetSourceState(ctx, AccountID, stateLastFull, strconv.FormatInt(o.Now().UnixMilli(), 10)); err != nil {
+			return res, err
+		}
+	}
+	if o.EvidenceThrough > 0 {
+		if err = st.SetSourceState(ctx, AccountID, EvidenceThroughKey, strconv.FormatInt(o.EvidenceThrough, 10)); err != nil {
+			return res, err
+		}
+		if full {
+			if err = st.SetSourceState(ctx, AccountID, store.CallDiscoveryFull, strconv.FormatInt(o.EvidenceThrough, 10)); err != nil {
+				return res, err
+			}
+		}
 	}
 	if err = st.SetSourceState(ctx, AccountID, stateLastID, strconv.FormatInt(res.LastID, 10)); err != nil {
 		return res, err
@@ -191,16 +209,16 @@ func pretty(e164, fallback string) string {
 
 func (o *Options) store(ctx context.Context, c *Call, native string) (bool, error) {
 	st := o.Store
-	if existing, err := st.ItemByNativeID(ctx, native); err != nil {
-		return false, err
-	} else if existing != nil {
-		return false, nil
-	}
 	region := c.Region
 	if region == "" {
 		region = o.Region
 	}
 	k, e164 := key(c.Number, region)
+	if existing, err := st.ItemByNativeID(ctx, native); err != nil {
+		return false, err
+	} else if existing != nil {
+		return false, o.updateDiscoveryEvidence(ctx, existing, c, k, region)
+	}
 	title := strings.TrimSpace(c.Name)
 	if title == "" {
 		title = pretty(e164, c.Number)
@@ -239,15 +257,21 @@ func (o *Options) store(ctx context.Context, c *Call, native string) (bool, erro
 
 	info := describe(c)
 	body := summary(info)
-	payload, _ := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"msgtype": "m.notice", "body": body,
 		"com.beeper.action_message": map[string]string{"type": "call", "call_type": info.Type},
 		"most.call_state":           info.State, "most.call_direction": info.Direction,
 		"most.call_duration": info.DurationSec, "most.call_sim": info.SIM, "most.call_number": c.Number,
-	})
+	}
+	if o.EvidenceThrough > 0 {
+		for key, value := range discoveryEvidence(c, c.Presentation) {
+			payload[key] = value
+		}
+	}
+	raw, _ := json.Marshal(payload)
 	it := &store.Item{
 		AccountID: AccountID, ConversationID: convID, Kind: "call", NativeID: native, EventType: localmx.CallEventType,
-		FromMe: info.Direction == "outgoing", TS: c.Date, Summary: body, Payload: payload,
+		FromMe: info.Direction == "outgoing", TS: c.Date, Summary: body, Payload: raw,
 	}
 	if !it.FromMe {
 		it.SenderIdentityID = &identityID
@@ -266,6 +290,50 @@ func (o *Options) store(ctx context.Context, c *Call, native string) (bool, erro
 		o.Sink.ConversationChanged(ctx, convID)
 	}
 	return true, nil
+}
+
+func discoveryEvidence(c *Call, presentation int) map[string]any {
+	// Android Calls.FEATURES_PULLED_EXTERNALLY and FEATURES_GROUP_CALL (the latter from API 37).
+	const ambiguousFeatures = 2 | 512
+	return map[string]any{
+		"most.call_android_type": c.Type, "most.call_android_presentation": presentation,
+		"most.call_android_duration": c.Duration, "most.call_android_group": c.Features&ambiguousFeatures != 0,
+	}
+}
+
+// Keep existing timeline rows as they were while annotating the provider rows present now. The
+// provider can complete a row after its first insert, so an item's original kind is not evidence.
+func (o *Options) updateDiscoveryEvidence(ctx context.Context, item *store.Item, c *Call, number, region string) error {
+	if o.EvidenceThrough == 0 || item.AccountID != AccountID || item.Kind != "call" {
+		return nil
+	}
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(item.Payload, &payload); err != nil || payload == nil {
+		return err
+	}
+	var oldNumber string
+	_ = json.Unmarshal(payload["most.call_number"], &oldNumber)
+	presentation := c.Presentation
+	if old, _ := key(oldNumber, region); old != number {
+		presentation = 0
+	}
+	changed := false
+	for name, value := range discoveryEvidence(c, presentation) {
+		raw, _ := json.Marshal(value)
+		if string(payload[name]) != string(raw) {
+			changed = true
+			payload[name] = raw
+		}
+	}
+	if !changed {
+		return nil
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	_, err = o.Store.DB.ExecContext(ctx, `UPDATE most_item SET payload = ? WHERE id = ? AND account_id = ?`, string(raw), item.ID, AccountID)
+	return err
 }
 
 func describe(c *Call) localmx.CallInfo {

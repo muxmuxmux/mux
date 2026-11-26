@@ -72,10 +72,17 @@ const val LiveMapRefreshMs = 30_000L
 fun rememberLivePositions(api: Api): List<LivePosition> {
     val profile = LocalProfiles.current?.scopeId
     var list by remember { mutableStateOf<List<LivePosition>>(emptyList()) }
-    LaunchedEffect(profile) {
-        while (true) {
+    LaunchedEffect(api, profile) {
+        val refresh = Channel<Unit>(Channel.CONFLATED)
+        launch { api.client.events.collect { if (it.type() == "discovery.changed") refresh.trySend(Unit) } }
+        launch {
+            while (true) {
+                refresh.trySend(Unit)
+                delay(LiveMapRefreshMs)
+            }
+        }
+        for (u in refresh) {
             list = try { api.liveMap(profile) } catch (e: Exception) { e.rethrowCancellation(); list }
-            delay(LiveMapRefreshMs)
         }
     }
     return list
@@ -167,7 +174,9 @@ fun rememberLiveSharingCount(api: Api, enabled: Boolean): Int {
     LaunchedEffect(api, profile, enabled) {
         if (!enabled) { live = emptyList(); return@LaunchedEffect }
         val refresh = Channel<Unit>(Channel.CONFLATED)
-        launch { api.client.events.collect { e -> if (liveEventMatters(e.type(), e["item"] as? JsonObject)) refresh.trySend(Unit) } }
+        launch { api.client.events.collect { e ->
+            if (e.type() == "discovery.changed" || liveEventMatters(e.type(), e["item"] as? JsonObject)) refresh.trySend(Unit)
+        } }
         refresh.trySend(Unit)
         for (u in refresh) {
             live = try { api.liveMap(profile) } catch (e: Exception) { e.rethrowCancellation(); live }
