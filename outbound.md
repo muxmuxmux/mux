@@ -18,6 +18,7 @@ mandatory; no feature overrides them.
   its current audience: known people on the list and known members of its selected group chats.
   A saved group channel choice limits that part of the collage to the chosen channel. Each
   canonical person appears once. Unavailable members do not add placeholder people.
+  **Edit Blast** shows the contact avatar or group picture beside each selected route.
 - At each send, a person gets a separate message in one existing 1:1 chat even when several people
   are on one network. A selected existing group gets one message in one exact group chat. Saving
   individual people never forms a new remote group. Each member can keep a preferred conversation.
@@ -29,7 +30,8 @@ mandatory; no feature overrides them.
   Retries keep the reviewed text and route. The existing per-network limits and eligibility apply.
 - During a send the Blast bubble shows, for example, **Sending · 3 of 8 sent**. Counts survive
   restarts and distinguish pending/accepted work from the network acknowledging the send.
-  Delivery and reading appear for a route only with the network's own receipt. Failed destinations
+  **Delivered** and **Seen** appear per route only with the network's own receipt.
+  The aggregate shows how many routes were sent. Failed destinations
   can be explicitly retried. An uncertain outcome offers the source conversation to check first.
 - The composer offers **Greeting**, **Recipient**, and **Network** buttons that insert the
   corresponding fields in the draft. Each button is available when the field can be resolved
@@ -47,8 +49,10 @@ mandatory; no feature overrides them.
   inference, including an own-device message identified on sync. An outbound in another chat
   leaves the destination's window as it was. Missing or ambiguous evidence leaves the message
   in its source. A later sync can reconcile the Blast projection silently.
-- The Blast timeline shows the source chat, sender and original message. **Reply** opens that
-  exact DM or group chat and uses the native quote or original email reply when supported.
+- The Blast timeline shows the source chat, sender and original message. Received chat messages
+  use the group layout with the sender's contact avatar and source network badge. Email keeps its
+  email header. **Reply directly** opens the exact DM or group chat and uses the native quote or
+  original email reply when supported.
   Otherwise it opens the source composer. A removed source is unavailable. Only Send in that
   composer sends a direct reply.
 - Each associated incoming message uses the Blast notification destination and keeps the source

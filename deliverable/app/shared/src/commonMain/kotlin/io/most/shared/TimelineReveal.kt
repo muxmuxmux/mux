@@ -73,7 +73,10 @@ internal fun InlineMessageNetwork(network: String, account: String?, onOpen: (()
  * [account] (the account's short name, when the user has several on that network).
  */
 @Composable
-fun RevealRow(reveal: TimeReveal, ts: Long, network: String?, account: String?, content: @Composable () -> Unit) {
+fun RevealRow(
+    reveal: TimeReveal, ts: Long, network: String?, account: String?, showNetworkIcon: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     val shift = reveal.offset.value
     Box(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().offset { IntOffset(shift.roundToInt(), 0) }) { content() }
@@ -86,14 +89,14 @@ fun RevealRow(reveal: TimeReveal, ts: Long, network: String?, account: String?, 
                 .padding(start = 8.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
                 t.date?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1) }
                 Text(t.time, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1)
-                if (!network.isNullOrBlank()) {
+                if (!network.isNullOrBlank() && (showNetworkIcon || !account.isNullOrBlank())) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!account.isNullOrBlank()) {
                             Text(account, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                            Spacer(Modifier.width(3.dp))
+                            if (showNetworkIcon) Spacer(Modifier.width(3.dp))
                         }
-                        NetworkIcon(network, 12)
+                        if (showNetworkIcon) NetworkIcon(network, 12)
                     }
                 }
             }
