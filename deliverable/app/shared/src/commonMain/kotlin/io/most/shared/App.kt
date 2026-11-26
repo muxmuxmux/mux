@@ -97,6 +97,8 @@ sealed interface Screen {
     @Serializable
     data class ProfileEdit(val profileId: String) : Screen
     @Serializable
+    data object Qa : Screen
+    @Serializable
     data object Settings : Screen
     /** A page of Settings by itself; route keys map to it through settingsRoute (SettingsRoutes.kt). */
     @Serializable
@@ -117,7 +119,7 @@ sealed interface Screen {
 
 /** The app root: a back stack of screens over the hub (views.md "Opening screens"). */
 @Composable
-fun App(client: CoreClient, startScreen: Screen? = null) {
+fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklist? = null) {
     val api = remember(client) { Api(client) }
     MinuteClock.Run() // keeps every friendly time current (views.md "Times")
     MediaViewerHost(api) // the full-screen media viewer (views.md "Media viewer")
@@ -193,6 +195,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onNewConversation = { push(Screen.NewConversation) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onSettings = { push(Screen.Settings) },
+                    onQa = qaChecklist?.let { { push(Screen.Qa) } },
+                    pendingQa = qaChecklist?.pending?.size ?: 0,
                     onSuggestions = { push(Screen.Suggestions) },
                     onConnect = { push(Screen.Connect()) },
                     onOpenMe = {
@@ -334,6 +338,21 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.ProfileEdit -> ProfileEditScreen(api, s.profileId, onBack = { pop() },
                     onOpenThread = { push(threadScreen(it)) })
+                Screen.Qa -> if (qaChecklist != null) {
+                    QaChecklistScreen(qaChecklist, onBack = { pop() }, onOpen = { destination ->
+                        when (val target = destination.screen()) {
+                            Screen.Hub -> {
+                                hubChrome.pick(
+                                    if (destination == QaDestination.Calendar) CalendarChannel else null,
+                                    rememberChannel = false,
+                                )
+                                stack.popToRoot()
+                            }
+                            Screen.Qa -> Unit
+                            else -> push(target)
+                        }
+                    })
+                } else Unit
                 Screen.Settings -> SettingsScreen(api, settingsNav, onBack = { pop() }, embed = { render(it) })
                 is Screen.SettingsPage -> SettingsPage(api, s.section, settingsNav, onBack = { pop() })
                 Screen.Licences -> OpenSourceLicencesScreen(onBack = { pop() }, onOpen = { push(Screen.LicenceText(it)) })

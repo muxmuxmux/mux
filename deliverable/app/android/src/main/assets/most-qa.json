@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "buildId": "qa-checklist-initial",
+  "items": [
+    {
+      "id": "in-app-qa-checklist",
+      "description": "The hub has a QA checklist for testing changes in this build.",
+      "destination": "qa",
+      "instructions": "Open a check’s destination, then return and check off a completed item."
+    },
+    {
+      "id": "progressive-map-loading",
+      "description": "Map layers can appear independently as each one loads.",
+      "destination": "map",
+      "instructions": "Open the map and switch between enabled layers."
+    },
+    {
+      "id": "graph-expanded-default",
+      "description": "The Graph opens with expanded spacing by default.",
+      "destination": "graph"
+    },
+    {
+      "id": "new-chat-plus",
+      "description": "New conversations start from the plus button on the hub.",
+      "destination": "new-conversation",
+      "instructions": "Browse the picker and go back."
+    },
+    {
+      "id": "gmail-spam-includes-archive",
+      "description": "The Gmail report sheet shows that reporting spam includes archiving.",
+      "destination": "inbox",
+      "instructions": "Open the report sheet for an eligible Gmail message, then back out before submitting."
+    },
+    {
+      "id": "calendar-period-controls",
+      "description": "Calendar has clearer period controls and more room for short events.",
+      "destination": "calendar",
+      "instructions": "Change the period and check the layout of a short event, if available."
+    }
+  ]
+}

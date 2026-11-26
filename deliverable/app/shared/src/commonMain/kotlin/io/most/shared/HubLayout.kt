@@ -208,10 +208,10 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
         }
     }
 
-    fun pick(c: RailChannel?) {
+    fun pick(c: RailChannel?, rememberChannel: Boolean = true) {
         pendingChannel = null
         channel = c
-        save(CHANNEL, c?.key ?: "")
+        if (rememberChannel) save(CHANNEL, c?.key ?: "")
     }
 
     /** Saves the rail's new order or hidden entries. */

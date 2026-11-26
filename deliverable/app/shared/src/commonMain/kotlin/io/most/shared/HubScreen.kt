@@ -119,6 +119,8 @@ fun HubScreen(
     onOpenProfile: (Long) -> Unit = onOpenPerson,
     onOpenMe: (() -> Unit)? = null,
     onOpenBlast: (Long) -> Unit = {},
+    onQa: (() -> Unit)? = null,
+    pendingQa: Int = 0,
 ) {
     // Until the core's first answer, the hub shows the last list it showed (views.md "Opening the app").
     // Read without observing: the snapshot only seeds the hub, and is rewritten on every refresh.
@@ -453,6 +455,20 @@ fun HubScreen(
             IconButton(onClick = { openSearch() }) {
                 Icon(Glyphs.Search, contentDescription = "Search calendar events")
             }
+            if (onQa != null) {
+                var overflow by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { overflow = true }) {
+                        Icon(Glyphs.More, contentDescription = "More")
+                    }
+                    DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                        DropdownMenuItem(text = { Text("QA checklist") }, onClick = {
+                            overflow = false
+                            leaveSearchFor(onQa)
+                        })
+                    }
+                }
+            }
         })
         else TopAppBar(title = {
             val c = channel?.let { withSpaceName(it, allThreads) }
@@ -461,6 +477,13 @@ fun HubScreen(
                 if (c != null) RailTitle(c) else Wordmark()
             }
         }, actions = {
+            if (onQa != null && pendingQa > 0 && channel == null) {
+                IconButton(onClick = { leaveSearchFor(onQa) }) {
+                    androidx.compose.material3.BadgedBox(badge = { androidx.compose.material3.Badge() }) {
+                        Icon(Glyphs.Check, contentDescription = "QA checklist, $pendingQa pending")
+                    }
+                }
+            }
             IncognitoBadge(api)
             if (onConnect != null) IconButton(onClick = onConnect) {
                 Icon(Glyphs.PersonAdd, contentDescription = "Connect", modifier = Modifier.size(22.dp))
@@ -489,6 +512,10 @@ fun HubScreen(
                         catch (e: Exception) { e.rethrowCancellation(); 0 }
                 }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                    if (onQa != null) {
+                        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Check), text = { Text("QA checklist") },
+                            onClick = { overflow = false; leaveSearchFor(onQa) })
+                    }
                     for (entry in hubMenuItems(scheduledCount, suggestionCount)) when (entry) {
                         HubMenuItem.Search -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
                         HubMenuItem.Incognito -> IncognitoMenuItem(api) { overflow = false }
