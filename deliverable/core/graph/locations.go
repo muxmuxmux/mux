@@ -79,8 +79,9 @@ type LocationPlace struct {
 	ExactLat float64 `json:"exact_lat,omitempty"`
 	ExactLon float64 `json:"exact_lon,omitempty"`
 
-	cityID       int  // GeoNames identity, when resolved in this read
-	localityOnly bool // Contact card text consists only of its structured locality fields.
+	cityID       int    // GeoNames identity, when resolved in this read
+	localityOnly bool   // Contact card text consists only of its structured locality fields.
+	photoCity    string // Exact Google Photos city group used by the location source.
 }
 
 // LocationCandidate is one source's answer to where a person lives.
@@ -362,10 +363,10 @@ func (g *Graph) placeablePersons(ctx context.Context, hidden map[string]bool, sc
 // locationCandidates gathers every source's candidates for the input's people, by person, best
 // first by certainty. A candidate of the same key from two reads keeps the higher certainty.
 func (g *Graph) locationCandidates(ctx context.Context, in *LocationInput) map[int64][]LocationCandidate {
-	return g.locationCandidatesWithAddresses(ctx, in, nil)
+	return g.locationCandidatesForFocus(ctx, in, nil)
 }
 
-func (g *Graph) locationCandidatesWithAddresses(ctx context.Context, in *LocationInput, addresses *[]LocationCandidate) map[int64][]LocationCandidate {
+func (g *Graph) locationCandidatesForFocus(ctx context.Context, in *LocationInput, focus *[]LocationCandidate) map[int64][]LocationCandidate {
 	out := map[int64][]LocationCandidate{}
 	seen := map[string]int{}
 	for _, s := range locationSources {
@@ -384,8 +385,8 @@ func (g *Graph) locationCandidatesWithAddresses(ctx context.Context, in *Locatio
 			if c.Key == "" {
 				c.Key = candidateKey(c.Kind, c.Precision, c.Place)
 			}
-			if addresses != nil && c.Kind == LocCard && c.Place.Address != "" {
-				*addresses = append(*addresses, c)
+			if focus != nil {
+				*focus = append(*focus, c)
 			}
 			k := fmt.Sprint(c.PersonID) + "\x00" + c.Key
 			if i, ok := seen[k]; ok {

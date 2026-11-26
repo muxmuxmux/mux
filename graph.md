@@ -592,8 +592,9 @@ A world map of where people live.
   those points in the space above the detail card. Other people stay visible but subdued.
   Place pins keep accessible touch targets around compact symbols. The contact's photo markers
   have a visible outline. The Map omits a broad marker when a more specific location has the same
-  verified administrative hierarchy. Distinct addresses, user-chosen locations and places with
-  uncertain hierarchy keep their markers. The summary keeps the underlying locations and evidence.
+  verified administrative hierarchy. Both pins and the contact summary omit those broad places.
+  Distinct addresses and places with uncertain hierarchy remain. The more specific place's
+  detail retains the enclosing place's evidence.
   Tapping a place or photo marker replaces the card's detail. Back or tapping blank map restores
   the contact summary at the same camera position. The header's close button dismisses the contact
   and its detail together. Returning from the photo viewer returns to the selected photo set.
@@ -773,9 +774,11 @@ intent and sends nothing anywhere itself.
 
 - **The map card** sits at the bottom while the map stays interactive. A selected person's picture,
   name and close button stay in place while the body changes. The picture and name open
-  the profile. The summary shows their locations and a compact photo row that opens Photos with
-  that person. A selected place shows only its location, precision and evidence, with an
-  **Open in Maps** button. A selected photo set shows larger thumbnails that open the tapped
+  the profile. The summary shows their locations and a compact row of rounded-square thumbnails
+  that opens Photos with that person. A selected place shows its location, precision and evidence,
+  with an **Open in Maps** button. A photo-derived place can show thumbnails from the linked
+  Google Photos records that supplied its city evidence. Each available thumbnail opens that
+  photo fullscreen. A selected photo set shows larger thumbnails that open the tapped
   photo in the fullscreen viewer. A photo point uses the approximate location from the local
   photo index. An address is exact only with the existing geocoding opt-in.
 - **The profile.** The address row (and a city row), the Lives in row and each Places row in About

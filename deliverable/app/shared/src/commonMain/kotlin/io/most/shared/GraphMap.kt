@@ -739,7 +739,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             if (selectedPerson == id && value != null) {
                 focusData = value
                 val current = selection as? MapCardSelection.Place
-                if (current != null && value.places.none { it.id == current.id }) dismissDetail()
+                if (current != null && value.markerPlaces.none { it.id == current.id }) dismissDetail()
             }
         } finally {
             focusLoading = false
@@ -1056,7 +1056,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                         MapBottomChrome(Modifier.fillMaxSize(), pickingLocation = pickFor != 0L,
                             card = {
                                 if (cardVisible) {
-                                    PersonMapCard(api, profile, focused, fallback, selection,
+                                    PersonMapCard(api, profile, focused, fallback, selection, evidenceRevision = focusRevision,
                                         bodyHeight = with(density) { (mapSize.height * .27f).toDp().coerceIn(72.dp, 168.dp) },
                                         onProfile = { if (profile != null) onOpenProfile(profile.personId) },
                                         onPhotos = { if (profile != null) onOpenPhotos(profile.personId, profile.name) },

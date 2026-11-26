@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"most/core/graph/geo"
@@ -31,9 +32,12 @@ type PersonMapPlace struct {
 	TS          int64    `json:"ts,omitempty"`
 	Primary     bool     `json:"primary"`
 
-	RedundantMarker bool `json:"redundant_marker,omitempty"`
-	cityID          int
-	localityOnly    bool
+	RedundantMarker    bool `json:"redundant_marker,omitempty"`
+	cityID             int
+	localityOnly       bool
+	SupportingEvidence []Evidence `json:"supporting_evidence,omitempty"`
+	HasPhotoEvidence   bool       `json:"has_photo_evidence,omitempty"`
+	PhotoCity          string     `json:"-"`
 }
 
 // FocusMapPerson loads locations only for a deliberately opened profile. The regular Map keeps
@@ -55,14 +59,14 @@ func (g *Graph) FocusMapPerson(ctx context.Context, id int64) (*Person, []Person
 	if p == nil {
 		return nil, places, nil
 	}
-	var addresses []LocationCandidate
-	candidates := g.locationCandidatesWithAddresses(ctx, in, &addresses)
+	var focusCandidates []LocationCandidate
+	candidates := g.locationCandidatesForFocus(ctx, in, &focusCandidates)
 	choice, err := g.focusMapChoice(ctx, p)
 	if err != nil {
 		return nil, nil, err
 	}
 	loc := applyChoice(id, combineLocation(id, candidates[id]), choice)
-	return p, focusedMapPlaces(loc, addresses), nil
+	return p, focusedMapPlaces(loc, focusCandidates), nil
 }
 
 // FocusMapPeople keeps existing Map eligibility, including the suppression of automatic
@@ -110,12 +114,12 @@ func (g *Graph) focusMapChoice(ctx context.Context, p *Person) (*locationChoice,
 	return &choice, nil
 }
 
-func focusedMapPlaces(loc *PersonLocation, addresses []LocationCandidate) []PersonMapPlace {
+func focusedMapPlaces(loc *PersonLocation, focusCandidates []LocationCandidate) []PersonMapPlace {
 	places := []PersonMapPlace{}
 	if loc == nil {
 		return places
 	}
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	add := func(place LocationPlace, precision, kind, tier, source, evidence string, ts int64, primary bool) {
 		address := NormalizeAddress(place.Address)
 		key := placeKey(precision, place)
@@ -127,12 +131,20 @@ func focusedMapPlaces(loc *PersonLocation, addresses []LocationCandidate) []Pers
 		if address != "" {
 			id = "address:" + AddressKey(address)
 		}
-		if seen[id] {
+		if index, exists := seen[id]; exists {
+			existing := &places[index]
+			if evidence != "" && (existing.Evidence != evidence || existing.Source != source) {
+				existing.addSupportingEvidence(Evidence{Source: source, Label: evidence, TS: ts})
+			}
+			if !existing.HasPhotoEvidence && place.photoCity != "" {
+				existing.HasPhotoEvidence, existing.PhotoCity = true, place.photoCity
+			}
 			return
 		}
 		out := PersonMapPlace{ID: id, Label: place.Label, City: place.City, Region: place.Region, Country: place.Country,
 			Address: place.Address, Lat: place.Lat, Lon: place.Lon, Precision: precision, Approximate: true,
-			Tier: tier, Source: source, Evidence: evidence, TS: ts, Primary: primary, cityID: place.cityID, localityOnly: place.localityOnly}
+			Tier: tier, Source: source, Evidence: evidence, TS: ts, Primary: primary, cityID: place.cityID, localityOnly: place.localityOnly,
+			HasPhotoEvidence: place.photoCity != "", PhotoCity: place.photoCity}
 		if precision == PrecisionExact {
 			if kind != LocCard || !validMapPoint(place.ExactLat, place.ExactLon) {
 				return
@@ -145,7 +157,7 @@ func focusedMapPlaces(loc *PersonLocation, addresses []LocationCandidate) []Pers
 		if !validMapPoint(out.Lat, out.Lon) || strings.TrimSpace(out.Label) == "" {
 			return
 		}
-		seen[id] = true
+		seen[id] = len(places)
 		places = append(places, out)
 	}
 	var ts int64
@@ -161,27 +173,50 @@ func focusedMapPlaces(loc *PersonLocation, addresses []LocationCandidate) []Pers
 			add(c.Place, c.Precision, c.Kind, c.Tier, c.Source, c.Evidence, c.TS, false)
 		}
 	}
-	// The location combiner groups same-city cards for scoring. A focus keeps every address.
-	for _, c := range addresses {
-		add(c.Place, c.Precision, c.Kind, TierOf(c.Certainty), c.Source, c.Evidence, c.TS, false)
+	// The location combiner groups candidates for scoring. Keep distinct addresses in the
+	// same city, even when their scoring key is shared.
+	for _, c := range focusCandidates {
+		if c.Kind == LocCard {
+			add(c.Place, c.Precision, c.Kind, TierOf(c.Certainty), c.Source, c.Evidence, c.TS, false)
+		}
 	}
 	for _, c := range loc.Candidates {
 		if c.Kind != LocCard {
 			add(c.Place, c.Precision, c.Kind, c.Tier, c.Source, c.Evidence, c.TS, false)
 		}
 	}
+	// The focus projection can distinguish same-named cities by their geographic identity
+	// even when the scoring key could not.
+	for _, c := range focusCandidates {
+		if c.Kind != LocCard {
+			add(c.Place, c.Precision, c.Kind, TierOf(c.Certainty), c.Source, c.Evidence, c.TS, false)
+		}
+	}
 	for i, broad := range places {
-		if (broad.Address != "" && !broad.localityOnly) || (broad.Primary && loc.Chosen) {
+		if broad.Address != "" && !broad.localityOnly {
 			continue
 		}
-		for _, finer := range places {
+		for j, finer := range places {
 			if mapPlaceAncestor(broad, finer) {
 				places[i].RedundantMarker = true
-				break
+				evidence := broad.Label
+				if broad.Evidence != "" {
+					evidence += " · " + broad.Evidence
+				}
+				places[j].addSupportingEvidence(Evidence{Source: broad.Source, Label: evidence, TS: broad.TS})
+				for _, supporting := range broad.SupportingEvidence {
+					places[j].addSupportingEvidence(supporting)
+				}
 			}
 		}
 	}
 	return places
+}
+
+func (p *PersonMapPlace) addSupportingEvidence(evidence Evidence) {
+	if !slices.Contains(p.SupportingEvidence, evidence) {
+		p.SupportingEvidence = append(p.SupportingEvidence, evidence)
+	}
 }
 
 // mapPlaceAncestor compares the existing geographic hierarchy, never a label substring or a radius.

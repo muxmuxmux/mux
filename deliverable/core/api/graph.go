@@ -481,6 +481,17 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		page, err := c.graph.MapMarkers(ctx, p)
 		return page, ok, err
 
+	case "graph.map.place_photos":
+		p, err := parse[struct {
+			PersonID int64  `json:"person_id"`
+			PlaceID  string `json:"place_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		photos, err := c.mapPlacePhotos(p.PersonID, p.PlaceID)
+		return map[string]any{"photos": photos}, ok, err
+
 	case "graph.map.person":
 		p, err := parse[struct {
 			PersonID   int64 `json:"person_id"`

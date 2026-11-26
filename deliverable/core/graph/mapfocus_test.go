@@ -106,8 +106,12 @@ func TestFocusedMapMarksOnlyProvenAncestorsAsRedundant(t *testing.T) {
 	}
 	loc.Place, loc.Precision, loc.Kind, loc.Chosen = city, PrecisionCity, LocUser, true
 	loc.Candidates = append(loc.Candidates, candidate(address, PrecisionExact, LocCard))
-	if chosen := focusedMapPlaces(loc, nil)[0]; !chosen.Primary || chosen.RedundantMarker {
-		t.Fatalf("explicitly chosen city must remain on the map: %+v", chosen)
+	chosen := focusedMapPlaces(loc, nil)
+	if !chosen[0].Primary || !chosen[0].RedundantMarker {
+		t.Fatalf("chosen parent keeps its provenance but should not draw a second pin: %+v", chosen[0])
+	}
+	if got := chosen[1].SupportingEvidence; len(got) == 0 || got[0].Label != city.Label {
+		t.Fatalf("specific place lost the chosen parent's evidence: %+v", chosen[1])
 	}
 }
 
@@ -126,5 +130,27 @@ func TestMapPlaceAncestorNeedsCityIdentityOrTheSameGazetteerPoint(t *testing.T) 
 	address.Region = ""
 	if mapPlaceAncestor(city, address) {
 		t.Fatal("a missing region does not match an established region")
+	}
+}
+
+func TestFocusedMapCitySuppressesProvinceAndCountryButKeepsSameNamedCity(t *testing.T) {
+	city := LocationPlace{Label: "Example City", City: "Example City", Region: "Ontario", Country: "CA", Lat: 41, Lon: -73, cityID: 123}
+	other := city
+	other.Region, other.Lat, other.cityID = "Quebec", 44, 456
+	province := LocationPlace{Label: "Example Province", Region: "ON", Country: "CA", Lat: 42, Lon: -73}
+	country := LocationPlace{Label: "Example Country", Country: "CA", Lat: 43, Lon: -73}
+	candidate := func(p LocationPlace, precision, evidence string) ScoredCandidate {
+		return ScoredCandidate{LocationCandidate: LocationCandidate{Place: p, Precision: precision, Evidence: evidence}}
+	}
+	places := focusedMapPlaces(&PersonLocation{Place: city, Precision: PrecisionCity, Candidates: []ScoredCandidate{
+		candidate(province, PrecisionRegion, "Province evidence"),
+		candidate(country, PrecisionCountry, "Country evidence"),
+	}}, []LocationCandidate{candidate(other, PrecisionCity, "Other city evidence").LocationCandidate})
+	if len(places) != 4 || !places[1].RedundantMarker || !places[2].RedundantMarker ||
+		places[0].RedundantMarker || places[3].RedundantMarker || places[0].ID == places[3].ID {
+		t.Fatalf("unexpected hierarchy for distinct cities: %+v", places)
+	}
+	if len(places[0].SupportingEvidence) != 2 || len(places[3].SupportingEvidence) != 1 {
+		t.Fatalf("expected province and country evidence for first city, country only for second: %+v", places)
 	}
 }
