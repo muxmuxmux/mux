@@ -261,6 +261,7 @@ fun GitHubThreadMenu(api: Api, conv: Conversation?, thread: GitHubThread?, onLea
             DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Check), text = { Text("Done") }, onClick = { run("done", leave = true) })
             DropdownMenuItem(leadingIcon = menuIcon(Glyphs.BellOff), text = { Text("Unsubscribe") }, onClick = { run("unsubscribe", leave = true) })
             DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Refresh), text = { Text("Refresh") }, onClick = { run("refresh", leave = false) })
+            ThreadPinMenuItem(api, scope, conversationId = conv.id, dismiss = { open = false })
             thread?.htmlUrl?.takeIf { it.isNotBlank() }?.let { url ->
                 DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open in browser") }, onClick = { open = false; Links.tap(url) })
             }

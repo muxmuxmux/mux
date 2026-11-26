@@ -386,7 +386,7 @@ private fun BlastIncomingBubble(
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!hasSenderBadge && network.isNotBlank()) NetworkIcon(network, 14)
             Text(
-                source?.title?.ifBlank { null } ?: if (source == null) "Source unavailable" else networkLabel(network),
+                source?.title ?: "Source unavailable",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(start = if (hasSenderBadge) 0.dp else 6.dp),
@@ -394,7 +394,7 @@ private fun BlastIncomingBubble(
             if (source != null) TextButton(onClick = { onOpenSource(source.id, source.title, quote) }) { Text("Reply directly") }
         }
         if (item.kind == "email") {
-            RevealRow(reveal, item.ts, network, account) {
+            RevealRow(reveal, item.ts, network, account, showNetworkIcon = false) {
                 Column(Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
                     val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload()
                     EmailMetadataHeader(api, item, email, rememberEmailDisplay(api, item), onReport)
