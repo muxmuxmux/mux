@@ -23,10 +23,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-// The timeline's swipe-left reveal and network dividers (views.md "Message bubbles", "Bubbles"):
-// bubbles carry no network badge; dragging the list left slides every bubble over and shows each
-// message's clock time and network in a gutter on the right, and a quiet "on WhatsApp" line marks
-// where consecutive chat messages change network.
+// The inline source label and swipe-left time reveal (views.md "Message bubbles").
 
 /** The list's reveal offset after a horizontal drag by [dx]: from 0 (closed) to -[maxPx] (open). */
 fun revealOffset(current: Float, dx: Float, maxPx: Float): Float = (current + dx).coerceIn(-maxPx, 0f)
@@ -50,37 +47,23 @@ fun revealTime(ts: Long, now: Long, zone: String): RevealTime {
     return RevealTime(date, time)
 }
 
-/** One chat message of a person or group timeline, oldest first, for the network dividers. */
-data class NetworkRun(val itemId: Long, val network: String, val accountId: String, val chat: Boolean = true)
+/** A merged timeline can already know about routes whose messages have not arrived on the page. */
+internal fun showTimelineSources(available: List<Long>, entries: List<TimelineEntry>): Boolean =
+    (available + entries.mapNotNull { it.item?.conversationId }).filter { it > 0 }.distinct().size > 1
 
-/**
- * The messages that start a new network run, so an "on WhatsApp" divider sits above them
- * (views.md "Bubbles"). Only chat messages count; emails, events and calls neither get a divider
- * nor break a run. None when the rows span a single network and account, none above the oldest
- * chat message, and one per change, never per message.
- */
-fun networkChangeIds(rows: List<NetworkRun>): Set<Long> {
-    val chats = rows.filter { it.chat }
-    if (chats.map { it.network to it.accountId }.distinct().size < 2) return emptySet()
-    val out = HashSet<Long>()
-    for (i in 1 until chats.size) {
-        val a = chats[i - 1]
-        val b = chats[i]
-        if (a.network != b.network || a.accountId != b.accountId) out += b.itemId
-    }
-    return out
-}
+internal fun inlineMessageNetworkLabel(network: String, account: String?): String =
+    listOfNotNull(networkLabel(network), account?.takeIf { it.isNotBlank() }).joinToString(" · ")
 
-/** The divider's text: "on WhatsApp", or "on WhatsApp · Work" with several WhatsApp accounts. */
-fun networkDividerLabel(accounts: List<Account>, network: String, accountId: String): String =
-    "on " + networkWithAccount(accounts, network, accountId)
-
-/** The quiet "on WhatsApp" line above the first message of a new network run; tapping it opens that chat. */
 @Composable
-fun NetworkDivider(label: String, onOpen: () -> Unit) {
-    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+internal fun InlineMessageNetwork(network: String, account: String?, onOpen: (() -> Unit)? = null) {
+    if (network.isBlank()) return
+    val label = inlineMessageNetworkLabel(network, account)
+    val click = if (onOpen != null) Modifier.clickable(onClickLabel = "Open source conversation", onClick = onOpen) else Modifier
+    Row(click.padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        NetworkIcon(network, 12)
+        Spacer(Modifier.width(4.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.clickable(onClickLabel = "Open this chat", onClick = onOpen).padding(horizontal = 8.dp, vertical = 2.dp))
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

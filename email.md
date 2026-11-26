@@ -373,6 +373,10 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   HTML tags count as markup: plain text keeps its angle brackets, and `<https://…>` links and
   `<name@host>` addresses lose only their brackets. Stored summaries that still hold markup or
   bracketed links are cleaned once when the core starts.
+- The email header shows the stored sender name and address, the subject, and CC addresses when
+  present. BCC appears only for the user's own outgoing mail when its exact cached message
+  headers retain the BCC list. An email without that stored evidence omits BCC. See
+  [views.md](views.md#bubbles) for the header layout.
 - **Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an
   email_reply_parser port (`Teamwork/mailstrip`). URLs in the text are links.
 - **HTML emails** render in the same bubble as the subject, through the platform's web engine.

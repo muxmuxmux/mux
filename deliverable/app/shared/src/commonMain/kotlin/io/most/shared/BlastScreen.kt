@@ -385,13 +385,9 @@ private fun BlastIncomingBubble(
         if (item.kind == "email") {
             RevealRow(reveal, item.ts, network, account) {
                 Column(Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
-                    val email = item.emailPayload()
-                    if (item.senderName.isNotBlank()) Text(item.senderName, style = MaterialTheme.typography.labelMedium)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(email?.subject.orEmpty(), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        EmailReportButton(onReport)
-                    }
-                    val text = email?.text.orEmpty().ifBlank { item.summary }
+                    val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload()
+                    EmailMetadataHeader(api, item, email, rememberEmailDisplay(api, item), onReport)
+                    val text = email.text.ifBlank { item.summary }
                     LinkText(remember(text) { linkify(text) }, itemId = item.id)
                 }
             }

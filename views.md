@@ -1261,20 +1261,14 @@ that places it. `most` never places a call itself and never dials on its own.
 
 ### Bubbles
 
-- Bubbles carry no network badge. A message's network shows in three places instead: the
-  swipe-left reveal next to its time (see [Message bubbles](#message-bubbles)), the long-press
-  **Info**, and a network divider.
-- **Network divider.** Where the network changes between two consecutive chat messages, a small,
-  centred, muted line reads "on WhatsApp" (with the account, "on WhatsApp · +1 613…", when the user
-  has several accounts on that network) above the first message of the new run. Tapping it opens
-  that conversation's channel view. To keep it quiet it shows only while the view spans more than
-  one network and account (not under a single-network filter), never above the oldest loaded
-  message, and only at a change: a long run on one network gets one divider. Emails, events and
-  calls neither get one nor break a run, since they look distinct already.
-- Email messages use one bubble for the subject, body and attachments. The subject is shown when
-  present, even when it matches the channel title. The sender appears above the bubble when it
-  distinguishes multiple senders. Swipe left for the time, network and account. The long-press menu
-  offers message actions and **Info** with the sender and recipients.
+- A merged person or group timeline shows a small network icon and name above each message,
+  with the account name when it helps distinguish accounts. Tapping it opens the message's source
+  conversation. Email shows its network above the bubble in single-source timelines too. Swipe
+  left for the time and date, and use long-press **Info** for full message details.
+- Email messages use one bubble for the header, body and attachments. A compact two-column header
+  shows **From** and **Subject**, with **CC** and **BCC** when available. Muted labels sit on the
+  right edge of their column, followed by a colon. Values wrap in the remaining space. A local
+  sender picture can sit beside the name. The header includes **Report**.
 - HTML mail fills the timeline width with a fixed-height preview of 60% of the screen, up to 480 dp.
   Pinching, tapping **Show more** on an overflowing email, or choosing **Open email** opens the
   full-screen reader. Plain-text email uses a text bubble. See [email.md](email.md#rendering).
@@ -1672,10 +1666,10 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   bubble's rounded corners. A caption, if any, goes below the media.
 - In a group, the sender's name sits above the bubble, outside it. Consecutive messages from one
   sender show the name once.
-- Bubbles show no time, date or network. Swiping the message list to the left, like iMessage,
-  slides every bubble over together and reveals a gutter on the right with, next to each message,
-  its clock time ("14:05", with the date above it when it isn't today) and its network's icon, with
-  the account's short name when the user has several accounts on that network. The reveal follows
+- Swiping the message list left slides every bubble over together. The gutter shows each
+  message's clock time ("14:05") and the date when it isn't today. For a message without an
+  inline source name, the gutter also shows its network icon and the account's short name when
+  the user has several accounts on that network. The reveal follows
   the finger and springs back on release; with reduced motion it snaps back without the spring.
   It is a horizontal drag on the whole list, decided by the first movement, so it never fights
   vertical scrolling. There is no swipe-right gesture on the timeline, so nothing competes with it.

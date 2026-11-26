@@ -80,6 +80,16 @@ func Parse(raw []byte) (*Parsed, error) {
 	return p, nil
 }
 
+// StoredBCC extracts only the Bcc header from the cached copy of the user's own message.
+func StoredBCC(raw io.Reader) []Address {
+	reader, _ := mail.CreateReader(io.LimitReader(raw, maxHeaderBytes))
+	if reader == nil {
+		return nil
+	}
+	defer reader.Close()
+	return addressList(reader.Header, "Bcc")
+}
+
 func parseMIME(raw []byte) (*Parsed, error) {
 	mr, err := mail.CreateReader(bytes.NewReader(raw))
 	if mr == nil {

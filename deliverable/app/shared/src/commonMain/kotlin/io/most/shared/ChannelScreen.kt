@@ -315,8 +315,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         else if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
                             val emailThread = conv?.takeIf { it.id == item.conversationId && it.kind == "email_thread" }
                             EmailBubble(api, item, reveal, emailThread?.title.orEmpty(),
-                                showSender = emailThread == null || emailThread.threadKind == "group",
-                                onLeave = onBack, images = emailImages, onReport = { emailReport = item.reportTarget() })
+                                onLeave = onBack, images = emailImages, onReport = { emailReport = item.reportTarget() },
+                                onOpenSource = if (item.conversationId != conversationId) ({ onOpenConversation(item.conversationId) }) else null)
                         }
                         else if (item.kind == "event") CalendarEventCard(api, item)
                         else if (item.kind == "call") CallRow(item, conv?.network.orEmpty())

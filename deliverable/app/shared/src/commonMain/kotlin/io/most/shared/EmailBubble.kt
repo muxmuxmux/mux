@@ -42,7 +42,6 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -100,10 +99,10 @@ fun EmailBubble(
     item: Item,
     reveal: TimeReveal,
     threadSubject: String = "",
-    showSender: Boolean = false,
     onLeave: () -> Unit = {},
     images: RemoteImagesScope? = null,
     onReport: () -> Unit,
+    onOpenSource: (() -> Unit)? = null,
 ) {
     val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload(text = item.summary)
     val hasHtml = email.hasHtml && item.blobRef.isNotBlank()
@@ -139,14 +138,13 @@ fun EmailBubble(
     val readerReady = hasHtml && preparation != null
     val sender = email.from.label.ifBlank { item.senderName }
     val account = accountLabel(LocalAccounts.current, item.accountId)
+    val display = rememberEmailDisplay(api, item)
+    val network = item.accountId.substringBefore(':')
     fun openMenu() { menuOpen.value = true }
 
-    RevealRow(reveal, item.ts, item.accountId.substringBefore(':'), account) {
+    RevealRow(reveal, item.ts, null, null) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = if (item.fromMe) Alignment.End else Alignment.Start) {
-            if (showSender && !item.fromMe && sender.isNotBlank()) {
-                Text(sender, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 2.dp))
-            }
+            InlineMessageNetwork(network, account, onOpenSource)
             Box {
                 Column(
                     (if (hasHtml) Modifier.fillMaxWidth() else Modifier.sizeIn(maxWidth = 300.dp))
@@ -160,13 +158,7 @@ fun EmailBubble(
                             }
                         },
                 ) {
-                    Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(subject, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        if (email.starred) Text("★", style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFFE0A100), modifier = Modifier.padding(start = 6.dp))
-                        EmailReportButton(onReport)
-                    }
+                    EmailMetadataHeader(api, item, email, display, onReport)
                     if (hasHtml) {
                         val cap = inlineEmailHeight()
                         if (preparation != null && (rendered == null || rendered.plain)) {
@@ -235,7 +227,8 @@ fun EmailBubble(
         MessageInfoDialog(item.copy(senderName = sender), onDismiss = { info = false }) {
             if (subject.isNotEmpty()) Text("Subject: $subject")
             if (email.to.isNotEmpty()) Text("To: ${email.to.joinToString(", ") { it.label }}")
-            if (email.cc.isNotEmpty()) Text("Cc: ${email.cc.joinToString(", ") { it.label }}")
+            if (email.cc.isNotEmpty()) Text("CC: ${email.cc.joinToString(", ") { it.displayAddress() }}")
+            if (item.fromMe && display.bcc.isNotEmpty()) Text("BCC: ${display.bcc.joinToString(", ") { it.displayAddress() }}")
         }
     }
     if (readerOpen && readerReady) {
