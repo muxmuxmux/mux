@@ -31,19 +31,26 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
 
 @Composable
 internal fun CalendarAgenda(
@@ -54,6 +61,7 @@ internal fun CalendarAgenda(
     onOpen: (CalendarOccurrence) -> Unit,
     calendars: Map<String, WorkspaceCalendar>,
     searching: Boolean = false,
+    bottomSpacing: Dp = CalendarBrowseBottomSpacing,
 ) {
     if (events.isEmpty()) {
         CalendarMessage(if (searching) "No matching events" else "No events in this period")
@@ -63,7 +71,7 @@ internal fun CalendarAgenda(
         events.groupBy { event -> calendarDay(event.start, zone).let { if (searching) it else maxOf(start, it) } }
     }
     val today = calendarDay(now, zone)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = if (searching) 10.dp else 84.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = if (searching) 10.dp else bottomSpacing)) {
         grouped.forEach { (day, list) ->
             item(key = "day/$day") {
                 Text(
@@ -126,6 +134,7 @@ internal fun CalendarMonth(
     dates: LongRange, selected: Long, today: Long, events: List<CalendarOccurrence>,
     calendars: Map<String, WorkspaceCalendar>, zone: String,
     onChooseDay: (Long) -> Unit, onOpenEvent: (CalendarOccurrence) -> Unit,
+    bottomSpacing: Dp = CalendarBrowseBottomSpacing,
 ) {
     val currentMonth = calendarDateParts(selected).month
     Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
@@ -168,7 +177,7 @@ internal fun CalendarMonth(
                     }
                 }
             }
-            Spacer(Modifier.height(79.dp))
+            Spacer(Modifier.height(bottomSpacing))
         }
     }
 }
@@ -254,8 +263,17 @@ private fun CalendarStrip(
 internal fun CalendarTimeGrid(
     days: LongRange, today: Long, now: Long, zone: String, events: List<CalendarOccurrence>,
     calendars: Map<String, WorkspaceCalendar>, onOpen: (CalendarOccurrence) -> Unit,
+    bottomSpacing: Dp = CalendarBrowseBottomSpacing,
 ) {
     val hourHeight = 52.dp
+    val timedLabelStyle = MaterialTheme.typography.labelSmall
+    val measureText = rememberTextMeasurer()
+    val titleLinePixels = measureText.measure(
+        AnnotatedString("Ag"), style = timedLabelStyle.copy(fontWeight = FontWeight.SemiBold), maxLines = 1,
+    ).size.height
+    val titleLineHeight = with(LocalDensity.current) { titleLinePixels.toDp() }
+    val minimumHeight = maxOf(24.dp, titleLineHeight + 4.dp)
+    val minimumDisplayMinutes = ceil((minimumHeight / hourHeight) * 60).toInt()
     val labelWidth = 40.dp
     val verticalLine = MaterialTheme.colorScheme.outlineVariant
     val dayCount = days.count()
@@ -264,11 +282,21 @@ internal fun CalendarTimeGrid(
     val spanning = remember(events, zone) { events.filter { it.allDay || calendarSpansDays(it, zone) } }
     val bars = remember(spanning, days, zone) { calendarBars(spanning, days, zone) }
     val lanes = (bars.maxOfOrNull { it.lane } ?: -1) + 1
-    val timed = remember(events, spanning, zone) {
+    val timed = remember(events, spanning, zone, minimumDisplayMinutes) {
         (events - spanning.toSet()).groupBy { calendarDay(it.start, zone) }
-            .mapValues { (_, list) -> calendarTimed(list, zone) }
+            .mapValues { (_, list) -> calendarTimed(list, zone, minimumDisplayMinutes) }
     }
-    val firstTime = (timed.values.flatten().minOfOrNull { it.start } ?: 9 * 60) / 60
+    val blocks = timed.values.flatten()
+    val gridMinutes = maxOf(24 * 60, blocks.maxOfOrNull { it.displayEnd } ?: 0)
+    val firstTime = (blocks.minOfOrNull { it.start } ?: 9 * 60) / 60
+    val viewConfiguration = LocalViewConfiguration.current
+    // The visual boxes already reserve separate hit areas. Touch expansion into a neighbouring
+    // box can make a click between short appointments pick the wrong one.
+    val eventTargets = remember(viewConfiguration) {
+        object : ViewConfiguration by viewConfiguration {
+            override val minimumTouchTargetSize = DpSize.Zero
+        }
+    }
     val initialHour = maxOf(0, minOf(firstTime, nowParts.hour.takeIf { todayColumn != null } ?: firstTime) - 1)
     val scroll = rememberScrollState(with(LocalDensity.current) { (hourHeight * initialHour).roundToPx() })
     Column(Modifier.fillMaxSize()) {
@@ -307,7 +335,7 @@ internal fun CalendarTimeGrid(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                BoxWithConstraints(Modifier.weight(1f).height(hourHeight * 24)) {
+                BoxWithConstraints(Modifier.weight(1f).height(hourHeight * (gridMinutes / 60f))) {
                     val width = maxWidth / dayCount
                     Column(Modifier.fillMaxWidth()) {
                         repeat(24) {
@@ -318,16 +346,20 @@ internal fun CalendarTimeGrid(
                     }
                     for ((index, date) in days.withIndex()) {
                         Box(Modifier.offset(x = width * index).height(hourHeight * 24).width(1.dp).background(verticalLine))
-                        for (block in timed[date].orEmpty()) {
-                            val blockWidth = width / block.columns
-                            TimedEvent(
-                                block.event, calendars[block.event.calendarId], zone, blockWidth,
-                                Modifier.offset(x = width * index + blockWidth * block.column,
-                                    y = hourHeight * (block.start / 60f))
-                                    .width(blockWidth).height(hourHeight * ((block.end - block.start) / 60f))
-                                    .padding(horizontal = 1.dp),
-                                onClick = { onOpen(block.event) },
-                            )
+                        CompositionLocalProvider(LocalViewConfiguration provides eventTargets) {
+                            for (block in timed[date].orEmpty()) {
+                                val blockWidth = width / block.columns
+                                val blockHeight = hourHeight * ((block.displayEnd - block.start) / 60f)
+                                TimedEvent(
+                                    block.event, calendars[block.event.calendarId], zone, blockWidth,
+                                    showTime = blockWidth >= 64.dp && blockHeight >= titleLineHeight * 2 + 4.dp,
+                                    modifier = Modifier.offset(x = width * index + blockWidth * block.column,
+                                        y = hourHeight * (block.start / 60f))
+                                        .width(blockWidth).height(blockHeight)
+                                        .padding(horizontal = 1.dp),
+                                    onClick = { onOpen(block.event) },
+                                )
+                            }
                         }
                     }
                     if (todayColumn != null) {
@@ -339,7 +371,7 @@ internal fun CalendarTimeGrid(
                     }
                 }
             }
-            Spacer(Modifier.height(84.dp))
+            Spacer(Modifier.height(bottomSpacing))
         }
     }
 }
@@ -347,15 +379,19 @@ internal fun CalendarTimeGrid(
 @Composable
 private fun TimedEvent(
     event: CalendarOccurrence, calendar: WorkspaceCalendar?, zone: String,
-    width: Dp, modifier: Modifier, onClick: () -> Unit,
+    width: Dp, showTime: Boolean, modifier: Modifier, onClick: () -> Unit,
 ) {
     val accent = calendarColor(calendar)
-    Surface(modifier = modifier, onClick = onClick, color = accent.copy(alpha = .20f), shape = RoundedCornerShape(4.dp)) {
+    val timing = "${calendarTimeLabel(event.start, zone)}–${calendarTimeLabel(event.effectiveEnd, zone)}"
+    Surface(
+        modifier = modifier.semantics { contentDescription = "${event.label}, $timing" },
+        onClick = onClick, color = accent.copy(alpha = .20f), shape = RoundedCornerShape(4.dp),
+    ) {
         Column(Modifier.padding(horizontal = if (width < 60.dp) 2.dp else 5.dp, vertical = 2.dp)) {
             Text(event.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold,
-                maxLines = if (width < 60.dp) 2 else 1, overflow = TextOverflow.Ellipsis,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 textDecoration = if (event.cancelled) TextDecoration.LineThrough else TextDecoration.None)
-            if (width >= 64.dp) Text(calendarTimeLabel(event.start, zone), style = MaterialTheme.typography.labelSmall,
+            if (showTime) Text(timing, style = MaterialTheme.typography.labelSmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

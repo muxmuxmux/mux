@@ -4,22 +4,24 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -144,23 +147,16 @@ internal fun CalendarWorkspaceContent(
             value = read.events.orEmpty().filter { calendarMatch(it, query) }
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+        val showNewEvent = settings.writable.isNotEmpty()
+        val liftNewEvent = showNewEvent && maxWidth < CalendarControlsSingleRowWidth
+        val bottomSpacing = if (liftNewEvent) CalendarBrowseBottomSpacing + CalendarNewEventLift else CalendarBrowseBottomSpacing
         Column(Modifier.fillMaxSize()) {
             if (query == null) {
                 CalendarToolbar(
                     view, day, dates,
                     onView = { viewName = it.name },
                     onPicker = { pickerMonth = calendarMonthStart(day) },
-                    onToday = { day = today },
-                    onMove = { by ->
-                        day = when (view) {
-                            CalendarView.Month -> calendarShiftMonth(day, by)
-                            CalendarView.Week -> day + 7 * by
-                            CalendarView.ThreeDays -> day + 3 * by
-                            CalendarView.Day -> day + by
-                            CalendarView.Schedule -> day + 28 * by
-                        }
-                    },
                     onCalendars = { showCalendars = true },
                 )
             }
@@ -176,18 +172,20 @@ internal fun CalendarWorkspaceContent(
                     onRetry = if (calendars.isNotEmpty()) ({ showCalendars = true }) else null,
                 )
                 view == CalendarView.Month -> CalendarMonth(dates, day, today, read.events.orEmpty(), calendars, zone,
-                    onChooseDay = { day = it; viewName = CalendarView.Day.name }, onOpenEvent = open)
+                    onChooseDay = { day = it; viewName = CalendarView.Day.name }, onOpenEvent = open, bottomSpacing = bottomSpacing)
                 view == CalendarView.Schedule -> CalendarAgenda(read.events.orEmpty(), zone, dates.first, now,
-                    onOpen = open, calendars = calendars)
-                else -> CalendarTimeGrid(dates, today, now, zone, read.events.orEmpty(), calendars, open)
+                    onOpen = open, calendars = calendars, bottomSpacing = bottomSpacing)
+                else -> CalendarTimeGrid(dates, today, now, zone, read.events.orEmpty(), calendars, open, bottomSpacing)
             }
         }
-        if (query == null && settings.writable.isNotEmpty()) {
-            ExtendedFloatingActionButton(
-                onClick = { editing = true },
-                icon = { Icon(Glyphs.Add, contentDescription = null) },
-                text = { Text("New event") },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        if (query == null) {
+            CalendarBrowseControls(
+                view = view,
+                onToday = { day = today },
+                onMove = { day = calendarNavigationDay(view, day, it) },
+                onNewEvent = if (showNewEvent) ({ editing = true }) else null,
+                liftNewEvent = liftNewEvent,
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
     }
@@ -231,8 +229,7 @@ internal fun CalendarMessage(message: String, retryLabel: String = "Retry", onRe
 @Composable
 private fun CalendarToolbar(
     view: CalendarView, day: Long, dates: LongRange,
-    onView: (CalendarView) -> Unit, onPicker: () -> Unit, onToday: () -> Unit, onMove: (Int) -> Unit,
-    onCalendars: () -> Unit,
+    onView: (CalendarView) -> Unit, onPicker: () -> Unit, onCalendars: () -> Unit,
 ) {
     val open = rememberUrlOpener {}
     var menu by remember { mutableStateOf(false) }
@@ -251,14 +248,11 @@ private fun CalendarToolbar(
         else -> calendarMonthHeading(day)
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        CalendarArrow(false, "Previous ${view.label.lowercase()}") { onMove(-1) }
         TextButton(onClick = onPicker, modifier = Modifier.weight(1f)) {
             Text(heading, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false))
             Icon(Glyphs.ArrowDown, contentDescription = "Choose date", modifier = Modifier.padding(start = 4.dp).size(15.dp))
         }
-        CalendarArrow(true, "Next ${view.label.lowercase()}") { onMove(1) }
-        OutlinedButton(onClick = onToday) { Text("Today") }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Glyphs.More, contentDescription = "Calendar options") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -291,9 +285,62 @@ private fun CalendarToolbar(
     }
 }
 
+internal val CalendarBrowseBottomSpacing = 84.dp
+private val CalendarControlMargin = 16.dp
+private val CalendarControlGap = 8.dp
+private val CalendarArrowSize = 48.dp
+private val CalendarTodayWidth = 72.dp
+private val CalendarNewEventSize = 56.dp
+private val CalendarNewEventLift = CalendarArrowSize + CalendarControlGap
+private val CalendarControlsSingleRowWidth = CalendarArrowSize * 2 + CalendarTodayWidth +
+    (CalendarNewEventSize + CalendarControlMargin + CalendarControlGap) * 2
+
 @Composable
-internal fun CalendarArrow(forward: Boolean, description: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+internal fun CalendarBrowseControls(
+    view: CalendarView,
+    onToday: () -> Unit,
+    onMove: (Int) -> Unit,
+    onNewEvent: (() -> Unit)?,
+    liftNewEvent: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val period = when (view) {
+        CalendarView.ThreeDays -> "three days"
+        CalendarView.Schedule -> "schedule period"
+        else -> view.label.lowercase()
+    }
+    Box(modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = CalendarControlMargin),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = CircleShape,
+            shadowElevation = 4.dp,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CalendarArrow(false, "Previous $period", size = CalendarArrowSize) { onMove(-1) }
+                TextButton(
+                    onClick = onToday,
+                    modifier = Modifier.size(width = CalendarTodayWidth, height = CalendarArrowSize),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                ) { Text("Today", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                CalendarArrow(true, "Next $period", size = CalendarArrowSize) { onMove(1) }
+            }
+        }
+        if (onNewEvent != null) FloatingActionButton(
+            onClick = onNewEvent,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(
+                end = CalendarControlMargin,
+                bottom = CalendarControlMargin + if (liftNewEvent) CalendarNewEventLift else 0.dp,
+            ).size(CalendarNewEventSize),
+        ) {
+            Icon(Glyphs.Add, contentDescription = "New event", modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+@Composable
+internal fun CalendarArrow(forward: Boolean, description: String, size: Dp = 36.dp, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(size)) {
         Icon(Glyphs.ArrowDown, contentDescription = description,
             modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = if (forward) -90f else 90f })
     }

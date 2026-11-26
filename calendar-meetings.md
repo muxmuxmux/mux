@@ -37,11 +37,13 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 ### Calendar view
 
 - Choose **Schedule**, **Day**, **3 days**, **Week** or **Month**. Tap the date heading to jump to a
-  date or **Today** to return to the current date. The month picker marks dates with events.
-  Previous and next move by the current view's period. In Schedule, dates group event times and
-  locations. The day and week grids keep all-day and spanning events above the timed columns,
-  show overlapping appointments side by side, and mark the current time. Month shows event colours,
-  spanning events and an overflow count when a date has more events than fit.
+  date. The month picker marks dates with events. A floating bar at the bottom centre groups
+  **Previous**, **Today** and **Next**. The arrows move by the current view's period.
+- Schedule groups event times and locations by date. The timed grids keep all-day and spanning
+  events above the timed columns, show overlapping appointments side by side, and mark the current
+  time. A short timed event gives its title room at the current text size. Events whose visible
+  blocks would collide use separate columns. The grid anchors each block at its start, and event
+  details show the actual start and end. Month shows event colours, spanning events and overflow.
 - The Calendar view reads the phone provider for the dates on screen, including recurring
   instances. It can browse dates outside the separate inbox synchronization window. Search uses the
   app's search surface and matches event titles, locations, and descriptions across the selected
@@ -57,7 +59,8 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 - Select an event to see its date, time, location, description, calendar, attendees, and reminders
   when available. **Join** opens a meeting link. **Open in calendar** hands off to the device
   calendar for actions such as editing series or answering invitations.
-- **New event** uses the selected date and the profile's default writable calendar. The editor
+- The floating **New event** plus opens the editor when a writable calendar is visible. It uses
+  the selected date and the profile's default writable calendar. The editor
   can change the calendar, title, start and end, all-day state, location, description and alert.
   Save is an explicit user action. The first Save asks for Android calendar write permission if
   needed. Saving writes to the phone calendar provider so that the account's normal sync can pick

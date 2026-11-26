@@ -102,6 +102,14 @@ internal fun calendarShiftMonth(day: Long, direction: Int): Long =
     if (direction < 0) calendarMonthStart(calendarMonthStart(day) - 1)
     else calendarMonthStart(calendarMonthStart(day) + 32)
 
+internal fun calendarNavigationDay(view: CalendarView, day: Long, direction: Int): Long = when (view) {
+    CalendarView.Schedule -> day + 28 * direction
+    CalendarView.Day -> day + direction
+    CalendarView.ThreeDays -> day + 3 * direction
+    CalendarView.Week -> day + 7 * direction
+    CalendarView.Month -> calendarShiftMonth(day, direction)
+}
+
 internal fun calendarViewDates(view: CalendarView, day: Long): LongRange = when (view) {
     CalendarView.Schedule -> day until day + 28
     CalendarView.Day -> day..day
@@ -153,10 +161,17 @@ internal fun calendarBars(events: List<CalendarOccurrence>, days: LongRange, zon
 }
 
 internal data class TimedCalendarBlock(
-    val event: CalendarOccurrence, val start: Int, val end: Int, val column: Int, val columns: Int,
+    val event: CalendarOccurrence,
+    val start: Int,
+    val end: Int,
+    val displayEnd: Int,
+    val column: Int,
+    val columns: Int,
 )
 
-internal fun calendarTimed(events: List<CalendarOccurrence>, zone: String): List<TimedCalendarBlock> {
+internal fun calendarTimed(
+    events: List<CalendarOccurrence>, zone: String, minimumDisplayMinutes: Int,
+): List<TimedCalendarBlock> {
     val result = mutableListOf<TimedCalendarBlock>()
     val group = mutableListOf<TimedCalendarBlock>()
     val endOfColumns = mutableListOf<Int>()
@@ -170,12 +185,15 @@ internal fun calendarTimed(events: List<CalendarOccurrence>, zone: String): List
         val beginParts = zoneParts(event.start, zone)
         val endParts = zoneParts(event.effectiveEnd, zone)
         val begin = beginParts.hour * 60 + beginParts.minute
-        val end = maxOf(begin + 15, if (endParts.epochDay != beginParts.epochDay) 1440 else endParts.hour * 60 + endParts.minute)
+        val endMinute = if (endParts.epochDay != beginParts.epochDay) 1440
+            else endParts.hour * 60 + endParts.minute + if (endParts.second == 0) 0 else 1
+        val end = maxOf(begin + 1, endMinute)
+        val displayEnd = maxOf(end, begin + minimumDisplayMinutes)
         if (begin >= groupEnd) finishGroup()
         val column = endOfColumns.indexOfFirst { it <= begin }.let { if (it == -1) endOfColumns.size else it }
-        if (column == endOfColumns.size) endOfColumns += end else endOfColumns[column] = end
-        group += TimedCalendarBlock(event, begin, minOf(end, 1440), column, 1)
-        groupEnd = maxOf(groupEnd, end)
+        if (column == endOfColumns.size) endOfColumns += displayEnd else endOfColumns[column] = displayEnd
+        group += TimedCalendarBlock(event, begin, end, displayEnd, column, 1)
+        groupEnd = maxOf(groupEnd, displayEnd)
     }
     finishGroup()
     return result
