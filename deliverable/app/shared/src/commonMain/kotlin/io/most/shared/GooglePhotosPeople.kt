@@ -46,7 +46,7 @@ data class GPhotosPhotoPerson(val id: Long = 0, val name: String = "", val avata
 @Serializable
 data class GPhotosPersonPhoto(val uri: String = "", val taken: Long = 0, val city: String = "",
     val people: List<GPhotosPhotoPerson> = emptyList(), val lat: Double = 0.0, val lon: Double = 0.0,
-    val id: Long = 0L, val source: String = "")
+    val id: Long = 0L, val source: String = "", val coordinatePrecision: String = "")
 
 internal fun photoSourceLabel(source: String): String? = when (source) {
     "google_photos" -> "Google Photos (Takeout)"

@@ -130,8 +130,19 @@ func (g *Graph) geocodeWanted(ctx context.Context) ([]GeocodeRequest, error) {
 type geoPoint struct{ lat, lon float64 }
 
 // geocodeCache reads every stored result: found ones with their point, not-found ones as nil.
-func geocodeCache(ctx context.Context, db *sql.DB) (map[string]*geoPoint, error) {
-	rows, err := db.QueryContext(ctx, `SELECT key, found, lat, lon FROM g_geocode`)
+func geocodeCache(ctx context.Context, db *sql.DB, keys ...string) (map[string]*geoPoint, error) {
+	query := `SELECT key, found, lat, lon FROM g_geocode`
+	var args []any
+	if keys != nil {
+		if len(keys) == 0 {
+			return nil, nil
+		}
+		query += " WHERE key IN (" + placeholders(len(keys)) + ")"
+		for _, key := range keys {
+			args = append(args, key)
+		}
+	}
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +245,7 @@ func (g *Graph) GeocodePut(ctx context.Context, results []GeocodeResult) error {
 }
 
 // geocodedPoints are the found points by key, empty while the switch is off.
-func (g *Graph) geocodedPoints(ctx context.Context) map[string]*geoPoint {
+func (g *Graph) geocodedPoints(ctx context.Context, keys ...string) map[string]*geoPoint {
 	if !g.SourceOn(ctx, SourceGeocode) {
 		return nil
 	}
@@ -242,7 +253,7 @@ func (g *Graph) geocodedPoints(ctx context.Context) map[string]*geoPoint {
 	if err != nil {
 		return nil
 	}
-	c, err := geocodeCache(ctx, db)
+	c, err := geocodeCache(ctx, db, keys...)
 	if err != nil {
 		return nil
 	}

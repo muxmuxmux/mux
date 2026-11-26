@@ -444,6 +444,28 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		m, err := c.graph.Map(ctx)
 		return m, ok, err
 
+	case "graph.map.person":
+		p, err := parse[struct {
+			PersonID   int64 `json:"person_id"`
+			PhotoLimit int   `json:"photo_limit"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		focus, err := c.personMapFocus(p.PersonID, p.PhotoLimit)
+		return focus, ok, err
+
+	case "graph.map.search_people":
+		p, err := parse[struct {
+			Query string `json:"query"`
+			Limit int    `json:"limit"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		found, err := c.searchMapPeople(p.Query, p.Limit)
+		return map[string]any{"people": found}, ok, err
+
 	case "graph.map.photos":
 		// The Map's Photos button, remembered (graph.md "Layers").
 		p, err := parse[struct {

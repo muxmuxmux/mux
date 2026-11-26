@@ -151,6 +151,21 @@ fun applyNetworkFilters(net: GraphNetwork, f: NetworkFilters): GraphNetwork {
     return net.copy(nodes = shown, links = links.filter { it.a in shownIds && it.b in shownIds }, total = eligible)
 }
 
+/** The deliberate profile selection may stay visible outside normal automatic filters or the cap. */
+internal fun withFocusedGraphPerson(
+    shown: GraphNetwork, all: GraphNetwork, personId: Long?, minStrength: Int, maxPeople: Int,
+): GraphNetwork {
+    if (personId == null || shown.nodes.any { it.person.id == personId }) return shown
+    val node = all.nodes.firstOrNull { it.person.id == personId } ?: return shown
+    val nodes = shown.nodes.take((maxPeople - 1).coerceAtLeast(0)) + node
+    val ids = nodes.mapTo(HashSet()) { it.person.id }
+    val links = shown.links.filter { it.a in ids && it.b in ids }
+    val toFocus = all.links.filter {
+        (it.a == personId || it.b == personId) && it.a in ids && it.b in ids && it.weight > 0 && it.weight >= minStrength
+    }
+    return shown.copy(nodes = nodes, links = links + toFocus, total = maxOf(shown.total, nodes.size))
+}
+
 private const val Accented = "áàâäãåāăąçćčďđéèêëēěęíìîïīľĺłñńňóòôöõøōőŕřśšşťúùûüūůűýÿžźż"
 private const val Plain = "aaaaaaaaacccddeeeeeeeiiiiilllnnnoooooooorrssstuuuuuuuyyzzz"
 

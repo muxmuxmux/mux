@@ -37,10 +37,11 @@ internal fun DrawScope.drawMapAnchor(start: Offset, anchor: Offset, density: Flo
 
 internal fun DrawScope.drawMapPerson(marker: PlacedMapPerson, at: Offset, face: Float, picture: ImageBitmap?,
     initials: MutableMap<String, TextLayoutResult>, density: Density, measurer: TextMeasurer, accent: Color,
-    onSurface: Color) {
+    onSurface: Color, opacity: Float = 1f) {
     val d = density.density
     val radius = face / 2f
-    val style = faceStyle(marker.person.tier)
+    val baseStyle = faceStyle(marker.person.tier)
+    val style = baseStyle.copy(alpha = baseStyle.alpha * opacity)
     if (marker.exact) {
         val base = at + Offset(0f, radius - 1.5f * d)
         val tip = if ((marker.anchor - base).getDistance() <= 11f * d) marker.anchor else base + Offset(0f, 7f * d)
@@ -56,11 +57,11 @@ internal fun DrawScope.drawMapPerson(marker: PlacedMapPerson, at: Offset, face: 
     }
     if (style.halo) {
         val halo = face * 0.94f
-        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.35f), accent.copy(alpha = 0f)), at, halo), halo, at)
+        drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.35f * opacity), accent.copy(alpha = 0f)), at, halo), halo, at)
     }
     drawCircle(Color.Black.copy(alpha = 0.15f * style.alpha), radius + 1.6f * d, at + Offset(0f, d))
     drawCircle(Color.White.copy(alpha = style.alpha), radius + d, at)
-    if (style.dashed) drawCircle(accent, radius + 2.1f * d, at,
+    if (style.dashed) drawCircle(accent.copy(alpha = opacity), radius + 2.1f * d, at,
         style = Stroke(width = 1.2f * d, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.5f * d, 3f * d))))
     if (picture != null) {
         drawMapMarkerImage(picture, at - Offset(radius, radius), face, style.alpha)

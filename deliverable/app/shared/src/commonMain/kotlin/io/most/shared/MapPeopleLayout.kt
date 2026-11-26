@@ -150,12 +150,14 @@ private class FreeMarkerSlots {
 }
 
 /** Hit tests the displayed positions, so taps follow the faces through animation. */
-internal fun hitMapPerson(people: List<PlacedMapPerson>, tap: Offset, radius: Float, centre: (Int) -> Offset): GraphMapPerson? {
+internal fun hitMapPerson(people: List<PlacedMapPerson>, tap: Offset, radius: Float, radiusScale: (GraphMapPerson) -> Float = { 1f },
+    centre: (Int) -> Offset): GraphMapPerson? {
     var picked: GraphMapPerson? = null
-    var best = radius * radius
+    var best = Float.POSITIVE_INFINITY
     for (i in people.indices.reversed()) {
         val distance = (centre(i) - tap).getDistanceSquared()
-        if (distance >= best) continue
+        val r = radius * radiusScale(people[i].person)
+        if (distance >= best || distance >= r * r) continue
         best = distance
         picked = people[i].person
     }

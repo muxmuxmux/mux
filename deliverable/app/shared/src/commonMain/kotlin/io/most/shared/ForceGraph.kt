@@ -785,8 +785,9 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     highlightId: Long? = null, controller: ForceGraphController = remember { ForceGraphController() }, spacing: Float = 1f,
     hideNames: Boolean = false, matchIds: Set<Long>? = null, overrides: ForceOverrides = ForceOverrides(), pannable: Boolean = true,
     circleNames: Map<Long, String> = emptyMap(), auto: ForceParams = ForceParams.auto(nodes.size),
-    onBackground: () -> Unit = {}, onTap: (ForceNode) -> Unit) {
+    onBackground: () -> Unit = {}, onReady: () -> Unit = {}, onTap: (ForceNode) -> Unit) {
     // The Advanced sliders apply their changes on top of the view's automatic sizes and forces.
+    val onCurrentReady by androidx.compose.runtime.rememberUpdatedState(onReady)
     val params = remember(auto, overrides) { overrides.applyTo(auto) }
     // A new set of people (a filter change) continues from the last picture.
     val last = remember { arrayOfNulls<ForceSim>(1) }
@@ -842,6 +843,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         withFrameNanos { }
         // A fresh picture is fitted at once; a continued one is followed as it settles.
         if (sim.warm) controller.follow = true else controller.fitAll()
+        onCurrentReady()
         frame++
         while (true) {
             withFrameNanos { }

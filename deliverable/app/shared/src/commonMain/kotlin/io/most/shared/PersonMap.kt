@@ -1,0 +1,314 @@
+package io.most.shared
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.math.ln
+import kotlin.math.roundToInt
+
+@Serializable
+internal data class PersonMapPlace(
+    val id: String, val label: String, val lat: Double, val lon: Double,
+    val city: String = "", val region: String = "", val country: String = "",
+    val precision: String = "", val approximate: Boolean = true, val primary: Boolean = false,
+    val tier: String = "", val source: String = "", val evidence: String = "",
+    val coarseLat: Double? = null, val coarseLon: Double? = null,
+)
+
+@Serializable
+internal data class PersonMapBounds(val south: Double, val west: Double, val north: Double, val east: Double) {
+    internal val corners: List<MapPoint> get() = listOf(MapPoint(south, west), MapPoint(north, east))
+}
+
+@Serializable
+internal data class PersonMapFocus(
+    val personId: Long, val name: String = "", val avatar: String = "",
+    val places: List<PersonMapPlace> = emptyList(), val photos: List<GPhotosPersonPhoto> = emptyList(),
+    val photoTotal: Int = 0, val photoBounds: PersonMapBounds? = null,
+) {
+    val points: List<MapPoint> get() =
+        places.map { MapPoint(it.lat, it.lon) } + (photoBounds?.corners ?: photos.map { MapPoint(it.lat, it.lon) })
+}
+
+@Serializable
+internal data class MapPersonMatch(
+    val personId: Long, val name: String, val avatar: String = "", val place: String = "",
+    val lat: Double? = null, val lon: Double? = null, val photo: Boolean = false,
+)
+
+internal fun MapPersonMatch.searchMarker(known: GraphMapPerson?): GraphMapPerson? =
+    known ?: if (lat != null && lon != null) GraphMapPerson(personId, name, avatar, lat, lon, city = place) else null
+
+@Serializable
+private data class MapPersonMatches(val people: List<MapPersonMatch> = emptyList())
+
+internal suspend fun Api.personMapFocus(personId: Long): PersonMapFocus =
+    client.request("graph.map.person", buildJsonObject { put("person_id", personId) })
+
+internal suspend fun Api.mapPersonMatches(query: String): List<MapPersonMatch> =
+    client.request<MapPersonMatches>("graph.map.search_people", buildJsonObject { put("query", query); put("limit", 30) }).people
+
+@Composable
+internal fun rememberProfileMap(api: Api, personId: Long, enabled: Boolean): PersonMapFocus? {
+    val result by produceState<PersonMapFocus?>(null, api, personId, enabled) {
+        value = null
+        if (!enabled) return@produceState
+        suspend fun load() {
+            try { value = api.personMapFocus(personId) } catch (e: Exception) { e.rethrowCancellation() }
+        }
+        load()
+        api.client.events.collect { if (it.type() == "graph.changed") load() }
+    }
+    return result
+}
+
+internal data class MapPoint(val lat: Double, val lon: Double)
+
+/** Fits actual points into the interactive portion above a card or below a search panel. */
+internal fun fitPersonMap(
+    points: List<MapPoint>, width: Double, height: Double, tilePx: Double,
+    margin: Double, topInset: Double = 0.0, bottomInset: Double = 0.0, singleZoom: Double = 12.0,
+    photoBounds: PersonMapBounds? = null,
+): GeoCamera? {
+    if (width <= 0 || height <= 0 || tilePx <= 0) return null
+    val known = points.filter { it.lat.isFinite() && it.lon.isFinite() }
+    if (known.isEmpty()) return null
+    val intervals = known.map {
+        val x = MapProjection.worldX(it.lon).mod(1.0)
+        x to x
+    }.toMutableList()
+    if (photoBounds != null) {
+        val start = MapProjection.worldX(photoBounds.west).mod(1.0)
+        val end = start + (photoBounds.east - photoBounds.west).mod(360.0) / 360.0
+        intervals += start to minOf(1.0, end)
+        if (end > 1.0) intervals += 0.0 to (end - 1.0)
+    }
+    val merged = mutableListOf<Pair<Double, Double>>()
+    for ((start, end) in intervals.sortedBy { it.first }) {
+        val previous = merged.lastOrNull()
+        if (previous == null || start > previous.second) merged += start to end
+        else merged[merged.lastIndex] = previous.first to maxOf(previous.second, end)
+    }
+    var largestGap = -1.0
+    var left = merged.first().first
+    for (i in merged.indices) {
+        val next = if (i == merged.lastIndex) merged.first().first + 1 else merged[i + 1].first
+        val gap = next - merged[i].second
+        if (gap > largestGap) {
+            largestGap = gap
+            left = next
+        }
+    }
+    val ys = known.map { MapProjection.worldY(it.lat) }
+    val dx = (1 - largestGap).coerceAtLeast(0.0)
+    val yMin = ys.min()
+    val yMax = ys.max()
+    val dy = yMax - yMin
+    val freeWidth = (width - 2 * margin).coerceAtLeast(width * .25)
+    val freeHeight = (height - topInset - bottomInset - 2 * margin).coerceAtLeast(height * .25)
+    val scale = minOf(freeWidth / (dx.coerceAtLeast(1e-10) * tilePx), freeHeight / (dy.coerceAtLeast(1e-10) * tilePx))
+    val zoom = (ln(scale) / ln(2.0)).coerceAtMost(singleZoom)
+    val lon = MapProjection.lngOf((left + dx / 2).mod(1.0))
+    val lat = MapProjection.latOf((yMax + yMin) / 2)
+    val base = GeoCamera(lat, lon, zoom).capped()
+    return MapProjection(base, tilePx, width, height).moved(0.0, (topInset - bottomInset) / 2)
+}
+
+internal data class MapLocationDetail(val title: String, val description: String, val target: MapsTarget)
+
+internal fun homeMarkerCard(person: GraphMapPerson, exactShown: Boolean): MapPersonCard {
+    val exact = exactShown && person.exact
+    val lat = if (exact) person.exactLat else person.lat
+    val lon = if (exact) person.exactLon else person.lon
+    return MapPersonCard(person.id, person.name, person.avatar,
+        listOf(person.city, person.tier.takeIf { it != "certain" }.orEmpty()).filter { it.isNotBlank() }.joinToString(" · "),
+        MapsTarget(lat, lon, label = person.city, approximate = !exact))
+}
+
+internal fun PersonMapPlace.detail(): MapLocationDetail {
+    val title = label.ifBlank { city.ifBlank { "$lat, $lon" } }
+    val level = if (approximate) "Approximate ${precision.ifBlank { "location" }}" else "Exact address"
+    val provenance = evidence.ifBlank { source.replace('_', ' ').replaceFirstChar { it.uppercase() } }
+    val notes = listOf(if (primary) "Home" else "Other place", level, tier.replaceFirstChar { it.uppercase() }, provenance)
+    return MapLocationDetail(title, notes.filter { it.isNotBlank() }.distinct().joinToString(" · "),
+        MapsTarget(lat, lon, label = if (approximate) city else title, approximate = approximate))
+}
+
+internal fun GPhotosPersonPhoto.mapLocationDetail(): MapLocationDetail {
+    val label = city.ifBlank { "Photo location" }
+    val precisionNote = when (coordinatePrecision) {
+        "tenth_degree" -> "Rounded to 0.1°"
+        "hundredth_degree" -> "Rounded to 0.01°"
+        else -> ""
+    }
+    val notes = listOf("Approximate", precisionNote, photoSourceLabel(source).orEmpty(), if (taken > 0) friendlyDay(taken) else "")
+    return MapLocationDetail(label, notes.filter { it.isNotBlank() }.joinToString(" · "),
+        MapsTarget(lat, lon, label = label, approximate = true))
+}
+
+/** Changes the marker detail within the selected person's map without choosing another person. */
+internal fun selectedMapLocation(
+    focus: PersonMapFocus?, placeId: String?, photo: GPhotosPersonPhoto?, fallback: MapPersonCard?,
+): MapLocationDetail? =
+    photo?.mapLocationDetail()
+        ?: focus?.places?.firstOrNull { it.id == placeId }?.detail()
+        ?: fallback?.takeIf { it.live }?.let { MapLocationDetail("Live location", it.line, it.target) }
+        ?: focus?.places?.firstOrNull()?.detail()
+        ?: focus?.photos?.firstOrNull()?.mapLocationDetail()
+        ?: fallback?.takeIf { it.target.usable }?.let {
+            MapLocationDetail(it.line.ifBlank { "Location" }, if (it.target.approximate) "Approximate" else "", it.target)
+        }
+
+@Composable
+internal fun MapLocationRow(detail: MapLocationDetail, onExternal: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Glyphs.Place, null, Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(detail.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(detail.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = onExternal) { Icon(Glyphs.OpenExternal, "Open in Maps", Modifier.size(20.dp)) }
+    }
+}
+
+@Composable
+internal fun PersonMapPins(
+    places: List<PersonMapPlace>, camera: GeoCamera, selectedId: String?, onSelect: (PersonMapPlace) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.clipToBounds()) {
+        val pinSize = 32.dp
+        val pinPx = with(density) { pinSize.toPx() }
+        val w = with(density) { maxWidth.toPx() }
+        val h = with(density) { maxHeight.toPx() }
+        val tile = with(density) { 256.dp.toPx() }
+        val project = MapProjection(camera, tile.toDouble(), w.toDouble(), h.toDouble())
+        val groups = remember(places) { places.groupBy { it.lat to it.lon } }
+        for ((anchor, group) in groups) {
+            val (x, y) = project.point(anchor.first, anchor.second)
+            if (x !in -pinPx.toDouble()..(w + pinPx).toDouble() || y !in -pinPx.toDouble()..(h + pinPx).toDouble()) continue
+            for ((i, place) in group.withIndex()) {
+                val spread = (i - (group.size - 1) / 2.0) * pinPx * .85
+                val colors = MaterialTheme.colorScheme
+                val selected = selectedId == place.id
+                Box(Modifier.absoluteOffset { IntOffset((x + spread - pinPx / 2).roundToInt(), (y - pinPx / 2).roundToInt()) }
+                    .size(pinSize).clip(CircleShape).background(if (selected) colors.primary else colors.primaryContainer)
+                    .clickable(onClickLabel = place.label) { onSelect(place) }, contentAlignment = Alignment.Center) {
+                    Icon(Glyphs.Place, place.label, Modifier.size(18.dp),
+                        tint = if (selected) colors.onPrimary else colors.onPrimaryContainer)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, onOpenMap: () -> Unit) {
+    val density = LocalDensity.current
+    val opens = rememberMapsOpener()
+    var note by remember(focus.personId) { mutableStateOf<String?>(null) }
+    var activePlaceId by remember(focus.personId) { mutableStateOf<String?>(null) }
+    var activePhoto by remember(focus.personId) { mutableStateOf<GPhotosPersonPhoto?>(null) }
+    val previewCells = remember(focus.photos) {
+        focus.photos.mapIndexed { i, p ->
+            GPhotosMapCell(key = i.toString(), lat = p.lat, lon = p.lon, count = 1, uri = p.uri, taken = p.taken, city = p.city)
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(205.dp).clip(RoundedCornerShape(12.dp))) {
+            val camera = remember(focus, maxWidth, maxHeight, density) {
+                with(density) {
+                    fitPersonMap(focus.points, maxWidth.toPx().toDouble(), maxHeight.toPx().toDouble(),
+                        256.dp.toPx().toDouble(), 22.dp.toPx().toDouble(), singleZoom = 11.0, photoBounds = focus.photoBounds)
+                }
+            }
+            if (camera != null) {
+                WorldPeopleMap(api, GraphMapData(), camera, onCamera = {}, modifier = Modifier.matchParentSize(),
+                    photos = previewCells, interactive = false, cachedTilesOnly = true, onPhotos = { cells ->
+                        activePhoto = cells.firstOrNull()?.key?.toIntOrNull()?.let { focus.photos.getOrNull(it) }
+                        activePlaceId = null
+                    })
+                PersonMapPins(focus.places, camera, activePlaceId, onSelect = {
+                    activePlaceId = it.id
+                    activePhoto = null
+                }, modifier = Modifier.matchParentSize())
+            }
+        }
+        val detail = activePhoto?.mapLocationDetail() ?: focus.places.firstOrNull { it.id == activePlaceId }?.detail()
+        if (detail != null) MapLocationRow(detail) { note = opens.show(detail.target) }
+        note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        TextButton(onClick = onOpenMap, modifier = Modifier.align(Alignment.End)) { Text("Open Map") }
+    }
+}
+
+@Composable
+internal fun PersonMapCard(
+    api: Api, person: MapPersonCard, detail: MapLocationDetail?, previews: List<GPhotosPersonPhoto>,
+    onProfile: () -> Unit, onPhotos: () -> Unit, onClose: () -> Unit, onExternal: (MapsTarget) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(modifier, shape = RoundedCornerShape(16.dp), tonalElevation = 4.dp, shadowElevation = 2.dp) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clickable(onClickLabel = "Open profile", onClick = onProfile).padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(person.name, "", person.avatar, api, size = 36)
+                    Spacer(Modifier.width(8.dp))
+                    Text(person.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = onClose) { Icon(Glyphs.Close, "Close person", Modifier.size(18.dp)) }
+            }
+            if (detail != null) MapLocationRow(detail) { onExternal(detail.target) }
+            val thumbnails = previews.filter { it.uri.isNotBlank() }.distinctBy { it.uri }.take(3)
+            if (previews.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Photos with ${person.name}", onClick = onPhotos).padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    for (p in thumbnails) {
+                        Avatar(p.city, "", "mxc://most.local/${p.uri}", api, size = 22)
+                    }
+                    Text("Photos with ${person.name.substringBefore(' ')}", style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}

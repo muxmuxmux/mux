@@ -173,9 +173,11 @@ val NetworkGlyph: ImageVector = ImageVector.Builder("graph_network", 24.dp, 24.d
 /** The Graph page: everyone linked, live; search, filters, share and fit all; tap a person to highlight them. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
+fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, focusPerson: Long = 0) {
     var net by remember { mutableStateOf(GraphNetworkPrefetch.fresh()) }
-    var pickedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val initialPerson = focusPerson.takeIf { it > 0 }
+    var pickedId by rememberSaveable { mutableStateOf(initialPerson) }
+    var focusedOnOpen by remember(focusPerson) { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var filters by rememberSaveable(stateSaver = jsonSaver(NetworkFilters.serializer())) { mutableStateOf(NetworkFilters()) }
     val panel = remember { FilterPanelState() }
@@ -227,8 +229,10 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
         kotlinx.coroutines.delay(500)
         try { api.setPref(0, ForceOverrides.PrefKey, overrides.encode()) } catch (e: Exception) { e.rethrowCancellation() }
     }
-    LaunchedEffect(api, filters.wantsUnlinked, networkRevision, net?.state) {
-        if (filters.wantsUnlinked && net?.state == "on" && unlinkedRevision != networkRevision) {
+    val wantFocusFallback = initialPerson != null && pickedId == initialPerson && net?.nodes?.none { it.person.id == initialPerson } == true
+    val wantUnlinked = filters.wantsUnlinked || wantFocusFallback
+    LaunchedEffect(api, wantUnlinked, networkRevision, net?.state) {
+        if (wantUnlinked && net?.state == "on" && unlinkedRevision != networkRevision) {
             val revision = networkRevision
             unlinkedFailed = false
             try {
@@ -255,8 +259,12 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     // Who is drawn depends on every filter but spacing, which only spreads the picture
                     // (so moving Spacing keeps the same people and simulation).
                     val people = filters.people
-                    val shown = remember(n, people) { applyNetworkFilters(n, people) }
                     val minimum = filters.minStrength ?: 0
+                    val originalPick = initialPerson.takeIf { it == pickedId }
+                    val all = if (wantFocusFallback) withUnlinked ?: n else n
+                    val shown = remember(n, all, people, originalPick) {
+                        withFocusedGraphPerson(applyNetworkFilters(n, people), all, originalPick, minimum, filters.maxPeople)
+                    }
                     val (nodes, links) = remember(shown, showMe, minimum) { forceDataOf(shown, showMe, minimum) }
                     val auto = remember(nodes.size) { ForceParams.forNetwork(nodes.size) }
                     val circleNames = remember(shown.circles) { graphCircleNames(shown.circles) }
@@ -267,7 +275,13 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                         ForceGraphView(api, nodes, links, Modifier.fillMaxSize(), highlightId = picked?.id, controller = controller,
                             spacing = filters.spacing, hideNames = shareState.namesHidden, matchIds = matches, overrides = overrides,
-                            circleNames = circleNames, auto = auto, onBackground = { pickedId = null }) { pickedId = it.id }
+                            circleNames = circleNames, auto = auto, onBackground = { pickedId = null },
+                            onReady = {
+                                if (!focusedOnOpen && picked?.id == initialPerson && initialPerson != null) {
+                                    focusedOnOpen = true
+                                    controller.focus(initialPerson)
+                                }
+                            }) { pickedId = it.id }
                     }
                     if (searchOpen && !shareState.framing) {
                         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)

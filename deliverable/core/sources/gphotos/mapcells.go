@@ -60,27 +60,37 @@ func MapCellDeg(zoom int) float64 {
 	return math.Max(360/math.Pow(2, float64(zoom))/4, 0.01)
 }
 
-// mapPointsSQL is every photo with a place as (lat, lon, ts, uri, city): Google Photos photos at a
-// tenth of a degree and the phone's own at a hundredth, a phone photo that is also a Google Photos
-// photo only once. Its arguments come from mapPointsArgs.
-func mapPointsSQL(personID int64) string {
-	g := `SELECT p.lat1 AS lat, p.lon1 AS lon, p.taken_ts AS ts, p.local_uri AS uri, p.city AS city FROM most_gphotos_photo p
-		WHERE p.lat1 IS NOT NULL AND p.taken_ts >= ?`
-	d := `SELECT d.lat2, d.lon2, d.taken_ts, d.uri, d.city FROM most_device_photo d
-		WHERE d.lat2 IS NOT NULL AND d.taken_ts >= ? AND NOT EXISTS (SELECT 1 FROM most_gphotos_photo g WHERE g.local_uri = d.uri)`
+func googleMapFilter(personID, since int64) (string, []any) {
+	where, args := "p.lat1 IS NOT NULL AND p.lon1 IS NOT NULL AND p.taken_ts >= ?", []any{since}
 	if personID != 0 {
-		g += ` AND p.id IN (` + personPhotosQuery + `)`
-		d += ` AND d.id IN (SELECT dp.photo_id FROM most_device_photo_person dp JOIN most_identity i ON i.network = dp.network AND i.native_id = dp.native_id
-			JOIN most_person_identity pi ON pi.identity_id = i.id WHERE pi.person_id = ? AND dp.state = 'accepted')`
+		where += ` AND p.id IN (` + personPhotosQuery + `)`
+		args = append(args, personID)
 	}
-	return g + ` UNION ALL ` + d
+	return where, args
 }
 
-func mapPointsArgs(personID, since int64) []any {
-	if personID != 0 {
-		return []any{since, personID, since, personID}
+const acceptedDevicePhotoQuery = `SELECT dp.photo_id FROM most_device_photo_person dp
+	JOIN most_identity i ON i.network = dp.network AND i.native_id = dp.native_id
+	JOIN most_person_identity pi ON pi.identity_id = i.id WHERE pi.person_id = ? AND dp.state = 'accepted'`
+
+func deviceMapFilter(personID, since int64) (string, []any) {
+	where, args := "d.lat2 IS NOT NULL AND d.lon2 IS NOT NULL AND d.taken_ts >= ?", []any{since}
+	if personID == 0 {
+		return where + " AND NOT EXISTS (SELECT 1 FROM most_gphotos_photo p WHERE p.local_uri = d.uri)", args
 	}
-	return []any{since, since}
+	// A device link to this person still belongs on their map if the matched import has no
+	// corresponding linked, geotagged photo for them.
+	google, googleArgs := googleMapFilter(personID, since)
+	where += " AND d.id IN (" + acceptedDevicePhotoQuery + ") AND NOT EXISTS (SELECT 1 FROM most_gphotos_photo p WHERE p.local_uri = d.uri AND " + google + ")"
+	return where, append(append(args, personID), googleArgs...)
+}
+
+// mapPointsQuery is the indexed photo locations, once per asset, at each source's stored precision.
+func mapPointsQuery(personID, since int64) (string, []any) {
+	g, gArgs := googleMapFilter(personID, since)
+	d, dArgs := deviceMapFilter(personID, since)
+	return `SELECT p.lat1 AS lat, p.lon1 AS lon, p.taken_ts AS ts, p.local_uri AS uri, p.city AS city FROM most_gphotos_photo p WHERE ` +
+		g + ` UNION ALL SELECT d.lat2, d.lon2, d.taken_ts, d.uri, d.city FROM most_device_photo d WHERE ` + d, append(gArgs, dArgs...)
 }
 
 type mapCacheKey struct {
@@ -100,19 +110,26 @@ var (
 	mapCache   = map[mapCacheKey]mapCacheEntry{}
 )
 
-// mapStamp changes whenever the photo index does: photos added, updated, removed or linked.
-func mapStamp(ctx context.Context, st *store.Store) (string, error) {
+// mapStamp also follows the selected person's identities through merges and splits.
+func mapStamp(ctx context.Context, st *store.Store, personID int64) (string, error) {
 	var s string
-	err := st.DB.QueryRowContext(ctx, `SELECT
+	query := `SELECT
 		(SELECT COUNT(*) || ':' || IFNULL(MAX(updated_ts), 0) FROM most_gphotos_photo) || '/' ||
 		(SELECT COUNT(*) || ':' || IFNULL(MAX(scanned_ts), 0) FROM most_device_photo) || '/' ||
-		(SELECT COUNT(*) || ':' || IFNULL(MAX(decided_ts), 0) FROM most_device_photo_person)`).Scan(&s)
+		(SELECT COUNT(*) || ':' || IFNULL(MAX(decided_ts), 0) FROM most_device_photo_person)`
+	var args []any
+	if personID != 0 {
+		query += ` || '/' || (SELECT COALESCE(GROUP_CONCAT(identity_id), '') FROM (
+			SELECT identity_id FROM most_person_identity WHERE person_id = ? ORDER BY identity_id))`
+		args = append(args, personID)
+	}
+	err := st.DB.QueryRowContext(ctx, query, args...).Scan(&s)
 	return s, err
 }
 
 // worldCells are all of a zoom's cells, from the cache while the index is unchanged.
 func worldCells(ctx context.Context, st *store.Store, personID, since int64, zoom int) ([]MapCell, error) {
-	stamp, err := mapStamp(ctx, st)
+	stamp, err := mapStamp(ctx, st, personID)
 	if err != nil {
 		return nil, err
 	}
@@ -124,12 +141,13 @@ func worldCells(ctx context.Context, st *store.Store, personID, since int64, zoo
 	}
 	mapCacheMu.Unlock()
 	size := MapCellDeg(zoom)
+	points, args := mapPointsQuery(personID, since)
 	// Indices are floors from the south-west corner of the world. SQLite takes the bare uri and
 	// city from the MAX(ts) row. Rank available previews separately so an unavailable cover still
 	// counts, while up to three local thumbnails can represent the cell.
 	rows, err := st.DB.QueryContext(ctx, `WITH points AS (
 		SELECT CAST((lat + 90) / ? AS INTEGER) AS cy, CAST((lon + 180) / ? AS INTEGER) AS cx,
-			lat, lon, ts, uri, city FROM (`+mapPointsSQL(personID)+`)
+			lat, lon, ts, uri, city FROM (`+points+`)
 	), cells AS (
 		SELECT cy, cx, COUNT(*) AS n, AVG(lat) AS lat, AVG(lon) AS lon, MAX(ts) AS taken, uri, city
 		FROM points GROUP BY cy, cx
@@ -143,7 +161,7 @@ func worldCells(ctx context.Context, st *store.Store, personID, since int64, zoo
 	)
 	SELECT cells.cy, cells.cx, n, lat, lon, taken, uri, city,
 		COALESCE(first, ''), COALESCE(second, ''), COALESCE(third, '')
-	FROM cells LEFT JOIN previews USING (cy, cx)`, append([]any{size, size}, mapPointsArgs(personID, since)...)...)
+	FROM cells LEFT JOIN previews USING (cy, cx)`, append([]any{size, size}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -226,9 +244,10 @@ func MapCells(ctx context.Context, st *store.Store, q MapQuery) ([]MapCell, erro
 	for _, c := range few {
 		_, cy, cx, _ := ParseCellKey(c.Key)
 		size := MapCellDeg(zoom)
-		rows, err := st.DB.QueryContext(ctx, `SELECT lat, lon, ts, uri, city FROM (`+mapPointsSQL(q.PersonID)+`)
+		points, args := mapPointsQuery(q.PersonID, q.Since)
+		rows, err := st.DB.QueryContext(ctx, `SELECT lat, lon, ts, uri, city FROM (`+points+`)
 			WHERE CAST((lat + 90) / ? AS INTEGER) = ? AND CAST((lon + 180) / ? AS INTEGER) = ? ORDER BY ts DESC LIMIT ?`,
-			append(mapPointsArgs(q.PersonID, q.Since), size, cy, size, cx, mapSpreadMax)...)
+			append(args, size, cy, size, cx, mapSpreadMax)...)
 		if err != nil {
 			return nil, err
 		}
@@ -265,12 +284,9 @@ func MapPhotosIn(ctx context.Context, st *store.Store, personID, since int64, ce
 	}
 	since -= since % 3_600_000
 	size := MapCellDeg(min(zoom, MapSpreadZoom))
-	where, args := `p.lat1 IS NOT NULL AND p.taken_ts >= ? AND CAST((p.lat1 + 90) / ? AS INTEGER) = ? AND CAST((p.lon1 + 180) / ? AS INTEGER) = ?`,
-		[]any{since, size, cy, size, cx}
-	if personID != 0 {
-		where += ` AND p.id IN (` + personPhotosQuery + `)`
-		args = append(args, personID)
-	}
+	where, args := googleMapFilter(personID, since)
+	where += " AND CAST((p.lat1 + 90) / ? AS INTEGER) = ? AND CAST((p.lon1 + 180) / ? AS INTEGER) = ?"
+	args = append(args, size, cy, size, cx)
 	list, total, err := photosWhere(ctx, st, where, args, limit)
 	if err != nil {
 		return nil, 0, err

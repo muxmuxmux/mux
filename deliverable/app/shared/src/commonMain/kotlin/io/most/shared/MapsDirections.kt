@@ -83,7 +83,8 @@ fun mapPersonTarget(p: GraphMapPerson): MapsTarget {
 }
 
 /** A person tapped on the Map: their card's words and where Directions goes. */
-data class MapPersonCard(val personId: Long, val name: String, val avatar: String, val line: String, val target: MapsTarget)
+data class MapPersonCard(val personId: Long, val name: String, val avatar: String, val line: String, val target: MapsTarget,
+    val live: Boolean = false)
 
 /** The card for a person at their home. */
 fun mapPersonCard(p: GraphMapPerson): MapPersonCard =
@@ -95,7 +96,7 @@ fun mapPersonCard(p: GraphMapPerson): MapPersonCard =
 fun livePersonCard(l: LivePosition, now: Long): MapPersonCard {
     val mins = ((now - l.updatedTs) / 60_000).coerceAtLeast(0)
     val line = "Live · updated " + if (mins < 1) "just now" else "$mins min ago"
-    return MapPersonCard(l.personId, l.name, l.avatar, line, MapsTarget(l.lat, l.lng, label = l.name))
+    return MapPersonCard(l.personId, l.name, l.avatar, line, MapsTarget(l.lat, l.lng, label = l.name), live = true)
 }
 
 /**

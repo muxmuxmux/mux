@@ -122,6 +122,21 @@ It also offers the actions the hub, person view and merge screens need:
   `blast.preview` with `example_only` checks which template fields are defined across the current
   routes and can render one sample. It returns no send-review ID. Full Preview still resolves and
   freezes every exact message and destination before the user can confirm sending.
+- person Map focus: `graph.map.person` takes `person_id` and an optional bounded
+  `photo_limit`. It returns the person, their mapped places with the current home first, a
+  bounded set of linked geotagged photo previews, and `photo_total` and `photo_bounds` for all
+  of that person's eligible photos. Each place has a stable opaque ID, its evidence, certainty
+  tier and actual precision. A street point is included only while it is supported by a
+  currently allowed exact address lookup. Exact places also include their coarser point. Photo
+  points retain the photo index's rounded precision, the original photo reference and source,
+  and any available date or local asset. An unmatched photo has no local asset URL. The viewer
+  checks whether the asset can be read. A photo bound
+  with west greater than east crosses the antimeridian. The focused interactive map uses the
+  existing viewport and photo viewer requests for the same person. `graph.map.search_people`
+  takes `query` and optional `limit`; it searches known Map people locally by name or linked
+  identity, and includes people with linked geotagged photos and no home. Each result includes
+  an approximate map point. A photo-only result uses one of its stored rounded photo points and
+  identifies that origin. These queries do not geocode, contact providers, or download media.
 - contact directories (see [directory.md](directory.md)): the People directory list (filtered by
   network, account, origin and tier, paged), each account's directory status and mode, setting the
   mode, a profile refresh, removing an account's synced contacts, and importing an export file
