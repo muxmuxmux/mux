@@ -82,21 +82,26 @@ object CalendarWorkspaceAndroid {
     private fun details(context: Context, eventId: String): CalendarOccurrenceDetails {
         require(eventId.toLongOrNull() != null)
         val resolver = context.contentResolver
+        val selfStatus = resolver.query(
+            ContentUris.withAppendedId(Events.CONTENT_URI, eventId.toLong()),
+            arrayOf(Events.IS_ORGANIZER, Events.SELF_ATTENDEE_STATUS), null, null, null,
+        )?.use { if (it.moveToFirst() && it.getInt(0) == 0) response(it.getInt(1)) else null }
         val people = mutableListOf<EventPerson>()
         resolver.query(
             Attendees.CONTENT_URI,
-            arrayOf(Attendees.ATTENDEE_NAME, Attendees.ATTENDEE_EMAIL, Attendees.ATTENDEE_STATUS),
+            arrayOf(Attendees.ATTENDEE_NAME, Attendees.ATTENDEE_EMAIL, Attendees.ATTENDEE_STATUS,
+                Attendees.ATTENDEE_RELATIONSHIP, Attendees.ATTENDEE_TYPE),
             "${Attendees.EVENT_ID} = ?", arrayOf(eventId), null,
         )?.use {
             while (it.moveToNext()) {
-                val status = when (it.getInt(2)) {
-                    Attendees.ATTENDEE_STATUS_ACCEPTED -> "accepted"
-                    Attendees.ATTENDEE_STATUS_DECLINED -> "declined"
-                    Attendees.ATTENDEE_STATUS_TENTATIVE -> "tentative"
-                    Attendees.ATTENDEE_STATUS_INVITED -> "invited"
+                val status = response(it.getInt(2))
+                val role = if (it.getInt(3) == Attendees.RELATIONSHIP_ORGANIZER) "organizer" else when (it.getInt(4)) {
+                    Attendees.TYPE_REQUIRED -> "required"
+                    Attendees.TYPE_OPTIONAL -> "optional"
+                    Attendees.TYPE_RESOURCE -> "resource"
                     else -> ""
                 }
-                people += EventPerson(it.text(0), it.text(1), status)
+                people += EventPerson(it.text(0), it.text(1), status, role)
             }
         }
         val reminders = mutableSetOf<Int>()
@@ -111,7 +116,15 @@ object CalendarWorkspaceAndroid {
                 }
             }
         }
-        return CalendarOccurrenceDetails(people, reminders.sortedDescending())
+        return CalendarOccurrenceDetails(people, reminders.sortedDescending(), selfStatus = selfStatus)
+    }
+
+    private fun response(status: Int): String = when (status) {
+        Attendees.ATTENDEE_STATUS_ACCEPTED -> "accepted"
+        Attendees.ATTENDEE_STATUS_DECLINED -> "declined"
+        Attendees.ATTENDEE_STATUS_TENTATIVE -> "tentative"
+        Attendees.ATTENDEE_STATUS_INVITED -> "invited"
+        else -> ""
     }
 
     private fun Cursor.text(i: Int) = getString(i).orEmpty()

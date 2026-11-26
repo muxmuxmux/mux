@@ -1920,7 +1920,8 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
 - A calendar event (an `.ics` file) shows as an event card: its title, when it is, where, and **Add
   to calendar**, which opens the phone's calendar with the event filled in.
 - A calendar event from the phone's calendar shows as an event card with **Join** for its meeting
-  link (see [calendar-meetings.md](calendar-meetings.md#event-card)).
+  link. Tap the card to open the same details used in Calendar.
+  [Event card](calendar-meetings.md#event-card)
 - A message the app cannot render shows "Unsupported message (<type>)". Every message's long-press
   menu has **View raw data**, which shows the message's stored event JSON, scrollable, selectable
   and with **Copy**.
