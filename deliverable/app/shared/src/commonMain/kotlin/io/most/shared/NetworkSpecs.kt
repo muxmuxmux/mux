@@ -158,7 +158,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("outlook", "Outlook", NetworkKind.Email, Color(0xFF0078D4), RailGroup.Email,
         connectCode = Feature.No("the address is its own email chip"), connectScan = Feature.No("mailto: reads as an email address"),
         callApp = NotAChat, liveLocation = NoLive, receiptNote = FollowsMode),
-    NetworkSpec("imap", "IMAP", NetworkKind.Email, Color(0xFF356AA0), RailGroup.Email,
+    NetworkSpec("imap", "IMAP", NetworkKind.Email, Color(0xFFEA4335), RailGroup.Email,
         connectCode = Feature.No("the address is its own email chip"), connectScan = Feature.No("mailto: reads as an email address"),
         callApp = NotAChat, liveLocation = NoLive, receiptNote = FollowsMode),
     NetworkSpec("pop3", "POP3", NetworkKind.Email, Color(0xFF547756), RailGroup.Email,
