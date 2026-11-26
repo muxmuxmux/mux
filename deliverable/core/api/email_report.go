@@ -28,10 +28,11 @@ type emailReportRequest struct {
 }
 
 type emailReportOptions struct {
-	Mute        bool         `json:"mute"`
-	Archive     bool         `json:"archive"`
-	Spam        bool         `json:"spam"`
-	Unsubscribe *unsubSender `json:"unsubscribe,omitempty"`
+	Mute                bool         `json:"mute"`
+	Archive             bool         `json:"archive"`
+	Spam                bool         `json:"spam"`
+	SpamIncludesArchive bool         `json:"spam_includes_archive"`
+	Unsubscribe         *unsubSender `json:"unsubscribe,omitempty"`
 }
 
 type emailReportResult struct {
@@ -72,6 +73,7 @@ func (c *Core) emailReportTarget(p emailReportRequest) (*emailReportTarget, erro
 		actions := target.Account.ReportMailActions(it, payload)
 		target.Options.Archive = actions.Archive
 		target.Options.Spam = actions.Spam
+		target.Options.SpamIncludesArchive = actions.SpamIncludesArchive
 	}
 	address := people.NormalizeEmail(payload.From.Addr)
 	if it.FromMe || address == "" {
@@ -144,20 +146,20 @@ func (c *Core) handleEmailReport(method string, params json.RawMessage) (any, er
 		}
 		results = append(results, result)
 	}
-	if selected[reportSpam] || selected[reportArchive] {
-		action := reportArchive
-		if selected[reportSpam] {
-			action = reportSpam
-		}
-		result := c.applyReportMailbox(target, action)
+	archiveIncluded := selected[reportSpam] && target.Options.SpamIncludesArchive
+	if selected[reportSpam] {
+		result := c.applyReportMailbox(target, reportSpam)
 		results = append(results, result)
-		if action == reportSpam && selected[reportArchive] {
+		if archiveIncluded && selected[reportArchive] {
 			result.Action = reportArchive
 			if result.Status == "done" {
 				result.Detail = "included in the move to Spam"
 			}
 			results = append(results, result)
 		}
+	}
+	if selected[reportArchive] && !archiveIncluded {
+		results = append(results, c.applyReportMailbox(target, reportArchive))
 	}
 	return map[string]any{"results": results}, nil
 }

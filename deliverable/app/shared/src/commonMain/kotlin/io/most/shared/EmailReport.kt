@@ -44,6 +44,7 @@ internal data class EmailReportOptions(
     val archive: Boolean = false,
     val spam: Boolean = false,
     val unsubscribe: UnsubSender? = null,
+    val spamIncludesArchive: Boolean = false,
 )
 
 @Serializable
@@ -81,6 +82,27 @@ internal suspend fun Api.applyEmailReport(
     }).results
 
 internal data class EmailReportChoice(val id: String, val title: String, val description: String)
+
+internal data class EmailReportSelection(val actions: Set<String>, val archiveIncluded: Boolean) {
+    fun isChecked(action: String): Boolean = action in actions || isIncluded(action)
+    fun isIncluded(action: String): Boolean = action == "archive" && archiveIncluded
+
+    fun archiveOutcome(spam: EmailReportOutcome?): EmailReportOutcome? {
+        if (!archiveIncluded || spam == null || spam.status == "failed") return null
+        return if (spam.status == "done") EmailReportOutcome("archive", "done", "Included in the move to Spam")
+        else EmailReportOutcome("archive", "uncertain")
+    }
+}
+
+internal fun emailReportSelection(
+    selected: Set<String>,
+    usable: Set<String>,
+    spamIncludesArchive: Boolean,
+): EmailReportSelection {
+    val actions = selected intersect usable
+    val archiveIncluded = spamIncludesArchive && "spam" in actions && "archive" in usable
+    return EmailReportSelection(if (archiveIncluded) actions - "archive" else actions, archiveIncluded)
+}
 
 internal fun emailReportChoices(options: EmailReportOptions): List<EmailReportChoice> = buildList {
     options.unsubscribe?.takeIf { it.offered }?.let {
@@ -125,7 +147,7 @@ internal fun EmailReportDialog(api: Api, target: EmailReportTarget, onDismiss: (
 
     val choices = options?.let(::emailReportChoices).orEmpty()
     val usable = choices.filter { outcomes[it.id]?.retryable != false }.map { it.id }.toSet()
-    val checked = selected intersect usable
+    val selection = emailReportSelection(selected, usable, options?.spamIncludesArchive == true)
     val finished = outcomes.isNotEmpty() && usable.isEmpty()
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -139,28 +161,31 @@ internal fun EmailReportDialog(api: Api, target: EmailReportTarget, onDismiss: (
                 }
                 for (choice in choices) {
                     val result = outcomes[choice.id]
+                    val included = selection.isIncluded(choice.id)
+                    val checked = selection.isChecked(choice.id)
+                    val enabled = !busy && choice.id in usable && !included
                     Row(
                         Modifier.fillMaxWidth().toggleable(
-                            value = choice.id in checked,
-                            enabled = !busy && choice.id in usable,
+                            value = checked,
+                            enabled = enabled,
                             role = Role.Checkbox,
                             onValueChange = { on -> selected = if (on) selected + choice.id else selected - choice.id },
                         ).padding(vertical = 8.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
-                        Checkbox(choice.id in checked, onCheckedChange = null, enabled = !busy && choice.id in usable)
+                        Checkbox(checked, onCheckedChange = null, enabled = enabled)
                         Column(Modifier.padding(start = 10.dp)) {
                             Text(choice.title, style = MaterialTheme.typography.bodyMedium)
-                            Text(choice.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                if (included) "Moving to Spam also removes this email from the Inbox." else choice.description,
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             if (result != null) {
                                 Text(reportOutcomeText(result), style = MaterialTheme.typography.labelMedium,
                                     color = if (result.status == "done") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                             }
                         }
                     }
-                }
-                if (checked.containsAll(setOf("archive", "spam"))) {
-                    Text("Moving to Spam also removes this email from the Inbox.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
@@ -169,16 +194,15 @@ internal fun EmailReportDialog(api: Api, target: EmailReportTarget, onDismiss: (
                 TextButton(onClick = onDismiss) { Text("Done") }
             } else {
                 TextButton(
-                    enabled = !busy && checked.isNotEmpty(),
+                    enabled = !busy && selection.actions.isNotEmpty(),
                     onClick = {
-                        if (!busy && checked.isNotEmpty()) {
+                        if (!busy && selection.actions.isNotEmpty()) {
                             busy = true
-                            val selection = checked
                             scope.launch {
                                 try {
-                                    val results = api.applyEmailReport(target, selection, options?.unsubscribe?.method.orEmpty())
+                                    val results = api.applyEmailReport(target, selection.actions, options?.unsubscribe?.method.orEmpty())
                                     val resolved = results.associateBy { it.action }.toMutableMap()
-                                    for (id in selection) {
+                                    for (id in selection.actions) {
                                         val result = resolved[id]
                                         if (result == null) {
                                             resolved[id] = EmailReportOutcome(id, "uncertain")
@@ -191,11 +215,14 @@ internal fun EmailReportDialog(api: Api, target: EmailReportTarget, onDismiss: (
                                             else EmailReportOutcome(id, "uncertain", "Couldn’t open the unsubscribe page")
                                         }
                                     }
+                                    selection.archiveOutcome(resolved["spam"])?.let { resolved[it.action] = it }
                                     outcomes = outcomes + resolved
                                     onApplied()
                                 } catch (e: Exception) {
                                     e.rethrowCancellation()
-                                    outcomes = outcomes + selection.associateWith { EmailReportOutcome(it, "uncertain") }
+                                    val unresolved = selection.actions.associateWith { EmailReportOutcome(it, "uncertain") }.toMutableMap()
+                                    selection.archiveOutcome(unresolved["spam"])?.let { unresolved[it.action] = it }
+                                    outcomes = outcomes + unresolved
                                 } finally {
                                     selected = emptySet()
                                     busy = false

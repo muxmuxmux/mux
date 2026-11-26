@@ -788,8 +788,8 @@ The user acts on many hub rows at once.
 
 ### New conversation
 
-The hub's compose button opens one searchable picker for people and existing group chats. Tap a
-row or its checkmark to select or remove it. One list shows the selected rows first in selection
+The hub's floating plus button, **New conversation**, opens one searchable picker for people
+and existing group chats. Tap a row or its checkmark to select or remove it. One list shows the selected rows first in selection
 order, followed by the remaining search results. Selected rows stay visible when the search
 changes, and each recipient appears once. The picker opens without a selection. The compact
 **Next** button floats at the bottom right.
@@ -1676,7 +1676,8 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   report spam. Long-press an email bubble for these actions on its individual message. A starred
   message displays a star.
 - The email bubble’s **Report email** icon and the full-screen reader’s **Report** action open
-  the same popup. **Apply** runs the checked actions for the selected email
+  the same popup. When Gmail Spam also removes the email from Inbox, the checked Archive row
+  explains that the move covers it. **Apply** confirms the selection for that email
   (see [email.md](email.md#report-an-email)).
 - When the latest email from the thread's sender offers it and passed the authentication gate (see
   [email.md](email.md#unsubscribe)), the thread's menu offers **Unsubscribe…** or **Unsubscribe
