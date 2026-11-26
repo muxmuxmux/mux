@@ -822,8 +822,8 @@ them and crop avatars from them.
 - The [Map](graph.md#map) has a **Photos** icon toggle. It draws photos with an indexed place as
   small thumbnails anchored to their stored coarse location. Photos close together show up to
   three available previews and a count. A photo group sharing a place with people appears as a
-  small stack beside their marker (see [graph.md](graph.md#layers)). While Photos is on, a chip
-  picks **All time**, **Last 12 months** or **Last 5 years**.
+  small stack beside their marker (see [graph.md](graph.md#layers)). The Map includes photos
+  from all time.
 - The core counts photos per map cell. It sends only cells in and around the view and supplies up
   to three available previews per cell.
 - Tapping a photo group opens its photos in a sheet. A group shared with people opens **People here**

@@ -1,5 +1,11 @@
 package io.most.shared
 
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -9,12 +15,11 @@ class MapPhotoCellsTest {
     private val tile = 768.0
     private val w = 1080.0
     private val h = 1900.0
-    private val now = 1_800_000_000_000L
 
     @Test
     fun theRequestCoversTheScreenAndAMarginOnTheCellGrid() {
         val cam = GeoCamera(48.2, 16.37, 11)
-        val q = photoCellQuery(cam, tile, w, h, personId = 0, back = 0, now = now)
+        val q = photoCellQuery(cam, tile, w, h, personId = 0)
         val p = MapProjection(cam, tile, w, h)
         val size = mapCellDeg(11)
         assertEquals(11, q.zoom)
@@ -32,7 +37,7 @@ class MapPhotoCellsTest {
         // Most small pans ask for exactly the same cells; none moves an edge by more than a cell.
         var same = 0
         for (k in 1..20) {
-            val panned = photoCellQuery(cam.copy(lng = cam.lng + size * k / 200), tile, w, h, 0, 0, now)
+            val panned = photoCellQuery(cam.copy(lng = cam.lng + size * k / 200), tile, w, h, 0)
             if (panned == q) same++
             assertTrue(kotlin.math.abs(panned.west - q.west) <= size + 1e-9 && kotlin.math.abs(panned.east - q.east) <= size + 1e-9)
         }
@@ -41,20 +46,30 @@ class MapPhotoCellsTest {
 
     @Test
     fun zoomedOutAsksForTheWholeWorld() {
-        val q = photoCellQuery(GeoCamera(20.0, 0.0, 1), tile, w, h, 0, 0, now)
+        val q = photoCellQuery(GeoCamera(20.0, 0.0, 1), tile, w, h, 0)
         assertEquals(-180.0, q.west)
         assertEquals(180.0, q.east)
     }
 
     @Test
-    fun theTimeRangeStaysOneRequestWhileTheMapIsOpen() {
-        val year = PhotoRanges[1].second
-        val a = photoCellQuery(GeoCamera(48.2, 16.37, 6), tile, w, h, 7, year, now)
-        val b = photoCellQuery(GeoCamera(48.2, 16.37, 6), tile, w, h, 7, year, now + 60_000)
-        assertEquals(a, b)
-        assertEquals(0L, a.since % 3_600_000)
-        assertEquals(7L to a.since, a.base)
-        assertEquals(0L, photoCellQuery(GeoCamera(48.2, 16.37, 6), tile, w, h, 0, 0, now).since)
+    fun viewportAndPhotoSheetBothRequestAllTimeForTheSelectedPerson() = runTest {
+        val calls = mutableListOf<Pair<String, JsonObject>>()
+        val api = Api(object : CoreClient {
+            override val events: SharedFlow<JsonObject> = MutableSharedFlow()
+            override suspend fun call(method: String, params: JsonObject): JsonElement {
+                calls.add(method to params)
+                return JsonObject(emptyMap())
+            }
+        })
+        val query = photoCellQuery(GeoCamera(48.2, 16.37, 6), tile, w, h, personId = 7)
+        api.gphotosMapCells(query)
+        api.gphotosCellPhotos(query.personId, listOf(GPhotosMapCell(key = "6/4/5/0")))
+        assertEquals(listOf("gphotos.map_cells", "gphotos.map_photos"), calls.map { it.first })
+        for ((_, params) in calls) {
+            assertEquals(JsonPrimitive(7L), params["person_id"])
+            assertEquals(JsonPrimitive(0L), params["since"])
+        }
+        assertEquals(JsonPrimitive("6/4/5"), calls.last().second["cell"])
     }
 
     @Test

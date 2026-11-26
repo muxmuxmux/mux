@@ -491,14 +491,13 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
     // The Photos layer (google-photos.md "Photos on the Map"): this screen's own choice (a tap on
     // the Photos toggle, or opened with Photos on from a profile), else the remembered one; its
-    // person filter and time range. People and live locations are always shown (graph.md "Layers").
+    // person filter. People and live locations are always shown (graph.md "Layers").
     var photosChoice by rememberSaveable { mutableStateOf<Boolean?>(if (photosOn) true else null) }
     val photosLayer = mapPhotosOn(photosChoice, data?.photosOn ?: false)
     var photoFilter by rememberSaveable { mutableStateOf(photoPerson) }
     // The Guesses toggle (graph.md "Map"): this screen's tap, else the remembered choice.
     var guessesChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val guessesOn = guessesChoice ?: (data?.guessesOn ?: false)
-    var photoRange by rememberSaveable { mutableStateOf(0) }
     var photoSheet by remember { mutableStateOf<MapGroupPhotos?>(null) }
     // A combined cluster's sheet.
     // A tapped person's card, with Directions (graph.md "Directions"), and what the maps app said.
@@ -511,27 +510,27 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     val scope = rememberCoroutineScope()
     // The Photos layer's cells for what is on screen (google-photos.md "Photos on the Map"): counted
     // in the core for the viewport and a margin, read again as the map moves to new cells. A fresh
-    // load (turned on, another person or range) shows its progress until the first cells arrive.
+    // load (turned on or another person) shows its progress until the first cells arrive.
     var mapPhotos by remember { mutableStateOf<List<GPhotosMapCell>>(emptyList()) }
     var photosLoading by remember { mutableStateOf(false) }
     var photosError by remember { mutableStateOf<String?>(null) }
-    var loadedBase by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    var loadedPerson by remember { mutableStateOf<Long?>(null) }
     val photoQuery = camera?.takeIf { photosLayer && mapSize.width > 0 }?.let { c ->
         photoCellQuery(c, with(LocalDensity.current) { 256.dp.toPx().toDouble() }, mapSize.width.toDouble(), mapSize.height.toDouble(),
-            photoFilter, PhotoRanges[photoRange].second, nowMillis())
+            photoFilter)
     }
     LaunchedEffect(photoQuery) {
         val q = photoQuery
         if (q == null) {
-            mapPhotos = emptyList(); photosLoading = false; photosError = null; loadedBase = null
+            mapPhotos = emptyList(); photosLoading = false; photosError = null; loadedPerson = null
             return@LaunchedEffect
         }
-        val fresh = loadedBase != q.base
+        val fresh = loadedPerson != q.personId
         if (fresh) { photosLoading = true; photosError = null; mapPhotos = emptyList() } else delay(120)
         val refreshed = retryMapRequest { api.gphotosMapCells(q) }
         if (refreshed != null) {
             mapPhotos = refreshed
-            loadedBase = q.base
+            loadedPerson = q.personId
             photosError = null
         } else if (fresh) {
             photosError = "Couldn't load photos"
@@ -543,7 +542,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     fun openPhotos(cells: List<GPhotosMapCell>, then: (MapGroupPhotos) -> Unit) {
         val q = photoQuery ?: return
         scope.launch {
-            try { then(MapGroupPhotos(cells, api.gphotosCellPhotos(q.personId, q.since, cells))) }
+            try { then(MapGroupPhotos(cells, api.gphotosCellPhotos(q.personId, cells))) }
             catch (e: Exception) { e.rethrowCancellation(); photosError = "Couldn't load photos" }
         }
     }
@@ -707,16 +706,10 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                             TextButton(onClick = { GPhotosHook.requestLocation?.invoke() }) { Text("Allow") }
                         }
                     }
-                    // With Photos on: its person filter and time range chips (graph.md "Layers").
-                    val chips = mapPhotoChips(photosLayer, photoFilter)
-                    if (!shareState.framing && !searchOpen && chips.isNotEmpty()) Row(Modifier.align(Alignment.TopStart).padding(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (PhotoChip.Person in chips) {
-                            androidx.compose.material3.FilterChip(selected = true, onClick = { photoFilter = 0L },
-                                label = { Text("Photos with ${photoPersonName.substringBefore(' ').ifBlank { "them" }} ✕") })
-                        }
-                        if (PhotoChip.Range in chips) androidx.compose.material3.FilterChip(selected = photoRange != 0,
-                            onClick = { photoRange = (photoRange + 1) % PhotoRanges.size }, label = { Text(PhotoRanges[photoRange].first) })
+                    if (photosLayer && photoFilter != 0L && !shareState.framing && !searchOpen) {
+                        androidx.compose.material3.FilterChip(selected = true, onClick = { photoFilter = 0L },
+                            label = { Text("Photos with ${photoPersonName.substringBefore(' ').ifBlank { "them" }} ✕") },
+                            modifier = Modifier.align(Alignment.TopStart).padding(8.dp))
                     }
                     // Live positions, never inside a shared picture (location-sharing.md "On the Map").
                     if (!shareState.framing) LiveRingsOverlay(api, live, cam, onPerson = { id ->

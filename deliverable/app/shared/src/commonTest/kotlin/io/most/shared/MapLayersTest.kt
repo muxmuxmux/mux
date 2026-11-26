@@ -61,15 +61,6 @@ class MapLayersTest {
     }
 
     @Test
-    fun photoChipsOnlyWithPhotosOn() {
-        assertEquals(emptyList(), mapPhotoChips(photosOn = false, personFilter = 0L))
-        assertEquals(emptyList(), mapPhotoChips(photosOn = false, personFilter = 7L))
-        assertEquals(listOf(PhotoChip.Range), mapPhotoChips(photosOn = true, personFilter = 0L))
-        // From a profile's On the map: "Photos with Alice ✕" and the time range.
-        assertEquals(listOf(PhotoChip.Person, PhotoChip.Range), mapPhotoChips(photosOn = true, personFilter = 7L))
-    }
-
-    @Test
     fun peopleAndLiveHaveNoSwitch() {
         // Every layer is always drawn; only Photos can be empty (its list is empty while off).
         assertEquals(listOf(MapLayer.Tiles, MapLayer.Photos, MapLayer.People, MapLayer.Live), MapLayerOrder)

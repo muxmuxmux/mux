@@ -670,19 +670,19 @@ context, so the layers merge instead of piling up.
 - **Photos** is an icon toggle in the floating layer controls. Opening the Map
   from a profile's places, or from a photo's Show on map, shows Photos for that visit without
   changing the remembered choice.
-- **Loading photos.** Turning Photos on, or changing its person filter or time range, shows its
+- **Loading photos.** Turning Photos on or changing its person filter shows its
   progress at once: a progress ring around Photos and a thin progress line along the top of the map,
   until the first photos are drawn. A failed read retries after 1, 2 and 4 seconds for the current
-  view. Photos already shown for the same person and time range stay visible during a refresh.
+  view. Photos already shown for the same person stay visible during a refresh.
   If a first read still fails, "Couldn't load photos" appears for a few seconds.
 - **Only what is on screen.** The core counts photos per grid cell and returns the cells in
   view and half a screen around it. Each cell has a count, a mean point, and up to three
   available recent thumbnails. Panning within those cells asks for nothing new. The counts
   per zoom are kept until the photo index changes. Only previews on screen load thumbnails.
   Tapping a group reads its photos from the core (see [google-photos.md](google-photos.md#photos-on-the-map)).
-- **Photo chips.** While Photos is on, chips at the top left show the person filter (**Photos
-  with Alice ✕**, while the Map was opened for a person) and the time range (**All time**,
-  **Last 12 months**, **Last 5 years**). Tapping the person filter clears it.
+- **Photo history.** The Map shows photos from all time. When opened for a person, **Photos
+  with Alice ✕** at the top left shows that filter while Photos is on. Tapping it shows photos
+  for everyone.
 - **Drawing order**, bottom to top: tiles, photos, people, live rings, then the controls.
 - **Combined groups.** A people marker with photos at the same or nearly the same place has a
   small photo stack at its lower right. Tapping the stack or the group opens one sheet with

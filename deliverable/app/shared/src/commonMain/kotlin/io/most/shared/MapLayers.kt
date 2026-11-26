@@ -16,30 +16,19 @@ enum class MapLayer { Tiles, Photos, People, Live }
  */
 fun mapPhotosOn(screenChoice: Boolean?, remembered: Boolean): Boolean = screenChoice ?: remembered
 
-/** The chips over the map's top left; they exist only while Photos is on. */
-enum class PhotoChip { Person, Range }
-
-/** The chips that show: the person filter ("Photos with Alice ✕") while set, and the time range. */
-fun mapPhotoChips(photosOn: Boolean, personFilter: Long): List<PhotoChip> =
-    if (!photosOn) emptyList() else listOfNotNull(PhotoChip.Person.takeIf { personFilter != 0L }, PhotoChip.Range)
-
 /** The core's grid cell in degrees at a zoom: a quarter tile, never finer than 0.01° (gphotos.MapCellDeg). */
 fun mapCellDeg(zoom: Int): Double = maxOf(360.0 / 2.0.pow(zoom.coerceAtLeast(0)) / 4, 0.01)
 
-/** One request for the Photos layer's cells: whose, from when, the zoom and the viewport. */
-data class PhotoCellQuery(val personId: Long, val since: Long, val zoom: Int, val south: Double, val west: Double,
-    val north: Double, val east: Double) {
-    /** What a fresh load is: the layer's filter and range, not where the map is. */
-    val base: Pair<Long, Long> get() = personId to since
-}
+/** The named person's or everyone's all-time photo cells in the current viewport. */
+data class PhotoCellQuery(val personId: Long, val zoom: Int, val south: Double, val west: Double,
+    val north: Double, val east: Double)
 
 /**
  * The cells to ask for at [camera]: the screen ([width] by [height] pixels, [tilePx] a tile) plus
  * half a screen on every side, snapped outward to the zoom's cell grid so small pans reuse the
- * same request. [back] is how far back the time range reaches (0: all time); the start is rounded
- * down to the hour, as the core does, so the request stays the same while the map is open.
+ * same request.
  */
-fun photoCellQuery(camera: GeoCamera, tilePx: Double, width: Double, height: Double, personId: Long, back: Long, now: Long): PhotoCellQuery {
+fun photoCellQuery(camera: GeoCamera, tilePx: Double, width: Double, height: Double, personId: Long): PhotoCellQuery {
     val proj = MapProjection(camera, tilePx, width, height)
     val zoom = camera.capped().level
     val size = mapCellDeg(zoom)
@@ -56,8 +45,7 @@ fun photoCellQuery(camera: GeoCamera, tilePx: Double, width: Double, height: Dou
     }
     val north = minOf(85.06, ceil((MapProjection.latOf(y0) + 90) / size) * size - 90)
     val south = maxOf(-85.06, floor((MapProjection.latOf(y1) + 90) / size) * size - 90)
-    val since = if (back <= 0) 0L else (now - back).let { it - it % 3_600_000 }
-    return PhotoCellQuery(personId, since, zoom, south, west, north, east)
+    return PhotoCellQuery(personId, zoom, south, west, north, east)
 }
 
 /** The order the Map draws its layers in. */
