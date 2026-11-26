@@ -21,6 +21,11 @@ const reminderLead = 7 * 24 * time.Hour
 func (c *Core) handleCalendar(method string, params json.RawMessage) (result any, ok bool, err error) {
 	ctx := c.ctx
 	switch method {
+	case "calendar.direct_notice_record_save", "calendar.direct_notice_preview", "calendar.direct_notice_confirm",
+		"calendar.direct_notice_get", "calendar.direct_notice_retry":
+		res, err := c.handleCalendarDirectNotice(method, params)
+		return res, true, err
+
 	case "calendar.group_invite_candidates":
 		req, err := parse[calendarGroupInviteParams](params)
 		if err != nil {
@@ -50,6 +55,13 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		res, err := devicecalendar.Sync(ctx, c.Store, &req)
 		if err != nil {
 			return nil, true, err
+		}
+		if req.Network == devicecalendar.NetworkAndroid && req.WindowEnd > req.WindowStart {
+			if err := c.Store.SetSourceStateJSON(ctx, req.Network, "notice_sync_window", calendarNoticeSyncWindow{
+				Start: req.WindowStart, End: req.WindowEnd, Observed: c.now().UnixMilli(),
+			}); err != nil {
+				return nil, true, err
+			}
 		}
 		c.log.Info().Str("network", req.Network).Int("calendars", res.Calendars).Int("events", res.Events).
 			Int("added", res.Added).Int("changed", res.Changed).Int("removed", res.Removed).Msg("Synced device calendar")

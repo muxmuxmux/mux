@@ -286,3 +286,92 @@ func TestThrottleContinuesAfterRestart(t *testing.T) {
 		t.Fatalf("sent %v, next %v", f.sender.sent, next)
 	}
 }
+
+type fakeCalendarReviewedSender struct {
+	*fakeSender
+	st       *store.Store
+	attempts int
+}
+
+func (f *fakeCalendarReviewedSender) ReadyReviewed(ctx context.Context, conv *store.Conversation, _ *store.BroadcastRecipient) error {
+	return f.Ready(ctx, conv)
+}
+
+func (f *fakeCalendarReviewedSender) SendReviewed(ctx context.Context, conv *store.Conversation, lane *store.BroadcastRecipient) error {
+	f.attempts++
+	item := &store.Item{Kind: "message", FromMe: true, NativeID: fmt.Sprintf("$calendar-attempt-%d", f.attempts),
+		ConversationID: conv.ID, AccountID: conv.AccountID, SendStatus: "pending", Summary: lane.Text, TS: time.Now().UnixMilli()}
+	_, err := f.st.InsertItem(store.WithBlastRecipient(ctx, lane.ID), item, false)
+	return err
+}
+
+func TestCalendarNoticeUsesReviewedQueueAndRetriesOnlyDefiniteFailure(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	convID := f.conv(t, "whatsapp", "alice")
+	conv, err := f.st.GetConversation(ctx, convID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := &store.CalendarNotice{EventKey: "fixture-calendar-event", ProfileID: "everything", Proof: "{}", GroupID: 7, RoomID: 8}
+	if err := f.st.RecordCalendarNoticeSave(ctx, *owner); err != nil {
+		t.Fatal(err)
+	}
+	lanes := []*store.BroadcastRecipient{{
+		ConversationID: conv.ID, Network: conv.Network, Text: "Event: Book club",
+		FrozenAccountID: conv.AccountID, FrozenConversationNativeID: conv.NativeID,
+	}}
+	dispatch, err := f.st.CreateCalendarNoticeDispatch(ctx, owner, "fixture-review", lanes[0].Text, lanes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.CreateCalendarNoticeDispatch(ctx, owner, "another-review", lanes[0].Text, lanes); err == nil {
+		t.Fatal("queued a second dispatch for one event")
+	}
+	sender := &fakeCalendarReviewedSender{fakeSender: f.sender, st: f.st}
+	f.r.Sender = sender
+	f.sender.offline[conv.Network] = true
+	f.step(t)
+	if sender.attempts != 0 {
+		t.Fatal("submitted while offline")
+	}
+	f.sender.offline[conv.Network] = false
+	f.now = f.now.Add(time.Minute)
+	f.step(t)
+	load := func() *store.BroadcastRecipient {
+		t.Helper()
+		b, err := f.st.GetBroadcast(ctx, dispatch)
+		if err != nil || b == nil || len(b.Recipients) != 1 {
+			t.Fatalf("notice dispatch: %+v, %v", b, err)
+		}
+		return b.Recipients[0]
+	}
+	r := load()
+	if !r.CalendarNotice || sender.attempts != 1 || len(f.sender.sent) != 0 || r.Status != "accepted" || r.ItemStatus != "pending" {
+		t.Fatalf("pending reviewed attempt was not represented faithfully: %+v", r)
+	}
+	if _, err := f.st.SetItemSendStatus(ctx, r.ItemNativeID, "uncertain", "no acknowledgement"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.RetryCalendarNoticeRecipient(ctx, dispatch, r.ID); err == nil || load().Status != "uncertain" {
+		t.Fatal("an uncertain notice became retryable")
+	}
+	if _, err := f.st.SetItemSendStatus(ctx, r.ItemNativeID, "failed", "provider rejected the message"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.RetryCalendarNoticeRecipient(ctx, dispatch, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(time.Minute)
+	f.step(t)
+	retry := load()
+	if retry.ItemNativeID == r.ItemNativeID || retry.ConversationID != conv.ID || sender.attempts != 2 {
+		t.Fatalf("retry changed the route or reused the attempt: %+v", retry)
+	}
+	if _, err := f.st.SetItemSendStatus(ctx, retry.ItemNativeID, "sent", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := load(); got.Status != "sent" || got.ItemStatus != "sent" {
+		t.Fatalf("provider acknowledgement was not reflected exactly: %+v", got)
+	}
+}

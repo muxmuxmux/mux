@@ -137,6 +137,9 @@ func (c *Core) blastLaneBlock(ctx context.Context, lane *store.BroadcastRecipien
 }
 
 func (c *Core) validateBlastLane(ctx context.Context, lane *store.BroadcastRecipient) error {
+	if lane.CalendarNotice {
+		return c.validateQueuedCalendarNotice(lane)
+	}
 	thread, err := c.Store.BlastMemberThread(ctx, lane.ThreadKey)
 	if err != nil {
 		return err

@@ -73,6 +73,12 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   needed. Saving writes to the phone calendar provider so that the account's normal sync can pick
   it up. All-day dates are stored as UTC dates with an exclusive end; timed events use the
   device's time zone. No guest invitations are generated.
+- After a verified new event save, the user can separately review a text notice and exact
+  one-to-one chat destinations for group members. Save alone sends no chat notices. Confirm
+  queues one durable dispatch for the saved event. The notice shows the title and time; the
+  recipient list, notes and meeting links are omitted. A chat notice is independent of email
+  invitations and RSVP. An unconfirmed calendar save cannot queue a notice. Routes stay fixed
+  across restart and retries, and an uncertain send is never retried.
 - Google Tasks has its own API and authorization, separate from Google Calendar and the Android
   calendar provider. The **Google Tasks** entry hands off to Google Tasks to access existing task
   lists. MOST leaves those tasks intact. Listing them in MOST requires explicit API authorization
