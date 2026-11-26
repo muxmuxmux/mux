@@ -50,6 +50,12 @@ data class SelfAddresses(
     val candidates: List<SelfAddress> = emptyList(),
 )
 
+@Serializable
+private data class MeProfile(val personId: Long? = null)
+
+suspend fun Api.primarySelfPersonId(): Long? =
+    client.request<MeProfile>("people.me", buildJsonObject {}).personId
+
 suspend fun Api.selfAddresses(): SelfAddresses = client.request("people.self_addresses", buildJsonObject {})
 
 /** This is me (a whole person) or This address is mine (some of its identities). */

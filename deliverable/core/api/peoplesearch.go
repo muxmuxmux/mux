@@ -219,7 +219,7 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 	}
 	if hub {
 		if res.Results, err = c.hubSearch(hubSearchIn{query: q, scoped: scoped, inConvs: inConvs, inPersons: inPersons,
-			threads: threads, found: persons}); err != nil {
+			threads: threads, found: persons, includeSelf: rail == nil}); err != nil {
 			return nil, err
 		}
 	}

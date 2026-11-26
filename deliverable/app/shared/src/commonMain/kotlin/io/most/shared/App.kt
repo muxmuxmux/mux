@@ -176,7 +176,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenThread = { t, networks -> push(threadScreen(t, networks)) },
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
                     onOpenPerson = { openPerson(it) },
-                    onOpenPhotoProfile = { push(Screen.Profile(it)) },
+                    onOpenProfile = { push(Screen.Profile(it)) },
                     onAccounts = { push(Screen.Accounts) },
                     onLabels = { push(Screen.Labels) },
                     onScheduled = { push(Screen.Scheduled) },
@@ -186,6 +186,13 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onSettings = { push(Screen.Settings) },
                     onSuggestions = { push(Screen.Suggestions) },
                     onConnect = { push(Screen.Connect()) },
+                    onOpenMe = {
+                        navScope.launch {
+                            val id = try { api.primarySelfPersonId() }
+                                catch (e: Exception) { e.rethrowCancellation(); null }
+                            push(id?.let { Screen.Profile(it) } ?: settingsRouteScreen("my-addresses"))
+                        }
+                    },
                     chrome = hubChrome,
                     railBottomContent = { ProfileSwitcher(profiles) },
                     onRailView = { v ->

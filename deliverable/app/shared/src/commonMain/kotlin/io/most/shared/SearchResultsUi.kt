@@ -141,6 +141,7 @@ fun UnifiedSearchResults(
     rail: HubFilter? = null,
     onOpenThread: (Thread) -> Unit,
     onOpenPerson: (Long) -> Unit,
+    onOpenProfile: (Long) -> Unit,
     onOpenConversation: (Conversation) -> Unit,
     onOpenChannel: (Long, String) -> Unit,
     onAddTo: (Long) -> Unit,
@@ -175,7 +176,7 @@ fun UnifiedSearchResults(
             when (row) {
                 is SearchRow.MediaStrip -> MediaStrip(api, row.results.mapNotNull { it.message?.item })
                 is SearchRow.Live -> LiveHitRow(api, row.hit, onOpenChannel, onOpenPerson, onAddTo)
-                is SearchRow.Local -> LocalRow(api, row.result, onOpenThread, onOpenPerson, onOpenChannel, openItem)
+                is SearchRow.Local -> LocalRow(api, row.result, onOpenThread, onOpenPerson, onOpenProfile, onOpenChannel, openItem)
             }
         }
         // Networks still searching, out of budget or backing off: one line each, under the list.
@@ -193,14 +194,17 @@ fun UnifiedSearchResults(
 
 @Composable
 private fun LocalRow(api: Api, r: RankedResult, onOpenThread: (Thread) -> Unit, onOpenPerson: (Long) -> Unit,
-    onOpenChannel: (Long, String) -> Unit, openItem: (Item) -> Unit) {
+    onOpenProfile: (Long) -> Unit, onOpenChannel: (Long, String) -> Unit, openItem: (Item) -> Unit) {
     val person = r.person
     val chat = r.chat
     val item = r.message?.item
     val tracking = r.tracking
     when {
         tracking != null -> TrackingResult(tracking, onOpen = { openItem(Item(id = 0, conversationId = tracking.conversationId)) })
-        person != null -> PeopleResultRow(api, person.copy(known = r.reason.ifBlank { person.known }), onOpenPerson, onOpenChannel)
+        person != null -> PeopleResultRow(
+            api, person.copy(known = r.reason.ifBlank { person.known }),
+            if (person.isSelf) onOpenProfile else onOpenPerson, onOpenChannel, openDirectly = person.isSelf,
+        )
         chat != null -> Row(Modifier.fillMaxWidth().clickable { onOpenThread(chat) }.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             val networks = badgeNetworks(chat)
