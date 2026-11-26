@@ -382,14 +382,14 @@ func (a *Account) sendSMTP(out *Outgoing, reviewed bool) error {
 		conn, err = tls.DialWithDialer(d, "tcp", a.opts.SMTPAddr, tlsConfig)
 	}
 	if err != nil {
-		return fmt.Errorf("could not reach %s SMTP: %w", a.opts.Provider.Name, err)
+		return &beforeSMTPMessage{fmt.Errorf("could not reach %s SMTP: %w", a.opts.Provider.Name, err)}
 	}
 	var c *smtp.Client
 	if a.opts.Provider.SMTPStartTLS && !a.opts.Plain {
 		// Port 587 starts in the clear and must upgrade before AUTH (email.md, Outlook).
 		if c, err = smtp.NewClientStartTLS(conn, tlsConfig); err != nil {
 			_ = conn.Close()
-			return fmt.Errorf("%s SMTP STARTTLS: %w", a.opts.Provider.Name, err)
+			return &beforeSMTPMessage{fmt.Errorf("%s SMTP STARTTLS: %w", a.opts.Provider.Name, err)}
 		}
 	} else {
 		c = smtp.NewClient(conn)
@@ -398,14 +398,14 @@ func (a *Account) sendSMTP(out *Outgoing, reviewed bool) error {
 	c.SubmissionTimeout = 2 * time.Minute
 	defer c.Close()
 	if err = c.Hello("localhost"); err != nil {
-		return err
+		return &beforeSMTPMessage{err}
 	}
 	auth, err := a.opts.Auth.SMTP()
 	if err != nil {
-		return err
+		return &beforeSMTPMessage{err}
 	}
 	if err = c.Auth(auth); err != nil {
-		return fmt.Errorf("smtp login: %w", err)
+		return &beforeSMTPMessage{fmt.Errorf("smtp login: %w", err)}
 	}
 	rcpts := make([]string, 0, len(out.To)+len(out.Cc))
 	for _, x := range append(append([]Address(nil), out.To...), out.Cc...) {

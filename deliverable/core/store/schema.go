@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 36
+const schemaVersion = 37
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -885,6 +885,49 @@ DELETE FROM most_item_text WHERE EXISTS (
 	WHERE target.native_id = most_item_text.item_native_id AND target.kind IN ('message', 'pending')
 		AND d.relates_to <> '' AND target.relation_type = '' AND d.conversation_id = target.conversation_id AND d.event_type = 'm.room.redaction'
 		AND d.relation_type = 'redaction' AND d.send_status IN ('', 'sent', 'delivered', 'read'));
+`,
+	// v37: indexed invitation revisions and durable mail RSVP submissions.
+	`
+CREATE TABLE IF NOT EXISTS most_calendar_invite (
+	item_id INTEGER NOT NULL REFERENCES most_item(id) ON DELETE CASCADE,
+	account_id TEXT NOT NULL REFERENCES most_account(id) ON DELETE CASCADE,
+	invite_key TEXT NOT NULL,
+	revision TEXT NOT NULL,
+	uid TEXT NOT NULL,
+	organizer TEXT NOT NULL,
+	attendee TEXT NOT NULL,
+	recurrence TEXT NOT NULL,
+	sequence INTEGER NOT NULL,
+	dtstamp INTEGER NOT NULL,
+	authoritative INTEGER NOT NULL,
+	event TEXT NOT NULL,
+	PRIMARY KEY (item_id, invite_key, revision)
+);
+CREATE INDEX IF NOT EXISTS most_calendar_invite_event ON most_calendar_invite (uid, organizer, attendee);
+CREATE TABLE IF NOT EXISTS most_calendar_invite_version (
+	account_id TEXT NOT NULL REFERENCES most_account(id) ON DELETE CASCADE,
+	series_key TEXT NOT NULL,
+	invite_key TEXT NOT NULL,
+	revision TEXT NOT NULL,
+	sequence INTEGER NOT NULL,
+	dtstamp INTEGER NOT NULL,
+	method TEXT NOT NULL,
+	recurrence_kind TEXT NOT NULL,
+	recurrence_time INTEGER NOT NULL,
+	range_future INTEGER NOT NULL,
+	PRIMARY KEY (account_id, series_key, invite_key, revision)
+);
+CREATE TABLE IF NOT EXISTS most_calendar_reply (
+	account_id TEXT NOT NULL REFERENCES most_account(id) ON DELETE CASCADE,
+	invite_key TEXT NOT NULL,
+	revision TEXT NOT NULL,
+	choice TEXT NOT NULL,
+	status TEXT NOT NULL,
+	message_id TEXT NOT NULL UNIQUE,
+	sent_revision TEXT NOT NULL DEFAULT '',
+	sent_choice TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (account_id, invite_key)
+);
 `,
 }
 

@@ -106,7 +106,7 @@ internal fun CalendarChooser(
 }
 
 @Composable
-internal fun CalendarDetails(event: CalendarOccurrence, calendar: WorkspaceCalendar?, zone: String, onDismiss: () -> Unit) {
+internal fun CalendarDetails(api: Api, event: CalendarOccurrence, calendar: WorkspaceCalendar?, zone: String, onDismiss: () -> Unit) {
     val open = rememberUrlOpener {}
     val details by produceState<CalendarOccurrenceDetails?>(null, event.eventId) {
         value = try { CalendarHook.details?.invoke(event.eventId) } catch (e: Exception) {
@@ -149,6 +149,7 @@ internal fun CalendarDetails(event: CalendarOccurrence, calendar: WorkspaceCalen
                     if (it.reminders.isNotEmpty()) CalendarDetailLine("Alerts", it.reminders.joinToString(", ", transform = ::calendarReminderLabel))
                 }
                 if (event.description.isNotBlank()) CalendarDetailLine("Description", event.description)
+                MatchedCalendarInvitation(api, event)
                 if (!event.cancelled && link != null) TextButton(onClick = { open(link.second) }) { Text(joinLabel(link.first)) }
                 CalendarHook.openEvent?.let { launch ->
                     TextButton(onClick = { launch(event.eventId, event.start, event.end) }) { Text("Open in calendar") }

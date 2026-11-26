@@ -663,6 +663,7 @@ func (a *Account) applyKnown(ctx context.Context, ms []*meta, validity uint32, t
 		if err != nil {
 			continue
 		}
+		a.reconcileCalendarReply(ctx, m, p.From.Addr, p.MessageID)
 		gm := a.opts.Provider.GmailExtensions
 		if gm && m.thrid != "" && p.GmThrID != m.thrid {
 			// A new email sent from most: it leaves its provisional conversation for the Gmail
@@ -915,6 +916,15 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 		}
 	}
 	st.MarkThreadsDirty()
+	if !truncated && !it.FromMe && len(parsed.Calendars) > 0 {
+		invites := CalendarInvites(parsed, a.opts.Address, a.opts.Provider.Network)
+		if err = st.PutCalendarInvites(ctx, it, invites); err != nil {
+			a.log.Warn().Err(err).Msg("Failed to index an email invitation")
+		} else if len(invites) > 0 {
+			a.notifyCalendarInvitesChanged()
+		}
+	}
+	a.reconcileCalendarReply(ctx, m, from.Addr, parsed.MessageID)
 	for _, ics := range parsed.Calendars {
 		keys := dedup.KeysFromICS(ics)
 		if len(keys) == 0 {
