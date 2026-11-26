@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -160,9 +162,10 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     /** The remembered channel's key until the accounts and labels it names are loaded. */
     var pendingChannel: String? = null
         private set
-    /** The rail's order and hidden entries (views.md "Channel rail"), a global preference. */
+    /** The rail's order, visibility and grouping (views.md "Channel rail"), a global preference. */
     var railLayout by mutableStateOf(RailLayout())
         private set
+    private val railLayoutWrites = Mutex()
     /** The rail's edit mode; not remembered. */
     var railEdit by mutableStateOf(RailEdit())
     /** The keys of the rail's expanded groups (views.md "Channel rail"), a global preference. */
@@ -214,11 +217,15 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
         if (rememberChannel) save(CHANNEL, c?.key ?: "")
     }
 
-    /** Saves the rail's new order or hidden entries. */
+    /** Saves the rail's layout preferences. */
     fun saveRailLayout(l: RailLayout) {
         if (l == railLayout) return
         railLayout = l
-        save(RAIL_LAYOUT, l.encode())
+        scope.launch {
+            railLayoutWrites.withLock {
+                if (l == railLayout) writePref(RAIL_LAYOUT, l.encode())
+            }
+        }
     }
 
     /** Saves which of the rail's groups are expanded. */
@@ -248,7 +255,11 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     }
 
     private fun save(key: String, value: String) {
-        scope.launch { try { api.setPref(0, key, value) } catch (e: Exception) { e.rethrowCancellation() } }
+        scope.launch { writePref(key, value) }
+    }
+
+    private suspend fun writePref(key: String, value: String) {
+        try { api.setPref(0, key, value) } catch (e: Exception) { e.rethrowCancellation() }
     }
 
     companion object {
@@ -324,6 +335,8 @@ fun HubRailLayout(
      */
     labels: SnapReveal? = null,
     labelsWidth: Dp = railWidth,
+    /** Widens the editor without changing the remembered labels stage. */
+    onDismissRailEditor: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -338,6 +351,7 @@ fun HubRailLayout(
     val fullPx = with(density) { labelsWidth.coerceAtMost(maxWidth - railWidth).toPx() }
     val extraPx = (fullPx - widthPx).coerceAtLeast(0f)
     val drawer = labels?.takeIf { extraPx > 0f }
+    val editingRail = onDismissRailEditor != null
     SideEffect { state.extent = widthPx; peek.extent = peekPx; labels?.extent = extraPx }
     val profile by rememberUpdatedState(profileSwipe)
     // The two stages as one revealed width: the icon rail slides in, then the drawer widens.
@@ -358,7 +372,7 @@ fun HubRailLayout(
         if (!permanent) state.animateTo(scope, stage != RailStage.Closed, v)
         l.animateTo(scope, stage == RailStage.Labels, v)
     }
-    val gestures = Modifier.pointerInput(state, widthPx, permanent, pass, swipeEnabled, drawer, extraPx) {
+    val gestures = if (editingRail) Modifier else Modifier.pointerInput(state, widthPx, permanent, pass, swipeEnabled, drawer, extraPx) {
         val tracker = VelocityTracker()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
@@ -419,9 +433,9 @@ fun HubRailLayout(
     val indicator: @Composable () -> Unit = { profileSwipe?.indicator?.invoke(peek.fraction) }
     // At labels the uncovered hub is dimmed; tapping it closes the drawer fully (views.md "Channel rail").
     val scrim: @Composable () -> Unit = {
-        val f = drawer?.fraction ?: 0f
+        val f = if (editingRail) 1f else drawer?.fraction ?: 0f
         if (f > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = f }.background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
-            .pointerInput(drawer, permanent) {
+            .pointerInput(drawer, permanent, onDismissRailEditor) {
                 // Only a tap closes: a swipe on the scrim is the drawer's, and steps it down a stage.
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -429,8 +443,11 @@ fun HubRailLayout(
                         val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                         if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) break
                         if (!c.pressed) {
-                            if (!permanent) state.animateTo(scope, false)
-                            drawer?.animateTo(scope, false)
+                            if (onDismissRailEditor != null) onDismissRailEditor()
+                            else {
+                                if (!permanent) state.animateTo(scope, false)
+                                drawer?.animateTo(scope, false)
+                            }
                             break
                         }
                     }
@@ -448,7 +465,8 @@ fun HubRailLayout(
         val pull = (peek.fraction * peekPx).roundToInt()
         val fixedH = if (constraints.hasBoundedHeight) Constraints.fixedHeight(h) else Constraints()
         // The drawer's width: the icon rail plus the share of the second stage revealed.
-        val drawnPx = (railPx + (drawer?.fraction ?: 0f) * extraPx).roundToInt().coerceAtMost(w)
+        val labelFraction = if (editingRail) 1f else drawer?.fraction ?: 0f
+        val drawnPx = (railPx + labelFraction * extraPx).roundToInt().coerceAtMost(w)
         val railPlaceables = if (offset > 0) railMeasurables.map {
             it.measure(Constraints(drawnPx, drawnPx, fixedH.minHeight, fixedH.maxHeight))
         } else emptyList()

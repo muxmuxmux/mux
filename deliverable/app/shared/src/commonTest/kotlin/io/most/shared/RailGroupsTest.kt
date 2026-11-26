@@ -23,6 +23,8 @@ class RailGroupsTest {
         assertEquals(listOf(RailGroup.Chats, RailGroup.Email), s.groups.map { it.group })
         val chats = s.groups[0]
         assertTrue(chats.single)
+        assertFalse(chats.grouped)
+        assertEquals(listOf("net:whatsapp", "group:email"), s.networkRows.map { it.key })
         assertEquals(listOf("net:whatsapp"), chats.members.map { it.key })
         assertFalse(s.groups[1].single)
         // No Phone, Social, GitHub or Nearby accounts: those groups are not there at all.
@@ -126,14 +128,76 @@ class RailGroupsTest {
     }
 
     @Test
-    fun aGitHubAccountsOrganizationsDoNotMakeItAGroup() {
+    fun developerGroupsOneGitHubAccountAndKeepsItsOrganizationsWithIt() {
         val github = Account("github:alice", "code", "github", loginId = "alice")
         val org = RailChannel("repo:github:alice/acme/*", "acme", "github", accountId = "github:alice", repo = "repo:github:alice/acme/*")
         val members = railChannels(listOf(github)) + org
         val s = railSections(views, members, emptyList(), RailLayout())
         val gh = s.groups.single()
         assertTrue(gh.single)
+        assertTrue(gh.grouped)
+        assertEquals("Developer", gh.entry.label)
+        assertEquals(listOf("group:github"), s.networkRows.map { it.key })
         assertEquals(listOf("acct:github:alice", org.key), gh.members.map { it.key })
+        val flat = railSections(views, members, emptyList(), RailLayout().withGrouping(RailGroup.GitHub, RailGrouping.Ungroup))
+        assertEquals(listOf("acct:github:alice"), flat.networkRows.map { it.key })
+        val row = flat.networkRows.single()
+        assertEquals(listOf(org), row.group.childrenOf(requireNotNull(row.member)))
+        assertNull(railParent(org, flat.groups))
+    }
+
+    @Test
+    fun automaticGroupingCountsVisibleMembersAndExplicitChoicesSurviveProfiles() {
+        val old = RailLayout.decode("""{"order":["group:email","group:chats"],"hidden":["net:telegram"]}""")
+        val accounts = listOf(whatsapp, telegram, gmail, outlook)
+        assertEquals(RailGrouping.Automatic, old.groupingFor(RailGroup.Chats))
+        assertEquals(listOf("group:email", "net:whatsapp"), sections(accounts, old).networkRows.map { it.key })
+        val forced = RailLayout.decode(old.withGrouping(RailGroup.Chats, RailGrouping.Group).encode())
+        val one = sections(listOf(whatsapp), forced)
+        assertEquals(listOf("group:chats"), one.networkRows.map { it.key })
+        assertEquals(setOf("group:chats"), railExpandedKeys(emptySet(), one.groups.single().members.single(), one.groups))
+        assertEquals(listOf("net:telegram"), sections(accounts, forced).hidden.map { it.key })
+        val flat = sections(accounts, forced.withGrouping(RailGroup.Chats, RailGrouping.Ungroup))
+        assertEquals("net:whatsapp", railSelectedGroup(RailGroup.Chats, flat.groups)?.key)
+        val unhidden = forced.show("net:telegram").withGrouping(RailGroup.Chats, RailGrouping.Ungroup)
+        assertEquals(listOf("group:email", "net:whatsapp", "net:telegram"), sections(accounts, unhidden).networkRows.map { it.key })
+        assertNull(railSelectedGroup(RailGroup.Chats, sections(accounts, unhidden).groups))
+        assertEquals(listOf("group:email", "group:chats"),
+            sections(accounts, unhidden.withGrouping(RailGroup.Chats, RailGrouping.Automatic)).networkRows.map { it.key })
+    }
+
+    @Test
+    fun independentNetworksCanMoveAndRegroupWithoutLosingTheirMemberOrder() {
+        val accounts = listOf(whatsapp, telegram, gmail, outlook)
+        val base = RailLayout(order = listOf("group:email", "group:chats"),
+            members = mapOf("group:chats" to listOf("net:telegram", "net:whatsapp")))
+            .withGrouping(RailGroup.Chats, RailGrouping.Ungroup)
+        val rows = sections(accounts, base).networkRows
+        assertEquals(listOf("group:email", "net:telegram", "net:whatsapp"), rows.map { it.key })
+        val moved = RailLayout.decode(base.movedNetworks(rows, 2, 0).encode())
+        assertEquals(listOf("net:whatsapp", "group:email", "net:telegram"), sections(accounts, moved).networkRows.map { it.key })
+
+        val grouped = moved.withGrouping(RailGroup.Chats, RailGrouping.Group)
+        val inGroup = sections(accounts, grouped)
+        assertEquals(listOf("group:chats", "group:email"), inGroup.networkRows.map { it.key })
+        val members = inGroup.groups.first().primary.map { it.key }
+        assertEquals(listOf("net:whatsapp", "net:telegram"), members)
+        assertEquals(moved, grouped.withGrouping(RailGroup.Chats, RailGrouping.Ungroup))
+        val reordered = grouped.movedMember("group:chats", members, 1, 0).withGrouping(RailGroup.Chats, RailGrouping.Ungroup)
+        assertEquals(listOf("net:telegram", "net:whatsapp", "group:email"), sections(accounts, reordered).networkRows.map { it.key })
+
+        val smallerProfile = sections(listOf(telegram, gmail, outlook), moved).networkRows
+        val profileMove = moved.movedNetworks(smallerProfile, 1, 0)
+        assertEquals(moved.members["group:chats"], profileMove.members["group:chats"])
+        assertTrue("net:whatsapp" in profileMove.order)
+    }
+
+    @Test
+    fun dragSwapsOnlyAfterCrossingAMeasuredNeighbourMidpoint() {
+        assertEquals(0f, railDragStep(22f, above = 40, below = 40, gap = 4f))
+        assertEquals(44f, railDragStep(23f, above = 40, below = 40, gap = 4f))
+        assertEquals(-44f, railDragStep(-23f, above = 40, below = 60, gap = 4f))
+        assertEquals(0f, railDragStep(-80f, above = null, below = 40, gap = 4f))
     }
 
     @Test

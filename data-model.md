@@ -436,8 +436,10 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
   channel rail is left open), `hub.rail_labels` (`1` while the open rail is at its labels stage), `hub.channel` (the selected rail channel: `group:<group>`,
   `net:<network>`, `acct:<account id>`, `trk:<tracking type>`, `kind:<thread kind>`, a top entry's
   key such as `archived`, or `label:<label id>`; absent for Inbox), `hub.rail_layout` (the rail's
-  order and hidden entries, as JSON: `order`, the top entries', groups' and labels' keys in the
-  user's order; `members`, each group's members' keys in order; `hidden`, the hidden keys; see
+  order, hidden entries and grouping overrides, as JSON: `order`, the top entries', group headers',
+  ungrouped networks' and labels' keys in the user's order; `members`, each group's members' keys
+  in order; `hidden`, the hidden keys; `grouping`, group keys with a Group or Ungroup override.
+  Groups with no stored override use Automatic. The Developer header retains `group:github`. See
   [views.md](views.md#channel-rail)), `hub.rail_expanded` (the keys of the rail's expanded groups,
   `group:<group>`, separated by commas; absent when every group is folded), `profile.active` (the active
   profile's ID, or `everything`; absent for Global) and `notify.quiet` (quiet hours, see

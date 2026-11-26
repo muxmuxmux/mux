@@ -330,7 +330,7 @@ list) is narrowed to the space beside it.
   width slides over the hub, which stays narrowed by the icon rail only, and the uncovered part of
   the hub is dimmed by a scrim: tapping it closes the drawer fully. The width grows and shrinks
   smoothly with the finger or the snap, and the names fade in as it widens past the icon rail.
-- Edit mode (below) works at both stages.
+- Edit mode (below) can start from either open stage and temporarily widens the rail to fit its controls.
 - A swipe only counts as horizontal once the finger has moved a small distance (the touch slop)
   mostly sideways. A mostly vertical move scrolls the list instead, and a horizontal swipe that wins
   cancels a pending long-press, so the rail never fights the list's scrolling or the row long-press
@@ -387,7 +387,7 @@ list) is narrowed to the space beside it.
      answered like any chat, while Phone holds only calls.
   3. **Social**: Reddit, X, Instagram and LinkedIn.
   4. **Email**: one member per Gmail or Outlook account, Gmail first.
-  5. **GitHub**: one member per account, with its organizations and repositories (below).
+  5. **Developer**: GitHub, with one member per account and its organizations and repositories.
   6. **Nearby**: the local exchanges that need no server: Quick Share (see
      [nearby-share.md](nearby-share.md#what-the-user-sees)), Bitchat, LocalSend, KDE Connect and
      Bonjour.
@@ -407,8 +407,11 @@ list) is narrowed to the space beside it.
   accounts has one member per account. The members come from the accounts themselves (and, for
   Travel and Shopping, from the chats there are), so every connected network shows,
   including ones added later, in its default group and position.
-- A group with no members is not shown. A group with exactly one member shows that member directly,
-  with no group around it: with only WhatsApp, Chats is just the WhatsApp tile.
+- Empty categories take up no space. **Automatic** groups two or more visible members. One visible
+  member appears directly, such as WhatsApp when it is the only chat network. Developer groups
+  its GitHub accounts by default, including one account. Edit mode can explicitly group or ungroup
+  any category with members. Ungrouped members are separate, movable rows in the network section.
+  Organizations, repositories and guilds stay with their parent account.
 - A group is one tile with its own glyph (a handset, a speech bubble, two people, an envelope,
   GitHub's mark, radio waves, a plane, a tag) and the summed count of its members. Its tile is the
   group's **header**, drawn to stand out from the entries around it: a little extra space above it,
@@ -451,8 +454,7 @@ list) is narrowed to the space beside it.
   organization is selected, its repositories follow it as a finer filter, each with the repository
   glyph and its name as its tag; tapping one filters to that repository and the top bar shows
   "owner/name". Only organizations and repositories with a thread in the active profile are listed,
-  at most 12 organizations and 12 repositories. They do not count as the group's members: GitHub
-  with one account stays that account's tile.
+  at most 12 organizations and 12 repositories. The account is the member used to count groups.
 - Discord guilds follow the same pattern: while the hub is filtered to a Discord account (or to
   Discord, with one account), or to one of its guilds, the rail lists that account's bridged guilds
   that have a conversation right under its member, most recently active first, at most 12, each a
@@ -501,20 +503,25 @@ list) is narrowed to the space beside it.
   without a tile) puts the rail in **edit mode**. Long-pressing any tile does the same, as on a
   phone's home screen. In edit mode:
   - The tiles wiggle gently (they stay still with reduced motion) and taps no longer filter.
-  - **Drag** a tile up or down to reorder: the top section's entries (Inbox, Drafts, Map, Graph, Photos,
-    Send later, Snoozed, Archived, Muted, Requests) among themselves, the groups among themselves,
-    the labels among themselves, and a group's members within it. Tapping a group in edit mode
-    expands or folds it as outside edit mode, without changing the filter, so its members can be
-    dragged.
-  - Each tile has a small **eye** on its corner; tapping it hides the entry. Hidden entries move to
-    a **Hidden** section at the end of the rail, shown only in edit mode, dimmed, where tapping the
-    eye shows them again. **Inbox** cannot be hidden. A hidden group is hidden whole; a hidden member
-    leaves its group (and its filter), and a group left with one visible member shows that member.
+  - Drag a row by its three-line grip to reorder it. The grip also offers **Move up** and
+    **Move down** accessibility actions. Vertical gestures elsewhere scroll the rail. Reorder top
+    entries among themselves, network group headers and ungrouped members together, labels among
+    themselves, and members within an expanded group. A group header tap still folds or expands it
+    in edit mode, leaving the filter as it was.
+  - A right-side eye toggles **Show** or **Hide** for each optional entry. The top entries retain
+    their positions in edit mode, including unavailable or hidden features, so the user can change
+    their sidebar preference before they become available. **Inbox** and the edit control stay
+    accessible. Hiding affects sidebar presentation. Hidden networks, groups and labels are dimmed
+    in a **Hidden** section during editing, where their eyes restore them.
+  - A separate grouping control offers **Automatic**, **Group**, and **Ungroup**. Expanded and
+    collapsed group headers both have it. Ungrouped categories can be regrouped from the editor's
+    **Network groups** section. The choices preserve visibility, exact destinations and member
+    order. Ungrouping a selected group returns to its single visible member or Inbox.
   - A **+** appears after the Hidden section. It offers **Add account**, which opens the Accounts
     screen (see [login-and-health.md](login-and-health.md#accounts-page)), and **New label**, which
     opens the Labels screen. Outside edit mode the rail has no +.
   - The Edit button becomes **Done** (a check mark), which leaves edit mode. Back leaves it too.
-- The order and the hidden entries are a global preference (`hub.rail_layout`, see
+- The order, hidden entries and grouping overrides are a global preference (`hub.rail_layout`, see
   [data-model.md](data-model.md#preferences)) and survive restarts. An entry added later (a new
   network, account or label) takes its default place: right after the entry that precedes it in
   the default order, among the user's own order.
