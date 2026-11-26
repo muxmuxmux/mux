@@ -1,11 +1,10 @@
 package io.most.shared
 
-import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-// The Map's layers (graph.md "Layers"): z-order, combined clusters, fan-out and exact pins.
+// The Map's layers (graph.md "Layers"): lighting, order, preferences and exact pins.
 class MapLayersTest {
     @Test
     fun peopleAlwaysAbovePhotos() {
@@ -13,75 +12,6 @@ class MapLayersTest {
         assertTrue(MapLayerOrder.indexOf(MapLayer.Photos) > MapLayerOrder.indexOf(MapLayer.Tiles))
         assertEquals(MapLayer.Live, MapLayerOrder.last())
         assertEquals(MapLayer.entries.toSet(), MapLayerOrder.toSet())
-    }
-
-    @Test
-    fun photosOnABlobJoinIt() {
-        // A blob of radius 40 at (100, 100); thumbnails of 20. Photos 0 and 1 fall on it (1 within
-        // the half-thumbnail margin), photo 2 is far away, photo 3 next to photo 2.
-        val blobs = listOf(ScreenBlob(100f, 100f, 40f), ScreenBlob(400f, 100f, 15f))
-        val px = floatArrayOf(110f, 148f, 300f, 305f)
-        val py = floatArrayOf(100f, 100f, 300f, 302f)
-        val m = mergePhotos(blobs, px, py, thumb = 20f, cell = 26f, spread = false)
-        assertEquals(listOf(0, 1), m.attached[0])
-        assertEquals(emptyList(), m.attached[1])
-        assertEquals(listOf(0), m.combined())
-        // The rest form one group on its own, newest first.
-        assertEquals(1, m.groups.size)
-        assertEquals(listOf(2, 3), m.groups[0].members)
-        assertEquals(302.5f, m.groups[0].x)
-    }
-
-    @Test
-    fun aPhotoJoinsTheNearestBlob() {
-        val blobs = listOf(ScreenBlob(0f, 0f, 30f), ScreenBlob(50f, 0f, 30f))
-        val m = mergePhotos(blobs, floatArrayOf(35f), floatArrayOf(0f), thumb = 20f, cell = 26f, spread = false)
-        assertEquals(emptyList(), m.attached[0])
-        assertEquals(listOf(0), m.attached[1])
-        assertTrue(m.groups.isEmpty())
-    }
-
-    @Test
-    fun noPeopleMeansPhotosOnTheirOwn() {
-        val m = mergePhotos(emptyList(), floatArrayOf(10f, 12f), floatArrayOf(10f, 11f), thumb = 20f, cell = 26f, spread = false)
-        assertEquals(listOf(PhotoGroup(11f, 10.5f, listOf(0, 1))), m.groups)
-    }
-
-    @Test
-    fun smallGroupsSpreadAtHighZoom() {
-        // Four photos at one spot open into four single thumbnails that do not overlap.
-        val px = FloatArray(4) { 200f }
-        val py = FloatArray(4) { 200f }
-        val m = mergePhotos(emptyList(), px, py, thumb = 30f, cell = 39f, spread = true)
-        assertEquals(4, m.groups.size)
-        assertTrue(m.groups.all { it.members.size == 1 })
-        assertNoOverlap(m.groups.map { it.x }, m.groups.map { it.y }, 30f)
-        // A big group stays one stack.
-        val big = mergePhotos(emptyList(), FloatArray(PhotoSpreadMax + 1) { 200f }, FloatArray(PhotoSpreadMax + 1) { 200f },
-            thumb = 30f, cell = 39f, spread = true)
-        assertEquals(1, big.groups.size)
-    }
-
-    @Test
-    fun overlappingPinsFanOut() {
-        // Three pins on one spot and one far away.
-        val xs = floatArrayOf(100f, 101f, 100f, 500f)
-        val ys = floatArrayOf(100f, 100f, 102f, 500f)
-        val rs = floatArrayOf(15f, 15f, 15f, 15f)
-        val (fx, fy) = fanOut(xs, ys, rs, gap = 4f)
-        assertNoOverlap(fx.take(3), fy.take(3), 30f + 4f)
-        // The lone one stays put, the group stays around its spot.
-        assertEquals(500f, fx[3]); assertEquals(500f, fy[3])
-        val cx = fx.take(3).average().toFloat()
-        val cy = fy.take(3).average().toFloat()
-        assertTrue(kotlin.math.abs(cx - 100.33f) < 1f && kotlin.math.abs(cy - 100.67f) < 1f, "centre $cx,$cy")
-    }
-
-    @Test
-    fun fanOutLeavesSeparatePinsAlone() {
-        val (fx, fy) = fanOut(floatArrayOf(0f, 100f), floatArrayOf(0f, 0f), floatArrayOf(15f, 15f), gap = 4f)
-        assertEquals(listOf(0f, 100f), fx.toList())
-        assertEquals(listOf(0f, 0f), fy.toList())
     }
 
     @Test
@@ -112,13 +42,12 @@ class MapLayersTest {
 
     @Test
     fun photoStyleFollowsZoom() {
-        assertEquals(0.8f, photoAlpha(3.0))
-        assertEquals(1f, photoAlpha(12.0))
-        assertTrue(photoAlpha(10.0) in 0.8f..1f)
-        assertEquals(22f, photoThumbDp(5.0))
-        assertEquals(32f, photoThumbDp(PhotoSpreadZoom.toDouble()))
-        // Photos are smaller than faces (30 dp) zoomed out.
-        assertTrue(photoThumbDp(5.0) < blobFaceDp(1))
+        assertEquals(0.72f, photoAlpha(3.0))
+        assertEquals(0.9f, photoAlpha(12.0))
+        assertTrue(photoAlpha(10.0) in 0.72f..0.9f)
+        assertEquals(20f, photoThumbDp(5.0))
+        assertEquals(26f, photoThumbDp(15.0))
+        assertTrue(photoThumbDp(19.0) < blobFaceDp(1))
     }
 
     @Test
@@ -147,18 +76,8 @@ class MapLayersTest {
     }
 
     @Test
-    fun badgeAndSheetWords() {
-        assertEquals("📷 34", photoBadgeText(34))
+    fun combinedSheetTitleIncludesBothCounts() {
         assertEquals("Vienna · 3 people · 34 photos", combinedSheetTitle("Vienna", 3, 34))
         assertEquals("1 person · 1 photo", combinedSheetTitle("", 1, 1))
-        val (bx, by) = photoBadgeCenter(100f, 100f, 50f)
-        assertTrue(bx > 100f && by > 100f)
-    }
-
-    private fun assertNoOverlap(xs: List<Float>, ys: List<Float>, minDistance: Float) {
-        for (i in xs.indices) for (j in i + 1 until xs.size) {
-            val d = sqrt((xs[i] - xs[j]) * (xs[i] - xs[j]) + (ys[i] - ys[j]) * (ys[i] - ys[j]))
-            assertTrue(d >= minDistance - 0.01f, "items $i and $j are $d apart, need $minDistance")
-        }
     }
 }

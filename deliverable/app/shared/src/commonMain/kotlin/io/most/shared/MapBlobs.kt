@@ -4,14 +4,12 @@ import kotlin.math.PI
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.floor
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-// A map cluster as a round blob of every member's face (graph.md "Clusters are blobs of faces"):
-// plain geometry, so the packing is cheap to test.
+// Face packing for a map marker (graph.md "Faces").
 
 /** The face size in dp for a blob of [n] people: 30 up to 8 people, a little smaller beyond, never under 16. */
 fun blobFaceDp(n: Int): Float = if (n <= 8) 30f else (30f * (8f / n).pow(0.22f)).coerceAtLeast(16f)
@@ -64,26 +62,6 @@ fun blobLayout(n: Int, face: Float): BlobLayout {
         placed += count
     }
     return BlobLayout(x, y, ring * p + face / 2)
-}
-
-/**
- * How much each blob is scaled so neighbours don't overlap: for each pair closer than their radii
- * and [gap], both shrink to fit, to no less than [minScale]. [cx], [cy] are centres, [radii] radii.
- */
-fun fitBlobScales(cx: FloatArray, cy: FloatArray, radii: FloatArray, gap: Float, minScale: Float = 0.5f): FloatArray {
-    val n = cx.size
-    val s = FloatArray(n) { 1f }
-    for (i in 0 until n) for (j in i + 1 until n) {
-        val dx = cx[i] - cx[j]
-        val dy = cy[i] - cy[j]
-        val d = sqrt(dx * dx + dy * dy)
-        val need = radii[i] + radii[j] + gap
-        if (d >= need) continue
-        val k = max(minScale, (d - gap).coerceAtLeast(0f) / (radii[i] + radii[j]))
-        s[i] = min(s[i], k)
-        s[j] = min(s[j], k)
-    }
-    return s
 }
 
 /** The face in a blob under a point ([dx], [dy] from the blob's centre, in the same units), or -1. */

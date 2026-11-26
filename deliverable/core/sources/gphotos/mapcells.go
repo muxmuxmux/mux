@@ -13,7 +13,7 @@ import (
 
 // The Map's Photos layer, aggregated in SQL (google-photos.md "Photos on the Map"): the photos with
 // a place are counted per grid cell whose size follows the map's zoom, and only the cells in the
-// requested viewport are returned, each with its newest photo as the cover. The whole-world cells
+// requested viewport are returned, with their newest photo and bounded local previews. The whole-world cells
 // of a zoom are cached until the photo index changes, so panning only filters them.
 
 // MapQuery is one request for the Photos layer: whose photos, from when, at which zoom, and the
@@ -29,16 +29,17 @@ type MapQuery struct {
 	East     float64
 }
 
-// MapCell is one cell's photos: their count, mean point, newest photo (the cover) and its bounds,
+// MapCell is one cell's photos: their count, mean point, cover, local previews and its bounds,
 // which the app sends back to list the cell's photos.
 type MapCell struct {
-	Key   string  `json:"key"`
-	Lat   float64 `json:"lat"`
-	Lon   float64 `json:"lon"`
-	Count int     `json:"count"`
-	URI   string  `json:"uri,omitempty"`
-	Taken int64   `json:"taken"`
-	City  string  `json:"city,omitempty"`
+	Key      string   `json:"key"`
+	Lat      float64  `json:"lat"`
+	Lon      float64  `json:"lon"`
+	Count    int      `json:"count"`
+	URI      string   `json:"uri,omitempty"`
+	Taken    int64    `json:"taken"`
+	City     string   `json:"city,omitempty"`
+	Previews []string `json:"previews,omitempty"`
 	// Bounds are the cell's south, west, north and east edges.
 	Bounds [4]float64 `json:"bounds"`
 }
@@ -123,11 +124,26 @@ func worldCells(ctx context.Context, st *store.Store, personID, since int64, zoo
 	}
 	mapCacheMu.Unlock()
 	size := MapCellDeg(zoom)
-	// Cells are counted from the south-west corner of the world, so every index is positive and a
-	// cast to integer is a floor. With a bare column, SQLite takes uri and city from the newest row.
-	rows, err := st.DB.QueryContext(ctx, `SELECT CAST((lat + 90) / ? AS INTEGER) AS cy, CAST((lon + 180) / ? AS INTEGER) AS cx,
-		COUNT(*), AVG(lat), AVG(lon), MAX(ts), uri, city FROM (`+mapPointsSQL(personID)+`) GROUP BY cy, cx`,
-		append([]any{size, size}, mapPointsArgs(personID, since)...)...)
+	// Indices are floors from the south-west corner of the world. SQLite takes the bare uri and
+	// city from the MAX(ts) row. Rank available previews separately so an unavailable cover still
+	// counts, while up to three local thumbnails can represent the cell.
+	rows, err := st.DB.QueryContext(ctx, `WITH points AS (
+		SELECT CAST((lat + 90) / ? AS INTEGER) AS cy, CAST((lon + 180) / ? AS INTEGER) AS cx,
+			lat, lon, ts, uri, city FROM (`+mapPointsSQL(personID)+`)
+	), cells AS (
+		SELECT cy, cx, COUNT(*) AS n, AVG(lat) AS lat, AVG(lon) AS lon, MAX(ts) AS taken, uri, city
+		FROM points GROUP BY cy, cx
+	), ranked AS (
+		SELECT cy, cx, uri, ROW_NUMBER() OVER (PARTITION BY cy, cx ORDER BY ts DESC, uri) AS place
+		FROM points WHERE uri <> ''
+	), previews AS (
+		SELECT cy, cx, MAX(CASE WHEN place = 1 THEN uri END) AS first,
+			MAX(CASE WHEN place = 2 THEN uri END) AS second, MAX(CASE WHEN place = 3 THEN uri END) AS third
+		FROM ranked WHERE place <= 3 GROUP BY cy, cx
+	)
+	SELECT cells.cy, cells.cx, n, lat, lon, taken, uri, city,
+		COALESCE(first, ''), COALESCE(second, ''), COALESCE(third, '')
+	FROM cells LEFT JOIN previews USING (cy, cx)`, append([]any{size, size}, mapPointsArgs(personID, since)...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -136,8 +152,15 @@ func worldCells(ctx context.Context, st *store.Store, personID, since int64, zoo
 	for rows.Next() {
 		var c MapCell
 		var cy, cx int64
-		if err = rows.Scan(&cy, &cx, &c.Count, &c.Lat, &c.Lon, &c.Taken, &c.URI, &c.City); err != nil {
+		var previews [3]string
+		if err = rows.Scan(&cy, &cx, &c.Count, &c.Lat, &c.Lon, &c.Taken, &c.URI, &c.City,
+			&previews[0], &previews[1], &previews[2]); err != nil {
 			return nil, err
+		}
+		for _, uri := range previews {
+			if uri != "" {
+				c.Previews = append(c.Previews, uri)
+			}
 		}
 		c.Key = fmt.Sprintf("%d/%d/%d", zoom, cy, cx)
 		c.Bounds = [4]float64{float64(cy)*size - 90, float64(cx)*size - 180, float64(cy+1)*size - 90, float64(cx+1)*size - 180}

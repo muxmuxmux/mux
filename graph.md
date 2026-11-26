@@ -531,33 +531,27 @@ A world map of where people live.
   closer level's four tiles stand in, scaled down. A visible tile that fails retries after 1, 2
   and 4 seconds. Moving away cancels its pending retry. Returning to the tile starts a fresh
   request if it is still missing.
-- **Clusters by zoom.** People are grouped by the map's zoom (its whole level): zoomed out (zoom 1–3) by **country**,
-  at mid zoom (4–6) by **region** (the gazetteer's first-level division, such as a state or a
-  Slovak kraj), closer (7–10) by **city**, and from zoom 11 by **person**: the people who share a
-  city form one blob at that city, in which each face is that person, and a person whose exact
-  address was found is a pin of their own at that address (see [Layers](#layers)). The country,
-  region and city groupings always use the city, so zoomed out the map shows city-level counts
-  whether or not addresses are exact. The core builds the four groupings once per change, so
-  moving the map only picks a grouping and draws it.
-- **Clusters are blobs of faces.** A cluster is drawn at its members' mean position as a round
-  blob of **every** member's picture; nobody is left out and there is no "+N". The pictures are
-  packed in concentric rings: one in the middle, then rings outward, each ring as full as its
-  circumference allows without two pictures overlapping, the outermost ring spread evenly, so the
-  blob reads as a compact disc of faces whose radius grows with the square root of its size.
-  Pictures are 30 dp for up to 8 people and shrink a little for bigger clusters, never below 16 dp.
-  Where neighbouring blobs would overlap, both are scaled down to fit (to no less than half their
-  size); what still overlaps is left to the next zoom level. A cluster of one is that person's
-  picture alone. A person with no photo shows their initial on a coloured disc. The place's name
-  sits under the blob while few clusters are on screen. Only blobs on screen are drawn, and
-  pictures are loaded once, cut round once and kept while the map is open, so a blob of 200
-  people stays smooth.
-- **Tapping a cluster zooms into it.** Tapping a country, region or city blob moves the map so all
-  its people fit on screen, at least the next whole level closer than now (never past 19), with the same
-  glide. From zoom 11, where faces are people, tapping a face opens that person's card (see
-  [Directions](#directions)). A
-  blob tapped while the map is already at its closest zoom (19) lists its people in a sheet
-  (name, city, the address's source, and **Directions**), and a person there opens their profile. A blob that carries
-  photos opens its sheet instead (see [Layers](#layers)).
+- **Clusters by zoom.** People are grouped by country at zoom 1–3, region at 4–6, and city at
+  7–10. From zoom 11, each person anchors to their city or their exact address when one is
+  known and shown. The core builds the four groupings once per change. At wider zooms the
+  group positions use towns and cities even when a contact has an exact address.
+- **Marker layout.** The visible people and photos use the same screen-space grouping. Anchors
+  within 8 dp form a group. Nearby groups with distinct anchors can remain separate: they
+  push against each other and spring gently toward their own places, with slight overlap and
+  a short line back to a place when its marker is displaced. Offsets stay steady during pan
+  and zoom. When the view changes, markers quickly settle, then stop. With reduced motion they
+  move directly to their settled positions. In dense views, nearby groups share a marker to
+  keep the work bounded. All members remain available in the group sheet.
+- **Faces.** People have round pictures or initials, with a thin ring showing certainty. A small
+  group at one location fans its faces slightly. Wide views can preview more people, with a
+  count on groups. When few groups are visible, their place names appear underneath. Only the
+  faces previewed on screen load pictures.
+- **Tapping markers.** A single person or a face at close zoom opens the person's card
+  (see [Directions](#directions)). A group with distinct places zooms to fit only when the
+  places can separate. At one place, or when the closest fitting zoom still leaves the places
+  together, tapping the group opens a list with the members' names, cities, location sources
+  and **Directions**. Tapping a person in the list opens their profile. Groups with photos
+  open their sheet (see [Layers](#layers)).
 - **Layer controls.** Two icon toggles float at the lower left. **Photos** shows the photos
   (see [Layers](#layers)). **Guesses** includes people whose place is a guess (see
   [Where people live](#where-people-live)). Each shows its selected state and has a tooltip.
@@ -681,43 +675,31 @@ context, so the layers merge instead of piling up.
   until the first photos are drawn. A failed read retries after 1, 2 and 4 seconds for the current
   view. Photos already shown for the same person and time range stay visible during a refresh.
   If a first read still fails, "Couldn't load photos" appears for a few seconds.
-- **Only what is on screen.** The core counts the photos per cell of a grid that follows the zoom
-  (a quarter of a map tile, never finer than a hundredth of a degree) and returns only the cells in
-  the view and half a screen around it, each with its count, its mean point and its newest photo as
-  the cover; panning within those cells asks for nothing new. The counts per zoom are kept until
-  the photo index changes. Thumbnails load only for the groups on screen. A tapped group reads its
-  photos from the core then (see [google-photos.md](google-photos.md#photos-on-the-map)).
-- **Photo chips.** Only while Photos is on, chips over the map's top left: the person filter
-  (**Photos with Alice ✕**, while the Map was opened for a person; tapping it clears the filter)
-  and the time range (**All time**, **Last 12 months**, **Last 5 years**).
-- **Drawing order**, bottom to top: tiles, photos, people, live rings, then the controls. A person
-  is never under a photo.
-- **Combined clusters.** Photos that fall on a people blob (within the blob plus half a thumbnail)
-  join it instead of being drawn on their own: the blob keeps its ring of faces and gains a small
-  photo-stack badge at its lower right, "📷 34", with the newest photo as the stack's top card.
-  Tapping the badge, or a blob that has one (outside a face at person zoom), opens one sheet with
-  two sections: **People here** (as in the people sheet, each opening the profile) and **Photos
-  here** (a grid, each photo opening the viewer). The sheet's title is the place and both counts
-  ("Vienna · 3 people · 34 photos"), with **Zoom in** while the map is not at its closest zoom.
-- **Photos on their own** are grouped by where they fall on screen, as before, into a thumbnail
-  with a count.
-- **Zoomed out** (country, region and city groupings) both layers aggregate: people blobs by
-  place, photo groups by screen cell, with counts.
-- **Zoomed in** (from zoom 11): people are individual pins, at their exact address when it is
-  known; from zoom 15, a photo group of up to 9 photos opens into its individual thumbnails.
-  Pins or thumbnails that would sit on top of each other fan out in concentric rings around their
-  shared spot (pins with a thin line back to their true point), so every one can be seen and
-  tapped.
-- **Smooth transitions.** When the zoom crosses into another grouping, the new blobs fade in over
-  about a fifth of a second (no fade with the system's reduced-motion setting). Photo thumbnails
-  grow and become opaque gradually with zoom rather than in steps.
+- **Only what is on screen.** The core counts photos per grid cell and returns the cells in
+  view and half a screen around it. Each cell has a count, a mean point, and up to three
+  available recent thumbnails. Panning within those cells asks for nothing new. The counts
+  per zoom are kept until the photo index changes. Only previews on screen load thumbnails.
+  Tapping a group reads its photos from the core (see [google-photos.md](google-photos.md#photos-on-the-map)).
+- **Photo chips.** While Photos is on, chips at the top left show the person filter (**Photos
+  with Alice ✕**, while the Map was opened for a person) and the time range (**All time**,
+  **Last 12 months**, **Last 5 years**). Tapping the person filter clears it.
+- **Drawing order**, bottom to top: tiles, photos, people, live rings, then the controls.
+- **Combined groups.** A people marker with photos at the same or nearly the same place has a
+  small photo stack at its lower right. Tapping the stack or the group opens one sheet with
+  **People here** and **Photos here**. The title shows the place and both counts. When their
+  distinct positions can separate, the sheet offers **Zoom in**. At close zoom a face still opens
+  the person's card.
+- **Photos on their own** show up to three available thumbnails in a small overlapping stack and
+  a count. These groups use the same grouping and movement as people. Tapping a group opens its
+  photos, each with its existing viewer action.
+- **Smooth transitions.** When zooming changes the geographic grouping, the new markers fade in
+  over about a fifth of a second (no fade with reduced motion). Photos enlarge gently with zoom.
 - **Styles**, in light and dark themes alike, with soft edges and no hard outlines:
   - **people**: round face pictures with a thin white ring and a subtle shadow;
   - **an exact home**: a pin: the face in its ring with a short pointer below it, whose tip is the
     address;
-  - **photos**: rounded-square thumbnails, smaller than faces (22 dp zoomed out, growing to 32 dp
-    from zoom 15), slightly translucent at low zoom (80% opaque up to zoom 8, fully opaque from
-    zoom 12), with a hairline edge in the surface colour and a subtle shadow;
+  - **photos**: rounded-square thumbnails, smaller than faces and slightly translucent, with a
+    hairline edge in the surface colour and a subtle shadow;
   - **a likely place** (see [Where people live](#where-people-live)): a dashed ring around the
     face; **a guess**: the face slightly faded inside a wide, soft halo;
   - **a live location**: a pulsing ring (see location-sharing.md).

@@ -819,20 +819,16 @@ them and crop avatars from them.
 
 ## Photos on the Map
 
-- The [Map](graph.md#map) has a **Photos** icon toggle (in its floating layer controls, off until
-  turned on, the choice remembered): the photos of the index that have a place, drawn
-  at their coarse location (a tenth of a degree) as small rounded-square thumbnails, those close
-  together on screen grouped into one with a count, newest on top. Photos are drawn under the
-  people's blobs of faces, never over them, and photos that fall on a blob join it as its photo
-  badge ("📷 34") instead of covering it (see [graph.md](graph.md#layers)), so the user sees where
-  people live and the photos taken with them together. While Photos is on, a chip picks the
-  time: **All time**, **Last 12 months** or **Last 5 years**.
-- The photos are counted per map cell in the core and only the cells in view (with a margin) are
-  sent, so the layer's first photos show in well under a second on a library of tens of thousands
-  of photos (see [graph.md](graph.md#layers)).
-- Tapping a group of photos on its own lists its photos in a sheet ("Vienna · 14 photos"), each
-  opening the in-app viewer; a blob with a photo badge opens the combined sheet, People here and
-  Photos here. A photo not on the phone is a card with its date, place and people.
+- The [Map](graph.md#map) has a **Photos** icon toggle. It draws photos with an indexed place as
+  small thumbnails anchored to their stored coarse location. Photos close together show up to
+  three available previews and a count. A photo group sharing a place with people appears as a
+  small stack beside their marker (see [graph.md](graph.md#layers)). While Photos is on, a chip
+  picks **All time**, **Last 12 months** or **Last 5 years**.
+- The core counts photos per map cell. It sends only cells in and around the view and supplies up
+  to three available previews per cell.
+- Tapping a photo group opens its photos in a sheet. A group shared with people opens **People here**
+  and **Photos here** together. Photos open in the in-app viewer. A photo that is unavailable on
+  the phone shows its date, place and people.
 - **From a profile**, a "Places together" row shows 2 to 4 of its photos (opening the viewer), and
   its **On the map** opens the Map centred on that city with the Photos layer on and filtered to
   the person: a **Photos with Alice ✕** chip says so, and clearing it shows everyone's photos.

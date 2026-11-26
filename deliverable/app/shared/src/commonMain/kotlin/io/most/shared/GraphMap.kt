@@ -6,6 +6,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -68,13 +70,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -196,9 +195,9 @@ val GeoCameraSaver: Saver<GeoCamera?, List<Double>> = Saver(
 )
 
 /**
- * The world map with people's blobs of faces and, under them, the photos (graph.md "Layers").
- * [onCluster] gets a tapped blob; from person zoom a tapped face goes to [onPerson]. A blob that
- * carries photos, or its badge, goes to [onCombined]; a group of photos on its own to [onPhotos].
+ * The world map with geographic anchors and moving markers (graph.md "Layers").
+ * [onCluster] gets a tapped group; from person zoom a tapped face goes to [onPerson]. Groups
+ * with both people and photos go to [onCombined], and photo-only groups go to [onPhotos].
  * [hideLabels] leaves out the place names; [exactHomes] shows people at their exact address as
  * pins from person zoom (never in a shared picture). People are always shown.
  */
@@ -213,7 +212,7 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
     val faceAsked = remember { HashSet<Long>() }
     val thumbs = remember { mutableStateMapOf<String, ImageBitmap>() }
     val thumbAsked = remember { HashSet<String>() }
-    val measurer = rememberTextMeasurer()
+    val measurer = rememberTextMeasurer(cacheSize = 128)
     val initials = remember { HashMap<String, TextLayoutResult>() }
     val tiles = remember { mutableStateMapOf<String, ImageBitmap>() }
     val tilePx = with(LocalDensity.current) { 256.dp.toPx() }
@@ -263,131 +262,119 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
                 if (!reducedMotion) { fade.snapTo(0f); fade.animateTo(1f, androidx.compose.animation.core.tween(200)) }
             }
         }
-        // Every cluster is a blob of all its people's faces (graph.md "Clusters are blobs of faces");
-        // at person zoom, the people of one city form one blob, and an exact home is a pin.
         val blobs = remember(data, band, exactHomes) {
-            val cs = data.bands[band].orEmpty()
-            (if (band == "person") personBlobs(cs, data.people, exactHomes) else cs).sortedBy { it.people.size }
+            val clusters = data.bands[band].orEmpty()
+            (if (band == "person") personBlobs(clusters, data.people, exactHomes) else clusters).sortedBy { it.key }
         }
-        val layouts = remember(blobs, density) {
-            blobs.associate { b -> val f = blobFaceDp(b.people.size) * density.density; b.key to (f to blobLayout(b.people.size, f)) }
-        }
-        val tail = with(density) { 7.dp.toPx() }
-        fun screenOf(lat: Double, lon: Double): Offset = proj.point(lat, lon).let { (x, y) -> Offset(x.toFloat(), y.toFloat()) }
-        // Only blobs on screen are placed and drawn. Zoomed out, neighbours that would overlap are
-        // scaled down; at person zoom, pins and blobs at one spot fan out instead (graph.md "Layers").
-        val placed = remember(blobs, layouts, camera, w, h) {
-            val list = ArrayList<GraphMapCluster>()
-            val xs = ArrayList<Float>(); val ys = ArrayList<Float>(); val rs = ArrayList<Float>()
-            val axs = ArrayList<Float>(); val ays = ArrayList<Float>()
-            for (b in blobs) {
-                val r = layouts[b.key]?.second?.radius ?: continue
-                val a = screenOf(b.lat, b.lon)
-                // A pin's face sits above its point, the pointer's tip on the address.
-                val p = if (b.isPin()) Offset(a.x, a.y - r - tail) else a
-                if (p.x < -r || p.y < -r || p.x > w + r || p.y > h + r + tail) continue
-                list.add(b); xs.add(p.x); ys.add(p.y); rs.add(r); axs.add(a.x); ays.add(a.y)
-            }
-            val gap = with(density) { 6.dp.toPx() }
-            if (band == "person") {
-                val (fx, fy) = fanOut(xs.toFloatArray(), ys.toFloatArray(), rs.toFloatArray(), gap)
-                PlacedBlobs(list, fx, fy, FloatArray(list.size) { 1f }, axs.toFloatArray(), ays.toFloatArray())
-            } else {
-                val scales = fitBlobScales(xs.toFloatArray(), ys.toFloatArray(), rs.toFloatArray(), gap = gap)
-                PlacedBlobs(list, xs.toFloatArray(), ys.toFloatArray(), scales, axs.toFloatArray(), ays.toFloatArray())
-            }
-        }
-        // The photos on screen, merged with the people: those on a blob join it as its badge, the
-        // rest group by screen cell, and from the spread zoom small groups open up.
         val thumbPx = with(density) { photoThumbDp(camera.zoom).dp.toPx() }
-        val merged = remember(photos, placed, camera, w, h) {
-            val idx = ArrayList<Int>(); val px = ArrayList<Float>(); val py = ArrayList<Float>(); val counts = ArrayList<Int>()
-            for ((i, ph) in photos.withIndex()) {
-                val s = screenOf(ph.lat, ph.lon)
-                if (s.x < -thumbPx || s.y < -thumbPx || s.x > w + thumbPx || s.y > h + thumbPx) continue
-                idx.add(i); px.add(s.x); py.add(s.y); counts.add(ph.count.coerceAtLeast(1))
+        val orderedPhotos = remember(photos) { photos.sortedBy { it.key } }
+        val markers = remember(blobs, orderedPhotos, camera, w, h, density) {
+            val margin = MapMarkerMarginDp * density.density
+            fun screenOf(lat: Double, lon: Double): Offset? {
+                val (x, y) = proj.point(lat, lon)
+                if (x < -margin || x > w + margin || y < -margin || y > h + margin) return null
+                return Offset(x.toFloat(), y.toFloat())
             }
-            val sb = placed.blobs.indices.map { i -> ScreenBlob(placed.x[i], placed.y[i], (layouts[placed.blobs[i].key]?.second?.radius ?: 0f) * placed.scales[i]) }
-            val m = mergePhotos(sb, px.toFloatArray(), py.toFloatArray(), thumbPx, thumbPx * 1.3f, spread = camera.zoom >= PhotoSpreadZoom,
-                counts = counts.toIntArray())
-            // Back to indices into [photos].
-            MergedPhotos(m.attached.map { l -> l.map { idx[it] } }, m.groups.map { g -> g.copy(members = g.members.map { idx[it] }) })
+            val items = buildList {
+                for (b in blobs) screenOf(b.lat, b.lon)?.let { add(MapMarkerItem("people:${b.key}", it, people = b)) }
+                for (p in orderedPhotos) screenOf(p.lat, p.lon)?.let { add(MapMarkerItem("photo:${p.key}", it, photo = p)) }
+            }
+            groupMapMarkers(items, w, h, density.density, proj.left, proj.top)
+                .map { MapMarkerVisual(it, z >= PersonZoom, thumbPx, density.density) }
+                .sortedWith(compareBy({ it.people?.people?.size ?: 0 }, { it.group.key }))
         }
-        val latestPlaced = rememberUpdatedState(placed)
-        val latestMerged = rememberUpdatedState(merged)
-        // Faces are loaded for blobs on screen, cut round once and kept while the map is open.
-        val wanted = remember(placed) { placed.blobs.flatMap { it.people }.toSet() }
-        LaunchedEffect(wanted) {
-            val batch = HashMap<Long, ImageBitmap>()
+        // Each camera frame updates the geographic targets while leaving existing offsets in place.
+        // Only after the camera rests do the markers spring toward their new positions.
+        val offsets = remember(exactHomes) { mutableMapOf<String, Offset>() }
+        val motion = remember(markers, exactHomes) {
+            MapMarkerMotion(markers.map { it.body }, offsets, density.density).also { if (!exactHomes) it.finish() }
+        }
+        var markerFrame by remember { mutableStateOf(0) }
+        var touching by remember { mutableStateOf(false) }
+        LaunchedEffect(motion, reducedMotion, touching) {
+            if (touching || markers.isEmpty()) return@LaunchedEffect
+            if (reducedMotion || !exactHomes) {
+                motion.finish()
+                motion.saveOffsets(offsets)
+                markerFrame++
+            } else {
+                delay(85)
+                do {
+                    androidx.compose.runtime.withFrameNanos { }
+                    val moving = motion.step()
+                    motion.saveOffsets(offsets)
+                    markerFrame++
+                } while (moving)
+            }
+        }
+
+        // Decode only the previews drawn on screen, keeping successful loads across refreshes.
+        val wanted = remember(markers) { markers.flatMap { it.visiblePeople }.distinct().take(MaxFaces).toSet() }
+        LaunchedEffect(wanted, data.people) {
             for (id in wanted) {
-                if (id in faces || !faceAsked.add(id)) continue
+                if (id in faces || id in faceAsked) continue
                 val avatar = data.people[id.toString()]?.avatar.orEmpty()
                 if (avatar.isBlank()) continue
-                avatarBitmap(api, avatar, 96)?.let { roundFace(it, FacePx) }?.let { batch[id] = it }
-                if (batch.size >= 24) { faces.putAll(batch); batch.clear() }
+                avatarBitmap(api, avatar, 96)?.let { roundFace(it, FacePx) }?.let { faces[id] = it }
+                faceAsked.add(id)
             }
-            faces.putAll(batch)
-            // Keep memory bounded: forget faces far off screen once many are held.
             if (faces.size > MaxFaces) faces.keys.filter { it !in wanted }.take(faces.size - MaxFaces).forEach { faces.remove(it); faceAsked.remove(it) }
+            if (faceAsked.size > MaxFaces * 2) faceAsked.retainAll(wanted)
         }
-        // A cover per photo group and per badge: the newest photo on the phone, cut to a rounded square once.
-        val covers = remember(merged) {
-            (merged.groups.map { it.members } + merged.attached.filter { it.isNotEmpty() })
-                .mapNotNull { m -> m.firstNotNullOfOrNull { photos.getOrNull(it)?.uri?.takeIf { u -> u.isNotBlank() } } }.toSet()
-        }
+        val covers = remember(markers) { markers.flatMap { it.photoUris }.distinct().take(MaxThumbs).toSet() }
         LaunchedEffect(covers) {
             for (uri in covers) {
-                if (uri in thumbs || !thumbAsked.add(uri)) continue
+                if (uri in thumbs || uri in thumbAsked) continue
                 avatarBitmap(api, "mxc://most.local/$uri", 144)?.let { roundedThumb(it, ThumbPx) }?.let { thumbs[uri] = it }
+                thumbAsked.add(uri)
             }
             if (thumbs.size > MaxThumbs) thumbs.keys.filter { it !in covers }.take(thumbs.size - MaxThumbs).forEach { thumbs.remove(it); thumbAsked.remove(it) }
+            if (thumbAsked.size > MaxThumbs * 2) thumbAsked.retainAll(covers)
         }
-        fun coverOf(members: List<Int>): ImageBitmap? = members.firstNotNullOfOrNull { photos.getOrNull(it)?.uri?.takeIf { u -> u.isNotBlank() } }?.let { thumbs[it] }
-        val badgeHalf = with(density) { 12.dp.toPx() }
         val latest = rememberUpdatedState(proj)
+        val latestGlide = rememberUpdatedState(onGlide)
+        val latestCamera = rememberUpdatedState(onCamera)
+        val latestTap = rememberUpdatedState<(Offset) -> Unit>(tap@{ tap ->
+            for (i in markers.indices.reversed()) {
+                val m = markers[i]
+                val people = m.people ?: continue
+                val local = tap - motion[i]
+                val hitCount = m.countHit(local)
+                if (m.photoHit(local)) { onCombined(people, m.group.photos); return@tap }
+                if (!hitCount && local.getDistance() > m.radius + 8f * density.density) continue
+                val face = if (z >= PersonZoom && !hitCount) blobFaceAt(m.faceLayout, m.face, local.x, local.y) else -1
+                when {
+                    face >= 0 -> onPerson(m.visiblePeople[face])
+                    m.group.photoCount > 0 -> onCombined(people, m.group.photos)
+                    else -> onCluster(people)
+                }
+                return@tap
+            }
+            for (i in markers.indices.reversed()) {
+                val m = markers[i]
+                if (m.people == null && m.photoHit(tap - motion[i])) { onPhotos(m.group.photos); return@tap }
+            }
+        })
         Canvas(Modifier.fillMaxSize()
-            .pointerInput(blobs, band, photos) {
+            .pointerInput(Unit) {
+                // Observe the gesture without taking it from the tap or transform handlers.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    touching = true
+                    try {
+                        do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
+                    } finally {
+                        touching = false
+                    }
+                }
+            }
+            .pointerInput(Unit) {
                 detectTapGestures(
                     onDoubleTap = { at ->
                         val p = latest.value
-                        if (p.zoom < MaxZoom) onGlide(p.zoomedInAt(at.x.toDouble(), at.y.toDouble()))
+                        if (p.zoom < MaxZoom) latestGlide.value(p.zoomedInAt(at.x.toDouble(), at.y.toDouble()))
                     },
-                    onTap = onTap@{ tap ->
-                        val pl = latestPlaced.value
-                        val mg = latestMerged.value
-                        fun photosOf(m: List<Int>) = m.mapNotNull { photos.getOrNull(it) }
-                        // People are on top, so they are hit first: a badge, then a blob.
-                        for (i in pl.blobs.indices.reversed()) {
-                            val att = mg.attached.getOrNull(i).orEmpty()
-                            if (att.isEmpty()) continue
-                            val r = (layouts[pl.blobs[i].key]?.second?.radius ?: 0f) * pl.scales[i]
-                            val (bx, by) = photoBadgeCenter(pl.x[i], pl.y[i], r)
-                            if (Offset(tap.x - bx, tap.y - by).getDistance() <= badgeHalf + 6f) { onCombined(pl.blobs[i], photosOf(att)); return@onTap }
-                        }
-                        var hit = -1
-                        var best = Float.MAX_VALUE
-                        for (i in pl.blobs.indices) {
-                            val r = (layouts[pl.blobs[i].key]?.second?.radius ?: 0f) * pl.scales[i]
-                            val d = Offset(tap.x - pl.x[i], tap.y - pl.y[i]).getDistance() - r
-                            if (d < best) { best = d; hit = i }
-                        }
-                        if (hit >= 0 && best <= 14f) {
-                            val b = pl.blobs[hit]
-                            val (f, layout) = layouts[b.key] ?: return@onTap
-                            val s = pl.scales[hit]
-                            val face = if (band == "person") blobFaceAt(layout, f, (tap.x - pl.x[hit]) / s, (tap.y - pl.y[hit]) / s) else -1
-                            val att = mg.attached.getOrNull(hit).orEmpty()
-                            when {
-                                face >= 0 -> onPerson(b.people[face])
-                                att.isNotEmpty() -> onCombined(b, photosOf(att))
-                                else -> onCluster(b)
-                            }
-                            return@onTap
-                        }
-                        // Then the photos on their own.
-                        val g = mg.groups.minByOrNull { Offset(tap.x - it.x, tap.y - it.y).getDistance() } ?: return@onTap
-                        if (Offset(tap.x - g.x, tap.y - g.y).getDistance() <= thumbPx / 2 + 10f) onPhotos(photosOf(g.members))
-                    },
+                    onTap = { latestTap.value(it) },
                 )
             }
             .pointerInput(Unit) {
@@ -396,123 +383,39 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
                     val p = latest.value
                     val panned = MapProjection(p.moved(pan.x.toDouble(), pan.y.toDouble()), p.tilePx, p.width, p.height)
                     val dz = if (zoomBy > 0f && zoomBy != 1f) ln(zoomBy.toDouble()) / ln(2.0) else 0.0
-                    onCamera(if (dz == 0.0) panned.moved(0.0, 0.0) else panned.zoomedAround(centroid.x.toDouble(), centroid.y.toDouble(), dz))
+                    latestCamera.value(if (dz == 0.0) panned.moved(0.0, 0.0) else panned.zoomedAround(centroid.x.toDouble(), centroid.y.toDouble(), dz))
                 }
             }) {
-            // Bottom to top (graph.md "Drawing order"): tiles, photos, people. Live rings are drawn
-            // over this canvas by their own overlay.
+            @Suppress("UNUSED_EXPRESSION") markerFrame
+            val a = fade.value
+            val photoOpacity = a * photoAlpha(camera.zoom)
+            // Live rings are drawn over this canvas by their own overlay.
             for (layer in MapLayerOrder) when (layer) {
                 MapLayer.Tiles -> drawTiles(needed, proj, tiles)
                 MapLayer.Photos -> {
-                    val alpha = photoAlpha(camera.zoom)
-                    val corner = thumbPx * 0.22f
-                    val sz = androidx.compose.ui.geometry.Size(thumbPx, thumbPx)
-                    val cr = androidx.compose.ui.geometry.CornerRadius(corner, corner)
-                    for (g in merged.groups) {
-                        val tl = Offset(g.x - thumbPx / 2, g.y - thumbPx / 2)
-                        // A subtle shadow and a hairline edge in the surface colour, never a hard outline.
-                        drawRoundRect(Color.Black.copy(alpha = 0.14f * alpha), tl + Offset(0f, 1.5f), sz, cr)
-                        // A group of several shows a second card behind it: a stack.
-                        if (g.count > 1) drawRoundRect(surface.copy(alpha = 0.85f * alpha), tl + Offset(3f, -3f), sz, cr)
-                        val img = coverOf(g.members)
-                        if (img != null) drawImage(img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),
-                            dstOffset = IntOffset(tl.x.roundToInt(), tl.y.roundToInt()), dstSize = IntSize(thumbPx.roundToInt(), thumbPx.roundToInt()), alpha = alpha)
-                        else drawRoundRect(placeholder.copy(alpha = alpha), tl, sz, cr)
-                        drawRoundRect(surface.copy(alpha = 0.7f * alpha), tl, sz, cr, style = Stroke(width = 1f))
-                        if (g.count > 1) {
-                            val t = measurer.measure("${g.count}", TextStyle(color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold))
-                            val pad = 3f
-                            val bx = tl.x + thumbPx - t.size.width - pad * 2
-                            val by = tl.y + thumbPx - t.size.height
-                            drawRoundRect(Color.Black.copy(alpha = 0.55f), Offset(bx, by),
-                                androidx.compose.ui.geometry.Size(t.size.width + pad * 2, t.size.height.toFloat()), cr)
-                            drawText(t, topLeft = Offset(bx + pad, by))
-                        }
+                    for ((i, marker) in markers.withIndex()) drawMapAnchor(marker, motion[i], onSurface, if (marker.people != null) a else photoOpacity)
+                    for ((i, marker) in markers.withIndex()) if (marker.people == null) {
+                        drawMapPhotos(marker, motion[i], thumbs, surface, onSurface, placeholder, measurer, photoOpacity)
                     }
                 }
-                MapLayer.People -> {
-                    val a = fade.value
-                    // The blobs, smaller first so bigger ones sit on top.
-                    for (i in placed.blobs.indices) {
-                        val b = placed.blobs[i]
-                        val (f, layout) = layouts[b.key] ?: continue
-                        val s = placed.scales[i]
-                        val c = Offset(placed.x[i], placed.y[i])
-                        val anchor = Offset(placed.ax[i], placed.ay[i])
-                        val face = f * s
-                        val pin = b.isPin()
-                        val bottom = Offset(c.x, c.y + layout.radius * s)
-                        // Fanned out away from its spot: a thin line back to the true point.
-                        val from = if (pin) bottom else c
-                        if ((anchor - from).getDistance() > (if (pin) tail + 2f else 4f)) {
-                            drawLine(onSurface.copy(alpha = 0.45f * a), from, anchor, strokeWidth = 1.5f)
-                            drawCircle(onSurface.copy(alpha = 0.6f * a), 2.5f, anchor)
-                        }
-                        drawCircle(Color.Black.copy(alpha = 0.16f * a), layout.radius * s + 3f, c + Offset(0f, 1.5f))
-                        if (pin) {
-                            // A pin: a short white pointer under the face whose tip is the address.
-                            val baseY = c.y + layout.radius * s - 2f
-                            val tipAt = if ((anchor - bottom).getDistance() <= tail + 2f) anchor else Offset(c.x, baseY + tail)
-                            val path = androidx.compose.ui.graphics.Path().apply {
-                                moveTo(c.x - face * 0.22f, baseY); lineTo(c.x + face * 0.22f, baseY); lineTo(tipAt.x, tipAt.y); close()
-                            }
-                            drawPath(path, Color.White.copy(alpha = a))
-                        }
-                        for (k in 0 until layout.size) {
-                            val p = Offset(c.x + layout.x[k] * s, c.y + layout.y[k] * s)
-                            if (p.x < -face || p.y < -face || p.x > this.size.width + face || p.y > this.size.height + face) continue
-                            val id = b.people[k]
-                            // Styled by how certain the place is (graph.md "Where people live"): a
-                            // guess is faded inside a wide, soft halo; a likely place has a dashed ring.
-                            val style = faceStyle(data.people[id.toString()]?.tier)
-                            val fa = a * style.alpha
-                            if (style.halo) {
-                                drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(
-                                    listOf(accent.copy(alpha = 0.35f * a), accent.copy(alpha = 0f)), center = p, radius = face * 1.1f),
-                                    face * 1.1f, p)
-                            }
-                            drawCircle(Color.White.copy(alpha = fa), face / 2 + 1.5f, p)
-                            if (style.dashed) {
-                                drawCircle(accent.copy(alpha = a), face / 2 + 3.5f, p, style = Stroke(width = 2f,
-                                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5f, 4f))))
-                            }
-                            val img = faces[id]
-                            if (img != null) {
-                                drawImage(img, srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),
-                                    dstOffset = IntOffset((p.x - face / 2).roundToInt(), (p.y - face / 2).roundToInt()),
-                                    dstSize = IntSize(face.roundToInt(), face.roundToInt()), alpha = fa)
-                            } else {
-                                drawCircle(forceGroupColour(id).copy(alpha = fa), face / 2, p)
-                                if (face >= 10f) {
-                                    val letter = avatarLetter(data.people[id.toString()]?.name.orEmpty())
-                                    val t = initials.getOrPut("$letter/${face.roundToInt()}") {
-                                        val em = if (letter.length > 1) 0.26f else 0.45f
-                                        measurer.measure(letter, TextStyle(color = Color.White, fontSize = (face * em / density.density / density.fontScale).sp,
-                                            fontWeight = FontWeight.Bold))
-                                    }
-                                    drawText(t, topLeft = Offset(p.x - t.size.width / 2f, p.y - t.size.height / 2f), alpha = fa)
-                                }
-                            }
-                        }
-                        // A combined cluster: the photo-stack badge at the blob's lower right.
-                        val att = merged.attached.getOrNull(i).orEmpty()
-                        if (att.isNotEmpty()) drawPhotoBadge(photoBadgeCenter(c.x, c.y, layout.radius * s), badgeHalf, att.sumOf { photos.getOrNull(it)?.count ?: 1 },
-                            coverOf(att), surface, onSurface, placeholder, measurer, a)
-                    }
+                MapLayer.People -> for ((i, marker) in markers.withIndex()) if (marker.people != null) {
+                    drawMapPeople(marker, motion[i], data, faces, initials, density, measurer, accent, surface, onSurface, a)
+                    drawMapPhotos(marker, motion[i], thumbs, surface, onSurface, placeholder, measurer, photoOpacity)
                 }
                 MapLayer.Live -> {}
             }
         }
-        // Place names under the blobs while few are on screen (not at person zoom, nor when hidden).
-        if (band != "person" && !hideLabels && placed.blobs.size <= 40) {
-            for (i in placed.blobs.indices) {
-                val b = placed.blobs[i]
-                val r = (layouts[b.key]?.second?.radius ?: 0f) * placed.scales[i]
-                androidx.compose.runtime.key(b.key) {
-                    Text(b.label, fontSize = 10.sp, color = Color.Black, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.offset { IntOffset((placed.x[i] - r).roundToInt(), (placed.y[i] + r + 2f).roundToInt()) }
-                            .background(Color.White.copy(alpha = 0.75f)).padding(horizontal = 3.dp))
-                }
+        // Place names follow their markers while few people groups are on screen.
+        val labelled = markers.indices.filter { markers[it].people?.label?.isNotBlank() == true }
+        if (band != "person" && !hideLabels && labelled.size <= 40) for (i in labelled) {
+            val m = markers[i]
+            key(m.group.key) {
+                Text(m.people!!.label, fontSize = 10.sp, color = Color.Black, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.offset {
+                        @Suppress("UNUSED_EXPRESSION") markerFrame
+                        val p = motion[i]
+                        IntOffset((p.x - m.radius).roundToInt(), (p.y + m.radius + 2f).roundToInt())
+                    }.background(Color.White.copy(alpha = 0.75f)).padding(horizontal = 3.dp))
             }
         }
         Text("© OpenStreetMap contributors", fontSize = 9.sp, color = Color.Black,
@@ -556,28 +459,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTiles(needed: L
     }
 }
 
-/** A blob's photo-stack badge: a small stack of cards topped by the newest photo, and "📷 34". */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPhotoBadge(at: Pair<Float, Float>, half: Float, count: Int, cover: ImageBitmap?,
-    surface: Color, onSurface: Color, placeholder: Color, measurer: androidx.compose.ui.text.TextMeasurer, alpha: Float) {
-    val (cx, cy) = at
-    val card = half * 1.5f
-    val tl = Offset(cx - card / 2, cy - card / 2)
-    val sz = androidx.compose.ui.geometry.Size(card, card)
-    val cr = androidx.compose.ui.geometry.CornerRadius(card * 0.22f, card * 0.22f)
-    drawRoundRect(Color.Black.copy(alpha = 0.16f * alpha), tl + Offset(0f, 1.5f), sz, cr)
-    drawRoundRect(surface.copy(alpha = 0.9f * alpha), tl + Offset(3f, -3f), sz, cr)
-    if (cover != null) drawImage(cover, srcOffset = IntOffset.Zero, srcSize = IntSize(cover.width, cover.height),
-        dstOffset = IntOffset(tl.x.roundToInt(), tl.y.roundToInt()), dstSize = IntSize(card.roundToInt(), card.roundToInt()), alpha = alpha)
-    else drawRoundRect(placeholder.copy(alpha = alpha), tl, sz, cr)
-    drawRoundRect(surface.copy(alpha = 0.8f * alpha), tl, sz, cr, style = Stroke(width = 1f))
-    val t = measurer.measure(photoBadgeText(count), TextStyle(color = onSurface, fontSize = 9.sp, fontWeight = FontWeight.Medium))
-    val pad = 4f
-    val pw = t.size.width + pad * 2
-    val ph = t.size.height.toFloat()
-    val pl = Offset(cx - pw / 2 + card * 0.35f, cy + card / 2 - ph * 0.45f)
-    drawRoundRect(surface.copy(alpha = 0.95f * alpha), pl, androidx.compose.ui.geometry.Size(pw, ph), androidx.compose.ui.geometry.CornerRadius(ph / 2, ph / 2))
-    drawText(t, topLeft = Offset(pl.x + pad, pl.y), alpha = alpha)
-}
+private data class MapGroupPhotos(val cells: List<GPhotosMapCell>, val photos: List<GPhotosPersonPhoto>)
 
 /** The Map screen (graph.md "Map"), from the rail or a profile's city. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -600,7 +482,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     val overview = remember { initialCamera(null, null).capped() }
     var sheet by remember { mutableStateOf<GraphMapCluster?>(null) }
     // The people sheet a profile was opened from, shown again on the way back.
-    var pendingSheet by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingSheet by rememberSaveable { mutableStateOf<LongArray?>(null) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchText by rememberSaveable { mutableStateOf("") }
     var locating by remember { mutableStateOf(false) }
@@ -617,13 +499,13 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     var guessesChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val guessesOn = guessesChoice ?: (data?.guessesOn ?: false)
     var photoRange by rememberSaveable { mutableStateOf(0) }
-    var photoSheet by remember { mutableStateOf<List<GPhotosPersonPhoto>?>(null) }
+    var photoSheet by remember { mutableStateOf<MapGroupPhotos?>(null) }
     // A combined cluster's sheet.
     // A tapped person's card, with Directions (graph.md "Directions"), and what the maps app said.
     var personCard by remember { mutableStateOf<MapPersonCard?>(null) }
     var mapsNote by remember { mutableStateOf<String?>(null) }
     val maps = rememberMapsOpener()
-    var combined by remember { mutableStateOf<Pair<GraphMapCluster, List<GPhotosPersonPhoto>>?>(null) }
+    var combined by remember { mutableStateOf<Pair<GraphMapCluster, MapGroupPhotos>?>(null) }
     // The exact addresses question was answered (or dismissed) while the map is open.
     var askedExact by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -658,10 +540,10 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     }
     LaunchedEffect(photosError) { if (photosError != null) { kotlinx.coroutines.delay(4000); photosError = null } }
     // A tapped group of photos: its photos are read from the core, then the sheet opens.
-    fun openPhotos(cells: List<GPhotosMapCell>, then: (List<GPhotosPersonPhoto>) -> Unit) {
+    fun openPhotos(cells: List<GPhotosMapCell>, then: (MapGroupPhotos) -> Unit) {
         val q = photoQuery ?: return
         scope.launch {
-            try { then(api.gphotosCellPhotos(q.personId, q.since, cells)) }
+            try { then(MapGroupPhotos(cells, api.gphotosCellPhotos(q.personId, q.since, cells))) }
             catch (e: Exception) { e.rethrowCancellation(); photosError = "Couldn't load photos" }
         }
     }
@@ -719,7 +601,16 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                 if (camera == null) setCamera(initialCamera(data, focus).capped())
             }
             // A people sheet that was open when a profile was opened from it comes back too.
-            pendingSheet?.let { k -> sheet = data?.bands?.values?.flatten()?.firstOrNull { it.key == k }; pendingSheet = null }
+            pendingSheet?.let { ids ->
+                data?.let { loaded ->
+                    val people = ids.toList().filter { it.toString() in loaded.people }
+                    if (people.isNotEmpty()) {
+                        sheet = loaded.bands.values.asSequence().flatten().firstOrNull { it.people == people }
+                            ?: GraphMapCluster("selected", count = people.size, people = people)
+                    }
+                    pendingSheet = null
+                }
+            }
             // Exact addresses carry on looking up while they are on (graph.md "Exact addresses").
             if (data?.geocode?.enabled == true) ExactAddressesHook.kick?.invoke()
         } finally {
@@ -956,7 +847,8 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
             confirmButton = { TextButton(onClick = { answer(true) }) { Text(ExactAddressesYes) } },
             dismissButton = { TextButton(onClick = { answer(false) }) { Text(ExactAddressesNo) } })
     }
-    combined?.let { (c, ps) ->
+    combined?.let { (c, selected) ->
+        val ps = selected.photos
         val d2 = data
         ModalBottomSheet(onDismissRequest = { combined = null }) {
             val people = c.people.mapNotNull { d2?.people?.get(it.toString()) }
@@ -964,16 +856,12 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(combinedSheetTitle(place, people.size, ps.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    val cam = camera
-                    if (cam != null && zoomControls(cam.zoom).canZoomIn) TextButton(onClick = {
-                        combined = null
-                        val points = people.filter { it.lat != 0.0 || it.lon != 0.0 }.map { it.mapPoint(true) }
-                        when (val t = clusterTap(c.people, points, cam, tilePx, mapSize.width.toDouble(), mapSize.height.toDouble())) {
-                            is ClusterTap.Zoom -> moveTo(t.camera)
-                            is ClusterTap.Person -> moveTo(cam.copy(lat = c.lat, lng = c.lon, zoom = maxOf(cam.zoom + 1, PersonZoom.toDouble())))
-                            ClusterTap.Sheet -> {}
-                        }
-                    }) { Text("Zoom in") }
+                    val target = camera?.let { cam ->
+                        val points = people.filter { it.lat != 0.0 || it.lon != 0.0 }.map { it.mapPoint(true) } +
+                            selected.cells.map { it.lat to it.lon }
+                        markerZoom(points, cam, tilePx, mapSize.width.toDouble(), mapSize.height.toDouble())
+                    }
+                    if (target != null) TextButton(onClick = { combined = null; moveTo(target) }) { Text("Zoom in") }
                 }
                 Text("People here", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                 for (p in people) {
@@ -997,7 +885,8 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
             }
         }
     }
-    photoSheet?.let { ps ->
+    photoSheet?.let { selected ->
+        val ps = selected.photos
         ModalBottomSheet(onDismissRequest = { photoSheet = null }) {
             val place = ps.firstOrNull { it.city.isNotBlank() }?.city.orEmpty()
             Text(listOf(place, if (ps.size == 1) "1 photo" else "${ps.size} photos").filter { it.isNotBlank() }.joinToString(" · "),
@@ -1011,10 +900,13 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     if (s != null && d != null) {
         ModalBottomSheet(onDismissRequest = { sheet = null }) {
             val people = s.people.mapNotNull { d.people[it.toString()] }
-            Text("${s.label} · ${people.size}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
+            val place = s.label.ifBlank { people.map { it.city }.distinct().singleOrNull().orEmpty() }
+            val count = if (people.size == 1) "1 person" else "${people.size} people"
+            Text(listOf(place, count).filter { it.isNotBlank() }.joinToString(" · "),
+                style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
             LazyColumn(Modifier.fillMaxWidth()) {
                 items(people, key = { it.id }) { p ->
-                    Row(Modifier.fillMaxWidth().clickable { pendingSheet = s.key; sheet = null; onOpenProfile(p.id) }.padding(horizontal = 16.dp, vertical = 6.dp),
+                    Row(Modifier.fillMaxWidth().clickable { pendingSheet = s.people.toLongArray(); sheet = null; onOpenProfile(p.id) }.padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Avatar(p.name, "", p.avatar, api, size = 36)
                         Spacer(Modifier.width(10.dp))
@@ -1120,11 +1012,6 @@ fun GraphCitySection(api: Api, city: GraphCity?, onChanged: () -> Unit) {
     }
     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 }
-
-/** The blobs on screen, their centres and their scales. */
-class PlacedBlobs(val blobs: List<GraphMapCluster>, val x: FloatArray, val y: FloatArray, val scales: FloatArray,
-    /** Each blob's true point; differs from its centre for a pin or a blob that fanned out. */
-    val ax: FloatArray = x, val ay: FloatArray = y)
 
 /** A face's cut-round picture size, in pixels. */
 private const val FacePx = 80

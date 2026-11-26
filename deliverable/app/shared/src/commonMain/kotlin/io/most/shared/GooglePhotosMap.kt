@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 // The Map's Photos layer (google-photos.md "Photos on the Map"): photos with a place, clustered by
@@ -45,23 +44,10 @@ import kotlin.math.roundToInt
 suspend fun Api.gphotosMapPhotos(personId: Long = 0, since: Long = 0): GPhotosPersonPhotos =
     client.request("gphotos.map_photos", buildJsonObject { put("person_id", personId); put("since", since) })
 
-/**
- * Groups points by a square grid of [cell] pixels, so photos close on screen form one cluster. The
- * groups keep the points' order (newest first), and are ordered by their first point.
- */
-fun clusterScreen(xs: DoubleArray, ys: DoubleArray, cell: Double): List<List<Int>> {
-    val groups = LinkedHashMap<Pair<Int, Int>, MutableList<Int>>()
-    for (i in xs.indices) {
-        val key = floor(xs[i] / cell).toInt() to floor(ys[i] / cell).toInt()
-        groups.getOrPut(key) { mutableListOf() }.add(i)
-    }
-    return groups.values.toList()
-}
-
-/** One of the Photos layer's cells, counted by the core (gphotos.map_cells): its count, mean point and cover. */
+/** One of the Photos layer's cells, counted by the core (gphotos.map_cells): its count, mean point and local previews. */
 @kotlinx.serialization.Serializable
 data class GPhotosMapCell(val key: String = "", val lat: Double = 0.0, val lon: Double = 0.0, val count: Int = 0,
-    val uri: String = "", val taken: Long = 0, val city: String = "")
+    val uri: String = "", val taken: Long = 0, val city: String = "", val previews: List<String> = emptyList())
 
 @kotlinx.serialization.Serializable
 private data class GPhotosMapCells(val cells: List<GPhotosMapCell> = emptyList())

@@ -58,23 +58,6 @@ class MapPhotoCellsTest {
     }
 
     @Test
-    fun cellCountsAddUpInGroupsAndBadges() {
-        val blob = listOf(ScreenBlob(100f, 100f, 40f))
-        // Two cells on the blob (34 and 5 photos) and two near each other away from it.
-        val m = mergePhotos(blob, floatArrayOf(100f, 120f, 400f, 405f), floatArrayOf(100f, 100f, 400f, 402f), 20f, 26f,
-            spread = false, counts = intArrayOf(34, 5, 3, 2))
-        assertEquals(listOf(0, 1), m.attached[0])
-        assertEquals(5, m.groups.single().count)
-        // At the spread zoom single photos open up; a cell of many stays one stack.
-        val single = mergePhotos(emptyList(), floatArrayOf(200f, 200f, 200f), floatArrayOf(200f, 200f, 200f), 30f, 39f,
-            spread = true, counts = intArrayOf(1, 1, 1))
-        assertEquals(3, single.groups.size)
-        val many = mergePhotos(emptyList(), floatArrayOf(200f, 200f), floatArrayOf(200f, 200f), 30f, 39f,
-            spread = true, counts = intArrayOf(1, 12))
-        assertEquals(listOf(13), many.groups.map { it.count })
-    }
-
-    @Test
     fun cellGridMatchesTheCore() {
         assertEquals(90.0, mapCellDeg(0))
         assertEquals(22.5, mapCellDeg(2))

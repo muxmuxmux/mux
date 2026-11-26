@@ -2,6 +2,8 @@ package gphotos
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -110,6 +112,33 @@ func TestMapCellsViewport(t *testing.T) {
 	}
 	if len(cells) != 3 || !uris["content://media/9"] || !uris["content://media/2"] {
 		t.Fatalf("spread %+v", cells)
+	}
+}
+
+func TestMapCellPreviewsAreAvailableAndBounded(t *testing.T) {
+	st := newStore(t)
+	for i := 1; i <= 5; i++ {
+		uri := fmt.Sprintf("content://media/%d", i)
+		if i == 5 {
+			uri = ""
+		}
+		key := fmt.Sprintf("photo-%d", i)
+		if _, err := st.DB.Exec(`INSERT INTO most_gphotos_photo (photo_key, title, taken_ts, lat1, lon1, local_uri, updated_ts)
+			VALUES (?, ?, ?, 45.4, -75.7, ?, ?)`, key, key, i, uri, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := MapQuery{Zoom: 8, South: 45, North: 46, West: -76, East: -75}
+	cells, err := MapCells(context.Background(), st, q)
+	if err != nil || len(cells) != 1 {
+		t.Fatalf("got %v: %v", cells, err)
+	}
+	cell := cells[0]
+	if cell.Count != 5 || cell.Taken != 5 || cell.URI != "" {
+		t.Fatalf("cell count or cover changed: %+v", cell)
+	}
+	if !slices.Equal(cell.Previews, []string{"content://media/4", "content://media/3", "content://media/2"}) {
+		t.Fatalf("unexpected previews: %v", cell.Previews)
 	}
 }
 
