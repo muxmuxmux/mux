@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -29,6 +30,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
@@ -46,8 +49,8 @@ import kotlin.math.sqrt
 
 /**
  * One person on a force graph. [group] picks their colour (their circle); [weight] their size. [me]
- * marks the user's You node (graph.md "Show me"): larger, pinned to the centre like a profile's person, its links
- * pulling with [MeAttraction] of the usual stiffness.
+ * marks the user's larger You node (graph.md "Show me"), with links pulling at [MeAttraction]
+ * of the usual stiffness.
  */
 data class ForceNode(val id: Long, val name: String, val avatar: String = "", val group: Long = 0, val weight: Float = 1f,
     val me: Boolean = false)
@@ -211,8 +214,6 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
             }
         }
         pinnedId?.let { id -> index[id]?.let { x[it] = 0f; y[it] = 0f } }
-        // The You node is at the centre, like a profile's person.
-        if (meIndex >= 0) { x[meIndex] = 0f; y[meIndex] = 0f }
         x.copyInto(px); y.copyInto(py)
     }
 
@@ -238,10 +239,10 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
     fun indexOf(id: Long): Int = index[id] ?: -1
 
     /**
-     * Whether a person is held at the centre: [pinnedId] (a profile's person) and the You node
-     * (graph.md "Show me"). Dragged, they follow the finger; let go, they spring back to the centre.
+     * A profile's person is held at the centre. It follows the finger while dragged and returns
+     * to the centre on release.
      */
-    fun pinned(i: Int): Boolean = i == meIndex || (pinnedId != null && nodes[i].id == pinnedId)
+    fun pinned(i: Int): Boolean = pinnedId != null && nodes[i].id == pinnedId
 
     /** A person's face radius in world units (not selected); the You node's is [MeScale] times the base. */
     fun radiusOf(i: Int): Float = nodeRadius(nodes[i], false, params.radius)
@@ -733,6 +734,25 @@ fun nameScaleFor(weight: Float): Float = 0.8f - 0.35f * weight.coerceIn(0f, 1f)
 
 fun nameShown(weight: Float, scale: Float): Boolean = scale >= nameScaleFor(weight)
 
+/** Circle names give context at overview zoom, before all person names are visible. */
+internal fun circleLabelsEnabled(hideNames: Boolean, scale: Float): Boolean =
+    !hideNames && !nameShown(0f, scale)
+
+private data class CircleLabelAnchor(val id: Long, val position: Offset, val visibleMembers: Int)
+
+/** Tries the nearest label positions around a circle, within the viewport and clear of other names. */
+internal fun placeCircleLabel(anchor: Offset, labelSize: Size, bounds: Rect, occupied: List<Rect>): Rect? {
+    if (labelSize.width > bounds.width || labelSize.height > bounds.height) return null
+    val left = (anchor.x - labelSize.width / 2).coerceIn(bounds.left, bounds.right - labelSize.width)
+    for (row in listOf(0, -1, 1, -2, 2)) {
+        val top = (anchor.y - labelSize.height / 2 + row * (labelSize.height + 3f))
+            .coerceIn(bounds.top, bounds.bottom - labelSize.height)
+        val label = Rect(Offset(left, top), labelSize)
+        if (occupied.none { it.overlaps(label.inflate(2f)) }) return label
+    }
+    return null
+}
+
 /** The name under a face: the first name, or "You" for the user's node. */
 fun nodeLabel(node: ForceNode): String = if (node.me) "You" else node.name.substringBefore(' ').take(14)
 
@@ -750,7 +770,7 @@ fun ringColour(node: ForceNode, text: Color): Color = if (node.me) text else for
 fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, modifier: Modifier = Modifier, pinnedId: Long? = null,
     highlightId: Long? = null, controller: ForceGraphController = remember { ForceGraphController() }, spacing: Float = 1f,
     hideNames: Boolean = false, matchIds: Set<Long>? = null, overrides: ForceOverrides = ForceOverrides(), pannable: Boolean = true,
-    onBackground: () -> Unit = {}, onTap: (ForceNode) -> Unit) {
+    circleNames: Map<Long, String> = emptyMap(), onBackground: () -> Unit = {}, onTap: (ForceNode) -> Unit) {
     // Sizes and forces follow how many people are drawn, with the Advanced sliders' changes on top.
     val params = remember(nodes.size, overrides) { overrides.applyTo(ForceParams.auto(nodes.size)) }
     // A new set of people (a filter change) continues from the last picture.
@@ -772,6 +792,10 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     // and its first-level neighbours.
     // Measured names, kept while the people and the theme stay the same.
     val labels = remember(nodes, labelColour) { HashMap<Long, androidx.compose.ui.text.TextLayoutResult>() }
+    val circleLabelLayouts = remember(circleNames, measurer, labelColour) { HashMap<Long, androidx.compose.ui.text.TextLayoutResult>() }
+    val namedMembers = remember(nodes, circleNames) {
+        nodes.indices.filter { nodes[it].group in circleNames }.groupBy { nodes[it].group }
+    }
     val prominent = remember(links, highlightId, matchIds) { matchIds ?: neighbourhood(links, highlightId) }
     val searching = matchIds != null
     controller.sim = sim
@@ -891,6 +915,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         }
         // Names fill in with zoom, the most connected first, on a soft halo so they read over links.
         val halo = surface.copy(alpha = 0.78f)
+        val occupied = if (circleLabelsEnabled(hideNames, scale) && namedMembers.isNotEmpty()) mutableListOf<Rect>() else null
         for (i in 0 until sim.n) {
             val node = sim.nodes[i]
             val big = node.id == pinnedId || (!searching && node.id == highlightId)
@@ -930,9 +955,39 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                 }
                 val tl = Offset(p.x - label.size.width / 2f, p.y + r + 3f)
                 val pad = 3f * density
-                drawRoundRect(halo.copy(alpha = halo.alpha * dim), Offset(tl.x - pad, tl.y - pad / 2), Size(label.size.width + 2 * pad, label.size.height + pad),
+                val labelBox = Rect(Offset(tl.x - pad, tl.y - pad / 2), Size(label.size.width + 2 * pad, label.size.height + pad))
+                occupied?.add(labelBox)
+                drawRoundRect(halo.copy(alpha = halo.alpha * dim), labelBox.topLeft, labelBox.size,
                     androidx.compose.ui.geometry.CornerRadius(label.size.height / 2f))
                 drawText(label, topLeft = tl, alpha = dim)
+            }
+        }
+        if (occupied != null) {
+            val margin = 6f * density
+            val viewport = Rect(margin, margin, size.width - margin, size.height - margin)
+            val anchors = namedMembers.mapNotNull { (id, members) ->
+                var sum = Offset.Zero
+                var count = 0
+                for (i in members) {
+                    val point = at(i)
+                    if (viewport.contains(point)) { sum += point; count++ }
+                }
+                if (count == 0) null else CircleLabelAnchor(id, sum / count.toFloat(), count)
+            }.sortedWith(compareByDescending<CircleLabelAnchor> { it.visibleMembers }.thenBy { it.id })
+            val pad = 4f * density
+            val swatch = 10f * density
+            // At most a screenful of labels. Count and circle ID keep their placement order stable.
+            for (a in anchors.take(24)) {
+                val text = circleLabelLayouts.getOrPut(a.id) {
+                    measurer.measure(circleNames.getValue(a.id), TextStyle(color = labelColour, fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, constraints = Constraints(maxWidth = (144f * density).roundToInt().coerceAtLeast(1)))
+                }
+                val labelSize = Size(text.size.width + 2 * pad + swatch, text.size.height + pad)
+                val box = placeCircleLabel(a.position, labelSize, viewport, occupied) ?: continue
+                occupied += box
+                drawRoundRect(surface.copy(alpha = 0.94f), box.topLeft, box.size, androidx.compose.ui.geometry.CornerRadius(box.height / 2f))
+                drawCircle(forceGroupColour(a.id), 2.5f * density, Offset(box.left + pad + 2.5f * density, box.center.y))
+                drawText(text, topLeft = box.topLeft + Offset(pad + swatch, pad / 2))
             }
         }
     }

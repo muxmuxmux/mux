@@ -1471,8 +1471,9 @@ Everything secondary is in the header's ⋮ menu, in groups separated by divider
 icon (see [Buttons](#buttons)); a group with no item shows nothing.
 
 1. **Pin** or **Unpin** (see [Pinning](#pinning)); **All activity** (see [All activity](#all-activity)).
-2. **Rename…**; **Merge with…** and, when the person has more than one identity row, **Split…**.
-   Both open the [Edit screen](#edit-screen), where merging and splitting happen.
+2. **Rename…** and **Merge with…**. **Merge with…** opens the [Edit screen](#edit-screen), where
+   identities can be linked or unlinked. On the user's own profile, it appears when there is more
+   than one identity row.
 3. **Mute** or **Unmute**, for every chat conversation of the person (none for a person reached only
    by email); **Snooze…**, with **Unsnooze** while a snooze is pending or **Clear** once it has
    come due; **Archive conversation** or **Unarchive conversation**. Archiving confirms that the
@@ -1614,13 +1615,13 @@ All activity is everything the person did or took part in, across 1:1s and group
 One **Edit** screen links and unlinks a contact's identities, and likewise a merged group's
 conversations. It replaces separate merge and split flows.
 
-- It opens from the contact profile's **Edit**, the group profile's **Edit**, and **Edit…** on a
-  hub row's long-press menu.
+- It opens from **Merge with…** on a contact profile, **Edit** on a group profile, and **Edit…**
+  on a hub row's long-press menu.
 - At the top, a pinned section **In this contact** (for a group: **In this group**) lists what is
   linked now: the person's identities, one row per account as in the contact profile, or the merged
   group's member conversations. Each is checked; unchecking one splits it off.
-- Below, a search field and a list of everything else: other persons (with their identities), or
-  other group threads. Checking an item merges it in.
+- Below, a search field lists other local people (with their identities) or other group threads.
+  Checking an item merges it in.
 - **Save** first shows a summary of the change, such as "Link 2, unlink 1", and applies it only after
   the user confirms. The change is written to the merge-op log as merges and splits (see
   [people.md](people.md#the-merge-op-log)): one merge of everything checked, then one split of what

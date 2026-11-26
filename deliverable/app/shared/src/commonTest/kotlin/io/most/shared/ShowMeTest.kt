@@ -77,8 +77,8 @@ class ShowMeTest {
         val plain = ForceSim(g.nodes, g.links)
         val (nodes, links) = withMe(g, Random(9))
         val s = ForceSim(nodes, links)
-        // The You node starts at the centre; the people's links keep their strengths and widths.
-        assertEquals(0f, s.x[s.meIndex]); assertEquals(0f, s.y[s.meIndex])
+        // The people's links keep their strengths and widths.
+        assertFalse(s.pinned(s.meIndex))
         assertEquals(-1, plain.meIndex)
         for (k in plain.linkA.indices) {
             assertEquals(plain.linkS[k], s.linkS[k]); assertEquals(plain.linkW[k], s.linkW[k])
@@ -87,21 +87,21 @@ class ShowMeTest {
         assertTrue((plain.linkA.size until s.linkA.size).all { s.linkMine[it] })
         assertEquals(MeScale * s.params.radius, s.radiusOf(s.meIndex))
         s.settle()
-        // Sticky to the centre, like a profile's person, and nobody overlaps it.
+        // Nobody overlaps the settled You node.
         val mx = s.x[s.meIndex]; val my = s.y[s.meIndex]
-        assertEquals(0f, mx); assertEquals(0f, my)
-        assertTrue(s.pinned(s.meIndex))
         for (i in 0 until s.n) if (i != s.meIndex) {
             val dx = s.x[i] - mx; val dy = s.y[i] - my
             assertTrue(sqrt(dx * dx + dy * dy) >= s.radiusOf(i) + s.radiusOf(s.meIndex) - 0.5f)
         }
-        // Draggable like anyone; let go, it springs back to the centre.
+        // It moves from its release position under the graph's normal forces.
         s.held = s.meIndex; s.heldX = 300f; s.heldY = -200f; s.reheat(); s.tick()
         assertEquals(300f, s.x[s.meIndex]); assertEquals(-200f, s.y[s.meIndex])
         s.held = -1; s.tick()
-        assertEquals(0f, s.x[s.meIndex]); assertEquals(0f, s.y[s.meIndex])
-        // A filter change keeps it at the centre.
-        assertEquals(0f, ForceSim(nodes, links.dropLast(3), from = s).x[s.meIndex])
+        assertTrue(s.x[s.meIndex] > 250f && s.y[s.meIndex] < -150f)
+        // It keeps its settled position when people or links change.
+        val filtered = ForceSim(nodes, links.dropLast(3), from = s)
+        assertEquals(s.x[s.meIndex], filtered.x[filtered.meIndex])
+        assertEquals(s.y[s.meIndex], filtered.y[filtered.meIndex])
     }
 
     @Test
@@ -177,7 +177,9 @@ class ShowMeTest {
         val sg = Shape(g.nodes.map { it.copy(id = it.id + shift) }, g.links.map { ForceLink(it.a + shift, it.b + shift, it.weight) },
             g.community.mapKeys { it.key + shift })
         val (nodes, links) = if (k == null) sg.nodes to sg.links else withMe(sg, Random(77 + start), shift)
-        val s = ForceSim(nodes, links, params = ForceParams.auto(sg.nodes.size).copy(meAttraction = k ?: MeAttraction))
+        // Reproduce the center-pinned calibration recorded in graph.md.
+        val s = ForceSim(nodes, links, pinnedId = nodes.firstOrNull { it.me }?.id,
+            params = ForceParams.auto(sg.nodes.size).copy(meAttraction = k ?: MeAttraction))
         var ticks = 0
         while (s.active && ticks < 3000) { s.tick(); ticks++ }
         fun d(i: Int, j: Int): Float { val dx = s.x[i] - s.x[j]; val dy = s.y[i] - s.y[j]; return sqrt(dx * dx + dy * dy) }

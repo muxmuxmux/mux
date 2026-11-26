@@ -70,7 +70,7 @@ class ProfileLayoutTest {
         assertTrue(ProfileAction.Unmute in items && ProfileAction.Mute !in items)
         assertTrue(ProfileAction.Unarchive in items && ProfileAction.Archive !in items)
         assertTrue(ProfileAction.Unsnooze in items && ProfileAction.ClearSnooze !in items)
-        assertTrue(ProfileAction.Split in items)
+        assertEquals(1, items.count { it == ProfileAction.Merge })
         assertFalse(ProfileAction.Share in items)
 
         val due = profileMenu(ProfileMenuState(reminder = ReminderInfo(dueTs = 100, firedTs = 120))).flatten()
@@ -90,6 +90,12 @@ class ProfileLayoutTest {
             listOf(listOf(ProfileAction.AllActivity), listOf(ProfileAction.Rename), listOf(ProfileAction.Copy)),
             profileMenu(ProfileMenuState(isSelf = true, hasThread = false, chats = 2, identityRows = 1)),
         )
+    }
+
+    @Test
+    fun ownProfileWithSeveralIdentitiesRetainsTheEditor() {
+        val menu = profileMenu(ProfileMenuState(isSelf = true, hasThread = false, identityRows = 2))
+        assertEquals(listOf(ProfileAction.Rename, ProfileAction.Merge), menu[1])
     }
 
     @Test

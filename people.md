@@ -382,10 +382,9 @@ directory's **Add to…**; to merge any contacts without starting from
 one, select them in the [People directory](views.md#people-directory) and tap **Merge**. Starting
 from a person, the [Edit screen](views.md#edit-screen) does both merging and splitting.
 
-- A search field finds persons and identities across all networks by name, phone, email or handle,
-  including directory identities and live network results (see
-  [directory.md](directory.md#people-search)). A live result is stored as an identity before it is
-  merged.
+- A search field finds existing local people by name, phone, email or handle, including identities
+  from synced directories and imported contacts (see [directory.md](directory.md#people-search)).
+  Cached search or lookup results alone do not qualify. Each person appears once.
 - The user selects several results and merges them into one person.
 - Opened from a person, the person is preselected, so the screen adds contacts to that person.
 
@@ -433,7 +432,7 @@ always manual: a card only proposes.
 ### Editing a person
 
 From the contact profile, the [Edit screen](views.md#edit-screen) shows all of the person's
-identities checked, and everything else by search. In one save the user can:
+identities checked, and searches the same local people as Merge contacts. In one save the user can:
 
 - uncheck identities to split them off, which become a person of their own,
 - check identities or persons to merge them in.

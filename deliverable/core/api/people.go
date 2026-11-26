@@ -520,13 +520,19 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 			Limit int    `json:"limit"`
 			// Contacts leaves out Marketplace buyers and sellers (views.md "New conversation").
 			Contacts bool `json:"contacts"`
+			// ForMerge considers only local identities with evidence beyond a cached search or lookup.
+			ForMerge bool `json:"for_merge"`
 			// ProfileID keeps the persons with a conversation in the profile (views.md).
 			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		res, err := c.people.Search(ctx, p.Query, p.Limit)
+		search := c.people.Search
+		if p.ForMerge {
+			search = c.people.SearchForMerge
+		}
+		res, err := search(ctx, p.Query, p.Limit)
 		if err == nil && p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
 			var persons map[int64]bool
 			if _, persons, err = c.Store.ProfileScope(ctx, p.ProfileID); err == nil {

@@ -14,7 +14,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +25,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,9 +48,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.Serializable
@@ -74,6 +84,10 @@ data class GraphNetworkLink(val a: Long = 0, val b: Long = 0, val weight: Double
 
 @Serializable
 data class GraphNetworkCircle(val id: Long = 0, val name: String = "", val count: Int = 0)
+
+/** Actual circle names, excluding the synthetic group of people with no links. */
+internal fun graphCircleNames(circles: List<GraphNetworkCircle>): Map<Long, String> =
+    circles.filter { it.id > 0 && it.name.isNotBlank() }.associate { it.id to it.name }
 
 /** The user, for Show me (graph.md "Show me"): the self person to draw and their links to the people sent (a is the user). */
 @Serializable
@@ -244,6 +258,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     val shown = remember(n, people) { applyNetworkFilters(n, people) }
                     val minimum = filters.minStrength ?: 0
                     val (nodes, links) = remember(shown, showMe, minimum) { forceDataOf(shown, showMe, minimum) }
+                    val circleNames = remember(shown.circles) { graphCircleNames(shown.circles) }
                     val picked = nodes.firstOrNull { it.id == pickedId }
                     var warningDismissed by remember(people, shown.total, shown.nodes.size) { mutableStateOf(false) }
                     // As the user types, only the people whose name matches stay prominent.
@@ -251,7 +266,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                         ForceGraphView(api, nodes, links, Modifier.fillMaxSize(), highlightId = picked?.id, controller = controller,
                             spacing = filters.spacing, hideNames = shareState.namesHidden, matchIds = matches, overrides = overrides,
-                            onBackground = { pickedId = null }) { pickedId = it.id }
+                            circleNames = circleNames, onBackground = { pickedId = null }) { pickedId = it.id }
                     }
                     if (searchOpen && !shareState.framing) {
                         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)
@@ -281,8 +296,9 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     val clearEnd = with(density) { panel.insetEndPx.toDp() }
                     controller.insetBottom = panel.insetBottomPx
                     controller.insetEnd = panel.insetEndPx
+                    val waitingForUnlinked = filters.wantsUnlinked && withUnlinked == null
+                    val showWarning = !searchOpen && !waitingForUnlinked && shown.total > shown.nodes.size && !warningDismissed
                     if (!searchOpen && !shareState.framing) {
-                        val waitingForUnlinked = filters.wantsUnlinked && withUnlinked == null
                         when {
                             waitingForUnlinked -> Text(
                                 if (unlinkedFailed) "Couldn't load people with no links." else "Loading people with no links…",
@@ -291,18 +307,6 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                                 if (n.nodes.isEmpty()) "No connections yet: people appear here once they share groups, emails or meetings."
                                 else "No people match these filters.",
                                 modifier = Modifier.align(Alignment.TopStart).padding(end = clearEnd).padding(16.dp))
-                            shown.total > shown.nodes.size && !warningDismissed -> Column(
-                                Modifier.align(Alignment.TopStart).padding(end = clearEnd).padding(12.dp)
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Text("Showing ${shown.nodes.size} of ${shown.total} eligible people",
-                                    style = MaterialTheme.typography.bodySmall)
-                                Row {
-                                    TextButton(onClick = { warningDismissed = true }) { Text("Dismiss") }
-                                    TextButton(onClick = { filters = filters.copy(maxPeople = Int.MAX_VALUE) }) { Text("Show all") }
-                                }
-                            }
                         }
                     }
                     if (!shareState.framing) Column(Modifier.align(Alignment.BottomEnd).padding(end = clearEnd, bottom = clearBottom).padding(12.dp),
@@ -315,21 +319,36 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                         MapControlButton("Share", enabled = true, onClick = { searchOpen = false; searchText = ""; shareState.start() }) { Icon(MenuGlyphs.Share, null, Modifier.size(22.dp)) }
                         MapControlButton("Fit all", enabled = true, onClick = { controller.fitAll() }) { Icon(FitGlyph, null, Modifier.size(22.dp)) }
                     }
-                    picked?.takeIf { !shareState.framing }?.let { p ->
-                        val linked = remember(p, links) { links.count { it.a == p.id || it.b == p.id } }
-                        Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(end = clearEnd, bottom = clearBottom)
-                            .padding(start = 12.dp, end = 72.dp, bottom = 12.dp)
-                            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)).padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(p.name, "", p.avatar, api, size = 40)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(if (p.me) "You" else p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(if (linked == 1) "1 connection here" else "$linked connections here",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!shareState.framing && (showWarning || picked != null)) Column(
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .padding(end = clearEnd, bottom = clearBottom + 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (showWarning) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            // Reserve room for the zoom controls on both edges when the viewport fits it.
+                            val start = if (maxWidth >= 328.dp) 72.dp else 12.dp
+                            GraphLimitWarning(
+                                shown = shown.nodes.size, eligible = shown.total,
+                                modifier = Modifier.align(Alignment.Center).padding(start = start, end = 72.dp),
+                                onDismiss = { warningDismissed = true },
+                                onShowAll = { filters = filters.copy(maxPeople = Int.MAX_VALUE) },
+                            )
+                        }
+                        picked?.let { p ->
+                            val linked = remember(p, links) { links.count { it.a == p.id || it.b == p.id } }
+                            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 72.dp)
+                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)).padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Avatar(p.name, "", p.avatar, api, size = 40)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(if (p.me) "You" else p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(if (linked == 1) "1 connection here" else "$linked connections here",
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick = { onOpenProfile(p.id) }) { Text("Open profile") }
+                                IconButton(onClick = { pickedId = null }) { Icon(Glyphs.Close, contentDescription = "Close", modifier = Modifier.size(20.dp)) }
                             }
-                            TextButton(onClick = { onOpenProfile(p.id) }) { Text("Open profile") }
-                            IconButton(onClick = { pickedId = null }) { Icon(Glyphs.Close, contentDescription = "Close", modifier = Modifier.size(20.dp)) }
                         }
                     }
                     if (panel.open && !shareState.framing) NetworkFilterPanel(n, filters, panel, onChange = { filters = it },
@@ -342,6 +361,31 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.TopCenter).padding(48.dp)) }
+        }
+    }
+}
+
+/** The Graph's inline cap warning. Its buttons leave the graph interactive around the card. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GraphLimitWarning(shown: Int, eligible: Int, modifier: Modifier, onDismiss: () -> Unit, onShowAll: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val amber = Color(liveColor(LiveTone.Delay))
+    val dark = colors.surface.luminance() < 0.5f
+    val background = lerp(colors.surface, amber, if (dark) 0.24f else 0.13f)
+    val icon = lerp(amber, colors.onSurface, if (dark) 0.55f else 0.35f)
+    val buttonColors = ButtonDefaults.textButtonColors(contentColor = colors.onSurface)
+    Column(modifier.widthIn(max = 280.dp).background(background, RoundedCornerShape(12.dp))
+        .padding(horizontal = 12.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(MenuGlyphs.Warning, contentDescription = null, tint = icon, modifier = Modifier.size(16.dp))
+            Text("Showing $shown of $eligible eligible people", color = colors.onSurface,
+                style = MaterialTheme.typography.bodySmall)
+        }
+        FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDismiss, colors = buttonColors) { Text("Dismiss") }
+            TextButton(onClick = onShowAll, colors = buttonColors) { Text("Show all") }
         }
     }
 }

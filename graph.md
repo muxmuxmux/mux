@@ -822,15 +822,17 @@ picture, for fun and for seeing one's circles at a glance.
 
 - **What is on it.** People with a positive-strength link, including strengths below 1, qualify
   by default. The picture starts with up to 300 of the most connected people and the links among
-  them. When the cap hides people, a floating notice shows how many of the eligible people are
-  drawn after the current filters. **Dismiss** hides the notice. **Show all** removes the cap for
-  this view. A person is their picture in a ring of their circle's
+  them. When the cap hides people, a subdued yellow warning with a triangle floats at the bottom
+  center of the available graph. It shows how many of the eligible people are drawn after the
+  current filters. **Dismiss** hides the warning. **Show all** removes the cap for this view.
+  A person is their picture in a ring of their circle's
   colour, sized by [Sizing](#sizing): the more connected are up to 1.3 times larger, a selected
   person 1.5 times; a person with no picture shows their initial. Links within a circle take the circle's colour, links across
-  circles are faint grey, and a stronger link is thicker. **Names** show under people as the user
-  zooms in, the most connected first (from a zoom of 0.45) and everyone's by a zoom of 0.8, on a
-  soft halo in the surface colour so they stay legible over links. There is no caption over the
-  picture.
+  circles are faint grey, and a stronger link is thicker. Zoomed out, names sit near the visible
+  circles, using each circle's existing name and colour. Labels avoid covering one another and
+  yield when space is tight. As the user zooms in, names show under people, the most connected
+  first (from a zoom of 0.45) and everyone's by a zoom of 0.8. A soft halo keeps names legible
+  over links.
 - **The colours are circles**, not networks: each colour is one circle, a group of people found
   from how they are linked (see [Circles](#circles)). The filter panel says so and lists every
   circle's colour, name and size, each a filter; nothing over the picture labels the colours.
@@ -904,9 +906,8 @@ picture, for fun and for seeing one's circles at a glance.
     **Minimum link strength** slider hides the user's weaker links as it does other links, and the
     **Connection strength** slider shapes them too, by their rank among the user's links only (so
     the links between people keep their own ranks). They are drawn fainter than other links;
-  - the node is **sticky to the centre**, as the person is on a profile's graph (see
-    [Connections](#connections) on the profile): it sits pinned at the centre, can be dragged, and
-    springs back to the centre when let go; a filter change leaves it there;
+  - the node moves with the graph's forces and can be dragged like any other node. It keeps its
+    position when the filters change, then settles with the rest of the graph;
   - since it is linked to almost everyone, its links pull with 0.3 of a link's usual stiffness,
     so the circles around it stay apart instead of collapsing onto it. Tapping it selects it like a
     person; its card opens the user's own profile.
@@ -997,8 +998,9 @@ The Graph page and the Map each have **Share**. It opens a **framing mode** over
   frame's top left corner shows that this area is the picture.
 - There is no text over the framing mode.
 - **Floating controls** at the bottom: **Names**, a chip with a check mark while names show and
-  none when they are hidden (people's names on the Graph page, place names on the Map, applied live
-  while framing; names show by default, and the choice is kept while the page is open), **Cancel** (also the system
+  none when they are hidden (circle and person names on the Graph page, place names on the Map,
+  applied live while framing; names show by default, and the choice is kept while the page is open),
+  **Cancel** (also the system
   Back) and **Share**. The page's usual floating controls hide while framing.
 - **Share** renders exactly the framed area, drawn again at up to twice the screen's resolution
   (at most 2,048 pixels on its longer side, never below the screen's own), adds the branding and opens the phone's share sheet. The image is written to one cache file, overwritten

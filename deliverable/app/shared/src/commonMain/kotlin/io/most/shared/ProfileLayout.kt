@@ -92,7 +92,7 @@ fun noChatsLine(name: String): String = "No chats with ${name.substringBefore(' 
 /** An item of the profile's ⋮ menu (views.md "Profile menu"). */
 enum class ProfileAction(val label: String) {
     Pin("Pin"), Unpin("Unpin"), AllActivity("All activity"),
-    Rename("Rename…"), Merge("Merge with…"), Split("Split…"),
+    Rename("Rename…"), Merge("Merge with…"),
     Mute("Mute"), Unmute("Unmute"), Snooze("Snooze…"), Unsnooze("Unsnooze"), ClearSnooze("Clear"),
     Archive("Archive conversation"), Unarchive("Unarchive conversation"),
     Labels("Labels…"), Translation("Translation"), RemoteImages("Remote images"),
@@ -133,8 +133,7 @@ fun profileMenu(s: ProfileMenuState): List<List<ProfileAction>> {
         },
         buildList {
             add(ProfileAction.Rename)
-            if (!s.isSelf) add(ProfileAction.Merge)
-            if (s.identityRows > 1) add(ProfileAction.Split)
+            if (!s.isSelf || s.identityRows > 1) add(ProfileAction.Merge)
         },
         buildList {
             if (thread && s.chats > 0) add(if (s.muted) ProfileAction.Unmute else ProfileAction.Mute)
@@ -171,7 +170,6 @@ fun profileActionIcon(a: ProfileAction): ImageVector = when (a) {
     ProfileAction.AllActivity -> Glyphs.Layers
     ProfileAction.Rename -> MenuGlyphs.Edit
     ProfileAction.Merge -> MenuGlyphs.Merge
-    ProfileAction.Split -> SplitGlyph
     ProfileAction.Mute -> Glyphs.BellOff
     ProfileAction.Unmute -> MenuGlyphs.Bell
     ProfileAction.Snooze -> Glyphs.Snooze
@@ -185,16 +183,6 @@ fun profileActionIcon(a: ProfileAction): ImageVector = when (a) {
     ProfileAction.FromAccounts -> Glyphs.Contact
     ProfileAction.Share -> MenuGlyphs.Share
     ProfileAction.Copy -> MenuGlyphs.Copy
-}
-
-/** Split: one line parting into two, the Merge glyph upside down. */
-private val SplitGlyph: ImageVector = glyph("split") {
-    stroked(1.8f) {
-        moveTo(12f, 3.5f); lineTo(12f, 8.5f); curveTo(12f, 12.5f, 6f, 12.5f, 6f, 16.5f); lineTo(6f, 20.5f)
-        moveTo(12f, 8.5f); curveTo(12f, 12.5f, 18f, 12.5f, 18f, 16.5f); lineTo(18f, 20.5f)
-        moveTo(3.5f, 18f); lineTo(6f, 20.8f); lineTo(8.5f, 18f)
-        moveTo(15.5f, 18f); lineTo(18f, 20.8f); lineTo(20.5f, 18f)
-    }
 }
 
 /**
