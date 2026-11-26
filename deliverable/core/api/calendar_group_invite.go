@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/mail"
 	"slices"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/people"
 	"most/core/store"
 )
 
@@ -117,7 +119,7 @@ func (c *Core) calendarGroupInviteCandidates(p calendarGroupInviteParams) (*cale
 			return nil, errors.New("the selected profile is unavailable")
 		}
 	}
-	chats, people, err := c.Store.ProfileScope(ctx, p.ProfileID)
+	chats, scopedPeople, err := c.Store.ProfileScope(ctx, p.ProfileID)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +178,7 @@ func (c *Core) calendarGroupInviteCandidates(p calendarGroupInviteParams) (*cale
 		if member.Self || member.selfLinked {
 			continue
 		}
-		if member.Person == 0 || !people[member.Person] {
+		if member.Person == 0 || !scopedPeople[member.Person] {
 			result.UnresolvedCount++
 			result.Incomplete = true
 			continue
@@ -195,6 +197,12 @@ func (c *Core) calendarGroupInviteCandidates(p calendarGroupInviteParams) (*cale
 			PersonID: member.Person, Emails: []string{}, Routes: []calendarInviteRoute{}}
 		if row.Name == "" {
 			row.Name = "Unknown member"
+		}
+		if personSeats[member.Person] == 1 {
+			row.Emails, err = c.calendarDeviceContactEmails(member.Person)
+			if err != nil {
+				return nil, err
+			}
 		}
 		for _, conv := range convs {
 			if !visible(conv) || (conv.Kind != "dm" && conv.Kind != "email_thread") {
@@ -250,6 +258,35 @@ func (c *Core) calendarGroupInviteCandidates(p calendarGroupInviteParams) (*cale
 		return strings.Compare(a.Key, b.Key)
 	})
 	return result, nil
+}
+
+// Select only addresses saved in device contacts. Generic person email keys can also
+// originate in mail or inferred identity data.
+func (c *Core) calendarDeviceContactEmails(personID int64) ([]string, error) {
+	rows, err := c.Store.DB.QueryContext(c.ctx, `
+		SELECT DISTINCT k.value FROM most_person_identity pi
+		JOIN most_identity i ON i.id = pi.identity_id
+		JOIN most_identity_key k ON k.identity_id = i.id AND k.type = 'email'
+		WHERE pi.person_id = ? AND i.network IN ('androidcontacts', 'maccontacts')
+		AND NOT EXISTS (SELECT 1 FROM most_person_identity other
+			WHERE other.identity_id = i.id AND other.person_id <> pi.person_id)`, personID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	addresses := []string{}
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			return nil, err
+		}
+		address := people.NormalizeEmail(value)
+		parsed, err := mail.ParseAddress(address)
+		if err == nil && parsed.Address == address && !people.IsGitHubSystemAddress(address) && !slices.Contains(addresses, address) {
+			addresses = append(addresses, address)
+		}
+	}
+	return addresses, rows.Err()
 }
 
 func calendarRosterHasExactPeer(roster *groupRoster, native string, personID int64) bool {

@@ -113,7 +113,8 @@ It also offers the actions the hub, person view and merge screens need:
   `calendar.group_invite_candidates` takes a canonical group ID and the active profile ID.
   When several group rooms are visible, it returns room choices and requires an exact room ID.
   It reads locally saved joined members of that room and returns stable provider seats,
-  an unresolved count, and exact eligible existing direct chats and verified email choices.
+  an unresolved count, and exact eligible existing direct chats and verified email choices. A uniquely linked visible
+  member can also use addresses saved in device contacts without any prior mail thread.
   It excludes self and departed members and counts hidden or unidentified seats without returning
   their details. Distinct provider seats stay separate even when linked
   to the same contact. The lookup neither writes an event nor sends anything.
