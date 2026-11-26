@@ -698,6 +698,20 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		}
 		return map[string]any{"always_remote": always}, true, nil
 
+	case "email.display":
+		p, err := parse[struct {
+			ItemID int64 `json:"item_id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		display, err := c.emailDisplayFor(p.ItemID)
+		return display, true, err
+
+	case "email.report.options", "email.report.apply":
+		result, err := c.handleEmailReport(method, params)
+		return result, true, err
+
 	case "email.action":
 		// Sent only on the user's tap (email.md, Actions).
 		p, err := parse[struct {

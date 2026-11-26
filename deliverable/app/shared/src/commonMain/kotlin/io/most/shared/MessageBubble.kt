@@ -141,16 +141,18 @@ fun MessageRow(
     api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: TimeReveal, actions: MessageActions,
     /** The album this message starts (views.md "Albums"): drawn as a stack, with all its reactions. */
     album: Album? = null,
-    /** The message's network and account label, shown in the swipe-left reveal (not on the bubble). */
     network: String? = null,
     account: String? = null,
+    showSource: Boolean = false,
+    onOpenSource: (() -> Unit)? = null,
 ) {
     val mine = item.fromMe
-    RevealRow(reveal, item.ts, network, account) {
+    RevealRow(reveal, item.ts, network.takeUnless { showSource }, account) {
         Column(
             Modifier.fillMaxWidth(),
             horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
         ) {
+            if (showSource) InlineMessageNetwork(network.orEmpty(), account, onOpenSource)
             val startsRun = older == null || older.fromMe || older.kind == "email" || older.senderIdentityId != item.senderIdentityId
             if (isGroup && !mine && startsRun && item.senderName.isNotBlank()) {
                 val sender = item.senderIdentityId

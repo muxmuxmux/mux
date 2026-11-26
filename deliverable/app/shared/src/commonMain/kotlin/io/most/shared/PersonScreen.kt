@@ -98,6 +98,7 @@ fun PersonScreen(
     val draftParts = SubjectDraft(rememberDraft(api, threadId = "p:$personId"))
     var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
     var emailReply by remember { mutableStateOf<EmailReplyTarget?>(null) }
+    var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     // A Reply or Reply all writes into the email thread's own draft, which syncs with Gmail (email.md).
     val replyDraft = emailReply?.let { r -> key(r.conversationId) { rememberDraft(api, conversationId = r.conversationId) } }
     val composerText = ComposerText(draftParts, replyDraft)
@@ -325,9 +326,7 @@ fun PersonScreen(
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
                 val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
-                val networkChanges = networkChangeIds(entries.mapNotNull { en ->
-                    en.item?.let { NetworkRun(it.id, en.network, it.accountId, chat = it.kind == "message" && !albums.hides(it)) }
-                })
+                val showSources = showTimelineSources(shownChannels.map { it.id }, entries)
                 // Graph's moments newer than the last message sit just above the composer (graph.md "Moments in threads").
                 val newestTs = reversed.firstOrNull()?.item?.ts ?: 0L
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
@@ -345,11 +344,12 @@ fun PersonScreen(
                     if (albums.hides(item)) return@items
                     val channel = p?.channels?.firstOrNull { it.id == item.conversationId }
                     val onBadge = { onOpenConversation(item.conversationId, channel?.title ?: "") }
+                    val sourceNetwork = e.network.ifBlank { item.accountId.substringBefore(':') }
+                    val sourceAccount = accountLabel(LocalAccounts.current, item.accountId)
+                    val openSource = onBadge.takeIf { item.conversationId > 0 }
                     // The unread divider sits above the first unread message (views.md).
                     Column {
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
-                    // Where the network changes, a quiet "on WhatsApp" line (views.md "Bubbles").
-                    if (item.id in networkChanges) NetworkDivider(networkDividerLabel(LocalAccounts.current, e.network, item.accountId), onBadge)
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
                         val system = item.systemLine()
@@ -362,17 +362,23 @@ fun PersonScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = {}),
-                                network = e.network, account = accountLabel(LocalAccounts.current, item.accountId))
+                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource)
                         } else if (item.kind == "email") {
                             // Reply and Reply all put the composer in email reply mode (views.md).
                             CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
-                                EmailBubble(api, item, reveal, channel?.title.orEmpty(), images = emailImages)
+                                EmailBubble(api, item, reveal, channel?.title.orEmpty(), images = emailImages,
+                                    onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource)
                             }
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
-                        } else RevealRow(reveal, item.ts, e.network, accountLabel(LocalAccounts.current, item.accountId)) { PersonBubble(api, item) }
+                        } else RevealRow(reveal, item.ts, sourceNetwork.takeUnless { showSources }, sourceAccount) {
+                            Column {
+                                if (showSources) InlineMessageNetwork(sourceNetwork, sourceAccount, openSource)
+                                PersonBubble(api, item)
+                            }
+                        }
                     }
                     if (i > 0) MomentLines(api, momentsBetween(moments, item.ts, reversed[i - 1].item?.ts))
                     }
@@ -497,6 +503,7 @@ fun PersonScreen(
         }
     }
     }
+    emailReport?.let { target -> EmailReportDialog(api, target, onDismiss = { emailReport = null }) }
 }
 
 @Composable

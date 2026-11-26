@@ -130,6 +130,27 @@ effect in `most` at once and is applied to Gmail over IMAP, queued until the con
 - Marking a thread unread returns to the previous screen, so opening the thread does not mark it read
   again.
 
+### Report an email
+
+Each email bubble and its full-screen reader offer **Report**. The popup checks the selected
+message and its receiving account. The choices start unchecked. **Apply** runs only the selected
+actions and reports their outcomes separately.
+
+- **Unsubscribe** is offered when the selected email's cached headers pass the authentication
+  gate and provide a trusted unsubscribe method. The popup describes an email sent from the
+  receiving account or a browser page the user needs to finish. The action uses the selected
+  email's method. The thread menu still offers the sender's usual Unsubscribe flow.
+- **Mute this thread in most** silences future alerts in this thread on this device. Mail still
+  arrives. The action creates no rule for other messages from the sender.
+- **Archive this email** appears for a message in an active Inbox with a verified archive route.
+  Gmail removes its Inbox label. Outlook uses its existing IMAP Archive folder, retaining the
+  local message. **Report spam** moves a Gmail message to Spam. It requires the account's Spam
+  mailbox and server support for IMAP UID MOVE. Outlook Junk is outside the popup's supported
+  routes. IMAP and POP3 accounts keep their receive-only provider access.
+- Selecting both Archive and Report spam issues one move to Spam. The core verifies the exact
+  account and mailbox UID before changing it. A confirmed action is kept when another action
+  fails. An unconfirmed external action is shown separately so the user can check its outcome.
+
 ### Login
 
 An account logs in through the generic login UI (see [login-and-health.md](login-and-health.md))
@@ -352,6 +373,10 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   HTML tags count as markup: plain text keeps its angle brackets, and `<https://…>` links and
   `<name@host>` addresses lose only their brackets. Stored summaries that still hold markup or
   bracketed links are cleaned once when the core starts.
+- The email header shows the stored sender name and address, the subject, and CC addresses when
+  present. BCC appears only for the user's own outgoing mail when its exact cached message
+  headers retain the BCC list. An email without that stored evidence omits BCC. See
+  [views.md](views.md#bubbles) for the header layout.
 - **Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an
   email_reply_parser port (`Teamwork/mailstrip`). URLs in the text are links.
 - **HTML emails** render in the same bubble as the subject, through the platform's web engine.

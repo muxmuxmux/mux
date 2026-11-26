@@ -90,6 +90,7 @@ fun GroupScreen(
     var sending by remember { mutableStateOf(false) }
     var draft by rememberDraft(api, threadId = "c:$conversationId")
     var error by remember { mutableStateOf<String?>(null) }
+    var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     // The rows' keys, so jumps find a row by key, never by counting positions.
@@ -212,6 +213,8 @@ fun GroupScreen(
         )
     }, snackbarHost = { androidx.compose.material3.SnackbarHost(pendingSends.snackbar) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            val emailImages = rememberRemoteImages("group:$conversationId")
+            EmailImagesBanner(api, emailImages)
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${g?.title?.ifBlank { null } ?: "this group"}",
                     onClose = { searchOpen = false; searchQuery = "" })
@@ -241,9 +244,8 @@ fun GroupScreen(
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
                 val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
-                val networkChanges = networkChangeIds(entries.mapNotNull { en ->
-                    en.item?.let { NetworkRun(it.id, en.network, it.accountId, chat = it.kind == "message" && !albums.hides(it)) }
-                })
+                val shownGroupChannels = g?.conversations.orEmpty().filter { nets.isEmpty() || it.network in nets }
+                val showSources = showTimelineSources(shownGroupChannels.map { it.id }, entries)
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
                     val convs = g?.conversations.orEmpty()
                     PendingSendBubbles(pendingSends, convs.associate { it.id to it.network }) { m ->
@@ -257,12 +259,13 @@ fun GroupScreen(
                     val item = e.item ?: return@items
                     if (albums.hides(item)) return@items
                     val onBadge = { onOpenConversation(item.conversationId, "") }
+                    val sourceNetwork = e.network.ifBlank { item.accountId.substringBefore(':') }
+                    val sourceAccount = accountLabel(LocalAccounts.current, item.accountId)
+                    val openSource = onBadge.takeIf { item.conversationId > 0 }
                     val onSender = { ident: Long -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } }; Unit }
                     // The unread divider sits above the first unread message (views.md).
                     Column {
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
-                    // Where the network changes, a quiet "on WhatsApp" line (views.md "Bubbles").
-                    if (item.id in networkChanges) NetworkDivider(networkDividerLabel(LocalAccounts.current, e.network, item.accountId), onBadge)
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
                         val system = item.systemLine()
@@ -275,13 +278,19 @@ fun GroupScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = onSender),
-                                network = e.network, account = accountLabel(LocalAccounts.current, item.accountId))
+                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource)
+                        } else if (item.kind == "email") {
+                            EmailBubble(api, item, reveal, images = emailImages,
+                                onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource)
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
-                        } else RevealRow(reveal, item.ts, e.network, accountLabel(LocalAccounts.current, item.accountId)) {
-                            GroupBubble(api, item, onSender = onSender)
+                        } else RevealRow(reveal, item.ts, sourceNetwork.takeUnless { showSources }, sourceAccount) {
+                            Column {
+                                if (showSources) InlineMessageNetwork(sourceNetwork, sourceAccount, openSource)
+                                GroupBubble(api, item, onSender = onSender)
+                            }
                         }
                     }
                     }
@@ -340,6 +349,7 @@ fun GroupScreen(
         }
     }
     }
+    emailReport?.let { target -> EmailReportDialog(api, target, onDismiss = { emailReport = null }) }
 }
 
 @Composable
