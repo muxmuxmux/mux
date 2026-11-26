@@ -1,0 +1,460 @@
+package io.most.shared
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private const val BlastPageSize = 50
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BlastScreen(
+    api: Api,
+    blastId: Long,
+    firstItemId: Long,
+    onBack: () -> Unit,
+    onEdit: () -> Unit,
+    onOpenSource: (Long, String, BlastReply?) -> Unit,
+) {
+    var group by remember(blastId) { mutableStateOf<BlastGroup?>(null) }
+    var entries by remember(blastId) { mutableStateOf(emptyList<BlastEntry>()) }
+    var older by remember(blastId) { mutableStateOf(emptyList<BlastEntry>()) }
+    var hasOlder by remember(blastId) { mutableStateOf(true) }
+    var loadingOlder by remember { mutableStateOf(false) }
+    var draft by rememberSaveable(blastId, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    var review by remember(blastId) { mutableStateOf<BlastPreview?>(null) }
+    var availableTokens by remember(blastId) { mutableStateOf(emptyList<String>()) }
+    var templates by remember { mutableStateOf(emptyList<BlastTemplate>()) }
+    var previewing by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf(false) }
+    var reviewError by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableStateOf<Broadcast?>(null) }
+    var retrying by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val listState = rememberLazyListState()
+    val reveal = rememberTimeReveal()
+    val refresh = remember(blastId) { Channel<Unit>(Channel.CONFLATED) }
+
+    DisposableEffect(blastId) {
+        UiState.visibleBlastId = blastId
+        onDispose { if (UiState.visibleBlastId == blastId) UiState.visibleBlastId = null }
+    }
+
+    LaunchedEffect(api, blastId) {
+        launch { UiState.resumed.collect { resumed -> if (resumed) refresh.trySend(Unit) } }
+        launch {
+            api.client.events.collect { event ->
+                val id = event.long("id")
+                if (event.type() in setOf("core.ready", "account.changed") ||
+                    (event.type() == "blast.changed" && (id == null || id == blastId))
+                ) refresh.trySend(Unit)
+            }
+        }
+        refresh.trySend(Unit)
+        for (ignored in refresh) {
+            try {
+                val detail = api.blast(blastId)
+                group = detail
+                val latest = api.blastTimeline(blastId, limit = BlastPageSize)
+                val first = latest.firstOrNull()?.ts
+                if (first != null && older.isNotEmpty()) {
+                    // Keep the rows between the part already loaded and the new latest page.
+                    older = (older + entries).filter { it.ts < first }.distinctBy { it.key }
+                }
+                entries = latest
+                if (UiState.resumed.value && UiState.visibleBlastId == blastId && detail.unseen > 0) api.readBlast(blastId)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = e.message
+            }
+            delay(250)
+        }
+    }
+    LaunchedEffect(api, blastId, group?.members) {
+        if (group == null) return@LaunchedEffect
+        try {
+            val options = api.previewBlast(blastId, "")
+            availableTokens = options.availableTokens
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            availableTokens = emptyList()
+        }
+    }
+    LaunchedEffect(api) {
+        try {
+            templates = api.blastTemplates()
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+        }
+    }
+
+    val timeline = (entries.asReversed() + older.asReversed()).distinctBy { it.key }.sortedByDescending { it.ts }
+    var jumped by rememberSaveable(blastId, firstItemId) { mutableStateOf(false) }
+    LaunchedEffect(firstItemId, timeline) {
+        if (firstItemId == 0L || jumped) return@LaunchedEffect
+        val row = timeline.indexOfFirst { it.item?.id == firstItemId }
+        if (row >= 0) {
+            listState.scrollToItem(row)
+            jumped = true
+        }
+    }
+
+    fun preview() {
+        if (previewing || draft.text.isBlank() || group == null) return
+        val text = draft.text
+        focus.clearFocus()
+        previewing = true
+        scope.launch {
+            try {
+                review = api.previewBlast(blastId, text)
+                reviewError = null
+                error = null
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = e.message
+            } finally {
+                previewing = false
+            }
+        }
+    }
+
+    fun retryFailures(broadcast: Broadcast) {
+        if (retrying) return
+        retrying = true
+        scope.launch {
+            try {
+                api.retryBlast(blastId, broadcast.id)
+                retry = null
+                refresh.trySend(Unit)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = e.message
+                retry = null
+            } finally {
+                retrying = false
+            }
+        }
+    }
+
+    Scaffold(topBar = {
+        TopAppBar(
+            title = {
+                val blast = group
+                Row(
+                    Modifier.clickable(enabled = blast != null && !previewing, onClickLabel = "Edit audience", onClick = onEdit),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BlastAvatar(34)
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(blast?.name ?: "Blast", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (blast != null) Text("Blast · ${blast.members.size} recipients", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            },
+            navigationIcon = { BackIconButton(onBack) },
+        )
+    }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            error?.let { message ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { error = null; refresh.trySend(Unit) }) { Text("Reload") }
+                }
+            }
+            LazyColumn(
+                state = listState,
+                reverseLayout = true,
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp).swipeToRevealTimes(reveal),
+                contentPadding = PaddingValues(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(timeline, key = { it.key }) { entry ->
+                    entry.broadcast?.let { broadcast ->
+                        BlastSendBubble(broadcast, reveal, onRetry = { retry = broadcast }, onOpenSource = onOpenSource)
+                    }
+                    entry.item?.let { item ->
+                        BlastIncomingBubble(
+                            api, entry, item, reveal, highlighted = item.id == firstItemId, onOpenSource = onOpenSource,
+                            onQuote = {
+                                val target = entry.quotedBroadcastId?.let { id -> timeline.indexOfFirst { it.broadcast?.id == id } } ?: -1
+                                if (target >= 0) scope.launch { listState.animateScrollToItem(target) }
+                            },
+                        )
+                    }
+                }
+                val oldest = timeline.lastOrNull()
+                if (oldest != null && hasOlder && (entries.size >= BlastPageSize || older.isNotEmpty())) {
+                    item(key = "older") {
+                        TextButton(
+                            enabled = !loadingOlder,
+                            onClick = {
+                                loadingOlder = true
+                                scope.launch {
+                                    try {
+                                        val page = api.blastTimeline(blastId, beforeTs = oldest.ts, limit = BlastPageSize)
+                                        older = (older + page).distinctBy { it.key }
+                                        hasOlder = page.size >= BlastPageSize
+                                    } catch (e: Exception) {
+                                        e.rethrowCancellation()
+                                        error = e.message
+                                    } finally {
+                                        loadingOlder = false
+                                    }
+                                }
+                            },
+                        ) { Text(if (loadingOlder) "Loading…" else "Older messages") }
+                    }
+                }
+                if (timeline.isEmpty() && group != null && error == null) {
+                    item { Text("No messages yet.", modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
+            if (group != null) {
+                BlastComposer(
+                    api, draft, { draft = it }, templates, { templates = it }, availableTokens,
+                    previewing, onPreview = ::preview,
+                )
+            }
+        }
+    }
+
+    review?.let { shown ->
+        BlastReviewDialog(
+            api, shown, confirming, reviewError,
+            onBack = { if (!confirming) review = null },
+            onSend = {
+                if (!confirming && blastReviewCanSend(shown)) {
+                    confirming = true
+                    scope.launch {
+                        try {
+                            val sent = api.sendReviewedBlast(blastId, shown.reviewId)
+                            entries = entries.filter { it.broadcast?.id != sent.id } + BlastEntry("send", sent.createdTs, broadcast = sent)
+                            review = null
+                            draft = TextFieldValue()
+                            refresh.trySend(Unit)
+                            listState.scrollToItem(0)
+                        } catch (e: Exception) {
+                            e.rethrowCancellation()
+                            reviewError = e.message
+                        } finally {
+                            confirming = false
+                        }
+                    }
+                }
+            },
+        )
+    }
+
+    retry?.let { broadcast ->
+        AlertDialog(
+            onDismissRequest = { if (!retrying) retry = null },
+            title = { Text("Retry failed messages?") },
+            text = { Text("Retry the confirmed failures using their reviewed chats and messages.") },
+            confirmButton = { TextButton(onClick = { retryFailures(broadcast) }, enabled = !retrying) { Text("Retry") } },
+            dismissButton = { TextButton(onClick = { retry = null }, enabled = !retrying) { Text("Back") } },
+        )
+    }
+}
+
+@Composable
+internal fun BlastAvatar(size: Int = 40) {
+    Box(
+        Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Glyphs.Group, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size((size / 2 + 2).dp))
+    }
+}
+
+@Composable
+internal fun BlastHubRow(group: BlastGroup, enabled: Boolean = true, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onOpen).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BlastAvatar()
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(group.name, fontWeight = if (group.unseen > 0) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (group.lastTs > 0) FriendlyTime(group.lastTs, style = MaterialTheme.typography.labelSmall)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Glyphs.Megaphone, contentDescription = "Blast", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(6.dp))
+                val detail = group.preview.ifBlank { if (group.memberCount > 0) "${group.memberCount} recipients" else "Blast" }
+                Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (group.unseen > 0) {
+                    Text(group.unseen.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 7.dp, vertical = 2.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlastIncomingBubble(
+    api: Api,
+    entry: BlastEntry,
+    item: Item,
+    reveal: TimeReveal,
+    highlighted: Boolean,
+    onOpenSource: (Long, String, BlastReply?) -> Unit,
+    onQuote: () -> Unit,
+) {
+    val source = entry.conversation
+    val network = source?.network ?: item.accountId.substringBefore(':')
+    val account = accountLabel(LocalAccounts.current, item.accountId)
+    val quote = item.blastReply()
+    val interaction = MessageActions(
+        features = ChatFeatures.Unknown,
+        onReply = {}, onEdit = {}, onReact = { _, _ -> }, onDelete = {},
+        onQuoteTap = { onQuote() }, onSender = {},
+    )
+    Column(
+        if (highlighted) Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f))
+        else Modifier,
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (network.isNotBlank()) NetworkIcon(network, 14)
+            Text(
+                source?.title?.ifBlank { null } ?: if (source == null) "Source unavailable" else networkLabel(network),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp),
+            )
+            if (source != null) TextButton(onClick = { onOpenSource(source.id, source.title, quote) }) { Text("Reply directly") }
+        }
+        if (item.kind == "email") {
+            RevealRow(reveal, item.ts, network, account) {
+                Column(Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
+                    val email = item.emailPayload()
+                    if (item.senderName.isNotBlank()) Text(item.senderName, style = MaterialTheme.typography.labelMedium)
+                    email?.subject?.takeIf { it.isNotBlank() }?.let { Text(it, fontWeight = FontWeight.SemiBold) }
+                    val text = email?.text.orEmpty().ifBlank { item.summary }
+                    LinkText(remember(text) { linkify(text) }, itemId = item.id)
+                }
+            }
+        } else {
+            MessageRow(api, item, older = null, isGroup = true, reveal, interaction, network = network, account = account)
+        }
+    }
+}
+
+@Composable
+private fun BlastSendBubble(
+    broadcast: Broadcast,
+    reveal: TimeReveal,
+    onRetry: () -> Unit,
+    onOpenSource: (Long, String, BlastReply?) -> Unit,
+) {
+    var expanded by rememberSaveable(broadcast.id) { mutableStateOf(false) }
+    RevealRow(reveal, broadcast.createdTs, null, null) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            Column(
+                Modifier.fillMaxWidth(0.92f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(broadcast.bodyTemplate)
+                val status = blastSendStatus(broadcast)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(status, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                    if (broadcast.recipients.isNotEmpty()) TextButton(onClick = { expanded = !expanded }) {
+                        Text(if (expanded) "Hide details" else "Details")
+                    }
+                }
+                if (expanded) {
+                    for (route in broadcast.recipients) {
+                        HorizontalDivider()
+                        Text(route.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+                        Text(blastRouteStatus(route), style = MaterialTheme.typography.labelMedium)
+                        if (route.text.isNotEmpty() && route.text != broadcast.bodyTemplate) Text(route.text)
+                        if (route.status == "uncertain" && route.conversationId > 0L) {
+                            TextButton(onClick = { onOpenSource(route.conversationId, route.name, null) }) { Text("Check source chat") }
+                        }
+                    }
+                    if (broadcast.recipients.any { it.status == "failed" }) {
+                        TextButton(onClick = onRetry) { Text("Retry failed") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun blastRouteStatus(route: BroadcastRecipient): String {
+    val receipt = route.itemStatus.takeIf { route.status == "sent" }
+    val status = when {
+        receipt == "read" -> "Read"
+        receipt == "delivered" -> "Delivered"
+        route.status == "sent" -> "Sent"
+        route.status == "accepted" || route.status == "sending" -> "Sending"
+        route.status == "failed" -> "Failed"
+        route.status == "uncertain" -> "Check the source chat"
+        route.status == "cancelled" -> "Stopped"
+        else -> "Waiting"
+    }
+    return listOf(status, route.error.ifBlank { route.itemError }).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+internal fun blastSendStatus(broadcast: Broadcast): String = buildString {
+    if (broadcast.queued > 0 || broadcast.recipients.any { it.status in setOf("queued", "waiting", "sending", "accepted") }) {
+        append("Sending · ")
+    }
+    append("${broadcast.sent} of ${broadcast.total} sent")
+    if (broadcast.failed > 0) append(" · ${broadcast.failed} failed")
+    val uncertain = broadcast.recipients.count { it.status == "uncertain" }
+    if (uncertain > 0) append(" · ${uncertain} to check")
+    if (broadcast.cancelled > 0) append(" · ${broadcast.cancelled} stopped")
+}

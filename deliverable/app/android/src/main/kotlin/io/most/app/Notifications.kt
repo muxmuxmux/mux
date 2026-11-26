@@ -71,6 +71,8 @@ object Notifications {
     const val EXTRA_CONVERSATION = "io.most.app.CONVERSATION"
     const val EXTRA_TITLE = "io.most.app.TITLE"
     const val EXTRA_PROFILE = "io.most.app.PROFILE"
+    private const val EXTRA_BLAST = "io.most.app.BLAST"
+    private const val EXTRA_BLAST_ITEM = "io.most.app.BLAST_ITEM"
     /** A unique ID per notification tap, so a restored activity does not route it twice. */
     const val EXTRA_TAP = "io.most.app.TAP"
     /** The tap ID of launcher shortcuts, which route every time. */
@@ -84,14 +86,18 @@ object Notifications {
     private val knownNetworks = io.most.shared.NetworkSpecs.map { it.id }
 
     /** Whether MainActivity is in the foreground. */
-    @Volatile
-    var appResumed = false
+    var appResumed: Boolean
+        get() = UiState.resumed.value
+        set(value) { UiState.resumed.value = value }
+
+    private data class BlastNotice(val id: Long, val itemId: Long, val name: String)
 
     private data class Line(
         val text: String, val ts: Long, val sender: String?, val senderKey: String?, val avatar: String,
         val picture: NotificationMedia.Picture? = null,
         /** An email's sender, subject and body, for the email layout (email.md "Notifications"). */
         val email: io.most.shared.EmailNotificationLine? = null,
+        val blast: BlastNotice? = null,
     )
     private val history = HashMap<Long, ArrayDeque<Line>>()
     private val conversations = HashMap<Long, Conversation>()
@@ -267,22 +273,27 @@ object Notifications {
         val delivery = (evt["delivery"] as? JsonPrimitive)?.content.orEmpty()
         val held = delivery == "held"
         if (evt["notify"] != JsonPrimitive(true) && !held) return
-        // A one-time code gets its own notification with Copy, in place of this one (views.md
-        // "One-time codes"); a held or silent delivery shows it silently, at once.
-        if (evt["otp"] != null && CodeNotifications.onItemAdded(context, evt, silent = held || delivery == "silent")) return
         val item = decode<Item>(evt["item"]) ?: return
+        val blastId = (evt["blast_id"] as? JsonPrimitive)?.content?.toLongOrNull()
+        val blast = blastId?.takeIf { it > 0 }?.let {
+            BlastNotice(it, item.id, (evt["blast_name"] as? JsonPrimitive)?.content.orEmpty().ifBlank { "Blast" })
+        }
+        // A one-time code keeps its own notification unless this message was routed to a Blast.
+        if (blast == null && evt["otp"] != null &&
+            CodeNotifications.onItemAdded(context, evt, silent = held || delivery == "silent")
+        ) return
         // A GitHub thread's title carries why the user is notified, "Review · initech/api#12 …" (github.md).
         val reason = (evt["github_reason"] as? JsonPrimitive)?.content.orEmpty()
         val conv = decode<Conversation>(evt["conversation"])?.let { if (reason.isNotEmpty()) it.copy(title = "$reason · ${it.title}") else it } ?: return
         if (item.fromMe) return
-        if (appResumed && UiState.visibleConversationId == conv.id) return
+        if (appResumed && (UiState.visibleConversationId == conv.id || (blast != null && UiState.visibleBlastId == blast.id))) return
         val senderAvatar = io.most.shared.notificationAvatar((evt["sender_avatar"] as? JsonPrimitive)?.content.orEmpty(),
             item.senderName, conv.kind, conv.avatar, conv.title).uri
         val senderKey = (evt["item"] as? JsonObject)?.get("sender_identity_id")?.let { (it as? JsonPrimitive)?.content }
         // Photos, stickers, GIFs and video frames show inline; voice notes and files keep their label.
         val picture = NotificationMedia.pictureFor(context, item)
         val line = Line(item.summary.ifBlank { "New message" }, item.ts, item.senderName.ifBlank { conv.title }, senderKey, senderAvatar, picture,
-            email = io.most.shared.emailNotificationLine(item, conv.title))
+            email = io.most.shared.emailNotificationLine(item, conv.title), blast = blast)
         synchronized(this) {
             if (held) {
                 val lines = heldLines.getOrPut(conv.id) { ArrayDeque() }
@@ -327,7 +338,14 @@ object Notifications {
         val quiet = (evt["quiet"] as? JsonPrimitive)?.content == "true"
         val what = "$total ${if (total == 1) "message" else "messages"} in ${chats.size} ${if (chats.size == 1) "chat" else "chats"}"
         val title = listOf(owner.headerBadge, what).filter { it.isNotBlank() }.joinToString(" · ")
-        val open = hubIntent(context, owner.id.ifEmpty { io.most.shared.GlobalProfileId })
+        val onlyChat = chats.singleOrNull()
+        val onlyBlast = (onlyChat?.get("blast_id") as? JsonPrimitive)?.content?.toLongOrNull()
+        val open = if (onlyChat != null && onlyBlast != null && onlyBlast > 0L) {
+            val name = (onlyChat["title"] as? JsonPrimitive)?.content.orEmpty()
+            blastIntent(context, BlastNotice(onlyBlast, itemId = 0, name = name))
+        } else {
+            hubIntent(context, owner.id.ifEmpty { io.most.shared.GlobalProfileId })
+        }
         val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
@@ -372,6 +390,31 @@ object Notifications {
         "purple" -> 0xFF8E4EC6.toInt()
         "gray" -> 0xFF8B8D98.toInt()
         else -> null
+    }
+
+    /** Clear locally seen Blast copies while leaving the source's other notices and read state alone. */
+    fun onBlastChanged(context: Context, evt: JsonObject) {
+        if (evt["read"] != JsonPrimitive(true)) return
+        val blastId = (evt["id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return
+        val changed = synchronized(this) {
+            for (lines in heldLines.values) lines.removeAll { it.blast?.id == blastId }
+            val affected = history.filterValues { lines -> lines.removeAll { it.blast?.id == blastId } }
+            val empty = affected.filterValues { lines -> lines.none { it.sender != null } }.keys
+            for (id in empty) {
+                history.remove(id)
+                replySpecs.remove(id)
+            }
+            affected.keys.map { it to (it in empty) }
+        }
+        if (changed.isEmpty()) return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val active = manager.activeNotifications.map { it.id }.toSet()
+        for ((id, empty) in changed) {
+            val notification = notificationId(id)
+            if (empty) manager.cancel(notification)
+            else if (notification in active) post(context, id, alert = false, silent = true)
+        }
+        postSummary(context)
     }
 
     fun onConversationChanged(context: Context, evt: JsonObject) {
@@ -618,11 +661,22 @@ object Notifications {
             .putExtra(EXTRA_TAP, newTap())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
+    private fun blastIntent(context: Context, blast: BlastNotice): Intent =
+        Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(android.net.Uri.parse("most://blast/${blast.id}/${blast.itemId}"))
+            .putExtra(EXTRA_BLAST, blast.id)
+            .putExtra(EXTRA_BLAST_ITEM, blast.itemId)
+            .putExtra(EXTRA_TAP, newTap())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
     private fun newTap() = java.util.UUID.randomUUID().toString()
 
     /** Where a tapped intent goes, or null when it is not a notification's. */
     fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = if (intent.getStringExtra(EXTRA_SCREEN) == "person" && intent.getLongExtra(EXTRA_PERSON, 0) != 0L)
         io.most.shared.NavRequest.Person(intent.getLongExtra(EXTRA_PERSON, 0))
+        else if (intent.getLongExtra(EXTRA_BLAST, 0) > 0L)
+            io.most.shared.NavRequest.Blast(intent.getLongExtra(EXTRA_BLAST, 0), intent.getLongExtra(EXTRA_BLAST_ITEM, 0))
         else if (intent.getStringExtra(EXTRA_SCREEN) == "requests") io.most.shared.NavRequest.Requests
         // A place in Settings by its route key, e.g. "settings:codes" (SettingsRoutes.kt).
         else if (intent.getStringExtra(EXTRA_SCREEN)?.startsWith("settings:") == true)
@@ -641,6 +695,7 @@ object Notifications {
         val spec = synchronized(this) { replySpecs[conversationId] }?.let { if (lines?.lastOrNull()?.sender == null) it.copy(choices = emptyList()) else it }
             ?: io.most.shared.NotificationReplySpec(emptyList(), allowGenerated = true, label = "Reply")
         if (conv == null || lines.isNullOrEmpty()) return
+        val blast = lines.lastOrNull { it.sender != null }?.blast
         val nm = context.getSystemService(NotificationManager::class.java)
         val profile = profileFor(conv)
         val account = accountOf(conv)
@@ -655,10 +710,10 @@ object Notifications {
         val emailLines = lines.filter { it.email != null }
         val emailText = io.most.shared.emailNotificationText(emailLines.mapNotNull { it.email })
         val emailGroup = emailLines.mapNotNull { it.email?.sender }.distinct().size > 1
-        val groupStyle = if (emailText != null) emailGroup else isGroup
+        val groupStyle = blast != null || if (emailText != null) emailGroup else isGroup
         val me = Person.Builder().setName("You").setKey("me").build()
         val messaging = NotificationCompat.MessagingStyle(me)
-            .setConversationTitle(if (emailText != null) (if (emailGroup) emailText.title else null) else if (isGroup) conv.title else null)
+            .setConversationTitle(blast?.name ?: if (emailText != null) (if (emailGroup) emailText.title else null) else if (isGroup) conv.title else null)
             .setGroupConversation(groupStyle)
         val people = HashMap<String, Person>()
         for (l in lines) {
@@ -699,7 +754,7 @@ object Notifications {
         runCatching { ShortcutManagerCompat.pushDynamicShortcut(context, shortcut) }
 
         val requestCode = conversationId.toInt()
-        val openPi = PendingIntent.getActivity(context, requestCode, openIntent(context, conv),
+        val openPi = PendingIntent.getActivity(context, requestCode, blast?.let { blastIntent(context, it) } ?: openIntent(context, conv),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // RemoteInput needs a mutable PendingIntent. The receiver sends only what the user typed or the
         // choice the user tapped, never by itself. The choices are the learned suggestions that cleared
@@ -729,7 +784,7 @@ object Notifications {
             .setShowsUserInterface(false)
             .build()
 
-        val header = listOf(profile.headerBadge, networkLabel(conv.network) + (account?.let { " · " + accountName(it) } ?: ""))
+        val header = listOf(blast?.let { "Blast" }.orEmpty(), profile.headerBadge, networkLabel(conv.network) + (account?.let { " · " + accountName(it) } ?: ""))
             .filter { it.isNotBlank() }.joinToString(" · ")
         // A secure lock screen that hides sensitive content shows only this: no sender, text or picture.
         val newCount = lines.count { it.sender != null }
@@ -745,7 +800,7 @@ object Notifications {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .setStyle(style)
-            .setContentTitle(emailText?.title ?: conv.title)
+            .setContentTitle(blast?.name ?: emailText?.title ?: conv.title)
             .apply { emailText?.let { setContentText(it.text) } }
             .setContentIntent(openPi)
             .setAutoCancel(true)
@@ -766,8 +821,7 @@ object Notifications {
                 if (emailText != null) emailIcon?.let { setLargeIcon(it.toIcon(context)) }
                 else if (isGroup && convIcon != null) setLargeIcon(convIcon.toIcon(context))
             }
-            .addAction(reply)
-            .addAction(markRead)
+            .apply { if (blast == null) { addAction(reply); addAction(markRead) } }
             .build()
         try {
             NotificationManagerCompat.from(context).notify(notificationId(conversationId), n)

@@ -65,6 +65,7 @@ class MostService : Service() {
                     when (evt.type()) {
                         "item.added" -> if (!Calls.onCallItem(this@MostService, evt)) Notifications.onItemAdded(this@MostService, evt)
                         "conversation.changed" -> Notifications.onConversationChanged(this@MostService, evt)
+                        "blast.changed" -> Notifications.onBlastChanged(this@MostService, evt)
                         "account.changed" -> {
                             Notifications.onAccountsChanged()
                             LocalNetwork.refresh()

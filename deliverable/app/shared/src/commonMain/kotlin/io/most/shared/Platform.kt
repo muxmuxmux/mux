@@ -3,6 +3,7 @@ package io.most.shared
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Decodes an encoded image (PNG/JPEG/WebP). */
 expect fun decodeImage(bytes: ByteArray): ImageBitmap?
@@ -51,7 +52,15 @@ expect fun BackgroundCheckList()
 
 /** Shared UI state that platform code (notifications) reads. */
 object UiState {
+    /** True while the app can show the selected timeline. */
+    val resumed = MutableStateFlow(false)
+
+
     /** The conversation open on screen, so its messages don't raise notifications. */
     @Volatile
     var visibleConversationId: Long? = null
+
+    /** The Blast timeline open on screen, independent of the original conversation's read state. */
+    @Volatile
+    var visibleBlastId: Long? = null
 }

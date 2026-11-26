@@ -118,6 +118,7 @@ fun HubScreen(
     profileSwipe: ProfileSwipe? = null,
     onOpenProfile: (Long) -> Unit = onOpenPerson,
     onOpenMe: (() -> Unit)? = null,
+    onOpenBlast: (Long) -> Unit = {},
 ) {
     // Until the core's first answer, the hub shows the last list it showed (views.md "Opening the app").
     // Read without observing: the snapshot only seeds the hub, and is rewritten on every refresh.
@@ -147,6 +148,7 @@ fun HubScreen(
     val query = session.query
     // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
     val channel = chrome.channel
+    val blastGroups = rememberBlastGroups(api)
     val photos = channel?.photos == true
     val photoHubState = rememberSaveableStateHolder()
     // The active profile scopes the hub, the rail and search (views.md "Profiles").
@@ -518,6 +520,10 @@ fun HubScreen(
             Column(Modifier.fillMaxSize()) {
             (error ?: threadActions.error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             val list = threads?.let { liftRows(it, LocalGraph.current, filter.momentsOnly) } // Graph's lifts (graph.md)
+            val effectiveFilter = channel?.apply(filter) ?: filter
+            val visibleBlasts = if (showBlastsInHub(effectiveFilter)) {
+                blastGroups.filter { !effectiveFilter.unreadOnly || it.unseen > 0 }.associateBy { "blast:${it.id}" }
+            } else emptyMap()
             val pullable = Modifier.fillMaxSize()
             when {
                 // One ranked list of people, chats, content and live results (SearchResultsUi.kt), in
@@ -544,7 +550,7 @@ fun HubScreen(
                 list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 list.isEmpty() && channel?.drafts == true && emailDrafts.isNotEmpty() ->
                     Column(pullable.verticalScroll(rememberScrollState())) { EmailDraftRows(api, emailDrafts) }
-                list.isEmpty() && pastTrips.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
+                list.isEmpty() && pastTrips.isEmpty() && visibleBlasts.isEmpty() -> Box(pullable.verticalScroll(rememberScrollState())) {
                     val text = hubEmptyText(channel, filter, "", hubEmpty = allThreads.isEmpty(), accounts)
                     if (text == null) EmptyHub(onAccounts)
                     else Text(text, modifier = Modifier.padding(16.dp))
@@ -596,7 +602,9 @@ fun HubScreen(
                         }
                         if (channel?.drafts == true && emailDrafts.isNotEmpty()) item(key = "email-drafts") { EmailDraftRows(api, emailDrafts) }
                         val rowItems = { rows: List<Thread> -> itemsIndexed(rows, key = { _, t -> t.id }) { _, thread -> Column {
-                            ThreadRow(
+                            val blast = visibleBlasts[thread.id]
+                            if (blast != null) BlastHubRow(blast, enabled = !selection.active) { onOpenBlast(blast.id) }
+                            else ThreadRow(
                                 thread, api,
                                 selecting = selection.active,
                                 selected = thread.id in selection,
@@ -616,7 +624,7 @@ fun HubScreen(
                                 labelColors = thread.labels.mapNotNull { id -> labels.firstOrNull { it.id == id }?.color },
                             )
                         } } }
-                        rowItems(mainRows)
+                        rowItems(interleaveBlastThreads(mainRows, visibleBlasts.values))
                         if (mutedRows.isNotEmpty()) {
                             item(key = "muted-divider") {
                                 MutedDivider(mutedRows.size, mutedOpen) { mutedOpen = !mutedOpen }

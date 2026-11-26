@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -56,7 +57,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> Unit, onOpenProfile: (Long) -> Unit = {}, onOpenGroup: (Long) -> Unit = {},
     /** Opens another conversation, such as a tracking update's email or a trip's other booking. */
-    onOpenConversation: (Long) -> Unit = {}) {
+    onOpenConversation: (Long) -> Unit = {},
+    blastReply: BlastReply? = null,
+) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
@@ -76,6 +79,19 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var accountRevision by remember { mutableStateOf(0) }
     val features by produceState(ChatFeatures.Unknown, conversationId, IncognitoState.revision, conv?.unreadCount, accountRevision) {
         value = try { api.features(conversationId) } catch (e: Exception) { e.rethrowCancellation(); ChatFeatures.Unknown }
+    }
+    var appliedBlastReply by rememberSaveable(conversationId, blastReply?.itemId) { mutableStateOf(false) }
+    LaunchedEffect(blastReply, conv, features.reply) {
+        val quote = blastReply ?: return@LaunchedEffect
+        val channel = conv ?: return@LaunchedEffect
+        if (appliedBlastReply || channel.id != conversationId) return@LaunchedEffect
+        if (channel.kind == "email_thread" && quote.emailSubject != null) {
+            emailReply = EmailReplyTarget(quote.itemId, conversationId, all = false, label = quote.sender, subject = quote.emailSubject)
+            appliedBlastReply = true
+        } else if (features.reply && quote.nativeId.isNotBlank()) {
+            replyingTo = Item(quote.itemId, conversationId = conversationId, nativeId = quote.nativeId, senderName = quote.sender, summary = quote.summary)
+            appliedBlastReply = true
+        }
     }
     val typers = rememberTypers(api, conversationId)
     val reveal = rememberTimeReveal()
