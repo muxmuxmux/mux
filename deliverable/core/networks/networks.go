@@ -91,6 +91,8 @@ type Network struct {
 	NeedsConfig func(s *Settings) string
 	// New builds a fresh, configured connector.
 	New func(s *Settings) (bridgev2.NetworkConnector, error)
+	// CachedProfileAbout reads provider text already stored by this login for an exact DM.
+	CachedProfileAbout func(context.Context, *bridgev2.UserLogin, networkid.PortalID) (string, error)
 	// FetchProfileAbout is a user-initiated read for an exact DM. It returns the peer identity and text.
 	FetchProfileAbout func(context.Context, *bridgev2.UserLogin, networkid.PortalID) (nativeID, text string, err error)
 	// Wake checks one login's connection after the phone woke or changed network (apps.md), or is

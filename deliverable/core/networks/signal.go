@@ -6,11 +6,14 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"strings"
 	"time"
 
 	signal "go.mau.fi/mautrix-signal/pkg/connector"
 	"go.mau.fi/mautrix-signal/pkg/signalid"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/types"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 )
 
 // SignalQRInstructions replaces the connector's text on its QR step (chat-networks.md "Signal").
@@ -24,12 +27,13 @@ func init() {
 		// Only the linked-device QR login: most is a secondary device, like Signal Desktop. Any
 		// flow upstream may add, such as registering most as the primary device, which would move
 		// the user's number off their phone, stays hidden and is refused (safety.md).
-		LoginFlows:      []string{"qr"},
-		FlowLabels:      map[string]bridgev2.LoginFlow{"qr": {Name: "Link as a device", Description: "Scan a QR code with Signal on your phone (Settings → Linked devices)"}},
-		Recommended:     "qr",
-		RecommendReason: "Your number stays on your phone",
-		AdjustLoginStep: adjustSignalStep,
-		OwnHandle:       signalOwnHandle,
+		LoginFlows:         []string{"qr"},
+		FlowLabels:         map[string]bridgev2.LoginFlow{"qr": {Name: "Link as a device", Description: "Scan a QR code with Signal on your phone (Settings → Linked devices)"}},
+		Recommended:        "qr",
+		RecommendReason:    "Your number stays on your phone",
+		AdjustLoginStep:    adjustSignalStep,
+		OwnHandle:          signalOwnHandle,
+		CachedProfileAbout: signalCachedAbout,
 		CanKeepRevokedContent: func(metadata any) bool {
 			meta, ok := metadata.(*signalid.MessageMetadata)
 			return ok && meta != nil && !meta.ViewOnce
@@ -126,4 +130,28 @@ func resetSignal(login *bridgev2.UserLogin) bool {
 	}
 	sc.Client.ForceReconnect()
 	return true
+}
+
+func signalCachedAbout(ctx context.Context, login *bridgev2.UserLogin, portalID networkid.PortalID) (string, error) {
+	sc, ok := login.Client.(*signal.SignalClient)
+	if !ok || sc.Client == nil || sc.Client.Store == nil {
+		return "", nil
+	}
+	peer, group, err := signalid.ParsePortalID(portalID)
+	if err != nil || group != "" {
+		return "", nil
+	}
+	aci, pni := peer.ToACIAndPNI()
+	contact, err := sc.Client.Store.RecipientStore.LoadAndUpdateRecipient(ctx, aci, pni, nil)
+	if err != nil {
+		return "", err
+	}
+	return signalAboutText(contact), nil
+}
+
+func signalAboutText(contact *types.Recipient) string {
+	if contact == nil || contact.Blocked || contact.Profile.FetchedAt.IsZero() {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimSpace(contact.Profile.AboutEmoji) + " " + strings.TrimSpace(contact.Profile.About))
 }

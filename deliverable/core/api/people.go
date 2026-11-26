@@ -405,7 +405,7 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err != nil {
 			return nil, ok, err
 		}
-		about, err := c.reads.ProfileAbout(ctx, p.PersonID, p.ConversationID, time.Now().UnixMilli())
+		about, err := c.profileAbout(ctx, p.PersonID, p.ConversationID)
 		return about, ok, err
 
 	case "person.profile_about.refresh":
