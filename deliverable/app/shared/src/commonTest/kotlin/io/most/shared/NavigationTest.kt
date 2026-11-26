@@ -83,6 +83,19 @@ class NavigationTest {
     }
 
     @Test
+    fun aCoveredMapKeepsItsEntryUntilItIsClosed() {
+        val hub = StackEntry(0, Screen.Hub)
+        val map = StackEntry(1, Screen.GraphMap(focusPerson = 7))
+        val profile = StackEntry(2, Screen.Profile(7))
+        val covered = listOf(hub, map, profile)
+        assertEquals(covered, composedEntries(covered, NavTransition(map, profile, NavDirection.Push)))
+        assertEquals(covered, composedEntries(covered, null))
+        assertEquals(covered, composedEntries(listOf(hub, map), NavTransition(map, profile, NavDirection.Pop)))
+        assertEquals(listOf(hub, map), composedEntries(listOf(hub, map), null))
+        assertEquals(listOf(hub), composedEntries(listOf(hub), null))
+    }
+
+    @Test
     fun screensSlideFromTheRightOrCrossFadeWithReducedMotion() {
         // Fully open: the front covers, the back sits a quarter to the left under a veil.
         assertEquals(NavLayers(0f, 1f, -NavBackShift, NavBackDim), navLayers(1f, reducedMotion = false))

@@ -69,10 +69,11 @@ const val LiveMapRefreshMs = 30_000L
 
 /** The live positions of the current profile, re-read while the Map is on screen. */
 @Composable
-fun rememberLivePositions(api: Api): List<LivePosition> {
+fun rememberLivePositions(api: Api, enabled: Boolean = true): List<LivePosition> {
     val profile = LocalProfiles.current?.scopeId
-    var list by remember { mutableStateOf<List<LivePosition>>(emptyList()) }
-    LaunchedEffect(api, profile) {
+    var list by remember(api, profile) { mutableStateOf<List<LivePosition>>(emptyList()) }
+    LaunchedEffect(api, profile, enabled) {
+        if (!enabled) return@LaunchedEffect
         val refresh = Channel<Unit>(Channel.CONFLATED)
         launch {
             api.client.events.collect { event ->

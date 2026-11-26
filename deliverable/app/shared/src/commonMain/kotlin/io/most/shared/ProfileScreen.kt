@@ -108,7 +108,7 @@ fun recentLine(item: Item): String {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProfileScreen(
+internal fun ProfileScreen(
     api: Api,
     personId: Long,
     onBack: () -> Unit,
@@ -122,7 +122,7 @@ fun ProfileScreen(
     onOpenProfile: (Long) -> Unit = {},
     /** Opens Graph's map at a city, from About's On the map (graph.md "Map"). */
     onOpenMap: (String) -> Unit = {},
-    onOpenPersonMap: (Long) -> Unit = {},
+    onOpenPersonMap: (PersonMapFocus) -> Unit = {},
     onOpenPersonGraph: (Long) -> Unit = {},
     /** Custom → Pick on the map in the location picker (graph.md "Where people live"). */
     onPickLocation: (Long) -> Unit = {},
@@ -391,7 +391,7 @@ fun ProfileScreen(
                             }
                             ProfileSection.Map -> Column {
                                 ProfileCard(section) {
-                                    mapPreview?.let { ProfileMapPreview(api, it) { onOpenPersonMap(p.id) } }
+                                    mapPreview?.let { ProfileMapPreview(api, it) { onOpenPersonMap(it) } }
                                 }
                                 GraphStoriesStrip(api, stories) { storyAt = stories.getOrNull(it)?.key }
                             }
