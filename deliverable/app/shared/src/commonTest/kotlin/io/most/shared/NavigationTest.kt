@@ -81,6 +81,8 @@ class NavigationTest {
         assertEquals(listOf(hub, profile), composedEntries(listOf(hub, person, profile), null))
         assertEquals(listOf(hub, person, profile), composedEntries(listOf(hub, person, profile), NavTransition(person, profile, NavDirection.Push)))
         assertEquals(listOf(hub, person), composedEntries(listOf(hub, person), NavTransition(hub, person, NavDirection.Pop)))
+        assertEquals(listOf(hub, person, profile),
+            composedEntries(listOf(hub, profile), NavTransition(person, profile, NavDirection.Replace)))
     }
 
     @Test

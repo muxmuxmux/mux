@@ -153,11 +153,11 @@ fun navTransition(before: List<StackEntry>, after: List<StackEntry>): NavTransit
  */
 fun composedEntries(stack: List<StackEntry>, transition: NavTransition?): List<StackEntry> {
     val shown = if (transition != null) listOf(transition.back, transition.front) else listOfNotNull(stack.lastOrNull())
-    // Retain each view with its own stack entry, in the same drawing order as the stack.
-    val visibleOrRetained = stack.filterIndexed { index, entry ->
-        index == 0 || entry.screen is Screen.GraphMap || entry.screen is Screen.GraphNetwork || shown.any { it.id == entry.id }
+    // Retain the viewport and data for each covered Map or Graph on the stack.
+    val covered = stack.filter { entry ->
+        (entry.screen is Screen.GraphMap || entry.screen is Screen.GraphNetwork) && shown.none { it.id == entry.id }
     }
-    return visibleOrRetained + shown.filter { entry -> stack.none { it.id == entry.id } }
+    return (listOfNotNull(stack.firstOrNull()) + covered + shown).distinctBy { it.id }
 }
 
 /** How the two screens of a transition draw, at [open] (0 = front gone, 1 = front covering). */
