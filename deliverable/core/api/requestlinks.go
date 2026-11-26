@@ -9,6 +9,7 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/sources/androidsms"
 	"most/core/sources/gmail"
 	"most/core/store"
 )
@@ -117,6 +118,12 @@ var groupLinkNetworks = map[string]bool{"messenger": true, "instagram": true, "l
 // thread. "" when there is none.
 func (c *Core) chatLink(conv *store.Conversation) string {
 	if conv == nil {
+		return ""
+	}
+	if conv.Network == androidsms.Network {
+		if n := androidsms.ComposeNumber(conv); n != "" {
+			return "smsto:" + n
+		}
 		return ""
 	}
 	if isEmailNetwork(conv.Network) {

@@ -600,14 +600,14 @@ private fun DefaultChannelRow(api: Api, p: PersonDetail, emails: List<EmailAddre
         val label = when {
             d == null -> "Last used"
             d.address.isNotBlank() -> "Email · ${d.address}"
-            else -> p.channels.firstOrNull { it.id == d.conversationId }
+            else -> p.channels.firstOrNull { it.id == d.conversationId && it.canSend() }
                 ?.let { networkWithAccount(accounts, it.network, it.accountId) } ?: "Last used"
         }
         Column(Modifier.weight(1f)) {
             Text("Default send channel", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val targets = p.channels.filter { emails.isEmpty() || it.kind != "email_thread" }.map { ReplyTarget.Existing(it) } +
+        val targets = p.channels.filter { it.canSend() && (emails.isEmpty() || it.kind != "email_thread") }.map { ReplyTarget.Existing(it) } +
             emails.map { ReplyTarget.Email(it) }
         if (targets.isNotEmpty()) Box {
             TextButton(onClick = { defaultMenu = true }) { Text("Change") }

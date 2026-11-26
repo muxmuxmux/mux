@@ -75,10 +75,10 @@ sealed interface ReplyTarget {
  */
 fun resolveReply(p: PersonDetail, current: ReplyTarget?, emails: List<EmailAddressOption> = emptyList()): ReplyTarget? {
     when (current) {
-        is ReplyTarget.Existing -> p.channels.firstOrNull { it.id == current.channel.id }?.let { return ReplyTarget.Existing(it) }
+        is ReplyTarget.Existing -> p.channels.firstOrNull { it.id == current.channel.id && it.canSend() }?.let { return ReplyTarget.Existing(it) }
         is ReplyTarget.New -> {
             // Once the chat exists, it replaces the "new chat" option.
-            p.channels.firstOrNull { it.network == current.network }?.let { return ReplyTarget.Existing(it) }
+            p.channels.firstOrNull { it.network == current.network && it.canSend() }?.let { return ReplyTarget.Existing(it) }
             p.newChats.firstOrNull { it.network == current.network && it.available }?.let { return ReplyTarget.New(it) }
         }
         is ReplyTarget.Email -> emails.firstOrNull { it.address == current.option.address }?.let { return ReplyTarget.Email(it) }
@@ -95,17 +95,17 @@ fun resolveReply(p: PersonDetail, current: ReplyTarget?, emails: List<EmailAddre
 fun defaultTarget(p: PersonDetail, emails: List<EmailAddressOption>): ReplyTarget? {
     val d = p.defaultChannel ?: return null
     if (d.address.isNotBlank()) return emails.firstOrNull { it.address.equals(d.address, ignoreCase = true) }?.let { ReplyTarget.Email(it) }
-    return p.channels.firstOrNull { it.id == d.conversationId }?.let { ReplyTarget.Existing(it) }
+    return p.channels.firstOrNull { it.id == d.conversationId && it.canSend() }?.let { ReplyTarget.Existing(it) }
 }
 
 /** The channel a network filter picks (views.md): that network's 1:1, or for email the first address. */
 fun filterTarget(p: PersonDetail, emails: List<EmailAddressOption>, network: String): ReplyTarget? {
-    p.channels.firstOrNull { it.network == network && it.kind == "dm" }?.let { return ReplyTarget.Existing(it) }
+    p.channels.firstOrNull { it.network == network && it.kind == "dm" && it.canSend() }?.let { return ReplyTarget.Existing(it) }
     if (network in EmailNetworks || network in setOf("imap", "email")) {
         // An Outlook filter picks an address whose default account is Outlook, if there is one.
         (emails.firstOrNull { emailNetworkOf(it.defaultAccountId) == network } ?: emails.firstOrNull())?.let { return ReplyTarget.Email(it) }
     }
-    return p.channels.firstOrNull { it.network == network }?.let { ReplyTarget.Existing(it) }
+    return p.channels.firstOrNull { it.network == network && it.canSend() }?.let { ReplyTarget.Existing(it) }
 }
 
 /**

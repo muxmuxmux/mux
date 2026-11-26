@@ -35,7 +35,7 @@ const val ArrivalUriPrefix = "mxc://most.local/content://"
 fun Item.isArrival(): Boolean = blobRef.startsWith("content://")
 
 /** Whether a conversation can be sent to; a Quick Share device cannot (nearby-share.md). */
-fun PersonChannel.canSend(): Boolean = network != ArrivalsNetwork
+fun PersonChannel.canSend(): Boolean = network != ArrivalsNetwork && network != PhoneSmsNetwork
 
 /** Whether the arrivals source is used. */
 enum class ArrivalsAccess { Unavailable, Off, On }

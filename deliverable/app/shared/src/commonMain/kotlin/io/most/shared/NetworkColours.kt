@@ -140,6 +140,7 @@ fun networkColours(network: String): NetworkColours? {
         "bonjour" -> NetworkColours(Color(0xFFF57C00), backdrop = Backdrop.White, bitmapMark = "bonjour", markScale = 0.78f)
         "email", "imap" -> NetworkColours(Color(0xFFEA4335))
         "androidcalllog" -> NetworkColours(Color(0xFF34A853))
+        "androidsms" -> NetworkColours(Color(0xFF3F7E7A))
         "quickshare" -> NetworkColours(Color(0xFF1E88E5))
         // Google Photos: its pinwheel's yellow.
         "gphotos" -> NetworkColours(Color(0xFFFBBC04))

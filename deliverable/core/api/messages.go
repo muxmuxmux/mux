@@ -13,6 +13,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/secrets"
+	"most/core/sources/androidsms"
 	"most/core/sources/github"
 	"most/core/store"
 )
@@ -126,6 +127,12 @@ func (c *Core) features(convID int64) (*Features, error) {
 	// The chat in the network's own app, for Open in app and for cards whose buttons only work
 	// there (views.md "Open in app").
 	f.OpenURL = c.chatLink(conv)
+	if conv.Network == androidsms.Network {
+		f.NetworkName = "Phone SMS"
+		f.UnavailableReason = "Open the SMS app to send a text"
+		f.SendTyping, f.ReceiptBanner, f.FetchLinkPreviews = false, false, false
+		return f, nil
+	}
 	if c.gmailAccount(conv) != nil {
 		f.Reply = false
 		return f, nil

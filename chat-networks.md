@@ -479,11 +479,25 @@ pairing test (see [roadmap.md](roadmap.md)) decides where gmessages runs:
 - If only one session stays active, gmessages runs on one device only, by default the Mac. The
   Android app then shows a deep link into Google Messages for those threads.
 
-### Native SMS read fallback (P3, Android)
+### Native SMS fallback (Android)
 
-When gmessages is disconnected, the Android app can read plain SMS from `Telephony.Sms` and
-`Telephony.Mms` (with `READ_SMS` and a `ContentObserver`). This fallback is read-only: it never sends
-and never takes the default-SMS role. RCS is never visible this way.
+**Accounts → Phone SMS → Add** opts in to reading the phone’s sent and received SMS. Android asks
+for `READ_SMS` from that tap. Phone SMS is available in the private debug APK when its installer
+allows that restricted permission. Google Messages stays the default SMS app. Phone SMS reads no
+MMS, RCS, drafts or pending sends.
+
+While Google Messages is starting, connected or syncing history, Phone SMS pauses provider reads.
+When Google Messages is unavailable, Phone SMS imports in batches from `Telephony.Sms` and checks
+for changes while the service runs. Imported copies are quiet and do not repeat carrier app alerts.
+They keep the phone’s timestamp and are grouped with people by a normalized phone number when
+available. A phone copy is removed only when an existing Google Messages item matches its number,
+exact timestamp, direction and text unambiguously. Other copies stay on this device. Remove Phone
+SMS from Accounts to stop the import and remove its most copies. It leaves the phone’s SMS
+provider alone.
+
+The Phone SMS timeline is read-only. **Open SMS app** opens a compose window in the default SMS
+app for the exact number. The user chooses whether to send and which SIM to use there. Short codes
+and alphanumeric sender IDs without a routable phone number have no compose action.
 
 ## LinkedIn (P1)
 
