@@ -27,7 +27,7 @@ private data class ProfileAbout(
 )
 
 @Composable
-internal fun ProfileAboutLine(api: Api, personId: Long = 0, conversationId: Long = 0, refreshTelegram: Boolean = false) {
+internal fun ProfileAboutLine(api: Api, personId: Long = 0, conversationId: Long = 0, refreshProvider: String? = null) {
     key(api, personId, conversationId) {
         val about by produceState("") {
             var expiry: Job? = null
@@ -50,7 +50,7 @@ internal fun ProfileAboutLine(api: Api, personId: Long = 0, conversationId: Long
         }
         if (about.isNotBlank()) Text(about, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (refreshTelegram) {
+        if (refreshProvider != null) {
             val scope = rememberCoroutineScope()
             var loading by remember { mutableStateOf(false) }
             var failed by remember { mutableStateOf(false) }
@@ -71,10 +71,10 @@ internal fun ProfileAboutLine(api: Api, personId: Long = 0, conversationId: Long
                 }
             }) {
                 Text(when {
-                    loading -> "Loading Telegram bio…"
-                    failed -> "Retry Telegram bio"
-                    about.isBlank() -> "Load Telegram bio"
-                    else -> "Refresh Telegram bio"
+                    loading -> "Loading $refreshProvider…"
+                    failed -> "Retry $refreshProvider"
+                    about.isBlank() -> "Load $refreshProvider"
+                    else -> "Refresh $refreshProvider"
                 })
             }
         }

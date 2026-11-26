@@ -587,6 +587,11 @@ app's own messaging API and realtime stream, as a logged-in browser does.
 
 ## Slack (P1)
 
+A Slack direct chat can show the other person's custom status from that workspace under their
+name. **Load Slack status** reads it through the receiving account after verifying the direct
+conversation's peer. Opening a chat uses the last successful local read. **Refresh Slack status**
+updates or clears it. A status with an expiry disappears from an open chat when it expires.
+
 Slack runs through mautrix-slack (`go.mau.fi/mautrix-slack`), a pure Go bridgev2 connector from the
 same monthly release set as the other connectors. It uses the Slack web client's own API and
 realtime connection with the user's browser session, as a logged-in browser does. It needs no Slack

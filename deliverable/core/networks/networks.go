@@ -83,6 +83,12 @@ type ProfileAboutEvent struct {
 }
 
 // Network is one linked chat network.
+type ProfileAboutSnapshot struct {
+	NativeID string
+	Text     string
+	Expires  time.Time
+}
+
 type Network struct {
 	// ID is both the bridgev2 bridge ID and the most_account network name.
 	ID          string
@@ -94,7 +100,7 @@ type Network struct {
 	// CachedProfileAbout reads provider text already stored by this login for an exact DM.
 	CachedProfileAbout func(context.Context, *bridgev2.UserLogin, networkid.PortalID) (string, error)
 	// FetchProfileAbout is a user-initiated read for an exact DM. It returns the peer identity and text.
-	FetchProfileAbout func(context.Context, *bridgev2.UserLogin, networkid.PortalID) (nativeID, text string, err error)
+	FetchProfileAbout func(context.Context, *bridgev2.UserLogin, networkid.PortalID) (ProfileAboutSnapshot, error)
 	// Wake checks one login's connection after the phone woke or changed network (apps.md), or is
 	// nil when the network checks itself.
 	Wake func(ctx context.Context, login *bridgev2.UserLogin) WakeResult

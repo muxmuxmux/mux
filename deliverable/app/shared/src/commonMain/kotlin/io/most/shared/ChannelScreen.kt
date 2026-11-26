@@ -226,8 +226,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }) {
                     val market = conv?.takeIf { it.threadKind == "marketplace" }?.let { marketplaceParts(it.title) }
                     Text(market?.listing ?: conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
-                    if (conv?.kind == "dm" && conv.network in setOf("whatsapp", "telegram", "signal")) {
-                        ProfileAboutLine(api, conversationId = conversationId, refreshTelegram = conv.network == "telegram")
+                    if (conv?.kind == "dm" && conv.network in setOf("whatsapp", "telegram", "signal", "slack")) {
+                        ProfileAboutLine(api, conversationId = conversationId, refreshProvider = when (conv.network) {
+                            "telegram" -> "Telegram bio"
+                            "slack" -> "Slack status"
+                            else -> null
+                        })
                     }
                     if (market != null) MarketplaceLabel(market.party)
                     githubThread?.let { GitHubStateChips(it) }

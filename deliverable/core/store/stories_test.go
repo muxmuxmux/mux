@@ -90,7 +90,7 @@ func TestProfileAboutMatchesKnownIdentityAndReceivingAccount(t *testing.T) {
 	}
 	record := func(account, remote, body string, ts int64, want bool) {
 		t.Helper()
-		if changed, err := s.RecordProfileAbout(ctx, account, "whatsapp", []string{remote}, body, ts); err != nil || changed != want {
+		if changed, err := s.RecordProfileAbout(ctx, account, "whatsapp", []string{remote}, body, ts, 0); err != nil || changed != want {
 			t.Fatalf("profile update changed=%v, error=%v", changed, err)
 		}
 	}

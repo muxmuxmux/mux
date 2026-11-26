@@ -14,6 +14,7 @@ import (
 	slackgo "github.com/slack-go/slack"
 	slack "go.mau.fi/mautrix-slack/pkg/connector"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/directory"
 )
@@ -217,5 +218,41 @@ func TestSlackMembers(t *testing.T) {
 	var rl *directory.RateLimitError
 	if !errors.As(err, &rl) || rl.Wait != 30*time.Second {
 		t.Errorf("rate limit: %v", err)
+	}
+}
+
+func TestSlackStatusReadsOnlyVerifiedDirectPeer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/conversations.info":
+			if r.Form.Get("channel") == "D1" {
+				_, _ = w.Write([]byte(`{"ok":true,"channel":{"id":"D1","is_im":true,"user":"U1"}}`))
+			} else {
+				_, _ = w.Write([]byte(`{"ok":true,"channel":{"id":"C1","is_channel":true}}`))
+			}
+		case "/users.profile.get":
+			if r.Form.Get("user") != "U1" {
+				t.Errorf("profile requested for %q", r.Form.Get("user"))
+			}
+			_, _ = w.Write([]byte(`{"ok":true,"profile":{"status_text":"Out for lunch","status_emoji":":fork_and_knife:","status_expiration":1795700000}}`))
+		default:
+			t.Errorf("unexpected endpoint %s", r.URL.Path)
+			http.Error(w, "unexpected endpoint", http.StatusBadRequest)
+		}
+	}))
+	defer srv.Close()
+	login := &bridgev2.UserLogin{Client: &slack.SlackClient{
+		Client: slackgo.New("xoxc-fixture", slackgo.OptionAPIURL(srv.URL+"/")), TeamID: "T1", UserID: "U0",
+	}}
+	got, err := slackFetchStatus(context.Background(), login, "T1-D1")
+	if err != nil || got.NativeID != "t1-u1" || got.Text != ":fork_and_knife: Out for lunch" || got.Expires.Unix() != 1795700000 {
+		t.Fatalf("snapshot = %+v, %v", got, err)
+	}
+	for _, portal := range []networkid.PortalID{"T2-D1", "T1-C1"} {
+		if _, err := slackFetchStatus(context.Background(), login, portal); err == nil {
+			t.Fatalf("accepted %s", portal)
+		}
 	}
 }

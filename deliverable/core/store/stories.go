@@ -33,20 +33,20 @@ func (s *Store) StoryFeedIDs(ctx context.Context) ([]int64, error) {
 
 // RecordProfileAbout accepts an update only for a known identity and its receiving account. Empty
 // bodies retain the source timestamp, so an older update cannot resurrect the cleared About.
-func (s *Store) RecordProfileAbout(ctx context.Context, accountID, network string, nativeIDs []string, body string, ts int64) (bool, error) {
+func (s *Store) RecordProfileAbout(ctx context.Context, accountID, network string, nativeIDs []string, body string, ts, expiresMS int64) (bool, error) {
 	if len(nativeIDs) == 0 || ts <= 0 {
 		return false, nil
 	}
-	args := []any{accountID, strings.TrimSpace(body), ts, network, accountID}
+	args := []any{accountID, strings.TrimSpace(body), ts, expiresMS, network, accountID}
 	for _, nativeID := range nativeIDs {
 		args = append(args, nativeID)
 	}
 	res, err := s.DB.ExecContext(ctx, `
-		INSERT INTO most_profile_about (account_id, identity_id, body, updated_ts)
-		SELECT ?, i.id, ?, ? FROM most_identity i
+		INSERT INTO most_profile_about (account_id, identity_id, body, updated_ts, expires_ts)
+		SELECT ?, i.id, ?, ?, ? FROM most_identity i
 		WHERE i.network = ? AND EXISTS (SELECT 1 FROM most_account a WHERE a.id = ? AND a.network = i.network)
 			AND i.native_id IN (`+placeholders(len(nativeIDs))+`)
-		ON CONFLICT (account_id, identity_id) DO UPDATE SET body = excluded.body, updated_ts = excluded.updated_ts
+		ON CONFLICT (account_id, identity_id) DO UPDATE SET body = excluded.body, updated_ts = excluded.updated_ts, expires_ts = excluded.expires_ts
 		WHERE excluded.updated_ts > most_profile_about.updated_ts`, args...)
 	if err != nil {
 		return false, err
@@ -80,21 +80,27 @@ func (s *Store) ProfileAbout(ctx context.Context, personID, conversationID, nowM
 	}
 	var value ProfileAboutValue
 	var network string
-	var updatedMS int64
-	err := s.DB.QueryRowContext(ctx, `SELECT b.body, i.network, b.updated_ts FROM most_profile_about b
+	var updatedMS, expiresMS int64
+	err := s.DB.QueryRowContext(ctx, `SELECT b.body, i.network, b.updated_ts, b.expires_ts FROM most_profile_about b
   JOIN most_identity i ON i.id = b.identity_id WHERE `+where+
-		` ORDER BY b.updated_ts DESC, b.account_id, b.identity_id LIMIT 1`, arg).Scan(&value.Text, &network, &updatedMS)
+		` ORDER BY b.updated_ts DESC, b.account_id, b.identity_id LIMIT 1`, arg).Scan(&value.Text, &network, &updatedMS, &expiresMS)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ProfileAboutValue{}, nil
 	}
 	if err != nil {
 		return ProfileAboutValue{}, err
 	}
-	if network == "whatsapp" && value.Text != "" {
-		if updatedMS > nowMS || nowMS-updatedMS >= whatsappAboutFreshness.Milliseconds() {
+	if updatedMS > nowMS {
+		return ProfileAboutValue{}, nil
+	}
+	if network == "whatsapp" {
+		expiresMS = updatedMS + whatsappAboutFreshness.Milliseconds()
+	}
+	if expiresMS > 0 && value.Text != "" {
+		if expiresMS <= nowMS {
 			return ProfileAboutValue{}, nil
 		}
-		value.RemainingMS = whatsappAboutFreshness.Milliseconds() - (nowMS - updatedMS)
+		value.RemainingMS = expiresMS - nowMS
 	}
 	return value, nil
 }

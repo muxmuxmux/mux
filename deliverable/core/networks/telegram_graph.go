@@ -249,32 +249,32 @@ func telegramMarkStorySeen(ctx context.Context, login *bridgev2.UserLogin, userI
 	return err
 }
 
-func telegramFetchBio(ctx context.Context, login *bridgev2.UserLogin, portalID networkid.PortalID) (string, string, error) {
+func telegramFetchBio(ctx context.Context, login *bridgev2.UserLogin, portalID networkid.PortalID) (ProfileAboutSnapshot, error) {
 	peer, userID, _, err := ids.ParsePortalID(portalID)
 	if err != nil || peer != ids.PeerTypeUser || userID <= 0 {
-		return "", "", fmt.Errorf("this is not a Telegram person")
+		return ProfileAboutSnapshot{}, fmt.Errorf("this is not a Telegram person")
 	}
 	client, ok := login.Client.(*telegram.TelegramClient)
 	if !ok || client.ScopedStore == nil {
-		return "", "", fmt.Errorf("Telegram is not connected")
+		return ProfileAboutSnapshot{}, fmt.Errorf("Telegram is not connected")
 	}
 	if ids.UserLoginIDToUserID(login.ID) == ids.MakeUserID(userID) {
-		return "", "", fmt.Errorf("this is your own Telegram profile")
+		return ProfileAboutSnapshot{}, fmt.Errorf("this is your own Telegram profile")
 	}
 	hash, err := client.ScopedStore.GetAccessHash(ctx, peer, userID)
 	if err != nil {
-		return "", "", err
+		return ProfileAboutSnapshot{}, err
 	}
 	api, err := telegramAPI(login)
 	if err != nil {
-		return "", "", err
+		return ProfileAboutSnapshot{}, err
 	}
 	res, err := api.UsersGetFullUser(ctx, &tg.InputUser{UserID: userID, AccessHash: hash})
 	if err != nil {
-		return "", "", err
+		return ProfileAboutSnapshot{}, err
 	}
 	if res.FullUser.ID != userID {
-		return "", "", fmt.Errorf("Telegram returned a different profile")
+		return ProfileAboutSnapshot{}, fmt.Errorf("Telegram returned a different profile")
 	}
-	return string(ids.MakeUserID(userID)), res.FullUser.About, nil
+	return ProfileAboutSnapshot{NativeID: string(ids.MakeUserID(userID)), Text: res.FullUser.About}, nil
 }
