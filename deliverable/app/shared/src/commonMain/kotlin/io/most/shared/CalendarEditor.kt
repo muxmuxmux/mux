@@ -238,7 +238,12 @@ internal fun CalendarEditor(
     var guests by rememberSaveable(stateSaver = jsonSaver(ListSerializer(CalendarGuest.serializer()))) {
         mutableStateOf(edit?.guests.orEmpty())
     }
+    var groups by rememberSaveable(stateSaver = jsonSaver(ListSerializer(CalendarGroupAudience.serializer()))) {
+        mutableStateOf(emptyList())
+    }
     var addingGuests by remember { mutableStateOf(false) }
+    var addingGroup by remember { mutableStateOf(false) }
+    var reviewingGroup by remember { mutableStateOf<Long?>(null) }
     val guestAccess by produceState<CalendarGuestAccess?>(edit?.guestAccess, calendar, edit) {
         value = edit?.guestAccess
         if (calendar != null && edit == null) value = try {
@@ -250,8 +255,10 @@ internal fun CalendarEditor(
     }
     val canAddGuests = calendar != null && guestAccess?.allowed == true
     val organizer = guestAccess?.owner.orEmpty().lowercase()
-    val validGuests = guests == edit?.guests || guests.isEmpty() ||
-        (canAddGuests && guests.none { it.email.lowercase() == organizer })
+    val guestsForSave = calendarGuestListWithGroups(guests, groups)
+    val needsAddress = groups.any { group -> group.seats.any { it.needsAddress(organizer) } }
+    val validGuests = !needsAddress && (guestsForSave == edit?.guests || guestsForSave.isEmpty() ||
+        (canAddGuests && guestsForSave.none { it.email.lowercase() == organizer }))
     var summary by rememberSaveable { mutableStateOf(edit?.title.orEmpty()) }
     var location by rememberSaveable { mutableStateOf(edit?.location.orEmpty()) }
     var description by rememberSaveable { mutableStateOf(edit?.description.orEmpty()) }
@@ -299,7 +306,7 @@ internal fun CalendarEditor(
         val write = CalendarHook.write ?: return
         val draft = CalendarDraft(
             calendar.id, summary, start, finish, startZone, endZone, allDay, location, description, alerts,
-            calendar.accountName, calendar.accountType, guests, edit?.let { CalendarEditRequest(it, startChanged, endChanged) },
+            calendar.accountName, calendar.accountType, guestsForSave, edit?.let { CalendarEditRequest(it, startChanged, endChanged) },
         )
         saving = true
         message = ""
@@ -365,9 +372,21 @@ internal fun CalendarEditor(
                     guests, onAdd = if (canAddGuests && !saving) ({ addingGuests = true }) else null,
                     onRemove = if (!saving && (edit == null || canAddGuests)) ({ guest -> guests = guests - guest }) else null,
                     unavailable = if (calendar != null && guestAccess?.allowed == false) "Guest changes are unavailable for this event."
+                    else if (needsAddress) "Choose an email or leave out each unresolved group member."
                     else if (!validGuests && canAddGuests) "Remove the calendar organizer from the guest list to save." else null,
                 )
-                if ((guests.isNotEmpty() || edit?.mayNotifyGuests == true) && validGuests) Text("Your calendar service may notify guests when you save.",
+                for (group in groups) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(group.room.title.ifBlank { "Group guests" }, style = MaterialTheme.typography.bodyMedium)
+                            Text("${group.seats.count { it.included }} members included", style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(enabled = !saving, onClick = { reviewingGroup = group.room.id }) { Text("Review") }
+                        TextButton(enabled = !saving, onClick = { groups = groups - group }) { Text("Remove") }
+                    }
+                }
+                if (profileId != null && canAddGuests) TextButton(enabled = !saving, onClick = { addingGroup = true }) { Text("Add group") }
+                if ((guestsForSave.isNotEmpty() || edit?.mayNotifyGuests == true) && validGuests) Text("Your calendar service may notify guests when you save.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (message.isNotBlank()) CalendarFormError(message)
             }
@@ -379,8 +398,16 @@ internal fun CalendarEditor(
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") } },
     )
-    if (addingGuests) CalendarGuestPicker(api, profileId, guests.mapTo(mutableSetOf(organizer)) { it.email.lowercase() },
+    if (addingGuests) CalendarGuestPicker(api, profileId, guestsForSave.mapTo(mutableSetOf(organizer)) { it.email.lowercase() },
         onAdd = { guests = guests + it }, onDismiss = { addingGuests = false })
+    if (addingGroup && profileId != null) CalendarGroupPicker(api, profileId, organizer, groups.mapTo(mutableSetOf()) { it.room.id },
+        onAdd = { group -> groups = groups + group; addingGroup = false; reviewingGroup = group.room.id },
+        onDismiss = { addingGroup = false })
+    groups.firstOrNull { it.room.id == reviewingGroup }?.let { group ->
+        CalendarGroupMembers(group, organizer,
+            onChange = { revised -> groups = groups.map { if (it.room.id == revised.room.id) revised else it } },
+            onDismiss = { reviewingGroup = null })
+    }
     when (input) {
         CalendarInput.StartDate -> CalendarEditorDate(dayStart, onDismiss = { input = null }) { next ->
             dayEnd += next - dayStart

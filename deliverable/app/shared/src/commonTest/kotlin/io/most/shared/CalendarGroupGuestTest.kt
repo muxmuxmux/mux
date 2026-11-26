@@ -1,0 +1,43 @@
+package io.most.shared
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class CalendarGroupGuestTest {
+    private val organizer = "owner@example.com"
+    private val room = CalendarRosterRoom(20, "Workshop", "whatsapp")
+    private val local = CalendarLocalRoster(listOf(room), room.id, listOf(
+        CalendarRosterMember("one", "Alice", listOf("Alice@example.com")),
+        CalendarRosterMember("two", "Bob", listOf("bob@example.com", "bob.work@example.com")),
+        CalendarRosterMember("three", "Carol"),
+        CalendarRosterMember("owner", "Organizer", listOf("OWNER@example.com")),
+    ), unresolvedCount = 2, incomplete = true)
+
+    @Test
+    fun requiresConcreteRoomAndAnExplicitChoiceForAmbiguousOrMissingAddresses() {
+        assertNull(local.copy(conversationId = 0).toAudience(organizer))
+        val audience = local.toAudience(organizer)!!
+        assertEquals(2, audience.unavailable)
+        assertEquals("Alice@example.com", audience.seats[0].email)
+        assertTrue(audience.seats[1].needsAddress(organizer))
+        assertTrue(audience.seats[2].needsAddress(organizer))
+        assertFalse(audience.seats[3].included)
+    }
+
+    @Test
+    fun keepsAnExplicitOverrideAndDropsOmittedSeatsAndExactDuplicates() {
+        val audience = local.toAudience(organizer)!!
+        val next = audience.copy(seats = listOf(
+            audience.seats[0], audience.seats[1].copy(email = "bob.work@example.com"),
+            audience.seats[2].copy(included = false), audience.seats[3],
+        ))
+        val typed = CalendarGuest("alice@example.com", "Alice")
+        val reused = audience.copy(room = room.copy(conversationId = 21), seats = listOf(audience.seats[0]))
+        assertEquals(listOf(typed, CalendarGuest("bob.work@example.com", "Bob")),
+            calendarGuestListWithGroups(listOf(typed), listOf(next, reused)))
+        assertFalse(next.seats.any { it.needsAddress(organizer) })
+    }
+}

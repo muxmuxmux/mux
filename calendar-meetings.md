@@ -81,6 +81,12 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   and an alert. When the calendar supports guests, **Add guests** searches local
   contacts in the active profile. Choose a contact's email when they have several, or type an exact
   email address. Each address appears once and can be removed before saving.
+- **Add group** uses the local roster of an existing group visible in the active profile. When a
+  merged group has several distinct rooms, choose the room. The editor lists the available members
+  individually with their selected email. Change an address, type one, or leave a member out.
+  An included member with no chosen address needs a choice before saving. The editor indicates
+  when the group has members whose details are unavailable in this profile. A member selected from
+  several groups or added separately receives one calendar guest entry per exact email address.
   Save asks for Android calendar write permission if needed, then writes through the phone calendar
   provider. The editor explains that the calendar service may notify guests when the event is saved.
   Delivery depends on the provider and its sync. Edits keep existing guest responses, organizer,
