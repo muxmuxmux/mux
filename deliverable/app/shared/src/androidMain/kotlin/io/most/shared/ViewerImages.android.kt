@@ -43,7 +43,9 @@ private fun upright(bmp: Bitmap, rotation: Int): Bitmap {
 
 actual fun viewerImageInfo(path: String): ViewerImageInfo? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    openStream(path)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+    val stream = openStream(path) ?: return null
+    // A bounds-only decode fills the options and returns no bitmap.
+    stream.use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     return ViewerImageInfo(bounds.outWidth, bounds.outHeight, exifRotation(path))
 }
