@@ -83,17 +83,23 @@ data class ForceParams(
     val settleTicks: Int get() = kotlin.math.ceil(kotlin.math.ln(ForceSim.AlphaMin.toDouble()) / kotlin.math.ln(1.0 - cooling)).toInt()
 
     companion object {
-        /** The Connection strength slider's default (graph.md "Sizing"), chosen by experiment. */
+        /** The automatic connection strength used by profile graphs (graph.md "Sizing"). */
         const val DefaultConnection = 1f
 
         /** The main Graph page's automatic values, shared by its drawing and Advanced sliders. */
-        fun forNetwork(n: Int): ForceParams = auto(n).copy(clusterPull = 0.1f)
+        fun forNetwork(n: Int): ForceParams = auto(n).copy(
+            radius = 48f,
+            charge = 4000f,
+            gravity = 0.07f,
+            clusterPull = 0.02f,
+            connection = 2f,
+        )
 
         /**
-         * The sizes and forces for [n] people on the page (graph.md "Sizing"), with g = log10 n:
+         * Automatic sizing for a graph with [n] people (graph.md "Sizing"), with g = log10 n:
          * radius 34 − 3.5·g (22 to 32), link length 2.8 radii, push 0.2 link lengths squared,
          * gravity 0.03 + 0.015·g, circle pull 0.006·g (at most 0.016), padding 6, friction 0.82,
-         * cooling 0.011. The Graph page applies its own automatic circle pull through [forNetwork].
+         * cooling 0.011. The Graph page applies its own defaults through [forNetwork].
          */
         fun auto(n: Int): ForceParams {
             val g = kotlin.math.log10(max(n, 1).toFloat())

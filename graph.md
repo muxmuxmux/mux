@@ -852,20 +852,20 @@ picture, for fun and for seeing one's circles at a glance.
   Dragging the background pans, and a pinch zooms around the fingers (on this page; the small
   graph on a profile neither pans nor zooms, see [On the profile](#on-the-profile)). With the system's
   reduced-motion setting on, the picture is laid out at once and only moves while dragged.
-- **Sizing.** Faces and forces follow how many people are drawn (n, with g = log10 n), so a few
-  people and a thousand both look right:
-  - a face's radius is 34 − 3.5·g world units, kept between 22 and 32 (about 30 for 10 people,
-    28 for 50, 25 for 400, 23.5 for 1,000);
-  - a link's rest length is 2.8 radii and the push between people 0.2 link lengths squared;
+- **Sizing.** The Graph page's default face radius is 48 world units, and its default repulsion
+  is 4000. Its link distance follows the number of people drawn (n, with g = log10 n). The base
+  link length is 2.8 times a reference radius of 34 − 3.5·g, kept between 22 and 32. Profile graphs use
+  that reference radius for faces and a repulsion of 0.2 link lengths squared.
   - **connection strength**: how strongly two people are linked moves them closer or further
     apart. A link's weight becomes a strength s from 0 to 1 by its rank among the links drawn (the
     weakest 0, the strongest 1, equal weights share their middle rank), so one huge chat does not
     squash every other link to the weak end. With the factor k (the **Connection strength** slider,
-    0 to 3, 1 by default), the rest length is the base × (1 − k·0.25·(2s − 1)), kept between 0.45
+    0 to 3, default 2 on the Graph page and 1 on profiles), the rest length is the base ×
+    (1 − k·0.25·(2s − 1)), kept between 0.45
     and 1.75 of it, and the spring's stiffness 0.25 × (1 + k·s), at most 0.9 (each divided by the
     smaller of the two people's link counts, so a hub is not yanked about). At k = 0 every link is
     the same spring; at 1 the strongest sit at 0.75 of the base and the weakest at 1.25; the
-    no-overlap rule still holds however short a link gets. The default of 1 comes from settling
+    no-overlap rule still holds however short a link gets. The factor was tested by settling
     made-up pictures (40 people in 2 circles; 300 in 3 and 600 in 4 with hubs, mostly weight-1
     links, a few much stronger ones and one huge chat), three starts each. The settled length of
     the strongest quarter of links over the weakest quarter, and the circles' separation (mean
@@ -875,8 +875,9 @@ picture, for fun and for seeing one's circles at a glance.
     500 steps with no overlaps and the separation varied by at most 0.07 between starts; past 2
     the length bounds make each step count for less. At 1 strong ties are visibly closer and
     circles a little clearer, while a circle's weak members stay near it;
-  - everyone is pulled softly to the middle (0.03 + 0.015·g). **Cluster pull** moves each circle
-    as a whole toward the middle and defaults to 0.1 on the Graph page;
+  - **Gravity** pulls each person toward the middle. **Cluster pull** moves each circle toward
+    the middle as a whole. On the Graph page these default to 0.07 and 0.02. Profile graphs use
+    0.03 + 0.015·g for gravity and 0.006·g for cluster pull, up to 0.016;
   - **no two faces overlap**: faces closer than their radii plus a padding of 6 are pushed apart on
     every step, and again until clear when the picture stops;
   - the view never fits closer than 0.8 dp per world unit, so a handful of people is not blown up
@@ -885,10 +886,10 @@ picture, for fun and for seeing one's circles at a glance.
   live sliders over these values: **avatar size**, **link distance**, **connection strength**
   (how much a link's strength sets its length and stiffness, 0 for all alike), **repulsion**
   ("magnetism"), **gravity** (centre pull), **cluster pull**, **collision padding**, **fluidity**
-  (the share of speed kept per step) and **cooling speed**. Each starts at the automatic value for
-  the people drawn and shows its value; a change applies live and wakes the picture gently.
-  **Reset to auto** drops every change and restores Cluster pull to 0.1. Changes are kept in the
-  app's settings (`graph.physics`) and survive restarts.
+  (the share of speed kept per step) and **cooling speed**. Each slider shows its value, and changes
+  apply live and wake the picture gently.
+  The app saves changes in `graph.physics` across restarts. **Reset to auto** clears saved changes
+  to these sliders and restores the Graph page defaults.
 - **Show me** (a switch in the Advanced group, **off by default**) adds the user to the picture as
   one node, **You**. Turned off, the page is exactly as without it. On:
   - there is a single You node with the user's own picture (the self person's, as on their own
