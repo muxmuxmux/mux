@@ -433,7 +433,9 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
   `translate.incoming_from` (the incoming source language; absent means Detect; an older
   `mn-Latn` value is read as `mn` and rewritten), `translate.incoming_to` (the incoming target; absent means the
   translation language),
-  `translate.send` (the target language while Always for this conversation is on) and
+  `translate.send` (the target language while Always for this conversation is on),
+  `translate.contact_auto_target` (marks a matching outgoing target as adopted from contact
+  inference), and
   `translate.send_last` and `translate.send_from` (the target and source language last picked
   for translate-and-send there).
 - The `replies` scope holds the suggested-reply settings (see

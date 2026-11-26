@@ -1498,8 +1498,9 @@ while the app runs. A section with nothing to show is not there at all.
 
 1. **Connections**: the connections graph (see [graph.md](graph.md#connections)), directly after
    the header actions.
-2. **About**: Graph's facts, including inferred ones with **Accept** and **Not right**, then **Life
-   events** and **Keep in touch** (see [graph.md](graph.md#on-the-profile)).
+2. **About**: the [contact language](#per-conversation-translation-settings), Graph's facts including
+   inferred ones with **Accept** and **Not right**, then **Life events** and **Keep in touch**
+   (see [graph.md](graph.md#on-the-profile)).
 3. **Channels and identities**:
    - one compact row per identity: the network glyph, the display name, and the handle (a phone
      number, an email address, or the network's user name or ID) with why it belongs to the person
@@ -2018,12 +2019,24 @@ Cyrillic are left as they are, and then the message is translated ("өөр га�
 
 #### Per-conversation translation settings
 
+A contact's **About** shows their language when the user has chosen one or when recent messages
+give a clear signal. It labels a choice as **Chosen** and an inference as **Likely** or
+**High confidence**, with the number of agreeing samples. Without enough agreement it shows
+**Unknown**. The app checks a bounded sample of recent incoming original plain text from linked
+identities in this person's 1:1 chats, using the installed on-device language identifier.
+It skips group activity, email and provider notices, media, forwarded and quoted material,
+repeated text and fragments too short to identify reliably. It does not use a person's name,
+location or phone number as a language signal. The sample and its confidence stay in memory while
+the profile is open.
+
 Open **⋮ → Translation** on a contact profile to choose **My language** and **Their language**.
-The same pair is used in both directions across the person's existing 1:1 conversations. With
-**Detect from message** selected for their language, incoming translation detects the source from
-each message. Pick a different language from your own to turn on **Always translate when
-sending**. The **Always translate incoming** switch works independently. Outgoing translation still
-previews the message before sending.
+An existing explicit language choice takes precedence. Otherwise **Automatic** suggests the
+inferred language when the translation engine supports it. In Automatic, incoming translation
+still detects the source per message. Enabling **Always translate when sending** uses the
+suggested language as the outgoing target if it differs from **My language**. That target stays
+set while the switch is on. Changing the language alone does not enable either switch. The same
+pair applies across the person's existing 1:1 conversations when saved, and outgoing translation
+still previews the message before sending.
 
 The group profile has its own **Translation** section with incoming source and target, outgoing
 source and target, and the two switches. The settings agree with the composer and bubble menu.

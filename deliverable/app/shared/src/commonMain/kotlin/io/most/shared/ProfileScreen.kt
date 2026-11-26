@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
 /**
@@ -131,7 +132,7 @@ fun ProfileScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
-    var translating by remember { mutableStateOf(false) }
+    var translating by remember(personId) { mutableStateOf(false) }
     var showingRemoteImages by remember { mutableStateOf(false) }
     var loadsRemoteImages by remember(personId) { mutableStateOf(false) }
     var discovery by remember(personId) { mutableStateOf(DiscoveryPreference()) }
@@ -182,6 +183,35 @@ fun ProfileScreen(
         scope.launch { try { block(); error = null; load() } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
     }
     val threadActions = rememberThreadActions(api) { scope.launch { load() } }
+    val contactChannels = person?.takeUnless { it.isSelf }?.channels.orEmpty()
+    val directChats = contactChannels.filter { it.network !in EmailNetworks }.map { it.id }.toSet()
+    val contactIdentities = person?.identities.orEmpty().map { it.id }.toSet()
+    val translation = LanguageTools.translation
+    var inferredLanguage by remember(api, personId, directChats, contactIdentities) {
+        mutableStateOf<ContactLanguage?>(null)
+    }
+    var identifyingLanguage by remember(api, personId, directChats, contactIdentities) {
+        mutableStateOf(directChats.isNotEmpty() && translation.available)
+    }
+    val contactConversationIds = contactChannels.map { it.id }
+    LaunchedEffect(api, contactConversationIds) {
+        contactConversationIds.mapNotNull(api.itemTextState::loadConversation).joinAll()
+    }
+    val chosenLanguage = contactConversationIds.firstNotNullOfOrNull {
+        api.itemTextState.conversationPrefs[it]?.let(ContactTranslationSettings::from)?.theirLanguage
+    }
+    LaunchedEffect(api, personId, directChats, contactIdentities, translation) {
+        if (!identifyingLanguage) return@LaunchedEffect
+        try {
+            val entries = api.timeline(personId, TimelineQuery(limit = 60))
+            inferredLanguage = inferContactLanguage(entries, directChats, contactIdentities, nowMillis(), translation::identify)
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+        } finally {
+            identifyingLanguage = false
+        }
+    }
+
     if (gone) {
         LaunchedEffect(Unit) { onBack() }
         return
@@ -286,7 +316,8 @@ fun ProfileScreen(
         val content = ProfileContent(
             isSelf = p.isSelf, recent = recent.size, identityRows = rows.size,
             reachable = p.newChats.count { it.available }, graphOn = graphOn,
-            aboutFacts = facts.count { it.predicate != "photo_place" }, places = facts.count { it.predicate == "photo_place" },
+            aboutFacts = facts.count { it.predicate != "photo_place" }, showContactLanguage = !p.isSelf,
+            places = facts.count { it.predicate == "photo_place" },
             googlePhotos = p.identities.any { it.network == "gphotos" },
         )
         val sections = profileSections(content)
@@ -320,6 +351,14 @@ fun ProfileScreen(
                                 if (!p.isSelf) SignatureSuggestions(api, p.id)
                             }
                             ProfileSection.About -> ProfileCard(section) {
+                                if (!p.isSelf) {
+                                    val description = chosenLanguage?.let { "${languageName(it)} · Chosen" }
+                                        ?: inferredLanguage?.let {
+                                            "${languageName(it.code)} · ${it.confidence} (${it.agreeing} of ${it.sampled} samples)"
+                                        } ?: if (identifyingLanguage) "Checking recent messages…" else "Unknown"
+                                    Text("Language · $description", style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                }
                                 GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate != "photo_place" }, location = true,
                                     onPickOnMap = onPickLocation)
                                 GraphGitHub(api, p.id)
@@ -361,7 +400,7 @@ fun ProfileScreen(
     threadActions.Dialogs()
 
     if (p != null && translating && p.channels.isNotEmpty()) {
-        ContactTranslationDialog(api, p.channels.map { it.id }, onDismiss = { translating = false })
+        ContactTranslationDialog(api, p.channels.map { it.id }, inferredLanguage?.code, onDismiss = { translating = false })
     }
     if (p != null && showingRemoteImages) {
         AlertDialog(
