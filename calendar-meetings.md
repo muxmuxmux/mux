@@ -39,6 +39,8 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 - Choose **Schedule**, **Day**, **3 days**, **Week** or **Month**. Tap the date heading to jump to a
   date. The month picker marks dates with events. A floating bar at the bottom centre groups
   **Previous**, **Today** and **Next**. The arrows move by the current view's period.
+  Calendar opens in the last view used on this device, across profiles and app restarts.
+  Schedule is the default.
 - Schedule groups event times and locations by date. The timed grids keep all-day and spanning
   events above the timed columns, show overlapping appointments side by side, and mark the current
   time. A short timed event gives its title room at the current text size. Events whose visible

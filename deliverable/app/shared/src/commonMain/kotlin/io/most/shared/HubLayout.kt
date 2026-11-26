@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -168,6 +170,9 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     /** The keys of the rail's expanded groups (views.md "Channel rail"), a global preference. */
     var railExpanded by mutableStateOf(emptySet<String>())
         private set
+    var calendarView by mutableStateOf(CalendarView.Schedule)
+        private set
+    private val calendarViewWrite = Mutex()
     /** True once the remembered preferences were read (or failed to). */
     var loaded by mutableStateOf(false)
         private set
@@ -201,6 +206,7 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
             pendingChannel = p[CHANNEL]?.ifBlank { null }?.let(::migrateRailKey)
             railLayout = RailLayout.decode(p[RAIL_LAYOUT])
             railExpanded = decodeRailExpanded(p[RAIL_EXPANDED])
+            calendarView = CalendarView.fromSetting(p[CALENDAR_VIEW])
         } catch (e: Exception) {
             e.rethrowCancellation()
         } finally {
@@ -212,6 +218,17 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
         pendingChannel = null
         channel = c
         if (rememberChannel) save(CHANNEL, c?.key ?: "")
+    }
+
+    fun selectCalendarView(view: CalendarView) {
+        if (calendarView == view) return
+        calendarView = view
+        scope.launch {
+            calendarViewWrite.withLock {
+                try { api.setPref(key = CALENDAR_VIEW, value = calendarView.settingKey) }
+                catch (e: Exception) { e.rethrowCancellation() }
+            }
+        }
     }
 
     /** Saves the rail's new order or hidden entries. */
@@ -257,6 +274,7 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
         const val CHANNEL = "hub.channel"
         const val RAIL_LAYOUT = "hub.rail_layout"
         const val RAIL_EXPANDED = "hub.rail_expanded"
+        internal const val CALENDAR_VIEW = "calendar.view"
     }
 }
 

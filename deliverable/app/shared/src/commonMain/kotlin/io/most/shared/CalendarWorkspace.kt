@@ -85,8 +85,17 @@ suspend fun CalendarHook.allowWriting(): Boolean =
         else ask { if (result.isActive) result.resume(it) }
     }
 
-enum class CalendarView(val label: String) {
-    Schedule("Schedule"), Day("Day"), ThreeDays("3 days"), Week("Week"), Month("Month"),
+enum class CalendarView(val label: String, internal val settingKey: String) {
+    Schedule("Schedule", "schedule"),
+    Day("Day", "day"),
+    ThreeDays("3 days", "three_days"),
+    Week("Week", "week"),
+    Month("Month", "month");
+
+    companion object {
+        internal fun fromSetting(key: String?): CalendarView =
+            entries.firstOrNull { it.settingKey == key } ?: Schedule
+    }
 }
 
 internal const val CalendarDayMs = 86_400_000L
