@@ -199,7 +199,9 @@ func (c *Core) whatsappRosterAliases(login string, lids []any) (map[string]strin
 	if !haveDevice || login == "" {
 		return aliases, nil
 	}
-	rows, err := c.Store.DB.QueryContext(c.ctx, `SELECT jid, lid FROM whatsmeow_device`)
+	// Only a complete device pair can identify an alias for the login.
+	rows, err := c.Store.DB.QueryContext(c.ctx, `
+		SELECT jid, lid FROM whatsmeow_device WHERE jid IS NOT NULL AND lid IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}
