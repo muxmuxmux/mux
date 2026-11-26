@@ -46,6 +46,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,6 +69,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.add
 import kotlinx.coroutines.launch
 
 // The Graph page (graph.md "Graph page"): everyone linked, as one live picture.
@@ -90,7 +93,39 @@ data class GraphNetworkNode(
 data class GraphNetworkLink(val a: Long = 0, val b: Long = 0, val weight: Double = 0.0)
 
 @Serializable
-data class GraphNetworkCircle(val id: Long = 0, val name: String = "", val count: Int = 0)
+data class GraphNetworkCircle(
+    val id: Long = 0, val name: String = "", val count: Int = 0,
+    @kotlinx.serialization.SerialName("name_source") val nameSource: CircleNameSource? = null,
+    @kotlinx.serialization.SerialName("group_route") val groupRoute: CircleGroupRoute? = null,
+)
+
+@Serializable
+data class CircleNameSource(
+    val kind: String = "",
+    @kotlinx.serialization.SerialName("conversation_id") val conversationId: Long = 0,
+    @kotlinx.serialization.SerialName("person_id") val personId: Long = 0,
+)
+
+@Serializable
+data class CircleGroupRoute(val merged: Boolean = false, val profiles: List<String> = emptyList())
+
+internal fun GraphNetworkCircle.canOpenNameGroup(scopes: Set<String>): Boolean =
+    nameSource?.kind == "group" && nameSource.conversationId > 0 &&
+        groupRoute?.profiles?.containsAll(scopes) == true
+
+internal fun GraphNetworkCircle.namePerson(shown: List<GraphNetworkNode>, scopes: Set<String>): GraphPerson? {
+    val source = nameSource?.takeIf { it.kind == "person" && it.personId > 0 } ?: return null
+    return shown.firstOrNull {
+        it.circle == id && it.person.id == source.personId && it.profiles.containsAll(scopes)
+    }?.person
+}
+
+private suspend fun Api.circleGroupRoute(id: Long, title: String, scopes: Set<String>): CircleGroupRoute? =
+    client.request("graph.circle_group", buildJsonObject {
+        put("conversation_id", id)
+        put("title", title)
+        putJsonArray("profiles") { scopes.forEach { add(it) } }
+    })
 
 /** Actual circle names, excluding the synthetic group of people with no links. */
 internal fun graphCircleNames(circles: List<GraphNetworkCircle>): Map<Long, String> =
@@ -184,8 +219,11 @@ val NetworkGlyph: ImageVector = ImageVector.Builder("graph_network", 24.dp, 24.d
 /** The Graph page: everyone linked, live; search, filters, share and fit all; tap a person to highlight them. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, focusPerson: Long = 0, profile: String = GlobalProfileId) {
+fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit,
+    onOpenNameGroup: (Long, String, Boolean) -> Unit, focusPerson: Long = 0, profile: String = GlobalProfileId,
+    profileScope: String? = null) {
     val active = LocalScreenActive.current
+    val currentActive by rememberUpdatedState(active)
     var net by remember { mutableStateOf(GraphNetworkPrefetch.fresh(api, profile)) }
     val initialPerson = focusPerson.takeIf { it > 0 }
     var pickedId by rememberSaveable { mutableStateOf(initialPerson) }
@@ -424,6 +462,41 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                                     }
                                 }
                                 if (circleSelected) key(circleId) {
+                                    val circle = shown.circles.firstOrNull { it.id == circleId }
+                                    val scopes = setOfNotNull(profileScope, filters.profile)
+                                    if (circle != null) {
+                                        var openingGroup by remember(circleId) { mutableStateOf(false) }
+                                        val source = circle.nameSource
+                                        val person = circle.namePerson(shown.nodes, scopes)
+                                        val reason = when (source?.kind) {
+                                            "group" -> "Named after the group chat with the most members in this circle."
+                                            "employer" -> "Named after the most common employer."
+                                            "city" -> "Named after the most common city."
+                                            "person" -> person?.let { "Named after ${it.name}, a circle member." }
+                                                ?: "Named after a circle member."
+                                            else -> null
+                                        }
+                                        val openGroup: (() -> Unit)? = if (source != null && !openingGroup && circle.canOpenNameGroup(scopes)) {
+                                            {
+                                                openingGroup = true
+                                                scope.launch {
+                                                    try {
+                                                        val route = api.circleGroupRoute(source.conversationId, circle.name, scopes)
+                                                        if (!currentActive || pickedCircleId != circle.id ||
+                                                            setOfNotNull(profileScope, filters.profile) != scopes) return@launch
+                                                        if (route == null) error = "This group chat is no longer available here."
+                                                        else onOpenNameGroup(source.conversationId, circle.name, route.merged)
+                                                    } catch (e: Exception) {
+                                                        e.rethrowCancellation()
+                                                        error = "Couldn't open the group chat."
+                                                    } finally {
+                                                        openingGroup = false
+                                                    }
+                                                }
+                                            }
+                                        } else null
+                                        CircleNameReason(reason, openGroup, person?.let { { onOpenProfile(it.id) } })
+                                    }
                                     CirclePeopleRow(api, circlePeople, onOpenProfile)
                                 }
                             }
@@ -446,10 +519,15 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
 /** The Graph's inline cap warning. Its buttons leave the graph interactive around the card. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CirclePeopleRow(api: Api, people: List<ForceNode>, onOpenProfile: (Long) -> Unit) {
-    Text("Circles group people by the strength and pattern of their connections.",
-        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+private fun CircleNameReason(reason: String?, openGroup: (() -> Unit)?, openPerson: (() -> Unit)?) {
+    if (reason != null) Text(reason, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (openGroup != null) TextButton(onClick = openGroup) { Text("Open group chat") }
+    if (openPerson != null) TextButton(onClick = openPerson) { Text("Open profile") }
+}
+
+@Composable
+private fun CirclePeopleRow(api: Api, people: List<ForceNode>, onOpenProfile: (Long) -> Unit) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(people, key = { it.id }) { person ->
             Column(Modifier.width(64.dp).clickable(role = Role.Button, onClickLabel = "Open profile") {

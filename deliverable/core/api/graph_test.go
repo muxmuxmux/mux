@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"most/core/store"
 )
 
 type graphFeed struct {
@@ -129,5 +131,34 @@ func TestGraphSeparation(t *testing.T) {
 	call(t, c, "graph.set_state", map[string]any{"state": "off"})
 	if _, err := os.Stat(dbPath); !os.IsNotExist(err) {
 		t.Fatal("off did not delete graph.db")
+	}
+}
+
+func TestCircleGroupRouteUsesTheSourceAndAllMergedScopes(t *testing.T) {
+	anchor := int64(10)
+	source := &store.Conversation{ID: 20, Kind: "group", Title: "Same", ThreadGroupID: &anchor}
+	sibling := &store.Conversation{ID: anchor, Kind: "group", Title: "Same", ThreadGroupID: &anchor}
+	profilesOf := func(c *store.Conversation) []string {
+		if c.ID == source.ID {
+			return []string{"work", "shared"}
+		}
+		return []string{"personal", "shared"}
+	}
+	convs := []*store.Conversation{sibling, source}
+	route := circleGroupRouteOf(convs, source.ID, "Same", profilesOf)
+	if route == nil || !route.Merged || len(route.Profiles) != 1 || route.Profiles[0] != "shared" {
+		t.Fatalf("unexpected merged route %+v", route)
+	}
+	for _, id := range []int64{0, 123} {
+		if got := circleGroupRouteOf(convs, id, "Same", profilesOf); got != nil {
+			t.Fatalf("resolved a missing source by title: %+v", got)
+		}
+	}
+	if got := circleGroupRouteOf(convs, source.ID, "Old title", profilesOf); got != nil {
+		t.Fatalf("resolved a renamed source: %+v", got)
+	}
+	source.ThreadGroupID = nil
+	if got := circleGroupRouteOf([]*store.Conversation{source}, source.ID, "Same", profilesOf); got == nil || got.Merged {
+		t.Fatalf("standalone conversation should open directly: %+v", got)
 	}
 }

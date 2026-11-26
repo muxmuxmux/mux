@@ -142,6 +142,13 @@ func TestNetwork(t *testing.T) {
 	if res.Total != 7 || len(res.Nodes) != 7 {
 		t.Fatalf("nodes %d total %d", len(res.Nodes), res.Total)
 	}
+	for _, circle := range res.Circles {
+		var id int64
+		err := f.st.DB.QueryRow(`SELECT id FROM most_conversation WHERE title = ?`, circle.Name).Scan(&id)
+		if err != nil || circle.NameSource == nil || *circle.NameSource != (CircleNameSource{Kind: "group", ConversationID: id}) {
+			t.Fatalf("circle %q has unexpected projected provenance %+v (%v)", circle.Name, circle.NameSource, err)
+		}
+	}
 	circle := map[string]int64{}
 	for _, n := range res.Nodes {
 		if n.Person.Name == "Loner" {
@@ -203,5 +210,31 @@ func TestNetwork(t *testing.T) {
 	}
 	if !in[ids["Dan"]] {
 		t.Fatalf("the bridge between both circles is among the strongest: %+v", small.Nodes)
+	}
+}
+
+func TestCircleNameSourceUsesTheWinningIdentity(t *testing.T) {
+	n := &network{
+		persons: map[int64]*Person{1: {ID: 1, Name: "Alice Example"}},
+		groups: []groupInfo{
+			{conversationID: 10, title: "Shared name", members: []int64{1, 2}},
+			{conversationID: 20, title: "Shared name", members: []int64{1, 2, 3}},
+		},
+		orgs: map[string][]int64{"Example": {1, 2, 3}},
+	}
+	ids := []int64{1, 2, 3}
+	name, source := circleName(n, ids, nil)
+	if name != "Shared name" || source == nil || *source != (CircleNameSource{Kind: "group", ConversationID: 20}) {
+		t.Fatalf("wrong group winner: %q %+v", name, source)
+	}
+	n.groups = nil
+	name, source = circleName(n, ids, nil)
+	if name != "Example" || source == nil || source.Kind != "employer" {
+		t.Fatalf("wrong employer winner: %q %+v", name, source)
+	}
+	n.orgs = nil
+	name, source = circleName(n, ids, nil)
+	if name != "Alice's circle" || source == nil || *source != (CircleNameSource{Kind: "person", PersonID: 1}) {
+		t.Fatalf("wrong fallback: %q %+v", name, source)
 	}
 }

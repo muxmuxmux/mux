@@ -943,9 +943,11 @@ picture, for fun and for seeing one's circles at a glance.
   links between them stay prominent. A bottom card shows the circle's name and how many of its
   people are shown under the current filters and cap. A horizontal row shows those people's
   pictures or initials. Tapping one opens their profile, and closing it returns to the selected
-  circle. The card explains that circles are found from the strength and pattern of connections
-  between people. A circle name can be inferred from several
-  sources, so the name alone does not provide a destination to open. Tap another label or person
+  circle. The card states which source supplied the name: the winning group chat, an employer,
+  a city, or the member used as a fallback. **Open group chat** opens the exact source chat when
+  it and any merged conversations are in scope. **Open profile** opens the naming member when
+  they are among the people shown and in scope. Missing provenance leaves the source line absent.
+  Returning from either destination preserves the circle selection. Tap another label or person
   to switch selection, or tap the background or close the card to clear it.
 - **Floating controls**, bottom right, round translucent buttons like the [Map](#map)'s:
   - **Search**: a field that finds people on the page by name; it opens focused, with the
