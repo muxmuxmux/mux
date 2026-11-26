@@ -294,29 +294,22 @@ private fun ReplyQuote(reply: ReplyPreview, mine: Boolean, onTap: () -> Unit) {
     }
 }
 
-/** The bubble's foot: "edited" and, for the user's own messages, the status ticks.
- * No time: swiping left shows it (views.md "Times"). */
+/** The bubble's foot shows edits and outgoing delivery. A swipe reveals the time. */
 @Composable
 internal fun BubbleMeta(item: Item) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val edited = item.edited && !item.redacted
-    if (!edited && !item.fromMe) return
+    val delivery = messageDeliveryLabel(item)
+    if (!edited && delivery == null) return
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (edited) Text("edited", style = MaterialTheme.typography.labelSmall, color = muted)
-        if (item.fromMe) {
-            val (mark, color) = when (item.sendStatus) {
-                "pending", "retrying" -> "🕓" to muted
-                "failed" -> "Not sent" to MaterialTheme.colorScheme.error
-                "delivered" -> "✓✓" to muted
-                "read" -> "✓✓" to MaterialTheme.colorScheme.primary
-                else -> "✓" to muted // sent, or sent from another device
-            }
-            Spacer(Modifier.width(4.dp))
-            Text(mark, style = MaterialTheme.typography.labelSmall, color = color,
-                fontWeight = if (item.sendStatus == "read") FontWeight.Bold else FontWeight.Normal)
+        if (delivery != null) {
+            if (edited) Spacer(Modifier.width(4.dp))
+            Text(delivery.text, style = MaterialTheme.typography.labelSmall, color = delivery.tone.color(),
+                fontWeight = delivery.tone.weight)
         }
     }
-    if (item.sendStatus == "failed" && item.sendError.isNotBlank()) {
+    if (delivery == DeliveryLabel.Failed && item.sendError.isNotBlank()) {
         Text(item.sendError, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
     }
 }

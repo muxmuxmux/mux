@@ -425,8 +425,14 @@ private fun BlastSendBubble(
             ) {
                 Text(broadcast.bodyTemplate)
                 val status = blastSendStatus(broadcast)
+                val tone = when {
+                    broadcast.failed > 0 -> DeliveryTone.Error
+                    blastSending(broadcast) || broadcast.recipients.any { it.status == "uncertain" } -> DeliveryTone.Active
+                    else -> DeliveryTone.Quiet
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(status, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                    Text(status, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f),
+                        color = tone.color(), fontWeight = tone.weight)
                     if (broadcast.recipients.isNotEmpty()) TextButton(onClick = { expanded = !expanded }) {
                         Text(if (expanded) "Hide details" else "Details")
                     }
@@ -435,7 +441,9 @@ private fun BlastSendBubble(
                     for (route in broadcast.recipients) {
                         HorizontalDivider()
                         Text(route.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
-                        Text(blastRouteStatus(route), style = MaterialTheme.typography.labelMedium)
+                        val label = blastRouteLabel(route)
+                        Text(blastRouteStatus(route), style = MaterialTheme.typography.labelMedium,
+                            color = label.tone.color(), fontWeight = label.tone.weight)
                         if (route.text.isNotEmpty() && route.text != broadcast.bodyTemplate) Text(route.text)
                         if (route.status == "uncertain" && route.conversationId > 0L) {
                             TextButton(onClick = { onOpenSource(route.conversationId, route.name, null) }) { Text("Check source chat") }
@@ -450,25 +458,31 @@ private fun BlastSendBubble(
     }
 }
 
-internal fun blastRouteStatus(route: BroadcastRecipient): String {
-    val receipt = route.itemStatus.takeIf { route.status == "sent" }
-    val status = when {
-        receipt == "read" -> "Read"
-        receipt == "delivered" -> "Delivered"
-        route.status == "sent" -> "Sent"
-        route.status == "accepted" || route.status == "sending" -> "Sending"
-        route.status == "failed" -> "Failed"
-        route.status == "uncertain" -> "Check the source chat"
-        route.status == "cancelled" -> "Stopped"
-        else -> "Waiting"
+private fun blastRouteLabel(route: BroadcastRecipient): DeliveryLabel = when (route.status) {
+    "sent" -> when {
+        route.network in EmailNetworks -> DeliveryLabel.Sent
+        route.itemStatus == "read" -> DeliveryLabel.Seen
+        route.itemStatus == "delivered" -> DeliveryLabel.Delivered
+        else -> DeliveryLabel.Sent
     }
-    return listOf(status, route.error.ifBlank { route.itemError }).filter { it.isNotBlank() }.joinToString(" · ")
+    "accepted", "sending" -> DeliveryLabel.Sending
+    "failed" -> DeliveryLabel.Failed
+    "uncertain" -> DeliveryLabel.CheckSource
+    "cancelled" -> DeliveryLabel.Stopped
+    else -> DeliveryLabel.Waiting
 }
 
+internal fun blastRouteStatus(route: BroadcastRecipient): String {
+    val status = blastRouteLabel(route)
+    val reminder = route.error.ifBlank { route.itemError }.takeIf { status.tone != DeliveryTone.Quiet }.orEmpty()
+    return listOf(status.text, reminder).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+private fun blastSending(broadcast: Broadcast): Boolean =
+    broadcast.queued > 0 || broadcast.recipients.any { it.status in setOf("queued", "waiting", "sending", "accepted") }
+
 internal fun blastSendStatus(broadcast: Broadcast): String = buildString {
-    if (broadcast.queued > 0 || broadcast.recipients.any { it.status in setOf("queued", "waiting", "sending", "accepted") }) {
-        append("Sending · ")
-    }
+    if (blastSending(broadcast)) append("Sending · ")
     append("${broadcast.sent} of ${broadcast.total} sent")
     if (broadcast.failed > 0) append(" · ${broadcast.failed} failed")
     val uncertain = broadcast.recipients.count { it.status == "uncertain" }

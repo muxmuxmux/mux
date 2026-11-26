@@ -30,7 +30,8 @@ mandatory; no feature overrides them.
   Retries keep the reviewed text and route. The existing per-network limits and eligibility apply.
 - During a send the Blast bubble shows, for example, **Sending · 3 of 8 sent**. Counts survive
   restarts and distinguish pending/accepted work from the network acknowledging the send.
-  Delivery and reading appear for a route only with the network's own receipt. Failed destinations
+  **Delivered** and **Seen** appear per route only with the network's own receipt.
+  The aggregate shows how many routes were sent. Failed destinations
   can be explicitly retried. An uncertain outcome offers the source conversation to check first.
 - The composer offers **Greeting**, **Recipient**, and **Network** buttons that insert the
   corresponding fields in the draft. Each button is available when the field can be resolved

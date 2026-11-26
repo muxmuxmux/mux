@@ -1694,6 +1694,10 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   bubble's rounded corners. A caption, if any, goes below the media.
 - In a group, each received message's avatar aligns with the name above the bubble. A media
   album uses one avatar and name above the album stack. Sent messages keep their usual layout.
+- Outgoing bubbles show **Sending**, **Retrying**, **Sent**, **Delivered**, **Seen**, **Failed**
+  or **Unconfirmed** according to the recorded send state. A synced outgoing message without
+  a receipt shows **Sent**. Delivery and seen labels require a network receipt. Email shows
+  the sending result. Scheduled messages keep their time and existing actions.
 - Swiping the message list left slides every bubble over together. The gutter shows each
   message's clock time ("14:05") and the date when it isn't today. The gutter shows the
   network icon when it isn't already shown in the row. It also shows the account's short name
