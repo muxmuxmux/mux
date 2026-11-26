@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -462,6 +463,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleCurated(method, params); ok {
 			return result, err
 		}
+		if strings.HasPrefix(method, "blast.") {
+			return c.handleBlasts(method, params)
+		}
 		if strings.HasPrefix(method, "broadcast.") {
 			if result, ok, err := c.handleBroadcasts(method, params); ok {
 				return result, err
@@ -609,6 +613,10 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 // sendChatEvent stores the user's new message as pending, then hands it to the connector. A message
 // the connector rejects stays, marked failed with its error, so the user can see it.
 func (c *Core) sendChatEvent(conv *store.Conversation, evt *event.Event) (*store.Item, error) {
+	return c.sendChatEventContext(c.ctx, conv, evt)
+}
+
+func (c *Core) sendChatEventContext(ctx context.Context, conv *store.Conversation, evt *event.Event) (*store.Item, error) {
 	bridgeID, _, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
 	if !ok {
 		return nil, errors.New("this conversation cannot be sent to")
@@ -627,15 +635,25 @@ func (c *Core) sendChatEvent(conv *store.Conversation, evt *event.Event) (*store
 		EventType: evt.Type.Type, FromMe: true, TS: evt.Timestamp, Summary: mapped.Summary, Payload: raw,
 		BlobRef: localmx.BlobHash(mapped.MediaURL), SendStatus: "pending",
 	}
-	if _, err = c.Store.InsertItem(c.ctx, it, false); err != nil {
+	inserted, err := c.Store.InsertItem(ctx, it, false)
+	if err != nil {
 		return nil, err
+	}
+	if !inserted && store.BlastRecipientInContext(ctx) != 0 {
+		return nil, errors.New("the Blast source item already exists")
 	}
 	(*sink)(c).ItemAdded(c.ctx, it, false)
 	res := h.br.QueueMatrixEvent(c.ctx, evt)
 	if res.Error != nil {
-		_, _ = c.Store.SetItemSendStatus(c.ctx, it.NativeID, "failed", res.Error.Error())
-		it.SendStatus, it.SendError = "failed", res.Error.Error()
-		(*sink)(c).ItemChanged(c.ctx, conv.ID, it.NativeID)
+		sendStatus := "failed"
+		if store.BlastRecipientInContext(ctx) != 0 {
+			// The connector's own status may contain a definite failure or acknowledgement.
+			// An error from queue handling by itself cannot make an uncertain send retryable.
+			sendStatus = "uncertain"
+		}
+		_, _ = c.Store.SetItemSendStatus(ctx, it.NativeID, sendStatus, res.Error.Error())
+		it.SendStatus, it.SendError = sendStatus, res.Error.Error()
+		(*sink)(c).ItemChanged(ctx, conv.ID, it.NativeID)
 	}
 	return it, nil
 }

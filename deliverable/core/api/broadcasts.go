@@ -45,18 +45,19 @@ type broadcastChannel struct {
 }
 
 type broadcastPreviewRecipient struct {
-	ThreadID       string             `json:"thread_id"`
-	Kind           string             `json:"kind"` // "person" or "group"
-	PersonID       *int64             `json:"person_id,omitempty"`
-	Name           string             `json:"name"`
-	Avatar         string             `json:"avatar,omitempty"`
-	Channels       []broadcastChannel `json:"channels"`
-	ConversationID int64              `json:"conversation_id,omitempty"`
-	Network        string             `json:"network,omitempty"`
-	AccountID      string             `json:"account_id,omitempty"`
-	Text           string             `json:"text"`
-	Eligible       bool               `json:"eligible"`
-	Reason         string             `json:"reason,omitempty"`
+	ThreadID                string             `json:"thread_id"`
+	Kind                    string             `json:"kind"` // "person" or "group"
+	PersonID                *int64             `json:"person_id,omitempty"`
+	Name                    string             `json:"name"`
+	Avatar                  string             `json:"avatar,omitempty"`
+	Channels                []broadcastChannel `json:"channels"`
+	ConversationID          int64              `json:"conversation_id,omitempty"`
+	PreferredConversationID int64              `json:"preferred_conversation_id,omitempty"`
+	Network                 string             `json:"network,omitempty"`
+	AccountID               string             `json:"account_id,omitempty"`
+	Text                    string             `json:"text"`
+	Eligible                bool               `json:"eligible"`
+	Reason                  string             `json:"reason,omitempty"`
 }
 
 type broadcastPreview struct {
@@ -119,13 +120,20 @@ func (c *Core) previewBroadcast(p broadcastPreviewParams) (*broadcastPreview, er
 		add(tid)
 	}
 	out := &broadcastPreview{Recipients: []*broadcastPreviewRecipient{}, Warnings: []string{}}
-	perNetwork := map[string]int{}
 	for _, tid := range tids {
 		r, err := c.broadcastRecipient(ctx, tid, byID[tid], p.Body, p.Channels[tid])
 		if err != nil {
 			return nil, err
 		}
 		out.Recipients = append(out.Recipients, r)
+	}
+	summarizeBroadcastPreview(out)
+	return out, nil
+}
+
+func summarizeBroadcastPreview(out *broadcastPreview) {
+	perNetwork := map[string]int{}
+	for _, r := range out.Recipients {
 		if r.Eligible {
 			out.Eligible++
 			perNetwork[r.Network]++
@@ -146,7 +154,6 @@ func (c *Core) previewBroadcast(p broadcastPreviewParams) (*broadcastPreview, er
 		}
 		out.EstimatedSeconds = max(out.EstimatedSeconds, secs)
 	}
-	return out, nil
 }
 
 // broadcastRefusal returns why a network's chats never get broadcasts, the reason shown, from the
@@ -398,6 +405,7 @@ func (c *Core) broadcastLoop() {
 	} else if n > 0 {
 		c.log.Warn().Int64("recipients", n).Msg("Broadcast sends were interrupted; marked failed, not resent")
 		c.publish(map[string]any{"type": "broadcasts.changed"})
+		c.blastChanged(0, false)
 	}
 	for {
 		next, err := c.broadcasts.Step(c.ctx)
@@ -407,6 +415,7 @@ func (c *Core) broadcastLoop() {
 		wait := time.Minute
 		if !next.IsZero() {
 			c.publish(map[string]any{"type": "broadcasts.changed"})
+			c.blastChanged(0, false)
 			wait = min(wait, max(time.Second, time.Until(next)))
 		}
 		timer := time.NewTimer(wait)

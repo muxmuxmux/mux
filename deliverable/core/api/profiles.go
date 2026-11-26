@@ -381,7 +381,8 @@ func (c *Core) nextProfileEdge() int64 {
 
 // summaryLine is one chat of a summary.
 type summaryLine struct {
-	ConversationID int64  `json:"conversation_id"`
+	ConversationID int64  `json:"conversation_id,omitempty"`
+	BlastID        int64  `json:"blast_id,omitempty"`
 	Title          string `json:"title"`
 	Count          int    `json:"count"`
 }
@@ -501,6 +502,7 @@ func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, p
 		return
 	}
 	held := map[int64]int{}
+	blastHeld := map[int64][]store.HeldBlastCount{}
 	var order []int64
 	convs := map[int64]*store.Conversation{}
 	for _, per := range periods {
@@ -508,6 +510,10 @@ func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, p
 			continue
 		}
 		counts, err := c.Store.HeldCounts(ctx, per.from, per.to)
+		if err != nil {
+			return
+		}
+		blasts, err := c.Store.HeldBlastCounts(ctx, per.from, per.to)
 		if err != nil {
 			return
 		}
@@ -533,15 +539,32 @@ func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, p
 				order = append(order, convID)
 			}
 			held[convID] += n
+			blastHeld[convID] = append(blastHeld[convID], blasts[convID]...)
 		}
 	}
 	var lines []summaryLine
+	blastLines := map[int64]summaryLine{}
 	total := 0
 	for _, convID := range order {
 		conv := convs[convID]
-		n := min(held[convID], conv.UnreadCount)
-		lines = append(lines, summaryLine{ConversationID: convID, Title: conv.Title, Count: n})
-		total += n
+		remaining := min(held[convID], conv.UnreadCount)
+		for _, b := range blastHeld[convID] {
+			n := min(remaining, b.Unseen)
+			remaining = max(0, remaining-b.Total)
+			if n > 0 {
+				line := blastLines[b.GroupID]
+				line.BlastID, line.Title, line.Count = b.GroupID, b.GroupName, line.Count+n
+				blastLines[b.GroupID] = line
+				total += n
+			}
+		}
+		if remaining > 0 {
+			lines = append(lines, summaryLine{ConversationID: convID, Title: conv.Title, Count: remaining})
+			total += remaining
+		}
+	}
+	for _, line := range blastLines {
+		lines = append(lines, line)
 	}
 	if total == 0 {
 		return

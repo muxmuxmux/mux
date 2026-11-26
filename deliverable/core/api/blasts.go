@@ -1,0 +1,561 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"most/core/store"
+)
+
+type blastGroupParams struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Members []struct {
+		ThreadID       string `json:"thread_id"`
+		ConversationID *int64 `json:"conversation_id"`
+	} `json:"members"`
+}
+
+type blastPreviewParams struct {
+	ID       int64            `json:"id"`
+	Body     string           `json:"body"`
+	Channels map[string]int64 `json:"channels"`
+}
+
+type blastActionParams struct {
+	ID          int64  `json:"id"`
+	BroadcastID int64  `json:"broadcast_id"`
+	ReviewID    string `json:"review_id"`
+	BeforeTS    int64  `json:"before_ts"`
+	Limit       int    `json:"limit"`
+}
+
+type blastGroup struct {
+	ID      int64                        `json:"id"`
+	Name    string                       `json:"name"`
+	Members []*broadcastPreviewRecipient `json:"members"`
+	Unseen  int                          `json:"unseen"`
+	LastTS  int64                        `json:"last_ts"`
+	Preview string                       `json:"preview,omitempty"`
+}
+
+type blastPreview struct {
+	broadcastPreview
+	AvailableTokens []string `json:"available_tokens"`
+	CanSend         bool     `json:"can_send"`
+	ReviewID        string   `json:"review_id,omitempty"`
+}
+
+type blastEntry struct {
+	Kind              string              `json:"kind"`
+	TS                int64               `json:"ts"`
+	Broadcast         *store.Broadcast    `json:"broadcast,omitempty"`
+	Item              *store.Item         `json:"item,omitempty"`
+	Conversation      *store.Conversation `json:"conversation,omitempty"`
+	QuotedBroadcastID int64               `json:"quoted_broadcast_id,omitempty"`
+	Association       string              `json:"association,omitempty"`
+}
+
+type blastReview struct {
+	groupID   int64
+	revision  int64
+	body      string
+	lanes     []*store.BroadcastRecipient
+	expiresAt time.Time
+}
+
+type blastReviews struct {
+	mu      sync.Mutex
+	reviews map[string]*blastReview
+}
+
+const blastReviewLifetime = 15 * time.Minute
+
+func (c *Core) blastChanged(id int64, read bool) {
+	event := map[string]any{"type": "blast.changed"}
+	if id != 0 {
+		event["id"] = id
+	}
+	if read {
+		event["read"] = true
+	}
+	c.publish(event)
+}
+
+func (c *Core) readBlastGroup(id int64) (*store.BlastGroup, error) {
+	if id <= 0 {
+		return nil, errors.New("no such Blast")
+	}
+	rows, err := c.Store.BlastGroups(c.ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, errors.New("no such Blast")
+	}
+	return rows[0], nil
+}
+
+func missingBlastMember(index int) string {
+	return "missing:" + strconv.Itoa(index)
+}
+
+func (c *Core) saveBlastGroup(p blastGroupParams) (*blastGroup, error) {
+	name := strings.TrimSpace(p.Name)
+	if name == "" {
+		return nil, errors.New("the Blast needs a name")
+	}
+	var previous *store.BlastGroup
+	var revision int64
+	var err error
+	if p.ID != 0 {
+		previous, err = c.readBlastGroup(p.ID)
+		if err != nil {
+			return nil, err
+		}
+		revision = previous.Revision
+	}
+	members := make([]store.BlastMember, 0, len(p.Members))
+	seenKeys, seenThreads := map[string]bool{}, map[string]bool{}
+	for _, m := range p.Members {
+		var row store.BlastMember
+		if index, ok := strings.CutPrefix(m.ThreadID, "missing:"); ok {
+			i, parseErr := strconv.Atoi(index)
+			if parseErr != nil || previous == nil || i < 0 || i >= len(previous.Members) || m.ConversationID != nil && *m.ConversationID != 0 {
+				return nil, errors.New("that member is no longer available")
+			}
+			row = previous.Members[i]
+			if tid, err := c.Store.BlastMemberThread(c.ctx, row.ThreadKey); err != nil {
+				return nil, err
+			} else if tid != "" {
+				return nil, errors.New("the member changed; reopen the Blast before saving")
+			}
+		} else {
+			kind, id, err := store.ParseThreadID(m.ThreadID)
+			if err != nil || id <= 0 {
+				return nil, errors.New("choose an existing person or group")
+			}
+			if kind == 'c' {
+				conv, err := c.Store.GetConversation(c.ctx, id)
+				if err != nil {
+					return nil, err
+				}
+				if conv == nil || conv.Kind != "group" || conv.ThreadKind != "group" {
+					return nil, errors.New("choose an existing group chat")
+				}
+			} else {
+				var available bool
+				if err = c.Store.DB.QueryRowContext(c.ctx, `SELECT EXISTS (SELECT 1 FROM most_person WHERE id = ? AND is_self = 0)`, id).Scan(&available); err != nil {
+					return nil, err
+				}
+				if !available {
+					return nil, errors.New("choose an existing person other than yourself")
+				}
+			}
+			row.ThreadKey, err = c.Store.ThreadKeyFor(c.ctx, m.ThreadID)
+			if err != nil {
+				return nil, err
+			}
+			canonical, err := c.Store.BlastMemberThread(c.ctx, row.ThreadKey)
+			if err != nil {
+				return nil, err
+			}
+			if seenThreads[canonical] {
+				continue
+			}
+			seenThreads[canonical] = true
+			if previous != nil {
+				for _, old := range previous.Members {
+					oldThread, err := c.Store.BlastMemberThread(c.ctx, old.ThreadKey)
+					if err != nil {
+						return nil, err
+					}
+					if oldThread == canonical {
+						row = old
+						break
+					}
+				}
+			}
+			if m.ConversationID != nil {
+				if *m.ConversationID == 0 {
+					row.ConversationKey = ""
+				} else {
+					entry, err := c.blastRecipient(c.ctx, canonical, *m.ConversationID, false)
+					if err != nil {
+						return nil, err
+					}
+					if !entry.Eligible {
+						return nil, errors.New(entry.Reason)
+					}
+					lane, err := c.blastLane(c.ctx, entry, row.ThreadKey)
+					if err != nil {
+						return nil, err
+					}
+					if lane == nil {
+						return nil, errors.New(entry.Reason)
+					}
+					row.ConversationKey, err = c.Store.ConversationKey(c.ctx, *m.ConversationID)
+					if err != nil {
+						return nil, err
+					}
+				}
+			}
+		}
+		if !seenKeys[row.ThreadKey] {
+			members = append(members, row)
+			seenKeys[row.ThreadKey] = true
+		}
+	}
+	id, err := c.Store.SaveBlastGroup(c.ctx, p.ID, revision, name, members)
+	if err != nil {
+		return nil, err
+	}
+	c.blastChanged(id, false)
+	group, err := c.readBlastGroup(id)
+	if err != nil {
+		return nil, err
+	}
+	return c.describeBlastGroup(group, true)
+}
+
+func (c *Core) blastPreferred(ctx context.Context, member store.BlastMember) (int64, bool, error) {
+	id, err := c.Store.BlastMemberConversation(ctx, member.ConversationKey)
+	return id, member.ConversationKey != "" && id == 0, err
+}
+
+func (c *Core) blastMemberRows(group *store.BlastGroup, channels map[string]int64) ([]*broadcastPreviewRecipient, []*store.BroadcastRecipient, error) {
+	rows := []*broadcastPreviewRecipient{}
+	lanes := []*store.BroadcastRecipient{}
+	seenThreads, seenConversations := map[string]bool{}, map[int64]bool{}
+	for i, saved := range group.Members {
+		tid, err := c.Store.BlastMemberThread(c.ctx, saved.ThreadKey)
+		if err != nil {
+			return nil, nil, err
+		}
+		if tid == "" {
+			rows = append(rows, &broadcastPreviewRecipient{ThreadID: missingBlastMember(i), Name: "Unavailable member",
+				Kind: "person", Channels: []broadcastChannel{}, Reason: "This member no longer has a source on this device"})
+			lanes = append(lanes, nil)
+			continue
+		}
+		if seenThreads[tid] {
+			continue
+		}
+		seenThreads[tid] = true
+		preferred, missing, err := c.blastPreferred(c.ctx, saved)
+		if err != nil {
+			return nil, nil, err
+		}
+		chosen := preferred
+		if id, ok := channels[tid]; ok {
+			chosen, missing = id, false
+		}
+		row, err := c.blastRecipient(c.ctx, tid, chosen, missing)
+		if err != nil {
+			return nil, nil, err
+		}
+		row.PreferredConversationID = preferred
+		var lane *store.BroadcastRecipient
+		if row.Eligible {
+			lane, err = c.blastLane(c.ctx, row, saved.ThreadKey)
+			if err != nil {
+				return nil, nil, err
+			}
+			if lane != nil {
+				if seenConversations[lane.ConversationID] {
+					continue
+				}
+				seenConversations[lane.ConversationID] = true
+			}
+		}
+		rows = append(rows, row)
+		lanes = append(lanes, lane)
+	}
+	return rows, lanes, nil
+}
+
+func (c *Core) describeBlastGroup(group *store.BlastGroup, members bool) (*blastGroup, error) {
+	result := &blastGroup{ID: group.ID, Name: group.Name, LastTS: group.CreatedTS, Members: []*broadcastPreviewRecipient{}}
+	if members {
+		var err error
+		result.Members, _, err = c.blastMemberRows(group, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	replies, err := c.Store.BlastIncomingItems(c.ctx, group.ID, 0)
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range replies {
+		if x.ItemID > group.SeenItemID {
+			result.Unseen++
+		}
+	}
+	if len(replies) > 0 {
+		latest := replies[len(replies)-1]
+		if item, err := c.Store.GetItem(c.ctx, latest.ItemID); err != nil {
+			return nil, err
+		} else if item != nil && !item.Redacted {
+			result.LastTS, result.Preview = latest.TS, item.Summary
+		}
+	}
+	last, err := c.Store.BlastLastDispatch(c.ctx, group.ID)
+	if err != nil {
+		return nil, err
+	}
+	if last != nil && last.CreatedTS >= result.LastTS {
+		result.LastTS, result.Preview = last.CreatedTS, last.BodyTemplate
+	}
+	return result, nil
+}
+
+func (c *Core) listBlasts() ([]*blastGroup, error) {
+	groups, err := c.Store.BlastGroups(c.ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]*blastGroup, 0, len(groups))
+	for _, group := range groups {
+		row, err := c.describeBlastGroup(group, false)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, row)
+	}
+	sort.SliceStable(result, func(i, j int) bool { return result[i].LastTS > result[j].LastTS })
+	return result, nil
+}
+
+func (c *Core) previewBlast(p blastPreviewParams) (*blastPreview, error) {
+	group, err := c.readBlastGroup(p.ID)
+	if err != nil {
+		return nil, err
+	}
+	rows, lanes, err := c.blastMemberRows(group, p.Channels)
+	if err != nil {
+		return nil, err
+	}
+	var textLanes = make([]*store.BroadcastRecipient, 0, len(lanes))
+	out := &blastPreview{broadcastPreview: broadcastPreview{Recipients: rows, Warnings: []string{}}, AvailableTokens: []string{}}
+	if err = c.resolveBlastTexts(p.Body, rows, lanes, out); err != nil {
+		return nil, err
+	}
+	for i, row := range rows {
+		if row.Eligible && lanes[i] != nil {
+			textLanes = append(textLanes, lanes[i])
+		}
+	}
+	summarizeBroadcastPreview(&out.broadcastPreview)
+	if err = c.warnBlastOverlap(textLanes, &out.Warnings); err != nil {
+		return nil, err
+	}
+	out.CanSend = strings.TrimSpace(p.Body) != "" && len(rows) != 0 && len(textLanes) == len(rows)
+	if out.CanSend {
+		review := &blastReview{
+			groupID: group.ID, revision: group.Revision, body: p.Body, lanes: textLanes,
+			expiresAt: time.Now().Add(blastReviewLifetime),
+		}
+		out.ReviewID = uuid.NewString()
+		c.blastReviews.mu.Lock()
+		defer c.blastReviews.mu.Unlock()
+		if c.blastReviews.reviews == nil {
+			c.blastReviews.reviews = map[string]*blastReview{}
+		}
+		var oldestID string
+		oldest := review.expiresAt
+		for key, cached := range c.blastReviews.reviews {
+			if time.Now().After(cached.expiresAt) {
+				delete(c.blastReviews.reviews, key)
+			} else if cached.expiresAt.Before(oldest) {
+				oldestID, oldest = key, cached.expiresAt
+			}
+		}
+		if len(c.blastReviews.reviews) >= 64 {
+			delete(c.blastReviews.reviews, oldestID)
+		}
+		c.blastReviews.reviews[out.ReviewID] = review
+	}
+	return out, nil
+}
+
+func (c *Core) sendReviewedBlast(p blastActionParams) (*store.Broadcast, error) {
+	if p.ID <= 0 || p.ReviewID == "" {
+		return nil, errors.New("preview the Blast before sending")
+	}
+	c.blastReviews.mu.Lock()
+	defer c.blastReviews.mu.Unlock()
+	if id, err := c.Store.ConfirmedBlastReview(c.ctx, p.ID, p.ReviewID); err != nil {
+		return nil, err
+	} else if id != 0 {
+		return c.Store.GetBroadcast(c.ctx, id)
+	}
+	review := c.blastReviews.reviews[p.ReviewID]
+	if review == nil || review.groupID != p.ID || time.Now().After(review.expiresAt) {
+		return nil, errors.New("the review expired; preview the Blast again")
+	}
+	for _, lane := range review.lanes {
+		if !isEmailNetwork(lane.Network) && strings.HasPrefix(lane.Text, "!"+lane.Network) {
+			return nil, errors.New("a Blast cannot send a bridge command")
+		}
+		if err := c.validateBlastLane(c.ctx, lane); err != nil {
+			return nil, fmt.Errorf("review the Blast again: %w", err)
+		}
+	}
+	id, err := c.Store.CreateSavedBlast(c.ctx, review.body, review.lanes, review.groupID, review.revision, p.ReviewID)
+	if err != nil {
+		return nil, err
+	}
+	delete(c.blastReviews.reviews, p.ReviewID)
+	c.wakeBroadcasts()
+	c.blastChanged(p.ID, false)
+	return c.Store.GetBroadcast(c.ctx, id)
+}
+
+func (c *Core) blastTimeline(p blastActionParams) ([]blastEntry, error) {
+	if _, err := c.readBlastGroup(p.ID); err != nil {
+		return nil, err
+	}
+	replies, err := c.Store.BlastIncomingItems(c.ctx, p.ID, 0)
+	if err != nil {
+		return nil, err
+	}
+	dispatches, err := c.Store.BlastDispatches(c.ctx, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	type entryRef struct {
+		ts        int64
+		broadcast int64
+		reply     *store.BlastIncoming
+	}
+	refs := make([]entryRef, 0, len(replies)+len(dispatches))
+	for _, b := range dispatches {
+		if p.BeforeTS == 0 || b.CreatedTS < p.BeforeTS {
+			refs = append(refs, entryRef{ts: b.CreatedTS, broadcast: b.ID})
+		}
+	}
+	for i := range replies {
+		r := &replies[i]
+		if p.BeforeTS == 0 || r.TS < p.BeforeTS {
+			refs = append(refs, entryRef{ts: r.TS, reply: r})
+		}
+	}
+	sort.SliceStable(refs, func(i, j int) bool { return refs[i].ts < refs[j].ts })
+	start := max(0, len(refs)-max(1, min(200, p.Limit)))
+	for start > 0 && start < len(refs) && refs[start-1].ts == refs[start].ts {
+		start--
+	}
+	result := []blastEntry{}
+	for _, r := range refs[start:] {
+		e := blastEntry{TS: r.ts}
+		if r.reply == nil {
+			e.Kind = "send"
+			e.Broadcast, err = c.Store.GetBroadcast(c.ctx, r.broadcast)
+		} else {
+			e.Kind, e.Association = "incoming", r.reply.Association
+			if e.Association == "quote" {
+				e.QuotedBroadcastID = r.reply.BroadcastID
+			}
+			e.Item, err = c.Store.GetItem(c.ctx, r.reply.ItemID)
+			if err == nil && e.Item != nil && !e.Item.Redacted {
+				e.Conversation, err = c.Store.GetConversation(c.ctx, e.Item.ConversationID)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		if e.Item != nil && !e.Item.Redacted || e.Broadcast != nil {
+			result = append(result, e)
+		}
+	}
+	return result, nil
+}
+
+func (c *Core) handleBlasts(method string, params json.RawMessage) (any, error) {
+	switch method {
+	case "blast.list":
+		return c.listBlasts()
+	case "blast.save":
+		p, err := parse[blastGroupParams](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.saveBlastGroup(p)
+	case "blast.preview":
+		p, err := parse[blastPreviewParams](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.previewBlast(p)
+	case "blast.templates":
+		return c.Store.BlastTemplates(c.ctx)
+	case "blast.template_save", "blast.template_delete":
+		t, err := parse[store.BlastTemplate](params)
+		if err != nil {
+			return nil, err
+		}
+		if method == "blast.template_delete" {
+			return nil, c.Store.DeleteBlastTemplate(c.ctx, t.ID)
+		}
+		t.Name = strings.TrimSpace(t.Name)
+		if t.Name == "" || strings.TrimSpace(t.Body) == "" {
+			return nil, errors.New("a template needs a name and text")
+		}
+		return c.Store.SaveBlastTemplate(c.ctx, t)
+	}
+
+	p, err := parse[blastActionParams](params)
+	if err != nil {
+		return nil, err
+	}
+	switch method {
+	case "blast.get":
+		group, err := c.readBlastGroup(p.ID)
+		if err != nil {
+			return nil, err
+		}
+		return c.describeBlastGroup(group, true)
+	case "blast.timeline":
+		if p.Limit <= 0 {
+			p.Limit = 50
+		}
+		return c.blastTimeline(p)
+	case "blast.send":
+		return c.sendReviewedBlast(p)
+	case "blast.retry":
+		b, err := c.Store.GetBroadcast(c.ctx, p.BroadcastID)
+		if err != nil {
+			return nil, err
+		}
+		if p.ID <= 0 || b == nil || b.BlastGroupID != p.ID {
+			return nil, errors.New("no such Blast send")
+		}
+		if err = c.Store.RetrySavedBlast(c.ctx, p.ID, p.BroadcastID); err != nil {
+			return nil, err
+		}
+		c.wakeBroadcasts()
+		c.blastChanged(p.ID, false)
+		return c.Store.GetBroadcast(c.ctx, p.BroadcastID)
+	case "blast.read":
+		if _, err := c.readBlastGroup(p.ID); err != nil {
+			return nil, err
+		}
+		if err = c.Store.MarkBlastRead(c.ctx, p.ID); err != nil {
+			return nil, err
+		}
+		c.blastChanged(p.ID, true)
+		return nil, nil
+	default:
+		return nil, errors.New("unknown Blast method")
+	}
+}

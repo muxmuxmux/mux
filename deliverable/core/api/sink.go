@@ -36,6 +36,15 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		"conversation": conv, "notify": notify && !conv.Muted && !(conv.Archived && isEmailNetwork(conv.Network)) &&
 			!c.accountMuted(ctx, it.AccountID) && !c.emailSenderMuted(ctx, it),
 	}
+	isBlastChat := it.RelationType == "" && (it.Kind == "email" || it.Kind == "message") &&
+		c.Store.HasBlastRoute(ctx, conv.ID)
+	var blast *store.BlastIncoming
+	if isBlastChat && !it.FromMe && evt["notify"] == true && !conv.Request {
+		if association, err := c.Store.BlastIncomingItems(ctx, 0, it.ID); err == nil && len(association) == 1 {
+			blast = &association[0]
+			evt["blast_id"], evt["blast_name"] = blast.GroupID, blast.GroupName
+		}
+	}
 	// A pending message request does not notify as a message; its first message announces the
 	// request instead (requests.md "Notifications").
 	if conv.Request {
@@ -54,13 +63,16 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		evt["notify"] = deliver
 		// A one-time code in a message that notifies, or is held for a summary, is shown at once
 		// (views.md "One-time codes").
-		if deliver || fields["delivery"] == "held" {
+		if blast != nil && fields["delivery"] == "held" {
+			_ = c.Store.RecordHeldBlastNotice(ctx, it.ID, blast.GroupID)
+		}
+		if blast == nil && (deliver || fields["delivery"] == "held") {
 			if code := c.detectOTP(ctx, it, conv, time.Now()); code != nil {
 				evt["otp"] = code
 			}
 		}
 		// The notification's reply suggestions, computed only now (suggested-replies.md).
-		if deliver && it.Kind == "message" {
+		if blast == nil && deliver && it.Kind == "message" {
 			c.notificationReplies(ctx, conv, evt)
 		}
 	}
@@ -88,6 +100,13 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 		}
 	}
 	c.publish(evt)
+	if isBlastChat {
+		if blast != nil {
+			c.blastChanged(blast.GroupID, false)
+		} else {
+			c.blastChanged(0, false)
+		}
+	}
 	// Tracking reads new emails and 1:1 texts a moment later (tracking.md "What it reads").
 	if !it.FromMe && (it.Kind == "email" || it.Kind == "message" && conv.Network == "gmessages") {
 		c.kickTracking()
@@ -104,7 +123,11 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 }
 
 func (s *sink) ItemChanged(ctx context.Context, conversationID int64, nativeID string) {
-	s.core().publish(map[string]any{"type": "item.changed", "conversation_id": conversationID, "native_id": nativeID})
+	c := s.core()
+	c.publish(map[string]any{"type": "item.changed", "conversation_id": conversationID, "native_id": nativeID})
+	if c.Store.HasBlastRoute(ctx, conversationID) {
+		c.blastChanged(0, false)
+	}
 }
 
 func (s *sink) ConversationChanged(ctx context.Context, conversationID int64) {

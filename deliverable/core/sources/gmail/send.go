@@ -87,6 +87,10 @@ func (a *Account) buildReplyTo(orig *Payload, origFromMe, all bool, text string,
 	if len(to) == 0 {
 		return nil, errors.New("this email has nobody to reply to")
 	}
+	return a.buildThreadReply(orig, to, cc, text, now)
+}
+
+func (a *Account) buildThreadReply(orig *Payload, to, cc []Address, text string, now time.Time) (*Outgoing, error) {
 	base := BaseSubject(orig.Subject)
 	subject := "Re: " + base
 	if base == "" {
@@ -186,6 +190,69 @@ func (a *Account) ReplyTo(ctx context.Context, itemID int64, all bool, text stri
 	return a.storeOutgoing(ctx, orig.ConversationID, op.GmThrID, out, text, now)
 }
 
+// BlastReplyAddress names the one existing remote party. A list, forwarded Reply-To, or
+// multi-party message cannot supply a reviewed 1:1 destination.
+func BlastReplyAddress(p *Payload, fromMe bool, own string) string {
+	own = people.MatchEmail(own)
+	if own == "" || p == nil || fromMe && people.MatchEmail(p.From.Addr) != own {
+		return ""
+	}
+	values := map[string]bool{}
+	ownInRecipients := false
+	for _, addr := range append(append([]Address(nil), p.To...), p.Cc...) {
+		if email := people.NormalizeEmail(addr.Addr); email != "" {
+			if people.MatchEmail(email) == own {
+				ownInRecipients = true
+			} else {
+				values[email] = true
+			}
+		}
+	}
+	if !fromMe {
+		sender := people.NormalizeEmail(p.From.Addr)
+		if sender == "" || people.MatchEmail(sender) == own || !ownInRecipients {
+			return ""
+		}
+		values[sender] = true
+		if len(p.ReplyTo) != 0 && (len(p.ReplyTo) != 1 || people.NormalizeEmail(p.ReplyTo[0].Addr) != sender) {
+			return ""
+		}
+	}
+	if len(values) == 1 {
+		for email := range values {
+			return email
+		}
+	}
+	return ""
+}
+
+// SendBlastReply uses the exact reviewed address without reply-all, CC or rerouting.
+func (a *Account) SendBlastReply(ctx context.Context, itemID int64, address, text string) (*store.Item, error) {
+	if store.BlastRecipientInContext(ctx) == 0 || strings.TrimSpace(text) == "" || address == "" {
+		return nil, errors.New("the Blast email needs a reviewed recipient and text")
+	}
+	orig, err := a.opts.Store.GetItem(ctx, itemID)
+	if err != nil {
+		return nil, err
+	}
+	if orig == nil || orig.Kind != "email" || orig.Redacted || orig.AccountID != a.opts.AccountID {
+		return nil, errors.New("the reviewed email no longer exists")
+	}
+	p, err := DecodePayload(orig.Payload)
+	if err != nil {
+		return nil, err
+	}
+	if BlastReplyAddress(p, orig.FromMe, a.opts.Address) != address {
+		return nil, errors.New("the reviewed email recipient changed")
+	}
+	now := time.Now()
+	out, err := a.buildThreadReply(p, []Address{{Addr: address}}, nil, text, now)
+	if err != nil {
+		return nil, err
+	}
+	return a.storeOutgoing(ctx, orig.ConversationID, p.GmThrID, out, text, now)
+}
+
 // SendNew sends a new email, starting a new thread (email.md, New email). Its conversation is
 // provisional until Gmail's copy moves the item into the Gmail thread.
 func (a *Account) SendNew(ctx context.Context, to, cc []Address, subject, text string) (*store.Item, error) {
@@ -246,8 +313,12 @@ func (a *Account) storeOutgoing(ctx context.Context, convID int64, thrid string,
 	if self != 0 {
 		it.SenderIdentityID = &self
 	}
-	if _, err = st.InsertItem(ctx, it, false); err != nil {
+	inserted, err := st.InsertItem(ctx, it, false)
+	if err != nil {
 		return nil, err
+	}
+	if !inserted && store.BlastRecipientInContext(ctx) != 0 {
+		return nil, errors.New("the Blast source item already exists")
 	}
 	for role, list := range map[string][]Address{"to": out.To, "cc": out.Cc} {
 		for _, addr := range list {
@@ -266,10 +337,15 @@ func (a *Account) storeOutgoing(ctx context.Context, convID int64, thrid string,
 
 func (a *Account) deliver(ctx context.Context, it *store.Item, out *Outgoing) {
 	st := a.opts.Store
-	err := a.sendSMTP(out)
+	reviewed := store.BlastRecipientInContext(ctx) != 0
+	err := a.sendSMTP(out, reviewed)
 	status, msg := "sent", ""
 	if err != nil {
 		status, msg = "failed", err.Error()
+		var rejection *smtp.SMTPError
+		if reviewed && !errors.As(err, &rejection) {
+			status = "uncertain"
+		}
 		a.log.Warn().Err(err).Msg("Failed to send an email")
 	} else {
 		a.log.Info().Msg("Sent an email")
@@ -288,7 +364,7 @@ func (a *Account) deliver(ctx context.Context, it *store.Item, out *Outgoing) {
 	a.Kick() // pick the sent copy up from All Mail soon
 }
 
-func (a *Account) sendSMTP(out *Outgoing) error {
+func (a *Account) sendSMTP(out *Outgoing, reviewed bool) error {
 	d := &net.Dialer{Timeout: 30 * time.Second}
 	var conn net.Conn
 	var err error
@@ -331,6 +407,11 @@ func (a *Account) sendSMTP(out *Outgoing) error {
 	}
 	if err = c.SendMail(a.opts.Address, rcpts, bytes.NewReader(out.Raw)); err != nil {
 		return err
+	}
+	if reviewed {
+		// DATA succeeded. A later QUIT error cannot make the submission safe to retry.
+		_ = c.Quit()
+		return nil
 	}
 	return c.Quit()
 }

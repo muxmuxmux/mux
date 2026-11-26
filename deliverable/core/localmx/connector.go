@@ -170,6 +170,9 @@ func (c *Connector) SendMessageStatus(ctx context.Context, st *bridgev2.MessageS
 		statusText = "retrying"
 	default:
 		statusText = "failed"
+		if !st.IsCertain && c.Store.IsBlastAttempt(ctx, string(evt.SourceEventID)) {
+			statusText = "uncertain"
+		}
 	}
 	if statusText != "sent" && statusText != "delivered" {
 		errText = st.Message

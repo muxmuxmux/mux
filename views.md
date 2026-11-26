@@ -796,7 +796,8 @@ does it.
     logged in to Telegram" or "Messenger can't start new chats from most".
 - Creating a group starts from a prominent **New group** row, with a group icon, at the top of the
   list. Right below it, a **New broadcast** row, with a megaphone icon, opens the new
-  [broadcast](outbound.md#broadcasts) composer. Long-pressing a contact, or tapping the checkbox next to it, also switches straight into
+  [saved Blast](outbound.md#saved-blast-groups) picker, with people and existing groups. Long-pressing
+  a contact, or tapping the checkbox next to it, also switches straight into
   selection with that contact selected.
   - Selected contacts show as removable chips at the top.
   - **Next** leads to the second step: the network and an optional name.
