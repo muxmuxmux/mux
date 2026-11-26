@@ -78,6 +78,9 @@ type LocationPlace struct {
 	// ExactLat and ExactLon are the geocoded point of an exact place; Lat and Lon stay its city.
 	ExactLat float64 `json:"exact_lat,omitempty"`
 	ExactLon float64 `json:"exact_lon,omitempty"`
+
+	cityID       int  // GeoNames identity, when resolved in this read
+	localityOnly bool // Contact card text consists only of its structured locality fields.
 }
 
 // LocationCandidate is one source's answer to where a person lives.
@@ -278,7 +281,7 @@ func placeWords(part string) []string {
 }
 
 func cityPlace(p geo.Place) LocationPlace {
-	return LocationPlace{Label: p.Name, City: p.Name, Region: p.Region, Country: p.Country, Lat: p.Lat, Lon: p.Lon}
+	return LocationPlace{Label: p.Name, City: p.Name, Region: p.Region, Country: p.Country, Lat: p.Lat, Lon: p.Lon, cityID: p.ID}
 }
 
 func regionPlace(p geo.Place) LocationPlace {

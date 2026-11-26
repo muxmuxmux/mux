@@ -5,7 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+
+	"most/core/graph/geo"
 )
 
 // PersonMapPlace is one current home or alternative shown when a person is selected.
@@ -27,6 +30,10 @@ type PersonMapPlace struct {
 	Evidence    string   `json:"evidence"`
 	TS          int64    `json:"ts,omitempty"`
 	Primary     bool     `json:"primary"`
+
+	RedundantMarker bool `json:"redundant_marker,omitempty"`
+	cityID          int
+	localityOnly    bool
 }
 
 // FocusMapPerson loads locations only for a deliberately opened profile. The regular Map keeps
@@ -111,7 +118,12 @@ func focusedMapPlaces(loc *PersonLocation, addresses []LocationCandidate) []Pers
 	seen := map[string]bool{}
 	add := func(place LocationPlace, precision, kind, tier, source, evidence string, ts int64, primary bool) {
 		address := NormalizeAddress(place.Address)
-		id := "place:" + AddressKey(placeKey(precision, place))
+		key := placeKey(precision, place)
+		if precision == PrecisionCity {
+			// Focus can contain independent same-named cities from different sources.
+			key = fmt.Sprintf("%s/%s/%g/%g", key, regionIdentity(place.Region, place.Country), place.Lat, place.Lon)
+		}
+		id := "place:" + AddressKey(key)
 		if address != "" {
 			id = "address:" + AddressKey(address)
 		}
@@ -120,7 +132,7 @@ func focusedMapPlaces(loc *PersonLocation, addresses []LocationCandidate) []Pers
 		}
 		out := PersonMapPlace{ID: id, Label: place.Label, City: place.City, Region: place.Region, Country: place.Country,
 			Address: place.Address, Lat: place.Lat, Lon: place.Lon, Precision: precision, Approximate: true,
-			Tier: tier, Source: source, Evidence: evidence, TS: ts, Primary: primary}
+			Tier: tier, Source: source, Evidence: evidence, TS: ts, Primary: primary, cityID: place.cityID, localityOnly: place.localityOnly}
 		if precision == PrecisionExact {
 			if kind != LocCard || !validMapPoint(place.ExactLat, place.ExactLon) {
 				return
@@ -158,7 +170,64 @@ func focusedMapPlaces(loc *PersonLocation, addresses []LocationCandidate) []Pers
 			add(c.Place, c.Precision, c.Kind, c.Tier, c.Source, c.Evidence, c.TS, false)
 		}
 	}
+	for i, broad := range places {
+		if (broad.Address != "" && !broad.localityOnly) || (broad.Primary && loc.Chosen) {
+			continue
+		}
+		for _, finer := range places {
+			if mapPlaceAncestor(broad, finer) {
+				places[i].RedundantMarker = true
+				break
+			}
+		}
+	}
 	return places
+}
+
+// mapPlaceAncestor compares the existing geographic hierarchy, never a label substring or a radius.
+func mapPlaceAncestor(broad, finer PersonMapPlace) bool {
+	if finer.Precision != PrecisionExact && finer.Precision != PrecisionCity && finer.Precision != PrecisionRegion {
+		return false
+	}
+	country := geo.CountryCode(broad.Country)
+	if country == "" || country != geo.CountryCode(finer.Country) {
+		return false
+	}
+	switch broad.Precision {
+	case PrecisionCountry:
+		return true
+	case PrecisionRegion:
+		return finer.Precision != PrecisionRegion && regionIdentity(broad.Region, country) != "" &&
+			regionIdentity(broad.Region, country) == regionIdentity(finer.Region, country)
+	case PrecisionCity:
+		// An ungeocoded address is already drawn at this city's point. A geocoded address
+		// still carries its original gazetteer point and hierarchy.
+		if finer.Address == "" || finer.localityOnly || finer.City == "" || broad.City == "" || finer.Precision == PrecisionRegion {
+			return false
+		}
+		if broad.cityID > 0 && finer.cityID > 0 {
+			return broad.cityID == finer.cityID
+		}
+		if geo.Fold(broad.City) != geo.Fold(finer.City) || regionIdentity(broad.Region, country) != regionIdentity(finer.Region, country) {
+			return false
+		}
+		lat, lon := finer.Lat, finer.Lon
+		if finer.Precision == PrecisionExact {
+			if finer.CoarseLat == nil || finer.CoarseLon == nil {
+				return false
+			}
+			lat, lon = *finer.CoarseLat, *finer.CoarseLon
+		}
+		return broad.Lat == lat && broad.Lon == lon
+	}
+	return false
+}
+
+func regionIdentity(name, country string) string {
+	if expanded := geo.RegionAbbrev(name, country); expanded != "" {
+		name = expanded
+	}
+	return geo.Fold(name)
 }
 
 func validMapPoint(lat, lon float64) bool {

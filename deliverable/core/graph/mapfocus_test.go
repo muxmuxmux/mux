@@ -65,3 +65,66 @@ func TestMapFocusKeepsDistinctAddressesAndHonorsExactOptOut(t *testing.T) {
 		t.Fatalf("a hidden person has a Map projection: %+v %v", places, err)
 	}
 }
+
+func TestFocusedMapMarksOnlyProvenAncestorsAsRedundant(t *testing.T) {
+	city := LocationPlace{Label: "Example City", City: "Example City", Region: "Ontario", Country: "CA",
+		Lat: 41, Lon: -73, cityID: 123}
+	address := city
+	address.Label, address.Address = "1 Example Lane", "1 Example Lane"
+	address.ExactLat, address.ExactLon = 41.25, -73.25
+	localityCard := city
+	localityCard.Address, localityCard.localityOnly = "Example City, Ontario, Canada", true
+	otherAddress := address
+	otherAddress.Label, otherAddress.Address = "2 Example Lane", "2 Example Lane"
+	sameNameElsewhere := city
+	sameNameElsewhere.Region, sameNameElsewhere.Lat, sameNameElsewhere.cityID = "Quebec", 42, 456
+	region := LocationPlace{Label: "Example Region", Region: "ON", Country: "CA", Lat: 43, Lon: -73}
+	country := LocationPlace{Label: "Example Country", Country: "CA", Lat: 44, Lon: -73}
+	unproven := LocationPlace{Label: "Unresolved country", Country: "??", Lat: 44, Lon: -73}
+	candidate := func(place LocationPlace, precision, kind string) ScoredCandidate {
+		return ScoredCandidate{LocationCandidate: LocationCandidate{Place: place, Precision: precision, Kind: kind}}
+	}
+	loc := &PersonLocation{Place: address, Precision: PrecisionExact, Kind: LocCard,
+		Candidates: []ScoredCandidate{
+			candidate(otherAddress, PrecisionCity, LocCard),
+			candidate(localityCard, PrecisionCity, LocCard),
+			candidate(city, PrecisionCity, LocClaim),
+			candidate(sameNameElsewhere, PrecisionCity, LocClaim),
+			candidate(region, PrecisionRegion, LocClaim),
+			candidate(country, PrecisionCountry, LocClaim),
+			candidate(unproven, PrecisionCountry, LocClaim),
+		}}
+	places := focusedMapPlaces(loc, nil)
+	want := []bool{false, false, true, true, false, true, true, false}
+	if len(places) != len(want) {
+		t.Fatalf("expected every place to be kept in the summary, got %+v", places)
+	}
+	for i, redundant := range want {
+		if places[i].RedundantMarker != redundant {
+			t.Errorf("place %d redundancy = %v, want %v", i, places[i].RedundantMarker, redundant)
+		}
+	}
+	loc.Place, loc.Precision, loc.Kind, loc.Chosen = city, PrecisionCity, LocUser, true
+	loc.Candidates = append(loc.Candidates, candidate(address, PrecisionExact, LocCard))
+	if chosen := focusedMapPlaces(loc, nil)[0]; !chosen.Primary || chosen.RedundantMarker {
+		t.Fatalf("explicitly chosen city must remain on the map: %+v", chosen)
+	}
+}
+
+func TestMapPlaceAncestorNeedsCityIdentityOrTheSameGazetteerPoint(t *testing.T) {
+	city := PersonMapPlace{City: "Example City", Region: "Ontario", Country: "CA", Precision: PrecisionCity, Lat: 41, Lon: -73}
+	address := city
+	address.Address = "1 Example Lane"
+	if !mapPlaceAncestor(city, address) {
+		t.Fatal("the same canonical city point is also the address's city fallback")
+	}
+	address.Lat += 0.00001
+	if mapPlaceAncestor(city, address) {
+		t.Fatal("nearby coordinates do not prove city identity")
+	}
+	address.Lat = city.Lat
+	address.Region = ""
+	if mapPlaceAncestor(city, address) {
+		t.Fatal("a missing region does not match an established region")
+	}
+}

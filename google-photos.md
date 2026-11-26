@@ -828,8 +828,9 @@ them and crop avatars from them.
   with people (see [graph.md](graph.md#layers)). The Map includes photos from all time.
 - The core counts photos per map cell. It sends only cells in and around the view and supplies up
   to three available previews per cell.
-- Tapping a photo stack opens its photos in a sheet. Photos open in the in-app viewer. A photo
-  that is unavailable on the phone shows its date, place and people.
+- Tapping a single photo or a photo stack opens its thumbnails in the Map's nonmodal bottom card.
+  Tapping an available thumbnail opens that photo in the fullscreen viewer. A photo that is
+  unavailable on the phone shows its date, place and people.
 - **From a profile**, a "Places together" row shows 2 to 4 of its photos (opening the viewer), and
   its **On the map** opens the Map centred on that city with the Photos layer on and filtered to
   the person: a **Photos with Alice ✕** chip says so, and clearing it shows everyone's photos.

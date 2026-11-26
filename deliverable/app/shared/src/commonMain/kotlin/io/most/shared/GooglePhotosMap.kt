@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -69,7 +69,7 @@ fun PhotoGrid(api: Api, photos: List<GPhotosPersonPhoto>, modifier: Modifier = M
     val viewable = viewerPhotos(photos)
     LazyVerticalGrid(GridCells.Adaptive(96.dp), modifier.fillMaxWidth().heightIn(max = 480.dp).padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(photos, key = { it.uri.ifBlank { "t" + it.taken } }) { p ->
+        itemsIndexed(photos, key = { index, p -> "${p.source}:${p.id}:$index" }) { _, p ->
             if (p.uri.isNotBlank()) {
                 val img by produceState<ImageBitmap?>(null, p.uri) { value = avatarBitmap(api, "mxc://most.local/" + p.uri, 288) }
                 Box(Modifier.size(96.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)

@@ -101,4 +101,16 @@ class PersonMapTest {
         assertEquals(42L, selected.personId)
     }
 
+    @Test
+    fun redundantPlacesStayInTheSummaryAndDoNotPullTheCameraAway() {
+        val address = PersonMapPlace("address", "1 Example Lane", 12.0, 30.0)
+        val country = PersonMapPlace("country", "Example Country", 14.0, 35.0, redundantMarker = true)
+        val photo = GPhotosPersonPhoto(lat = 12.1, lon = 30.1)
+        val focus = PersonMapFocus(42, "Alice", places = listOf(address, country), photos = listOf(photo))
+
+        assertEquals(listOf(address, country), focus.places)
+        assertEquals(listOf(address), focus.markerPlaces)
+        assertEquals(listOf(MapPoint(12.0, 30.0), MapPoint(12.1, 30.1)), focus.points)
+    }
+
 }
