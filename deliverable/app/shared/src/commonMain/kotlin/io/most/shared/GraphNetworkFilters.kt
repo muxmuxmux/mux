@@ -23,11 +23,11 @@ data class NetworkFilters(
     val maxPeople: Int = DefaultMaxPeople,
     /** Null means any positive link, 0 also keeps people with no links, positive values set a minimum. */
     val minStrength: Int? = null,
-    /** Link length and push, 1 by default. */
-    val spacing: Float = 1f,
+    /** Scales link length and repulsion. Starts at the slider maximum. */
+    val spacing: Float = MaxSpacing,
 ) {
     /** The filters that decide who is drawn: everything but spacing, which only spreads the picture. */
-    val people: NetworkFilters get() = copy(spacing = 1f)
+    val people: NetworkFilters get() = copy(spacing = MaxSpacing)
 
     /** Whether anything narrows the picture (spacing only spreads it). */
     val narrowing: Boolean get() = people != NetworkFilters()
@@ -37,6 +37,8 @@ data class NetworkFilters(
 
     companion object {
         const val DefaultMaxPeople = 300
+        const val MinSpacing = 0.5f
+        const val MaxSpacing = 2.5f
     }
 }
 

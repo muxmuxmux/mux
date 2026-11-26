@@ -3,6 +3,7 @@ package io.most.shared
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import kotlinx.serialization.json.Json
 import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -386,6 +387,14 @@ class GraphPageTest {
         }
     }
 
+    @Test
+    fun spacingDefaultsToMaximumAndKeepsSavedChoices() {
+        assertEquals(2.5f, NetworkFilters.MaxSpacing)
+        assertEquals(NetworkFilters.MaxSpacing, NetworkFilters().spacing)
+        assertEquals(NetworkFilters.MaxSpacing, Json.decodeFromString<NetworkFilters>("{}").spacing)
+        assertEquals(1.5f, Json.decodeFromString<NetworkFilters>("""{"spacing":1.5}""").spacing)
+    }
+
     /** The Spacing value reaches the simulation: it is read by every step, wakes it, and spreads the picture. */
     @Test
     fun spacingReachesTheSimulation() {
@@ -397,13 +406,14 @@ class GraphPageTest {
         s.settle()
         assertTrue(!s.active)
         val tight = extent(s)
-        assertTrue(s.applySpacing(2f), "a new value applies")
-        assertEquals(2f, s.spacing)
+        val maxSpacing = NetworkFilters().spacing
+        assertTrue(s.applySpacing(maxSpacing), "a new value applies")
+        assertEquals(maxSpacing, s.spacing)
         assertTrue(s.active, "the picture wakes")
-        assertTrue(!s.applySpacing(2f), "the same value changes nothing")
+        assertTrue(!s.applySpacing(maxSpacing), "the same value changes nothing")
         s.settle()
         assertTrue(extent(s) > 1.3f * tight, "spread: ${extent(s)} vs $tight")
-        s.applySpacing(0.5f); s.settle()
+        s.applySpacing(NetworkFilters.MinSpacing); s.settle()
         assertTrue(extent(s) < tight, "tightened: ${extent(s)} vs $tight")
     }
 

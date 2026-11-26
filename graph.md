@@ -860,7 +860,7 @@ picture, for fun and for seeing one's circles at a glance.
     apart. A link's weight becomes a strength s from 0 to 1 by its rank among the links drawn (the
     weakest 0, the strongest 1, equal weights share their middle rank), so one huge chat does not
     squash every other link to the weak end. With the factor k (the **Connection strength** slider,
-    0 to 3, default 2 on the Graph page and 1 on profiles), the rest length is the base ×
+    0 to 3, default 1.6 on the Graph page and 1 on profiles), the rest length is the base ×
     (1 − k·0.25·(2s − 1)), kept between 0.45
     and 1.75 of it, and the spring's stiffness 0.25 × (1 + k·s), at most 0.9 (each divided by the
     smaller of the two people's link counts, so a hub is not yanked about). At k = 0 every link is
@@ -876,7 +876,7 @@ picture, for fun and for seeing one's circles at a glance.
     the length bounds make each step count for less. At 1 strong ties are visibly closer and
     circles a little clearer, while a circle's weak members stay near it;
   - **Gravity** pulls each person toward the middle. **Cluster pull** moves each circle toward
-    the middle as a whole. On the Graph page these default to 0.07 and 0.02. Profile graphs use
+    the middle as a whole. On the Graph page these default to 0.15 and 0.02. Profile graphs use
     0.03 + 0.015·g for gravity and 0.006·g for cluster pull, up to 0.016;
   - **no two faces overlap**: faces closer than their radii plus a padding of 6 are pushed apart on
     every step, and again until clear when the picture stops;
@@ -950,8 +950,9 @@ picture, for fun and for seeing one's circles at a glance.
 - **Filters apply live.** Every chip and slider changes the picture at once. People who stay keep
   their places and the picture settles gently around the change (no new tangle), and the view
   follows so the filtered people stay in view in the free part of the page, until the user pans or
-  zooms. **Spacing** changes only the link length and push, never who is drawn: the picture
-  spreads or tightens in place, gently reheated.
+  zooms. **Spacing** ranges from 0.5 to 2.5 and starts at 2.5. It scales link length by that
+  factor and repulsion by its square. The picture spreads or tightens in place while keeping
+  the same people.
 - **Filters** (the panel), each narrowing who is drawn; links are kept only between people still
   drawn. Each group of choices (circles, networks, profiles, places) is **one row of chips that
   scrolls sideways** rather than wrapping; a row whose chips go past an edge fades out at that

@@ -84,8 +84,8 @@ class GraphSizingTest {
         for (count in listOf(1, 10, 300, 1000)) {
             val network = ForceParams.forNetwork(count)
             assertEquals(
-                ForceParams.auto(count).copy(radius = 48f, charge = 4000f, gravity = 0.07f,
-                    clusterPull = 0.02f, connection = 2f),
+                ForceParams.auto(count).copy(radius = 48f, charge = 4000f, gravity = 0.15f,
+                    clusterPull = 0.02f, connection = 1.6f),
                 network,
             )
             assertEquals(network, ForceOverrides.decode(null).applyTo(network))
@@ -93,7 +93,7 @@ class GraphSizingTest {
         }
         val network = ForceParams.forNetwork(300)
         val labels = mapOf(ForceKnob.Radius to "48", ForceKnob.Charge to "4000",
-            ForceKnob.Gravity to "0.07", ForceKnob.Cluster to "0.02", ForceKnob.Connection to "2.0")
+            ForceKnob.Gravity to "0.15", ForceKnob.Cluster to "0.02", ForceKnob.Connection to "1.6")
         for ((knob, label) in labels) {
             val value = knob.get(network)
             assertTrue(value in knob.min..knob.max)
