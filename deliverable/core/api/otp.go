@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -57,6 +58,7 @@ type otpChoice struct {
 type otpSource struct {
 	in      otp.Input
 	email   bool
+	html    bool
 	sender  string // the address or ID rules match on, lowercased
 	domain  string
 	subject string // the normalised subject start
@@ -80,6 +82,7 @@ func (c *Core) otpSourceOf(ctx context.Context, it *store.Item, conv *store.Conv
 		src.email = true
 		if p, err := gmail.DecodePayload(it.Payload); err == nil {
 			in.Text, in.Subject, in.Calendar = p.Text, p.Subject, p.Calendar
+			src.html = p.HasHTML
 			for _, a := range p.Attachments {
 				in.Attachments = append(in.Attachments, a.Name, a.Type)
 			}
@@ -147,6 +150,34 @@ func (s *otpSource) ruled(rules []store.OTPRule) *store.OTPRule {
 	return nil
 }
 
+// scoreOTP reads the cached HTML only when it can confirm digits fused to prose in the plain text.
+func (c *Core) scoreOTP(it *store.Item, src *otpSource) *otp.Code {
+	code := otp.Score(src.in)
+	if code != nil || !src.html || it.BlobRef == "" {
+		return code
+	}
+	text, code := otp.ConfirmEmailAlternative(src.in, func() string {
+		path, err := c.blobs.PathFor(c.blobs.URI(it.BlobRef))
+		if err != nil {
+			return ""
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return ""
+		}
+		parsed, err := gmail.Parse(raw)
+		if err != nil || parsed.HTML == "" {
+			return ""
+		}
+		body, _ := gmail.Strip("", parsed.HTML)
+		return body
+	})
+	if code != nil {
+		src.in.Text = text
+	}
+	return code
+}
+
 // detectOTP finds a one-time code in a new incoming message, or returns nil.
 func (c *Core) detectOTP(ctx context.Context, it *store.Item, conv *store.Conversation, now time.Time) *otpEvent {
 	c.mu.Lock()
@@ -162,8 +193,8 @@ func (c *Core) detectOTP(ctx context.Context, it *store.Item, conv *store.Conver
 	if rules, err := c.Store.OTPRules(ctx); err == nil && src.ruled(rules) != nil {
 		return nil
 	}
-	code := otp.Detect(src.in)
-	if code == nil {
+	code := c.scoreOTP(it, src)
+	if code == nil || code.Score < otp.Threshold {
 		return nil
 	}
 	expiry := otpDefaultExpiry
@@ -228,13 +259,14 @@ func (c *Core) explainOTP(ctx context.Context, itemID int64) (*otpExplanation, e
 		return nil, errors.New("this chat is gone")
 	}
 	src := c.otpSourceOf(ctx, it, conv)
+	code := c.scoreOTP(it, src)
 	ex := &otpExplanation{ItemID: it.ID, ConversationID: conv.ID, Title: conv.Title, Network: conv.Network, Email: src.email,
 		Sender: src.in.Sender, SenderName: src.in.SenderName, Subject: src.in.Subject, Text: src.in.Text, TS: it.TS,
 		Threshold: otp.Threshold, Choices: src.choices()}
 	if ex.Choices == nil {
 		ex.Choices = []otpChoice{}
 	}
-	if code := otp.Score(src.in); code != nil {
+	if code != nil {
 		ex.Code = code
 		ex.Why = code.Why(src.in.Sender)
 	}

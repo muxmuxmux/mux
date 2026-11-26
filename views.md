@@ -2085,7 +2085,9 @@ code where it can be used at once. The research and the options weighed are in
   profile's summary) and is less than 10 minutes old when it arrives. History, backfill and
   lookback mail, the user's own messages and muted chats never offer a code.
 - **What is read:** a chat message's whole text; an email's subject and the first 1,000 characters
-  of its text. A code lower in a long email is not offered.
+  of its text. A code lower in a long email is not offered. For an email whose plain-text part
+  joins the digits of a code label to the next word, the core can confirm the same digits in the
+  visible text of a cached HTML alternative. The usual code checks and freshness rules still apply.
 - **Detection** is on the device, in the core. A code is 4–8 digits (also written `123-456`,
   `123 456` or `G-123456`) or 4–10 uppercase letters and digits. It must be within 40 characters of
   a code word in one of several languages: "code", "verification code", "security code", "login
