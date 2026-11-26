@@ -14,8 +14,10 @@ class RailGroupsTest {
     private val outlook = Account("outlook:alice@example.com", "email", "outlook", remoteName = "alice@example.com")
     private val views = listOf(RailView.Inbox, RailView.Archived, RailView.Muted)
 
-    private fun sections(accounts: List<Account>, layout: RailLayout = RailLayout(), labels: List<RailChannel> = emptyList()) =
-        railSections(views, railChannels(accounts), labels, layout)
+    private fun sections(
+        accounts: List<Account>, layout: RailLayout = RailLayout(), labels: List<RailChannel> = emptyList(),
+        editing: Boolean = false,
+    ) = railSections(views, railChannels(accounts), labels, layout, editing)
 
     @Test
     fun aGroupOfOneShowsItsMemberAndAnEmptyGroupIsGone() {
@@ -156,7 +158,8 @@ class RailGroupsTest {
         val one = sections(listOf(whatsapp), forced)
         assertEquals(listOf("group:chats"), one.networkRows.map { it.key })
         assertEquals(setOf("group:chats"), railExpandedKeys(emptySet(), one.groups.single().members.single(), one.groups))
-        assertEquals(listOf("net:telegram"), sections(accounts, forced).hidden.map { it.key })
+        assertFalse(sections(accounts, forced).showsChannel("net:telegram"))
+        assertTrue(sections(accounts, forced, editing = true).showsChannel("net:telegram"))
         val flat = sections(accounts, forced.withGrouping(RailGroup.Chats, RailGrouping.Ungroup))
         assertEquals("net:whatsapp", railSelectedGroup(RailGroup.Chats, flat.groups)?.key)
         val unhidden = forced.show("net:telegram").withGrouping(RailGroup.Chats, RailGrouping.Ungroup)
@@ -193,6 +196,72 @@ class RailGroupsTest {
     }
 
     @Test
+    fun editKeepsHiddenEntriesAndUngroupedHeadersInTheirSavedSlots() {
+        val accounts = listOf(whatsapp, telegram, gmail, outlook)
+        val labels = listOf(
+            RailChannel("label:1", "Family", network = "", labelId = 1),
+            RailChannel("label:2", "Work", network = "", labelId = 2),
+        )
+        val saved = RailLayout.decode("""
+            {
+                "order":["view:muted","view:archived","view:inbox","group:email","net:telegram","group:chats","net:whatsapp","label:2","label:1"],
+                "members":{"group:chats":["net:telegram","net:whatsapp"]},
+                "hidden":["view:archived","net:telegram","label:2"],
+                "grouping":{"group:chats":"ungroup"}
+            }
+        """.trimIndent())
+        val edit = sections(accounts, saved, labels, editing = true)
+        val expected = listOf("group:email", "net:telegram", "group:chats", "net:whatsapp")
+        assertEquals(expected, edit.networkRows.map { it.key })
+        assertEquals(listOf("label:2", "label:1"), edit.labels.map { it.key })
+        assertEquals(listOf(RailView.Muted, RailView.Archived, RailView.Inbox), edit.views.filter { it in views })
+        val normal = sections(accounts, saved, labels)
+        assertEquals(listOf("group:email", "net:whatsapp"), normal.networkRows.map { it.key })
+        assertEquals(listOf("label:1"), normal.labels.map { it.key })
+        assertEquals(listOf(RailView.Muted, RailView.Inbox), normal.views)
+
+        val restored = saved.show(RailView.Archived.layoutKey).show("net:telegram").show("label:2")
+        val restoredEdit = sections(accounts, restored, labels, editing = true)
+        assertEquals(expected, restoredEdit.networkRows.map { it.key })
+        assertEquals(edit.views, restoredEdit.views)
+        assertEquals(edit.labels, restoredEdit.labels)
+        assertEquals(expected.filterNot { it == "group:chats" }, sections(accounts, restored, labels).networkRows.map { it.key })
+        val chats = edit.groups.first { it.group == RailGroup.Chats }
+        val regrouped = saved.toggleGrouping(chats)
+        val groupedEdit = sections(accounts, regrouped, labels, editing = true)
+        val groupedChats = groupedEdit.groups.first { it.group == RailGroup.Chats }
+        assertEquals(RailGrouping.Group, regrouped.groupingFor(RailGroup.Chats))
+        assertEquals(listOf("group:email", "group:chats"), groupedEdit.networkRows.map { it.key })
+        assertEquals(listOf("net:telegram", "net:whatsapp"), groupedChats.primary.map { it.key })
+        assertEquals(edit, sections(accounts, regrouped.toggleGrouping(groupedChats), labels, editing = true))
+
+        val hiddenGroup = saved.hide("group:chats")
+        assertEquals(edit, sections(accounts, hiddenGroup, labels, editing = true))
+        assertEquals(listOf("group:email"), sections(accounts, hiddenGroup, labels).networkRows.map { it.key })
+        val moved = saved.movedNetworks(edit.networkRows, 3, 0)
+        val movedRows = listOf("net:whatsapp", "group:email", "net:telegram", "group:chats")
+        assertEquals(movedRows, sections(accounts, moved, labels, editing = true).networkRows.map { it.key })
+        assertEquals(movedRows, sections(accounts, moved.show("net:telegram"), labels, editing = true).networkRows.map { it.key })
+    }
+
+    @Test
+    fun directGroupingToggleUsesTheEffectiveLayoutAndKeepsFoldStateSeparate() {
+        val accounts = listOf(whatsapp, telegram)
+        val base = RailLayout()
+        val expanded = setOf("group:chats")
+        val auto = sections(accounts, base, editing = true).groups.single()
+        assertTrue(auto.grouped)
+        val flat = base.toggleGrouping(auto)
+        val flatGroup = sections(accounts, flat, editing = true).groups.single()
+        assertEquals(RailGrouping.Ungroup, flat.groupingFor(RailGroup.Chats))
+        assertEquals(emptySet(), railExpandedKeys(expanded, null, listOf(flatGroup), editing = true))
+        val grouped = flat.toggleGrouping(flatGroup)
+        val groupedRows = sections(accounts, grouped, editing = true).groups
+        assertEquals(RailGrouping.Group, grouped.groupingFor(RailGroup.Chats))
+        assertEquals(expanded, railExpandedKeys(expanded, null, groupedRows, editing = true))
+    }
+
+    @Test
     fun dragSwapsOnlyAfterCrossingAMeasuredNeighbourMidpoint() {
         assertEquals(0f, railDragStep(22f, above = 40, below = 40, gap = 4f))
         assertEquals(44f, railDragStep(23f, above = 40, below = 40, gap = 4f))
@@ -225,7 +294,8 @@ class RailGroupsTest {
         // Telegram hidden: Chats is left with WhatsApp alone, shown as itself.
         assertTrue(s.groups[1].single)
         assertEquals(listOf(RailView.Inbox, RailView.Muted), s.views)
-        assertEquals(setOf("net:telegram", RailView.Archived.layoutKey), s.hidden.map { it.key }.toSet())
+        assertFalse(s.showsChannel("net:telegram"))
+        assertTrue(sections(listOf(whatsapp, telegram, gmail, outlook), restored, editing = true).showsChannel("net:telegram"))
         // Showing it again puts it back.
         assertEquals(listOf(RailView.Inbox, RailView.Archived, RailView.Muted), sections(listOf(whatsapp), restored.show(RailView.Archived.layoutKey)).views)
         // Inbox can't be hidden; a bad saved value is the default layout.
@@ -246,7 +316,8 @@ class RailGroupsTest {
         val work = RailChannel("label:2", "Work", network = "", labelId = 2)
         val s = sections(listOf(whatsapp, telegram), RailLayout().hide("group:chats"), listOf(family, work))
         assertTrue(s.groups.isEmpty())
-        assertEquals(listOf("group:chats"), s.hidden.map { it.key })
+        val edit = sections(listOf(whatsapp, telegram), RailLayout().hide("group:chats"), listOf(family, work), editing = true)
+        assertEquals(listOf("group:chats"), edit.networkRows.map { it.key })
         assertEquals(listOf(family, work), s.labels)
         val moved = sections(listOf(whatsapp), RailLayout().moved(listOf("label:1", "label:2"), 0, 1), listOf(family, work))
         assertEquals(listOf(work, family), moved.labels)
@@ -256,12 +327,10 @@ class RailGroupsTest {
     fun editModeIsEnteredByEditOrALongPressAndLeftByDoneOrBack() {
         val normal = RailEdit()
         assertFalse(normal.showsAdd)
-        assertFalse(normal.showsHidden)
         assertNull(normal.back())
         val editing = normal.toggle()
         assertTrue(editing.editing)
         assertTrue(editing.showsAdd)
-        assertTrue(editing.showsHidden)
         assertEquals(editing, normal.longPress())
         assertEquals(editing, editing.longPress())
         // Done and Back both leave.

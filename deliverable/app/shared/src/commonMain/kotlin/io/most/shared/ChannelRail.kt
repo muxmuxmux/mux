@@ -239,13 +239,11 @@ fun railMapLive(s: RailViewState): Boolean = s.graphOn && s.live > 0
 /** The rail's top entries that show now, in order (views.md "Channel rail"). */
 fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
     when (it) {
-        RailView.Inbox, RailView.Archived, RailView.Muted -> true
+        RailView.Inbox, RailView.SendLater, RailView.Snoozed, RailView.Archived, RailView.Muted -> true
         RailView.Drafts -> s.drafts > 0
         RailView.Map, RailView.Network -> s.graphOn
         RailView.Photos -> s.photos
         RailView.Calendar -> s.calendar
-        RailView.SendLater -> s.scheduled > 0
-        RailView.Snoozed -> s.snoozed > 0
         RailView.Requests -> s.requests
     }
 }
@@ -384,9 +382,8 @@ fun ChannelRail(
     /** How far the rail is into its labels stage: 0 icons only … 1 names beside every icon. */
     labelFraction: Float = 0f,
 ) = CompositionLocalProvider(LocalRailLabels provides labelFraction) {
-    val availableViews = railViews(views)
-    val sections = railSections(availableViews, channels, labels, layout)
     val editing = edit.editing
+    val sections = railSections(railViews(views), channels, labels, layout, editing)
     val reduced = rememberReducedMotion()
     val wiggle = rememberWiggle(editing && !reduced)
     val enterEdit: (() -> Unit)? = if (editing) null else ({ onEdit(edit.longPress()) })
@@ -396,18 +393,18 @@ fun ChannelRail(
         return RailEye(hidden) { onLayout(if (hidden) layout.show(key) else layout.hide(key)) }
     }
     fun grouping(g: RailGroupEntry): RailGroupControl? = if (!editing) null
-    else RailGroupControl(g.grouped, layout.groupingFor(g.group)) { mode -> onLayout(layout.withGrouping(g.group, mode)) }
+    else RailGroupControl(g.grouped) { onLayout(layout.toggleGrouping(g)) }
 
     @Composable
     fun ChannelTile(
         c: RailChannel, modifier: Modifier = Modifier, eyeKey: String? = c.key, member: Boolean = false,
-        drag: RailDrag? = null,
+        drag: RailDrag? = null, hiddenByParent: Boolean = false,
     ) {
         RailEntry(c.label, c.network.ifBlank { null }, selected?.key == c.key, unread(c), color = c.color,
             icon = railChannelIcon(c), tag = c.tag ?: c.labelId?.let { c.label.take(RailTagLength).trimEnd() },
             modifier = modifier, onLongClick = enterEdit, eye = eyeKey?.let(::eye), rotation = wiggle,
             enabled = !editing, editing = editing, small = member, slot = if (member) RailMemberSlot else RailWidth,
-            drag = drag) { onPick(c) }
+            dim = editing && (layout.isHidden(c.key) || hiddenByParent), drag = drag) { onPick(c) }
     }
     Column(
         // As wide as its stage: the icon rail, or the drawer with names.
@@ -422,10 +419,9 @@ fun ChannelRail(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(RailGap),
         ) {
-            val allViews = if (editing) RailView.entries else sections.views
-            val viewKeys = if (editing) applyOrder(allViews.map { it.layoutKey }, layout.order) else allViews.map { it.layoutKey }
+            val viewKeys = sections.views.map { it.layoutKey }
             ReorderColumn(viewKeys, editing, onMove = { from, to -> onLayout(layout.moved(viewKeys, from, to)) }) { key, mod, drag ->
-                val v = allViews.first { it.layoutKey == key }
+                val v = sections.views.first { it.layoutKey == key }
                 val c = v.channel()
                 val isSelected = if (v == RailView.Inbox) selected == null else c != null && selected?.key == c.key
                 val badge = when (v) {
@@ -440,7 +436,7 @@ fun ChannelRail(
                 val live = v == RailView.Map && railMapLive(views)
                 RailEntry(if (v == RailView.Map) railMapLabel(views.live) else v.label, null, isSelected, badge, icon = railViewIcon(v),
                     modifier = mod, onLongClick = enterEdit, eye = eye(key), rotation = wiggle, enabled = !editing, live = live,
-                    editing = editing, dim = editing && (layout.isHidden(key) && v != RailView.Inbox || v !in availableViews), drag = drag) {
+                    editing = editing, dim = editing && layout.isHidden(key) && v != RailView.Inbox, drag = drag) {
                     when {
                         v == RailView.Inbox -> onPick(null)
                         c != null -> onPick(c)
@@ -457,45 +453,45 @@ fun ChannelRail(
                 val row = networkRows.first { it.key == key }
                 val g = row.group
                 val flatMember = row.member
+                val groupHidden = layout.isHidden(g.entry.key)
                 if (flatMember != null) {
                     Column(mod, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(RailGap)) {
-                        ChannelTile(flatMember, drag = drag)
-                        for (child in g.childrenOf(flatMember)) ChannelTile(child, eyeKey = null)
+                        ChannelTile(flatMember, drag = drag, hiddenByParent = groupHidden)
+                        val parentHidden = groupHidden || layout.isHidden(flatMember.key)
+                        for (child in g.childrenOf(flatMember)) ChannelTile(child, eyeKey = null, hiddenByParent = parentHidden)
                     }
                 } else {
                     val shown = key in openKeys
                     RailGroupBox(shown, reduced, mod.padding(top = if (key == networkKeys.first()) 0.dp else RailGroupSpace)) {
-                        RailEntry(g.entry.label, null, selected?.key == g.entry.key, unread(g.entry), icon = railGroupIcon(g.group),
-                            tag = g.entry.label, onLongClick = enterEdit, eye = eye(key), rotation = wiggle, header = shown,
-                            slot = RailTile + RailGap, editing = editing, drag = drag, grouping = grouping(g)) {
+                        RailEntry(g.entry.label, null, selected?.key == g.entry.key, if (g.grouped) unread(g.entry) else 0,
+                            icon = railGroupIcon(g.group), tag = g.entry.label, onLongClick = enterEdit,
+                            eye = eye(key), rotation = wiggle, header = shown.takeIf { g.grouped }, enabled = g.grouped,
+                            slot = RailTile + RailGap, editing = editing, dim = editing && (groupHidden || !g.grouped),
+                            drag = drag, grouping = grouping(g)) {
                             val tap = tapRailGroup(g, expanded, selected, sections.groups, editing)
                             onExpanded(tap.expanded)
                             tap.pick?.let(onPick)
                         }
-                        val panel: @Composable () -> Unit = {
-                            val memberKeys = g.primary.map { it.key }
-                            RailGroupMembers {
-                                ReorderColumn(memberKeys, editing, onMove = { from, to -> onLayout(layout.movedMember(key, memberKeys, from, to)) }) { mk, mmod, memberDrag ->
-                                    val m = g.primary.first { it.key == mk }
-                                    Column(mmod, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(RailGap)) {
-                                        ChannelTile(m, member = true, drag = memberDrag)
-                                        for (child in g.childrenOf(m)) ChannelTile(child, eyeKey = null, member = true)
+                        if (g.grouped) {
+                            val panel: @Composable () -> Unit = {
+                                val memberKeys = g.primary.map { it.key }
+                                RailGroupMembers {
+                                    ReorderColumn(memberKeys, editing, onMove = { from, to -> onLayout(layout.movedMember(key, memberKeys, from, to)) }) { mk, mmod, memberDrag ->
+                                        val m = g.primary.first { it.key == mk }
+                                        Column(mmod, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(RailGap)) {
+                                            ChannelTile(m, member = true, drag = memberDrag, hiddenByParent = groupHidden)
+                                            val parentHidden = groupHidden || layout.isHidden(m.key)
+                                            for (child in g.childrenOf(m)) {
+                                                ChannelTile(child, eyeKey = null, member = true, hiddenByParent = parentHidden)
+                                            }
+                                        }
                                     }
                                 }
                             }
+                            if (reduced) { if (shown) panel() }
+                            else AnimatedVisibility(shown, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) { panel() }
                         }
-                        if (reduced) { if (shown) panel() }
-                        else AnimatedVisibility(shown, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) { panel() }
                     }
-                }
-            }
-            val flatGroups = sections.groups.filterNot { it.grouped }
-            if (editing && flatGroups.isNotEmpty()) {
-                RailDivider()
-                Text("Network groups", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                for (g in flatGroups) key(g.entry.key) {
-                    RailEntry(g.entry.label, null, false, 0, icon = railGroupIcon(g.group), enabled = false,
-                        editing = true, grouping = grouping(g)) {}
                 }
             }
             if (sections.labels.isNotEmpty()) {
@@ -504,18 +500,6 @@ fun ChannelRail(
                 val labelKeys = sections.labels.map { it.key }
                 ReorderColumn(labelKeys, editing, onMove = { from, to -> onLayout(layout.moved(labelKeys, from, to)) }) { key, mod, drag ->
                     ChannelTile(sections.labels.first { it.key == key }, mod, drag = drag)
-                }
-            }
-            val hiddenChannels = sections.hidden.filter { it.view == null }
-            if (edit.showsHidden && hiddenChannels.isNotEmpty()) {
-                // Hidden entries, only in edit mode: dimmed, with the eye to show them again.
-                RailDivider()
-                Text("Hidden", fontSize = 9.sp, lineHeight = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                for (h in hiddenChannels) key(h.key) {
-                    val c = h.channel
-                    RailEntry(h.label, c?.network?.ifBlank { null }, false, 0, color = c?.color,
-                        icon = h.view?.let(::railViewIcon) ?: c?.let(::railChannelIcon) ?: c?.group?.let(::railGroupIcon),
-                        eye = eye(h.key), dim = true, enabled = false, editing = true) {}
                 }
             }
             if (edit.showsAdd) RailAdd(onAddAccount, onNewLabel)
@@ -673,7 +657,7 @@ fun railViewIcon(v: RailView): ImageVector = when (v) {
 }
 
 private class RailEye(val hidden: Boolean, val onToggle: () -> Unit)
-private class RailGroupControl(val grouped: Boolean, val mode: RailGrouping, val onChange: (RailGrouping) -> Unit)
+private class RailGroupControl(val grouped: Boolean, val onToggle: () -> Unit)
 private class RailDrag(val modifier: Modifier, val moveUp: (() -> Boolean)?, val moveDown: (() -> Boolean)?)
 
 private val RailControlWidth = 48.dp
@@ -733,27 +717,16 @@ private fun RailVisibility(label: String, eye: RailEye) {
 }
 
 @Composable
-private fun RailGroupMenu(label: String, grouping: RailGroupControl) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(
-            onClick = { open = true },
-            modifier = Modifier.size(RailControlWidth).semantics {
-                stateDescription = if (grouping.grouped) "Grouped" else "Ungrouped"
-            },
-        ) {
-            Icon(if (grouping.grouped) RailGroupedGlyph else RailFlatGlyph,
-                contentDescription = "Grouping for $label", tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (mode in RailGrouping.entries) {
-                DropdownMenuItem(text = { Text(mode.label) }, leadingIcon = menuCheck(mode == grouping.mode), onClick = {
-                    open = false
-                    grouping.onChange(mode)
-                })
-            }
-        }
+private fun RailGroupButton(label: String, grouping: RailGroupControl) {
+    IconButton(
+        onClick = grouping.onToggle,
+        modifier = Modifier.size(RailControlWidth).semantics {
+            stateDescription = if (grouping.grouped) "Grouped" else "Ungrouped"
+        },
+    ) {
+        Icon(if (grouping.grouped) RailFlatGlyph else RailGroupedGlyph,
+            contentDescription = if (grouping.grouped) "Ungroup $label" else "Group $label",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -826,7 +799,7 @@ private fun RailEntry(label: String, network: String?, selected: Boolean, unread
                     modifier = Modifier.weight(1f).padding(end = RailGap).graphicsLayer { alpha = names }.clearAndSetSemantics {})
             }
         }
-        if (grouping != null) RailGroupMenu(label, grouping)
+        if (grouping != null) RailGroupButton(label, grouping)
         if (eye != null) RailVisibility(label, eye)
     }
 }

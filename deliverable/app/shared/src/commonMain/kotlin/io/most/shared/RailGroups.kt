@@ -150,7 +150,7 @@ data class RailGroupEntry(val group: RailGroup, val entry: RailChannel, val memb
     /** The members that count: organizations, repositories and guilds belong to their account. */
     val primary: List<RailChannel> get() = members.filter { it.repo == null && it.space == null }
 
-    /** Whether the category has one visible primary member. */
+    /** Whether the category has one displayed primary member. */
     val single: Boolean get() = primary.size == 1
 
     fun childrenOf(member: RailChannel): List<RailChannel> =
@@ -158,13 +158,13 @@ data class RailGroupEntry(val group: RailGroup, val entry: RailChannel, val memb
 }
 
 @Serializable
-enum class RailGrouping(val label: String) {
-    @SerialName("auto") Automatic("Automatic"),
-    @SerialName("group") Group("Group"),
-    @SerialName("ungroup") Ungroup("Ungroup"),
+enum class RailGrouping {
+    @SerialName("auto") Automatic,
+    @SerialName("group") Group,
+    @SerialName("ungroup") Ungroup,
 }
 
-/** One movable row in the network section: a group header or one ungrouped account or network. */
+/** One movable network row: a category header or one ungrouped account or network. */
 data class RailNetworkRow(val group: RailGroupEntry, val member: RailChannel? = null) {
     val key: String get() = member?.key ?: group.entry.key
 }
@@ -194,6 +194,9 @@ data class RailLayout(
         grouping = if (mode == RailGrouping.Automatic) grouping - group.entryKey else grouping + (group.entryKey to mode),
     )
 
+    fun toggleGrouping(group: RailGroupEntry): RailLayout =
+        withGrouping(group.group, if (group.grouped) RailGrouping.Ungroup else RailGrouping.Group)
+
     /** [shown] after moving its entry at [from] to [to], as the top-level order. */
     fun moved(shown: List<String>, from: Int, to: Int): RailLayout = copy(order = mergeOrder(order, move(shown, from, to)))
 
@@ -211,16 +214,21 @@ data class RailLayout(
         val reordered = shown.toMutableList().apply { add(to, removeAt(from)) }
         val oldFlatOrder = shown.filter { it.member != null }.groupBy { it.group.entry.key }
         val flatOrder = reordered.filter { it.member != null }.groupBy { it.group.entry.key }
+        val displayedHeaders = shown.filter { it.member == null }.mapTo(mutableSetOf()) { it.key }
         val anchors = mutableSetOf<String>()
         val nextOrder = buildList {
             for (row in reordered) {
                 val groupKey = row.group.entry.key
-                // A saved header anchors its members when their presentation changes.
-                if (anchors.add(groupKey)) add(groupKey)
-                if (row.member != null) add(row.member.key)
-                else {
-                    val memberKeys = row.group.primary.map { it.key } + members[groupKey].orEmpty()
-                    addAll(order.filter { it in memberKeys })
+                if (row.member == null) {
+                    add(groupKey)
+                    if (row.group.grouped) {
+                        val memberKeys = row.group.primary.map { it.key } + members[groupKey].orEmpty()
+                        addAll(order.filter { it in memberKeys })
+                    }
+                } else {
+                    // Lists without a category row retain an anchor at the first member.
+                    if (groupKey !in displayedHeaders && anchors.add(groupKey)) add(groupKey)
+                    add(row.member.key)
                 }
             }
         }
@@ -306,15 +314,11 @@ fun applyOrder(defaults: List<String>, saved: List<String>): List<String> {
 /** A top entry's layout key. */
 val RailView.layoutKey: String get() = "view:${name.lowercase()}"
 
-/** An entry shown in the Hidden section during edit mode. */
-data class RailHidden(val key: String, val label: String, val view: RailView? = null, val channel: RailChannel? = null)
-
-/** What the rail shows: its top entries, its groups and its labels, in order, and what is hidden. */
+/** The rail's views, networks and labels in their display order. */
 data class RailSections(
     val views: List<RailView>,
     val groups: List<RailGroupEntry>,
     val labels: List<RailChannel>,
-    val hidden: List<RailHidden>,
     val networkRows: List<RailNetworkRow>,
 ) {
     fun showsChannel(key: String): Boolean = views.any { it.channel()?.key == key } ||
@@ -322,10 +326,12 @@ data class RailSections(
         groups.any { group -> group.members.any { it.key == key } }
 }
 
-private fun railNetworkRows(groups: List<RailGroupEntry>, order: List<String>): List<RailNetworkRow> {
-    val rows = groups.flatMap { group ->
-        if (group.grouped) listOf(RailNetworkRow(group))
-        else group.primary.map { RailNetworkRow(group, it) }
+private fun railNetworkRows(groups: List<RailGroupEntry>, order: List<String>, editing: Boolean): List<RailNetworkRow> {
+    val rows = buildList {
+        for (group in groups) {
+            if (group.grouped || editing) add(RailNetworkRow(group))
+            if (!group.grouped) addAll(group.primary.map { RailNetworkRow(group, it) })
+        }
     }
     val byKey = rows.associateBy { it.key }
     val byGroup = groups.associateBy { it.entry.key }
@@ -334,8 +340,11 @@ private fun railNetworkRows(groups: List<RailGroupEntry>, order: List<String>): 
     // until its individual members are moved.
     val rowOrder = order.flatMap { key ->
         val group = byGroup[key]
-        if (group != null && !group.grouped) group.primary.map { it.key }.filterNot { it in placed }
-        else listOf(key)
+        if (group == null || group.grouped) listOf(key)
+        else buildList {
+            if (editing) add(key)
+            addAll(group.primary.map { it.key }.filterNot { it in placed })
+        }
     }
     return applyOrder(rows.map { it.key }, rowOrder).map(byKey::getValue)
 }
@@ -343,19 +352,19 @@ private fun railNetworkRows(groups: List<RailGroupEntry>, order: List<String>): 
 /**
  * The rail's sections from what shows now (views.md "Channel rail"): [views] the top entries,
  * [channels] the groups' members (with any organizations and guilds after their account), [labels]
- * the labels, ordered and filtered by [layout]. A group left with no visible member is dropped.
+ * the labels, ordered by [layout]. Edit mode also shows hidden rows in their saved positions.
  */
-fun railSections(views: List<RailView>, channels: List<RailChannel>, labels: List<RailChannel>, layout: RailLayout): RailSections {
-    val hidden = mutableListOf<RailHidden>()
-    val viewOrder = applyOrder(views.map { it.layoutKey }, layout.order)
-    val shownViews = viewOrder.mapNotNull { k -> views.first { it.layoutKey == k } }.filter { v ->
-        (!layout.isHidden(v.layoutKey) || v == RailView.Inbox).also { if (!it) hidden += RailHidden(v.layoutKey, v.label, view = v) }
-    }
+fun railSections(
+    views: List<RailView>, channels: List<RailChannel>, labels: List<RailChannel>, layout: RailLayout,
+    editing: Boolean = false,
+): RailSections {
+    val allViews = RailView.entries.associateBy { it.layoutKey }
+    val shownViews = applyOrder(allViews.keys.toList(), layout.order).map(allViews::getValue)
+        .filter { editing || it in views && (!layout.isHidden(it.layoutKey) || it == RailView.Inbox) }
     val byGroup = channels.groupBy(::railGroupOf)
     val groupOrder = applyOrder(RailGroup.entries.filter { it in byGroup }.map { it.entryKey }, layout.order)
-    val groups = groupOrder.mapNotNull { k ->
+    val allGroups = groupOrder.mapNotNull { k ->
         val g = RailGroup.entries.first { it.entryKey == k }
-        if (layout.isHidden(k)) { hidden += RailHidden(k, g.label, channel = railGroupEntry(g, byGroup[g].orEmpty())); return@mapNotNull null }
         val all = byGroup[g].orEmpty()
         // Organizations, repositories and guilds stay right after the account they belong to.
         val children = mutableMapOf<String, MutableList<RailChannel>>()
@@ -366,24 +375,30 @@ fun railSections(views: List<RailView>, channels: List<RailChannel>, labels: Lis
             else parent?.let { children.getOrPut(it) { mutableListOf() } += c }
         }
         val memberOrder = applyOrder(primary.map { it.key }, layout.members[k].orEmpty())
-        val members = memberOrder.mapNotNull { mk -> primary.firstOrNull { it.key == mk } }.filter { m ->
-            !layout.isHidden(m.key).also { if (it) hidden += RailHidden(m.key, m.label, channel = m) }
+        val members = memberOrder.map { mk -> primary.first { it.key == mk } }
+        if (members.isEmpty()) return@mapNotNull null
+        val visible = members.filterNot { layout.isHidden(it.key) }
+        val grouped = when (layout.groupingFor(g)) {
+            RailGrouping.Automatic -> visible.size >= 2 || g == RailGroup.GitHub
+            RailGrouping.Group -> true
+            RailGrouping.Ungroup -> false
         }
-        if (members.isEmpty()) null
-        else {
-            val grouped = when (layout.groupingFor(g)) {
-                RailGrouping.Automatic -> members.size >= 2 || g == RailGroup.GitHub
-                RailGrouping.Group -> true
-                RailGrouping.Ungroup -> false
-            }
-            RailGroupEntry(g, railGroupEntry(g, members), members.flatMap { listOf(it) + children[it.key].orEmpty() }, grouped)
-        }
+        RailGroupEntry(g, railGroupEntry(g, visible), members.flatMap { listOf(it) + children[it.key].orEmpty() }, grouped)
+    }
+    val groups = if (editing) allGroups else allGroups.mapNotNull { group ->
+        if (layout.isHidden(group.entry.key)) return@mapNotNull null
+        val visible = group.primary.filterNot { layout.isHidden(it.key) }
+        if (visible.isEmpty()) null else group.copy(members = visible.flatMap { listOf(it) + group.childrenOf(it) })
+    }
+    val orderedRows = railNetworkRows(allGroups, layout.order, editing)
+    val shownByGroup = groups.associateBy { it.entry.key }
+    val networkRows = orderedRows.mapNotNull { row ->
+        val group = shownByGroup[row.group.entry.key] ?: return@mapNotNull null
+        if (!editing && row.member?.let { layout.isHidden(it.key) } == true) null else row.copy(group = group)
     }
     val labelOrder = applyOrder(labels.map { it.key }, layout.order)
-    val shownLabels = labelOrder.mapNotNull { k -> labels.firstOrNull { it.key == k } }.filter { l ->
-        !layout.isHidden(l.key).also { if (it) hidden += RailHidden(l.key, l.label, channel = l) }
-    }
-    return RailSections(shownViews, groups, shownLabels, hidden, railNetworkRows(groups, layout.order))
+    val shownLabels = labelOrder.filter { editing || !layout.isHidden(it) }.map { k -> labels.first { it.key == k } }
+    return RailSections(shownViews, groups, shownLabels, networkRows)
 }
 
 /**
@@ -425,7 +440,7 @@ internal fun railSelectedGroup(group: RailGroup, groups: List<RailGroupEntry>): 
 /**
  * The rail's edit mode (views.md "Channel rail"). The Edit button toggles it, a long-press on a tile
  * enters it, Done and Back leave it. While editing, a group tap expands or folds it without filtering
- * (see [tapRailGroup]), and the rail shows its Hidden section and its +.
+ * (see [tapRailGroup]), and the rail shows hidden rows inline and its +.
  */
 data class RailEdit(val editing: Boolean = false) {
     fun toggle(): RailEdit = if (editing) RailEdit() else RailEdit(editing = true)
@@ -435,7 +450,6 @@ data class RailEdit(val editing: Boolean = false) {
     fun back(): RailEdit? = if (editing) RailEdit() else null
 
     val showsAdd: Boolean get() = editing
-    val showsHidden: Boolean get() = editing
 }
 
 /** A group's glyph. */

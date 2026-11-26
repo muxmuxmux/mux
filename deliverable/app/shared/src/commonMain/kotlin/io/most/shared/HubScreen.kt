@@ -340,7 +340,7 @@ fun HubScreen(
     LaunchedEffect(draftCount, channel, draftsLoaded) {
         if (draftsLoaded && draftCount == 0 && channel?.drafts == true) chrome.pick(null)
     }
-    // Send later and Snoozed show in the rail while something is pending (views.md "Channel rail").
+    // The Send later and Snoozed badges show the pending counts (views.md "Channel rail").
     val railCounts by rememberRailCounts(api, profileId)
     // The rail's entries (views.md "Channel rail"): the profile's channels, in groups, with a selected
     // GitHub account's organizations and a Discord account's guilds after it; then each label.
