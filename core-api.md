@@ -70,6 +70,10 @@ It also offers the actions the hub, person view and merge screens need:
   its why line, the text that was read and the rule choices for the source view; `otp.rules`,
   `otp.rule_add` and `otp.rule_delete` list, add and delete the **Not a code** rules; `otp.recent`
   lists the recent detections
+- deleted messages (see [views.md](views.md#message-actions)): `settings.set_privacy` sets
+  `keep_deleted_messages`. Timeline tombstones can indicate that kept content is available.
+  An explicit `channel.reveal_deleted` with the source conversation ID and item ID can return
+  kept text and the path of available local media. It returns no content with the setting off.
 - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
   The core debounces writes; an empty draft deletes it
 - archive (see [views.md](views.md#archive)): archive and unarchive a thread, and the Archived list
@@ -241,7 +245,8 @@ It also offers the actions the hub, person view and merge screens need:
 - Graph (see [graph.md](graph.md)): its state (off, on or paused) with whether it holds data, its
   source registry with each source's switch, turning it on, pausing it or turning it off with its
   data deleted, switching a source and forgetting what a source gave; a person's stories and
-  statuses (with their media), and marking one seen on its network; a person's facts with their
+  statuses (with their media), local viewed state, and explicit marking seen on the network;
+  the people with active stories, their source glyphs and latest unseen activity; a person's facts with their
   sources, life events, Keep in touch (star, cadence, rhythm, snooze, fine as it is), moments and
   connections with their evidence; acting on a signal (dismiss, snooze, fine as it is, confirm, not
   right); the hub's lifts, moment lines and story rings; the map's clusters per zoom band, with a
@@ -252,7 +257,9 @@ It also offers the actions the hub, person view and merge screens need:
   them again; and the notification switches, with a `graph.notify` event per birthday or visitor
   announced. The core pushes `graph.changed` when Graph's state or what it shows may have changed,
   and `graph.reread_contacts` when the platform should read the phone's contacts again. Every Graph
-  request answers "off" (or empty) while Graph is off
+  request answers "off" (or empty) while Graph is off. `graph.stories.changed` signals a
+  story-only refresh. `person.profile_about` reads the local, provider-supplied About for a
+  canonical person or exact 1:1 channel. `profile.about.changed` signals a local update
 
 - suggested replies (see [suggested-replies.md](suggested-replies.md#core-api)): get and set the
   settings; the reply bank's status and Rebuild progress; list the candidates or every tracked

@@ -212,6 +212,7 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
         keywords = "parcel, package, shipment, flight, travel, order, api key, services, lookback"),
     // Privacy & security.
     si("incognito", "Incognito", onPrivacy, keywords = "read receipts, typing, invisible, manual read, seen"),
+    si("keep-deleted-messages", "Keep deleted messages", onPrivacy, keywords = "deleted, redaction, revoke, unsend"),
     si("links", "Links", onPrivacy, keywords = "safe browsing, suspicious, warn, browser, redirect, unwrap, phishing"),
     si("remote-images", "Remote images", onPrivacy, keywords = "email pictures, tracking pixels"),
     si("product-pictures", "Product pictures from shop emails", onPrivacy, keywords = "order, parcel, chat picture, shopping, images"),

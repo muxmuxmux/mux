@@ -19,7 +19,7 @@ func (c *Core) chatConversation(convID int64) (*store.Conversation, error) {
 	conv, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil {
 		return nil, err
-	} else if conv == nil {
+	} else if conv == nil || conv.Kind == store.KindStoryFeed {
 		return nil, errors.New("no such conversation")
 	} else if c.gmailAccount(conv) != nil {
 		return nil, errors.New("email threads have their own actions")

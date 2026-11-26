@@ -39,3 +39,50 @@ func TestRemoteMessageRemove(t *testing.T) {
 		return false
 	})
 }
+
+func TestWhatsAppRetainsRevokeAndDropsDeleteOnlyForMe(t *testing.T) {
+	ctx := context.Background()
+	fb := startFakeBridge(t)
+	fb.mx.Network = "whatsapp"
+	room := fb.dm(t, "revoke", "fictional revoke")
+	fb.dm(t, "local", "fictional local removal")
+	convID, _, err := fb.st.ConversationIDByNativeID(ctx, string(room))
+	if err != nil || convID == 0 {
+		t.Fatalf("conversation = %d, %v", convID, err)
+	}
+	key := networkid.PortalKey{ID: "alice", Receiver: fb.login.ID}
+	for _, tc := range []struct {
+		messageID networkid.MessageID
+		local     bool
+	}{
+		{messageID: "revoke"},
+		{messageID: "local", local: true},
+	} {
+		var sender bridgev2.EventSender
+		if !tc.local {
+			sender.Sender = "alice"
+		}
+		res := fb.br.QueueRemoteEvent(fb.login, &simplevent.MessageRemove{
+			EventMeta: simplevent.EventMeta{
+				Type: bridgev2.RemoteEventMessageRemove, PortalKey: key, Sender: sender, Timestamp: time.Now(),
+			},
+			TargetMessage: tc.messageID, OnlyForMe: tc.local,
+		})
+		if res.Error != nil {
+			t.Fatal(res.Error)
+		}
+		nativeID := string(DeterministicEventID(room, key, tc.messageID, ""))
+		waitFor(t, "the redaction saved", func() bool {
+			item, _ := fb.st.ItemByNativeID(ctx, nativeID)
+			return item != nil && item.Summary == ""
+		})
+		item, err := fb.st.ItemByNativeID(ctx, nativeID)
+		if err != nil || item == nil {
+			t.Fatalf("item = %v, %v", item, err)
+		}
+		kept, err := fb.st.RevealDeletedContent(ctx, convID, item.ID)
+		if err != nil || (kept != nil) == tc.local || kept != nil && kept.Body != "fictional revoke" {
+			t.Fatalf("retained after %s = %+v, %v", tc.messageID, kept, err)
+		}
+	}
+}

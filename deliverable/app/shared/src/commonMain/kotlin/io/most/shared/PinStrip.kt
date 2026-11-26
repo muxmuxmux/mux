@@ -2,12 +2,13 @@ package io.most.shared
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,9 +77,16 @@ internal data class VisiblePin(val key: String, val offset: Int, val width: Int)
 
 internal data class PinUnreadEdges(val start: Boolean = false, val end: Boolean = false)
 
+private fun storyPinKey(id: Long): String = "story:$id"
+
+internal fun pinStripPositions(pins: List<String>, stories: List<Long>): Map<String, Int> = buildMap {
+    pins.forEachIndexed { index, id -> put(id, index) }
+    stories.forEachIndexed { index, id -> put(storyPinKey(id), pins.size + index) }
+}
+
 /** Unread pins outside the list, or unread pills clipped on a partially visible tile. */
 internal fun pinUnreadEdges(
-    pinPositions: Map<String, Int>,
+    tilePositions: Map<String, Int>,
     unread: Set<String>,
     visible: List<VisiblePin>,
     viewportStart: Int,
@@ -90,12 +98,12 @@ internal fun pinUnreadEdges(
     canScrollBack: Boolean,
     canScrollForward: Boolean,
 ): PinUnreadEdges {
-    val onScreen = visible.mapNotNull { item -> pinPositions[item.key]?.let { it to item } }
+    val onScreen = visible.mapNotNull { item -> tilePositions[item.key]?.let { it to item } }
     if (unread.isEmpty() || onScreen.isEmpty() || (!canScrollBack && !canScrollForward)) return PinUnreadEdges()
     val first = onScreen.minOf { it.first }
     val last = onScreen.maxOf { it.first }
-    var start = unread.any { (pinPositions[it] ?: first) < first }
-    var end = unread.any { (pinPositions[it] ?: last) > last }
+    var start = unread.any { (tilePositions[it] ?: first) < first }
+    var end = unread.any { (tilePositions[it] ?: last) > last }
     for ((_, tile) in onScreen) {
         if (tile.key !in unread) continue
         val badgeWidth = badgeWidths[tile.key] ?: minBadgeWidth
@@ -121,12 +129,14 @@ fun PinStrip(
     selecting: Boolean,
     isSelected: (Thread) -> Boolean,
     onToggle: (Thread) -> Unit,
+    stories: List<GraphStoryPerson> = emptyList(),
+    onOpenStory: (GraphStoryPerson) -> Unit = {},
     menu: @Composable (thread: Thread, dismiss: () -> Unit) -> Unit,
 ) {
     val state = rememberLazyListState()
     val more by remember { derivedStateOf { state.canScrollForward } }
     val density = LocalDensity.current
-    val positions = remember(pins) { pins.mapIndexed { index, pin -> pin.id to index }.toMap() }
+    val positions = remember(pins, stories) { pinStripPositions(pins.map { it.id }, stories.map { it.person.id }) }
     val unread = remember(pins) { pins.filter { it.unreadCount > 0 }.map { it.id }.toSet() }
     val badgeWidths = remember { mutableStateMapOf<String, Int>() }
     val edges by remember(positions, unread, density) {
@@ -149,6 +159,7 @@ fun PinStrip(
             items(pins, key = { it.id }) { t ->
                 PinItem(t, api, onOpen, selecting, isSelected(t), onToggle, { badgeWidths[t.id] = it }, menu)
             }
+            items(stories, key = { storyPinKey(it.person.id) }) { story -> StoryPin(api, story) { onOpenStory(story) } }
         }
         if (more) Box(Modifier.align(Alignment.CenterEnd).width(24.dp).fillMaxHeight()
             .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surface))))
@@ -171,6 +182,26 @@ private fun PinUnreadHint(towardStart: Boolean, modifier: Modifier) {
         Icon(Glyphs.Back, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(13.dp).rotate(if (left) 0f else 180f))
         if (towardStart) Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+    }
+}
+
+@Composable
+private fun StoryPin(api: Api, entry: GraphStoryPerson, onOpen: () -> Unit) {
+    val person = entry.person
+    val name = person.name.ifBlank { "Unknown" }
+    val sources = entry.networks.joinToString(", ") { networkLabel(it) }
+    Column(Modifier.width(PinItemWidth).clip(MaterialTheme.shapes.medium)
+        .clickable(onClickLabel = "View stories from $name on $sources", onClick = onOpen)
+        .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box {
+            Box(Modifier.storyRing(true)) { Avatar(name, "", person.avatar, api, size = PinAvatar - 6) }
+            Row(Modifier.align(Alignment.BottomEnd).clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surface).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                entry.networks.forEach { NetworkIcon(it, 11) }
+            }
+        }
+        Text(name.substringBefore(' '), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
     }
 }
 

@@ -249,9 +249,15 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if err != nil || conv == nil {
 			return conv, err
 		}
+		if conv.Kind == store.KindStoryFeed {
+			return nil, nil
+		}
 		// The same picture as the chat's hub row: a chosen photo wins (data-model.md "Chosen photo").
 		conv.Avatar = c.Store.ChatPicture(ctx, conv)
 		return conv, nil
+
+	case "story.feed_ids":
+		return c.reads.StoryFeedIDs(ctx)
 
 	case "channel.items":
 		p, err := parse[struct {
@@ -269,6 +275,27 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 			}
 		}
 		return c.Store.ListItems(ctx, p.ConversationID, p.BeforeTS, p.Limit)
+
+	case "channel.reveal_deleted":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+			ItemID         int64 `json:"item_id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		content, err := c.Store.RevealDeletedContent(ctx, p.ConversationID, p.ItemID)
+		if err != nil || content == nil {
+			return nil, err
+		}
+		path := ""
+		if content.BlobRef != "" && c.blobs != nil {
+			path, _ = c.blobs.PathFor(c.blobs.URI(content.BlobRef))
+		}
+		if content.Body == "" && path == "" {
+			return nil, nil
+		}
+		return map[string]string{"body": content.Body, "mime": content.MIME, "path": path}, nil
 
 	case "channel.send":
 		p, err := parse[struct {
@@ -564,7 +591,7 @@ func (c *Core) sendMessage(convID int64, text, replyTo string, clearDraft bool) 
 	conv, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil {
 		return nil, err
-	} else if conv == nil {
+	} else if conv == nil || conv.Kind == store.KindStoryFeed {
 		return nil, errors.New("no such conversation")
 	}
 	if acc := c.gmailAccount(conv); acc != nil {
@@ -669,7 +696,7 @@ func (c *Core) sendChatEventContext(ctx context.Context, conv *store.Conversatio
 // leaves the chat unread; a receipt goes only when the chat's mode allows it.
 func (c *Core) markRead(convID int64, auto bool) error {
 	conv, err := c.Store.GetConversation(c.ctx, convID)
-	if err != nil || conv == nil {
+	if err != nil || conv == nil || conv.Kind == store.KindStoryFeed {
 		return err
 	}
 	d := DecideRead(c.chatMode(conv), auto)

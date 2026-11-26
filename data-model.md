@@ -130,7 +130,15 @@ chat the network removed); the user's archive in `most` is stored separately (se
 [Archive, reminders and labels](#archive-reminders-and-labels)).
 
 For a bridge network, a conversation maps 1:1 to a bridgev2 portal. `localmx` creates it when the
-connector calls `CreateRoom`.
+connector calls `CreateRoom`. A verified story feed is a private container of kind `story_feed`.
+The exact portal and source event IDs preserve deduplication and optional explicit receipts.
+Story feeds are outside chat lists, search, activity, normal unread state and notifications.
+A person's story follows the current canonical membership of the sender identity. Local views
+are keyed by the story's source key and expire with the story.
+
+`profile_about` holds the latest provider-supplied About for a known identity and receiving
+account, including the timestamp of a cleared value. It is separate from story content and
+follows the matching identity when people are merged or split.
 
 `request_chat(conversation_id)` lists the chat conversations that are pending message requests
 (see [requests.md](requests.md)). `localmx` keeps it equal to the message-request flag of each
@@ -160,6 +168,11 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 
 - Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.
   One that the network rejected keeps `send_status = failed` and is not applied.
+- Confirmed message redactions clear canonical text, media references and derived text. On a
+  supported explicit deletion, the local kept content lives in a private table linked to the deleted
+  item. Only the conversation's explicit reveal can read it. Hub previews, search, notifications,
+  exports, ordinary media listings and sharing use the canonical item. Removing the item also
+  removes its kept content.
 - A live location's newest point is one row of relation type `live` per live location (native ID
   `most.live:<target>`), replaced by each update, so earlier points are not kept (see
   [location-sharing.md](location-sharing.md#telegram-updates)).
@@ -433,7 +446,9 @@ Small user settings are stored in `pref(scope, key, value, updated_ts)`.
   `translate.incoming_from` (the incoming source language; absent means Detect; an older
   `mn-Latn` value is read as `mn` and rewritten), `translate.incoming_to` (the incoming target; absent means the
   translation language),
-  `translate.send` (the target language while Always for this conversation is on) and
+  `translate.send` (the target language while Always for this conversation is on),
+  `translate.contact_auto_target` (marks a matching outgoing target as adopted from contact
+  inference), and
   `translate.send_last` and `translate.send_from` (the target and source language last picked
   for translate-and-send there).
 - The `replies` scope holds the suggested-reply settings (see

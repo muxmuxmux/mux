@@ -101,6 +101,13 @@ CREATE TABLE g_geocode (
 	ts    INTEGER NOT NULL
 );
 `,
+	// v3: viewed locally, by provider story key and original expiry.
+	`
+CREATE TABLE g_story_viewed (
+	key        TEXT PRIMARY KEY,
+	expires_ts INTEGER NOT NULL
+);
+`,
 }
 
 func upgrade(ctx context.Context, db *sql.DB) error {

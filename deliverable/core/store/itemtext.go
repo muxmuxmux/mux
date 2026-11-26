@@ -73,10 +73,11 @@ func (s *Store) PutItemText(ctx context.Context, t *ItemText) (int64, error) {
 	t.UpdatedTS = now()
 	_, err = s.DB.ExecContext(ctx, `
 		INSERT INTO most_item_text (item_native_id, kind, lang, source_lang, text, engine, updated_ts)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (
+			SELECT 1 FROM most_item d WHERE d.relates_to = ? AND d.conversation_id = ? AND `+confirmedRedaction+`)
 		ON CONFLICT (item_native_id, kind) DO UPDATE SET lang = excluded.lang, source_lang = excluded.source_lang,
 			text = excluded.text, engine = excluded.engine, updated_ts = excluded.updated_ts`,
-		nativeID, t.Kind, t.Lang, t.SourceLang, t.Text, t.Engine, t.UpdatedTS)
+		nativeID, t.Kind, t.Lang, t.SourceLang, t.Text, t.Engine, t.UpdatedTS, nativeID, convID)
 	return convID, err
 }
 

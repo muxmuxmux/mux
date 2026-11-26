@@ -41,6 +41,12 @@ them into the network's own action. Each one is sent only when the user taps it.
   passes them to the UI with the conversation (see [core-api.md](core-api.md)).
 - On a network that allows one reaction per person, a new reaction replaces the user's previous
   one; bridgev2 redacts the old reaction itself.
+- **Keep deleted messages** is local to this device. It applies to confirmed **Delete for everyone**
+  actions from most on WhatsApp, Signal and Telegram, and to incoming WhatsApp and Signal revokes
+  whose bridge events distinguish a revoke from other deletion types. View-once and disappearing
+  content, delete-for-me, chat/history removal and expiration never qualify. The app keeps text and
+  media already available at deletion and never fetches removed content. A deletion event received
+  before its original content leaves a tombstone without revealable content.
 - **Editing** follows the connector's room features: whether the chat takes edits, the maximum age
   of the edited message and the maximum number of edits. The core passes them to the UI with the
   network's name, and checks them again before it hands the edit to the connector. Telegram's
@@ -320,6 +326,16 @@ people. `most` never creates Slack channels. Reddit starts no chats or groups in
 [Reddit](#reddit-p1)). Discord starts 1:1 chats only with the user's Discord friends and creates no
 groups (see [Discord](#discord-p1)). LINE groups need a name of 1 to 50 characters and at least one
 other person (see [LINE](#line-p1)).
+
+## WhatsApp status and About
+
+The exact WhatsApp `status@broadcast` portal supplies [stories](graph.md#stories-and-statuses)
+for the accounts that already receive them. It is kept out of chats and notifications. A status
+quoted or shared in an ordinary chat stays in that chat.
+
+When the connected account receives a WhatsApp About update for a known identity, the chat
+header can show that About under the person's name. A newer update replaces it and a cleared
+value hides it. It is separate from temporary status posts. Opening a chat makes no About lookup.
 
 ## WhatsApp LIDs
 

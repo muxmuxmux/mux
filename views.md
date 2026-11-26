@@ -840,14 +840,17 @@ The user pins the chats and groups they care about to the top of the hub.
     tap selects it instead.
   - The strip shows the active profile's pinned chats that match the current filters. A sidebar
     network view shows those chats as ordinary rows and keeps their saved pins.
+  - The unfiltered hub appends separate story tiles after all the pins, even when no chats are
+    pinned. Each shows one person's avatar, story ring and the sources of their active stories.
+    Tapping it opens the viewer. Story tiles are absent during selection, searching or filtering.
   - The strip fills the width beside the channel rail, like the rows below it: when the rail opens,
     closes or widens, the strip narrows or widens with the hub. Its first avatar lines up with the
     rows' avatars.
   - With more pins than fit, the strip scrolls sideways, with a subtle fade at its end while more
     pins are hidden there; it never wraps to a second row, so its height never changes and the pins
     read in one order left to right. A small arrow and unread dot at either edge indicate unread
-    pins hidden in that direction. Each hint disappears once the unread badges on its side come
-    into view.
+    pins hidden in that direction. The hint still shows when only story tiles are in view. It
+    disappears once the unread badges on its side come into view.
 - Unpinned rows keep sorting by last activity.
 - A pin belongs to the thread, not to one conversation. A pinned person thread stays pinned when the
   person's identities are merged with another person or split: after a split, the pin stays with
@@ -1196,9 +1199,10 @@ Pin or Unpin (see [Pinning](#pinning)), Snooze… (Unsnooze or Clear while one i
 [Reminders and snooze](#reminders-and-snooze)). Tapping
 the name or picture opens the [contact profile](#contact-profile).
 
-- The header lists no networks under the name, and the picture carries no network badge. The
-  person's networks stay reachable through **Open in <Network>** in the "…" menu, the Send
-  dropdown and the timeline's swipe-left reveal. A Graph story ring stays where Graph draws one.
+- The header shows a known provider-supplied About line under the name when available. It is
+  separate from story captions. The person's networks stay reachable through **Open in <Network>**
+  in the "…" menu, the Send dropdown and the timeline's swipe-left reveal. A story ring on the
+  avatar opens the viewer. Tapping the name opens the profile.
 - The "…" menu ends with **Open in <Network>** (see [Open in app](#open-in-app)).
 
 ### Open in app
@@ -1510,8 +1514,9 @@ while the app runs. A section with nothing to show is not there at all.
 2. **Map**: a still preview of the person's known locations and linked geotagged photos. It
    centers a single point and fits multiple points. **Open Map** opens the interactive Map focused
    on this person. Opening the profile reads only cached map tiles and the local location data.
-3. **About**: Graph's facts, including inferred ones with **Accept** and **Not right**, then **Life
-   events** and **Keep in touch** (see [graph.md](graph.md#on-the-profile)).
+3. **About**: the [contact language](#per-conversation-translation-settings), Graph's facts including
+   inferred ones with **Accept** and **Not right**, then **Life events** and **Keep in touch**
+   (see [graph.md](graph.md#on-the-profile)).
 4. **Channels and identities**:
    - one compact row per identity: the network glyph, the display name, and the handle (a phone
      number, an email address, or the network's user name or ID) with why it belongs to the person
@@ -1743,7 +1748,12 @@ user taps an action.
   conversation. The menu follows the network's connection: what the chat supports is read again
   when an account connects or disconnects.
 - **Delete for everyone** (own messages, within the network's time limit) asks for confirmation,
-  then deletes the message on the network.
+  then deletes the message on the network. A confirmed deletion shows **Message deleted**.
+  When **Settings → Privacy & security → Keep deleted messages** is on (the default), a supported
+  delete for everyone can preserve previously available text and in-app media previews on this device.
+  **Show deleted message** on the tombstone opens that content deliberately in the conversation.
+  Turning the setting off stops keeping new deletions and hides earlier kept content. Turning it on
+  again can show earlier kept content. The setting applies as each deletion arrives.
 - **Copy** copies the message text.
 - **Forward…** opens a list of recent conversations; tapping one sends a copy of the message there.
 - **Delete for me** asks for confirmation, then removes the message from this device only.
@@ -2033,12 +2043,24 @@ Cyrillic are left as they are, and then the message is translated ("өөр га�
 
 #### Per-conversation translation settings
 
+A contact's **About** shows their language when the user has chosen one or when recent messages
+give a clear signal. It labels a choice as **Chosen** and an inference as **Likely** or
+**High confidence**, with the number of agreeing samples. Without enough agreement it shows
+**Unknown**. The app checks a bounded sample of recent incoming original plain text from linked
+identities in this person's 1:1 chats, using the installed on-device language identifier.
+It skips group activity, email and provider notices, media, forwarded and quoted material,
+repeated text and fragments too short to identify reliably. It does not use a person's name,
+location or phone number as a language signal. The sample and its confidence stay in memory while
+the profile is open.
+
 Open **⋮ → Translation** on a contact profile to choose **My language** and **Their language**.
-The same pair is used in both directions across the person's existing 1:1 conversations. With
-**Detect from message** selected for their language, incoming translation detects the source from
-each message. Pick a different language from your own to turn on **Always translate when
-sending**. The **Always translate incoming** switch works independently. Outgoing translation still
-previews the message before sending.
+An existing explicit language choice takes precedence. Otherwise **Automatic** suggests the
+inferred language when the translation engine supports it. In Automatic, incoming translation
+still detects the source per message. Enabling **Always translate when sending** uses the
+suggested language as the outgoing target if it differs from **My language**. That target stays
+set while the switch is on. Changing the language alone does not enable either switch. The same
+pair applies across the person's existing 1:1 conversations when saved, and outgoing translation
+still previews the message before sending.
 
 The group profile has its own **Translation** section with incoming source and target, outgoing
 source and target, and the two switches. The settings agree with the composer and bubble menu.

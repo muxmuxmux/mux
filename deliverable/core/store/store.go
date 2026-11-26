@@ -432,13 +432,9 @@ type CallPreview struct {
 
 // EnsureConversation returns the conversation for a native (room) ID, creating it if needed.
 func (s *Store) EnsureConversation(ctx context.Context, nativeID, accountID, kind string) (int64, bool, error) {
-	threadKind := "group"
-	if kind == "dm" {
-		threadKind = "person"
-	}
 	res, err := s.DB.ExecContext(ctx, `
 		INSERT INTO most_conversation (account_id, native_id, kind, thread_kind) VALUES (?, ?, ?, ?)
-		ON CONFLICT (native_id) DO NOTHING`, accountID, nativeID, kind, threadKind)
+		ON CONFLICT (native_id) DO NOTHING`, accountID, nativeID, kind, conversationThreadKind(kind))
 	if err != nil {
 		return 0, false, err
 	}
@@ -468,12 +464,20 @@ func (s *Store) SetConversationAvatar(ctx context.Context, id int64, avatar stri
 	return err
 }
 
-func (s *Store) SetConversationKind(ctx context.Context, id int64, kind string) error {
-	threadKind := "group"
-	if kind == "dm" {
-		threadKind = "person"
+func conversationThreadKind(kind string) string {
+	switch kind {
+	case "dm":
+		return "person"
+	case KindStoryFeed:
+		return KindStoryFeed
+	default:
+		return "group"
 	}
-	res, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET kind = ?, thread_kind = ? WHERE id = ? AND kind <> ?`, kind, threadKind, id, kind)
+}
+
+func (s *Store) SetConversationKind(ctx context.Context, id int64, kind string) error {
+	res, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET kind = ?, thread_kind = ? WHERE id = ? AND kind <> ?`,
+		kind, conversationThreadKind(kind), id, kind)
 	if err != nil {
 		return err
 	}
@@ -653,7 +657,7 @@ func (s *Store) ListHub(ctx context.Context, limit int, includeArchived bool) ([
 	if limit <= 0 {
 		limit = 200
 	}
-	where := ` WHERE c.last_activity_ts > 0 AND NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)
+	where := ` WHERE c.last_activity_ts > 0 AND c.kind <> 'story_feed' AND NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)
 		AND NOT EXISTS (SELECT 1 FROM most_tracking_trip tt WHERE tt.conversation_id = c.id)
 		AND NOT EXISTS (SELECT 1 FROM most_tracking_folded tf WHERE tf.conversation_id = c.id)`
 	if !includeArchived {
@@ -718,9 +722,10 @@ type Item struct {
 	// Aggregated from related items when listing a timeline.
 	Edited bool `json:"edited,omitempty"`
 	// EditCount is how many times the user edited it, for networks that limit edits.
-	EditCount int        `json:"edit_count,omitempty"`
-	Redacted  bool       `json:"redacted,omitempty"`
-	Reactions []Reaction `json:"reactions,omitempty"`
+	EditCount         int        `json:"edit_count,omitempty"`
+	Redacted          bool       `json:"redacted,omitempty"`
+	Reactions         []Reaction `json:"reactions,omitempty"`
+	HasDeletedContent bool       `json:"has_deleted_content,omitempty"`
 	// Reply is the quoted message when this item replies to one (data-model.md).
 	Reply *ReplyPreview `json:"reply,omitempty"`
 	// Via marks an item shown in a view that gathers it from its own conversation, such as a
@@ -803,9 +808,26 @@ func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
+		origin, _ := ctx.Value(deletionOriginKey{}).(deletionOrigin)
+		if origin.purge && it.RelationType == "redaction" {
+			// Some adapters reuse the revoke's event ID when deleting the same message for me.
+			if err = applyMessageDeletion(ctx, tx, it); err != nil {
+				return false, err
+			}
+			if err = tx.Commit(); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
 		return false, nil
 	}
 	it.ID, _ = res.LastInsertId()
+	if err = applyMessageDeletion(ctx, tx, it); err != nil {
+		return false, err
+	}
+	if err = scrubDeletedArrival(ctx, tx, it); err != nil {
+		return false, err
+	}
 	if recipientID := BlastRecipientInContext(ctx); recipientID != 0 {
 		if err = bindBlastAttempt(ctx, tx, recipientID, it); err != nil {
 			return false, err
@@ -817,7 +839,7 @@ func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool
 			return false, err
 		}
 	}
-	if it.RelationType == "" && it.Kind != KindPending {
+	if it.RelationType == "" && it.Kind != KindPending && it.Kind != KindStory && !it.Redacted {
 		if err = bumpConversation(ctx, tx, it.ConversationID, it.TS, it.FromMe, bumpUnread); err != nil {
 			return false, err
 		}
@@ -825,7 +847,7 @@ func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool
 	if err = tx.Commit(); err != nil {
 		return false, err
 	}
-	if it.Kind != "message" && it.Kind != "call" && it.Kind != KindPending {
+	if it.Kind != "message" && it.Kind != "call" && it.Kind != KindPending && it.Kind != KindStory {
 		// Email, event and meeting participants decide their thread (views.md).
 		s.conversationChanged(it.ConversationID)
 	}
@@ -873,11 +895,20 @@ func (s *Store) ResolvePending(ctx context.Context, nativeID, kind, eventType, s
 	} else if err != nil {
 		return nil, err
 	}
-	if err = bumpConversation(ctx, tx, convID, ts, fromMe, bumpUnread); err != nil {
+	resolved := &Item{NativeID: nativeID, ConversationID: convID, Kind: kind}
+	if err = scrubDeletedArrival(ctx, tx, resolved); err != nil {
 		return nil, err
+	}
+	if kind != KindStory && !resolved.Redacted {
+		if err = bumpConversation(ctx, tx, convID, ts, fromMe, bumpUnread); err != nil {
+			return nil, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
+	}
+	if resolved.Redacted {
+		return resolved, nil
 	}
 	return s.ItemByNativeID(ctx, nativeID)
 }
@@ -1068,6 +1099,7 @@ func (s *Store) ListItems(ctx context.Context, convID int64, beforeTS int64, lim
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
 		WHERE it.conversation_id = ? AND it.relation_type = '' AND it.ts < ? AND `+EventSurfacedSQL+`
+		AND NOT EXISTS (SELECT 1 FROM most_conversation c WHERE c.id = it.conversation_id AND c.kind = 'story_feed')
 		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, convID, beforeTS, now(), limit)
 	if err != nil {
 		return nil, err
@@ -1138,12 +1170,15 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT r.relates_to, r.relation_type, r.summary, r.from_me, r.native_id,
-			EXISTS (SELECT 1 FROM most_item x WHERE x.relates_to = r.native_id AND x.relation_type = 'redaction'
+			EXISTS (SELECT 1 FROM most_item x WHERE x.relates_to <> '' AND x.relates_to = r.native_id AND x.relation_type = 'redaction'
 				AND x.send_status <> 'failed'),
 			r.relation_type = 'edit' AND json_valid(CAST(r.payload AS TEXT))
 				AND COALESCE(json_extract(CAST(r.payload AS TEXT), '$."com.beeper.dont_render_edited"'), 0) = 1,
-			CASE WHEN r.relation_type = 'live' THEN CAST(r.payload AS TEXT) ELSE '' END
-		FROM most_item r WHERE r.relates_to IN (`+placeholders+`) AND r.send_status <> 'failed' ORDER BY r.ts, r.id`, args...)
+			CASE WHEN r.relation_type = 'live' THEN CAST(r.payload AS TEXT) ELSE '' END,
+			r.conversation_id, r.send_status,
+			CASE WHEN r.relation_type = 'redaction' THEN EXISTS (SELECT 1 FROM most_deleted_content k
+				WHERE k.item_id = (SELECT id FROM most_item target WHERE target.native_id = r.relates_to)) ELSE 0 END
+		FROM most_item r WHERE r.relates_to <> '' AND r.relates_to IN (`+placeholders+`) AND r.send_status <> 'failed' ORDER BY r.ts, r.id`, args...)
 	if err != nil {
 		return err
 	}
@@ -1151,13 +1186,14 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 	lastOwnEdit := map[string]string{}
 	for rows.Next() {
 		var target, relType, summary, nativeID string
-		var fromMe, redacted, quiet bool
-		var livePayload string
-		if err = rows.Scan(&target, &relType, &summary, &fromMe, &nativeID, &redacted, &quiet, &livePayload); err != nil {
+		var fromMe, redacted, quiet, hasDeletedContent bool
+		var livePayload, status string
+		var convID int64
+		if err = rows.Scan(&target, &relType, &summary, &fromMe, &nativeID, &redacted, &quiet, &livePayload, &convID, &status, &hasDeletedContent); err != nil {
 			return err
 		}
 		it := byNative[target]
-		if it == nil {
+		if it == nil || it.ConversationID != convID {
 			continue
 		}
 		switch relType {
@@ -1179,8 +1215,10 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 				}
 			}
 		case "redaction":
-			it.Redacted = true
-			it.Summary = ""
+			if status == "" || status == "sent" || status == "delivered" || status == "read" {
+				it.Redacted = true
+				it.HasDeletedContent = hasDeletedContent
+			}
 		case "reaction":
 			if redacted {
 				continue
@@ -1212,6 +1250,11 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 	}
 	if err = rows.Err(); err != nil {
 		return err
+	}
+	for _, it := range items {
+		if it.Redacted {
+			it.Summary, it.Payload, it.BlobRef, it.Live = "", json.RawMessage("{}"), "", nil
+		}
 	}
 	return s.fillReplies(ctx, items)
 }

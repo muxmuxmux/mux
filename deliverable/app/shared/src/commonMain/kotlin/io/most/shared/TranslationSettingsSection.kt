@@ -81,42 +81,14 @@ fun TranslationSettingsSection(api: Api, conversationIds: List<Long>) {
     }
 }
 
-/** The profile's two-language view of the incoming and outgoing conversation preferences. */
-internal data class ContactTranslationSettings(
-    val myLanguage: String?,
-    val theirLanguage: String?,
-    val alwaysIncoming: Boolean,
-    val alwaysOutgoing: Boolean,
-) {
-    fun preferences(defaultLanguage: String): Map<String, String> {
-        val mine = myLanguage ?: defaultLanguage
-        val theirs = theirLanguage.orEmpty()
-        return mapOf(
-            TranslatePrefs.INCOMING_TO to mine,
-            TranslatePrefs.SEND_FROM to mine,
-            TranslatePrefs.INCOMING_FROM to theirs,
-            TranslatePrefs.SEND_LAST to theirs,
-            TranslatePrefs.INCOMING to if (alwaysIncoming) "1" else "",
-            TranslatePrefs.SEND to if (alwaysOutgoing && theirs != mine) theirs else "",
-        )
-    }
-
-    companion object {
-        fun from(prefs: Map<String, String>): ContactTranslationSettings {
-            val alwaysTarget = prefs[TranslatePrefs.SEND]
-            return ContactTranslationSettings(
-                myLanguage = prefs[TranslatePrefs.INCOMING_TO] ?: prefs[TranslatePrefs.SEND_FROM],
-                theirLanguage = alwaysTarget ?: prefs[TranslatePrefs.INCOMING_FROM] ?: prefs[TranslatePrefs.SEND_LAST],
-                alwaysIncoming = prefs[TranslatePrefs.INCOMING] == "1",
-                alwaysOutgoing = alwaysTarget != null,
-            )
-        }
-    }
-}
-
 /** One pair for both directions, applied to the person's existing 1:1 conversations. */
 @Composable
-internal fun ContactTranslationDialog(api: Api, conversationIds: List<Long>, onDismiss: () -> Unit) {
+internal fun ContactTranslationDialog(
+    api: Api,
+    conversationIds: List<Long>,
+    inferredLanguage: String?,
+    onDismiss: () -> Unit,
+) {
     val st = api.itemTextState
     var loading by remember(conversationIds) { mutableStateOf(true) }
     var saving by remember(conversationIds) { mutableStateOf(false) }
@@ -127,12 +99,15 @@ internal fun ContactTranslationDialog(api: Api, conversationIds: List<Long>, onD
         st.loadGlobal()
         conversationIds.mapNotNull(st::loadConversation).joinAll()
         if (conversationIds.all { it in st.conversationPrefs }) {
-            choice = ContactTranslationSettings.from(st.conversationPrefs.getValue(conversationIds.first()))
+            val loaded = conversationIds.map { ContactTranslationSettings.from(st.conversationPrefs.getValue(it)) }
+            choice = loaded.first().copy(theirLanguage = loaded.firstNotNullOfOrNull { it.theirLanguage })
         }
         loading = false
     }
     val preferences = choice
     val defaultLanguage = st.translationTarget()
+    val languages = availableTargets().sortedBy(::languageName)
+    val inferredTarget = inferredLanguage?.takeIf { it in languages }
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         title = { Text("Translation") },
@@ -143,9 +118,10 @@ internal fun ContactTranslationDialog(api: Api, conversationIds: List<Long>, onD
                 Text(if (loading) "Loading…" else "Couldn’t load translation settings")
             } else {
                 val mine = preferences.myLanguage ?: defaultLanguage
-                val canTranslateToThem = preferences.theirLanguage != null && preferences.theirLanguage != mine
-                val languages = availableTargets().sortedBy(::languageName)
-                val detect = "Detect from message"
+                val theirs = preferences.effectiveLanguage(inferredTarget)
+                val canTranslateToThem = theirs != null && theirs != mine
+                val automatic = (preferences.automaticTarget ?: inferredTarget)?.let { "Automatic · ${languageName(it)}" }
+                    ?: "Automatic · Detect from message"
                 Column(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("My language", Modifier.weight(1f))
@@ -155,9 +131,9 @@ internal fun ContactTranslationDialog(api: Api, conversationIds: List<Long>, onD
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Their language", Modifier.weight(1f))
-                        Choice(preferences.theirLanguage?.let(::languageName) ?: detect,
-                            listOf(null) + languages, { it?.let(::languageName) ?: detect }) {
-                            choice = preferences.copy(theirLanguage = it, alwaysOutgoing = it != null && preferences.alwaysOutgoing)
+                        Choice(preferences.theirLanguage?.let(::languageName) ?: automatic,
+                            listOf(null) + languages, { it?.let(::languageName) ?: automatic }) {
+                            choice = preferences.copy(theirLanguage = it, automaticTarget = null)
                         }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -181,7 +157,7 @@ internal fun ContactTranslationDialog(api: Api, conversationIds: List<Long>, onD
                 saveError = false
                 scope.launch {
                     try {
-                        val values = preferences.preferences(defaultLanguage)
+                        val values = preferences.preferences(defaultLanguage, inferredTarget)
                         for (id in conversationIds) st.saveConversationPrefs(id, values)
                         onDismiss()
                     } catch (e: Exception) {

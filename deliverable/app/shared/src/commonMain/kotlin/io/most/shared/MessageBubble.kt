@@ -147,6 +147,7 @@ internal fun MessageRow(
     onOpenSource: (() -> Unit)? = null,
     senderAvatar: SenderAvatar? = null,
     showGroupAvatar: Boolean = isGroup,
+    canRevealDeleted: Boolean = false,
 ) {
     val mine = item.fromMe
     val receivedGroup = isGroup && !mine
@@ -158,7 +159,7 @@ internal fun MessageRow(
     val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
         .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
     val body: @Composable () -> Unit = {
-        MessageBubble(api, shown, actions, album)
+        MessageBubble(api, shown, actions, album, canRevealDeleted)
         if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
     }
     RevealRow(reveal, item.ts, source.takeUnless { showSource }, account, showNetworkIcon = !useAvatar) {
@@ -183,7 +184,7 @@ internal fun MessageRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: Album? = null) {
+private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: Album?, canRevealDeleted: Boolean) {
     val mine = item.fromMe
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -210,6 +211,9 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
             if (item.isArrival() && !item.redacted) ArrivalActions(item)
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                 BubbleText(item, hasMedia || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
+                if (canRevealDeleted && item.redacted && item.hasDeletedContent && IncognitoState.privacy.keepDeletedMessages) {
+                    DeletedMessageAction(api, item)
+                }
                 if (!item.redacted && !hasMedia) LinkPreviewCard(api, item, actions.features)
                 if (item.isCard() && !item.redacted && actions.features.openUrl.isNotBlank()) CardLink(item, actions.features.openUrl)
                 BubbleMeta(item)

@@ -55,6 +55,14 @@ type Story struct {
 	Mime    string `json:"mime,omitempty"`
 	// CanMarkSeen is true when the network takes a seen receipt for it.
 	CanMarkSeen bool `json:"can_mark_seen"`
+	Viewed      bool `json:"viewed"`
+}
+
+// StoryPerson is a person's active sources and the newest story still unseen on this device.
+type StoryPerson struct {
+	Person   *Person  `json:"person"`
+	Networks []string `json:"networks"`
+	UnseenTS int64    `json:"unseen_ts"`
 }
 
 // TelegramStoryIn is one fetched story, its media already in the blob store.
@@ -253,78 +261,157 @@ func (g *Graph) PersonStories(ctx context.Context, personID int64) ([]Story, err
 			out = append(out, s)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].TS < out[j].TS })
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].TS == out[j].TS {
+			return out[i].Key < out[j].Key
+		}
+		return out[i].TS < out[j].TS
+	})
+	seen, err := g.viewedStories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Viewed = seen[out[i].Key]
+	}
 	return out, nil
 }
 
-// StoryPeople are the persons with a status or story of the last 24 hours, with its newest time,
-// for the rings on hub rows and headers.
-func (g *Graph) StoryPeople(ctx context.Context) (map[int64]int64, error) {
-	out := map[int64]int64{}
+// StoryPeople reports currently available providers and newest locally unseen status per person.
+func (g *Graph) StoryPeople(ctx context.Context) ([]StoryPerson, error) {
+	out := []StoryPerson{}
 	if g.State() != StateOn {
 		return out, nil
+	}
+	storiesByPerson := map[int64][]Story{}
+	var telegram []Story
+	var err error
+	if g.SourceOn(ctx, SourceStatus) {
+		storiesByPerson, err = g.whatsAppStatuses(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if g.SourceOn(ctx, SourceTGStories) {
+		telegram, err = g.telegramStories(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(storiesByPerson) == 0 && len(telegram) == 0 {
+		return out, nil
+	}
+	ps, err := g.loadPeople(ctx, nil, []string{"whatsapp", "telegram"})
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range telegram {
+		if p := ps.byAnchor[storyAnchor(s.Key)]; p != nil {
+			storiesByPerson[p.ID] = append(storiesByPerson[p.ID], s)
+		}
 	}
 	hidden, err := g.hiddenAnchors(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if g.SourceOn(ctx, SourceStatus) {
-		ws, err := g.whatsAppStatuses(ctx, nil)
-		if err != nil {
-			return nil, err
+	seen, err := g.viewedStories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for id, stories := range storiesByPerson {
+		p := ps.byID[id]
+		if p == nil || p.self || p.hidden(hidden) {
+			continue
 		}
-		for pid, list := range ws {
-			for _, s := range list {
-				if s.TS > out[pid] {
-					out[pid] = s.TS
-				}
+		row := StoryPerson{Person: p}
+		networks := map[string]bool{}
+		for _, s := range stories {
+			networks[s.Network] = true
+			if !seen[s.Key] && s.TS > row.UnseenTS {
+				row.UnseenTS = s.TS
 			}
 		}
+		for network := range networks {
+			row.Networks = append(row.Networks, network)
+		}
+		sort.Strings(row.Networks)
+		out = append(out, row)
 	}
-	if g.SourceOn(ctx, SourceTGStories) {
-		ts, err := g.telegramStories(ctx, nil)
-		if err != nil {
-			return nil, err
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].UnseenTS == out[j].UnseenTS {
+			return out[i].Person.ID < out[j].Person.ID
 		}
-		for _, s := range ts {
-			pids := g.personsOfAnchors(ctx, []string{storyAnchor(s.Key)})
-			for _, pid := range pids {
-				if s.TS > out[pid] {
-					out[pid] = s.TS
-				}
-			}
-		}
-	}
-	// Hidden people and the user get no ring.
-	if len(out) > 0 {
-		var ids []int64
-		for id := range out {
-			ids = append(ids, id)
-		}
-		ps, err := g.loadPeople(ctx, ids, nil)
-		if err != nil {
-			return nil, err
-		}
-		for id := range out {
-			if p := ps.byID[id]; p == nil || p.self || p.hidden(hidden) || p.tier == "directory" {
-				delete(out, id)
-			}
-		}
-	}
+		return out[i].UnseenTS > out[j].UnseenTS
+	})
 	return out, nil
+}
+
+func (g *Graph) viewedStories(ctx context.Context) (map[string]bool, error) {
+	db, err := g.conn(true)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT key FROM g_story_viewed WHERE expires_ts > ?`, g.now().UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	for rows.Next() {
+		var key string
+		if err = rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		seen[key] = true
+	}
+	return seen, rows.Err()
+}
+
+// ViewStory records no read receipt. It accepts only an active story of this canonical person.
+func (g *Graph) ViewStory(ctx context.Context, personID int64, key string) (bool, error) {
+	stories, err := g.PersonStories(ctx, personID)
+	if err != nil {
+		return false, err
+	}
+	for _, s := range stories {
+		if s.Key != key || s.Viewed {
+			continue
+		}
+		db, err := g.conn(true)
+		if err != nil {
+			return false, err
+		}
+		if _, err = db.ExecContext(ctx, `DELETE FROM g_story_viewed WHERE expires_ts <= ?`, g.now().UnixMilli()); err != nil {
+			return false, err
+		}
+		r, err := db.ExecContext(ctx, `INSERT INTO g_story_viewed (key, expires_ts) VALUES (?, ?) ON CONFLICT DO NOTHING`, s.Key, s.Expire)
+		if err != nil {
+			return false, err
+		}
+		n, err := r.RowsAffected()
+		return n > 0, err
+	}
+	return false, nil
 }
 
 // whatsAppStatuses reads the status chat's items of the last 24 hours, per poster's person (only
 // these persons when personIDs is set).
 func (g *Graph) whatsAppStatuses(ctx context.Context, personIDs []int64) (map[int64][]Story, error) {
 	since := g.now().Add(-storyWindow).UnixMilli()
-	q := `SELECT it.native_id, it.ts, it.payload, it.summary, it.blob_ref, pi.person_id
-		FROM most_conversation c JOIN most_item it ON it.conversation_id = c.id
-		JOIN most_person_identity pi ON pi.identity_id = it.sender_identity_id
-		WHERE c.native_id LIKE '%status@broadcast%' AND it.kind = 'message' AND it.relation_type = '' AND it.from_me = 0
-			AND it.ts >= ?
-			AND NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to = it.native_id AND d.relation_type = 'redaction')`
-	args := []any{since}
+	q := `SELECT it.native_id, it.ts, COALESCE(json_extract(e.payload, '$."m.new_content"'), it.payload),
+		COALESCE(e.summary, it.summary), COALESCE(e.blob_ref, it.blob_ref), pi.person_id
+		FROM most_conversation c JOIN most_account a ON a.id = c.account_id AND a.network = 'whatsapp'
+		JOIN most_item it ON it.conversation_id = c.id
+		JOIN most_identity i ON i.id = it.sender_identity_id AND i.network = a.network
+		JOIN most_person_identity pi ON pi.identity_id = i.id
+		LEFT JOIN most_item e ON e.id = (SELECT u.id FROM most_item u WHERE u.conversation_id = c.id
+			AND u.relates_to = it.native_id AND u.relation_type = 'edit' AND u.sender_identity_id = it.sender_identity_id
+			AND json_valid(u.payload) ORDER BY u.ts DESC, u.id DESC LIMIT 1)
+		WHERE c.kind = 'story_feed' AND it.kind = 'story' AND it.relation_type = '' AND it.from_me = 0
+			AND it.ts > ? AND it.ts <= ?
+			AND NOT EXISTS (SELECT 1 FROM most_item d WHERE d.conversation_id = c.id
+				AND d.relates_to = it.native_id AND d.relation_type = 'redaction')`
+	args := []any{since, g.now().UnixMilli()}
 	if personIDs != nil {
 		q += ` AND pi.person_id IN (` + placeholders(len(personIDs)) + `)`
 		for _, id := range personIDs {
@@ -346,6 +433,7 @@ func (g *Graph) whatsAppStatuses(ctx context.Context, personIDs []int64) (map[in
 		var c struct {
 			MsgType string `json:"msgtype"`
 			Body    string `json:"body"`
+			Name    string `json:"filename"`
 			Info    struct {
 				Mime string `json:"mimetype"`
 			} `json:"info"`
@@ -358,11 +446,12 @@ func (g *Graph) whatsAppStatuses(ctx context.Context, personIDs []int64) (map[in
 			s.Kind, s.BlobRef, s.Mime = "image", blob, c.Info.Mime
 		case "m.video":
 			s.Kind, s.BlobRef, s.Mime = "video", blob, c.Info.Mime
-		case "m.text", "m.notice", "":
+		case "m.text":
 		default:
 			continue // audio, files, stickers: not statuses to play
 		}
-		if s.Kind != "text" && (s.Text == "" || strings.HasPrefix(s.Text, "IMG-") || strings.Contains(s.Text, ".jpg") || strings.Contains(s.Text, ".mp4")) {
+		if s.Kind != "text" && (s.Text == c.Name || (c.Name == "" && (strings.HasPrefix(s.Text, "IMG-") ||
+			strings.HasPrefix(s.Text, "VID-")))) {
 			s.Text = "" // the body of a media message is its file name
 		}
 		if s.Kind == "text" && s.Text == "" {
@@ -421,7 +510,10 @@ func (g *Graph) telegramStories(ctx context.Context, anchors []string) ([]Story,
 			Blob    string `json:"blob"`
 		}
 		_ = json.Unmarshal([]byte(raw), &r)
-		if r.Expire > 0 && r.Expire < nowMS {
+		if r.Expire <= 0 {
+			r.Expire = r.Date + storyWindow.Milliseconds()
+		}
+		if r.Expire <= nowMS || r.Date > nowMS {
 			continue
 		}
 		s := Story{Key: ref, Network: "telegram", TS: r.Date, Expire: r.Expire, Text: r.Caption, BlobRef: r.Blob, Mime: r.Mime,
@@ -454,11 +546,34 @@ type SeenTarget struct {
 
 // SeenTargetOf resolves a story key for Mark seen.
 func (g *Graph) SeenTargetOf(ctx context.Context, key string) (*SeenTarget, error) {
-	if strings.HasPrefix(key, "wa:") {
-		return &SeenTarget{Network: "whatsapp", ItemNativeID: strings.TrimPrefix(key, "wa:")}, nil
+	if g.State() != StateOn {
+		return nil, errUnknown("story", "")
 	}
-	if !strings.HasPrefix(key, "tg:") {
-		return nil, errUnknown("story", key)
+	if native, ok := strings.CutPrefix(key, "wa:"); ok {
+		if !g.SourceOn(ctx, SourceStatus) {
+			return nil, errUnknown("story", "")
+		}
+		var personID int64
+		if err := g.main.QueryRowContext(ctx, `SELECT pi.person_id FROM most_item it
+			JOIN most_person_identity pi ON pi.identity_id = it.sender_identity_id
+			JOIN most_conversation c ON c.id = it.conversation_id
+			WHERE it.native_id = ? AND it.kind = 'story' AND c.kind = 'story_feed' AND it.from_me = 0
+				AND it.relation_type = ''`, native).Scan(&personID); err != nil {
+			return nil, errUnknown("story", "")
+		}
+		stories, err := g.PersonStories(ctx, personID)
+		if err != nil {
+			return nil, err
+		}
+		for _, story := range stories {
+			if story.Key == key {
+				return &SeenTarget{Network: "whatsapp", ItemNativeID: native}, nil
+			}
+		}
+		return nil, errUnknown("story", "")
+	}
+	if !strings.HasPrefix(key, "tg:") || !g.SourceOn(ctx, SourceTGStories) {
+		return nil, errUnknown("story", "")
 	}
 	db, err := g.conn(true)
 	if err != nil {
@@ -473,8 +588,16 @@ func (g *Graph) SeenTargetOf(ctx context.Context, key string) (*SeenTarget, erro
 		AccessHash string `json:"access_hash"`
 		Account    string `json:"account"`
 		UserID     string `json:"user_id"`
+		Date       int64  `json:"date"`
+		Expire     int64  `json:"expire"`
 	}
 	_ = json.Unmarshal([]byte(raw), &r)
+	if r.Expire <= 0 {
+		r.Expire = r.Date + storyWindow.Milliseconds()
+	}
+	if r.Expire <= g.now().UnixMilli() {
+		return nil, errUnknown("story", "")
+	}
 	t := &SeenTarget{Network: "telegram", AccountID: r.Account, StoryID: r.StoryID}
 	_, _ = fmt.Sscan(r.AccessHash, &t.AccessHash)
 	_, _ = fmt.Sscan(r.UserID, &t.UserID)

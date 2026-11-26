@@ -55,6 +55,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -191,14 +193,24 @@ val MapGlyph: ImageVector = ImageVector.Builder("graph_map", 24.dp, 24.dp, 24f, 
 class GraphUiState(val api: Api) {
     var state by mutableStateOf("off")
     /** The persons with a status or story now, for the rings (graph.md "Stories and statuses"). */
-    var storyPeople by mutableStateOf<Set<Long>>(emptySet())
+    var storyPeople by mutableStateOf<List<GraphStoryPerson>>(emptyList())
+        private set
+
+    suspend fun refreshStories() {
+        storyPeople = if (state == "on") {
+            try { api.graphStoryPeople().people } catch (e: Exception) {
+                e.rethrowCancellation()
+                storyPeople
+            }
+        } else emptyList()
+    }
     /** Today's moments per person, for the hub's lifts and moment lines (graph.md "Moments"). */
     var decorations by mutableStateOf<Map<Long, GraphDecoration>>(emptyMap())
 
     suspend fun refresh() {
         val st = runCatching { api.graphStatus() }.getOrNull() ?: return
         state = st.state
-        storyPeople = if (st.state == "on") runCatching { api.graphStoryRings() }.getOrDefault(storyPeople) else emptySet()
+        refreshStories()
         decorations = if (st.state == "on") runCatching { api.graphDecorate().associateBy { it.personId } }.getOrDefault(decorations)
             else emptyMap()
     }
@@ -212,15 +224,23 @@ class GraphUiState(val api: Api) {
 fun rememberGraphState(api: Api): GraphUiState {
     val g = remember(api) { GraphUiState(api) }
     LaunchedEffect(api) {
+        val stories = Channel<Unit>(Channel.CONFLATED)
+        launch {
+            for (ignored in stories) {
+                g.refreshStories()
+                delay(500)
+            }
+        }
         g.refresh()
         api.client.events.collect { evt ->
             when (evt.type()) {
                 "graph.changed" -> g.refresh()
+                "graph.stories.changed" -> stories.trySend(Unit)
                 "graph.reread_contacts" -> PhoneContactsHook.resync?.invoke()
             }
         }
     }
-    // A new day brings new moments, and stories expire; checking every quarter hour is enough.
+    LaunchedEffect(MinuteClock.now / 60_000) { g.refreshStories() }
     LaunchedEffect(MinuteClock.now / 900_000) { g.refresh() }
     return g
 }

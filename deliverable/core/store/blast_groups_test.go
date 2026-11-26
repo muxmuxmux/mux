@@ -13,7 +13,7 @@ func TestBlastReviewMigrationAndAttempts(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The version marker can lag behind a completed upgrade. Replaying v34 must preserve data.
-	if _, err := s.DB.Exec(`UPDATE most_version SET version = ?`, schemaVersion-1); err != nil {
+	if _, err := s.DB.Exec(`UPDATE most_version SET version = 33`); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.Upgrade(ctx); err != nil {

@@ -58,13 +58,15 @@ data class Privacy(
     val otpCodes: Boolean = true,
     /** One-time codes are copied automatically. */
     val otpAutoCopy: Boolean = false,
+    val keepDeletedMessages: Boolean = true,
 )
 
 private fun privacyOf(o: JsonObject?): Privacy {
     fun str(k: String) = (o?.get(k) as? JsonPrimitive)?.content
     val nets = (o?.get("network_receipt_modes") as? JsonObject)?.mapValues { (it.value as? JsonPrimitive)?.content.orEmpty() }.orEmpty()
     return Privacy(str("incognito") == "true", str("receipt_mode") ?: "never", str("send_typing") != "false", nets,
-        str("receipt_banner") != "false", str("link_previews") == "true", str("otp_codes") != "false", str("otp_auto_copy") == "true")
+        str("receipt_banner") != "false", str("link_previews") == "true", str("otp_codes") != "false", str("otp_auto_copy") == "true",
+        keepDeletedMessages = str("keep_deleted_messages") != "false")
 }
 
 object IncognitoState {
@@ -82,6 +84,7 @@ suspend fun Api.setPrivacy(
     incognito: Boolean? = null, mode: String? = null, sendTyping: Boolean? = null, banner: Boolean? = null,
     networkModes: Map<String, String>? = null, linkPreviews: Boolean? = null,
     otpCodes: Boolean? = null, otpAutoCopy: Boolean? = null,
+    keepDeletedMessages: Boolean? = null,
 ): Privacy = privacyOf(client.call("settings.set_privacy", buildJsonObject {
     incognito?.let { put("incognito", it) }
     mode?.let { put("receipt_mode", it) }
@@ -90,6 +93,7 @@ suspend fun Api.setPrivacy(
     linkPreviews?.let { put("link_previews", it) }
     otpCodes?.let { put("otp_codes", it) }
     otpAutoCopy?.let { put("otp_auto_copy", it) }
+    keepDeletedMessages?.let { put("keep_deleted_messages", it) }
     networkModes?.let { m -> put("network_receipt_modes", buildJsonObject { m.forEach { (k, v) -> put(k, v) } }) }
 }) as? JsonObject)
 

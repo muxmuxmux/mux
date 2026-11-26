@@ -209,6 +209,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         val members = remember(groupPhoto.members) { groupPhoto.members.map { it.avatarMember() } }
                         GroupPicture(chatTitle, groupPhoto.avatar, members, api, size = 34, networks = listOf(c.network))
                         Spacer(Modifier.width(8.dp))
+                    } else if (dmPerson != null) {
+                        ChatStoryAvatar(api, dmPerson, chatTitle, c.avatar, c.network) { onOpenProfile(dmPerson) }
+                        Spacer(Modifier.width(8.dp))
                     } else chatHeaderPicture(c)?.let { uri ->
                         Avatar(chatTitle, c.network, uri, api, size = 34)
                         Spacer(Modifier.width(8.dp))
@@ -221,6 +224,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }) {
                     val market = conv?.takeIf { it.threadKind == "marketplace" }?.let { marketplaceParts(it.title) }
                     Text(market?.listing ?: conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
+                    if (conv?.kind == "dm" && conv?.network == "whatsapp") {
+                        ProfileAboutLine(api, conversationId = conversationId)
+                    }
                     if (market != null) MarketplaceLabel(market.party)
                     githubThread?.let { GitHubStateChips(it) }
                     conv?.let {
@@ -347,7 +353,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         else if (!albums.hides(item)) MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal,
                             network = conv?.network, account = accountLabel(LocalAccounts.current, item.accountId),
                             actions = actions, album = albums.albumOf(item),
-                            showGroupAvatar = groupMessages, senderAvatar = item.senderIdentityId?.let(senderAvatars::get))
+                            showGroupAvatar = groupMessages, senderAvatar = item.senderIdentityId?.let(senderAvatars::get),
+                            canRevealDeleted = item.conversationId == conversationId)
                     } }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }

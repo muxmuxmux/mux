@@ -39,4 +39,15 @@ class PinStripUnreadTest {
         assertEquals(PinUnreadEdges(), edges(setOf("a", "d"), emptyList()))
         assertEquals(PinUnreadEdges(), edges(setOf("a", "d"), visible, back = false, forward = false))
     }
+
+    @Test
+    fun unreadPinHintStaysVisibleWhenOnlyStoriesAreOnScreen() {
+        val positions = pinStripPositions(listOf("person:1", "person:2"), listOf(1, 3))
+        assertEquals(listOf("person:1", "person:2", "story:1", "story:3"), positions.keys.toList())
+        val visible = listOf(VisiblePin("story:1", 0, 72), VisiblePin("story:3", 72, 72))
+        assertEquals(PinUnreadEdges(start = true), pinUnreadEdges(positions, setOf("person:1"), visible,
+            0, 160, 52, 2, emptyMap(), 19, canScrollBack = true, canScrollForward = false))
+        assertEquals(PinUnreadEdges(), pinUnreadEdges(positions, emptySet(), visible,
+            0, 160, 52, 2, emptyMap(), 19, canScrollBack = true, canScrollForward = false))
+    }
 }

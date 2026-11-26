@@ -400,6 +400,15 @@ private fun PrivacyPage(api: Api, nav: SettingsNav) {
         scope.launch { try { IncognitoState.privacy = api.setPrivacy(incognito = want) } catch (e: Exception) { e.rethrowCancellation() } }
     }
     HorizontalDivider(Modifier.padding(top = 8.dp))
+    SettingsSwitchRow(settingsItem("keep-deleted-messages").label,
+        "Keep locally available content after supported deletes for everyone",
+        IncognitoState.privacy.keepDeletedMessages) { want ->
+        scope.launch {
+            try { IncognitoState.privacy = api.setPrivacy(keepDeletedMessages = want) }
+            catch (e: Exception) { e.rethrowCancellation() }
+        }
+    }
+    HorizontalDivider()
     // Links (links.md "Settings").
     LinkSettingsSection(api)
     HorizontalDivider()

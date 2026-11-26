@@ -9,6 +9,7 @@ import (
 	"time"
 
 	signal "go.mau.fi/mautrix-signal/pkg/connector"
+	"go.mau.fi/mautrix-signal/pkg/signalid"
 	"maunium.net/go/mautrix/bridgev2"
 )
 
@@ -29,6 +30,10 @@ func init() {
 		RecommendReason: "Your number stays on your phone",
 		AdjustLoginStep: adjustSignalStep,
 		OwnHandle:       signalOwnHandle,
+		CanKeepRevokedContent: func(metadata any) bool {
+			meta, ok := metadata.(*signalid.MessageMetadata)
+			return ok && meta != nil && !meta.ViewOnce
+		},
 	})
 }
 

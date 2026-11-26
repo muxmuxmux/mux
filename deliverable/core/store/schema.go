@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 34
+const schemaVersion = 36
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -831,6 +831,60 @@ CREATE TABLE IF NOT EXISTS most_blast_template (
 	name TEXT NOT NULL,
 	body TEXT NOT NULL
 );
+`,
+	// v35: classify the exact historical WhatsApp status portal ID encoded by localmx.RoomIDFor.
+	// Its bridge and item IDs stay intact. No chat or item search can surface the feed.
+	`
+UPDATE most_conversation SET kind = 'story_feed', thread_kind = 'story_feed',
+	thread_person_id = NULL, thread_group_id = NULL, last_activity_ts = 0, unread_count = 0, pinned = 0
+	WHERE native_id GLOB '!whatsapp.c3RhdHVzQGJyb2FkY2FzdA.*:most.local'
+		AND account_id IN (SELECT id FROM most_account WHERE network = 'whatsapp');
+DELETE FROM most_conversation_identity WHERE conversation_id IN (SELECT id FROM most_conversation WHERE kind = 'story_feed');
+DELETE FROM most_request_chat WHERE conversation_id IN (SELECT id FROM most_conversation WHERE kind = 'story_feed');
+UPDATE most_item SET kind = 'story' WHERE kind = 'message'
+	AND conversation_id IN (SELECT id FROM most_conversation WHERE kind = 'story_feed');
+DELETE FROM most_fts WHERE kind IN ('item', 'transcript') AND ref IN (
+	SELECT it.id FROM most_item it JOIN most_conversation c ON c.id = it.conversation_id WHERE c.kind = 'story_feed');
+DROP TRIGGER most_item_fts_ai;
+DROP TRIGGER most_item_fts_au;
+CREATE TRIGGER most_item_fts_ai AFTER INSERT ON most_item WHEN new.summary <> '' AND new.relation_type = ''
+	AND NOT EXISTS (SELECT 1 FROM most_conversation WHERE id = new.conversation_id AND kind = 'story_feed') BEGIN
+	INSERT INTO most_fts(rowid, text, kind, ref) VALUES (new.id * 2, new.summary, 'item', new.id);
+END;
+CREATE TRIGGER most_item_fts_au AFTER UPDATE OF summary ON most_item WHEN new.relation_type = ''
+	AND NOT EXISTS (SELECT 1 FROM most_conversation WHERE id = new.conversation_id AND kind = 'story_feed') BEGIN
+	DELETE FROM most_fts WHERE rowid = old.id * 2;
+	INSERT INTO most_fts(rowid, text, kind, ref) VALUES (new.id * 2, new.summary, 'item', new.id);
+END;
+CREATE TABLE IF NOT EXISTS most_profile_about (
+	account_id  TEXT NOT NULL REFERENCES most_account(id) ON DELETE CASCADE,
+	identity_id INTEGER NOT NULL REFERENCES most_identity(id) ON DELETE CASCADE,
+	body        TEXT NOT NULL,
+	updated_ts  INTEGER NOT NULL,
+	PRIMARY KEY (account_id, identity_id)
+);
+CREATE INDEX IF NOT EXISTS most_profile_about_identity_idx ON most_profile_about(identity_id);
+`,
+
+	// v36: private, local content from confirmed deletes for everyone (data-model.md "Item").
+	`
+CREATE TABLE IF NOT EXISTS most_deleted_content (
+	item_id INTEGER PRIMARY KEY REFERENCES most_item(id) ON DELETE CASCADE,
+	body TEXT NOT NULL,
+	blob_ref TEXT NOT NULL,
+	mime TEXT NOT NULL
+);
+UPDATE most_item AS target SET summary = '', payload = '{}', blob_ref = ''
+WHERE (target.kind IN ('message', 'pending') AND target.relation_type = '' OR target.relation_type IN ('edit', 'live'))
+	AND EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to =
+		CASE WHEN target.relation_type = '' THEN target.native_id ELSE target.relates_to END
+		AND d.relates_to <> '' AND d.conversation_id = target.conversation_id AND d.event_type = 'm.room.redaction'
+		AND d.relation_type = 'redaction' AND d.send_status IN ('', 'sent', 'delivered', 'read'));
+DELETE FROM most_item_text WHERE EXISTS (
+	SELECT 1 FROM most_item d JOIN most_item target ON target.native_id = d.relates_to
+	WHERE target.native_id = most_item_text.item_native_id AND target.kind IN ('message', 'pending')
+		AND d.relates_to <> '' AND target.relation_type = '' AND d.conversation_id = target.conversation_id AND d.event_type = 'm.room.redaction'
+		AND d.relation_type = 'redaction' AND d.send_status IN ('', 'sent', 'delivered', 'read'));
 `,
 }
 

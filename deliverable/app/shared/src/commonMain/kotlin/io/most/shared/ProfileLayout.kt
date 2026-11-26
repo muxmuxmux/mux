@@ -52,6 +52,7 @@ data class ProfileContent(
     val graphOn: Boolean = false,
     /** Graph's facts for About (everything but the places together). */
     val aboutFacts: Int = 0,
+    val showContactLanguage: Boolean = false,
     val places: Int = 0,
     val googlePhotos: Boolean = false,
     val hasMap: Boolean = false,
@@ -66,7 +67,7 @@ fun profileSections(c: ProfileContent): List<ProfileSection> = ProfileSection.en
         ProfileSection.Recent -> c.recent > 0
         ProfileSection.Channels -> c.identityRows > 0 || c.reachable > 0
         // Graph's sections are absent for the user's own person, except About (graph.md "On the profile").
-        ProfileSection.About -> c.aboutFacts > 0 || (c.graphOn && !c.isSelf)
+        ProfileSection.About -> c.showContactLanguage || c.aboutFacts > 0 || (c.graphOn && !c.isSelf)
         ProfileSection.Photos -> c.googlePhotos && !c.isSelf
         ProfileSection.Places -> c.places > 0
         ProfileSection.Connections -> c.graphOn && !c.isSelf
