@@ -183,7 +183,10 @@ fun GroupScreen(
         TopAppBar(
             title = {
                 Row(Modifier.clickable { onOpenProfile(conversationId) }, verticalAlignment = Alignment.CenterVertically) {
-                    if (g != null) Avatar(g.title, "", g.avatar, api, size = 34)
+                    if (g != null) {
+                        val members = remember(g.members) { g.members.map { it.avatarMember() } }
+                        GroupPicture(g.title, g.avatar, members, api, size = 34)
+                    }
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -404,16 +407,24 @@ fun GroupProfileScreen(
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             item {
                 Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val avatarMembers = remember(g.members) { g.members.map { it.avatarMember() } }
                     // Tapping the picture opens Choose photo for the group (views.md "Choose photo").
                     Box(Modifier.clip(androidx.compose.foundation.shape.CircleShape).clickable(onClickLabel = "Choose photo") { choosingPhoto = true }) {
-                        Avatar(g.title, "", g.avatar, api, size = 84)
+                        GroupPicture(g.title, g.avatar, avatarMembers, api, size = 84)
                     }
                     if (choosingPhoto) {
                         ChoosePhotoDialog(api, g.title, groupPhotoCandidates(g.conversations),
                             current = photoKey(g.photo, group = true), ownPhoto = g.photo?.blob.orEmpty(),
-                            onPick = { key -> api.setGroupPhoto(conversationId, conversation = key); load() },
+                            onPick = { key ->
+                                if (key == PhotoOption.Members.key) api.setGroupPhoto(conversationId, members = true)
+                                else api.setGroupPhoto(conversationId, conversation = key)
+                                load()
+                            },
                             onOwn = { path -> api.setGroupPhoto(conversationId, path = path); load() },
-                            onDismiss = { choosingPhoto = false })
+                            onDismiss = { choosingPhoto = false },
+                            automatic = g.conversations.firstOrNull { it.id == g.id }?.avatar.orEmpty()
+                                .ifBlank { g.conversations.firstOrNull { it.kind == "group" && it.avatar.isNotBlank() }?.avatar.orEmpty() },
+                            groupMembers = avatarMembers)
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(g.title.ifBlank { "Unnamed group" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)

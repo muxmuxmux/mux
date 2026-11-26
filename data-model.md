@@ -220,8 +220,9 @@ value is JSON with no local row IDs: `{"identity":"<network>/<native_id>"}` name
 picture (`{"conversation":"<native_id>"}` a conversation's, for a group), `{"blob":"<mxc uri>"}`
 a photo of the user's own in the local blob store, and `{"logo":"bimi"}`, `{"logo":"favicon"}` or
 `{"logo":"initials"}` a person's sender logo or initials (see
-[sender-logos.md](sender-logos.md#picture-priority)). No value means Automatic. The people engine
-applies a person's choice when it computes `person.avatar`; the hub applies a group's.
+[sender-logos.md](sender-logos.md#picture-priority)). For a group, `{"members":true}` chooses the current
+members’ collage. No value means Automatic. The people engine applies a person's choice when it
+computes `person.avatar`. The hub applies a group's choice.
 
 ## Pins
 

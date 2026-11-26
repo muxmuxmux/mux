@@ -109,7 +109,7 @@ private fun PinItem(
         ) {
             Box {
                 val networks = badgeNetworks(t)
-                Avatar(t.title.ifBlank { pinName(t) }, networks.firstOrNull().orEmpty(), t.avatar, api, size = PinAvatar, networks = networks)
+                GroupPicture(t.title.ifBlank { pinName(t) }, t.avatar, t.avatarMembers, api, size = PinAvatar, networks = networks)
                 if (t.unreadCount > 0) {
                     Box(Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surface).padding(1.5.dp).clip(CircleShape)

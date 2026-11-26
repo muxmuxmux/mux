@@ -1,0 +1,147 @@
+package io.most.shared
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.serialization.Serializable
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+@Serializable
+data class AvatarMember(val personId: Long, val name: String = "", val avatar: String = "")
+
+internal fun PersonSummary.avatarMember() = AvatarMember(id, displayName, avatar)
+
+internal data class MemberCircle(val center: Offset, val radius: Float)
+
+internal fun memberAvatarCircles(count: Int): List<MemberCircle> {
+    if (count < 1) return emptyList()
+    if (count == 1) return listOf(MemberCircle(Offset(.5f, .5f), .5f))
+
+    val halfChord = sin(PI / count)
+    // The neighboring circles overlap by 15% of a face diameter, and meet the outer edge.
+    val radius = .5 * halfChord / (halfChord + .85)
+    val ring = .5 - radius
+    val start = when (count) {
+        2 -> PI
+        4 -> -3 * PI / 4
+        else -> -PI / 2
+    }
+    return List(count) { index ->
+        val angle = start + index * 2 * PI / count
+        MemberCircle(Offset((.5 + ring * cos(angle)).toFloat(), (.5 + ring * sin(angle)).toFloat()), radius.toFloat())
+    }
+}
+
+private val memberAvatarDecodes = Semaphore(3)
+
+/** A single accessible avatar, with each neighbor taking its turn in front around the ring. */
+@Composable
+internal fun MemberAvatarCollage(title: String, members: List<AvatarMember>, api: Api, size: Int = 40) {
+    val people = remember(members) { members.distinctBy { it.personId }.sortedBy { it.personId } }
+    val circles = remember(people.size) { memberAvatarCircles(people.size) }
+    if (circles.isEmpty()) {
+        Avatar(title, "", api = api, size = size)
+        return
+    }
+    val faceDp = circles.first().radius * 2 * size
+    val pictures by produceState(emptyMap<String, ImageBitmap>(), api, people, faceDp >= 10f) {
+        value = emptyMap()
+        if (faceDp >= 10f) {
+            for (uri in people.map { it.avatar }.filter { it.isNotBlank() }.distinct()) {
+                val image = memberAvatarDecodes.withPermit { avatarBitmap(api, uri, 132) }
+                if (image != null) value += uri to image
+            }
+        }
+    }
+    val theme = MaterialTheme.colorScheme
+    val fills = listOf(theme.primaryContainer, theme.secondaryContainer, theme.tertiaryContainer)
+    val foregrounds = listOf(theme.onPrimaryContainer, theme.onSecondaryContainer, theme.onTertiaryContainer)
+    val text = rememberTextMeasurer()
+    Canvas(Modifier.size(size.dp).semantics { contentDescription = title.ifBlank { "Group members" } }) {
+        val width = this.size.minDimension
+        val centers = circles.map { it.center * width }
+        val radius = circles.first().radius * width
+        val paths = centers.map { Path().apply { addOval(Rect(it, radius)) } }
+        for ((index, member) in people.withIndex()) {
+            val center = centers[index]
+            val paletteIndex = member.personId.hashCode().mod(fills.size)
+            clipPath(paths[index]) {
+                val drawFace: DrawScope.() -> Unit = {
+                    drawCircle(fills[paletteIndex], radius, center)
+                    val image = pictures[member.avatar]
+                    if (image != null) {
+                        val side = minOf(image.width, image.height)
+                        val diameter = (2 * radius).roundToInt().coerceAtLeast(1)
+                        drawImage(image, srcOffset = IntOffset((image.width - side) / 2, (image.height - side) / 2),
+                            srcSize = IntSize(side, side),
+                            dstOffset = IntOffset((center.x - radius).roundToInt(), (center.y - radius).roundToInt()),
+                            dstSize = IntSize(diameter, diameter))
+                    } else if (faceDp >= 10f) {
+                        val letter = avatarLetter(member.name)
+                        val label = text.measure(letter, style = TextStyle(
+                            fontSize = avatarTextSize(faceDp, letter).sp, fontWeight = FontWeight.Bold,
+                            color = foregrounds[paletteIndex],
+                        ), maxLines = 1, softWrap = false)
+                        drawText(label, topLeft = center - Offset(label.size.width / 2f, label.size.height / 2f))
+                    }
+                    if (people.size > 1) {
+                        drawCircle(theme.surface, radius, center, style = Stroke((radius / 7).coerceAtMost(1.5.dp.toPx())))
+                    }
+                }
+                if (people.size >= 3) {
+                    clipPath(paths[(index + 1) % paths.size], clipOp = ClipOp.Difference, block = drawFace)
+                } else {
+                    drawFace()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun GroupPicture(
+    title: String,
+    uri: String,
+    members: List<AvatarMember>,
+    api: Api,
+    size: Int = 44,
+    networks: List<String> = emptyList(),
+) {
+    if (uri.isBlank() && members.isNotEmpty()) {
+        Box {
+            MemberAvatarCollage(title, members, api, size)
+            AvatarBadges(networks, size)
+        }
+    } else {
+        Avatar(title, networks.firstOrNull().orEmpty(), uri, api, size, networks)
+    }
+}

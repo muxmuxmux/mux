@@ -248,6 +248,7 @@ sealed interface PhotoOption {
     data class Logo(val tile: LogoTile) : PhotoOption { override val key get() = tile.key }
     /** The user's own photo, while it is the current choice. */
     data object Own : PhotoOption { override val key get() = "own" }
+    data object Members : PhotoOption { override val key get() = "members" }
     data object Automatic : PhotoOption { override val key get() = "auto" }
     data object GooglePhotosHeader : PhotoOption { override val key get() = "gphotos-header" }
     data class GooglePhoto(val photo: GPhotosLocalPhoto) : PhotoOption { override val key get() = "gp:" + photo.uri }
@@ -266,6 +267,7 @@ fun choosePhotoOptions(
     ownPhoto: Boolean,
     googlePhotos: List<GPhotosLocalPhoto>,
     showAll: Boolean = false,
+    includeMembers: Boolean = false,
 ): List<PhotoOption> {
     val initials = logoKey("initials")
     val out = mutableListOf<PhotoOption>()
@@ -273,6 +275,7 @@ fun choosePhotoOptions(
     logoTiles.filter { it.key != initials }.mapTo(out) { PhotoOption.Logo(it) }
     if (ownPhoto) out += PhotoOption.Own
     out += PhotoOption.Automatic
+    if (includeMembers) out += PhotoOption.Members
     logoTiles.filter { it.key == initials }.mapTo(out) { PhotoOption.Logo(it) }
     val photos = googlePhotos.distinctBy { it.uri }
         .sortedWith(compareBy<GPhotosLocalPhoto> { it.tagged.coerceAtLeast(1) }.thenByDescending { it.taken })
@@ -316,6 +319,7 @@ fun ChoosePhotoDialog(
     riskNote: Boolean = false,
     googlePhotos: List<GPhotosLocalPhoto> = emptyList(),
     automatic: String = "",
+    groupMembers: List<AvatarMember>? = null,
 ) {
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
@@ -359,7 +363,7 @@ fun ChoosePhotoDialog(
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 6.dp)) }
                     LazyVerticalGrid(GridCells.Adaptive(96.dp), modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val options = choosePhotoOptions(candidates, logoTiles, current == null && ownPhoto.isNotBlank(), googlePhotos, showAll)
+                        val options = choosePhotoOptions(candidates, logoTiles, current == null && ownPhoto.isNotBlank(), googlePhotos, showAll, includeMembers = groupMembers != null)
                         items(options, key = { it.key }, span = { o ->
                             GridItemSpan(if (o is PhotoOption.GooglePhotosHeader || o is PhotoOption.ShowAll) maxLineSpan else 1)
                         }) { o ->
@@ -371,7 +375,10 @@ fun ChoosePhotoDialog(
                                 PhotoOption.Own -> Tile("Your photo", selected = true, onClick = onDismiss) { Avatar(title, "", ownPhoto, api, size = 72) }
                                 // What Automatic gives now: the best network picture, else the Google Photos picture.
                                 PhotoOption.Automatic -> Tile("Automatic", selected = current == "", onClick = { run { onPick("") } }) {
-                                    Avatar(title, "", automatic, api, size = 72)
+                                    GroupPicture(title, automatic, groupMembers.orEmpty(), api, size = 72)
+                                }
+                                PhotoOption.Members -> Tile("Members", selected = current == o.key, onClick = { run { onPick(o.key) } }) {
+                                    MemberAvatarCollage(title, groupMembers.orEmpty(), api, size = 72)
                                 }
                                 PhotoOption.GooglePhotosHeader ->
                                     Text("From Google Photos", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
@@ -523,6 +530,7 @@ fun photoKey(photo: PhotoChoice?, group: Boolean): String? = when {
     photo == null -> ""
     photo.blob.isNotBlank() -> null
     !group && photo.logo.isNotBlank() -> logoKey(photo.logo)
+    group && photo.members -> PhotoOption.Members.key
     group -> photo.conversation
     else -> photo.identity
 }

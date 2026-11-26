@@ -15,22 +15,23 @@ type Thread struct {
 	// GroupID is the anchor conversation of a merged group thread (views.md "Merged groups").
 	GroupID int64 `json:"group_id,omitempty"`
 	// ConversationID is the thread's most recently active conversation.
-	ConversationID   int64    `json:"conversation_id"`
-	ConversationKind string   `json:"conversation_kind"`
-	ConversationIDs  []int64  `json:"conversation_ids"`
-	Title            string   `json:"title"`
-	Avatar           string   `json:"avatar,omitempty"`
-	Networks         []string `json:"networks"`
-	AccountIDs       []string `json:"account_ids"`
-	LastActivityTS   int64    `json:"last_activity_ts"`
-	UnreadCount      int      `json:"unread_count"`
-	Muted            bool     `json:"muted"`
-	Preview          string   `json:"preview"`
-	PreviewFromMe    bool     `json:"preview_from_me"`
-	PreviewSender    string   `json:"preview_sender,omitempty"`
-	PreviewNetwork   string   `json:"preview_network,omitempty"`
-	Pinned           bool     `json:"pinned"`
-	PinPosition      int      `json:"pin_position,omitempty"`
+	ConversationID   int64          `json:"conversation_id"`
+	ConversationKind string         `json:"conversation_kind"`
+	ConversationIDs  []int64        `json:"conversation_ids"`
+	Title            string         `json:"title"`
+	Avatar           string         `json:"avatar,omitempty"`
+	AvatarMembers    []AvatarMember `json:"avatar_members,omitempty"`
+	Networks         []string       `json:"networks"`
+	AccountIDs       []string       `json:"account_ids"`
+	LastActivityTS   int64          `json:"last_activity_ts"`
+	UnreadCount      int            `json:"unread_count"`
+	Muted            bool           `json:"muted"`
+	Preview          string         `json:"preview"`
+	PreviewFromMe    bool           `json:"preview_from_me"`
+	PreviewSender    string         `json:"preview_sender,omitempty"`
+	PreviewNetwork   string         `json:"preview_network,omitempty"`
+	Pinned           bool           `json:"pinned"`
+	PinPosition      int            `json:"pin_position,omitempty"`
 
 	// SearchAliases are the member chat titles used by unrestricted Hub search before ranking.
 	SearchAliases []string `json:"-"`
@@ -383,6 +384,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	})
 	if f.Limit > 0 && len(out) > f.Limit {
 		out = out[:f.Limit]
+	}
+	if err = s.applyGroupAvatarMembers(ctx, out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

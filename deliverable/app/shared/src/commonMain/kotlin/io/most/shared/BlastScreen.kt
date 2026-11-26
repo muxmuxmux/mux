@@ -192,7 +192,7 @@ fun BlastScreen(
                     Modifier.clickable(enabled = blast != null && !previewing, onClickLabel = "Edit audience", onClick = onEdit),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BlastAvatar(34)
+                    BlastAvatar(blast, api, 34)
                     Spacer(Modifier.width(8.dp))
                     Column {
                         Text(blast?.name ?: "Blast", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -306,7 +306,12 @@ fun BlastScreen(
 }
 
 @Composable
-internal fun BlastAvatar(size: Int = 40) {
+internal fun BlastAvatar(group: BlastGroup?, api: Api, size: Int = 40) {
+    val members = group?.avatarMembers.orEmpty()
+    if (members.isNotEmpty()) {
+        MemberAvatarCollage(group?.name.orEmpty(), members, api, size)
+        return
+    }
     Box(
         Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
@@ -316,12 +321,12 @@ internal fun BlastAvatar(size: Int = 40) {
 }
 
 @Composable
-internal fun BlastHubRow(group: BlastGroup, enabled: Boolean = true, onOpen: () -> Unit) {
+internal fun BlastHubRow(group: BlastGroup, api: Api, enabled: Boolean = true, onOpen: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onOpen).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BlastAvatar()
+        BlastAvatar(group, api)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
