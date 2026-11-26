@@ -436,6 +436,16 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		}
 		return nil, ok, err
 
+	case "graph.story.load":
+		p, err := parse[struct {
+			PersonID int64  `json:"person_id"`
+			Key      string `json:"key"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		return nil, ok, c.loadTelegramStory(ctx, p.PersonID, p.Key)
+
 	case "graph.story.seen":
 		// The only Graph request that tells a network anything, and only on the user's tap.
 		p, err := parse[struct {

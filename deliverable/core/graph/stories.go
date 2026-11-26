@@ -2,7 +2,9 @@ package graph
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -48,6 +50,7 @@ type Story struct {
 	Network  string `json:"network"`
 	TS       int64  `json:"ts"`
 	Expire   int64  `json:"expire,omitempty"`
+	Stub     bool   `json:"stub,omitempty"`
 	// Kind is text, image or video.
 	Kind    string `json:"kind"`
 	Text    string `json:"text,omitempty"`
@@ -72,14 +75,16 @@ type TelegramStoryIn struct {
 	StoryID    int
 	Date       int64
 	Expire     int64
+	Deleted    bool
+	Stub       bool
 	Caption    string
 	Mime       string
 	BlobRef    string
 }
 
-// IngestTelegramStories replaces what one Telegram account's last poll gave: the stories it
-// returned, and nothing that has expired.
-func (g *Graph) IngestTelegramStories(ctx context.Context, accountID string, stories []TelegramStoryIn) (bool, error) {
+// IngestTelegramStories reconciles one receiving account. Only a complete snapshot
+// can remove stories by omission.
+func (g *Graph) IngestTelegramStories(ctx context.Context, accountID string, stories []TelegramStoryIn, complete bool) (bool, error) {
 	db, err := g.conn(true)
 	if err != nil || !g.SourceOn(ctx, SourceTGStories) {
 		return false, nil
@@ -98,26 +103,43 @@ func (g *Graph) IngestTelegramStories(ctx context.Context, accountID string, sto
 	changed := false
 	for _, s := range stories {
 		anchor := fmt.Sprintf("telegram/%d", s.UserID)
-		if hidden[anchor] || (s.Expire > 0 && s.Expire < nowMS) {
+		ref := fmt.Sprintf("tg:%s:%d:%d", accountID, s.UserID, s.StoryID)
+		if s.Deleted || hidden[anchor] || (s.Expire > 0 && s.Expire <= nowMS) {
+			removed, err := deleteObservations(ctx, tx, `source = ? AND source_ref = ?`, SourceTGStories, ref)
+			if err != nil {
+				return false, err
+			}
+			changed = changed || removed > 0
 			continue
 		}
-		ref := fmt.Sprintf("tg:%s:%d:%d", accountID, s.UserID, s.StoryID)
 		keep[ref] = true
-		if s.BlobRef == "" {
-			// Not downloaded this time because it is already stored: keep what is there.
-			var n int
-			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM g_observation WHERE source = ? AND source_ref = ?`,
-				SourceTGStories, ref).Scan(&n); err == nil && n > 0 {
-				continue
-			}
+		var previousBlob string
+		var previousStub bool
+		err := tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(raw, '$.blob'), ''), COALESCE(json_extract(raw, '$.stub'), 0)
+   FROM g_observation WHERE source = ? AND source_ref = ? ORDER BY id DESC LIMIT 1`,
+			SourceTGStories, ref).Scan(&previousBlob, &previousStub)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return false, err
 		}
+		if s.Stub && err == nil && !previousStub {
+			continue
+		}
+		if s.BlobRef == "" {
+			s.BlobRef = previousBlob
+		}
+
 		raw := map[string]any{"story_id": s.StoryID, "date": s.Date, "expire": s.Expire, "caption": s.Caption, "mime": s.Mime,
-			"blob": s.BlobRef, "access_hash": fmt.Sprint(s.AccessHash), "account": accountID, "user_id": fmt.Sprint(s.UserID)}
+			"blob": s.BlobRef, "stub": s.Stub, "access_hash": fmt.Sprint(s.AccessHash), "account": accountID, "user_id": fmt.Sprint(s.UserID)}
 		obsID, isNew, err := addObservation(ctx, tx, &Observation{Source: SourceTGStories, AccountID: accountID, SourceRef: ref,
 			ObservedTS: s.Date, Extractor: SourceTGStories, ExtractorVersion: 1, Raw: raw})
 		if err != nil {
 			return false, err
 		}
+		removed, err := deleteObservations(ctx, tx, `source = ? AND source_ref = ? AND id <> ?`, SourceTGStories, ref, obsID)
+		if err != nil {
+			return false, err
+		}
+		changed = changed || removed > 0
 		if !isNew {
 			continue
 		}
@@ -130,8 +152,9 @@ func (g *Graph) IngestTelegramStories(ctx context.Context, accountID string, sto
 		}
 		changed = true
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT source_ref FROM g_observation WHERE source = ? AND source_ref LIKE ?`,
-		SourceTGStories, "tg:"+accountID+":%")
+	rows, err := tx.QueryContext(ctx, `SELECT source_ref FROM g_observation WHERE source = ? AND account_id = ?
+  AND (? OR COALESCE(NULLIF(json_extract(raw, '$.expire'), 0), observed_ts + ?) <= ?)`,
+		SourceTGStories, accountID, complete, storyWindow.Milliseconds(), nowMS)
 	if err != nil {
 		return false, err
 	}
@@ -147,6 +170,9 @@ func (g *Graph) IngestTelegramStories(ctx context.Context, accountID string, sto
 		}
 	}
 	rows.Close()
+	if err = rows.Err(); err != nil {
+		return false, err
+	}
 	for _, ref := range gone {
 		if _, err = deleteObservations(ctx, tx, `source = ? AND source_ref = ?`, SourceTGStories, ref); err != nil {
 			return false, err
@@ -508,6 +534,7 @@ func (g *Graph) telegramStories(ctx context.Context, anchors []string) ([]Story,
 			Caption string `json:"caption"`
 			Mime    string `json:"mime"`
 			Blob    string `json:"blob"`
+			Stub    bool   `json:"stub"`
 		}
 		_ = json.Unmarshal([]byte(raw), &r)
 		if r.Expire <= 0 {
@@ -517,7 +544,7 @@ func (g *Graph) telegramStories(ctx context.Context, anchors []string) ([]Story,
 			continue
 		}
 		s := Story{Key: ref, Network: "telegram", TS: r.Date, Expire: r.Expire, Text: r.Caption, BlobRef: r.Blob, Mime: r.Mime,
-			Kind: "image", CanMarkSeen: true}
+			Kind: "image", CanMarkSeen: !r.Stub, Stub: r.Stub}
 		if strings.HasPrefix(r.Mime, "video/") {
 			s.Kind = "video"
 		}
@@ -542,6 +569,7 @@ type SeenTarget struct {
 	UserID     int64
 	AccessHash int64
 	StoryID    int
+	Stub       bool
 }
 
 // SeenTargetOf resolves a story key for Mark seen.
@@ -590,6 +618,7 @@ func (g *Graph) SeenTargetOf(ctx context.Context, key string) (*SeenTarget, erro
 		UserID     string `json:"user_id"`
 		Date       int64  `json:"date"`
 		Expire     int64  `json:"expire"`
+		Stub       bool   `json:"stub"`
 	}
 	_ = json.Unmarshal([]byte(raw), &r)
 	if r.Expire <= 0 {
@@ -598,7 +627,7 @@ func (g *Graph) SeenTargetOf(ctx context.Context, key string) (*SeenTarget, erro
 	if r.Expire <= g.now().UnixMilli() {
 		return nil, errUnknown("story", "")
 	}
-	t := &SeenTarget{Network: "telegram", AccountID: r.Account, StoryID: r.StoryID}
+	t := &SeenTarget{Network: "telegram", AccountID: r.Account, StoryID: r.StoryID, Stub: r.Stub}
 	_, _ = fmt.Sscan(r.AccessHash, &t.AccessHash)
 	_, _ = fmt.Sscan(r.UserID, &t.UserID)
 	return t, nil

@@ -79,6 +79,7 @@ data class GraphStory(
     val network: String = "",
     val ts: Long = 0,
     val expire: Long = 0,
+    val stub: Boolean = false,
     val kind: String = "text",
     val text: String = "",
     val blobRef: String = "",
@@ -236,9 +237,10 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
     val scope = rememberCoroutineScope()
     val settled = stories.getOrNull(pager.settledPage)
     var note by remember(settled?.key) { mutableStateOf<String?>(null) }
+    var loadingStory by remember(settled?.key) { mutableStateOf(false) }
     val dismissDistance = with(LocalDensity.current) { 80.dp.toPx() }
-    LaunchedEffect(settled?.key) {
-        if (settled != null && !settled.viewed) {
+    LaunchedEffect(settled?.key, settled?.stub) {
+        if (settled != null && !settled.viewed && !settled.stub) {
             try { api.graphStoryViewed(settled.personId, settled.key) } catch (e: Exception) { e.rethrowCancellation() }
         }
     }
@@ -281,11 +283,28 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
                     IconButton(onClick = { go(false) }, enabled = pager.currentPage > 0) {
                         Icon(MenuGlyphs.ArrowLeft, "Previous story", tint = Color.White.copy(alpha = if (pager.currentPage > 0) 1f else 0.35f))
                     }
-                    Text("Viewed privately", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                    if (!s.stub) Text("Viewed privately", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
                     IconButton(onClick = { go(true) }, enabled = pager.currentPage < stories.lastIndex) {
                         Icon(MenuGlyphs.ArrowRight, "Next story", tint = Color.White.copy(alpha = if (pager.currentPage < stories.lastIndex) 1f else 0.35f))
                     }
                 }
+                if (s.stub) TextButton(enabled = !loadingStory, onClick = {
+                    loadingStory = true
+                    scope.launch {
+                        try {
+                            api.client.request<Unit>("graph.story.load", buildJsonObject {
+                                put("person_id", s.personId)
+                                put("key", s.key)
+                            })
+                            note = null
+                        } catch (e: Exception) {
+                            e.rethrowCancellation()
+                            note = "Couldn’t load this Telegram story"
+                        } finally {
+                            loadingStory = false
+                        }
+                    }
+                }) { Text(if (loadingStory) "Loading…" else "Load story", color = Color.White) }
                 if (s.canMarkSeen) TextButton(onClick = {
                     scope.launch {
                         note = try { api.graphStorySeen(s.key); "Marked seen on " + networkLabel(s.network) } catch (e: Exception) {

@@ -2,9 +2,14 @@ package io.most.shared
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Job
@@ -22,7 +27,7 @@ private data class ProfileAbout(
 )
 
 @Composable
-internal fun ProfileAboutLine(api: Api, personId: Long = 0, conversationId: Long = 0) {
+internal fun ProfileAboutLine(api: Api, personId: Long = 0, conversationId: Long = 0, refreshTelegram: Boolean = false) {
     key(api, personId, conversationId) {
         val about by produceState("") {
             var expiry: Job? = null
@@ -45,5 +50,33 @@ internal fun ProfileAboutLine(api: Api, personId: Long = 0, conversationId: Long
         }
         if (about.isNotBlank()) Text(about, style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (refreshTelegram) {
+            val scope = rememberCoroutineScope()
+            var loading by remember { mutableStateOf(false) }
+            var failed by remember { mutableStateOf(false) }
+            TextButton(enabled = !loading, onClick = {
+                loading = true
+                failed = false
+                scope.launch {
+                    try {
+                        api.client.request<ProfileAbout>("person.profile_about.refresh", buildJsonObject {
+                            put("conversation_id", conversationId)
+                        })
+                    } catch (e: Exception) {
+                        e.rethrowCancellation()
+                        failed = true
+                    } finally {
+                        loading = false
+                    }
+                }
+            }) {
+                Text(when {
+                    loading -> "Loading Telegram bio…"
+                    failed -> "Retry Telegram bio"
+                    about.isBlank() -> "Load Telegram bio"
+                    else -> "Refresh Telegram bio"
+                })
+            }
+        }
     }
 }

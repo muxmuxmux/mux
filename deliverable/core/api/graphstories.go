@@ -29,8 +29,9 @@ const (
 // graphTelegram guards against two polls at once; when each fetch is next due lives in graph.db
 // (graph.TelegramDue), so it survives restarts.
 type graphTelegram struct {
-	mu      sync.Mutex
-	running bool
+	mu              sync.Mutex
+	running         bool
+	lastProfileRead time.Time
 }
 
 // tgMaxDownloads bounds the story files one stories fetch downloads.
@@ -183,15 +184,101 @@ func (c *Core) fetchTelegramStories(ctx context.Context, g *graph.Graph, account
 		}
 		people[s.UserID] = true
 		in = append(in, graph.TelegramStoryIn{UserID: s.UserID, AccessHash: s.AccessHash, StoryID: s.StoryID, Date: s.Date,
-			Expire: s.Expire, Caption: s.Caption, Mime: s.Mime, BlobRef: blob})
+			Expire: s.Expire, Deleted: s.Deleted, Stub: s.Stub, Caption: s.Caption, Mime: s.Mime, BlobRef: blob})
 	}
 	n.stories, n.people = len(in), len(people)
 	// Storing must not be cut short by the poll's deadline.
-	changed, ierr := g.IngestTelegramStories(c.ctx, accountID, in)
+	changed, ierr := g.IngestTelegramStories(c.ctx, accountID, in, !calls.Partial && err == nil)
 	if ierr != nil {
 		return changed, n, calls, ierr
 	}
 	return changed, n, calls, err
+}
+
+func (c *Core) loadTelegramStory(ctx context.Context, personID int64, key string) error {
+	hooks := networks.Graph
+	if hooks.TelegramLoadStory == nil {
+		return errors.New("Telegram is unavailable")
+	}
+	stories, err := c.graph.PersonStories(ctx, personID)
+	if err != nil {
+		return err
+	}
+	eligible := false
+	for _, story := range stories {
+		if story.Key == key && story.Network == "telegram" && story.Stub {
+			eligible = true
+			break
+		}
+	}
+	if !eligible {
+		return errors.New("this story is no longer available to load")
+	}
+	target, err := c.graph.SeenTargetOf(ctx, key)
+	if err != nil {
+		return err
+	}
+	if !target.Stub || target.AccessHash == 0 || target.UserID <= 0 || target.StoryID <= 0 {
+		return errors.New("this story is missing its Telegram address")
+	}
+	account, err := c.reads.GetAccount(ctx, target.AccountID)
+	if err != nil {
+		return err
+	}
+	if account == nil || account.Network != "telegram" {
+		return errors.New("the Telegram account is gone")
+	}
+	login, err := c.bridgeLogin(account)
+	if err != nil {
+		return err
+	}
+
+	release, err := c.startTelegramProfileRead(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	loadCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	item, err := hooks.TelegramLoadStory(loadCtx, login, target.UserID, target.AccessHash, target.StoryID, tgStoryMaxBytes)
+	if err != nil {
+		c.telegramFlood(c.ctx, c.graph, err, hooks)
+		return err
+	}
+	if item == nil {
+		return errors.New("Telegram did not return this story")
+	}
+	in := graph.TelegramStoryIn{UserID: item.UserID, AccessHash: item.AccessHash, StoryID: item.StoryID,
+		Date: item.Date, Expire: item.Expire, Caption: item.Caption, Mime: item.Mime, Deleted: item.Deleted}
+	if len(item.Data) > 0 {
+		in.BlobRef, err = c.blobs.Put(item.Data)
+		if err != nil {
+			return err
+		}
+	}
+	changed, err := c.graph.IngestTelegramStories(ctx, target.AccountID, []graph.TelegramStoryIn{in}, false)
+	if changed {
+		c.storiesChanged()
+	}
+	return err
+}
+
+// startTelegramProfileRead serializes a foreground profile read with the background poll.
+func (c *Core) startTelegramProfileRead(ctx context.Context) (func(), error) {
+	if c.graph == nil {
+		return nil, errors.New("Telegram profile reads are unavailable")
+	}
+	gate := &c.graphTG
+	gate.mu.Lock()
+	defer gate.mu.Unlock()
+	now := c.now()
+	if gate.running || now.Sub(gate.lastProfileRead) < 10*time.Second ||
+		now.Before(c.graph.TelegramFloodUntil(ctx)) {
+		return nil, errors.New("Telegram profile reads are temporarily paused")
+	}
+	gate.running, gate.lastProfileRead = true, now
+	return func() { gate.mu.Lock(); gate.running = false; gate.mu.Unlock() }, nil
 }
 
 // markStorySeen sends the network's seen receipt for one status or story, on the user's tap.
@@ -231,6 +318,9 @@ func (c *Core) markStorySeen(key string) error {
 		c.log.Info().Msg("Marked a WhatsApp status seen at the user's request")
 		return nil
 	case "telegram":
+		if t.Stub {
+			return errors.New("load this story before marking it seen")
+		}
 		if networks.Graph.TelegramMarkStorySeen == nil {
 			return errors.New("Telegram is not part of this build")
 		}

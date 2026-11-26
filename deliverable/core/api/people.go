@@ -408,6 +408,16 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		about, err := c.reads.ProfileAbout(ctx, p.PersonID, p.ConversationID, time.Now().UnixMilli())
 		return about, ok, err
 
+	case "person.profile_about.refresh":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		about, err := c.refreshProfileAbout(ctx, p.ConversationID)
+		return about, ok, err
+
 	case "person.get":
 		p, err := parse[mergeParams](params)
 		if err != nil {

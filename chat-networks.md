@@ -1356,6 +1356,13 @@ The listener that names the devices of Quick Share arrivals (see
 [nearby-share.md](nearby-share.md#device-names)) is the same Android service, limited today to the
 Quick Share packages; this fallback would widen it.
 
+## Telegram profile bio
+
+A Telegram direct chat can show the other person's profile bio under their name. **Load Telegram
+bio** fetches one profile through that chat's receiving account, using the peer already known to
+the connection. **Refresh Telegram bio** updates or clears the saved value. Opening the chat uses
+the stored value. The fetch shares Telegram's story loading and flood backoff limits.
+
 ## Telegram keepalive
 
 Telegram drops a connection in two ways, and both hit `most` while the phone's CPU sleeps with the

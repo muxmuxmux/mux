@@ -10,10 +10,12 @@ import (
 	"time"
 
 	telegram "go.mau.fi/mautrix-telegram/pkg/connector"
+	"go.mau.fi/mautrix-telegram/pkg/connector/ids"
 	"go.mau.fi/mautrix-telegram/pkg/gotd/telegram/downloader"
 	"go.mau.fi/mautrix-telegram/pkg/gotd/tg"
 	"go.mau.fi/mautrix-telegram/pkg/gotd/tgerr"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 )
 
 // Telegram stories and birthdays for Graph (graph.md "Telegram stories and birthdays"), through the
@@ -22,6 +24,7 @@ import (
 
 func init() {
 	Graph.TelegramStories = telegramStories
+	Graph.TelegramLoadStory = telegramLoadStory
 	Graph.TelegramBirthdays = telegramBirthdays
 	Graph.TelegramMarkStorySeen = telegramMarkStorySeen
 	Graph.FloodWait = func(err error) (time.Duration, bool) { return tgerr.AsFloodWait(err) }
@@ -56,14 +59,17 @@ func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes, m
 	hashes := map[int64]int64{}
 	var peers []tg.PeerStories
 	req := &tg.StoriesGetAllStoriesRequest{}
+	var listErr error
 	for page := 0; page < maxStoryPages; page++ {
 		calls.Lists++
 		res, err := api.StoriesGetAllStories(ctx, req)
 		if err != nil {
-			return nil, calls, err
+			calls.Partial, listErr = true, err
+			break
 		}
 		all, ok := res.(*tg.StoriesAllStories)
 		if !ok {
+			calls.Partial = true
 			break // not modified
 		}
 		for _, u := range all.Users {
@@ -72,12 +78,12 @@ func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes, m
 			}
 		}
 		peers = append(peers, all.PeerStories...)
+		calls.Partial = all.HasMore
 		if !all.HasMore || all.State == "" {
 			break
 		}
 		req = &tg.StoriesGetAllStoriesRequest{Next: true, State: all.State}
 	}
-	dl := downloader.NewDownloader()
 	var out []TelegramStory
 	for _, ps := range peers {
 		pu, ok := ps.Peer.(*tg.PeerUser)
@@ -88,6 +94,14 @@ func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes, m
 		for _, it := range ps.Stories {
 			s, ok := it.(*tg.StoryItem)
 			if !ok {
+				if deleted, ok := it.(*tg.StoryItemDeleted); ok {
+					out = append(out, TelegramStory{UserID: pu.UserID, StoryID: deleted.ID, Deleted: true})
+				} else if stub, ok := it.(*tg.StoryItemSkipped); ok {
+					out = append(out, TelegramStory{UserID: pu.UserID, AccessHash: hashes[pu.UserID], StoryID: stub.ID,
+						Date: int64(stub.Date) * 1000, Expire: int64(stub.ExpireDate) * 1000, Stub: true})
+				} else {
+					calls.Partial = true
+				}
 				continue
 			}
 			st := TelegramStory{UserID: pu.UserID, AccessHash: hashes[pu.UserID], StoryID: s.ID, Date: int64(s.Date) * 1000,
@@ -95,22 +109,63 @@ func telegramStories(ctx context.Context, login *bridgev2.UserLogin, maxBytes, m
 			loc, mime, size := storyLocation(s.Media)
 			st.Mime = mime
 			isKnown := known[fmt.Sprintf("%d:%d", pu.UserID, s.ID)]
-			if loc != nil && !isKnown && calls.Downloads < maxDownloads && (size == 0 || size <= int64(maxBytes)) && ctx.Err() == nil {
+			if listErr == nil && loc != nil && !isKnown && calls.Downloads < maxDownloads && (size == 0 || size <= int64(maxBytes)) && ctx.Err() == nil {
 				calls.Downloads++
-				var buf bytes.Buffer
-				fileCtx, cancel := context.WithTimeout(ctx, storyFileTimeout)
-				_, err := dl.Download(api, loc).Stream(fileCtx, &limitWriter{w: &buf, n: maxBytes})
-				cancel()
-				if err == nil {
-					st.Data = buf.Bytes()
-				} else if _, flood := tgerr.AsFloodWait(err); flood {
+				st.Data, err = downloadStoryMedia(ctx, api, loc, maxBytes)
+				if _, flood := tgerr.AsFloodWait(err); flood {
 					return out, calls, err
 				}
 			}
 			out = append(out, st)
 		}
 	}
-	return out, calls, nil
+	return out, calls, listErr
+}
+
+func telegramLoadStory(ctx context.Context, login *bridgev2.UserLogin, userID, hash int64, storyID, maxBytes int) (*TelegramStory, error) {
+	api, err := telegramAPI(login)
+	if err != nil {
+		return nil, err
+	}
+	res, err := api.StoriesGetStoriesByID(ctx, &tg.StoriesGetStoriesByIDRequest{
+		Peer: &tg.InputPeerUser{UserID: userID, AccessHash: hash}, ID: []int{storyID}})
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range res.Stories {
+		switch s := item.(type) {
+		case *tg.StoryItemDeleted:
+			if s.ID == storyID {
+				return &TelegramStory{UserID: userID, StoryID: storyID, Deleted: true}, nil
+			}
+		case *tg.StoryItem:
+			if s.ID != storyID {
+				continue
+			}
+			loc, mime, size := storyLocation(s.Media)
+			story := &TelegramStory{UserID: userID, AccessHash: hash, StoryID: storyID,
+				Date: int64(s.Date) * 1000, Expire: int64(s.ExpireDate) * 1000, Caption: s.Caption, Mime: mime}
+			if loc != nil && (size == 0 || size <= int64(maxBytes)) {
+				story.Data, err = downloadStoryMedia(ctx, api, loc, maxBytes)
+				if _, flood := tgerr.AsFloodWait(err); flood {
+					return nil, err
+				}
+			}
+			return story, nil
+		}
+	}
+	return nil, nil
+}
+
+func downloadStoryMedia(ctx context.Context, api *tg.Client, loc tg.InputFileLocationClass, maxBytes int) ([]byte, error) {
+	fileCtx, cancel := context.WithTimeout(ctx, storyFileTimeout)
+	defer cancel()
+	var buf bytes.Buffer
+	_, err := downloader.NewDownloader().Download(api, loc).Stream(fileCtx, &limitWriter{w: &buf, n: maxBytes})
+	if err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // storyLocation is the file of a story's photo (its largest size) or video.
@@ -192,4 +247,34 @@ func telegramMarkStorySeen(ctx context.Context, login *bridgev2.UserLogin, userI
 	_, err = api.StoriesReadStories(ctx, &tg.StoriesReadStoriesRequest{Peer: &tg.InputPeerUser{UserID: userID, AccessHash: accessHash},
 		MaxID: storyID})
 	return err
+}
+
+func telegramFetchBio(ctx context.Context, login *bridgev2.UserLogin, portalID networkid.PortalID) (string, string, error) {
+	peer, userID, _, err := ids.ParsePortalID(portalID)
+	if err != nil || peer != ids.PeerTypeUser || userID <= 0 {
+		return "", "", fmt.Errorf("this is not a Telegram person")
+	}
+	client, ok := login.Client.(*telegram.TelegramClient)
+	if !ok || client.ScopedStore == nil {
+		return "", "", fmt.Errorf("Telegram is not connected")
+	}
+	if ids.UserLoginIDToUserID(login.ID) == ids.MakeUserID(userID) {
+		return "", "", fmt.Errorf("this is your own Telegram profile")
+	}
+	hash, err := client.ScopedStore.GetAccessHash(ctx, peer, userID)
+	if err != nil {
+		return "", "", err
+	}
+	api, err := telegramAPI(login)
+	if err != nil {
+		return "", "", err
+	}
+	res, err := api.UsersGetFullUser(ctx, &tg.InputUser{UserID: userID, AccessHash: hash})
+	if err != nil {
+		return "", "", err
+	}
+	if res.FullUser.ID != userID {
+		return "", "", fmt.Errorf("Telegram returned a different profile")
+	}
+	return string(ids.MakeUserID(userID)), res.FullUser.About, nil
 }

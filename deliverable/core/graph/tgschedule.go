@@ -107,8 +107,8 @@ func (g *Graph) KnownTelegramStories(ctx context.Context, account string) map[st
 	if err != nil {
 		return out
 	}
-	rows, err := db.QueryContext(ctx, `SELECT source_ref FROM g_observation WHERE source = ? AND source_ref LIKE ?`,
-		SourceTGStories, "tg:"+account+":%")
+	rows, err := db.QueryContext(ctx, `SELECT source_ref FROM g_observation WHERE source = ? AND account_id = ?
+   AND COALESCE(json_extract(raw, '$.blob'), '') <> ''`, SourceTGStories, account)
 	if err != nil {
 		return out
 	}

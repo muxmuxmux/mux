@@ -37,7 +37,7 @@ func TestStoriesAndStatuses(t *testing.T) {
 		{UserID: 42, AccessHash: 7, StoryID: 5, Date: f.now.Add(-30 * time.Minute).UnixMilli(), Expire: f.now.Add(10 * time.Hour).UnixMilli(),
 			Caption: "Lisbon!", Mime: "video/mp4", BlobRef: "vid1"},
 		{UserID: 42, StoryID: 4, Date: f.now.Add(-25 * time.Hour).UnixMilli(), Expire: f.now.Add(-time.Hour).UnixMilli(), Mime: "image/jpeg", BlobRef: "x"},
-	}); err != nil {
+	}, true); err != nil {
 		t.Fatal(err)
 	}
 	st, err := f.g.PersonStories(f.ctx, ana)
@@ -79,7 +79,7 @@ func TestStoriesAndStatuses(t *testing.T) {
 		t.Fatalf("wa target %+v", wa)
 	}
 	// The next poll without the story drops it.
-	_, _ = f.g.IngestTelegramStories(f.ctx, "telegram:1", nil)
+	_, _ = f.g.IngestTelegramStories(f.ctx, "telegram:1", nil, true)
 	if st, _ = f.g.PersonStories(f.ctx, ana); len(st) != 2 {
 		t.Fatalf("after poll %+v", st)
 	}
@@ -103,6 +103,87 @@ func TestStoriesAndStatuses(t *testing.T) {
 	_ = f.g.SetSourceOn(f.ctx, SourceStatus, false)
 	if st, _ = f.g.PersonStories(f.ctx, ana); len(st) != 0 {
 		t.Fatal("statuses while the source is off")
+	}
+}
+
+func TestTelegramPartialStoryPollPreservesOmittedStories(t *testing.T) {
+	f := newFixture(t)
+	personID := f.person("Alice", "engaged", "telegram/42")
+	f.on()
+	const account = "telegram:fixture"
+	first := TelegramStoryIn{UserID: 42, AccessHash: 7, StoryID: 1, Date: f.now.Add(-time.Hour).UnixMilli(),
+		Expire: f.now.Add(time.Hour).UnixMilli(), Caption: "First", Mime: "image/jpeg", BlobRef: "fixture-photo"}
+	second := first
+	second.StoryID, second.Caption, second.BlobRef = 2, "Second", ""
+	ingest := func(stories []TelegramStoryIn, complete bool) {
+		t.Helper()
+		if _, err := f.g.IngestTelegramStories(f.ctx, account, stories, complete); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ingest([]TelegramStoryIn{first, second}, true)
+	known := f.g.KnownTelegramStories(f.ctx, account)
+	if !known["42:1"] || known["42:2"] {
+		t.Fatalf("media retry state = %v", known)
+	}
+	first.Caption, first.BlobRef = "Edited", ""
+	ingest([]TelegramStoryIn{first}, false)
+	rows, err := f.g.PersonStories(f.ctx, personID)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("partial poll removed or duplicated stories: %+v %v", rows, err)
+	}
+	for _, row := range rows {
+		if strings.HasSuffix(row.Key, ":1") && (row.Text != "Edited" || row.BlobRef != "fixture-photo") {
+			t.Fatalf("edit lost caption or cached media: %+v", row)
+		}
+	}
+	second.Deleted = true
+	ingest([]TelegramStoryIn{second}, false)
+	rows, err = f.g.PersonStories(f.ctx, personID)
+	if err != nil || len(rows) != 1 || !strings.HasSuffix(rows[0].Key, ":1") {
+		t.Fatalf("tombstone failed or removed another story: %+v %v", rows, err)
+	}
+	f.now = f.now.Add(time.Hour)
+	ingest(nil, false)
+	if cached := f.g.KnownTelegramStories(f.ctx, account); len(cached) != 0 {
+		t.Fatalf("partial poll kept expired data: %v", cached)
+	}
+}
+
+func TestTelegramStoryStubRetainsFullStoryAfterHydration(t *testing.T) {
+	f := newFixture(t)
+	personID := f.person("Alice", "engaged", "telegram/42")
+	f.on()
+	const account = "telegram:fixture"
+	stub := TelegramStoryIn{UserID: 42, AccessHash: 7, StoryID: 8, Stub: true,
+		Date: f.now.Add(-time.Hour).UnixMilli(), Expire: f.now.Add(time.Hour).UnixMilli()}
+	ingest := func(item TelegramStoryIn) Story {
+		t.Helper()
+		if _, err := f.g.IngestTelegramStories(f.ctx, account, []TelegramStoryIn{item}, false); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := f.g.PersonStories(f.ctx, personID)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("story lookup: %+v %v", rows, err)
+		}
+		return rows[0]
+	}
+	pending := ingest(stub)
+	if !pending.Stub || pending.CanMarkSeen || pending.BlobRef != "" {
+		t.Fatalf("stub offered a read receipt or media: %+v", pending)
+	}
+	target, err := f.g.SeenTargetOf(f.ctx, pending.Key)
+	if err != nil || !target.Stub || target.UserID != 42 || target.StoryID != 8 || target.AccountID != account {
+		t.Fatalf("stub target: %+v %v", target, err)
+	}
+	full := stub
+	full.Stub, full.Caption, full.Mime, full.BlobRef = false, "Fictional photo", "image/jpeg", "fixture-media"
+	hydrated := ingest(full)
+	if hydrated.Key != pending.Key || hydrated.Stub || !hydrated.CanMarkSeen || hydrated.BlobRef != full.BlobRef {
+		t.Fatalf("bad hydration: %+v", hydrated)
+	}
+	if again := ingest(stub); again != hydrated {
+		t.Fatalf("a later stub erased hydrated content: %+v", again)
 	}
 }
 

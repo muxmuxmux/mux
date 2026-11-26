@@ -20,6 +20,8 @@ type TelegramStory struct {
 	StoryID    int
 	Date       int64 // ms
 	Expire     int64 // ms
+	Deleted    bool
+	Stub       bool
 	Caption    string
 	Mime       string
 	// Data is the photo or video, empty when it was too large or failed to download.
@@ -28,8 +30,9 @@ type TelegramStory struct {
 
 // TelegramCalls counts the requests one fetch made, for its log line.
 type TelegramCalls struct {
-	Lists     int // stories.getAllStories pages
-	Downloads int // story files downloaded (each a few upload.getFile chunks)
+	Partial   bool // incomplete coverage, including skipped story IDs
+	Lists     int  // stories.getAllStories pages
+	Downloads int  // story files downloaded (each a few upload.getFile chunks)
 }
 
 // TelegramBirthday is one contact's birthday as Telegram shares it.
@@ -45,7 +48,8 @@ type GraphHooks struct {
 	// TelegramStories lists the contacts' active stories with stories.getAllStories (a few pages at
 	// most, no per-contact calls) and downloads the media of at most maxDownloads stories not
 	// [known] ("<user>:<story>"), up to maxBytes each.
-	TelegramStories func(ctx context.Context, login *bridgev2.UserLogin, maxBytes, maxDownloads int, known map[string]bool) ([]TelegramStory, TelegramCalls, error)
+	TelegramStories   func(ctx context.Context, login *bridgev2.UserLogin, maxBytes, maxDownloads int, known map[string]bool) ([]TelegramStory, TelegramCalls, error)
+	TelegramLoadStory func(context.Context, *bridgev2.UserLogin, int64, int64, int, int) (*TelegramStory, error)
 	// TelegramBirthdays lists the contacts' birthdays near today.
 	TelegramBirthdays func(ctx context.Context, login *bridgev2.UserLogin) ([]TelegramBirthday, error)
 	// TelegramMarkStorySeen marks a user's stories seen up to storyID (only on the user's tap).
