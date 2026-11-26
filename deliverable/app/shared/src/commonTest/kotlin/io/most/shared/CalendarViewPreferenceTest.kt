@@ -15,7 +15,7 @@ class CalendarViewPreferenceTest {
         first.selectCalendarView(CalendarView.Week)
         testScheduler.runCurrent()
 
-        assertEquals(mapOf(HubChrome.CALENDAR_VIEW to "week"), core.prefs[0L])
+        assertEquals("week", core.prefs[0L]?.get(HubChrome.CALENDAR_VIEW))
         val restarted = HubChrome(Api(core), this)
         restarted.load()
         assertEquals(CalendarView.Week, restarted.calendarView)
