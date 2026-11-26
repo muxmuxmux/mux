@@ -20,19 +20,26 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +48,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -192,22 +200,44 @@ private fun CalendarWeekLabels() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CalendarDatePicker(
     displayedMonth: Long, day: Long, today: Long, zone: String, events: List<CalendarOccurrence>,
     calendars: Map<String, WorkspaceCalendar>,
     onMonth: (Long) -> Unit, onChoose: (Long) -> Unit, onDismiss: () -> Unit,
 ) {
-    val month = calendarDateParts(displayedMonth).month
+    val displayed = calendarDateParts(displayedMonth)
+    val month = displayed.month
     val dates = calendarViewDates(CalendarView.Month, displayedMonth)
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Choose date") },
+    var choosingYear by remember { mutableStateOf(false) }
+    val goBack = { if (choosingYear) choosingYear = false else onDismiss() }
+    AlertDialog(onDismissRequest = goBack, title = { Text(if (choosingYear) "Choose year" else "Choose date") },
         text = {
             Column {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    CalendarArrow(false, "Previous month") { onMonth(calendarShiftMonth(displayedMonth, -1)) }
-                    Text(calendarMonthHeading(displayedMonth), modifier = Modifier.weight(1f),
+                    if (!choosingYear) CalendarArrow(false, "Previous month") { onMonth(calendarShiftMonth(displayedMonth, -1)) }
+                    Text(CalendarMonths[month - 1], modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    CalendarArrow(true, "Next month") { onMonth(calendarShiftMonth(displayedMonth, 1)) }
+                    TextButton(
+                        onClick = { choosingYear = !choosingYear },
+                        modifier = Modifier.semantics {
+                            contentDescription = if (choosingYear) "Show days for ${displayed.year}"
+                                else "Choose year, ${displayed.year}"
+                        },
+                    ) {
+                        Text(displayed.year.toString())
+                        Icon(Glyphs.ArrowDown, contentDescription = null, modifier = Modifier.padding(start = 4.dp).size(14.dp))
+                    }
+                    if (!choosingYear) CalendarArrow(true, "Next month") { onMonth(calendarShiftMonth(displayedMonth, 1)) }
+                }
+                if (choosingYear) {
+                    val years = DatePickerDefaults.YearRange
+                    CalendarYears(displayed.year, years) { year ->
+                        onMonth(calendarMonthInYear(displayedMonth, year))
+                        choosingYear = false
+                    }
+                    return@Column
                 }
                 CalendarWeekLabels()
                 for (week in dates step 7) {
@@ -240,8 +270,24 @@ internal fun CalendarDatePicker(
             }
         },
         confirmButton = { TextButton(onClick = { onChoose(today) }) { Text("Today") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = { TextButton(onClick = goBack) { Text(if (choosingYear) "Back" else "Close") } },
     )
+}
+
+@Composable
+private fun CalendarYears(selectedYear: Int, years: IntRange, onSelect: (Int) -> Unit) {
+    val first = (selectedYear - years.first - 2).coerceIn(0, (years.count() - 1).coerceAtLeast(0))
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp), state = rememberLazyListState(first)) {
+        items(years.count(), key = { years.first + it }) { index ->
+            val year = years.first + index
+            TextButton(
+                onClick = { onSelect(year) },
+                modifier = Modifier.fillMaxWidth().semantics { selected = year == selectedYear },
+            ) {
+                Text(year.toString(), fontWeight = if (year == selectedYear) FontWeight.Bold else FontWeight.Normal)
+            }
+        }
+    }
 }
 
 @Composable

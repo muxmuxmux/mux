@@ -37,7 +37,8 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 ### Calendar view
 
 - Choose **Schedule**, **Day**, **3 days**, **Week** or **Month**. Tap the date heading to jump to a
-  date. The month picker marks dates with events. A floating bar at the bottom centre groups
+  date. Tap the year in the month picker to jump to that month in a different year. Choose a
+  day to apply the jump. The month picker marks dates with events. A floating bar at the bottom centre groups
   **Previous**, **Today** and **Next**. The arrows move by the current view's period.
   Calendar opens in the last view used on this device, across profiles and app restarts.
   Schedule is the default.

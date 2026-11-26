@@ -111,6 +111,17 @@ internal fun calendarShiftMonth(day: Long, direction: Int): Long =
     if (direction < 0) calendarMonthStart(calendarMonthStart(day) - 1)
     else calendarMonthStart(calendarMonthStart(day) + 32)
 
+internal fun calendarMonthInYear(displayedMonth: Long, year: Int): Long {
+    val month = calendarDateParts(displayedMonth).month
+    fun daysBeforeYear(year: Int): Long {
+        val previous = year - 1L
+        return 365 * previous + previous / 4 - previous / 100 + previous / 400
+    }
+    var first = daysBeforeYear(year) - daysBeforeYear(1970)
+    repeat(month - 1) { first = calendarShiftMonth(first, 1) }
+    return first
+}
+
 internal fun calendarNavigationDay(view: CalendarView, day: Long, direction: Int): Long = when (view) {
     CalendarView.Schedule -> day + 28 * direction
     CalendarView.Day -> day + direction

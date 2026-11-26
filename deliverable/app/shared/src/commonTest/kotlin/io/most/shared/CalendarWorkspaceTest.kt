@@ -80,4 +80,14 @@ class CalendarWorkspaceTest {
         assertEquals(1, calendarDateParts(nextMonth).day)
     }
 
+
+    @Test
+    fun yearJumpKeepsTheDisplayedMonthFromALeapDay() {
+        val leapDay = calendarDay(1_709_164_800_000L, "UTC") // Feb 29, 2024
+        val earlier = calendarDateParts(calendarMonthInYear(leapDay, 2020))
+        val later = calendarDateParts(calendarMonthInYear(leapDay, 2027))
+        assertEquals(listOf(2020, 2, 1), listOf(earlier.year, earlier.month, earlier.day))
+        assertEquals(listOf(2027, 2, 1), listOf(later.year, later.month, later.day))
+    }
+
 }
