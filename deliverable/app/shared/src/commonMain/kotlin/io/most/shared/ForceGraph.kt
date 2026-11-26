@@ -333,6 +333,8 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
         collide(if (alpha <= AlphaMin && held < 0) 12 else 1)
     }
 
+    private val collisionGrid by lazy { CollisionGrid(n) }
+
     /** Pushes apart faces closer than their radii plus the padding, [passes] times, with a grid of cells. */
     fun collide(passes: Int) {
         if (n < 2) return
@@ -341,17 +343,22 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
         for (i in 0 until n) maxR = max(maxR, radiusOf(i))
         val cell = 2 * maxR + pad
         repeat(passes) {
-            val grid = HashMap<Long, MutableList<Int>>(n)
-            fun key(cx: Int, cy: Int) = (cx.toLong() shl 32) xor (cy.toLong() and 0xffffffffL)
-            for (i in 0 until n) grid.getOrPut(key(kotlin.math.floor(x[i] / cell).toInt(), kotlin.math.floor(y[i] / cell).toInt())) { ArrayList(4) }.add(i)
+            val grid = collisionGrid
+            grid.clear()
+            // Prepend in reverse so candidates are visited in ascending node order.
+            for (i in n - 1 downTo 0) {
+                grid.add(i, kotlin.math.floor(x[i] / cell).toInt(), kotlin.math.floor(y[i] / cell).toInt())
+            }
             var moved = false
             for (i in 0 until n) {
                 val cx = kotlin.math.floor(x[i] / cell).toInt()
                 val cy = kotlin.math.floor(y[i] / cell).toInt()
                 val ri = radiusOf(i)
                 for (ox in -1..1) for (oy in -1..1) {
-                    val list = grid[key(cx + ox, cy + oy)] ?: continue
-                    for (j in list) {
+                    var candidate = grid.first(cx + ox, cy + oy)
+                    while (candidate >= 0) {
+                        val j = candidate
+                        candidate = grid.next[j]
                         if (j <= i) continue
                         var dx = x[j] - x[i]
                         var dy = y[j] - y[i]
@@ -589,6 +596,35 @@ class QuadTree(private val px: FloatArray, private val py: FloatArray) {
 }
 
 /** The colours circles are drawn in; the same circle is always the same colour. */
+/** Reusable spatial buckets with at most one occupied slot per node. */
+private class CollisionGrid(nodes: Int) {
+    // Round twice the node count up to a power of two for masked probing below half load.
+    private val capacity = 1 shl (Int.SIZE_BITS - (nodes * 2 - 1).countLeadingZeroBits())
+    private val xs = IntArray(capacity)
+    private val ys = IntArray(capacity)
+    private val heads = IntArray(capacity)
+    val next = IntArray(nodes)
+
+    fun clear() = heads.fill(-1)
+
+    fun add(node: Int, x: Int, y: Int) {
+        val i = slot(x, y)
+        xs[i] = x
+        ys[i] = y
+        next[node] = heads[i]
+        heads[i] = node
+    }
+
+    fun first(x: Int, y: Int): Int = heads[slot(x, y)]
+
+    private fun slot(x: Int, y: Int): Int {
+        val mask = capacity - 1
+        var i = ((x * 73856093) xor (y * 19349663)) and mask
+        while (heads[i] >= 0 && (xs[i] != x || ys[i] != y)) i = (i + 1) and mask
+        return i
+    }
+}
+
 private val GroupColours = listOf(
     Color(0xFF1E88E5), Color(0xFFE53935), Color(0xFF43A047), Color(0xFFFB8C00), Color(0xFF8E24AA),
     Color(0xFF00ACC1), Color(0xFFD81B60), Color(0xFF7CB342), Color(0xFF5E35B1), Color(0xFF6D4C41),

@@ -36,7 +36,7 @@ data class NetworkFilters(
     val wantsUnlinked: Boolean get() = minStrength == 0
 
     companion object {
-        const val DefaultMaxPeople = 300
+        const val DefaultMaxPeople = 1000
         const val MinSpacing = 0.5f
         const val MaxSpacing = 2.5f
     }
