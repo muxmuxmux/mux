@@ -75,6 +75,26 @@ func TestCalendarGroupInviteCandidatesKeepsExactSeatsAndScopesRoutes(t *testing.
 		t.Fatal(err)
 	}
 
+	charlie := broadcastPerson(t, c, "Charlie Fixture", "fixture-charlie", false)
+	join(groupRoom, "16135550106", "Charlie", event.MembershipJoin, false)
+	addAddress := func(personID int64, network, native, address string) {
+		t.Helper()
+		identity, _, err := c.Store.EnsureIdentity(c.ctx, network, native, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Store.AddIdentityKey(c.ctx, identity, "email", address); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Store.DB.ExecContext(c.ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, personID, identity); err != nil {
+			t.Fatal(err)
+		}
+	}
+	addAddress(charlie, "whatsapp", "16135550106", "unverified@example.com")
+	addAddress(charlie, "emailsig", "signature-fixture", "signature@example.com")
+	addAddress(charlie, "androidcontacts", "device/charlie", "charlie@example.com")
+	addAddress(person, "maccontacts", "device/ambiguous", "ambiguous@example.com")
+
 	lookup := func(profile string) calendarGroupInviteCandidates {
 		t.Helper()
 		var got calendarGroupInviteCandidates
@@ -90,13 +110,19 @@ func TestCalendarGroupInviteCandidatesKeepsExactSeatsAndScopesRoutes(t *testing.
 		return got
 	}
 	got := lookup(store.EverythingProfile)
-	if !got.Incomplete || got.UnresolvedCount != 2 || len(got.Members) != 2 {
+	if !got.Incomplete || got.UnresolvedCount != 2 || len(got.Members) != 3 {
 		t.Fatalf("unexpected roster: %+v", got)
 	}
 	alice, bob := got.Members[0], got.Members[1]
 	if alice.Name != "Alice" || alice.Avatar != "mxc://most.local/private-fixture" || bob.Name != "Bob" || alice.PersonID != bob.PersonID || alice.Key == bob.Key ||
 		len(alice.Routes) != 1 || alice.Routes[0].ConversationID != dm || len(bob.Routes) != 0 {
 		t.Fatalf("routes were not bound to exact seats: %+v", got.Members)
+	}
+
+	contact := got.Members[2]
+	if contact.Name != "Charlie" || len(contact.Emails) != 1 || contact.Emails[0] != "charlie@example.com" ||
+		len(contact.Routes) != 0 || len(alice.Emails) != 0 || len(bob.Emails) != 0 {
+		t.Fatalf("unexpected device contact address choices: %+v", got.Members)
 	}
 
 	var work store.Profile
@@ -109,14 +135,15 @@ func TestCalendarGroupInviteCandidatesKeepsExactSeatsAndScopesRoutes(t *testing.
 	}
 	call(t, c, "profiles.set_account", map[string]any{"profile_id": work.ID, "account_id": "whatsapp:1", "member": true})
 	call(t, c, "profiles.assign", map[string]any{"thread_id": store.PersonThreadID(person), "profile_id": store.GlobalProfile})
+	call(t, c, "profiles.assign", map[string]any{"thread_id": store.PersonThreadID(charlie), "profile_id": store.GlobalProfile})
 	got = lookup(work.ID)
 	raw := call(t, c, "calendar.group_invite_candidates", calendarGroupInviteParams{GroupID: group, ProfileID: work.ID})
-	for _, hidden := range []string{"Alice", "Bob", "mxc://most.local/private-fixture", alice.Key, bob.Key} {
+	for _, hidden := range []string{"Alice", "Bob", "Charlie", "charlie@example.com", "mxc://most.local/private-fixture", alice.Key, bob.Key} {
 		if bytes.Contains(raw, []byte(hidden)) {
 			t.Fatal("serialized roster exposed out-of-scope member details")
 		}
 	}
-	if len(got.Members) != 0 || !got.Incomplete || got.UnresolvedCount != 3 {
+	if len(got.Members) != 0 || !got.Incomplete || got.UnresolvedCount != 4 {
 		t.Fatalf("out-of-scope DM was offered: %+v", got)
 	}
 
