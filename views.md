@@ -1745,7 +1745,12 @@ user taps an action.
   conversation. The menu follows the network's connection: what the chat supports is read again
   when an account connects or disconnects.
 - **Delete for everyone** (own messages, within the network's time limit) asks for confirmation,
-  then deletes the message on the network.
+  then deletes the message on the network. A confirmed deletion shows **Message deleted**.
+  When **Settings → Privacy & security → Keep deleted messages** is on (the default), a supported
+  delete for everyone can preserve previously available text and in-app media previews on this device.
+  **Show deleted message** on the tombstone opens that content deliberately in the conversation.
+  Turning the setting off stops keeping new deletions and hides earlier kept content. Turning it on
+  again can show earlier kept content. The setting applies as each deletion arrives.
 - **Copy** copies the message text.
 - **Forward…** opens a list of recent conversations; tapping one sends a copy of the message there.
 - **Delete for me** asks for confirmation, then removes the message from this device only.

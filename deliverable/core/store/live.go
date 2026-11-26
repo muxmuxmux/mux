@@ -143,11 +143,12 @@ func (s *Store) SetLiveLocation(ctx context.Context, target string, u LiveLocati
 	_, err = s.DB.ExecContext(ctx, `
 		INSERT INTO most_item (account_id, conversation_id, kind, native_id, event_type, from_me, ts,
 			summary, payload, relates_to, relation_type)
-		VALUES (?, ?, 'message', ?, 'm.room.message', ?, ?, '', ?, ?, ?)
+		SELECT ?, ?, 'message', ?, 'm.room.message', ?, ?, '', ?, ?, ?
+		WHERE NOT EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to = ? AND d.conversation_id = ? AND `+confirmedRedaction+`)
 		ON CONFLICT (native_id) DO UPDATE SET ts = excluded.ts,
 			payload = json_patch(CAST(most_item.payload AS TEXT), excluded.payload)
 		WHERE excluded.ts >= most_item.ts`,
-		it.AccountID, it.ConversationID, "most.live:"+target, it.FromMe, u.UpdatedTS, string(payload), target, RelationLive)
+		it.AccountID, it.ConversationID, "most.live:"+target, it.FromMe, u.UpdatedTS, string(payload), target, RelationLive, target, it.ConversationID)
 	if err != nil {
 		return nil, err
 	}

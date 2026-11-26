@@ -64,6 +64,7 @@ data class Item(
     /** How many times the user edited the message, for networks that limit edits. */
     val editCount: Int = 0,
     val redacted: Boolean = false,
+    val hasDeletedContent: Boolean = false,
     val reactions: List<Reaction> = emptyList(),
     val reply: ReplyPreview? = null,
     /** Where a gathered item comes from, in a tracking chat or trip (tracking.md "What is in a chat"). */

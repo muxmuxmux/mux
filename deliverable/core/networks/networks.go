@@ -170,6 +170,8 @@ type Network struct {
 	// Requests accepts by joining and declines by leaving, such as a Google Chat space invitation
 	// (requests.md). The network must bridge the user's leave (AdjustBridge) for Decline to reach it.
 	InvitesAsRequests bool
+	// CanKeepRevokedContent checks bridge-native metadata before keeping a confirmed revoke.
+	CanKeepRevokedContent func(metadata any) bool
 	// Caps is the network's row in the capabilities table (capabilities.go, networks.md),
 	// attached by register.
 	Caps Capabilities

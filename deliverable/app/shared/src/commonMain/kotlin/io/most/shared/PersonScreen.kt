@@ -367,7 +367,8 @@ fun PersonScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = {}),
-                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource)
+                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource,
+                                canRevealDeleted = true)
                         } else if (item.kind == "email") {
                             // Reply and Reply all put the composer in email reply mode (views.md).
                             CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {

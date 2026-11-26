@@ -205,8 +205,9 @@ func (c *Core) mayFetchLinkPreviews(conv *store.Conversation, mode ReceiptMode) 
 	return on && mode == ModeNormal && !bitchatConversation(conv)
 }
 
-// privacyView is the receipt policy as the UI reads it.
+// privacyView is the privacy configuration as the UI reads it.
 func (c *Core) privacyView() map[string]any {
+	keepDeleted, _ := c.Store.KeepDeletedMessages(c.ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	chosen := c.settings.ReceiptMode
@@ -221,7 +222,8 @@ func (c *Core) privacyView() map[string]any {
 		"incognito": c.settings.Incognito, "receipt_mode": chosen, "send_typing": !c.settings.TypingOff,
 		"network_receipt_modes": nets, "receipt_banner": !c.settings.HideReceiptBanner,
 		"link_previews": c.settings.FetchLinkPreviews,
-		"otp_codes": !c.settings.OTPOff, "otp_auto_copy": c.settings.OTPAutoCopy,
+		"otp_codes":     !c.settings.OTPOff, "otp_auto_copy": c.settings.OTPAutoCopy,
+		"keep_deleted_messages": keepDeleted,
 	}
 }
 
@@ -280,6 +282,11 @@ func (c *Core) setPrivacy(p privacyParams) error {
 	if err != nil {
 		return err
 	}
+	if p.KeepDeletedMessages != nil {
+		if err = c.Store.SetKeepDeletedMessages(c.ctx, *p.KeepDeletedMessages); err != nil {
+			return err
+		}
+	}
 	c.publish(map[string]any{"type": "settings.changed", "settings": c.settingsView()})
 	return nil
 }
@@ -292,6 +299,7 @@ type privacyParams struct {
 	LinkPreviews        *bool             `json:"link_previews"`
 	OTPCodes            *bool             `json:"otp_codes"`
 	OTPAutoCopy         *bool             `json:"otp_auto_copy"`
+	KeepDeletedMessages *bool             `json:"keep_deleted_messages"`
 	NetworkReceiptModes map[string]string `json:"network_receipt_modes"`
 }
 
