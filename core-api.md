@@ -100,6 +100,20 @@ It also offers the actions the hub, person view and merge screens need:
   person's shared groups, and the person's All activity timeline
 - reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with
   whether it can be used and why not, and each identity's provenance
+- person Map focus: `graph.map.person` takes `person_id` and an optional bounded
+  `photo_limit`. It returns the person, their mapped places with the current home first, a
+  bounded set of linked geotagged photo previews, and `photo_total` and `photo_bounds` for all
+  of that person's eligible photos. Each place has a stable opaque ID, its evidence, certainty
+  tier and actual precision. A street point is included only while it is supported by a
+  currently allowed exact address lookup. Exact places also include their coarser point. Photo
+  points retain the photo index's rounded precision, the original photo reference and source,
+  and any available date or local asset. An unmatched photo has no local asset URL. The viewer
+  checks whether the asset can be read. A photo bound
+  with west greater than east crosses the antimeridian. The focused interactive map uses the
+  existing viewport and photo viewer requests for the same person. `graph.map.search_people`
+  takes `query` and optional `limit`; it searches known Map people locally by name or linked
+  identity, and includes people with linked geotagged photos and no home. These queries do not
+  geocode, contact providers, or download media.
 - contact directories (see [directory.md](directory.md)): the People directory list (filtered by
   network, account, origin and tier, paged), each account's directory status and mode, setting the
   mode, a profile refresh, removing an account's synced contacts, and importing an export file

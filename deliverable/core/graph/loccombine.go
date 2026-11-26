@@ -138,6 +138,7 @@ func applyChoice(personID int64, auto *PersonLocation, ch *locationChoice) *Pers
 		return auto
 	}
 	place, precision, evidence, kind, source := ch.Place, ch.Precision, ch.Evidence, LocUser, "user"
+	key := ch.Key
 	if auto != nil {
 		for _, c := range auto.Candidates {
 			if c.Key == ch.Key {
@@ -148,15 +149,33 @@ func applyChoice(personID int64, auto *PersonLocation, ch *locationChoice) *Pers
 	if precision == "" {
 		return auto
 	}
+	// A saved choice is still the user's home, but a street point is allowed only while
+	// a current contact-card candidate has that geocode. Its city remains available.
+	if precision == PrecisionExact && kind != LocCard {
+		precision = coarsePrecision(place)
+		place.ExactLat, place.ExactLon = 0, 0
+		key = candidateKey(LocUser, precision, place)
+	}
 	if evidence == "" {
 		evidence = "You chose it"
 	}
-	out := &PersonLocation{PersonID: personID, Place: place, Precision: precision, Certainty: 1, Tier: TierCertain, Key: ch.Key,
+	out := &PersonLocation{PersonID: personID, Place: place, Precision: precision, Certainty: 1, Tier: TierCertain, Key: key,
 		Kind: kind, Source: source, Evidence: evidence, Chosen: true, Automatic: auto}
 	if auto != nil {
 		out.Candidates = auto.Candidates
 	}
 	return out
+}
+
+func coarsePrecision(p LocationPlace) string {
+	switch {
+	case p.City != "":
+		return PrecisionCity
+	case p.Region != "":
+		return PrecisionRegion
+	default:
+		return PrecisionCountry
+	}
 }
 
 // locationChoices replays the location ops: the newest choice per identity.

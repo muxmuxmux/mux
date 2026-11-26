@@ -214,7 +214,9 @@ func (g *Graph) SetSourceOn(ctx context.Context, id string, on bool) error {
 				return err
 			}
 		}
-		defer g.gen.Add(1) // the map moves people between their city and their address
+	}
+	if id == SourceGeocode || id == SourceContacts {
+		defer g.gen.Add(1) // invalidate stored map points when their address source changes
 	}
 	return metaSet(ctx, db, "source/"+id, v)
 }

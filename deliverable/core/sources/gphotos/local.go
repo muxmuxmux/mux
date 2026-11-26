@@ -221,11 +221,7 @@ func PersonPhotos(ctx context.Context, st *store.Store, personID int64, limit in
 // Map"), newest first: everyone's, or one person's, optionally from a time on. Their point is the
 // coarse location (a tenth of a degree), never a precise one.
 func MapPhotos(ctx context.Context, st *store.Store, personID int64, since int64, limit int) ([]PersonPhoto, int, error) {
-	where, args := `p.lat1 IS NOT NULL AND p.taken_ts >= ?`, []any{since}
-	if personID != 0 {
-		where += ` AND p.id IN (` + personPhotosQuery + `)`
-		args = append(args, personID)
-	}
+	where, args := googleMapFilter(personID, since)
 	list, total, err := photosWhere(ctx, st, where, args, limit)
 	if err != nil {
 		return nil, 0, err
