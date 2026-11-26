@@ -41,12 +41,13 @@ type blastActionParams struct {
 }
 
 type blastGroup struct {
-	ID      int64                        `json:"id"`
-	Name    string                       `json:"name"`
-	Members []*broadcastPreviewRecipient `json:"members"`
-	Unseen  int                          `json:"unseen"`
-	LastTS  int64                        `json:"last_ts"`
-	Preview string                       `json:"preview,omitempty"`
+	ID            int64                        `json:"id"`
+	Name          string                       `json:"name"`
+	Members       []*broadcastPreviewRecipient `json:"members"`
+	AvatarMembers []store.AvatarMember         `json:"avatar_members,omitempty"`
+	Unseen        int                          `json:"unseen"`
+	LastTS        int64                        `json:"last_ts"`
+	Preview       string                       `json:"preview,omitempty"`
 }
 
 type blastPreview struct {
@@ -287,7 +288,11 @@ func (c *Core) blastMemberRows(group *store.BlastGroup, channels map[string]int6
 func (c *Core) describeBlastGroup(group *store.BlastGroup, members bool) (*blastGroup, error) {
 	result := &blastGroup{ID: group.ID, Name: group.Name, LastTS: group.CreatedTS, Members: []*broadcastPreviewRecipient{}}
 	if members {
-		var err error
+		audiences, err := c.Store.BlastAvatarMembers(c.ctx, group.ID)
+		if err != nil {
+			return nil, err
+		}
+		result.AvatarMembers = audiences[group.ID]
 		result.Members, _, err = c.blastMemberRows(group, nil)
 		if err != nil {
 			return nil, err
@@ -325,12 +330,17 @@ func (c *Core) listBlasts() ([]*blastGroup, error) {
 	if err != nil {
 		return nil, err
 	}
+	audiences, err := c.Store.BlastAvatarMembers(c.ctx, 0)
+	if err != nil {
+		return nil, err
+	}
 	result := make([]*blastGroup, 0, len(groups))
 	for _, group := range groups {
 		row, err := c.describeBlastGroup(group, false)
 		if err != nil {
 			return nil, err
 		}
+		row.AvatarMembers = audiences[group.ID]
 		result = append(result, row)
 	}
 	sort.SliceStable(result, func(i, j int) bool { return result[i].LastTS > result[j].LastTS })

@@ -51,6 +51,7 @@ data class Thread(
     val spaces: List<ThreadSpace> = emptyList(),
     /** A tracking chat's type ("deliveries", "flights", …, "trips"), for the rail's Deliveries and Travel groups. */
     val trackingType: String = "",
+    val avatarMembers: List<AvatarMember> = emptyList(),
 )
 
 /** A call item's direction ("incoming" or "outgoing"), state, type and duration, for a hub row's preview. */
@@ -172,7 +173,13 @@ data class PersonDetail(
  * blob, or a pinned sender logo or initials ([logo] "bimi", "favicon" or "initials").
  */
 @Serializable
-data class PhotoChoice(val identity: String = "", val conversation: String = "", val blob: String = "", val logo: String = "")
+data class PhotoChoice(
+    val identity: String = "",
+    val conversation: String = "",
+    val blob: String = "",
+    val logo: String = "",
+    val members: Boolean = false,
+)
 
 /**
  * Sets a person's photo: an identity's picture ([identity] "network/native"), an own image file
@@ -188,11 +195,12 @@ suspend fun Api.setPersonPhoto(personId: Long, identity: String = "", path: Stri
 }
 
 /** Sets a group's photo: a conversation's picture by native ID, an own image file, or Automatic. */
-suspend fun Api.setGroupPhoto(conversationId: Long, conversation: String = "", path: String = "") {
+suspend fun Api.setGroupPhoto(conversationId: Long, conversation: String = "", path: String = "", members: Boolean = false) {
     client.call("group.set_photo", buildJsonObject {
         put("conversation_id", conversationId)
         if (conversation.isNotBlank()) put("conversation", conversation)
         if (path.isNotBlank()) put("path", path)
+        if (members) put("members", true)
     })
 }
 

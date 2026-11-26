@@ -1541,6 +1541,13 @@ while the app runs. A section with nothing to show is not there at all.
 [people.md](people.md#person-name-and-picture)). It opens from the picture on the contact profile,
 and from the picture on a group's profile for that group.
 
+A group uses its existing group picture in **Automatic**, falling back to a circular
+collage of known current members. Its picker also offers **Members**, even when the group has a
+picture. Hub rows and pins, group headers and the group profile use the selected picture. Each
+canonical member contributes once, with initials when their own picture is unavailable.
+One member fills the circle, two sit side by side, and three or more overlap around the
+circumference. In a crowded circle, finer details can give way to a colour for each member.
+
 - At the top, **Choose from gallery…** and **Take photo**. Below them a grid of every candidate, in
   this order, with the current choice marked:
   1. **The network pictures the person already has**, one tile each: each identity's picture

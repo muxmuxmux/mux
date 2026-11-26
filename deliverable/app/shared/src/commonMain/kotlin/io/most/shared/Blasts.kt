@@ -25,6 +25,7 @@ data class BlastGroup(
     val lastTs: Long = 0,
     val preview: String = "",
     val memberCount: Int = members.size,
+    val avatarMembers: List<AvatarMember> = emptyList(),
 )
 
 @Serializable

@@ -14,7 +14,7 @@ import (
 
 const photoKey = "photo"
 
-// PhotoChoice is a chosen picture: an identity's, a group conversation's, or the user's own blob.
+// PhotoChoice selects a source picture, a local photo, or a generated avatar.
 type PhotoChoice struct {
 	// Identity is "<network>/<native_id>" of one of the person's identities.
 	Identity string `json:"identity,omitempty"`
@@ -24,6 +24,8 @@ type PhotoChoice struct {
 	Blob string `json:"blob,omitempty"`
 	// Logo pins a person's sender logo or initials: "bimi", "favicon" or "initials" (sender-logos.md).
 	Logo string `json:"logo,omitempty"`
+	// Members selects a collage of the group’s current members.
+	Members bool `json:"members,omitempty"`
 }
 
 // PhotoPref is a stored choice with the time it was made.
@@ -33,7 +35,7 @@ type PhotoPref struct {
 }
 
 func (c *PhotoChoice) empty() bool {
-	return c == nil || c.Identity == "" && c.Conversation == "" && c.Blob == "" && c.Logo == ""
+	return c == nil || c.Identity == "" && c.Conversation == "" && c.Blob == "" && c.Logo == "" && !c.Members
 }
 
 // PhotoChoices returns every stored photo choice by scope.
@@ -134,7 +136,7 @@ func (s *Store) SetPersonPhoto(ctx context.Context, personID int64, ch *PhotoCho
 		}
 	}
 	if ch != nil {
-		ch.Conversation = ""
+		ch.Conversation, ch.Members = "", false
 	}
 	return s.setPhoto(ctx, scopes, ch)
 }
@@ -171,21 +173,30 @@ func (s *Store) SetGroupPhoto(ctx context.Context, natives []string, ch *PhotoCh
 	return s.setPhoto(ctx, groupScopes(natives), ch)
 }
 
-// GroupAvatar applies a group's choice to its conversations' pictures: the chosen conversation's
-// picture, the user's own blob, or auto when there is no usable choice.
+// GroupAvatar returns the group's usable picture, or an empty string for a member collage.
 func GroupAvatar(ch *PhotoChoice, convs []*Conversation, auto string) string {
-	if ch == nil {
+	if ch != nil {
+		if ch.Members {
+			return ""
+		}
+		if ch.Blob != "" {
+			return ch.Blob
+		}
+		for _, c := range convs {
+			if ch.Conversation != "" && c.NativeID == ch.Conversation && c.Avatar != "" {
+				return c.Avatar
+			}
+		}
+	}
+	if auto != "" {
 		return auto
 	}
-	if ch.Blob != "" {
-		return ch.Blob
-	}
 	for _, c := range convs {
-		if ch.Conversation != "" && c.NativeID == ch.Conversation && c.Avatar != "" {
+		if c.Kind == "group" && c.Avatar != "" {
 			return c.Avatar
 		}
 	}
-	return auto
+	return ""
 }
 
 // PersonAvatarOfIdentity returns the picture of the person an identity belongs to ("" when none),

@@ -144,7 +144,7 @@ fun BroadcastsScreen(api: Api, onBack: () -> Unit, onNew: () -> Unit, onOpen: (L
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     if (blasts.isNotEmpty()) {
                         item(key = "blasts") { SectionLabel("Saved Blasts") }
-                        items(blasts, key = { "blast:${it.id}" }) { b -> BlastHubRow(b) { onOpenBlast(b.id) } }
+                        items(blasts, key = { "blast:${it.id}" }) { b -> BlastHubRow(b, api) { onOpenBlast(b.id) } }
                     }
                     if (l.isNotEmpty()) item(key = "history") { SectionLabel("History") }
                     items(l, key = { "history:${it.id}" }) { b ->

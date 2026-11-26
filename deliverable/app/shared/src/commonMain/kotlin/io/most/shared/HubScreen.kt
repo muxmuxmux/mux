@@ -602,7 +602,7 @@ fun HubScreen(
                         if (channel?.drafts == true && emailDrafts.isNotEmpty()) item(key = "email-drafts") { EmailDraftRows(api, emailDrafts) }
                         val rowItems = { rows: List<Thread> -> itemsIndexed(rows, key = { _, t -> t.id }) { _, thread -> Column {
                             val blast = visibleBlasts[thread.id]
-                            if (blast != null) BlastHubRow(blast, enabled = !selection.active) { onOpenBlast(blast.id) }
+                            if (blast != null) BlastHubRow(blast, api, enabled = !selection.active) { onOpenBlast(blast.id) }
                             else ThreadRow(
                                 thread, api,
                                 selecting = selection.active,
@@ -819,7 +819,7 @@ private fun ThreadRow(
             // Not clipped, so the network badge past the circle's edge stays whole. A ring while the
             // person has a new status or story: a visual cue only (graph.md "Stories and statuses").
             Box(Modifier.storyRing(thread.kind == "person" && hasStory(thread.personId)).clickable(onClick = onToggle)) {
-                Avatar(title, networks.firstOrNull().orEmpty(), thread.avatar, api, networks = networks)
+                GroupPicture(title, thread.avatar, thread.avatarMembers, api, networks = networks)
                 if (selected) SelectedMark()
             }
             Spacer(Modifier.width(12.dp))

@@ -182,19 +182,32 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val pendingSends = rememberPendingSends(api, setOf(conversationId))
     // Unsubscribe for an email thread's sender (email.md "Unsubscribe").
     val unsubscribe = rememberUnsubscribe(api, conv)
+    val isGroup = conv?.kind == "group" && conv?.threadKind == "group"
+    val group by produceState<GroupDetail?>(null, conversationId, isGroup, conv?.avatar) {
+        if (isGroup) value = try {
+            api.group(conversationId)
+        } catch (e: Exception) { e.rethrowCancellation(); null }
+    }
     Scaffold(topBar = {
         TopAppBar(
             title = {
                 // In a 1:1, the header opens the other person's contact profile (views.md).
                 val dmPerson = conv?.takeIf { it.kind == "dm" }?.threadPersonId
-                val isGroup = conv?.kind == "group" && conv?.threadKind == "group"
                 // A tracking chat shows its picture as its hub row does: the product pictures, the
                 // store's logo, else the same fallback (shopping.md "Chat pictures").
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                conv?.let { c -> chatHeaderPicture(c)?.let { uri ->
-                    Avatar(c.title.ifBlank { title }, c.network, uri, api, size = 34)
-                    Spacer(Modifier.width(8.dp))
-                } }
+                conv?.let { c ->
+                    val groupPhoto = group
+                    val chatTitle = c.title.ifBlank { title }
+                    if (groupPhoto != null) {
+                        val members = remember(groupPhoto.members) { groupPhoto.members.map { it.avatarMember() } }
+                        GroupPicture(chatTitle, groupPhoto.avatar, members, api, size = 34, networks = listOf(c.network))
+                        Spacer(Modifier.width(8.dp))
+                    } else chatHeaderPicture(c)?.let { uri ->
+                        Avatar(chatTitle, c.network, uri, api, size = 34)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                }
                 Column(when {
                     dmPerson != null -> Modifier.clickable { onOpenProfile(dmPerson) }
                     isGroup -> Modifier.clickable { onOpenGroup(conversationId) }

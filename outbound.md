@@ -14,6 +14,10 @@ mandatory; no feature overrides them.
   groups. Save its audience and suggested or custom name to create a local Blast. A Blast appears in the hub with the group layout and
   a Blast mark. Its group-style header opens the editable audience. Saving or editing the audience
   leaves the network chats alone. Earlier one-off broadcasts remain in Broadcast history.
+  Without a group picture, the Blast avatar is a [member collage](views.md#choose-photo) of
+  its current audience: known people on the list and known members of its selected group chats.
+  A saved group channel choice limits that part of the collage to the chosen channel. Each
+  canonical person appears once. Unavailable members do not add placeholder people.
 - At each send, a person gets a separate message in one existing 1:1 chat even when several people
   are on one network. A selected existing group gets one message in one exact group chat. Saving
   individual people never forms a new remote group. Each member can keep a preferred conversation.

@@ -155,6 +155,7 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 		// group.set_photo: a conversation's picture by native ID, or the app's cropped image file.
 		Conversation string `json:"conversation"`
 		Path         string `json:"path"`
+		Members      bool   `json:"members"`
 		store.TimelineQuery
 	}
 	p, err := parse[groupParams](params)
@@ -176,8 +177,13 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 		for _, cv := range convs {
 			natives = append(natives, cv.NativeID)
 		}
-		ch, err := c.photoChoice(photoParams{Conversation: p.Conversation, Path: p.Path})
-		if err != nil {
+		var ch *store.PhotoChoice
+		if p.Members {
+			if p.Conversation != "" || p.Path != "" {
+				return nil, ok, errors.New("choose only one group picture")
+			}
+			ch = &store.PhotoChoice{Members: true}
+		} else if ch, err = c.photoChoice(photoParams{Conversation: p.Conversation, Path: p.Path}); err != nil {
 			return nil, ok, err
 		}
 		if err = c.Store.SetGroupPhoto(c.ctx, natives, ch); err != nil {
