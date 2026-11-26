@@ -9,6 +9,9 @@ import kotlin.math.sqrt
 
 internal const val ExactAddressZoom = 11
 
+/** Refreshes packing through the pinch in half-zoom steps. */
+internal fun mapPackingZoom(zoom: Double): Double = floor(zoom.coerceIn(WorldMinZoom.toDouble(), MaxZoom.toDouble()) * 2.0) / 2.0
+
 /** Smoothly changes the face diameter without shrinking it indefinitely with map scale. */
 internal fun mapPersonDp(zoom: Double): Float {
     val t = ((zoom - WorldMinZoom) / (MaxZoom - WorldMinZoom)).coerceIn(0.0, 1.0)

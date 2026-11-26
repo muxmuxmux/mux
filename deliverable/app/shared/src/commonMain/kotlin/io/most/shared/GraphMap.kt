@@ -6,8 +6,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +58,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -68,7 +68,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,12 +81,15 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -226,18 +228,24 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
                     .take(excess).forEach { tiles.remove(it) }
             }
         }
-        var touching by remember { mutableStateOf(false) }
-        var layoutZoom by remember { mutableStateOf(camera.zoom) }
-        LaunchedEffect(camera.zoom, touching) {
-            if (!touching) {
-                delay(85)
-                layoutZoom = camera.zoom
+        val requestedPacking = rememberUpdatedState(mapPackingZoom(camera.zoom))
+        val exact = exactHomes && requestedPacking.value >= ExactAddressZoom
+        fun pack(zoom: Double): MapPeopleLayout =
+            MapPeopleLayout(data.people.values, exact, zoom, tilePx.toDouble(), density.density)
+        val packing = remember(data.people, exact, tilePx, density.density) {
+            val zoom = requestedPacking.value
+            mutableStateOf(zoom to pack(zoom))
+        }
+        LaunchedEffect(packing) {
+            // Sample zoom changes while the camera is moving. Only the packing refresh is throttled.
+            snapshotFlow { requestedPacking.value }.collect { zoom ->
+                if (zoom != packing.value.first) {
+                    packing.value = zoom to withContext(Dispatchers.Default) { pack(zoom) }
+                    delay(75)
+                }
             }
         }
-        val exact = exactHomes && layoutZoom >= ExactAddressZoom
-        val peopleLayout = remember(data.people, exact, layoutZoom, tilePx, density.density) {
-            MapPeopleLayout(data.people.values, exact, layoutZoom, tilePx.toDouble(), density.density)
-        }
+        val peopleLayout = packing.value.second
         val face = with(density) { mapPersonDp(camera.zoom).dp.toPx() }
         val margin = MapMarkerMarginDp * density.density
         val people = remember(peopleLayout, camera, w, h, face) { peopleLayout.visible(proj, face, margin) }
@@ -253,38 +261,40 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
             val slots = photoSlots(groups, people, face, thumb)
             groups.mapIndexed { i, group -> MapPhotoVisual(group, thumb, density.density, slots[i]) }
         }
-        val offsets = remember(exactHomes) { mutableMapOf<String, Offset>() }
-        val motion = remember(people, photoMarkers, exactHomes) {
-            if (people.size + photoMarkers.size > MaxAnimatedMarkers || !exactHomes) null else {
+        val motion = remember(exactHomes, density.density) { MapMarkerMotion(density.density) }
+        val bodies = remember(people, photoMarkers, exactHomes, face, density.density) {
+            if (people.size + photoMarkers.size > MaxAnimatedMarkers || !exactHomes) emptyList() else {
                 val tails = 7f * density.density
-                val peopleBodies = people.map { p ->
+                people.map { p ->
                     val anchor = if (p.exact) p.anchor - Offset(0f, face / 2f + tails) else p.anchor
                     MapMarkerBody("person:${p.person.id}", p.slot, face / 2f, weight = 1.5f, anchor = anchor)
-                }
-                val bodies = peopleBodies + photoMarkers.map { it.body }
-                val initial = bodies.associate { body -> body.key to (offsets[body.key] ?: (body.anchor - body.rest) * 0.22f) }
-                MapMarkerMotion(bodies, initial, density.density)
+                } + photoMarkers.map { it.body }
             }
         }
+        val currentBodies = rememberUpdatedState(bodies)
         var markerFrame by remember { mutableStateOf(0) }
-        LaunchedEffect(motion, reducedMotion, touching) {
-            if (touching || motion == null || motion.bodies.isEmpty()) return@LaunchedEffect
-            if (reducedMotion) {
-                motion.finish()
-                motion.saveOffsets(offsets)
-                markerFrame++
-            } else {
-                delay(85)
-                do {
-                    androidx.compose.runtime.withFrameNanos { }
-                    val moving = motion.step()
-                    motion.saveOffsets(offsets)
+        LaunchedEffect(motion, reducedMotion) {
+            var applied: List<MapMarkerBody>? = null
+            while (true) {
+                val targets = snapshotFlow { currentBodies.value }.first { it !== applied }
+                motion.retarget(targets)
+                applied = targets
+                if (reducedMotion) {
+                    motion.finish()
                     markerFrame++
-                } while (moving)
+                } else while (motion.running) {
+                    withFrameNanos { time ->
+                        val next = currentBodies.value
+                        motion.retarget(next)
+                        applied = next
+                        motion.advance(time)
+                        markerFrame++
+                    }
+                }
             }
         }
-        fun personAt(i: Int): Offset = motion?.get(i) ?: people[i].slot
-        fun photoAt(i: Int): Offset = motion?.get(people.size + i) ?: photoMarkers[i].body.rest
+        fun personAt(i: Int): Offset = if (bodies.isEmpty()) people[i].slot else motion.position(bodies[i])
+        fun photoAt(i: Int): Offset = if (bodies.isEmpty()) photoMarkers[i].body.rest else motion.position(bodies[people.size + i])
 
         // The cache limits apply to decoded pictures. Every face still draws and can be tapped.
         val wanted = remember(people) { people.asSequence().map { it.person }.take(MaxFaces).associateBy { it.id } }
@@ -319,18 +329,6 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
             hitMapPerson(people, tap, face / 2f + 6f * density.density, ::personAt)?.let(onPerson)
         })
         Canvas(Modifier.fillMaxSize()
-            .pointerInput(Unit) {
-                // Observe the gesture without taking it from the tap or transform handlers.
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    touching = true
-                    try {
-                        do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
-                    } finally {
-                        touching = false
-                    }
-                }
-            }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onDoubleTap = { at ->

@@ -2,6 +2,7 @@ package io.most.shared
 
 import androidx.compose.ui.geometry.Offset
 import kotlin.math.floor
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /** Projected photo cells, independent of the faces drawn above them. */
@@ -83,74 +84,120 @@ internal fun photoSlots(groups: List<MapPhotoGroup>, people: List<PlacedMapPerso
 internal data class MapMarkerBody(val key: String, val rest: Offset, val radius: Float, val weight: Float = 1f,
     val anchor: Offset = rest)
 
-/** Nearby marker bodies nudge apart around geographic anchors, independently of Graph settings. */
-internal class MapMarkerMotion(val bodies: List<MapMarkerBody>, previous: Map<String, Offset>, density: Float) {
-    private val maxOffset = 38f * density
-    private val maxSpeed = 7f * density
-    private val stopped = 0.12f * density
-    private val cell = maxOf(1f, 2 * (bodies.maxOfOrNull { it.radius } ?: 0f))
-    private val positions = Array(bodies.size) { i -> bodies[i].rest + (previous[bodies[i].key] ?: Offset.Zero).limited(maxOffset) }
-    private val velocity = Array(bodies.size) { Offset.Zero }
-    private val pushes = Array(bodies.size) { Offset.Zero }
-    private var steps = 0
-    private var settled = false
-
-    operator fun get(index: Int): Offset = positions[index]
-
-    fun saveOffsets(into: MutableMap<String, Offset>) {
-        // A short memory of recently visible positions also avoids jumps at viewport edges.
-        if (into.size > MaxAnimatedMarkers * 3) into.clear()
-        for ((i, b) in bodies.withIndex()) into[b.key] = positions[i] - b.rest
+/** One bounded solver follows the current targets, carrying each ID's offset and velocity. */
+internal class MapMarkerMotion(density: Float) {
+    private class Particle(var body: MapMarkerBody, var offset: Offset) {
+        var velocity = Offset.Zero
+        var force = Offset.Zero
+        val position: Offset get() = body.rest + offset
     }
 
-    /** Returns whether another frame is needed. No work is scheduled once it settles. */
-    fun step(): Boolean {
-        if (bodies.isEmpty() || settled) return false
-        steps++
-        val grid = HashMap<Long, MutableList<Int>>(bodies.size)
-        fun bin(v: Float): Int = floor(v / cell).toInt()
-        for (i in positions.indices) {
-            val p = positions[i]
-            grid.getOrPut(markerCell(bin(p.x), bin(p.y))) { ArrayList(3) }.add(i)
-            pushes[i] = (bodies[i].rest - p) * 0.12f + (bodies[i].anchor - p).limited(maxOffset) * 0.025f
+    private val maxOffset = 38f * density
+    private val maxSpeed = 3f * density
+    private val stillSpeed = 0.075f * density
+    private val recent = LinkedHashMap<String, Particle>()
+    private var targets: List<MapMarkerBody>? = null
+    private var active = emptyList<Particle>()
+    private var previousFrame: Long? = null
+    private var settlingMs = 0f
+    private var stillMs = 0f
+    var running = false
+        private set
+
+    // Anchor motion follows the map immediately. Changes in a person's slot are eased locally.
+    private fun carriedOffset(particle: Particle, body: MapMarkerBody): Offset =
+        (particle.offset + (particle.body.rest - particle.body.anchor) - (body.rest - body.anchor)).limited(maxOffset)
+
+    fun position(body: MapMarkerBody): Offset {
+        val particle = recent[body.key]
+        val offset = if (particle == null) initialOffset(body) else carriedOffset(particle, body)
+        return body.rest + offset
+    }
+
+    fun retarget(bodies: List<MapMarkerBody>) {
+        if (bodies === targets) return
+        targets = bodies
+        active = bodies.map { body ->
+            val particle = recent.remove(body.key)?.also {
+                it.offset = carriedOffset(it, body)
+                it.body = body
+            } ?: Particle(body, initialOffset(body))
+            recent[body.key] = particle
+            particle
         }
-        for (i in positions.indices) {
-            val p = positions[i]
-            val bx = bin(p.x)
-            val by = bin(p.y)
-            for (dx in -1..1) for (dy in -1..1) for (j in grid[markerCell(bx + dx, by + dy)].orEmpty()) {
+        while (recent.size > MaxAnimatedMarkers * 3) recent.remove(recent.keys.first())
+        running = active.isNotEmpty()
+        settlingMs = 0f
+        stillMs = 0f
+        if (!running) previousFrame = null
+    }
+
+    fun advance(frameNanos: Long) {
+        if (!running) return
+        val elapsed = previousFrame?.let { ((frameNanos - it) / 1_000_000f).coerceAtLeast(0f) } ?: FrameMs
+        previousFrame = frameNanos
+        integrate(elapsed)
+    }
+
+    fun finish() { while (running) integrate(FrameMs) }
+
+    private fun initialOffset(body: MapMarkerBody): Offset = ((body.anchor - body.rest) * 0.22f).limited(maxOffset)
+
+    private fun integrate(elapsed: Float) {
+        val dt = (elapsed / FrameMs).coerceIn(0.2f, 1.5f)
+        val damping = 0.76f.pow(dt)
+        val cell = maxOf(1f, 2f * active.maxOf { it.body.radius })
+        fun bin(v: Float): Int = floor(v / cell).toInt()
+        val grid = HashMap<Long, MutableList<Int>>(active.size)
+        for ((i, particle) in active.withIndex()) {
+            val p = particle.position
+            grid.getOrPut(markerCell(bin(p.x), bin(p.y))) { ArrayList(3) }.add(i)
+            val geoPull = (particle.body.anchor - p).limited(maxOffset)
+            particle.force = particle.offset * -0.052f + geoPull * 0.011f
+        }
+        for ((i, a) in active.withIndex()) {
+            val p = a.position
+            val x = bin(p.x)
+            val y = bin(p.y)
+            for (dx in -1..1) for (dy in -1..1) for (j in grid[markerCell(x + dx, y + dy)].orEmpty()) {
                 if (j <= i) continue
-                val delta = p - positions[j]
-                val gap = (bodies[i].radius + bodies[j].radius) * 0.92f
+                val b = active[j]
+                val delta = p - b.position
+                val gap = (a.body.radius + b.body.radius) * 0.92f
                 val distanceSq = delta.getDistanceSquared()
                 if (distanceSq >= gap * gap) continue
                 val distance = sqrt(distanceSq)
                 val direction = if (distance > 0.01f) delta / distance
                     else if ((i + j) % 2 == 0) Offset(1f, 0f) else Offset(0f, 1f)
-                val repel = direction * ((gap - distance) * 0.18f)
-                pushes[i] += repel / bodies[i].weight
-                pushes[j] -= repel / bodies[j].weight
+                val repel = direction * ((gap - distance) * 0.09f)
+                a.force += repel / a.body.weight
+                b.force -= repel / b.body.weight
             }
         }
         var moving = false
-        for (i in positions.indices) {
-            val before = positions[i]
-            val rest = bodies[i].rest
-            val speed = ((velocity[i] + pushes[i]) * 0.68f).limited(maxSpeed)
-            positions[i] = rest + (before + speed - rest).limited(maxOffset)
-            velocity[i] = positions[i] - before
-            if (velocity[i].getDistanceSquared() > stopped * stopped) moving = true
+        for (particle in active) {
+            val before = particle.offset
+            val speed = ((particle.velocity + particle.force * dt) * damping).limited(maxSpeed)
+            particle.offset = (before + speed * dt).limited(maxOffset)
+            particle.velocity = (particle.offset - before) / dt
+            if (particle.velocity.getDistanceSquared() > stillSpeed * stillSpeed) moving = true
         }
-        settled = steps >= MaxSteps || !moving
-        return !settled
+        settlingMs += elapsed
+        stillMs = if (moving) 0f else stillMs + elapsed
+        if (settlingMs >= MaxSettleMs || stillMs >= 50f) {
+            previousFrame = null
+            for (particle in active) particle.velocity = Offset.Zero
+            running = false
+        }
     }
-
-    fun finish() { while (step()) {} }
 
     private fun Offset.limited(max: Float): Offset =
         if (getDistanceSquared() <= max * max) this else this * (max / getDistance())
 
-    private companion object { const val MaxSteps = 30 }
+    private companion object {
+        const val FrameMs = 1000f / 60f
+        const val MaxSettleMs = 720f
+    }
 }
 
 /** Three distinct local previews, newest cells first. Old cores provide one cover per cell. */
