@@ -9,9 +9,11 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
-	"go.mau.fi/mautrix-signal/pkg/libsignalgo"
 	signal "go.mau.fi/mautrix-signal/pkg/connector"
+	"go.mau.fi/mautrix-signal/pkg/libsignalgo"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/types"
 	"maunium.net/go/mautrix/bridgev2"
 )
 
@@ -130,5 +132,30 @@ func TestSignalWakeCheck(t *testing.T) {
 	}
 	if got := wakeSignal(context.Background(), &bridgev2.UserLogin{}); got != (WakeResult{}) {
 		t.Errorf("a login without a Signal client: %+v", got)
+	}
+}
+
+func TestSignalCachedAboutText(t *testing.T) {
+	if text := signalAboutText(nil); text != "" {
+		t.Fatalf("missing profile gave %q", text)
+	}
+	contact := &types.Recipient{}
+	contact.Profile.About = " Out riding "
+	contact.Profile.AboutEmoji = "🚲"
+	if text := signalAboutText(contact); text != "" {
+		t.Fatalf("unfetched profile gave %q", text)
+	}
+	contact.Profile.FetchedAt = time.Unix(100, 0)
+	if text := signalAboutText(contact); text != "🚲 Out riding" {
+		t.Fatalf("valid profile gave %q", text)
+	}
+	contact.Blocked = true
+	if text := signalAboutText(contact); text != "" {
+		t.Fatalf("blocked profile gave %q", text)
+	}
+	contact.Blocked = false
+	contact.Profile.About, contact.Profile.AboutEmoji = "", ""
+	if text := signalAboutText(contact); text != "" {
+		t.Fatalf("cleared profile gave %q", text)
 	}
 }

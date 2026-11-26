@@ -26,13 +26,26 @@ func (c *Core) onProfileAbout(e networks.ProfileAboutEvent) {
 	}
 }
 
+func (c *Core) profileAbout(ctx context.Context, personID, conversationID int64) (store.ProfileAboutValue, error) {
+	about, err := c.reads.ProfileAbout(ctx, personID, conversationID, time.Now().UnixMilli())
+	if err != nil || about.Text != "" || conversationID == 0 {
+		return about, err
+	}
+	network, login, _, portal, err := c.directProfilePeer(ctx, conversationID)
+	if err != nil || network == nil || network.CachedProfileAbout == nil {
+		return about, err
+	}
+	about.Text, err = network.CachedProfileAbout(ctx, login, portal)
+	return about, err
+}
+
 func (c *Core) directProfilePeer(ctx context.Context, conversationID int64) (*networks.Network, *bridgev2.UserLogin, string, networkid.PortalID, error) {
 	conversation, err := c.reads.GetConversation(ctx, conversationID)
 	if err != nil || conversation == nil || conversation.Kind != "dm" {
 		return nil, nil, "", "", err
 	}
 	network, err := networks.Get(conversation.Network)
-	if err != nil || network.FetchProfileAbout == nil {
+	if err != nil || (network.FetchProfileAbout == nil && network.CachedProfileAbout == nil) {
 		return nil, nil, "", "", nil
 	}
 	bridgeID, portal, ok := localmx.ParseRoomID(id.RoomID(conversation.NativeID))
