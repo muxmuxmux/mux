@@ -94,18 +94,21 @@ func TestProfileAboutMatchesKnownIdentityAndReceivingAccount(t *testing.T) {
 			t.Fatalf("profile update changed=%v, error=%v", changed, err)
 		}
 	}
-	read := func(want string) {
+	read := func(at int64, want string, remaining int64) {
 		t.Helper()
-		if actual, err := s.ProfileAbout(ctx, 0, conv); err != nil || actual != want {
+		if actual, err := s.ProfileAbout(ctx, 0, conv, at); err != nil || actual.Text != want || actual.RemainingMS != remaining {
 			t.Fatalf("profile status did not match its receiving account: %v", err)
 		}
 	}
 	record("whatsapp:alice", "not-known", "Unverified", 200, false)
 	record("whatsapp:bob", "carol", "Shared with the other account", 300, true)
-	read("")
+	read(331, "", 0)
 	record("whatsapp:alice", "carol", "Out riding", 310, true)
-	read("Out riding")
+	read(311, "Out riding", whatsappAboutFreshness.Milliseconds()-1)
+	expiry := int64(310) + whatsappAboutFreshness.Milliseconds()
+	read(expiry-1, "Out riding", 1)
+	read(expiry, "", 0)
 	record("whatsapp:alice", "carol", "", 330, true)
 	record("whatsapp:alice", "carol", "Old", 320, false)
-	read("")
+	read(331, "", 0)
 }

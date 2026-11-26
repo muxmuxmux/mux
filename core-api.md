@@ -253,7 +253,8 @@ It also offers the actions the hub, person view and merge screens need:
   and `graph.reread_contacts` when the platform should read the phone's contacts again. Every Graph
   request answers "off" (or empty) while Graph is off. `graph.stories.changed` signals a
   story-only refresh. `person.profile_about` reads the local, provider-supplied About for a
-  canonical person or exact 1:1 channel. `profile.about.changed` signals a local update
+  canonical person or exact 1:1 channel. The reply includes `remaining_ms` when a visible About
+  has a local freshness limit. `profile.about.changed` signals a local update.
 
 - suggested replies (see [suggested-replies.md](suggested-replies.md#core-api)): get and set the
   settings; the reply bank's status and Rebuild progress; list the candidates or every tracked

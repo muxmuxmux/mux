@@ -329,7 +329,10 @@ quoted or shared in an ordinary chat stays in that chat.
 
 When the connected account receives a WhatsApp About update for a known identity, the chat
 header can show that About under the person's name. A newer update replaces it and a cleared
-value hides it. It is separate from temporary status posts. Opening a chat makes no About lookup.
+value hides it. The linked-device update has no expiry field, so most stops showing WhatsApp
+About 24 hours after its source timestamp, including in an open header. Expiry or a clear never
+reveals an older value. A one-to-one chat shows only About received by that chat's account.
+Opening a chat makes no About lookup.
 
 ## WhatsApp LIDs
 
