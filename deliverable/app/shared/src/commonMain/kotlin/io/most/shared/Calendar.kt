@@ -79,6 +79,7 @@ object CalendarHook {
     var occurrences: (suspend (Set<String>, Long, Long, String) -> List<CalendarOccurrence>)? = null
     var details: (suspend (String) -> CalendarOccurrenceDetails)? = null
     var guestAccess: (suspend (WorkspaceCalendar) -> CalendarGuestAccess)? = null
+    var editOptions: (suspend (CalendarOccurrence, WorkspaceCalendar, String) -> List<CalendarEditOption>)? = null
     var write: (suspend (CalendarDraft) -> Unit)? = null
 
     /** Reads the calendar again now (after a calendar was switched on or off). */
@@ -86,6 +87,7 @@ object CalendarHook {
 
     /** Opens one event instance in the phone's calendar app. */
     var openEvent: ((eventId: String, beginMs: Long, endMs: Long) -> Unit)? = null
+    var editEvent: ((eventId: String, beginMs: Long, endMs: Long) -> Unit)? = null
 }
 
 @Serializable

@@ -65,6 +65,8 @@ data class CalendarOccurrence(
     val cancelled: Boolean = false,
     val uid: String = "",
     val originalStart: Long = 0,
+    val providerStart: Long = start,
+    val providerEnd: Long = end,
 ) {
     val key get() = "$eventId/$start"
     val label get() = title.ifBlank { "Untitled event" }
@@ -81,19 +83,55 @@ data class CalendarGuest(val email: String, val name: String = "")
 
 data class CalendarGuestAccess(val allowed: Boolean, val owner: String = "")
 
+enum class CalendarEditScope(val label: String) {
+    Single("This event"),
+    Exception("This event"),
+    Occurrence("This event"),
+    Series("Entire series"),
+}
+
+data class CalendarEditOption(
+    val source: CalendarOccurrence,
+    val scope: CalendarEditScope,
+    val revision: String,
+    val calendar: WorkspaceCalendar,
+    val start: Long,
+    val end: Long,
+    val allDay: Boolean,
+    val startZone: String,
+    val endZone: String,
+    val title: String,
+    val location: String,
+    val description: String,
+    val guests: List<CalendarGuest>,
+    val guestAccess: CalendarGuestAccess,
+    val mayNotifyGuests: Boolean,
+    val alerts: List<Int>,
+)
+
+data class CalendarEditRequest(
+    val option: CalendarEditOption,
+    val startChanged: Boolean,
+    val endChanged: Boolean,
+)
+
+class CalendarWriteProblem(message: String) : IllegalStateException(message)
+
 data class CalendarDraft(
     val calendarId: String,
     val title: String,
     val start: Long,
     val end: Long,
     val zone: String,
+    val endZone: String,
     val allDay: Boolean,
     val location: String,
     val description: String,
-    val reminder: Int?,
+    val alerts: List<Int>,
     val accountName: String,
     val accountType: String,
     val guests: List<CalendarGuest>,
+    val edit: CalendarEditRequest? = null,
 )
 
 suspend fun CalendarHook.allowWriting(): Boolean =

@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 
 @Composable
 internal fun CalendarChooser(
@@ -106,12 +107,23 @@ internal fun CalendarChooser(
 }
 
 @Composable
-internal fun CalendarDetails(api: Api, event: CalendarOccurrence, calendar: WorkspaceCalendar?, zone: String, onDismiss: () -> Unit) {
+internal fun CalendarDetails(
+    api: Api, event: CalendarOccurrence, calendar: WorkspaceCalendar?, zone: String, version: Int,
+    onEdit: (CalendarEditOption) -> Unit, onDismiss: () -> Unit,
+) {
     val open = rememberUrlOpener {}
-    val details by produceState<CalendarOccurrenceDetails?>(null, event.eventId) {
+    val details by produceState<CalendarOccurrenceDetails?>(null, event.eventId, version) {
         value = try { CalendarHook.details?.invoke(event.eventId) } catch (e: Exception) {
             e.rethrowCancellation()
             null
+        }
+    }
+    var chooseEditScope by remember(event.key) { mutableStateOf(false) }
+    val editOptions by produceState(emptyList<CalendarEditOption>(), event, calendar, version) {
+        value = emptyList()
+        if (calendar?.shown == true && calendar.writable && !event.cancelled) {
+            value = try { CalendarHook.editOptions?.invoke(event, calendar, zone).orEmpty() }
+            catch (e: Exception) { e.rethrowCancellation(); emptyList() }
         }
     }
     val link = remember(event.location, event.description) { calendarMeetingLink(event.location, event.description) }
@@ -152,11 +164,27 @@ internal fun CalendarDetails(api: Api, event: CalendarOccurrence, calendar: Work
                 MatchedCalendarInvitation(api, event)
                 if (!event.cancelled && link != null) TextButton(onClick = { open(link.second) }) { Text(joinLabel(link.first)) }
                 CalendarHook.openEvent?.let { launch ->
-                    TextButton(onClick = { launch(event.eventId, event.start, event.end) }) { Text("Open in calendar") }
+                    TextButton(onClick = { launch(event.eventId, event.providerStart, event.providerEnd) }) { Text("Open in calendar") }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        confirmButton = {
+            if (editOptions.isNotEmpty()) TextButton(onClick = {
+                val option = editOptions.singleOrNull()
+                if (option != null) onEdit(option) else chooseEditScope = true
+            }) { Text("Edit") }
+            else TextButton(onClick = onDismiss) { Text("Done") }
+        },
+        dismissButton = if (editOptions.isEmpty()) null else ({ TextButton(onClick = onDismiss) { Text("Done") } }),
+    )
+    if (chooseEditScope) AlertDialog(
+        onDismissRequest = { chooseEditScope = false }, title = { Text("Edit recurring event") },
+        text = {
+            Column {
+                for (option in editOptions) TextButton(onClick = { onEdit(option) }) { Text(option.scope.label) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { chooseEditScope = false }) { Text("Cancel") } },
     )
 }
 
@@ -199,58 +227,80 @@ private fun CalendarAccountHeading(account: String, modifier: Modifier) {
 
 @Composable
 internal fun CalendarEditor(
-    api: Api, profileId: String?, settings: CalendarWorkspace, date: Long, today: Long, zone: String, onDismiss: () -> Unit,
+    api: Api, profileId: String?, settings: CalendarWorkspace, date: Long, today: Long, zone: String,
+    edit: CalendarEditOption? = null, onDismiss: () -> Unit,
 ) {
     val writable = settings.writable
     val scope = rememberCoroutineScope()
-    var calendarId by rememberSaveable { mutableStateOf(settings.defaultId) }
-    val calendar = writable.firstOrNull { it.id == calendarId }
+    var calendarId by rememberSaveable { mutableStateOf(edit?.calendar?.id ?: settings.defaultId) }
+    val calendar = writable.firstOrNull {
+        it.id == calendarId && (edit == null || it.accountId == edit.calendar.accountId)
+    }
     var guests by rememberSaveable(stateSaver = jsonSaver(ListSerializer(CalendarGuest.serializer()))) {
-        mutableStateOf(emptyList())
+        mutableStateOf(edit?.guests.orEmpty())
     }
     var addingGuests by remember { mutableStateOf(false) }
-    val guestAccess by produceState<CalendarGuestAccess?>(null, calendar) {
-        value = null
-        if (calendar != null) value = try {
+    val guestAccess by produceState<CalendarGuestAccess?>(edit?.guestAccess, calendar, edit) {
+        value = edit?.guestAccess
+        if (calendar != null && edit == null) value = try {
             CalendarHook.guestAccess?.invoke(calendar) ?: CalendarGuestAccess(false)
         } catch (e: Exception) {
             e.rethrowCancellation()
             CalendarGuestAccess(false)
         }
     }
-    val canAddGuests = guestAccess?.allowed == true
+    val canAddGuests = calendar != null && guestAccess?.allowed == true
     val organizer = guestAccess?.owner.orEmpty().lowercase()
-    val validGuests = guests.isEmpty() || (canAddGuests && guests.none { it.email.lowercase() == organizer })
-    var summary by rememberSaveable { mutableStateOf("") }
-    var location by rememberSaveable { mutableStateOf("") }
-    var description by rememberSaveable { mutableStateOf("") }
-    var allDay by rememberSaveable { mutableStateOf(false) }
-    val initialStart = if (date == today) minOf(22, zoneParts(nowMillis(), zone).hour + 1) * 60 else 9 * 60
-    var dayStart by rememberSaveable { mutableLongStateOf(date) }
-    var dayEnd by rememberSaveable { mutableLongStateOf(date) }
+    val validGuests = guests == edit?.guests || guests.isEmpty() ||
+        (canAddGuests && guests.none { it.email.lowercase() == organizer })
+    var summary by rememberSaveable { mutableStateOf(edit?.title.orEmpty()) }
+    var location by rememberSaveable { mutableStateOf(edit?.location.orEmpty()) }
+    var description by rememberSaveable { mutableStateOf(edit?.description.orEmpty()) }
+    var allDay by rememberSaveable { mutableStateOf(edit?.allDay ?: false) }
+    val defaultStart = if (date == today) minOf(22, zoneParts(nowMillis(), zone).hour + 1) * 60 else 9 * 60
+    val startParts = edit?.let { zoneParts(it.start, it.startZone) }
+    val endParts = edit?.let { zoneParts(it.end, it.endZone) }
+    val initialDayStart = startParts?.epochDay ?: date
+    val initialDayEnd = when {
+        endParts == null -> date
+        edit?.allDay == true -> endParts.epochDay - 1
+        else -> endParts.epochDay
+    }
+    val initialStart = if (edit?.allDay == false && startParts != null) startParts.hour * 60 + startParts.minute else defaultStart
+    val initialEnd = if (edit?.allDay == false && endParts != null) endParts.hour * 60 + endParts.minute else defaultStart + 60
+    val startZone = if (allDay) "UTC" else edit?.takeUnless { it.allDay }?.startZone ?: zone
+    val endZone = if (allDay) "UTC" else edit?.takeUnless { it.allDay }?.endZone ?: zone
+    var dayStart by rememberSaveable { mutableLongStateOf(initialDayStart) }
+    var dayEnd by rememberSaveable { mutableLongStateOf(initialDayEnd) }
     var timeStart by rememberSaveable { mutableIntStateOf(initialStart) }
-    var timeEnd by rememberSaveable { mutableIntStateOf(initialStart + 60) }
-    var reminder by rememberSaveable { mutableIntStateOf(-1) }
+    var timeEnd by rememberSaveable { mutableIntStateOf(initialEnd) }
+    var alerts by rememberSaveable(stateSaver = jsonSaver(ListSerializer(Int.serializer()))) {
+        mutableStateOf(edit?.alerts.orEmpty())
+    }
     var input by remember { mutableStateOf<CalendarInput?>(null) }
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    val startChanged = edit == null || allDay != edit.allDay || dayStart != initialDayStart || (!allDay && timeStart != initialStart)
+    val endChanged = edit == null || allDay != edit.allDay || dayEnd != initialDayEnd || (!allDay && timeEnd != initialEnd)
+    val titleValid = summary.isNotBlank() || (edit != null && summary == edit.title)
 
     fun save() {
         if (saving || calendar == null || !validGuests) return
-        val start = calendarDraftTime(dayStart, if (allDay) 0 else timeStart, zone, allDay)
-        val finish = calendarDraftTime(if (allDay) dayEnd + 1 else dayEnd, if (allDay) 0 else timeEnd, zone, allDay)
+        val start = if (!startChanged) edit!!.start else calendarDraftTime(dayStart, if (allDay) 0 else timeStart, startZone, allDay)
+        val finish = if (!endChanged) edit!!.end else calendarDraftTime(if (allDay) dayEnd + 1 else dayEnd,
+            if (allDay) 0 else timeEnd, endZone, allDay)
         if (start == null || finish == null) {
             message = "Choose a time that exists on this date"
             return
         }
-        if (finish <= start) {
+        if (finish <= start && (startChanged || endChanged)) {
             message = "The event must end after it starts"
             return
         }
         val write = CalendarHook.write ?: return
         val draft = CalendarDraft(
-            calendar.id, summary, start, finish, zone, allDay, location, description, reminder.takeIf { it >= 0 },
-            calendar.accountName, calendar.accountType, guests,
+            calendar.id, summary, start, finish, startZone, endZone, allDay, location, description, alerts,
+            calendar.accountName, calendar.accountType, guests, edit?.let { CalendarEditRequest(it, startChanged, endChanged) },
         )
         saving = true
         message = ""
@@ -264,43 +314,67 @@ internal fun CalendarEditor(
                 }
             } catch (e: Exception) {
                 e.rethrowCancellation()
-                message = "Could not save the event. Check that the calendar still allows editing and alerts."
+                message = (e as? CalendarWriteProblem)?.message
+                    ?: "Could not save the event. Check that the calendar still allows editing and alerts."
             } finally {
                 saving = false
             }
         }
     }
-    AlertDialog(onDismissRequest = { if (!saving) onDismiss() }, title = { Text("New event") },
+    AlertDialog(onDismissRequest = { if (!saving) onDismiss() }, title = { Text(if (edit == null) "New event" else "Edit event") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(summary, { summary = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                CalendarWritableOption(calendarId, writable, onChange = { calendarId = it })
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("All day", modifier = Modifier.weight(1f))
-                    Switch(allDay, { allDay = it })
+                if (edit == null) CalendarWritableOption(calendarId, writable, onChange = { calendarId = it })
+                else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CalendarColorDot(edit.calendar)
+                        Text(edit.calendar.label)
+                    }
+                    if (edit.scope != CalendarEditScope.Single) Text(edit.scope.label, style = MaterialTheme.typography.labelLarge)
+                    if (calendar == null) CalendarFormError("This calendar is no longer available in this profile.")
                 }
-                CalendarEditorWhen("Starts", dayStart, timeStart, allDay,
-                    onDate = { input = CalendarInput.StartDate }, onTime = { input = CalendarInput.StartTime })
-                CalendarEditorWhen("Ends", dayEnd, timeEnd, allDay,
-                    onDate = { input = CalendarInput.EndDate }, onTime = { input = CalendarInput.EndTime })
+                if (edit?.scope == CalendarEditScope.Series) {
+                    Text("The recurring schedule stays the same.", style = MaterialTheme.typography.bodySmall)
+                    CalendarHook.editEvent?.let { launch ->
+                        TextButton(onClick = { launch(edit.source.eventId, edit.source.providerStart, edit.source.providerEnd) }) {
+                            Text("Edit schedule in phone calendar")
+                        }
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("All day", modifier = Modifier.weight(1f))
+                        Switch(allDay, { allDay = it })
+                    }
+                    CalendarEditorWhen("Starts", dayStart, timeStart, allDay,
+                        onDate = { input = CalendarInput.StartDate }, onTime = { input = CalendarInput.StartTime })
+                    CalendarEditorWhen("Ends", dayEnd, timeEnd, allDay,
+                        onDate = { input = CalendarInput.EndDate }, onTime = { input = CalendarInput.EndTime })
+                    if (!allDay && (startZone != zone || endZone != zone)) CalendarDetailLine("Time zone",
+                        if (startZone == endZone) startZone else "$startZone → $endZone")
+                }
                 OutlinedTextField(location, { location = it }, label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(description, { description = it }, label = { Text("Description") }, maxLines = 4, modifier = Modifier.fillMaxWidth())
-                CalendarOption("Alert", reminder.toString(), listOf(-1, 0, 5, 10, 15, 30, 60, 1440).map {
-                    it.toString() to if (it < 0) "None" else calendarReminderLabel(it)
-                }, onChange = { reminder = it.toInt() })
+                for (alert in alerts) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(calendarReminderLabel(alert), modifier = Modifier.weight(1f))
+                    TextButton(onClick = { alerts = alerts - alert }, enabled = !saving) { Text("Remove") }
+                }
+                CalendarOption("Alerts", "", listOf(0, 5, 10, 15, 30, 60, 1440).filterNot { it in alerts }.map {
+                    it.toString() to calendarReminderLabel(it)
+                }, enabled = !saving, placeholder = "Add alert", onChange = { alerts = (alerts + it.toInt()).sortedDescending() })
                 CalendarGuestList(
                     guests, onAdd = if (canAddGuests && !saving) ({ addingGuests = true }) else null,
-                    onRemove = if (!saving) ({ guest -> guests = guests - guest }) else null,
-                    unavailable = if (calendar != null && guestAccess?.allowed == false) "This calendar does not support adding guests."
+                    onRemove = if (!saving && (edit == null || canAddGuests)) ({ guest -> guests = guests - guest }) else null,
+                    unavailable = if (calendar != null && guestAccess?.allowed == false) "Guest changes are unavailable for this event."
                     else if (!validGuests && canAddGuests) "Remove the calendar organizer from the guest list to save." else null,
                 )
-                if (guests.isNotEmpty() && validGuests) Text("Your calendar service may notify guests when you save.",
+                if ((guests.isNotEmpty() || edit?.mayNotifyGuests == true) && validGuests) Text("Your calendar service may notify guests when you save.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (message.isNotBlank()) CalendarFormError(message)
             }
         },
         confirmButton = {
-            Button(onClick = ::save, enabled = !saving && summary.isNotBlank() && calendar != null && validGuests) {
+            Button(onClick = ::save, enabled = !saving && titleValid && calendar != null && validGuests) {
                 Text(if (saving) "Saving…" else "Save")
             }
         },
@@ -379,8 +453,11 @@ private fun CalendarEditorTime(minutes: Int, onDismiss: () -> Unit, onSet: (Int)
 }
 
 @Composable
-private fun CalendarOption(label: String, selection: String, options: List<Pair<String, String>>, enabled: Boolean = true, onChange: (String) -> Unit) {
-    val current = options.firstOrNull { it.first == selection }?.second ?: "Choose"
+private fun CalendarOption(
+    label: String, selection: String, options: List<Pair<String, String>>, enabled: Boolean = true,
+    placeholder: String = "Choose", onChange: (String) -> Unit,
+) {
+    val current = options.firstOrNull { it.first == selection }?.second ?: placeholder
     CalendarOptionMenu(label, current, enabled && options.isNotEmpty(), onChange) { select ->
         for ((key, text) in options) {
             DropdownMenuItem(text = { Text(text) }, onClick = { select(key) },
