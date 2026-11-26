@@ -829,7 +829,9 @@ The user pins the chats and groups they care about to the top of the hub.
     rows' avatars.
   - With more pins than fit, the strip scrolls sideways, with a subtle fade at its end while more
     pins are hidden there; it never wraps to a second row, so its height never changes and the pins
-    read in one order left to right.
+    read in one order left to right. A small arrow and unread dot at either edge indicate unread
+    pins hidden in that direction. Each hint disappears once the unread badges on its side come
+    into view.
 - Unpinned rows keep sorting by last activity.
 - A pin belongs to the thread, not to one conversation. A pinned person thread stays pinned when the
   person's identities are merged with another person or split: after a split, the pin stays with
