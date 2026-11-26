@@ -1,15 +1,57 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"most/core/graph"
+	"most/core/store"
 )
+
+// circleGroupRoute uses the actual source conversation as the route anchor. The merged
+// destination can display all its conversations, so a scoped route requires all of them.
+func (c *Core) circleGroupRoute(ctx context.Context, id int64, title string, membership *store.Membership) *graph.CircleGroupRoute {
+	convs, _, err := c.Store.GroupConversations(ctx, id)
+	if err != nil {
+		return nil
+	}
+	return circleGroupRouteOf(convs, id, title, membership.Of)
+}
+
+func circleGroupRouteOf(convs []*store.Conversation, id int64, title string, profilesOf func(*store.Conversation) []string) *graph.CircleGroupRoute {
+	var source *store.Conversation
+	for _, conv := range convs {
+		if conv.Kind != "group" {
+			return nil
+		}
+		if conv.ID == id {
+			source = conv
+		}
+	}
+	if source == nil || source.Archived || source.Title != title {
+		return nil
+	}
+	profiles := []string{}
+	for _, profile := range profilesOf(source) {
+		all := true
+		for _, conv := range convs {
+			if !slices.Contains(profilesOf(conv), profile) {
+				all = false
+				break
+			}
+		}
+		if all {
+			profiles = append(profiles, profile)
+		}
+	}
+	return &graph.CircleGroupRoute{Merged: source.ThreadGroupID != nil, Profiles: profiles}
+}
 
 // Graph (graph.md): the optional layer of facts about people and the Today feed. The API only asks
 // Graph for things when the UI does, and hands it the extra card fields while it is on; nothing
@@ -359,7 +401,45 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 				}
 			}
 		}
+		out.Circles = slices.Clone(r.Circles)
+		if membership, err := c.Store.LoadMembership(ctx); err == nil {
+			routes := map[int64]*graph.CircleGroupRoute{}
+			for i := range out.Circles {
+				circle := &out.Circles[i]
+				if names := circle.NameSource; names != nil && names.Kind == "group" {
+					route, checked := routes[names.ConversationID]
+					if !checked {
+						route = c.circleGroupRoute(ctx, names.ConversationID, circle.Name, membership)
+						routes[names.ConversationID] = route
+					}
+					circle.GroupRoute = route
+				}
+			}
+		}
 		return &out, ok, nil
+
+	case "graph.circle_group":
+		p, err := parse[struct {
+			ConversationID int64    `json:"conversation_id"`
+			Title          string   `json:"title"`
+			Profiles       []string `json:"profiles"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		membership, err := c.Store.LoadMembership(ctx)
+		if err != nil {
+			return nil, ok, err
+		}
+		route := c.circleGroupRoute(ctx, p.ConversationID, p.Title, membership)
+		if route != nil {
+			for _, profile := range p.Profiles {
+				if !slices.Contains(route.Profiles, profile) {
+					return nil, ok, nil
+				}
+			}
+		}
+		return route, ok, nil
 
 	case "graph.circles":
 		cs, err := c.graph.Circles(ctx)
