@@ -6,22 +6,27 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,13 +34,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 // The pin strip (views.md "Pinning"): the pinned chats as one row of avatars at the top of the hub.
 
@@ -44,6 +57,8 @@ private val PinItemWidth = 72.dp
 
 /** A pin's avatar size. */
 private const val PinAvatar = 52
+private val PinUnreadOffset = 2.dp
+private val PinUnreadMinWidth = 19.dp
 
 /**
  * The strip's padding at its start edge, so the first pin's avatar lines up with the hub rows'
@@ -55,6 +70,41 @@ val PinStripPadding = 12.dp - (PinItemWidth - PinAvatar.dp) / 2
 fun pinName(t: Thread): String {
     val title = t.title.trim().ifBlank { if (t.kind == "person") "Unknown" else "Unnamed chat" }
     return if (t.kind == "person") title.substringBefore(' ') else title
+}
+
+internal data class VisiblePin(val key: String, val offset: Int, val width: Int)
+
+internal data class PinUnreadEdges(val start: Boolean = false, val end: Boolean = false)
+
+/** Unread pins outside the list, or unread pills clipped on a partially visible tile. */
+internal fun pinUnreadEdges(
+    pinPositions: Map<String, Int>,
+    unread: Set<String>,
+    visible: List<VisiblePin>,
+    viewportStart: Int,
+    viewportEnd: Int,
+    avatarWidth: Int,
+    badgeOffset: Int,
+    badgeWidths: Map<String, Int>,
+    minBadgeWidth: Int,
+    canScrollBack: Boolean,
+    canScrollForward: Boolean,
+): PinUnreadEdges {
+    val onScreen = visible.mapNotNull { item -> pinPositions[item.key]?.let { it to item } }
+    if (unread.isEmpty() || onScreen.isEmpty() || (!canScrollBack && !canScrollForward)) return PinUnreadEdges()
+    val first = onScreen.minOf { it.first }
+    val last = onScreen.maxOf { it.first }
+    var start = unread.any { (pinPositions[it] ?: first) < first }
+    var end = unread.any { (pinPositions[it] ?: last) > last }
+    for ((_, tile) in onScreen) {
+        if (tile.key !in unread) continue
+        val badgeWidth = badgeWidths[tile.key] ?: minBadgeWidth
+        val avatarBoxWidth = maxOf(avatarWidth, badgeWidth)
+        val badgeEnd = tile.offset + ((tile.width - avatarBoxWidth) / 2f).roundToInt() + avatarBoxWidth + badgeOffset
+        start = start || badgeEnd - badgeWidth < viewportStart
+        end = end || badgeEnd > viewportEnd
+    }
+    return PinUnreadEdges(canScrollBack && start, canScrollForward && end)
 }
 
 /**
@@ -75,13 +125,52 @@ fun PinStrip(
 ) {
     val state = rememberLazyListState()
     val more by remember { derivedStateOf { state.canScrollForward } }
+    val density = LocalDensity.current
+    val positions = remember(pins) { pins.mapIndexed { index, pin -> pin.id to index }.toMap() }
+    val unread = remember(pins) { pins.filter { it.unreadCount > 0 }.map { it.id }.toSet() }
+    val badgeWidths = remember { mutableStateMapOf<String, Int>() }
+    val edges by remember(positions, unread, density) {
+        derivedStateOf {
+            if (unread.isEmpty()) return@derivedStateOf PinUnreadEdges()
+            val info = state.layoutInfo
+            val visible = info.visibleItemsInfo.mapNotNull { item ->
+                (item.key as? String)?.let { VisiblePin(it, item.offset, item.size) }
+            }
+            with(density) {
+                pinUnreadEdges(positions, unread, visible, info.viewportStartOffset, info.viewportEndOffset,
+                    PinAvatar.dp.roundToPx(), PinUnreadOffset.roundToPx(), badgeWidths, PinUnreadMinWidth.roundToPx(),
+                    state.canScrollBackward, state.canScrollForward)
+            }
+        }
+    }
     Box(Modifier.fillMaxWidth()) {
         LazyRow(Modifier.fillMaxWidth(), state = state,
             contentPadding = PaddingValues(start = PinStripPadding, top = 6.dp, bottom = 2.dp)) {
-            items(pins, key = { it.id }) { t -> PinItem(t, api, onOpen, selecting, isSelected(t), onToggle, menu) }
+            items(pins, key = { it.id }) { t ->
+                PinItem(t, api, onOpen, selecting, isSelected(t), onToggle, { badgeWidths[t.id] = it }, menu)
+            }
         }
         if (more) Box(Modifier.align(Alignment.CenterEnd).width(24.dp).fillMaxHeight()
             .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surface))))
+        if (edges.start) PinUnreadHint(towardStart = true, Modifier.align(Alignment.CenterStart))
+        if (edges.end) PinUnreadHint(towardStart = false, Modifier.align(Alignment.CenterEnd))
+    }
+}
+
+@Composable
+private fun PinUnreadHint(towardStart: Boolean, modifier: Modifier) {
+    val left = towardStart != (LocalLayoutDirection.current == LayoutDirection.Rtl)
+    val description = if (left) "Unread pinned chats to the left" else "Unread pinned chats to the right"
+    Row(
+        modifier.semantics { contentDescription = description }
+            .background(MaterialTheme.colorScheme.surface, CircleShape).padding(horizontal = 3.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!towardStart) Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+        Icon(Glyphs.Back, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(13.dp).rotate(if (left) 0f else 180f))
+        if (towardStart) Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
     }
 }
 
@@ -94,6 +183,7 @@ private fun PinItem(
     selecting: Boolean,
     selected: Boolean,
     onToggle: (Thread) -> Unit,
+    onBadgeWidth: (Int) -> Unit,
     menu: @Composable (thread: Thread, dismiss: () -> Unit) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -111,7 +201,8 @@ private fun PinItem(
                 val networks = badgeNetworks(t)
                 GroupPicture(t.title.ifBlank { pinName(t) }, t.avatar, t.avatarMembers, api, size = PinAvatar, networks = networks)
                 if (t.unreadCount > 0) {
-                    Box(Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp).clip(CircleShape)
+                    Box(Modifier.align(Alignment.TopEnd).offset(x = PinUnreadOffset, y = (-2).dp)
+                        .onSizeChanged { onBadgeWidth(it.width) }.clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surface).padding(1.5.dp).clip(CircleShape)
                         .background(if (t.muted) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
                         .defaultMinSize(minWidth = 16.dp).padding(horizontal = 4.dp, vertical = 1.dp),
