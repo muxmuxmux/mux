@@ -1,7 +1,7 @@
 package io.most.shared
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,17 +10,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -236,7 +236,9 @@ private fun CalendarToolbar(
     val open = rememberUrlOpener {}
     var menu by remember { mutableStateOf(false) }
     val heading = when (view) {
-        CalendarView.Day -> calendarDayHeading(day)
+        CalendarView.Day -> calendarDateParts(day).let {
+            "${CalendarWeekdays[it.weekday - 1].take(3)}, ${CalendarMonths[it.month - 1].take(3)} ${it.day}"
+        }
         CalendarView.Week, CalendarView.ThreeDays -> {
             val start = calendarDateParts(dates.first)
             val end = calendarDateParts(dates.last)
@@ -247,12 +249,14 @@ private fun CalendarToolbar(
         }
         else -> calendarMonthHeading(day)
     }
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        CalendarArrow(false, "Previous ${view.label.lowercase()}") { onMove(-1) }
         TextButton(onClick = onPicker, modifier = Modifier.weight(1f)) {
             Text(heading, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false))
             Icon(Glyphs.ArrowDown, contentDescription = "Choose date", modifier = Modifier.padding(start = 4.dp).size(15.dp))
         }
+        CalendarArrow(true, "Next ${view.label.lowercase()}") { onMove(1) }
         OutlinedButton(onClick = onToday) { Text("Today") }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Glyphs.More, contentDescription = "Calendar options") }
@@ -265,15 +269,24 @@ private fun CalendarToolbar(
             }
         }
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            for (choice in CalendarView.entries) {
-                FilterChip(selected = choice == view, onClick = { onView(choice) },
-                    label = { Text(choice.label, maxLines = 1) })
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (choice in CalendarView.entries) {
+            val selected = choice == view
+            val palette = MaterialTheme.colorScheme
+            Surface(
+                selected = selected,
+                onClick = { onView(choice) },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(8.dp),
+                color = if (selected) palette.secondaryContainer else Color.Transparent,
+                contentColor = if (selected) palette.onSecondaryContainer else palette.onSurfaceVariant,
+                border = BorderStroke(1.dp, if (selected) palette.secondaryContainer else palette.outlineVariant),
+            ) {
+                Box(Modifier.padding(horizontal = 2.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
+                    Text(choice.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
-        CalendarArrow(false, "Previous ${view.label.lowercase()}") { onMove(-1) }
-        CalendarArrow(true, "Next ${view.label.lowercase()}") { onMove(1) }
     }
 }
 
