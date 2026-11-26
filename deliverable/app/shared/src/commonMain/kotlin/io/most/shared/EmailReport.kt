@@ -4,11 +4,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -91,6 +94,14 @@ internal fun emailReportChoices(options: EmailReportOptions): List<EmailReportCh
 @Composable
 internal fun EmailReportButton(onClick: () -> Unit) {
     TextButton(onClick = onClick) { Text("Report", style = MaterialTheme.typography.labelMedium) }
+}
+
+@Composable
+internal fun EmailReportIconButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(MenuGlyphs.Report, contentDescription = "Report email", modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** Owned by the timeline so outcomes stay visible if a confirmed Spam move removes the row. */

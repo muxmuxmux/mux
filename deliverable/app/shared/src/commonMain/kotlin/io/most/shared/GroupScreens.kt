@@ -213,7 +213,7 @@ fun GroupScreen(
                 val openUrl = rememberUrlOpener { error = it }
                 ThreadMenuButton(api, conversationId = conversationId, extra = { dismiss ->
                     DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search in conversation") }, onClick = { dismiss(); searchOpen = true })
-                    ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss)
+                    ThreadPinMenuItem(api, scope, conversationId = conversationId, dismiss = dismiss)
                     OpenInAppMenuItems(openInApp, dismiss, openUrl)
                 })
             },
@@ -295,7 +295,7 @@ fun GroupScreen(
                             CalendarEventCard(api, item, onOpenConversation)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
-                        } else RevealRow(reveal, item.ts, sourceNetwork.takeUnless { showSources }, sourceAccount) {
+                        } else RevealRow(reveal, item.ts, sourceNetwork, sourceAccount, showNetworkIcon = !showSources) {
                             Column {
                                 if (showSources) InlineMessageNetwork(sourceNetwork, sourceAccount, openSource)
                                 GroupBubble(api, item, onSender = onSender)

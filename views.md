@@ -825,9 +825,9 @@ chips. It opens without a selection, and the compact **Next** button floats at t
 The user pins the chats and groups they care about to the top of the hub.
 
 - Any hub row can be pinned or unpinned from its long-press menu: a person thread, a group thread or
-  a standalone thread. The channel view's, person view's and group view's headers offer **Pin** or
-  **Unpin** in their "…" menu, not as a separate button; in a channel view it pins the thread the
-  conversation belongs to.
+  a standalone thread. Supported chat headers offer one **Pin** or **Unpin** action in their
+  "…" menu, including the email and GitHub channel menus. In a channel view this pins the
+  thread the conversation belongs to.
 - Pinned chats sit above all other rows as a **pin strip**: one row of avatars side by side,
   left-aligned, in the order the user sets with "Move left" and "Move right" on their long-press
   menu. A newly pinned chat goes to the end.
@@ -1275,14 +1275,14 @@ that places it. `most` never places a call itself and never dials on its own.
 
 ### Bubbles
 
-- A merged person or group timeline shows a small network icon and name above each message,
-  with the account name when it helps distinguish accounts. Tapping it opens the message's source
-  conversation. Email shows its network above the bubble in single-source timelines too. Swipe
-  left for the time and date, and use long-press **Info** for full message details.
+- A merged person or group timeline shows a compact source network icon beside or above each
+  message. Tapping it opens the source conversation where available. Email also shows its icon
+  in single-source timelines. The icon has an accessible network label. Swipe left for time,
+  date, network and account details, or press **Info** for the complete message details.
 - Email messages use one bubble for the header, body and attachments. A compact two-column header
   shows **From** and **Subject**, with **CC** and **BCC** when available. Muted labels sit on the
   right edge of their column, followed by a colon. Values wrap in the remaining space. A local
-  sender picture can sit beside the name. The header includes **Report**.
+  sender picture can sit beside the name. The header includes the **Report email** icon.
 - HTML mail fills the timeline width with a fixed-height preview of 60% of the screen, up to 480 dp.
   Pinching, tapping **Show more** on an overflowing email, or choosing **Open email** opens the
   full-screen reader. Plain-text email uses a text bubble. See [email.md](email.md#rendering).
@@ -1676,8 +1676,9 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   archive or move to Inbox, delete, mark read or unread, star or unstar, label, move to label and
   report spam. Long-press an email bubble for these actions on its individual message. A starred
   message displays a star.
-- An email bubble and its full-screen reader show **Report**. The popup offers only the actions
-  available for that message. **Apply** runs the checked actions (see [email.md](email.md#report-an-email)).
+- The email bubble’s **Report email** icon and the full-screen reader’s **Report** action open
+  the same popup. **Apply** runs the checked actions for the selected email
+  (see [email.md](email.md#report-an-email)).
 - When the latest email from the thread's sender offers it and passed the authentication gate (see
   [email.md](email.md#unsubscribe)), the thread's menu offers **Unsubscribe…** or **Unsubscribe
   again…**. Once the sender is unsubscribed, a line at the top of the thread says
@@ -1690,6 +1691,7 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   more than one person used it, with the emoji large enough to read at a glance. The user's own
   reaction chip is highlighted; tapping a chip adds that reaction, or removes it when it is the
   user's own.
+- A regular text chat bubble has an 80 dp minimum width where the available space permits.
 - Images and videos fill the bubble's width edge to edge, with no inner padding and with the
   bubble's rounded corners. A caption, if any, goes below the media.
 - In a group, each received message's avatar aligns with the name above the bubble. A media
@@ -1699,11 +1701,10 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   a receipt shows **Sent**. Delivery and seen labels require a network receipt. Email shows
   the sending result. Scheduled messages keep their time and existing actions.
 - Swiping the message list left slides every bubble over together. The gutter shows each
-  message's clock time ("14:05") and the date when it isn't today. The gutter shows the
-  network icon when it isn't already shown in the row. It also shows the account's short name
-  when the user has several accounts on that network and the row doesn't already name it.
-  The reveal follows
-  the finger and springs back on release; with reduced motion it snaps back without the spring.
+  message's clock time ("14:05") and the date when it isn't today. It uses the network's
+  name if its icon is already visible in the row, or the icon otherwise. It also shows the
+  account's short name when several accounts use that network.
+  The reveal follows the finger and springs back on release. With reduced motion it snaps back.
   It is a horizontal drag on the whole list, decided by the first movement, so it never fights
   vertical scrolling. There is no swipe-right gesture on the timeline, so nothing competes with it.
   This holds in the channel view, the person view and the merged group view.

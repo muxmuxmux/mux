@@ -52,6 +52,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -162,7 +163,7 @@ internal fun MessageRow(
         MessageBubble(api, shown, actions, album, canRevealDeleted)
         if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
     }
-    RevealRow(reveal, item.ts, source.takeUnless { showSource }, account, showNetworkIcon = !useAvatar) {
+    RevealRow(reveal, item.ts, source, account, showNetworkIcon = !showSource && !useAvatar) {
         if (useAvatar) {
             GroupSenderRow(api, item, senderAvatar, source.orEmpty(), account, showSource, startsRun,
                 actions.onSender, onOpenSource, body)
@@ -182,6 +183,14 @@ internal fun MessageRow(
     }
 }
 
+internal fun regularTextBubbleMinWidth(item: Item): Dp {
+    if (item.kind != "message" || item.redacted || item.isPicture() || item.isCard() || item.systemLine() != null) return 0.dp
+    return when (item.msgType()) {
+        "", "m.text", "m.emote", "m.notice" -> 80.dp
+        else -> 0.dp
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: Album?, canRevealDeleted: Boolean) {
@@ -197,7 +206,8 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     val shape = RoundedCornerShape(16.dp)
     Box {
         Column(
-            (if (hasMedia) Modifier.width(260.dp) else Modifier.sizeIn(maxWidth = 300.dp)).clip(shape)
+            (if (hasMedia) Modifier.width(260.dp)
+                else Modifier.sizeIn(minWidth = regularTextBubbleMinWidth(item), maxWidth = 300.dp)).clip(shape)
                 .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                 .combinedClickable(onClick = {}, onLongClick = { menu = true }),
         ) {

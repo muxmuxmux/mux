@@ -273,6 +273,16 @@ object MenuGlyphs {
         }
     }
 
+    /** Report email: an exclamation mark inside an outlined octagon. */
+    val Report: ImageVector = glyph("report") {
+        stroked(1.8f) {
+            moveTo(8.5f, 3.5f); lineTo(15.5f, 3.5f); lineTo(20.5f, 8.5f); lineTo(20.5f, 15.5f)
+            lineTo(15.5f, 20.5f); lineTo(8.5f, 20.5f); lineTo(3.5f, 15.5f); lineTo(3.5f, 8.5f); close()
+            moveTo(12f, 7.8f); lineTo(12f, 12.9f)
+            moveTo(12f, 16.2f); lineTo(12f, 16.3f)
+        }
+    }
+
     /** Leave, Unsubscribe: an arrow leaving a door. */
     val Leave: ImageVector = glyph("leave") {
         stroked(1.8f) {

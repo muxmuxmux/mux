@@ -133,9 +133,10 @@ effect in `most` at once and is applied to Gmail over IMAP, queued until the con
 
 ### Report an email
 
-Each email bubble and its full-screen reader offer **Report**. The popup checks the selected
-message and its receiving account. The choices start unchecked. **Apply** runs only the selected
-actions and reports their outcomes separately.
+The email bubble opens reporting from an outlined octagon with an exclamation mark and the
+accessible name **Report email**. The full-screen reader offers **Report**. The popup checks the
+selected message and its receiving account. The choices start unchecked. **Apply** runs only the
+selected actions and reports their outcomes separately.
 
 - **Unsubscribe** is offered when the selected email's cached headers pass the authentication
   gate and provide a trusted unsubscribe method. The popup describes an email sent from the
