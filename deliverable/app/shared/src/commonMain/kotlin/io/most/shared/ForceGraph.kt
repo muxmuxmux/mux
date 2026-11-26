@@ -803,6 +803,46 @@ internal fun placeCircleLabel(anchor: Offset, labelSize: Size, bounds: Rect, occ
     return null
 }
 
+private const val MaxCircleLabels = 24
+
+/** The hit targets from the most recent draw, in paint order. */
+internal class CircleLabelHits {
+    private val ids = LongArray(MaxCircleLabels)
+    private val boxes = arrayOfNulls<Rect>(MaxCircleLabels)
+    private var count = 0
+
+    fun clear() { count = 0 }
+
+    fun add(id: Long, box: Rect) {
+        ids[count] = id
+        boxes[count++] = box
+    }
+
+    fun at(point: Offset): Long? {
+        for (i in count - 1 downTo 0) if (boxes[i]?.contains(point) == true) return ids[i]
+        return null
+    }
+}
+
+internal fun shownCircleMembers(nodes: List<ForceNode>, circleId: Long?): Set<Long> =
+    if (circleId == null) emptySet() else nodes.filter { !it.me && it.group == circleId }.mapTo(HashSet()) { it.id }
+
+internal fun circleLinkHighlighted(members: Set<Long>, a: Long, b: Long): Boolean = a in members && b in members
+
+internal fun ForceSim.personHit(world: Offset, scale: Float, selected: Long?): Int {
+    var hit = -1
+    var best = Float.MAX_VALUE
+    for (i in 0 until n) {
+        val dx = x[i] - world.x
+        val dy = y[i] - world.y
+        val d = sqrt(dx * dx + dy * dy)
+        val node = nodes[i]
+        val r = nodeRadius(node, node.id == pinnedId || node.id == selected, params.radius) + 10f / scale
+        if (d <= r && d < best) { best = d; hit = i }
+    }
+    return hit
+}
+
 /** The name under a face: the first name, or "You" for the user's node. */
 fun nodeLabel(node: ForceNode): String = if (node.me) "You" else node.name.substringBefore(' ').take(14)
 
@@ -812,15 +852,18 @@ fun ringColour(node: ForceNode, text: Color): Color = if (node.me) text else for
 /**
  * A live force graph. Drag a person to pull them and their links around; drag the background to
  * pan, pinch to zoom (not when [pannable] is off: the picture stays fitted and background drags go
- * to the page's scroll); tap a person for [onTap], the background for [onBackground]. With [selectedId]
- * set, that person and their first-level links stay prominent and the rest fades. Names show once
- * people are big enough on screen, always for the selection, never with [hideNames].
+ * to the page's scroll); tap a person for [onTap], the background for [onBackground]. With [highlightId]
+ * set, that person and their first-level links stay prominent and the rest fades. A visible circle
+ * label can take a tap via [onCircleTap], and [highlightCircle] keeps those members and internal
+ * links prominent. Person names follow zoom, with extra names for person selection and search.
+ * [hideNames] hides all names.
  */
 @Composable
 fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, modifier: Modifier = Modifier, pinnedId: Long? = null,
     highlightId: Long? = null, controller: ForceGraphController = remember { ForceGraphController() }, spacing: Float = 1f,
     hideNames: Boolean = false, matchIds: Set<Long>? = null, overrides: ForceOverrides = ForceOverrides(), pannable: Boolean = true,
     circleNames: Map<Long, String> = emptyMap(), auto: ForceParams = ForceParams.auto(nodes.size),
+    highlightCircle: Set<Long> = emptySet(), onCircleTap: ((Long) -> Unit)? = null,
     onBackground: () -> Unit = {}, onReady: () -> Unit = {}, onTap: (ForceNode) -> Unit) {
     // The Advanced sliders apply their changes on top of the view's automatic sizes and forces.
     val onCurrentReady by androidx.compose.runtime.rememberUpdatedState(onReady)
@@ -833,6 +876,11 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     }
     val currentNodes by rememberUpdatedState(nodes)
     val onCurrentTap by rememberUpdatedState(onTap)
+    val onCurrentCircleTap by rememberUpdatedState(onCircleTap)
+    val onCurrentBackground by rememberUpdatedState(onBackground)
+    val currentHighlightId by rememberUpdatedState(highlightId)
+    val currentHideNames by rememberUpdatedState(hideNames)
+    val circleHits = remember(sim, circleNames) { CircleLabelHits() }
     var frame by remember { mutableIntStateOf(0) }
     var ready by remember(sim) { mutableStateOf(false) }
     // Where drawing is within the current step (see ForceSim.FramesPerTick), and whether the first
@@ -846,15 +894,15 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     val lineColour = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
     val labelColour = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
     val surface = androidx.compose.material3.MaterialTheme.colorScheme.surface
-    // While searching, only the matches stay prominent (not their links); otherwise the selection
-    // and its first-level neighbours.
     // Measured names, kept while the people and the theme stay the same.
     val labels = remember(nodes, labelColour) { HashMap<Long, androidx.compose.ui.text.TextLayoutResult>() }
     val circleLabelLayouts = remember(circleNames, measurer, labelColour) { HashMap<Long, androidx.compose.ui.text.TextLayoutResult>() }
     val namedMembers = remember(nodes, circleNames) {
         nodes.indices.filter { nodes[it].group in circleNames }.groupBy { nodes[it].group }
     }
-    val prominent = remember(links, highlightId, matchIds) { matchIds ?: neighbourhood(links, highlightId) }
+    val prominent = remember(links, highlightId, matchIds, highlightCircle) {
+        matchIds ?: highlightCircle.ifEmpty { neighbourhood(links, highlightId) }
+    }
     val searching = matchIds != null
     controller.sim = sim
     controller.pannable = pannable
@@ -901,22 +949,14 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
             }
         }
     }
-    Canvas(modifier.pointerInput(sim) {
+    Canvas(modifier.pointerInput(sim, circleHits) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val centre = Offset(size.width / 2f, size.height / 2f)
             fun toWorld(p: Offset) = (p - centre - controller.pan) / controller.scale
-            val w = toWorld(down.position)
-            var hit = -1
-            var best = Float.MAX_VALUE
-            for (i in 0 until sim.n) {
-                val dx = sim.x[i] - w.x
-                val dy = sim.y[i] - w.y
-                val d = sqrt(dx * dx + dy * dy)
-                val node = sim.nodes[i]
-                val r = nodeRadius(node, node.id == pinnedId || node.id == highlightId, sim.params.radius) + 10f / controller.scale
-                if (d <= r && d < best) { best = d; hit = i }
-            }
+            val circle = if (onCurrentCircleTap != null && circleLabelsEnabled(currentHideNames, controller.scale))
+                circleHits.at(down.position) else null
+            val hit = if (circle == null) sim.personHit(toWorld(down.position), controller.scale, currentHighlightId) else -1
             var moved = 0f
             if (hit >= 0) {
                 sim.held = hit; sim.heldX = sim.x[hit]; sim.heldY = sim.y[hit]; sim.reheat()
@@ -933,9 +973,16 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                 sim.held = -1
                 if (moved < 12f) onCurrentTap(currentNodes[hit])
             } else {
+                var singlePointer = true
                 while (true) {
                     val ev = awaitPointerEvent()
-                    if (ev.changes.none { it.pressed }) break
+                    if (circle != null && ev.changes.any { it.id != down.id && (it.pressed || it.previousPressed) }) singlePointer = false
+                    if (ev.changes.none { it.pressed }) {
+                        if (circle != null && ev.changes.any { it.isConsumed || (it.position - down.position).getDistance() >= 12f }) {
+                            singlePointer = false
+                        }
+                        break
+                    }
                     // A fixed picture leaves the drag to the page (its scroll), which may take it.
                     if (ev.changes.any { it.isConsumed }) { moved = Float.MAX_VALUE; break }
                     val p = ev.calculatePan()
@@ -944,29 +991,37 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                         ev.changes.forEach { it.consume() }
                     }
                 }
-                if (moved < 12f) onBackground()
+                if (moved < 12f) {
+                    if (circle == null) onCurrentBackground()
+                    else if (singlePointer) onCurrentCircleTap?.invoke(circle)
+                }
             }
         }
     }) {
         @Suppress("UNUSED_EXPRESSION") frame
         controller.viewSize = size
+        circleHits.clear()
         if (!ready) return@Canvas
         val scale = controller.scale
         val centre = Offset(size.width / 2f, size.height / 2f) + controller.pan
         val t = phase.coerceIn(0f, 1f)
         fun at(i: Int) = Offset(centre.x + sim.drawX(i, t) * scale, centre.y + sim.drawY(i, t) * scale)
         val selecting = searching || prominent.isNotEmpty()
+        val circleSelected = !searching && highlightCircle.isNotEmpty()
+        val showProminentNames = searching || highlightId != null
         for (k in sim.linkA.indices) {
             val a = sim.linkA[k]
             val b = sim.linkB[k]
             val na = sim.nodes[a]; val nb = sim.nodes[b]
             val mine = selecting && !searching && (na.id == highlightId || nb.id == highlightId)
+            val circleEdge = circleSelected && circleLinkHighlighted(highlightCircle, na.id, nb.id)
             val same = na.group == nb.group
             // The user's links (Show me) are fainter than any other: they reach almost everyone.
             var c = if (sim.linkMine[k]) lineColour.copy(alpha = 0.1f)
                 else if (same) forceGroupColour(na.group).copy(alpha = 0.45f) else lineColour.copy(alpha = 0.18f)
             var width = (1f + 3.5f * sim.linkW[k]) * scale.coerceIn(0.5f, 1.5f)
             if (mine) { c = ringColour(sim.nodes[sim.indexOf(highlightId!!)], lineColour).copy(alpha = 0.95f); width *= 2.2f }
+            else if (circleEdge) { c = forceGroupColour(na.group).copy(alpha = 0.95f); width *= 2.2f }
             else if (selecting) c = c.copy(alpha = c.alpha * 0.2f)
             drawLine(c, at(a), at(b), strokeWidth = width)
         }
@@ -1005,7 +1060,8 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                 }
             }
             if (big) drawCircle(ring, r + 4f, p, style = Stroke(width = 2.5f))
-            val named = !hideNames && (big || (selecting && node.id in prominent) || (!selecting && nameShown(node.weight, scale)))
+            val named = !hideNames && (big || (showProminentNames && node.id in prominent) ||
+                ((!selecting || circleSelected) && nameShown(node.weight, scale)))
             if (named) {
                 val label = labels.getOrPut(node.id) {
                     measurer.measure(nodeLabel(node), TextStyle(color = labelColour, fontSize = 11.sp, fontWeight = FontWeight.Medium))
@@ -1034,7 +1090,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
             val pad = 4f * density
             val swatch = 10f * density
             // At most a screenful of labels. Count and circle ID keep their placement order stable.
-            for (a in anchors.take(24)) {
+            for (a in anchors.take(MaxCircleLabels)) {
                 val text = circleLabelLayouts.getOrPut(a.id) {
                     measurer.measure(circleNames.getValue(a.id), TextStyle(color = labelColour, fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, constraints = Constraints(maxWidth = (144f * density).roundToInt().coerceAtLeast(1)))
@@ -1042,6 +1098,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                 val labelSize = Size(text.size.width + 2 * pad + swatch, text.size.height + pad)
                 val box = placeCircleLabel(a.position, labelSize, viewport, occupied) ?: continue
                 occupied += box
+                if (onCircleTap != null) circleHits.add(a.id, box)
                 drawRoundRect(surface.copy(alpha = 0.94f), box.topLeft, box.size, androidx.compose.ui.geometry.CornerRadius(box.height / 2f))
                 drawCircle(forceGroupColour(a.id), 2.5f * density, Offset(box.left + pad + 2.5f * density, box.center.y))
                 drawText(text, topLeft = box.topLeft + Offset(pad + swatch, pad / 2))

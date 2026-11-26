@@ -351,6 +351,38 @@ class GraphPageTest {
     }
 
     @Test
+    fun circleLabelHitsUsePaintOrderAndClearBetweenDraws() {
+        val hits = CircleLabelHits()
+        val first = Rect(10f, 10f, 50f, 40f)
+        val second = Rect(30f, 20f, 70f, 50f)
+        hits.add(1, first)
+        hits.add(2, second)
+        assertEquals(1L, hits.at(Offset(15f, 15f)))
+        assertEquals(2L, hits.at(Offset(35f, 25f)))
+        assertNull(hits.at(Offset(80f, 60f)))
+        hits.clear()
+        assertNull(hits.at(first.center))
+    }
+
+    @Test
+    fun circleHighlightsOnlyShownMembersAndInternalLinksAndKeepsPersonHits() {
+        val nodes = listOf(ForceNode(1, "Alice", group = 10), ForceNode(2, "Bob", group = 10),
+            ForceNode(3, "Carol", group = 20), ForceNode(4, "You", group = 10, me = true))
+        val members = shownCircleMembers(nodes, 10)
+        assertEquals(setOf(1L, 2L), members)
+        assertTrue(circleLinkHighlighted(members, 1, 2))
+        assertFalse(circleLinkHighlighted(members, 2, 3))
+        assertFalse(circleLinkHighlighted(members, 3, 4))
+        assertEquals(setOf(2L), shownCircleMembers(nodes.drop(1), 10))
+        assertTrue(shownCircleMembers(nodes, null).isEmpty())
+
+        val sim = ForceSim(nodes, emptyList())
+        sim.x.indices.forEach { i -> sim.x[i] = i * 200f; sim.y[i] = 0f }
+        assertEquals(1, sim.personHit(Offset(200f, 0f), 0.4f, selected = null))
+        assertEquals(-1, sim.personHit(Offset(100f, 100f), 0.4f, selected = null))
+    }
+
+    @Test
     fun filterPanel() {
         val p = FilterPanelState()
         assertTrue(!p.open)
