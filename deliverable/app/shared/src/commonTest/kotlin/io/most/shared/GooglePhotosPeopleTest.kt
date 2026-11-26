@@ -18,7 +18,7 @@ class GooglePhotosPeopleTest {
         val alice = GPhotosPhotoPerson(1, "Alice Ford")
         val bob = GPhotosPhotoPerson(2, "Bob Roe")
         val photos = listOf(
-            GPhotosPersonPhoto(uri = "content://media/external/images/media/7", taken = 1, city = "Vienna", people = listOf(alice, bob)),
+            GPhotosPersonPhoto(uri = "content://media/external/images/media/7", taken = 1, city = "Vienna", people = listOf(alice, bob), lat = 48.2, lon = 16.4),
             GPhotosPersonPhoto(uri = "", taken = 2, city = "Lisbon"),
             GPhotosPersonPhoto(uri = "content://media/external/video/media/9", taken = 3),
         )
@@ -36,7 +36,7 @@ class GooglePhotosPeopleTest {
     fun galleryDetailsStayAvailableEvenWhenOnlyTheProfileAvatarOpens() {
         val person = GPhotosPersonRow(1, "Alice Example", avatar = "mxc://most.local/avatar", photos = 3)
         val tagged = listOf(GPhotosPhotoPerson(person.personId, person.name))
-        val missing = GPhotosPersonPhoto(city = "Vienna", source = "google_photos", id = 11, people = tagged)
+        val missing = GPhotosPersonPhoto(city = "Vienna", source = "google_photos", id = 11, people = tagged, lat = 48.2, lon = 16.4)
         val unreadable = missing.copy(id = 12, uri = "content://media/external/images/media/1")
         val readable = GPhotosPersonPhoto(uri = "content://media/external/images/media/2", source = "device", people = tagged)
         val list = viewerPhotos(listOf(missing, unreadable, readable), includeUnavailable = true)
@@ -59,6 +59,18 @@ class GooglePhotosPeopleTest {
         assertNull(photoSourceLabel(GPhotosPersonPhoto().source))
         assertNull(photoCaptureDate(GPhotosPersonPhoto().taken))
         assertEquals("Vienna", photoCaption(missing))
+        assertEquals("Google Photos (Takeout) · Vienna", photoMetadataLine(missing))
+        assertEquals("", photoMetadataLine(GPhotosPersonPhoto()))
+        assertEquals(emptyList(), photoActions(missing.copy(lat = 0.0, lon = 0.0), canShowOnMap = true))
+        assertEquals(emptyList(), photoActions(missing.copy(city = ""), canShowOnMap = true))
+
+        try {
+            MediaViewerState.openList(list, index = 1)
+            assertEquals(list, MediaViewerState.list)
+            assertEquals(unreadable, MediaViewerState.start?.photo)
+        } finally {
+            MediaViewerState.close()
+        }
     }
 
     @Test

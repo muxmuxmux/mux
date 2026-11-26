@@ -203,6 +203,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                             else -> {} // Inbox and the rail filters narrow the hub in place
                         }
                     },
+                    onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) },
                     profileSwipe = profiles.swipe())
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },

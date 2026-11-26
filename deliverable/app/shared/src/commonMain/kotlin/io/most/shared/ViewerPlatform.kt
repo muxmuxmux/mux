@@ -7,6 +7,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 // The platform side of the media viewer and document previews (views.md "Media viewer",
 // "Attachments and emoji").
 
+/** The photo viewer has a fixed edge-to-edge canvas, with bars controlled by its own window. */
+@Composable
+expect fun ViewerDialog(
+    edgeToEdge: Boolean,
+    hideSystemBars: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+)
+
 /** Copies a picture or video into the phone's gallery; returns an error message, or null. */
 @Composable
 expect fun rememberGallerySaver(): suspend (path: String, mime: String, name: String) -> String?

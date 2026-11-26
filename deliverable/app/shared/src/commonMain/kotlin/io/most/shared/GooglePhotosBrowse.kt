@@ -52,8 +52,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -106,15 +104,15 @@ fun personRowLine(r: GPhotosPersonRow): String = listOfNotNull(
     r.topPlace.ifBlank { null },
 ).joinToString(" · ")
 
-private const val PhotoPreviewCount = 4
-private const val PhotoPageSize = 120
+private const val PhotoPreviewCount = 5
+private const val PhotoPageSize = 5000
 
 /** The Photos view in the hub (views.md "Channel rail"). */
 @Composable
-internal fun PhotosHubContent(api: Api, stats: GPhotosStats?, onOpenProfile: (Long) -> Unit) {
+internal fun PhotosHubContent(
+    api: Api, stats: GPhotosStats?, onOpenProfile: (Long) -> Unit, onOpenPhotos: (Long, String) -> Unit,
+) {
     var sort by rememberSaveable { mutableStateOf("") }
-    var expandedId by rememberSaveable { mutableStateOf(0L) }
-    var photoLimit by rememberSaveable { mutableStateOf(PhotoPageSize) }
     var revision by remember { mutableStateOf(0) }
     var retry by remember { mutableStateOf(0) }
     val mediaAccess by GPhotosHook.mediaAccess.collectAsState()
@@ -129,26 +127,6 @@ internal fun PhotosHubContent(api: Api, stats: GPhotosStats?, onOpenProfile: (Lo
         catch (e: Exception) { e.rethrowCancellation(); Result.failure(e) }
     }
     val list = people?.getOrNull()
-    val current = list?.firstOrNull { it.personId == expandedId }
-    var gallery by remember(expandedId) { mutableStateOf<GPhotosPersonPhotos?>(null) }
-    var galleryFailed by remember(expandedId) { mutableStateOf(false) }
-    var working by remember(expandedId) { mutableStateOf(false) }
-    LaunchedEffect(api, current?.personId, photoLimit, stats?.photos, revision, retry) {
-        if (current == null) return@LaunchedEffect
-        galleryFailed = false
-        working = true
-        try {
-            gallery = withContext(Dispatchers.Default) { api.gphotosPersonPhotos(current.personId, limit = photoLimit) }
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            galleryFailed = true
-        } finally {
-            working = false
-        }
-    }
-    val photos = gallery?.photos.orEmpty()
-    val days = remember(photos, expandedId) { groupByDay(photos, expandedId) }
-    val viewable = remember(photos) { viewerPhotos(photos, includeUnavailable = true) }
     val listState = rememberLazyListState()
 
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
@@ -178,7 +156,6 @@ internal fun PhotosHubContent(api: Api, stats: GPhotosStats?, onOpenProfile: (Lo
             }
         }
         for (person in list.orEmpty()) {
-            val expanded = current?.personId == person.personId
             item(key = "person:${person.personId}") {
                 if (person != list?.firstOrNull()) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open ${person.name}'s profile") {
@@ -192,54 +169,27 @@ internal fun PhotosHubContent(api: Api, stats: GPhotosStats?, onOpenProfile: (Lo
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (expanded) {
-                    TextButton(onClick = { expandedId = 0L; photoLimit = PhotoPageSize }, modifier = Modifier.padding(horizontal = 16.dp)) {
-                        Text("Hide photos")
-                    }
-                } else {
-                    PhotoPreview(api, person, stats, revision, onExpand = {
-                        expandedId = person.personId
-                        photoLimit = PhotoPageSize
-                    })
-                }
-            }
-            if (expanded) {
-                items(days, key = { "photos:${person.personId}:${it.key}" }) { day ->
-                    PhotoGalleryDay(api, day, viewable, onOpenProfile)
-                }
-                item(key = "more:${person.personId}") {
-                    when {
-                        galleryFailed -> TextButton(onClick = { retry++ }) { Text("Couldn't load photos. Retry") }
-                        working || gallery == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-                        photos.isEmpty() -> Text("No photos for this person.", modifier = Modifier.padding(16.dp))
-                        photos.size < (gallery?.total ?: 0) -> TextButton(
-                            onClick = { photoLimit += PhotoPageSize }, modifier = Modifier.padding(horizontal = 16.dp),
-                        ) { Text("Show more photos") }
-                    }
-                }
+                PhotoPreview(api, person, stats, revision, onOpen = { onOpenPhotos(person.personId, person.name) })
             }
         }
     }
 }
 
 @Composable
-private fun PhotoPreview(api: Api, person: GPhotosPersonRow, stats: GPhotosStats?, revision: Int, onExpand: () -> Unit) {
+private fun PhotoPreview(api: Api, person: GPhotosPersonRow, stats: GPhotosStats?, revision: Int, onOpen: () -> Unit) {
     val photos by produceState<List<GPhotosPersonPhoto>>(emptyList(), api, person.personId, stats?.photos, revision) {
         value = try { api.gphotosPersonPhotos(person.personId, limit = PhotoPreviewCount).photos }
         catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
     Column(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        .clickable(role = Role.Button, onClickLabel = "Show photos with ${person.name}", onClick = onExpand)
+        .clickable(role = Role.Button, onClickLabel = "View photos with ${person.name}", onClick = onOpen)
         .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
         if (photos.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (photo in photos) TimelineTile(api, photo,
                 modifier = Modifier.weight(1f, fill = false).widthIn(max = 76.dp).aspectRatio(1f), preview = true)
         }
-        Row(Modifier.padding(top = 5.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Show photos", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Icon(Glyphs.ArrowDown, contentDescription = null, modifier = Modifier.padding(start = 4.dp).size(16.dp),
-                tint = MaterialTheme.colorScheme.primary)
-        }
+        Text("View photos", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 5.dp, bottom = 3.dp))
     }
 }
 
@@ -250,21 +200,41 @@ private fun PhotoPreview(api: Api, person: GPhotosPersonRow, stats: GPhotosStats
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GPhotosTimelineScreen(api: Api, personId: Long, name: String, onBack: () -> Unit, onOpenProfile: (Long) -> Unit) {
-    val data by produceState<GPhotosPersonPhotos?>(null, personId) { value = runCatching { api.gphotosPersonPhotos(personId, limit = 5000) }.getOrNull() }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Photos with ${name.substringBefore(' ')}") }, navigationIcon = { IconButton(onClick = onBack) {
-            Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp))
-        } }, actions = { androidx.compose.material3.TextButton(onClick = { onOpenProfile(personId) }) { Text("Profile") } })
-    }) { padding ->
-        val d = data
-        if (d == null) {
-            Text("Loading…", modifier = Modifier.padding(padding).padding(16.dp))
-            return@Scaffold
+    var limit by rememberSaveable(personId) { mutableStateOf(PhotoPageSize) }
+    var retry by remember { mutableStateOf(0) }
+    var data by remember(personId) { mutableStateOf<GPhotosPersonPhotos?>(null) }
+    var loading by remember(personId) { mutableStateOf(true) }
+    var failed by remember(personId) { mutableStateOf(false) }
+    LaunchedEffect(api, personId, limit, retry) {
+        loading = true
+        failed = false
+        try {
+            data = api.gphotosPersonPhotos(personId, limit = limit)
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            failed = true
+        } finally {
+            loading = false
         }
-        val viewable = remember(d.photos) { viewerPhotos(d.photos, includeUnavailable = true) }
-        val days = groupByDay(d.photos, personId)
+    }
+    val photos = data?.photos.orEmpty()
+    val viewable = remember(photos) { viewerPhotos(photos, includeUnavailable = true) }
+    val days = remember(photos, personId) { groupByDay(photos, personId) }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Photos with ${name.substringBefore(' ')}") }, navigationIcon = {
+            IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) }
+        })
+    }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             items(days, key = { it.key }) { day -> PhotoGalleryDay(api, day, viewable, onOpenProfile) }
+            item(key = "load-photos") {
+                when {
+                    loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    failed -> TextButton(onClick = { retry++ }) { Text("Couldn't load photos. Retry") }
+                    photos.isEmpty() -> Text("No photos for this person.", modifier = Modifier.padding(16.dp))
+                    photos.size < (data?.total ?: 0) -> TextButton(onClick = { limit += PhotoPageSize }) { Text("Show more photos") }
+                }
+            }
         }
     }
 }

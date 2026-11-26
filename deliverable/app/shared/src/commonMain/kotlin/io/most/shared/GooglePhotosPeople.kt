@@ -77,7 +77,9 @@ fun viewerPhotos(photos: List<GPhotosPersonPhoto>, includeUnavailable: Boolean =
 /** The viewer's photo actions, with media actions enabled only once the file opens. */
 fun photoActions(photo: GPhotosPersonPhoto, canShowOnMap: Boolean, canReadMedia: Boolean = photo.uri.isNotBlank()): List<String> =
     (if (canReadMedia) listOf("share", "open_in") else emptyList()) +
-        listOfNotNull("show_on_map".takeIf { canShowOnMap && photo.city.isNotBlank() }) +
+        listOfNotNull("show_on_map".takeIf {
+            canShowOnMap && photo.city.isNotBlank() && (photo.lat != 0.0 || photo.lon != 0.0)
+        }) +
         (if (canReadMedia) photo.people.map { "set_photo:${it.id}" } else emptyList())
 
 @Serializable
@@ -177,19 +179,18 @@ private fun PhotoTile(api: Api, p: GPhotosPersonPhoto, onOpen: () -> Unit) {
     }
 }
 
-/** The photo metadata and people, each opening their profile. */
+internal fun photoMetadataLine(photo: GPhotosPersonPhoto): String =
+    listOfNotNull(photoCaptureDate(photo.taken), photoSourceLabel(photo.source), photo.city.ifBlank { null })
+        .joinToString(" · ")
+
+/** The people tagged in the current photo, each opening their profile. */
 @Composable
-fun PhotoInfoRow(api: Api, photo: GPhotosPersonPhoto) {
-    val metadata = listOfNotNull(photoSourceLabel(photo.source), photoCaptureDate(photo.taken), photo.city.ifBlank { null })
-    if (metadata.isNotEmpty()) {
-        Text(metadata.joinToString(" · "), color = androidx.compose.ui.graphics.Color.White,
-            style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-    }
-    if (photo.people.isEmpty()) return
+internal fun PhotoPeopleRow(api: Api, people: List<GPhotosPhotoPerson>) {
+    if (people.isEmpty()) return
     Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).horizontalScroll(rememberScrollState()),
-        verticalAlignment = Alignment.CenterVertically) {
-        for (person in photo.people) {
-            Row(Modifier.clickable {
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (person in people) {
+            Row(Modifier.clickable(onClickLabel = "Open ${person.name}'s profile") {
                 MediaViewerState.close()
                 AppNavigation.request(NavRequest.Profile(person.id))
             }, verticalAlignment = Alignment.CenterVertically) {

@@ -1858,14 +1858,19 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
 - The top bar shows the sender and the friendly time, and has **Share**, **Save to gallery** (into the
   phone's Pictures, with no storage permission), **Open with** and **Forward…** (the message's
   forward picker; an email attachment has no Forward).
-- **Photos with a person** open in the full-screen viewer from a profile, an expanded Photos
-  gallery, or a shared-photo strip. It shows the source (Google Photos Takeout or the phone photo
-  library), capture date, place, and tagged people when those details are known. The tagged people
-  open their contact profiles. When there is no matching local file or a matched file cannot be
-  opened, the viewer explains that and keeps the details available. Swiping includes those entries.
+- **Photos with a person** open in the full-screen viewer from a profile, a **Photos with <name>**
+  timeline, or a shared-photo strip. The viewer opens at the tapped tile and swipes through the
+  gallery in its order. The tagged people appear at the top and open their contact profiles. The
+  source (Google Photos Takeout or the phone photo library), capture date and place appear near
+  the bottom when known. When there is no matching local file or a matched file cannot be opened,
+  the viewer explains that and keeps the details available. Swiping includes those entries.
+- A single tap on the photo or its background hides the viewer controls, tagged people and details
+  together, and another tap restores them. The Android viewer window also hides its system bars
+  while the controls are hidden. The picture's size, position and zoom stay the same. The chosen
+  visibility stays as the user swipes through the gallery. A new viewer opens with details shown.
 - Readable local photos and videos open by content URI. **Share**, **Save to gallery**, **Open
-  in…**, and **Set as <name>'s photo** require readable media. **Show on map** works when the photo
-  has a place that the Map can show, including a photo with details only.
+  in…**, and **Set as <name>'s photo** require readable media. **Show on map** opens the in-app
+  Map when the photo has a location and a place the Map can open, including a photo with details only.
 - A location shows a small map with a pin and the place's name or address. Tapping it opens the
   point in the phone's maps app.
 - A live location shows the live card instead: the map and "Live · updated 2 min ago · until

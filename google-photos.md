@@ -782,12 +782,12 @@ them and crop avatars from them.
   It fills the hub beside the rail. It lists the people, including "Unnamed person #N", by photo
   count, most recent photo or name. Each row shows their picture, name, count, first and last
   dates, and top place. Tapping the name opens their [contact profile](views.md#contact-profile).
-  Below each person is a preview of up to four recent photos. Tapping the preview or its
-  **Show photos** action expands that person's gallery in place. **Hide photos** folds it again.
-  One gallery is open at a time. **Show more photos** loads the rest as needed.
+  Below each person is a preview of up to five recent photos. Tapping it opens the separate
+  **Photos with <name>** timeline. Back returns to the Photos list at the same position and sort.
 - **Photo timelines** group photos newest day first, with the day and place above each group and
-  the other people tagged that day as small pictures. They appear both in the expanded **Photos**
-  gallery and from **See all** on the contact profile or **Photos** in the merged person's chat.
+  the other people tagged that day as small pictures. The timeline opens from the **Photos** preview,
+  **See all** on the contact profile or **Photos** in the merged person's chat. It has a Back button.
+  **Show more photos** loads the next batch when there are more.
   A photo on the phone loads as a MediaStore thumbnail. Each photo opens in the media viewer.
   Details show the source, capture date, place and tagged people where known. Takeout provides
   metadata, and the viewer reads the media only from the phone. Nothing is copied.
