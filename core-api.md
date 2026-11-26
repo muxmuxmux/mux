@@ -122,6 +122,12 @@ It also offers the actions the hub, person view and merge screens need:
   view reads its date ranges, search results, and event details from the phone provider.
   `calendar.pending_reminders` returns unhandled alert notices after Android registers its event
   listener, and `calendar.reminder_ack` removes a handled notice.
+- Calendar direct notices: `calendar.direct_notice_record_save` records the exact saved event
+  read back by the trusted device Calendar bridge. `calendar.direct_notice_preview` resolves
+  selected people to exact one-to-one destinations and returns the reviewed text and routes.
+  `calendar.direct_notice_confirm` queues the reviewed notice once for that event.
+  `calendar.direct_notice_get` reads delivery state, and `calendar.direct_notice_retry`
+  queues explicitly selected definite failures on their original routes.
 - Email invitations: `calendar.email_invites` returns the action and delivery state for each
   meeting request in a source email. `calendar.email_invite_for_event` finds a request for the
   provider event’s precise calendar owner and identity. `calendar.email_reply` takes an item ID,
