@@ -80,7 +80,6 @@ class CalendarWorkspaceTest {
         assertEquals(1, calendarDateParts(nextMonth).day)
     }
 
-
     @Test
     fun yearJumpKeepsTheDisplayedMonthFromALeapDay() {
         val leapDay = calendarDay(1_709_164_800_000L, "UTC") // Feb 29, 2024
@@ -90,4 +89,13 @@ class CalendarWorkspaceTest {
         assertEquals(listOf(2027, 2, 1), listOf(later.year, later.month, later.day))
     }
 
+    @Test
+    fun calendarZoomRetainsTheTimeUnderADriftingPinch() {
+        val scroll = calendarGridAnchor(1f, 1.5f, 520f, 104f, 124f)
+        assertEquals(812f, scroll)
+        assertEquals(520f, calendarGridAnchor(1.5f, 1f, scroll, 124f, 104f))
+        assertEquals(490f, calendarGridAnchor(1f, 1f, 520f, 104f, 134f))
+        assertEquals(CalendarGridMaxScale, calendarGridScale(2f, 999f))
+        assertEquals(CalendarGridMinScale, calendarGridScale(1f, .01f))
+    }
 }

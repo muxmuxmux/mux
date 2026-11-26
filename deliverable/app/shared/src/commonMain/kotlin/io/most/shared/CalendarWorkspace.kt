@@ -147,6 +147,16 @@ internal fun calendarDayHeading(day: Long): String =
 internal fun calendarTimeLabel(at: Long, zone: String): String =
     zoneParts(at, zone).let { "${it.hour}:${it.minute.toString().padStart(2, '0')}" }
 
+internal const val CalendarGridMinScale = .65f
+internal const val CalendarGridMaxScale = 2.5f
+
+internal fun calendarGridScale(current: Float, factor: Float): Float =
+    (current * factor).coerceIn(CalendarGridMinScale, CalendarGridMaxScale)
+
+internal fun calendarGridAnchor(
+    oldScale: Float, newScale: Float, scroll: Float, oldCentroid: Float, newCentroid: Float,
+): Float = (scroll + oldCentroid) * (newScale / oldScale) - newCentroid
+
 internal fun calendarOnDay(event: CalendarOccurrence, day: Long, zone: String): Boolean =
     event.start < zoneMillis(day + 1, 0, 0, zone) && event.effectiveEnd > zoneMillis(day, 0, 0, zone)
 
