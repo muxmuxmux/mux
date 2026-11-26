@@ -807,6 +807,11 @@ func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool
 		return false, nil
 	}
 	it.ID, _ = res.LastInsertId()
+	if recipientID := BlastRecipientInContext(ctx); recipientID != 0 {
+		if err = bindBlastAttempt(ctx, tx, recipientID, it); err != nil {
+			return false, err
+		}
+	}
 	if it.SenderIdentityID != nil {
 		role := "from"
 		if _, err = tx.ExecContext(ctx, `INSERT INTO most_item_identity (item_id, identity_id, role) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, it.ID, *it.SenderIdentityID, role); err != nil {
@@ -920,8 +925,11 @@ func (s *Store) SetItemSendStatus(ctx context.Context, nativeID, status, errMsg 
 	var convID int64
 	err := s.DB.QueryRowContext(ctx, `UPDATE most_item SET send_status = ?, send_error = ? WHERE native_id = ?
 		AND NOT (? <> 'failed' AND `+statusRank("send_status")+` > `+statusRank("?")+`)
+		AND NOT (? = 'uncertain' AND send_status = 'failed')
+		AND NOT (? = 'failed' AND send_status IN ('sent', 'delivered', 'read') AND
+			EXISTS (SELECT 1 FROM most_blast_attempt WHERE item_native_id = most_item.native_id))
 		RETURNING conversation_id`,
-		status, errMsg, nativeID, status, status).Scan(&convID)
+		status, errMsg, nativeID, status, status, status, status).Scan(&convID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}

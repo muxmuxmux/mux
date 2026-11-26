@@ -8,11 +8,57 @@ are P2. Their tables are listed in [data-model.md](data-model.md).
 A broadcast composes one message once and sends it to a list of persons or groups. These rules are
 mandatory; no feature overrides them.
 
-### Recipients and channels
+### Saved Blast groups
 
-- **Broadcasts**, in Settings → Messaging, lists past broadcasts with their progress and starts a **New
-  broadcast**. **New broadcast** is also a row of the New conversation screen (see
-  [views.md](views.md#new-conversation)).
+- **New broadcast** uses the New Group picker with **People** and **Existing groups**. Save a
+  name and audience to create a local Blast. A Blast appears in the hub with the group layout and
+  a Blast mark. Its group-style header opens the editable audience. Saving or editing the audience
+  leaves the network chats alone. Earlier one-off broadcasts remain in Broadcast history.
+- At each send, a person gets a separate message in one existing 1:1 chat even when several people
+  are on one network. A selected existing group gets one message in one exact group chat. Saving
+  individual people never forms a new remote group. Each member can keep a preferred conversation.
+  The same concrete destination appears once in Preview. The review can warn when a person is
+  also in a selected group. A missing or ineligible route is named so the user can fix it.
+- **Preview** opens a popup showing every destination, route, resolved text and relevant warning.
+  Its actions are **Back** and **Send**. Only Send confirms the reviewed send. This queues the
+  exact text and destination snapshot once. A changed route or audience requires a new preview.
+  Retries keep the reviewed text and route. The existing per-network limits and eligibility apply.
+- During a send the Blast bubble shows, for example, **Sending · 3 of 8 sent**. Counts survive
+  restarts and distinguish pending/accepted work from the network acknowledging the send.
+  Delivery and reading appear for a route only with the network's own receipt. Failed destinations
+  can be explicitly retried. An uncertain outcome offers the source conversation to check first.
+- The composer has a floating **Templates** picker. Choosing a template inserts text in the draft.
+  **Preview** shows its expansion for every destination. Recipient name, phone and email values
+  belong to 1:1 destinations and require one reliable value for every selected person. The exact
+  reviewed transport address may supply its own value. Ambiguous or missing values block the
+  token until resolved. **Greeting name** can say “everyone” in a group, **Group name** uses the
+  existing room's title, and **Network name** uses the selected route's name. Preview discloses
+  the use of phone or email values on other networks. Group previews contain no person-specific
+  values.
+
+### Blast replies
+
+- An incoming message remains in its original source conversation. A real quote that points
+  exactly to a successful send from a saved Blast also appears in that Blast, even after another
+  outbound message.
+- An incoming message without a Blast quote appears in the Blast responsible for the most recent
+  successful user message preceding it in that exact destination. An ordinary outbound there ends that
+  inference, including an own-device message identified on sync. An outbound in another chat
+  leaves the destination's window as it was. Missing or ambiguous evidence leaves the message
+  in its source. A later sync can reconcile the Blast projection silently.
+- The Blast timeline shows the source chat, sender and original message. **Reply** opens that
+  exact DM or group chat and uses the native quote or original email reply when supported.
+  Otherwise it opens the source composer. A removed source is unavailable. Only Send in that
+  composer sends a direct reply.
+- Each associated incoming message uses the Blast notification destination and keeps the source
+  mute, profile and delivery settings. The usual source alert is the fallback when association is
+  uncertain at notification time. Reconciliation gives no second alert. Viewing a Blast marks its
+  local timeline seen without reading unrelated messages or sending a source read receipt.
+
+### Earlier one-off broadcasts
+
+- **Broadcasts**, in Settings → Messaging, keeps one-off sends in **History** with their progress.
+  **New broadcast** starts a saved Blast there or in [New conversation](views.md#new-conversation).
 - The recipients are persons picked by search, the threads of one or more user labels (see
   [views.md](views.md#labels)), or both. A person or group in several picks is one recipient.
 - Each person gets an individual 1:1 message on one of their existing 1:1 conversations: by

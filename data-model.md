@@ -518,8 +518,12 @@ they can later sync between devices (see [sync.md](sync.md)).
   item_native_id, attempts, sent_ts)`: one row per recipient, in review order, with the resolved
   text and the conversation it goes to. `item_native_id` is empty until sent; `status` is `queued`,
   `sending`, `sent`, `failed` or `cancelled`. Delivery and read come from the sent item. These
-  are the [broadcasts](outbound.md#broadcasts)' tables; they keep the feature's earlier name,
-  "blast", so existing databases need no migration.
+  are the [broadcasts](outbound.md#broadcasts)' tables. A saved Blast uses a group ID and
+  review ID on each confirmed send. The send freezes its destination, text and optional email
+  address. Saved membership refers to stable person and conversation keys, independently of
+  confirmed sends. A Blast's timeline links to source items, preserving the original messages.
+  Its seen marker is local. Templates store a name and body. Earlier sends keep their existing
+  status and remain in Broadcast history.
 - `scheduled_send(id, conversation_id, text, reply_to, due_ts, status, error, item_id, sent_ts,
   created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
   `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item.

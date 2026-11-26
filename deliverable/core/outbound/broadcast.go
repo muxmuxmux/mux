@@ -25,6 +25,12 @@ type Sender interface {
 	Send(ctx context.Context, conv *store.Conversation, text string) (string, error)
 }
 
+// ReviewedSender sends a saved Blast through its frozen route, retaining the source item before submission.
+type ReviewedSender interface {
+	ReadyReviewed(context.Context, *store.Conversation, *store.BroadcastRecipient) error
+	SendReviewed(context.Context, *store.Conversation, *store.BroadcastRecipient) error
+}
+
 // Throttle limits (outbound.md "Ban safety").
 const (
 	MinDelay   = 20 * time.Second
@@ -128,7 +134,33 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 			later(now) // the next recipient on this network can go now
 			continue
 		}
-		if err = r.Sender.Ready(ctx, conv); err != nil {
+		if rc.BlastGroupID != 0 && (conv.AccountID != rc.FrozenAccountID || conv.NativeID != rc.FrozenConversationNativeID) {
+			if err = r.Store.FailRecipient(ctx, rc.ID, "the reviewed chat is no longer available"); err != nil {
+				return next, err
+			}
+			later(now)
+			continue
+		}
+		reviewed, supportsReview := r.Sender.(ReviewedSender)
+		switch {
+		case rc.BlastGroupID == 0:
+			err = r.Sender.Ready(ctx, conv)
+		case supportsReview:
+			err = reviewed.ReadyReviewed(ctx, conv, rc)
+		default:
+			err = errors.New("the reviewed route is unavailable")
+		}
+		if err != nil {
+			if rc.BlastGroupID != 0 {
+				if errors.Is(err, ErrOffline) {
+					err = r.Store.MarkSavedRecipientWaiting(ctx, rc.ID)
+				} else {
+					err = r.Store.FailRecipient(ctx, rc.ID, "the reviewed route is no longer available")
+				}
+				if err != nil {
+					return next, err
+				}
+			}
 			later(now.Add(OfflineRetry))
 			continue
 		}
@@ -139,8 +171,14 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 			later(now)
 			continue
 		}
-		nativeID, sendErr := r.Sender.Send(ctx, conv, rc.Text)
-		if err = r.Store.FinishRecipient(ctx, rc.ID, nativeID, sendErr); err != nil {
+		if rc.BlastGroupID != 0 {
+			sendErr := reviewed.SendReviewed(ctx, conv, rc)
+			err = r.Store.FinishSavedRecipient(ctx, rc.ID, sendErr)
+		} else {
+			nativeID, sendErr := r.Sender.Send(ctx, conv, rc.Text)
+			err = r.Store.FinishRecipient(ctx, rc.ID, nativeID, sendErr)
+		}
+		if err != nil {
 			return next, err
 		}
 		at := r.Now().Add(r.Delay())

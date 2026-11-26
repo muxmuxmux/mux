@@ -225,6 +225,7 @@ type Core struct {
 	// Broadcasts (broadcasts.go): the throttled sender of confirmed broadcasts.
 	broadcasts    *outbound.Runner
 	broadcastWake chan struct{}
+	blastReviews  blastReviews
 }
 
 // New opens the store and starts every configured network in the background.

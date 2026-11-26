@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 33
+const schemaVersion = 34
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -783,6 +783,53 @@ CREATE TABLE IF NOT EXISTS most_signature_decision (
 	`
 CREATE TABLE IF NOT EXISTS most_discovery_always_show (
 	number TEXT PRIMARY KEY NOT NULL
+);
+`,
+	// v34: reusable Blast groups and the frozen routes and source messages of their sends.
+	`
+CREATE TABLE IF NOT EXISTS most_blast_group (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL,
+	revision INTEGER NOT NULL DEFAULT 1,
+	created_ts INTEGER NOT NULL,
+	seen_item_id INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS most_blast_member (
+	group_id INTEGER NOT NULL REFERENCES most_blast_group(id) ON DELETE CASCADE,
+	position INTEGER NOT NULL,
+	thread_key TEXT NOT NULL,
+	conversation_key TEXT NOT NULL,
+	PRIMARY KEY (group_id, position),
+	UNIQUE (group_id, thread_key)
+);
+CREATE TABLE IF NOT EXISTS most_blast_saved_send (
+	blast_id INTEGER PRIMARY KEY REFERENCES most_blast(id) ON DELETE CASCADE,
+	group_id INTEGER NOT NULL REFERENCES most_blast_group(id) ON DELETE CASCADE,
+	review_id TEXT NOT NULL UNIQUE
+);
+CREATE INDEX IF NOT EXISTS most_blast_saved_send_group_idx ON most_blast_saved_send(group_id);
+CREATE TABLE IF NOT EXISTS most_blast_route (
+	recipient_id INTEGER PRIMARY KEY REFERENCES most_blast_recipient(id) ON DELETE CASCADE,
+	account_id TEXT NOT NULL,
+	conversation_native_id TEXT NOT NULL,
+	email_address TEXT NOT NULL,
+	email_anchor_id INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_blast_attempt (
+	item_native_id TEXT PRIMARY KEY,
+	recipient_id INTEGER NOT NULL REFERENCES most_blast_recipient(id) ON DELETE CASCADE,
+	started_ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS most_blast_attempt_recipient_idx ON most_blast_attempt(recipient_id);
+CREATE INDEX IF NOT EXISTS most_blast_recipient_conversation_idx ON most_blast_recipient(conversation_id, blast_id);
+CREATE TABLE IF NOT EXISTS most_blast_held_notice (
+	item_id INTEGER PRIMARY KEY REFERENCES most_item(id) ON DELETE CASCADE,
+	group_id INTEGER NOT NULL REFERENCES most_blast_group(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS most_blast_template (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL,
+	body TEXT NOT NULL
 );
 `,
 }
