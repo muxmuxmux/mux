@@ -194,10 +194,10 @@ class GraphPageTest {
         assertEquals(NetworkFilters(), f)
     }
 
-    /** The cap defaults to 300 and the strength slider includes a step for every positive link. */
+    /** The cap defaults to 1,000 and the strength slider includes a step for every positive link. */
     @Test
     fun sliderCaps() {
-        assertEquals(300, NetworkFilters().maxPeople)
+        assertEquals(1000, NetworkFilters().maxPeople)
         assertEquals(null, NetworkFilters().minStrength)
         assertEquals(0, strengthStep(0))
         assertEquals(1, strengthStep(null))
@@ -253,15 +253,15 @@ class GraphPageTest {
     fun peopleCountUsesTheCurrentFiltersBeforeTheCap() {
         val large = GraphNetwork(
             state = "on",
-            nodes = (1L..304).reversed().map { GraphNetworkNode(GraphPerson(it, "Person $it"), strength = 0.25) },
-            links = (1L..303).map { GraphNetworkLink(it, it + 1, 0.25) },
-            total = 304,
+            nodes = (1L..1004).reversed().map { GraphNetworkNode(GraphPerson(it, "Person $it"), strength = 0.25) },
+            links = (1L..1003).map { GraphNetworkLink(it, it + 1, 0.25) },
+            total = 1004,
         )
         val limited = applyNetworkFilters(large, NetworkFilters())
-        assertEquals(304, limited.total)
-        assertEquals((1L..300).toList(), limited.nodes.map { it.person.id })
-        assertEquals(299, limited.links.size)
-        assertEquals(304, applyNetworkFilters(large, NetworkFilters(maxPeople = Int.MAX_VALUE)).nodes.size)
+        assertEquals(1004, limited.total)
+        assertEquals((1L..1000).toList(), limited.nodes.map { it.person.id })
+        assertEquals(999, limited.links.size)
+        assertEquals(1004, applyNetworkFilters(large, NetworkFilters(maxPeople = Int.MAX_VALUE)).nodes.size)
 
         val filtered = applyNetworkFilters(net, NetworkFilters(profile = "work", minStrength = 0, maxPeople = 1))
         assertEquals(2, filtered.total)
