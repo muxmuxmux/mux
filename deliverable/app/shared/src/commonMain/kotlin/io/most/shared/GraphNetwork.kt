@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -177,6 +178,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     var net by remember { mutableStateOf(GraphNetworkPrefetch.fresh()) }
     val initialPerson = focusPerson.takeIf { it > 0 }
     var pickedId by rememberSaveable { mutableStateOf(initialPerson) }
+    var pickedCircleId by rememberSaveable { mutableStateOf<Long?>(null) }
     var focusedOnOpen by remember(focusPerson) { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var filters by rememberSaveable(stateSaver = jsonSaver(NetworkFilters.serializer())) { mutableStateOf(NetworkFilters()) }
@@ -269,19 +271,38 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     val auto = remember(nodes.size) { ForceParams.forNetwork(nodes.size) }
                     val circleNames = remember(shown.circles) { graphCircleNames(shown.circles) }
                     val picked = nodes.firstOrNull { it.id == pickedId }
+                    val circleId = pickedCircleId
+                    val circleName = circleId?.let(circleNames::get)
+                    val circleMembers = remember(nodes, circleId, circleName) {
+                        shownCircleMembers(nodes, circleId.takeIf { circleName != null })
+                    }
+                    val circleSelected = circleMembers.isNotEmpty()
+                    if (circleId != null && !circleSelected) LaunchedEffect(circleId) {
+                        if (pickedCircleId == circleId) pickedCircleId = null
+                    }
                     var warningDismissed by remember(people, shown.total, shown.nodes.size) { mutableStateOf(false) }
                     // As the user types, only the people whose name matches stay prominent.
                     val matches = remember(shown, searchOpen, searchText) { if (searchOpen) searchHighlight(shown.nodes, searchText) else null }
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                         ForceGraphView(api, nodes, links, Modifier.fillMaxSize(), highlightId = picked?.id, controller = controller,
                             spacing = filters.spacing, hideNames = shareState.namesHidden, matchIds = matches, overrides = overrides,
-                            circleNames = circleNames, auto = auto, onBackground = { pickedId = null },
+                            circleNames = circleNames, auto = auto, highlightCircle = circleMembers,
+                            onCircleTap = if (shareState.framing) null else { id ->
+                                pickedId = null
+                                pickedCircleId = id
+                                searchOpen = false
+                                searchText = ""
+                            },
+                            onBackground = { pickedId = null; pickedCircleId = null },
                             onReady = {
                                 if (!focusedOnOpen && picked?.id == initialPerson && initialPerson != null) {
                                     focusedOnOpen = true
                                     controller.focus(initialPerson)
                                 }
-                            }) { pickedId = it.id }
+                            }) {
+                            pickedCircleId = null
+                            pickedId = it.id
+                        }
                     }
                     if (searchOpen && !shareState.framing) {
                         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)
@@ -293,6 +314,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                             }
                             for (hit in searchNetwork(shown.nodes, searchText)) {
                                 Row(Modifier.fillMaxWidth().clickable {
+                                    pickedCircleId = null
                                     pickedId = hit.person.id
                                     controller.focus(hit.person.id)
                                     searchOpen = false
@@ -334,7 +356,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                         MapControlButton("Share", enabled = true, onClick = { searchOpen = false; searchText = ""; shareState.start() }) { Icon(MenuGlyphs.Share, null, Modifier.size(22.dp)) }
                         MapControlButton("Fit all", enabled = true, onClick = { controller.fitAll() }) { Icon(FitGlyph, null, Modifier.size(22.dp)) }
                     }
-                    if (!shareState.framing && (showWarning || picked != null)) Column(
+                    if (!shareState.framing && (showWarning || picked != null || circleSelected)) Column(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .padding(end = clearEnd, bottom = clearBottom + 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -349,20 +371,36 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                                 onShowAll = { filters = filters.copy(maxPeople = Int.MAX_VALUE) },
                             )
                         }
-                        picked?.let { p ->
-                            val linked = remember(p, links) { links.count { it.a == p.id || it.b == p.id } }
+                        if (picked != null || circleSelected) {
+                            val linked = remember(picked, links) {
+                                picked?.let { person -> links.count { it.a == person.id || it.b == person.id } } ?: 0
+                            }
                             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 72.dp)
                                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)).padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Avatar(p.name, "", p.avatar, api, size = 40)
+                                if (picked != null) Avatar(picked.name, "", picked.avatar, api, size = 40)
+                                else Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                                    Box(Modifier.size(20.dp).background(forceGroupColour(requireNotNull(circleId)), CircleShape))
+                                }
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(if (p.me) "You" else p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(if (linked == 1) "1 connection here" else "$linked connections here",
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val title = when {
+                                        picked == null -> circleName.orEmpty()
+                                        picked.me -> "You"
+                                        else -> picked.name
+                                    }
+                                    val detail = when {
+                                        picked != null -> if (linked == 1) "1 connection here" else "$linked connections here"
+                                        circleMembers.size == 1 -> "1 person shown"
+                                        else -> "${circleMembers.size} people shown"
+                                    }
+                                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                TextButton(onClick = { onOpenProfile(p.id) }) { Text("Open profile") }
-                                IconButton(onClick = { pickedId = null }) { Icon(Glyphs.Close, contentDescription = "Close", modifier = Modifier.size(20.dp)) }
+                                if (picked != null) TextButton(onClick = { onOpenProfile(picked.id) }) { Text("Open profile") }
+                                IconButton(onClick = { pickedId = null; pickedCircleId = null }) {
+                                    Icon(Glyphs.Close, contentDescription = "Close selection", modifier = Modifier.size(20.dp))
+                                }
                             }
                         }
                     }
