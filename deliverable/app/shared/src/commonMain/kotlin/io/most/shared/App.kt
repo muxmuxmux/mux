@@ -194,7 +194,14 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                         }
                     },
                     chrome = hubChrome,
-                    railBottomContent = { ProfileSwitcher(profiles) },
+                    railBottomContent = {
+                        ProfileSwitcher(profiles) { id ->
+                            if (id != profiles.active) {
+                                profiles.select(id)
+                                hubChrome.pick(null)
+                            }
+                        }
+                    },
                     onRailView = { v ->
                         when (v) {
                             RailView.Map -> push(Screen.GraphMap())

@@ -244,15 +244,13 @@ Everything the hub shows is stored on the device, so opening the app never waits
 ### Top bar
 
 - During [multi-select](#multi-select) the contextual selection bar replaces the top bar.
-- The top bar shows the `most` logo mark and wordmark (or the selected channel, see
-  [Channel rail](#channel-rail)), a **Connect** button (a person with a plus) that opens
-  [Connect](#connect), a plain person icon immediately to its right labelled **My profile**, and a
+- The top bar shows a white **M** on a black tile beside the `most` wordmark, or the selected
+  channel's icon and name (see [Channel rail](#channel-rail)). A **Connect** button (a person with
+  a plus) opens [Connect](#connect), followed by a plain person icon labelled **My profile** and a
   "…" overflow menu. **My profile** opens the primary [self profile](people.md#marking-yourself),
   or **My addresses** if none exists. Search is pulled down (see [Search and filters](#search-and-filters)).
-  Tapping the wordmark or channel name opens or closes the channel rail.
-- While the user has a custom profile (see [Profiles](#profiles)), a small chip after the title
-  shows the active profile's icon and name in its colour, Global and Everything included. Tapping
-  it opens the profile switcher. Without a custom profile no chip shows.
+  Tapping the wordmark or channel name opens or closes the channel rail. The active profile is
+  marked in the rail's [profile switcher](#switching-profile).
 - The overflow menu is short and holds only quick, frequent actions, in this order:
   - **Search**, which reveals the search area with the field focused (see
     [Search and filters](#search-and-filters));
@@ -311,10 +309,10 @@ part of the page, not a drawer over it: there is no scrim, and while it is open 
 list) is narrowed to the space beside it.
 
 - The rail is a **two-stage drawer** with three stops: **closed**, **icons** (the compact rail
-  described here) and **labels**, a wider drawer (280 dp, at most the window's width less 56 dp)
-  where every entry also shows its name next to its icon: the network, account, group, member,
-  label or top entry's name, with the same quiet count on its tile. A group's members are listed
-  with their names inside the group's container.
+  described here) and **labels**, a wider drawer that adapts from 168 to 208 dp and leaves at least
+  the last 56 dp of the hub visible. Each entry shows its name beside its icon, with the same quiet
+  count on the tile. Captions beneath the icons belong to the compact stop. A group's members are
+  listed with their names inside the group's container.
 - Swiping right anywhere on the hub slides the rail in to icons; swiping right again (or further in
   the same swipe) widens it to labels. Swiping left steps down: labels to icons, icons to closed.
   The drawer follows the finger and, on release, snaps to the nearest stop; a quick flick goes on to
@@ -347,7 +345,7 @@ list) is narrowed to the space beside it.
      off or paused.
   5. **Photos**, drawn as a picture, appears while anyone has imported photos. It shows people
      and their photo previews in the hub with the rail still available. A person's name opens their
-     [contact profile](#contact-profile). Their preview expands the gallery in place (see
+     [contact profile](#contact-profile). Their preview opens **Photos with <name>** (see
      [google-photos.md](google-photos.md#photos-with-a-person)).
   6. **Send later**, while messages are scheduled, with the number of pending ones: opens the
      Scheduled screen (see [outbound.md](outbound.md#send-later)).
@@ -1036,12 +1034,14 @@ Membership is decided per conversation:
 
 ### Switching profile
 
-- The **profile switcher** sits at the bottom of the [channel rail](#channel-rail): the active
-  profile's icon in its colour with its name under it (Everything has its own icon).
-- Tapping it opens a list: Global, then every custom profile in order, each with its icon, name and
-  a badge with its number of unread threads; then, under a divider, **Everything** with its badge,
-  and **Edit profiles…**. Tapping a profile or Everything makes it active and clears the rail's
-  channel selection.
+- At the bottom of the expanded [channel rail](#channel-rail), the **profile switcher** shows
+  **Everything** at the left, followed by Global and the saved profiles in their order. The tiles
+  wrap into left-aligned rows, up to four per row at a comfortable size. Each has its name, icon
+  and unread count. The selected tile is highlighted. Touch and hold a profile to open its editor,
+  or hold **Everything** to edit and reorder profiles.
+- The compact rail shows the active profile's icon and name. Tapping it opens the existing list
+  with unread counts and **Edit profiles…**. Tapping a profile or Everything makes it active and
+  clears the rail's channel selection.
 - **Swiping left** on the hub while the rail is closed (or on a wide window) switches to the next
   profile, as described under [Channel rail](#channel-rail). The cycle is Global, then the custom
   profiles in order, then back to Global. From Everything, the next profile is Global. Without a
