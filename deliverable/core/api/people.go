@@ -494,6 +494,14 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 	case "chat.capabilities":
 		return c.allChatCaps(), ok, nil
 
+	case "chat.group_options":
+		p, err := parse[groupSelection](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		opts, err := c.groupOptions(p)
+		return opts, ok, err
+
 	case "chat.start":
 		p, err := parse[struct {
 			IdentityID int64  `json:"identity_id"`
@@ -511,9 +519,16 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 			AccountID   string  `json:"account_id"`
 			Name        string  `json:"name"`
 			IdentityIDs []int64 `json:"identity_ids"`
+			groupSelection
 		}](params)
 		if err != nil {
 			return nil, ok, err
+		}
+		if p.PersonIDs != nil || p.GroupIDs != nil {
+			p.Name, err = c.reviewGroupCreation(p.groupSelection, p.Network, p.AccountID, p.Name, p.IdentityIDs)
+			if err != nil {
+				return nil, ok, err
+			}
 		}
 		conv, err := c.createGroup(p.Network, p.AccountID, p.Name, p.IdentityIDs)
 		return conv, ok, err

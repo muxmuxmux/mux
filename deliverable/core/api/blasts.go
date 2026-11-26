@@ -26,9 +26,10 @@ type blastGroupParams struct {
 }
 
 type blastPreviewParams struct {
-	ID       int64            `json:"id"`
-	Body     string           `json:"body"`
-	Channels map[string]int64 `json:"channels"`
+	ID          int64            `json:"id"`
+	Body        string           `json:"body"`
+	Channels    map[string]int64 `json:"channels"`
+	ExampleOnly bool             `json:"example_only"`
 }
 
 type blastActionParams struct {
@@ -485,6 +486,12 @@ func (c *Core) handleBlasts(method string, params json.RawMessage) (any, error) 
 	switch method {
 	case "blast.list":
 		return c.listBlasts()
+	case "blast.candidates":
+		p, err := parse[blastCandidateParams](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.blastCandidates(p)
 	case "blast.save":
 		p, err := parse[blastGroupParams](params)
 		if err != nil {
@@ -495,6 +502,9 @@ func (c *Core) handleBlasts(method string, params json.RawMessage) (any, error) 
 		p, err := parse[blastPreviewParams](params)
 		if err != nil {
 			return nil, err
+		}
+		if p.ExampleOnly {
+			return c.exampleBlast(p)
 		}
 		return c.previewBlast(p)
 	case "blast.templates":

@@ -100,6 +100,21 @@ It also offers the actions the hub, person view and merge screens need:
   person's shared groups, and the person's All activity timeline
 - reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with
   whether it can be used and why not, and each identity's provenance
+- conversation creation: `chat.group_options` takes `person_ids` and `group_ids` and returns the
+  deduplicated people, the unresolved roster count and one creation candidate per available
+  account, alongside unavailable options and their reasons. Existing groups contribute locally
+  recorded joined non-self members, including those of merged group chats. Missing membership or
+  unresolved people block creation. Each available candidate gives the exact identity IDs and
+  group name capabilities. The new chooser passes its people and groups, the selected account and
+  the reviewed identity IDs to `chat.create_group` for verification before contacting the
+  connector. If the selected account or roster changes, the chooser must review again.
+  `chat.start` uses its explicitly selected account when one is supplied.
+- Blast setup: `blast.candidates` takes `thread_ids` and optional `channels` by thread. Each person
+  gets verified existing one-to-one routes, and each group gets its existing group-chat routes.
+  The chosen route is exact. Looking up the candidates does not create a Blast or enqueue a send.
+  `blast.preview` with `example_only` checks which template fields are defined across the current
+  routes and can render one sample. It returns no send-review ID. Full Preview still resolves and
+  freezes every exact message and destination before the user can confirm sending.
 - contact directories (see [directory.md](directory.md)): the People directory list (filtered by
   network, account, origin and tier, paged), each account's directory status and mode, setting the
   mode, a profile refresh, removing an account's synced contacts, and importing an export file

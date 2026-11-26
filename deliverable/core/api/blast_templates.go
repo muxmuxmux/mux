@@ -80,7 +80,7 @@ func (c *Core) resolveBlastTexts(body string, rows []*broadcastPreviewRecipient,
 	return nil
 }
 
-func (c *Core) blastFields(lane *store.BroadcastRecipient) (map[string]string, error) {
+func blastDisplayFields(lane *store.BroadcastRecipient) map[string]string {
 	vals := map[string]string{}
 	if name := blastNetworkName(lane.Network); name != "" {
 		vals["network_name"] = name
@@ -90,11 +90,19 @@ func (c *Core) blastFields(lane *store.BroadcastRecipient) (map[string]string, e
 		if lane.Name != "Unnamed group" {
 			vals["group_name"] = lane.Name
 		}
-		return vals, nil
+		return vals
 	}
 	if name := strings.TrimSpace(lane.Name); name != "" && name != "Unnamed person" &&
 		people.NormalizeEmail(name) == "" && people.NormalizePhone(name, "") == "" {
 		vals["recipient_name"], vals["greeting_name"], vals["first_name"] = name, firstName(name), firstName(name)
+	}
+	return vals
+}
+
+func (c *Core) blastFields(lane *store.BroadcastRecipient) (map[string]string, error) {
+	vals := blastDisplayFields(lane)
+	if lane.PersonID == nil {
+		return vals, nil
 	}
 	phone, err := c.blastIdentityField(c.ctx, *lane.PersonID, lane.ConversationID, "phone")
 	if err != nil {
