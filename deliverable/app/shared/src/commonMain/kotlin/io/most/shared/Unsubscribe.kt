@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
@@ -18,7 +17,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -142,18 +140,6 @@ fun unsubscribeRunMessage(run: UnsubRun): String = buildString {
     append(if (run.done == 1) "Unsubscribed from 1 sender" else "Unsubscribed from ${run.done} senders")
     if (run.failed > 0) append(", ${run.failed} failed")
     if (skipped > 0) append(", $skipped need their web page")
-}
-
-/** Lets an email bubble put the Unsubscribe chip on its sender line: the item and what a tap does. */
-val LocalUnsubscribeChip = compositionLocalOf<Pair<Long, () -> Unit>?> { null }
-
-/** The subtle chip on the sender line, as Gmail shows it. */
-@Composable
-fun UnsubscribeChip(onClick: () -> Unit) {
-    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(start = 6.dp)) {
-        Text("Unsubscribe", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 2.dp))
-    }
 }
 
 /** The unsubscribe state of one email thread, its sheet and its status line. */

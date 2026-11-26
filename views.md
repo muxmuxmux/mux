@@ -1654,17 +1654,13 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   archive or move to Inbox, delete, mark read or unread, star or unstar, label, move to label and
   report spam. Long-press an email bubble for these actions on its individual message. A starred
   message displays a star.
+- An email bubble and its full-screen reader show **Report**. The popup offers only the actions
+  available for that message. **Apply** runs the checked actions (see [email.md](email.md#report-an-email)).
 - When the latest email from the thread's sender offers it and passed the authentication gate (see
-  [email.md](email.md#unsubscribe)), the thread's "⋯" has **Unsubscribe…** (**Unsubscribe again…**
-  once unsubscribed), and that sender's latest email in the thread carries a small
-  **Unsubscribe** chip until the sender is unsubscribed. Both open the
-  same confirmation. Once the sender is
-  unsubscribed, a line at the top of the thread says "Unsubscribed on <date>", or "Still receiving
-  after unsubscribing on <date>" with **Mute** and **Report spam**, and the "⋯" offers **Mute
-  sender** or **Unmute sender**.
-
-### Message bubbles
-
+  [email.md](email.md#unsubscribe)), the thread's menu offers **Unsubscribe…** or **Unsubscribe
+  again…**. Once the sender is unsubscribed, a line at the top of the thread says
+  "Unsubscribed on <date>", or "Still receiving after unsubscribing on <date>" with **Mute** and
+  **Report spam**. The menu offers **Mute sender** or **Unmute sender** for that sender.
 - A reply shows a quote at the top of its bubble: the quoted message's sender ("You" for the user)
   and the first line of its text, or "Original message not loaded" when it is not on this device.
   Tapping the quote scrolls to the quoted message when it is loaded.

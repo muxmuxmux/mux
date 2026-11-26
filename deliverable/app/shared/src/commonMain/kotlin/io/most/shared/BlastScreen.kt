@@ -74,6 +74,7 @@ fun BlastScreen(
     var previewing by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
     var reviewError by remember { mutableStateOf<String?>(null) }
+    var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf<Broadcast?>(null) }
     var retrying by remember { mutableStateOf(false) }
@@ -224,6 +225,7 @@ fun BlastScreen(
                     entry.item?.let { item ->
                         BlastIncomingBubble(
                             api, entry, item, reveal, highlighted = item.id == firstItemId, onOpenSource = onOpenSource,
+                            onReport = { emailReport = item.reportTarget() },
                             onQuote = {
                                 val target = entry.quotedBroadcastId?.let { id -> timeline.indexOfFirst { it.broadcast?.id == id } } ?: -1
                                 if (target >= 0) scope.launch { listState.animateScrollToItem(target) }
@@ -294,6 +296,9 @@ fun BlastScreen(
         )
     }
 
+    emailReport?.let { target ->
+        EmailReportDialog(api, target, onDismiss = { emailReport = null }, onApplied = { refresh.trySend(Unit) })
+    }
     retry?.let { broadcast ->
         AlertDialog(
             onDismissRequest = { if (!retrying) retry = null },
@@ -353,6 +358,7 @@ private fun BlastIncomingBubble(
     highlighted: Boolean,
     onOpenSource: (Long, String, BlastReply?) -> Unit,
     onQuote: () -> Unit,
+    onReport: () -> Unit,
 ) {
     val source = entry.conversation
     val network = source?.network ?: item.accountId.substringBefore(':')
@@ -381,7 +387,10 @@ private fun BlastIncomingBubble(
                 Column(Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
                     val email = item.emailPayload()
                     if (item.senderName.isNotBlank()) Text(item.senderName, style = MaterialTheme.typography.labelMedium)
-                    email?.subject?.takeIf { it.isNotBlank() }?.let { Text(it, fontWeight = FontWeight.SemiBold) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(email?.subject.orEmpty(), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        EmailReportButton(onReport)
+                    }
                     val text = email?.text.orEmpty().ifBlank { item.summary }
                     LinkText(remember(text) { linkify(text) }, itemId = item.id)
                 }

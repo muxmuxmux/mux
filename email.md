@@ -130,6 +130,27 @@ effect in `most` at once and is applied to Gmail over IMAP, queued until the con
 - Marking a thread unread returns to the previous screen, so opening the thread does not mark it read
   again.
 
+### Report an email
+
+Each email bubble and its full-screen reader offer **Report**. The popup checks the selected
+message and its receiving account. The choices start unchecked. **Apply** runs only the selected
+actions and reports their outcomes separately.
+
+- **Unsubscribe** is offered when the selected email's cached headers pass the authentication
+  gate and provide a trusted unsubscribe method. The popup describes an email sent from the
+  receiving account or a browser page the user needs to finish. The action uses the selected
+  email's method. The thread menu still offers the sender's usual Unsubscribe flow.
+- **Mute this thread in most** silences future alerts in this thread on this device. Mail still
+  arrives. The action creates no rule for other messages from the sender.
+- **Archive this email** appears for a message in an active Inbox with a verified archive route.
+  Gmail removes its Inbox label. Outlook uses its existing IMAP Archive folder, retaining the
+  local message. **Report spam** moves a Gmail message to Spam. It requires the account's Spam
+  mailbox and server support for IMAP UID MOVE. Outlook Junk is outside the popup's supported
+  routes. IMAP and POP3 accounts keep their receive-only provider access.
+- Selecting both Archive and Report spam issues one move to Spam. The core verifies the exact
+  account and mailbox UID before changing it. A confirmed action is kept when another action
+  fails. An unconfirmed external action is shown separately so the user can check its outcome.
+
 ### Login
 
 An account logs in through the generic login UI (see [login-and-health.md](login-and-health.md))

@@ -146,7 +146,7 @@ fun EmailActionsMenu(
                     "label" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Tag), text = { Text("Label…") }, onClick = { open = false; picking = "label" })
                     "move" -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Folder), text = { Text("Move to…") }, onClick = { open = false; picking = "move" })
                     "unlabel" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Tag), text = { Text("Remove label…") }, onClick = { open = false; picking = "unlabel" })
-                    "spam" -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Flag), text = { Text("Report spam") }, onClick = { run("spam") })
+                    "spam" -> if (thread) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Flag), text = { Text("Report spam") }, onClick = { run("spam") })
                 }
             }
             if (thread) extra?.invoke { open = false }

@@ -98,6 +98,7 @@ fun PersonScreen(
     val draftParts = SubjectDraft(rememberDraft(api, threadId = "p:$personId"))
     var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
     var emailReply by remember { mutableStateOf<EmailReplyTarget?>(null) }
+    var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     // A Reply or Reply all writes into the email thread's own draft, which syncs with Gmail (email.md).
     val replyDraft = emailReply?.let { r -> key(r.conversationId) { rememberDraft(api, conversationId = r.conversationId) } }
     val composerText = ComposerText(draftParts, replyDraft)
@@ -366,7 +367,8 @@ fun PersonScreen(
                         } else if (item.kind == "email") {
                             // Reply and Reply all put the composer in email reply mode (views.md).
                             CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
-                                EmailBubble(api, item, reveal, channel?.title.orEmpty(), images = emailImages)
+                                EmailBubble(api, item, reveal, channel?.title.orEmpty(), images = emailImages,
+                                    onReport = { emailReport = item.reportTarget() })
                             }
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
@@ -497,6 +499,7 @@ fun PersonScreen(
         }
     }
     }
+    emailReport?.let { target -> EmailReportDialog(api, target, onDismiss = { emailReport = null }) }
 }
 
 @Composable

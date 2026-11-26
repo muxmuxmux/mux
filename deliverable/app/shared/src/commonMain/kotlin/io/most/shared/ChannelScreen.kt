@@ -182,6 +182,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val pendingSends = rememberPendingSends(api, setOf(conversationId))
     // Unsubscribe for an email thread's sender (email.md "Unsubscribe").
     val unsubscribe = rememberUnsubscribe(api, conv)
+    var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -311,12 +312,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         item.via?.let { TrackingViaLabel(it, onOpenConversation) }
                         val system = item.systemLine()
                         if (system != null) SystemLine(system)
-                        else if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r },
-                            LocalUnsubscribeChip provides unsubscribe?.sender?.takeIf { it.offered && it.unsubscribed == null }?.let { s -> s.itemId to { unsubscribe.ask() } }) {
+                        else if (item.kind == "email") CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
                             val emailThread = conv?.takeIf { it.id == item.conversationId && it.kind == "email_thread" }
                             EmailBubble(api, item, reveal, emailThread?.title.orEmpty(),
                                 showSender = emailThread == null || emailThread.threadKind == "group",
-                                onLeave = onBack, images = emailImages)
+                                onLeave = onBack, images = emailImages, onReport = { emailReport = item.reportTarget() })
                         }
                         else if (item.kind == "event") CalendarEventCard(api, item)
                         else if (item.kind == "call") CallRow(item, conv?.network.orEmpty())
@@ -440,6 +440,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 })
         }
         }
+    }
+    emailReport?.let { target ->
+        EmailReportDialog(api, target, onDismiss = { emailReport = null }, onApplied = { unsubscribe?.reload() })
     }
 }
 

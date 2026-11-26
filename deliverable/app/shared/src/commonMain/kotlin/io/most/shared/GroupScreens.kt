@@ -90,6 +90,7 @@ fun GroupScreen(
     var sending by remember { mutableStateOf(false) }
     var draft by rememberDraft(api, threadId = "c:$conversationId")
     var error by remember { mutableStateOf<String?>(null) }
+    var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     // The rows' keys, so jumps find a row by key, never by counting positions.
@@ -209,6 +210,8 @@ fun GroupScreen(
         )
     }, snackbarHost = { androidx.compose.material3.SnackbarHost(pendingSends.snackbar) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            val emailImages = rememberRemoteImages("group:$conversationId")
+            EmailImagesBanner(api, emailImages)
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${g?.title?.ifBlank { null } ?: "this group"}",
                     onClose = { searchOpen = false; searchQuery = "" })
@@ -273,6 +276,9 @@ fun GroupScreen(
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = onSender),
                                 network = e.network, account = accountLabel(LocalAccounts.current, item.accountId))
+                        } else if (item.kind == "email") {
+                            EmailBubble(api, item, reveal, showSender = true, images = emailImages,
+                                onReport = { emailReport = item.reportTarget() })
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
                         } else if (item.kind == "call") {
@@ -337,6 +343,7 @@ fun GroupScreen(
         }
     }
     }
+    emailReport?.let { target -> EmailReportDialog(api, target, onDismiss = { emailReport = null }) }
 }
 
 @Composable
