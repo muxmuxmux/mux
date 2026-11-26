@@ -20,10 +20,12 @@ func TestChosenAvatarRefreshesCachedGraph(t *testing.T) {
 	if _, err = c.people.Recompute(c.ctx); err != nil {
 		t.Fatal(err)
 	}
-	pid, _, _, err := c.Store.PersonOfIdentity(c.ctx, id)
-	if err != nil || pid == 0 {
-		t.Fatalf("fixture's canonical person: %d, %v", pid, err)
+	pid, _, avatar, err := c.Store.PersonOfIdentity(c.ctx, id)
+	if err != nil || pid == 0 || avatar != picture {
+		t.Fatalf("fixture's canonical person: %d, %q, %v", pid, avatar, err)
 	}
+	// The startup prefetch can cache the empty store before this fixture writes its card.
+	c.graph.MainChanged()
 	graphAvatar := func() string {
 		t.Helper()
 		var result graph.NetworkResult
