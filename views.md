@@ -2412,6 +2412,18 @@ window a result in Settings opens beside the list.
 
 Settings → **Notifications** holds every setting that decides what notifies:
 
+- **Categories** starts with separate switches for **Chat**, **Email**, **Calendar**,
+  **Shopping & deliveries**, **Flights**, **Rides** and **Stays**. All start on, including for
+  existing installations. Turning a category off silences that category's phone notifications
+  and Live Updates, including notices being held for a summary. The app still syncs and shows
+  the items, badges and their details. Turning a category back on keeps its previous detailed
+  settings and starts alerts for new activity. It does not replay held or missed alerts.
+  - Chat includes chat messages, chat requests, calls and codes from chats. Email includes
+    ordinary mail and codes from mail. A tracking update has its own category even when it
+    came from mail or SMS. The original mail or chat remains in its own category.
+  - Calendar includes event reminders and the Graph's birthday and in-town notices. Shopping
+    and travel use the app's recorded tracking types. Stays covers lodging notices, when the
+    tracking data provides one.
 - **This phone:** **Android notification settings**, Allowed or Blocked, which opens Android's
   notification settings for `most` (sound, vibration and the lock screen are per channel there);
   on Android 14 and later, **Full-screen calls**, Allowed or Off, which opens Android's full-screen

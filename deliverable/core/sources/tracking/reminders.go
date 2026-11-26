@@ -141,7 +141,8 @@ func (e *Engine) FireReminders(ctx context.Context) int {
 				text += " · departs " + time.UnixMilli(r.dep).In(zoneOr(trk.AirportZone(row.card.From.Code), e.o.Loc())).Format("15:04")
 			}
 		}
-		payload, _ := json.Marshal(map[string]any{"source": "reminder", "status": r.kind, "status_label": text, "authenticated": true})
+		payload, _ := json.Marshal(map[string]any{"source": "reminder", "status": r.kind, "status_label": text, "authenticated": true,
+			"notice_due_ts": r.due})
 		it := &store.Item{AccountID: AccountID, ConversationID: r.convID, Kind: "tracking", NativeID: fmt.Sprintf("trk/%d/reminder/%s", r.id, r.kind),
 			EventType: "most.tracking", TS: now, Summary: text, Payload: payload}
 		// The item, then its notification, then the mark: a stop before the mark finds the item

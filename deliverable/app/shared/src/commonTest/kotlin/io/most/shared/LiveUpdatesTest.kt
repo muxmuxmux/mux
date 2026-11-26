@@ -41,6 +41,18 @@ class LiveUpdatesTest {
     }
 
     @Test
+    fun categoryMastersRemoveOnlyTheirCardsAndKeepExpiredFinalsQuiet() {
+        val off = NotificationCategories(mapOf("shopping" to NoticeCategorySetting(enabled = false)))
+        val both = TrackingLive(entries = listOf(parcel, flight))
+        assertEquals(listOf(flight.conversationId), liveUpdates(both, clock(), setOf(parcel.conversationId), off).map { it.conversationId })
+        val enabled = NotificationCategories(mapOf("shopping" to NoticeCategorySetting(sinceTs = nine)))
+        val oldFinish = parcel.copy(status = "delivered", stage = 4, statusTs = nine - min)
+        val now = TrackingLive(entries = listOf(oldFinish, flight))
+        assertEquals(listOf(flight.conversationId), liveUpdates(now, clock(), setOf(parcel.conversationId), enabled).map { it.conversationId })
+        assertEquals(listOf(parcel.conversationId, flight.conversationId), liveUpdates(both, clock(), emptySet(), enabled).map { it.conversationId })
+    }
+
+    @Test
     fun stagesMapToFourSegmentsWithATruck() {
         assertEquals(listOf(25, 25, 25, 25), deliverySegments())
         assertEquals(LIVE_MAX, deliverySegments().sum())

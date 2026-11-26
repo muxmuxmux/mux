@@ -240,8 +240,9 @@ func (c *Core) publishRequestsChanged() {
 // request belongs to deliver it now, as a message in that conversation would be (views.md "Profile
 // notifications"); the event carries the same profile fields as item.added.
 func (c *Core) announceRequest(v *RequestView, scope *store.Conversation) {
-	evt := map[string]any{"type": "request.new", "request": v, "notify": false}
-	if c.requestsNotify() {
+	category := conversationNoticeCategory(scope)
+	evt := map[string]any{"type": "request.new", "request": v, "notify": false, "category": category, "notice_ts": v.TS}
+	if c.requestsNotify() && c.noticeAllowed(c.ctx, category, v.TS) {
 		d, m, err := c.deliveryOf(c.ctx, scope, time.Now(), false)
 		fields, deliver := c.deliveryFieldsOf(d, m, err)
 		for k, val := range fields {

@@ -385,6 +385,7 @@ type summaryLine struct {
 	BlastID        int64  `json:"blast_id,omitempty"`
 	Title          string `json:"title"`
 	Count          int    `json:"count"`
+	Category       string `json:"category"`
 }
 
 // fireProfileSummaries announces the summaries that came due: a profile's at the start of its
@@ -502,6 +503,10 @@ func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, p
 		return
 	}
 	held := map[int64]int{}
+	categories, err := c.notificationCategories(ctx)
+	if err != nil {
+		return
+	}
 	blastHeld := map[int64][]store.HeldBlastCount{}
 	var order []int64
 	convs := map[int64]*store.Conversation{}
@@ -509,11 +514,13 @@ func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, p
 		if per.to <= per.from {
 			continue
 		}
-		counts, err := c.Store.HeldCounts(ctx, per.from, per.to)
+		chatStart := categories.earliest(noticeChat, per.to)
+		emailStart := categories.earliest(noticeEmail, per.to)
+		counts, err := c.Store.HeldCounts(ctx, per.from, per.to, chatStart, emailStart)
 		if err != nil {
 			return
 		}
-		blasts, err := c.Store.HeldBlastCounts(ctx, per.from, per.to)
+		blasts, err := c.Store.HeldBlastCounts(ctx, per.from, per.to, chatStart, emailStart)
 		if err != nil {
 			return
 		}
@@ -543,23 +550,29 @@ func (c *Core) announceHeld(ctx context.Context, p *store.Profile, quiet bool, p
 		}
 	}
 	var lines []summaryLine
-	blastLines := map[int64]summaryLine{}
+	type blastSummaryKey struct {
+		id       int64
+		category string
+	}
+	blastLines := map[blastSummaryKey]summaryLine{}
 	total := 0
 	for _, convID := range order {
 		conv := convs[convID]
+		category := conversationNoticeCategory(conv)
 		remaining := min(held[convID], conv.UnreadCount)
 		for _, b := range blastHeld[convID] {
 			n := min(remaining, b.Unseen)
 			remaining = max(0, remaining-b.Total)
 			if n > 0 {
-				line := blastLines[b.GroupID]
-				line.BlastID, line.Title, line.Count = b.GroupID, b.GroupName, line.Count+n
-				blastLines[b.GroupID] = line
+				key := blastSummaryKey{id: b.GroupID, category: category}
+				line := blastLines[key]
+				line.BlastID, line.Title, line.Count, line.Category = b.GroupID, b.GroupName, line.Count+n, category
+				blastLines[key] = line
 				total += n
 			}
 		}
 		if remaining > 0 {
-			lines = append(lines, summaryLine{ConversationID: convID, Title: conv.Title, Count: remaining})
+			lines = append(lines, summaryLine{ConversationID: convID, Title: conv.Title, Count: remaining, Category: category})
 			total += remaining
 		}
 	}

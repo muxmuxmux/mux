@@ -38,6 +38,8 @@ fun NotificationsPage(api: Api, nav: SettingsNav) {
     var reminders by remember { mutableStateOf<Boolean?>(null) }
     var missedCalls by remember { mutableStateOf<Boolean?>(null) }
     var tracking by remember { mutableStateOf<TrackingStatus?>(null) }
+    var categories by remember { mutableStateOf<NotificationCategories?>(null) }
+    var changingCategory by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val calendar = accounts.firstOrNull { it.kind == "calendar" }
     val callLog = accounts.firstOrNull { it.network == "androidcalllog" }
@@ -45,6 +47,7 @@ fun NotificationsPage(api: Api, nav: SettingsNav) {
         requestsNotify = runCatching { api.requests().notify }.getOrNull()
         graph = runCatching { api.graphStatus() }.getOrNull()
         replies = runCatching { api.replySettings() }.getOrNull()
+        categories = runCatching { api.notificationCategories() }.getOrNull()
         tracking = runCatching { api.trackingStatus() }.getOrNull()
         if (calendar != null) reminders = runCatching { api.calendarSettings().reminders }.getOrNull()
         if (callLog != null) missedCalls = runCatching { api.callHistoryNotifyMissed() }.getOrNull()
@@ -55,6 +58,21 @@ fun NotificationsPage(api: Api, nav: SettingsNav) {
         }
     }
     error?.let { SettingsRow(it) }
+
+    SettingsHeader("Categories")
+    for (category in NoticeCategory.entries) {
+        SettingsSwitchRow(category.label, "", categories?.allows(category) ?: true,
+            enabled = categories != null && !changingCategory) { enabled ->
+            changingCategory = true
+            act {
+                try {
+                    categories = api.setNotificationCategory(category, enabled)
+                } finally {
+                    changingCategory = false
+                }
+            }
+        }
+    }
 
     SettingsHeader("This phone")
     NotificationPermissionRows()
@@ -69,11 +87,17 @@ fun NotificationsPage(api: Api, nav: SettingsNav) {
         "Ongoing notifications for a delivery on its day, a flight around its departure and a scheduled ride",
         live.master, enabled = trackingOn) { on -> act { tracking = api.trackingSet(liveUpdates = on) } }
     SettingsSwitchRow("Deliveries", "On the day: out for delivery or expected today",
-        live.deliveries, enabled = trackingOn && live.master) { on -> act { tracking = api.trackingSet(liveDeliveries = on) } }
+        live.deliveries, enabled = trackingOn && live.master && categories?.allows(NoticeCategory.Shopping) != false) {
+        on -> act { tracking = api.trackingSet(liveDeliveries = on) }
+    }
     SettingsSwitchRow("Flights", "From check-in until 30 minutes after landing",
-        live.flights, enabled = trackingOn && live.master) { on -> act { tracking = api.trackingSet(liveFlights = on) } }
+        live.flights, enabled = trackingOn && live.master && categories?.allows(NoticeCategory.Flights) != false) {
+        on -> act { tracking = api.trackingSet(liveFlights = on) }
+    }
     SettingsSwitchRow("Rides", "Scheduled rides only, counting down to pick-up; the ride app shows its own once the driver is on the way",
-        live.rides, enabled = trackingOn && live.master) { on -> act { tracking = api.trackingSet(liveRides = on) } }
+        live.rides, enabled = trackingOn && live.master && categories?.allows(NoticeCategory.Rides) != false) {
+        on -> act { tracking = api.trackingSet(liveRides = on) }
+    }
     LivePromotionRow()
 
     // Quiet hours apply to every profile (views.md "Profile notifications").

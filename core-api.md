@@ -77,6 +77,13 @@ It also offers the actions the hub, person view and merge screens need:
   and the count; accept, decline or dismiss one; refresh the polled sources; get and set the
   notification switch. The core pushes `requests.changed` with the count when the set changes, and
   `request.new` for each new request, with whether it notifies
+- notification categories: `notifications.categories` reads the seven master switches and
+  `notifications.category.set` updates one with `category` and `enabled`. The saved value for an
+  enabled category includes its most recent re-enable time. New events carry their category,
+  and held summary lines identify their own category so another category can still notify.
+  `system_allowed` is independent of the detailed profile delivery decision. Calendar
+  reminders are checked at their scheduled occurrence. Tracking notices use the saved tracking
+  kind. Neither operation changes read state, scheduling, sync or the source data.
 - snooze (see [views.md](views.md#reminders-and-snooze)): snooze a thread until a time and clear
   its snooze, and a tick that fires whatever is due. The core pushes the next due time as an event,
   so the platform can wake it with an alarm, and pushes each fired snooze, for the platform to show

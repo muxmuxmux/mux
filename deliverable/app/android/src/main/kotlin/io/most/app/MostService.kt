@@ -105,6 +105,10 @@ class MostService : Service() {
                         }
                         // Live Updates follow Tracking's changes and its live ticks (tracking.md "How it updates").
                         "tracking.live" -> launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
+                        "notifications.categories.changed" -> NotificationCategoryPolicy.update(evt)?.let { next ->
+                            Notifications.onCategorySettings(this@MostService, next)
+                            launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
+                        }
                         "reminder.fired" -> Notifications.onReminder(this@MostService, evt)
                         "event.reminder" -> handleCalendarNotice(evt)
                         "graph.notify" -> Notifications.onGraphBirthday(this@MostService, evt)
@@ -135,6 +139,7 @@ class MostService : Service() {
             // icon setting too (apps.md "Android notifications", Avatars).
             scope.launch(Dispatchers.IO) { NetworkLogos.load(Api(AndroidCore)) }
             scope.launch {
+                NotificationCategoryPolicy.current()?.let { Notifications.onCategorySettings(this@MostService, it) }
                 Alarms.refresh(this@MostService)
                 replayCalendarNotices()
             }
