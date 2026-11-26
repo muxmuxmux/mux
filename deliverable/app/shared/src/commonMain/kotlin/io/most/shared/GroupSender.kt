@@ -33,8 +33,11 @@ import kotlinx.serialization.json.put
 @Serializable
 internal data class SenderAvatar(val identityId: Long, val personId: Long = 0, val avatar: String = "")
 
+internal fun usesGroupSenderAvatar(item: Item): Boolean =
+    !item.fromMe && item.kind == "message" && item.systemLine() == null
+
 internal fun groupSenderIds(items: List<Item>): Set<Long> = items.asSequence()
-    .filter { !it.fromMe && (it.kind == "message" || it.kind == "pending") }
+    .filter(::usesGroupSenderAvatar)
     .mapNotNull { it.senderIdentityId?.takeIf { id -> id > 0 } }
     .toSet()
 

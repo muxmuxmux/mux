@@ -373,7 +373,7 @@ private fun BlastIncomingBubble(
     val network = groupSenderNetwork(item, source?.network)
     val account = accountLabel(LocalAccounts.current, item.accountId)
     val quote = item.blastReply()
-    val hasSenderBadge = item.kind != "email" && !item.fromMe
+    val hasSenderBadge = usesGroupSenderAvatar(item)
     val interaction = MessageActions(
         features = ChatFeatures.Unknown,
         onReply = {}, onEdit = {}, onReact = { _, _ -> }, onDelete = {},

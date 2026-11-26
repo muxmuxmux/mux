@@ -151,7 +151,7 @@ internal fun MessageRow(
 ) {
     val mine = item.fromMe
     val receivedGroup = isGroup && !mine
-    val useAvatar = receivedGroup && showGroupAvatar
+    val useAvatar = isGroup && showGroupAvatar && usesGroupSenderAvatar(item)
     val source = if (useAvatar) groupSenderNetwork(item, network) else network
     val startsRun = older == null || older.fromMe || older.kind == "email" ||
         older.senderIdentityId != item.senderIdentityId || (useAvatar && older.conversationId != item.conversationId)

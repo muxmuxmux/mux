@@ -1,5 +1,7 @@
 package io.most.shared
 
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -13,8 +15,9 @@ class GroupSenderTest {
             Item(4, senderIdentityId = 13, kind = "email"),
             Item(5),
             Item(6, senderIdentityId = 14, kind = "pending"),
+            Item(7, senderIdentityId = 15, payload = buildJsonObject { put("fi.mau.whatsapp.undecryptable", true) }),
         )
-        assertEquals(setOf(11L, 14L), groupSenderIds(items))
+        assertEquals(setOf(11L), groupSenderIds(items))
     }
 
     @Test
