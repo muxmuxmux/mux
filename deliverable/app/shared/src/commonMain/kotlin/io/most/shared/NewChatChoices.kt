@@ -18,6 +18,8 @@ internal data class ChatPick(
     val title: String,
     val group: Boolean = false,
     val email: String = "",
+    val avatar: String = "",
+    val networks: List<String> = emptyList(),
 ) {
     val threadId: String get() = when {
         email.isNotBlank() -> "email:${email.lowercase()}"
@@ -25,6 +27,10 @@ internal data class ChatPick(
         else -> "p:$id"
     }
 }
+
+/** A selection remains at the top even when it falls outside the current search. */
+internal fun visibleChatPicks(picks: List<ChatPick>, matches: List<ChatPick>): List<ChatPick> =
+    (picks + matches).distinctBy { it.threadId }
 
 internal fun automaticChatMode(picks: List<ChatPick>): NewChatMode =
     if (picks.size > 1 || picks.any { it.group }) NewChatMode.Group else NewChatMode.Conversation
@@ -109,12 +115,16 @@ internal suspend fun Api.blastCandidates(picks: List<ChatPick>): BlastCandidates
         put("thread_ids", JsonArray(picks.map { JsonPrimitive(it.threadId) }))
     })
 
+internal fun preferredBlastNetworks(recipients: List<BroadcastPreviewRecipient>): List<String> =
+    recipients.asSequence().filter { it.kind == "person" }.flatMap { it.channels.asSequence() }
+        .map { it.network }.filter { it.isNotBlank() }.distinct().sortedBy { networkLabel(it).lowercase() }.toList()
+
 internal fun preferredBlastRoutes(
     recipients: List<BroadcastPreviewRecipient>,
     previous: Map<String, Long>,
-    network: String,
+    network: String?,
 ): Map<String, Long> = buildMap {
-    putAll(previous)
+    if (network == null) return@buildMap
     for (recipient in recipients.filter { it.kind == "person" }) {
         val channels = recipient.channels.filter { it.network == network }
         val fallback = channels.maxWithOrNull(compareBy<BroadcastChannel> { it.lastSentTs }.thenBy { it.lastActivityTs })
@@ -122,6 +132,10 @@ internal fun preferredBlastRoutes(
             val previousOnNetwork = channels.find { it.conversationId == previous[recipient.threadId] }
             val defaultOnNetwork = channels.find { it.conversationId == recipient.conversationId }
             put(recipient.threadId, (previousOnNetwork ?: defaultOnNetwork ?: fallback).conversationId)
+        } else {
+            recipient.channels.find { it.conversationId == previous[recipient.threadId] }?.let {
+                put(recipient.threadId, it.conversationId)
+            }
         }
     }
 }
@@ -130,9 +144,13 @@ internal fun preferredBlastRoutes(
 internal fun blastPickerRoute(
     recipient: BroadcastPreviewRecipient,
     overrides: Map<String, Long>,
+    preferred: Map<String, Long> = emptyMap(),
 ): BroadcastChannel? {
     val selected = overrides[recipient.threadId]
     if (selected != null) return recipient.channels.find { it.conversationId == selected }
-    return if (recipient.kind == "person") recipient.channels.find { it.conversationId == recipient.conversationId }
+    return if (recipient.kind == "person") {
+        recipient.channels.find { it.conversationId == preferred[recipient.threadId] }
+            ?: recipient.channels.find { it.conversationId == recipient.conversationId }
+    }
     else recipient.channels.singleOrNull()
 }

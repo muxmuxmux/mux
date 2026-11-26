@@ -1,22 +1,24 @@
 package io.most.shared
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -230,15 +233,21 @@ internal fun GroupSetup(
                         enabled = !busy, selected = route == chosen, onClick = { preference = candidateKey(route) },
                     )
                 }
-                item(key = "switch-to-blast") {
-                    Row(
-                        Modifier.fillMaxWidth().clickable(enabled = !busy, onClick = onSwitchToBlast).padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Glyphs.Megaphone, contentDescription = null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text("Create a Blast", fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 12.dp))
+                if (options != null && available.isEmpty()) {
+                    item(key = "switch-to-blast") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Icon(MenuGlyphs.Warning, contentDescription = null, modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column {
+                                Text("No network can create this group.", style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = onSwitchToBlast, enabled = !busy) { Text("Create a Blast instead") }
+                            }
+                        }
                     }
-                    HorizontalDivider(thickness = 0.5.dp)
                 }
                 items(unavailable, key = { "unavailable:${candidateKey(it)}" }) { route ->
                     NetworkChoice(
@@ -265,9 +274,10 @@ internal fun BlastSetup(
     var overrideRoutes by rememberSaveable(stateSaver = jsonSaver(MapSerializer(String.serializer(), Long.serializer()))) {
         mutableStateOf(emptyMap<String, Long>())
     }
+    var preferredRoutes by rememberSaveable(stateSaver = jsonSaver(MapSerializer(String.serializer(), Long.serializer()))) {
+        mutableStateOf(emptyMap<String, Long>())
+    }
     var preferred by rememberSaveable { mutableStateOf<String?>(null) }
-    var showPeople by rememberSaveable { mutableStateOf(false) }
-    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -284,9 +294,9 @@ internal fun BlastSetup(
     val recipients = candidates?.recipients.orEmpty()
     val people = recipients.filter { it.kind == "person" }
     val groups = recipients.filterNot { it.kind == "person" }
-    val networks = people.flatMap { person -> person.channels.map { it.network } }.filter { it.isNotBlank() }.distinct()
-        .sortedBy { networkLabel(it).lowercase() }
-    val routes = recipients.associate { it.threadId to blastPickerRoute(it, overrideRoutes) }
+    val pickedById = picks.associateBy { it.threadId }
+    val networks = preferredBlastNetworks(recipients)
+    val routes = recipients.associate { it.threadId to blastPickerRoute(it, overrideRoutes, preferredRoutes) }
     val missing = routes.values.count { it == null }
     val changedPicks = candidates != null && !routes.keys.containsAll(picks.map { it.threadId })
     val suggestion = suggestedChatName(picks, NewChatMode.Blast)
@@ -302,7 +312,9 @@ internal fun BlastSetup(
             if (canSave) {
                 busy = true
                 val members = recipients.map { recipient ->
-                    val pin = if (recipient.kind == "person") overrideRoutes[recipient.threadId] else routes[recipient.threadId]?.conversationId
+                    val id = recipient.threadId
+                    val pinned = recipient.kind != "person" || id in overrideRoutes || id in preferredRoutes
+                    val pin = if (pinned) routes[id]?.conversationId else null
                     BlastMember(recipient.threadId, pin)
                 }
                 scope.launch {
@@ -324,55 +336,40 @@ internal fun BlastSetup(
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 76.dp)) {
             item(key = "preferred") {
                 SectionLabel("Preferred network")
-                if (candidates == null && error == null) {
-                    PickerReason("Checking existing chats…")
-                } else if (networks.isEmpty()) {
-                    PickerReason(if (people.isEmpty() && groups.isNotEmpty()) "Choose each existing group chat below." else "No eligible 1:1 chats.")
-                } else {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+                when {
+                    candidates == null && error == null -> PickerReason("Checking existing chats…")
+                    candidates != null && networks.isEmpty() -> PickerReason(
+                        if (people.isEmpty() && groups.isNotEmpty()) "Choose each existing group chat below." else "No eligible 1:1 chats.",
+                    )
+                    networks.isNotEmpty() -> Column(Modifier.selectableGroup()) {
+                        NetworkChoice(null, "Automatic", enabled = !busy, selected = preferred == null, onClick = {
+                            preferred = null
+                            preferredRoutes = emptyMap()
+                        })
                         for (network in networks) {
-                            FilterChip(
-                                selected = preferred == network,
-                                enabled = !busy,
-                                label = { Text(networkLabel(network)) },
-                                leadingIcon = { NetworkIcon(network, 16) },
+                            NetworkChoice(network, networkLabel(network), enabled = !busy, selected = preferred == network,
                                 onClick = {
                                     preferred = network
-                                    overrideRoutes = preferredBlastRoutes(recipients, overrideRoutes, network)
-                                },
-                            )
+                                    preferredRoutes = preferredBlastRoutes(recipients, preferredRoutes, network)
+                                })
                         }
                     }
                 }
                 if (missing > 0) PickerReason("${missing} ${if (missing == 1) "route needs" else "routes need"} a choice or an eligible chat.")
             }
 
-            if (people.isNotEmpty()) {
-                item(key = "per-person") {
-                    TextButton(onClick = { showPeople = !showPeople }, modifier = Modifier.padding(horizontal = 6.dp)) {
-                        Text(if (showPeople) "Hide per person (${people.size})" else "Per person (${people.size})")
-                    }
-                }
-                if (showPeople) {
-                    items(people, key = { it.threadId }) { recipient ->
-                        BlastPickerRecipient(recipient, routes[recipient.threadId], expanded == recipient.threadId, !busy,
-                            onToggle = { expanded = if (expanded == recipient.threadId) null else recipient.threadId },
-                            onPick = { id ->
-                                overrideRoutes = if (id == null) overrideRoutes - recipient.threadId else overrideRoutes + (recipient.threadId to id)
-                            })
-                    }
-                }
-            }
-            if (groups.isNotEmpty()) {
-                item(key = "group-routes") { SectionLabel("Existing group chats") }
-                items(groups, key = { it.threadId }) { recipient ->
-                    BlastPickerRecipient(recipient, routes[recipient.threadId], expanded == recipient.threadId, !busy,
-                        onToggle = { expanded = if (expanded == recipient.threadId) null else recipient.threadId },
-                        onPick = { id -> if (id != null) overrideRoutes += recipient.threadId to id })
-                }
+            if (recipients.isNotEmpty()) item(key = "recipients") { SectionLabel("Recipients") }
+            items(recipients, key = { it.threadId }) { recipient ->
+                val id = recipient.threadId
+                BlastPickerRecipient(
+                    api = api, recipient = recipient, picked = pickedById[id],
+                    selected = routes[id], explicit = overrideRoutes[id],
+                    preferredRoute = blastPickerRoute(recipient, emptyMap(), preferredRoutes),
+                    preferredNetwork = preferred, enabled = !busy,
+                    onPick = { route ->
+                        overrideRoutes = if (route == null) overrideRoutes - id else overrideRoutes + (id to route)
+                    },
+                )
             }
         }
     }
@@ -380,47 +377,78 @@ internal fun BlastSetup(
 
 @Composable
 private fun BlastPickerRecipient(
+    api: Api,
     recipient: BroadcastPreviewRecipient,
+    picked: ChatPick?,
     selected: BroadcastChannel?,
-    expanded: Boolean,
+    explicit: Long?,
+    preferredRoute: BroadcastChannel?,
+    preferredNetwork: String?,
     enabled: Boolean,
-    onToggle: () -> Unit,
     onPick: (Long?) -> Unit,
 ) {
     val person = recipient.kind == "person"
+    var expanded by remember(recipient.threadId) { mutableStateOf(false) }
     val accounts = LocalAccounts.current
+    val name = (if (person) recipient.name.ifBlank { picked?.title.orEmpty() } else picked?.title.orEmpty().ifBlank { recipient.name })
+        .ifBlank { "Unavailable recipient" }
+    val avatar = if (person) recipient.avatar.ifBlank { picked?.avatar.orEmpty() }
+    else picked?.avatar.orEmpty().ifBlank { recipient.avatar }
     val label: (BroadcastChannel) -> String = { channel ->
         val base = networkWithAccount(accounts, channel.network, channel.accountId)
-        if (!person && channel.title.isNotBlank() && channel.title != recipient.name) "$base · ${channel.title}" else base
+        if (!person && channel.title.isNotBlank() && channel.title != name) "$base · ${channel.title}" else base
     }
-    val default = recipient.channels.find { it.conversationId == recipient.conversationId }
-    Column(Modifier.fillMaxWidth()) {
-        Column(
-            Modifier.fillMaxWidth().clickable(enabled = enabled && recipient.channels.isNotEmpty(), onClick = onToggle)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+    val canChoose = enabled && recipient.channels.isNotEmpty()
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable(enabled = canChoose, onClickLabel = "Choose chat route") { expanded = true }
+                .padding(start = 12.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(recipient.name.ifBlank { "Unavailable recipient" }, fontWeight = FontWeight.Medium)
-            Text(
-                selected?.let(label) ?: recipient.reason.ifBlank { if (person) "No eligible chat" else "Choose an exact group chat" },
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (person && default != null) {
-                Text("Default · ${label(default)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Avatar(name, selected?.network.orEmpty(), avatar, api, size = 40)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, fontWeight = FontWeight.Medium)
+                Text(
+                    selected?.let(label) ?: recipient.reason.ifBlank { if (person) "No eligible chat" else "Choose a group chat" },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (canChoose) Icon(SettingsGlyphs.Chevron, contentDescription = null, modifier = Modifier.size(18.dp).rotate(90f),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DropdownMenu(expanded = expanded && canChoose, onDismissRequest = { expanded = false },
+            modifier = Modifier.widthIn(max = 300.dp).heightIn(max = 320.dp)) {
+            if (person && preferredRoute != null) {
+                val usePreference = when {
+                    preferredNetwork == null -> "Use automatic"
+                    preferredRoute.network == preferredNetwork -> "Use preferred network"
+                    else -> "Use available fallback"
+                }
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(usePreference)
+                            Text(label(preferredRoute), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    leadingIcon = { NetworkIcon(preferredRoute.network, 18) },
+                    trailingIcon = menuCheck(explicit == null),
+                    onClick = { expanded = false; onPick(null) },
+                )
+            }
+            for (channel in recipient.channels) {
+                DropdownMenuItem(
+                    text = { Text(label(channel)) },
+                    leadingIcon = { NetworkIcon(channel.network, 18) },
+                    trailingIcon = menuCheck(channel == selected && (!person || explicit != null)),
+                    onClick = { expanded = false; onPick(channel.conversationId) },
+                )
             }
         }
-        if (expanded) {
-            Column(Modifier.padding(start = 8.dp).selectableGroup()) {
-                if (person && default != null) {
-                    TextButton(onClick = { onPick(null) }, enabled = enabled) { Text("Use default") }
-                }
-                for (channel in recipient.channels) {
-                    NetworkChoice(channel.network, label(channel), enabled = enabled, selected = channel == selected,
-                        onClick = { onPick(channel.conversationId) })
-                }
-            }
-        }
-        HorizontalDivider(thickness = 0.5.dp)
     }
+    HorizontalDivider(thickness = 0.5.dp)
 }
 
 @Composable
@@ -438,7 +466,7 @@ private fun NewChatName(name: String, onName: (String) -> Unit, suggestion: Stri
 
 @Composable
 private fun NetworkChoice(
-    network: String,
+    network: String?,
     title: String,
     description: String? = null,
     enabled: Boolean,
@@ -456,7 +484,7 @@ private fun NetworkChoice(
             RadioButton(selected = selected, onClick = null, enabled = enabled)
             Spacer(Modifier.width(8.dp))
         }
-        NetworkIcon(network, 20)
+        if (network == null) Spacer(Modifier.width(20.dp)) else NetworkIcon(network, 20)
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(title, fontWeight = FontWeight.Medium)
             description?.takeIf { it.isNotBlank() }?.let {

@@ -789,8 +789,10 @@ The user acts on many hub rows at once.
 ### New conversation
 
 The hub's compose button opens one searchable picker for people and existing group chats. Tap a
-row or its checkmark to select it. The picker keeps the selection through search and shows removable
-chips. It opens without a selection, and the compact **Next** button floats at the bottom right.
+row or its checkmark to select or remove it. One list shows the selected rows first in selection
+order, followed by the remaining search results. Selected rows stay visible when the search
+changes, and each recipient appears once. The picker opens without a selection. The compact
+**Next** button floats at the bottom right.
 
 - The mode choices at the top are **Conversation**, **Group**, and **Blast**, in that order. The
   cards share a height and their labels can wrap at larger text sizes. The
@@ -810,15 +812,18 @@ chips. It opens without a selection, and the compact **Next** button floats at t
   deduplicates known members across people and copied groups. An incomplete group membership blocks
   creation until the user changes the selection. A WhatsApp group with distinct joined
   recipients linked to one contact cannot be silently reduced to one recipient. The next step
-  lists available network accounts first, **Create a Blast** after them, and unavailable routes
-  dimmed with their reasons. When no
-  account can create the group, **Create a Blast** is the first option. Switching to Blast keeps
-  the selection and opens routing, where the user can review it before creating anything.
-- **Blast** takes a person or group audience. In routing, the preferred network choices come from all
-  selected people's eligible existing chats. Choosing one uses it for the people it can reach and
-  retains the others' choices. The collapsed **Per person** section reveals each person's selected
-  and default route and opens their account-specific overrides when tapped. A selected existing
-  group goes to one exact existing group chat. The preferred network leaves that group route alone.
+  lists available network accounts first and dims unavailable rows with their reasons. Once the
+  choices load, **Create a Blast instead** appears as a hint only when zero networks can create
+  the group. Switching keeps the selection and opens Blast routing for review.
+- **Blast** takes a person or group audience. Preferred network radio rows offer **Automatic** and
+  the networks available across the selected people's eligible existing 1:1 chats. A preference
+  applies where available. A person keeps their previous compatible choice when the preferred
+  network cannot reach them. **Automatic** restores the default for people following the
+  preference. Visible recipient rows show the contact avatar or group picture and the actual
+  selected chat network. Tapping a row opens a dropdown of its eligible existing chats.
+  Explicit person choices stay selected until the user returns that person to the preferred or
+  automatic route. A selected existing group goes to one exact existing group chat, independent
+  of the preferred network.
 - Group and Blast names start blank with a short suggested name as the placeholder. The user can
   type another name or accept the suggestion by leaving the field blank. The compact creation
   action floats at the bottom right. A group is created only when the user taps **Create group**.
