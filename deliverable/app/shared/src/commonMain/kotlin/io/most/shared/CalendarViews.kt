@@ -386,7 +386,8 @@ internal fun CalendarTimeGrid(
             val contentHeight = with(density) {
                 (nextHourHeight * (nextGridMinutes / 60f)).roundToPx() + bottomSpacing.roundToPx()
             }
-            pendingScroll = offset.coerceIn(0f, (contentHeight - viewportHeight).coerceAtLeast(0f))
+            val scrollLimit = (contentHeight - viewportHeight).coerceAtLeast(0)
+            pendingScroll = offset.coerceIn(0f, scrollLimit.toFloat())
             scale = next
         }
         true
