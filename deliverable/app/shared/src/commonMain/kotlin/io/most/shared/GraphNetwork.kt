@@ -478,7 +478,8 @@ fun androidx.compose.foundation.layout.BoxScope.NetworkFilterPanel(net: GraphNet
             androidx.compose.material3.Slider(value = step.toFloat(), valueRange = 0f..lastStep.toFloat(),
                 steps = lastStep - 1, onValueChange = { onChange(f.copy(minStrength = minStrengthAt(kotlin.math.round(it).toInt()))) })
             Text("Spacing", style = MaterialTheme.typography.labelLarge)
-            androidx.compose.material3.Slider(value = f.spacing, valueRange = 0.5f..2.5f, onValueChange = { onChange(f.copy(spacing = it)) })
+            androidx.compose.material3.Slider(value = f.spacing, valueRange = NetworkFilters.MinSpacing..NetworkFilters.MaxSpacing,
+                onValueChange = { onChange(f.copy(spacing = it)) })
             // The experimental playground over the automatic sizes and forces, folded by default.
             Row(Modifier.fillMaxWidth().clickable { advancedOpen = !advancedOpen }.padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
