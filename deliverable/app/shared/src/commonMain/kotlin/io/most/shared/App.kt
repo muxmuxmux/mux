@@ -80,7 +80,12 @@ sealed interface Screen {
     /** The Map; with [photos] its Photos layer is on, filtered to [photoPerson] when set (google-photos.md). */
     data class GraphMap(val query: String? = null, val photos: Boolean = false, val photoPerson: Long = 0, val photoPersonName: String = "",
         /** Picking a place for this person's location (graph.md "Where people live"). */
-        val pickFor: Long = 0, val focusPerson: Long = 0) : Screen
+        val pickFor: Long = 0, val focusPerson: Long = 0) : Screen {
+        @kotlinx.serialization.Transient
+        internal var preview: PersonMapFocus? = null
+        @kotlinx.serialization.Transient
+        internal var previewProfile: String? = null
+    }
     @Serializable
     data class GraphNetwork(val focusPerson: Long = 0) : Screen
 
@@ -239,7 +244,12 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenMap = { push(Screen.GraphMap(it)) },
                     onPickLocation = { push(Screen.GraphMap(pickFor = it)) },
-                    onOpenPersonMap = { push(Screen.GraphMap(focusPerson = it)) },
+                    onOpenPersonMap = { preview ->
+                        push(Screen.GraphMap(focusPerson = preview.personId).also {
+                            it.preview = preview
+                            it.previewProfile = profiles.active
+                        })
+                    },
                     onOpenPersonGraph = { push(Screen.GraphNetwork(focusPerson = it)) },
                     onOpenPhotoMap = { city, id, name -> push(Screen.GraphMap(city, photos = true, photoPerson = id, photoPersonName = name)) },
                     onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) },
@@ -307,9 +317,14 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     focusPerson = s.focusPerson)
                 is Screen.GPhotosTimeline -> GPhotosTimelineScreen(api, s.personId, s.name, onBack = { pop() },
                     onOpenProfile = { push(Screen.Profile(it)) })
-                is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query,
-                    photosOn = s.photos, photoPerson = s.photoPerson, photoPersonName = s.photoPersonName, pickFor = s.pickFor,
-                    focusPerson = s.focusPerson, onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) })
+                is Screen.GraphMap -> androidx.compose.runtime.key(api, profiles.active) {
+                    val preview = remember(s) { s.preview.takeIf { s.previewProfile == profiles.active } }
+                    androidx.compose.runtime.SideEffect { s.preview = null }
+                    WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query,
+                        photosOn = s.photos, photoPerson = s.photoPerson, photoPersonName = s.photoPersonName, pickFor = s.pickFor,
+                        focusPerson = s.focusPerson, preview = preview,
+                        onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) })
+                }
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() },
                     onNotifications = { push(settingsRouteScreen("notifications")) })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) },

@@ -52,6 +52,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -123,7 +124,7 @@ class MessageActions(
     val onReact: (Item, String) -> Unit,
     val onDelete: (Item) -> Unit,
     val onQuoteTap: (String) -> Unit,
-    val onSender: (Long) -> Unit,
+    val onSender: ((Long) -> Unit)?,
     /** Forwards a message to the picked conversation; null hides Forward. */
     val onForward: ((Item, Long) -> Unit)? = null,
     /** Removes a message from this device; null hides Delete for me. */
@@ -133,11 +134,11 @@ class MessageActions(
 )
 
 /**
- * One message of the channel view: the sender's name above the bubble when it starts a run in a group,
- * the bubble, its reaction chips, and its sent time revealed by a swipe left.
+ * One chat message with its bubble, reactions and swipe-left metadata. A received group message
+ * aligns the sender avatar to the heading and keeps the bubble and its reactions in the same column.
  */
 @Composable
-fun MessageRow(
+internal fun MessageRow(
     api: Api, item: Item, older: Item?, isGroup: Boolean, reveal: TimeReveal, actions: MessageActions,
     /** The album this message starts (views.md "Albums"): drawn as a stack, with all its reactions. */
     album: Album? = null,
@@ -145,29 +146,48 @@ fun MessageRow(
     account: String? = null,
     showSource: Boolean = false,
     onOpenSource: (() -> Unit)? = null,
+    senderAvatar: SenderAvatar? = null,
+    showGroupAvatar: Boolean = isGroup,
     canRevealDeleted: Boolean = false,
 ) {
     val mine = item.fromMe
-    RevealRow(reveal, item.ts, network.takeUnless { showSource }, account) {
-        Column(
-            Modifier.fillMaxWidth(),
-            horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
-        ) {
-            if (showSource) InlineMessageNetwork(network.orEmpty(), account, onOpenSource)
-            val startsRun = older == null || older.fromMe || older.kind == "email" || older.senderIdentityId != item.senderIdentityId
-            if (isGroup && !mine && startsRun && item.senderName.isNotBlank()) {
-                val sender = item.senderIdentityId
-                Text(item.senderName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 2.dp)
-                        .then(if (sender != null) Modifier.clickable { actions.onSender(sender) } else Modifier))
+    val receivedGroup = isGroup && !mine
+    val useAvatar = isGroup && showGroupAvatar && usesGroupSenderAvatar(item)
+    val source = if (useAvatar) groupSenderNetwork(item, network) else network
+    val startsRun = older == null || older.fromMe || older.kind == "email" ||
+        older.senderIdentityId != item.senderIdentityId || (useAvatar && older.conversationId != item.conversationId)
+    // An album shows the reactions of all its items; toggling one acts on its first item.
+    val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
+        .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
+    val body: @Composable () -> Unit = {
+        MessageBubble(api, shown, actions, album, canRevealDeleted)
+        if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
+    }
+    RevealRow(reveal, item.ts, source, account, showNetworkIcon = !showSource && !useAvatar) {
+        if (useAvatar) {
+            GroupSenderRow(api, item, senderAvatar, source.orEmpty(), account, showSource, startsRun,
+                actions.onSender, onOpenSource, body)
+        } else {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+                if (showSource) InlineMessageNetwork(network.orEmpty(), account, onOpenSource)
+                if (receivedGroup && startsRun && item.senderName.isNotBlank()) {
+                    val sender = item.senderIdentityId
+                    val openSender = actions.onSender
+                    Text(item.senderName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 2.dp)
+                            .then(if (sender != null && openSender != null) Modifier.clickable { openSender(sender) } else Modifier))
+                }
+                body()
             }
-            // An album shows the reactions of all its items; toggling one acts on its first item.
-            val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
-                .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
-            MessageBubble(api, shown, actions, album, canRevealDeleted)
-            if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
         }
+    }
+}
+
+internal fun regularTextBubbleMinWidth(item: Item): Dp {
+    if (item.kind != "message" || item.redacted || item.isPicture() || item.isCard() || item.systemLine() != null) return 0.dp
+    return when (item.msgType()) {
+        "", "m.text", "m.emote", "m.notice" -> 80.dp
+        else -> 0.dp
     }
 }
 
@@ -186,7 +206,8 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
     val shape = RoundedCornerShape(16.dp)
     Box {
         Column(
-            (if (hasMedia) Modifier.width(260.dp) else Modifier.sizeIn(maxWidth = 300.dp)).clip(shape)
+            (if (hasMedia) Modifier.width(260.dp)
+                else Modifier.sizeIn(minWidth = regularTextBubbleMinWidth(item), maxWidth = 300.dp)).clip(shape)
                 .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                 .combinedClickable(onClick = {}, onLongClick = { menu = true }),
         ) {
@@ -283,29 +304,22 @@ private fun ReplyQuote(reply: ReplyPreview, mine: Boolean, onTap: () -> Unit) {
     }
 }
 
-/** The bubble's foot: "edited" and, for the user's own messages, the status ticks.
- * No time: swiping left shows it (views.md "Times"). */
+/** The bubble's foot shows edits and outgoing delivery. A swipe reveals the time. */
 @Composable
 internal fun BubbleMeta(item: Item) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val edited = item.edited && !item.redacted
-    if (!edited && !item.fromMe) return
+    val delivery = messageDeliveryLabel(item)
+    if (!edited && delivery == null) return
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (edited) Text("edited", style = MaterialTheme.typography.labelSmall, color = muted)
-        if (item.fromMe) {
-            val (mark, color) = when (item.sendStatus) {
-                "pending", "retrying" -> "🕓" to muted
-                "failed" -> "Not sent" to MaterialTheme.colorScheme.error
-                "delivered" -> "✓✓" to muted
-                "read" -> "✓✓" to MaterialTheme.colorScheme.primary
-                else -> "✓" to muted // sent, or sent from another device
-            }
-            Spacer(Modifier.width(4.dp))
-            Text(mark, style = MaterialTheme.typography.labelSmall, color = color,
-                fontWeight = if (item.sendStatus == "read") FontWeight.Bold else FontWeight.Normal)
+        if (delivery != null) {
+            if (edited) Spacer(Modifier.width(4.dp))
+            Text(delivery.text, style = MaterialTheme.typography.labelSmall, color = delivery.tone.color(),
+                fontWeight = delivery.tone.weight)
         }
     }
-    if (item.sendStatus == "failed" && item.sendError.isNotBlank()) {
+    if (delivery == DeliveryLabel.Failed && item.sendError.isNotBlank()) {
         Text(item.sendError, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
     }
 }

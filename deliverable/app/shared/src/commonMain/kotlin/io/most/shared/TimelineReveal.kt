@@ -18,12 +18,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-// The inline source label and swipe-left time reveal (views.md "Message bubbles").
+// The inline source icon and swipe-left details (views.md "Message bubbles").
 
 /** The list's reveal offset after a horizontal drag by [dx]: from 0 (closed) to -[maxPx] (open). */
 fun revealOffset(current: Float, dx: Float, maxPx: Float): Float = (current + dx).coerceIn(-maxPx, 0f)
@@ -59,11 +61,10 @@ internal fun InlineMessageNetwork(network: String, account: String?, onOpen: (()
     if (network.isBlank()) return
     val label = inlineMessageNetworkLabel(network, account)
     val click = if (onOpen != null) Modifier.clickable(onClickLabel = "Open source conversation", onClick = onOpen) else Modifier
-    Row(click.padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        NetworkIcon(network, 12)
-        Spacer(Modifier.width(4.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Box(click.padding(horizontal = 8.dp, vertical = 2.dp)) {
+        Box(Modifier.clearAndSetSemantics { contentDescription = label }) {
+            NetworkIcon(network, 12)
+        }
     }
 }
 
@@ -73,7 +74,10 @@ internal fun InlineMessageNetwork(network: String, account: String?, onOpen: (()
  * [account] (the account's short name, when the user has several on that network).
  */
 @Composable
-fun RevealRow(reveal: TimeReveal, ts: Long, network: String?, account: String?, content: @Composable () -> Unit) {
+fun RevealRow(
+    reveal: TimeReveal, ts: Long, network: String?, account: String?, showNetworkIcon: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     val shift = reveal.offset.value
     Box(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().offset { IntOffset(shift.roundToInt(), 0) }) { content() }
@@ -86,14 +90,18 @@ fun RevealRow(reveal: TimeReveal, ts: Long, network: String?, account: String?, 
                 .padding(start = 8.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
                 t.date?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1) }
                 Text(t.time, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1)
-                if (!network.isNullOrBlank()) {
+                if (!network.isNullOrBlank() && !showNetworkIcon) {
+                    Text(networkLabel(network), style = MaterialTheme.typography.labelSmall, color = muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (!network.isNullOrBlank() && (showNetworkIcon || !account.isNullOrBlank())) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!account.isNullOrBlank()) {
                             Text(account, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                            Spacer(Modifier.width(3.dp))
+                            if (showNetworkIcon) Spacer(Modifier.width(3.dp))
                         }
-                        NetworkIcon(network, 12)
+                        if (showNetworkIcon) NetworkIcon(network, 12)
                     }
                 }
             }

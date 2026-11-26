@@ -495,6 +495,16 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		return groups, ok, err
 
+	case "person.sender_avatars":
+		p, err := parse[struct {
+			IdentityIDs []int64 `json:"identity_ids"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		avatars, err := c.reads.SenderAvatars(ctx, p.IdentityIDs)
+		return avatars, ok, err
+
 	case "person.of_identity":
 		p, err := parse[struct {
 			IdentityID int64 `json:"identity_id"`

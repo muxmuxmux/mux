@@ -183,6 +183,7 @@ fun GroupScreen(
 
     val g = group
     // Pending scheduled messages of the group's conversations (views.md "Pending scheduled messages").
+    val senderAvatars = rememberGroupSenderAvatars(api, remember(entries) { entries.mapNotNull { it.item } })
     val pendingSends = rememberPendingSends(api, g?.conversations?.map { it.id }?.toSet().orEmpty())
     // The channel rail replaces the network chips (views.md "Network filter and search").
     TimelineRail(g?.conversations?.map { it.network }?.distinct() ?: emptyList(), nets, { nets = listOfNotNull(it) }) {
@@ -212,7 +213,7 @@ fun GroupScreen(
                 val openUrl = rememberUrlOpener { error = it }
                 ThreadMenuButton(api, conversationId = conversationId, extra = { dismiss ->
                     DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search in conversation") }, onClick = { dismiss(); searchOpen = true })
-                    ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss)
+                    ThreadPinMenuItem(api, scope, conversationId = conversationId, dismiss = dismiss)
                     OpenInAppMenuItems(openInApp, dismiss, openUrl)
                 })
             },
@@ -285,7 +286,7 @@ fun GroupScreen(
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = onSender),
                                 network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource,
-                                canRevealDeleted = true)
+                                senderAvatar = item.senderIdentityId?.let(senderAvatars::get), canRevealDeleted = true)
                         } else if (item.kind == "email") {
                             EmailBubble(api, item, reveal, images = emailImages,
                                 onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource,
@@ -294,7 +295,7 @@ fun GroupScreen(
                             CalendarEventCard(api, item, onOpenConversation)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
-                        } else RevealRow(reveal, item.ts, sourceNetwork.takeUnless { showSources }, sourceAccount) {
+                        } else RevealRow(reveal, item.ts, sourceNetwork, sourceAccount, showNetworkIcon = !showSources) {
                             Column {
                                 if (showSources) InlineMessageNetwork(sourceNetwork, sourceAccount, openSource)
                                 GroupBubble(api, item, onSender = onSender)

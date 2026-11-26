@@ -118,6 +118,8 @@ It also offers the actions the hub, person view and merge screens need:
   person's shared groups, and the person's All activity timeline. The `person.avatars_changed`
   event lists the canonical `person_ids` whose resolved pictures changed. Read their current
   projections to refresh a visible view.
+  `person.sender_avatars` resolves a batch of local message sender identities to their current
+  canonical person and avatar, with the network identity picture as a fallback.
 - reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with
   whether it can be used and why not, and each identity's provenance
 - conversation creation: `chat.group_options` takes `person_ids` and `group_ids` and returns the

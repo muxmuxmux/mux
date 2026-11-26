@@ -135,7 +135,10 @@ fun BlastScreen(
         }
     }
 
-    val timeline = (entries.asReversed() + older.asReversed()).distinctBy { it.key }.sortedByDescending { it.ts }
+    val timeline = remember(entries, older) {
+        (entries.asReversed() + older.asReversed()).distinctBy { it.key }.sortedByDescending { it.ts }
+    }
+    val senderAvatars = rememberGroupSenderAvatars(api, remember(timeline) { timeline.mapNotNull { it.item } })
     var jumped by rememberSaveable(blastId, firstItemId) { mutableStateOf(false) }
     LaunchedEffect(firstItemId, timeline) {
         if (firstItemId == 0L || jumped) return@LaunchedEffect
@@ -222,7 +225,9 @@ fun BlastScreen(
                     }
                     entry.item?.let { item ->
                         BlastIncomingBubble(
-                            api, entry, item, reveal, highlighted = item.id == firstItemId, onOpenSource = onOpenSource,
+                            api, entry, item, reveal,
+                            senderAvatar = item.senderIdentityId?.let(senderAvatars::get),
+                            highlighted = item.id == firstItemId, onOpenSource = onOpenSource,
                             onReport = { emailReport = item.reportTarget() },
                             onQuote = {
                                 val target = entry.quotedBroadcastId?.let { id -> timeline.indexOfFirst { it.broadcast?.id == id } } ?: -1
@@ -358,35 +363,38 @@ private fun BlastIncomingBubble(
     entry: BlastEntry,
     item: Item,
     reveal: TimeReveal,
+    senderAvatar: SenderAvatar?,
     highlighted: Boolean,
     onOpenSource: (Long, String, BlastReply?) -> Unit,
     onQuote: () -> Unit,
     onReport: () -> Unit,
 ) {
     val source = entry.conversation
-    val network = source?.network ?: item.accountId.substringBefore(':')
+    val network = groupSenderNetwork(item, source?.network)
     val account = accountLabel(LocalAccounts.current, item.accountId)
     val quote = item.blastReply()
+    val hasSenderBadge = usesGroupSenderAvatar(item)
     val interaction = MessageActions(
         features = ChatFeatures.Unknown,
         onReply = {}, onEdit = {}, onReact = { _, _ -> }, onDelete = {},
-        onQuoteTap = { onQuote() }, onSender = {},
+        onQuoteTap = { onQuote() }, onSender = null,
     )
     Column(
         if (highlighted) Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f))
         else Modifier,
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (network.isNotBlank()) NetworkIcon(network, 14)
+            if (!hasSenderBadge && network.isNotBlank()) NetworkIcon(network, 14)
             Text(
-                source?.title?.ifBlank { null } ?: if (source == null) "Source unavailable" else networkLabel(network),
+                source?.title ?: "Source unavailable",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = if (hasSenderBadge) 0.dp else 6.dp),
             )
             if (source != null) TextButton(onClick = { onOpenSource(source.id, source.title, quote) }) { Text("Reply directly") }
         }
         if (item.kind == "email") {
-            RevealRow(reveal, item.ts, network, account) {
+            RevealRow(reveal, item.ts, network, account, showNetworkIcon = false) {
                 Column(Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
                     val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload()
                     EmailMetadataHeader(api, item, email, rememberEmailDisplay(api, item), onReport)
@@ -395,7 +403,8 @@ private fun BlastIncomingBubble(
                 }
             }
         } else {
-            MessageRow(api, item, older = null, isGroup = true, reveal, interaction, network = network, account = account)
+            MessageRow(api, item, older = null, isGroup = true, reveal, interaction, network = network, account = account,
+                senderAvatar = senderAvatar)
         }
     }
 }
@@ -416,8 +425,14 @@ private fun BlastSendBubble(
             ) {
                 Text(broadcast.bodyTemplate)
                 val status = blastSendStatus(broadcast)
+                val tone = when {
+                    broadcast.failed > 0 -> DeliveryTone.Error
+                    blastSending(broadcast) || broadcast.recipients.any { it.status == "uncertain" } -> DeliveryTone.Active
+                    else -> DeliveryTone.Quiet
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(status, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                    Text(status, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f),
+                        color = tone.color(), fontWeight = tone.weight)
                     if (broadcast.recipients.isNotEmpty()) TextButton(onClick = { expanded = !expanded }) {
                         Text(if (expanded) "Hide details" else "Details")
                     }
@@ -426,7 +441,9 @@ private fun BlastSendBubble(
                     for (route in broadcast.recipients) {
                         HorizontalDivider()
                         Text(route.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
-                        Text(blastRouteStatus(route), style = MaterialTheme.typography.labelMedium)
+                        val label = blastRouteLabel(route)
+                        Text(blastRouteStatus(route), style = MaterialTheme.typography.labelMedium,
+                            color = label.tone.color(), fontWeight = label.tone.weight)
                         if (route.text.isNotEmpty() && route.text != broadcast.bodyTemplate) Text(route.text)
                         if (route.status == "uncertain" && route.conversationId > 0L) {
                             TextButton(onClick = { onOpenSource(route.conversationId, route.name, null) }) { Text("Check source chat") }
@@ -441,25 +458,31 @@ private fun BlastSendBubble(
     }
 }
 
-internal fun blastRouteStatus(route: BroadcastRecipient): String {
-    val receipt = route.itemStatus.takeIf { route.status == "sent" }
-    val status = when {
-        receipt == "read" -> "Read"
-        receipt == "delivered" -> "Delivered"
-        route.status == "sent" -> "Sent"
-        route.status == "accepted" || route.status == "sending" -> "Sending"
-        route.status == "failed" -> "Failed"
-        route.status == "uncertain" -> "Check the source chat"
-        route.status == "cancelled" -> "Stopped"
-        else -> "Waiting"
+private fun blastRouteLabel(route: BroadcastRecipient): DeliveryLabel = when (route.status) {
+    "sent" -> when {
+        route.network in EmailNetworks -> DeliveryLabel.Sent
+        route.itemStatus == "read" -> DeliveryLabel.Seen
+        route.itemStatus == "delivered" -> DeliveryLabel.Delivered
+        else -> DeliveryLabel.Sent
     }
-    return listOf(status, route.error.ifBlank { route.itemError }).filter { it.isNotBlank() }.joinToString(" · ")
+    "accepted", "sending" -> DeliveryLabel.Sending
+    "failed" -> DeliveryLabel.Failed
+    "uncertain" -> DeliveryLabel.CheckSource
+    "cancelled" -> DeliveryLabel.Stopped
+    else -> DeliveryLabel.Waiting
 }
 
+internal fun blastRouteStatus(route: BroadcastRecipient): String {
+    val status = blastRouteLabel(route)
+    val reminder = route.error.ifBlank { route.itemError }.takeIf { status.tone != DeliveryTone.Quiet }.orEmpty()
+    return listOf(status.text, reminder).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+private fun blastSending(broadcast: Broadcast): Boolean =
+    broadcast.queued > 0 || broadcast.recipients.any { it.status in setOf("queued", "waiting", "sending", "accepted") }
+
 internal fun blastSendStatus(broadcast: Broadcast): String = buildString {
-    if (broadcast.queued > 0 || broadcast.recipients.any { it.status in setOf("queued", "waiting", "sending", "accepted") }) {
-        append("Sending · ")
-    }
+    if (blastSending(broadcast)) append("Sending · ")
     append("${broadcast.sent} of ${broadcast.total} sent")
     if (broadcast.failed > 0) append(" · ${broadcast.failed} failed")
     val uncertain = broadcast.recipients.count { it.status == "uncertain" }

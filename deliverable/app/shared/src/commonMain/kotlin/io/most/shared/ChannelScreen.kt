@@ -187,6 +187,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val unsubscribe = rememberUnsubscribe(api, conv)
     var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     val isGroup = conv?.kind == "group" && conv?.threadKind == "group"
+    val groupMessages = conv?.kind == "group"
+    val senderAvatars = rememberGroupSenderAvatars(api, items, enabled = groupMessages)
     val group by produceState<GroupDetail?>(null, conversationId, isGroup, conv?.avatar) {
         if (isGroup) value = try {
             api.group(conversationId)
@@ -257,18 +259,16 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         callOptions(pd.identities, conv?.network.orEmpty(), chatLinks = openInApp)
                     })
                 }
-                // Pin and Unpin live in the "…" menu (views.md "Pinning"); email threads keep the
-                // button, as their menu is the email actions.
                 val openUrl = rememberUrlOpener { error = it }
-                if (conv?.kind == "email_thread" || conv?.network == "github") ThreadPinButton(api, conversationId)
-                else ThreadMenuButton(api, conversationId = conversationId,
+                if (conv?.kind != "email_thread" && conv?.network != "github") ThreadMenuButton(api, conversationId = conversationId,
                     extra = { dismiss ->
-                        ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss)
+                        ThreadPinMenuItem(api, scope, conversationId = conversationId, dismiss = dismiss)
                         chatActions.HeaderItems(conv, features, dismiss, opener::apply)
                         OpenInAppMenuItems(openInApp, dismiss, openUrl)
                         TrackingMenuItems(trackingCard, conv, dismiss, onError = { error = it })
                     })
                 EmailThreadMenu(api, conv, onBack, onMarkedUnread = opener::apply, extra = { dismiss ->
+                    ThreadPinMenuItem(api, scope, conversationId = conversationId, dismiss = dismiss)
                     UnsubscribeMenuItems(unsubscribe, dismiss)
                     OpenInAppMenuItems(openInApp, dismiss, openUrl)
                 })
@@ -350,7 +350,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         else if (item.kind == "github") GitHubBubble(api, item, onReply = { editing = null; replyingTo = it }, onError = { error = it })
                         else if (!albums.hides(item)) MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal,
                             network = conv?.network, account = accountLabel(LocalAccounts.current, item.accountId),
-                            actions = actions, album = albums.albumOf(item), canRevealDeleted = item.conversationId == conversationId)
+                            actions = actions, album = albums.albumOf(item),
+                            showGroupAvatar = groupMessages, senderAvatar = item.senderIdentityId?.let(senderAvatars::get),
+                            canRevealDeleted = item.conversationId == conversationId)
                     } }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }

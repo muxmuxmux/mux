@@ -82,7 +82,7 @@ internal fun EmailMetadataHeader(
                     Spacer(Modifier.width(5.dp))
                 }
                 Text(value, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                if (label == "From") EmailReportButton(onReport)
+                if (label == "From") EmailReportIconButton(onReport)
                 if (label == "Subject" && email.starred) {
                     Text("★", color = Color(0xFFE0A100), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 5.dp))
                 }
