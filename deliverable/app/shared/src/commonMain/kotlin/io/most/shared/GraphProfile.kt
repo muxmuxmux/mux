@@ -270,9 +270,12 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
         }
         links = runCatching { api.graphAllConnections(personId, 14) }.getOrDefault(emptyList())
         api.client.events.collect { event ->
-            if (event.type() == "discovery.changed") {
-                links = runCatching { api.graphAllConnections(personId, 14) }.getOrDefault(links)
+            val ids = event.changedAvatarPeople()
+            if (event.type() == "discovery.changed" || (ids.isNotEmpty() && links.any { it.person.id in ids })) {
                 val selectedId = picked?.person?.id
+                links = try { api.graphAllConnections(personId, 14) } catch (e: Exception) {
+                    e.rethrowCancellation(); links
+                }
                 picked = links.firstOrNull { it.person.id == selectedId }
             }
         }
@@ -282,7 +285,7 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
         if (LocalShowSectionTitle.current) Text("Connections", style = MaterialTheme.typography.titleSmall)
         // The same live picture as the Graph page: the person pinned in the middle, their links
         // around them; drag people to pull them about (graph.md "Connections").
-        val forceNodes = remember(links, personId) {
+        val forceNodes = remember(links, personId, name, avatar) {
             val maxW = links.maxOfOrNull { it.weight }?.coerceAtLeast(0.1) ?: 1.0
             listOf(ForceNode(personId, name, avatar, group = 0, weight = 1f)) +
                 links.map { ForceNode(it.person.id, it.person.name, it.person.avatar, group = 1, weight = (it.weight / maxW).toFloat()) }

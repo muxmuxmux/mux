@@ -194,8 +194,7 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
     matchingPeople: Set<Long>? = null, quietPhotos: Boolean = false,
 ) {
     val services = rememberDeviceServices()
-    val faces = remember { mutableStateMapOf<Long, ImageBitmap>() }
-    val faceAsked = remember { HashSet<Long>() }
+    val faces = remember(api) { mutableStateMapOf<String, ImageBitmap?>() }
     val thumbs = remember { mutableStateMapOf<String, ImageBitmap>() }
     val thumbAsked = remember { HashSet<String>() }
     val measurer = rememberTextMeasurer(cacheSize = 128)
@@ -311,15 +310,14 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
         fun photoAt(i: Int): Offset = if (bodies.isEmpty()) photoMarkers[i].body.rest else motion.position(bodies[people.size + i])
 
         // The cache limits apply to decoded pictures. Every face still draws and can be tapped.
-        val wanted = remember(people) { people.asSequence().map { it.person }.take(MaxFaces).associateBy { it.id } }
-        LaunchedEffect(wanted) {
-            for ((id, person) in wanted) {
-                if (id in faces || id in faceAsked || person.avatar.isBlank()) continue
-                avatarBitmap(api, person.avatar, 96)?.let { roundFace(it, FacePx) }?.let { faces[id] = it }
-                faceAsked.add(id)
+        val wanted = remember(people) {
+            people.asSequence().map { it.person.avatar }.filter { it.isNotBlank() }.distinct().take(MaxFaces).toSet()
+        }
+        LaunchedEffect(api, wanted) {
+            for (uri in wanted) {
+                if (uri !in faces) faces[uri] = avatarBitmap(api, uri, 96)?.let { roundFace(it, FacePx) }
             }
-            if (faces.size > MaxFaces) faces.keys.filter { it !in wanted }.take(faces.size - MaxFaces).forEach { faces.remove(it); faceAsked.remove(it) }
-            if (faceAsked.size > MaxFaces * 2) faceAsked.retainAll(wanted.keys)
+            if (faces.size > MaxFaces) faces.keys.filter { it !in wanted }.take(faces.size - MaxFaces).forEach { faces.remove(it) }
         }
         val covers = remember(photoMarkers) { photoMarkers.flatMap { it.photoUris }.distinct().take(MaxThumbs).toSet() }
         LaunchedEffect(covers) {
@@ -389,7 +387,7 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
                 MapLayer.People -> {
                     fun drawPerson(i: Int, opacity: Float) {
                         val marker = people[i]
-                        drawMapPerson(marker, personAt(i), face * scaleOf(marker.person), faces[marker.person.id], initials,
+                        drawMapPerson(marker, personAt(i), face * scaleOf(marker.person), faces[marker.person.avatar], initials,
                             density, measurer, accent, onSurface, opacity)
                     }
                     for (i in people.indices) if (matchingPeople == null || people[i].person.id !in matchingPeople) {
@@ -486,6 +484,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     var searchMatches by remember { mutableStateOf<List<MapPersonMatch>>(emptyList()) }
     var searchPlace by remember { mutableStateOf<GraphMapPlace?>(null) }
     var loadedQuery by remember { mutableStateOf("") }
+    var matchAvatarRevision by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var fitQuery by rememberSaveable { mutableStateOf("") }
     var searchHeight by remember { mutableStateOf(0) }
     var cardHeight by remember { mutableStateOf(0) }
@@ -626,9 +625,11 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
             if (selectedPerson == id && value != null) focusData = value
         }
         load()
-        api.client.events.collect { if (it.type() == "graph.changed") load() }
+        api.client.events.collect { event ->
+            if (event.type() == "graph.changed" || id in event.changedAvatarPeople()) load()
+        }
     }
-    LaunchedEffect(api, searchOpen, searchQuery, pickFor) {
+    LaunchedEffect(api, searchOpen, searchQuery, pickFor, matchAvatarRevision) {
         if (!searchOpen || searchQuery.isBlank()) {
             searchMatches = emptyList()
             searchPlace = null
@@ -676,8 +677,8 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
         if (target != null) moveTo(target)
         if (mapSize.width > 0) pendingFit = null
     }
-    suspend fun reload() = refreshLock.withLock {
-        refreshing = true
+    suspend fun reload(showProgress: Boolean = true) = refreshLock.withLock {
+        refreshing = showProgress
         try {
             retryMapRequest { api.graphMap() }?.let { data = it }
         } finally {
@@ -702,7 +703,16 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     }
     // Pins appear as exact addresses are found: the map reads again when Graph changes.
     LaunchedEffect(Unit) {
-        api.client.events.collect { if (it.type() == "graph.changed") reload() }
+        api.client.events.collect { event ->
+            if (event.type() == "graph.changed") reload()
+            val ids = event.changedAvatarPeople()
+            if (ids.isNotEmpty() && matches.any { it.personId in ids }) matchAvatarRevision++
+            val current = data
+            if (ids.isNotEmpty() && current != null &&
+                (current.people.values.any { it.id in ids } || current.unplaced.any { it.id in ids })) {
+                reload(showProgress = false)
+            }
+        }
     }
     PlatformBackHandler(enabled = searchOpen) { closeSearch() }
     PlatformBackHandler(enabled = !searchOpen && selectedPerson > 0) { clearPerson() }
@@ -858,7 +868,11 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                             modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { searchHeight = it.height })
                     }
                     if (!shareState.framing && !searchOpen && selectedPerson > 0) {
-                        val fallback = personCard?.takeIf { it.personId == selectedPerson }
+                        val fallback = personCard?.takeIf { it.personId == selectedPerson }?.let { current ->
+                            val avatar = loaded?.people?.get(current.personId.toString())?.avatar
+                                ?: live.firstOrNull { it.personId == current.personId }?.avatar ?: current.avatar
+                            current.copy(avatar = avatar)
+                        }
                         val focus = focused
                         val profile = if (focus != null && focus.name.isNotBlank()) {
                             MapPersonCard(focus.personId, focus.name, focus.avatar, fallback?.line.orEmpty(), fallback?.target ?: MapsTarget())

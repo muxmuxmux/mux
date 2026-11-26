@@ -97,7 +97,9 @@ It also offers the actions the hub, person view and merge screens need:
   how it is delivered (loud, silent, held or not at all) and which profile owns it, and the core
   pushes each summary it announces
 - the contact profile (see [views.md](views.md#contact-profile)): the person of an identity, the
-  person's shared groups, and the person's All activity timeline
+  person's shared groups, and the person's All activity timeline. The `person.avatars_changed`
+  event lists the canonical `person_ids` whose resolved pictures changed. Read their current
+  projections to refresh a visible view.
 - reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with
   whether it can be used and why not, and each identity's provenance
 - conversation creation: `chat.group_options` takes `person_ids` and `group_ids` and returns the
@@ -109,6 +111,11 @@ It also offers the actions the hub, person view and merge screens need:
   the reviewed identity IDs to `chat.create_group` for verification before contacting the
   connector. If the selected account or roster changes, the chooser must review again.
   `chat.start` uses its explicitly selected account when one is supplied.
+- `group.get` includes an exact joined roster for a single WhatsApp room when saved membership
+  is available. The roster counts actual joined participants, including the authenticated owner,
+  and can give a contact profile for each resolved participant. The existing members list
+  remains the deduplicated set of known contacts used by a group's collage and merged-group
+  profile. Copying a roster with unresolved or ambiguous destinations requires a new selection.
 - Blast setup: `blast.candidates` takes `thread_ids` and optional `channels` by thread. Each person
   gets verified existing one-to-one routes, and each group gets its existing group-chat routes.
   The chosen route is exact. Looking up the candidates does not create a Blast or enqueue a send.

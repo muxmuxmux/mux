@@ -42,7 +42,6 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -100,9 +99,11 @@ fun EmailBubble(
     item: Item,
     reveal: TimeReveal,
     threadSubject: String = "",
-    showSender: Boolean = false,
     onLeave: () -> Unit = {},
     images: RemoteImagesScope? = null,
+    onReport: () -> Unit,
+    onOpenSource: (() -> Unit)? = null,
+    onMarkedUnread: (UnreadAction) -> Unit = {},
 ) {
     val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload(text = item.summary)
     val hasHtml = email.hasHtml && item.blobRef.isNotBlank()
@@ -138,36 +139,27 @@ fun EmailBubble(
     val readerReady = hasHtml && preparation != null
     val sender = email.from.label.ifBlank { item.senderName }
     val account = accountLabel(LocalAccounts.current, item.accountId)
+    val display = rememberEmailDisplay(api, item)
+    val network = item.accountId.substringBefore(':')
     fun openMenu() { menuOpen.value = true }
 
-    RevealRow(reveal, item.ts, item.accountId.substringBefore(':'), account) {
+    RevealRow(reveal, item.ts, null, null) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = if (item.fromMe) Alignment.End else Alignment.Start) {
-            if (showSender && !item.fromMe && sender.isNotBlank()) {
-                Text(sender, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 2.dp))
-            }
+            InlineMessageNetwork(network, account, onOpenSource)
             Box {
                 Column(
                     (if (hasHtml) Modifier.fillMaxWidth() else Modifier.sizeIn(maxWidth = 300.dp))
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (item.fromMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                         .combinedClickable(onClick = {}, onLongClickLabel = "Email actions", onLongClick = ::openMenu)
-                        .then(if (readerReady) Modifier.semantics {
-                            customActions = listOf(CustomAccessibilityAction("Open email") { readerOpen = true; true })
-                        } else Modifier),
-                ) {
-                    val unsubscribe = LocalUnsubscribeChip.current?.takeIf { it.first == item.id && !item.fromMe }
-                    if (subject.isNotBlank() || email.starred || unsubscribe != null) {
-                        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (subject.isNotBlank()) {
-                                Text(subject, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        .semantics {
+                            customActions = buildList {
+                                add(CustomAccessibilityAction("Report email") { onReport(); true })
+                                if (readerReady) add(CustomAccessibilityAction("Open email") { readerOpen = true; true })
                             }
-                            if (email.starred) Text("★", style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFFE0A100), modifier = Modifier.padding(start = if (subject.isNotBlank()) 6.dp else 0.dp))
-                            unsubscribe?.let { (_, ask) -> UnsubscribeChip(ask) }
-                        }
-                    }
+                        },
+                ) {
+                    EmailMetadataHeader(api, item, email, display, onReport)
                     if (hasHtml) {
                         val cap = inlineEmailHeight()
                         if (preparation != null && (rendered == null || rendered.plain)) {
@@ -212,6 +204,7 @@ fun EmailBubble(
                         if (replyHook != null) replyHook(target) else replyDialog = target
                     },
                     openState = menuOpen,
+                    onMarkedUnread = onMarkedUnread,
                     receiveOnly = item.accountId.substringBefore(':') in ReceiveOnlyEmailNetworks,
                     modifier = Modifier.align(Alignment.TopEnd),
                 ) { dismiss ->
@@ -222,6 +215,8 @@ fun EmailBubble(
                         DropdownMenuItem(text = { Text(if (showQuoted) "Hide quoted text" else "Show quoted text") },
                             onClick = { dismiss(); showQuoted = !showQuoted })
                     }
+                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Flag), text = { Text("Report…") },
+                        onClick = { dismiss(); onReport() })
                     DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Info), text = { Text("Info") },
                         onClick = { dismiss(); info = true })
                 }
@@ -234,11 +229,12 @@ fun EmailBubble(
         MessageInfoDialog(item.copy(senderName = sender), onDismiss = { info = false }) {
             if (subject.isNotEmpty()) Text("Subject: $subject")
             if (email.to.isNotEmpty()) Text("To: ${email.to.joinToString(", ") { it.label }}")
-            if (email.cc.isNotEmpty()) Text("Cc: ${email.cc.joinToString(", ") { it.label }}")
+            if (email.cc.isNotEmpty()) Text("CC: ${email.cc.joinToString(", ") { it.displayAddress() }}")
+            if (item.fromMe && display.bcc.isNotEmpty()) Text("BCC: ${display.bcc.joinToString(", ") { it.displayAddress() }}")
         }
     }
     if (readerOpen && readerReady) {
-        EmailReader(item.id, subject.ifBlank { threadSubject }, prepared, email, showQuoted, onClose = { readerOpen = false })
+        EmailReader(item.id, subject.ifBlank { threadSubject }, prepared, email, showQuoted, onClose = { readerOpen = false }, onReport = onReport)
     }
 }
 
@@ -261,6 +257,7 @@ private fun PlainEmailBody(text: String, quoted: String, itemId: Long) {
 @Composable
 private fun EmailReader(
     itemId: Long, subject: String, prepared: PreparedEmail?, email: EmailPayload, showQuoted: Boolean, onClose: () -> Unit,
+    onReport: () -> Unit,
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
@@ -269,6 +266,7 @@ private fun EmailReader(
                     CloseIconButton(onClose)
                     Text(subject, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f))
+                    EmailReportButton(onReport)
                 }
                 val rendered = prepared?.response?.rendered
                 if (prepared != null && rendered?.plain == false) {

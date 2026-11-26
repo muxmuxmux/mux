@@ -30,6 +30,7 @@ type GroupDetail struct {
 	Conversations       []*GroupChannel         `json:"conversations"`
 	ReplyConversationID int64                   `json:"reply_conversation_id,omitempty"`
 	Members             []*people.PersonSummary `json:"members"`
+	Roster              *groupRoster            `json:"roster,omitempty"`
 	// Photo is the chosen photo, absent for Automatic (views.md "Choose photo").
 	Photo *store.PhotoChoice `json:"photo,omitempty"`
 }
@@ -90,24 +91,42 @@ func (c *Core) groupDetail(convID int64) (*GroupDetail, error) {
 		return nil, err
 	}
 	d.Avatar = store.GroupAvatar(d.Photo, convs, d.Avatar)
-	rows, err := c.Store.DB.QueryContext(ctx, `
+	var personIDs []int64
+	if len(convs) == 1 && anchor.Kind == "group" && anchor.Network == "whatsapp" {
+		if d.Roster, err = c.whatsappGroupRoster(anchor); err != nil {
+			return nil, err
+		}
+	}
+	if d.Roster != nil {
+		seen := map[int64]bool{}
+		for _, member := range d.Roster.Members {
+			if !member.Self && !member.selfLinked && member.Person > 0 && !seen[member.Person] {
+				seen[member.Person] = true
+				personIDs = append(personIDs, member.Person)
+			}
+		}
+	} else {
+		rows, err := c.Store.DB.QueryContext(ctx, `
 		SELECT DISTINCT pi.person_id FROM most_conversation_identity ci
 		JOIN most_person_identity pi ON pi.identity_id = ci.identity_id
 		JOIN most_person p ON p.id = pi.person_id AND p.is_self = 0
 		WHERE ci.conversation_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`)`, ids...)
-	if err != nil {
-		return nil, err
-	}
-	var personIDs []int64
-	for rows.Next() {
-		var id int64
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
+		if err != nil {
 			return nil, err
 		}
-		personIDs = append(personIDs, id)
+		for rows.Next() {
+			var id int64
+			if err = rows.Scan(&id); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			personIDs = append(personIDs, id)
+		}
+		rows.Close()
+		if err = rows.Err(); err != nil {
+			return nil, err
+		}
 	}
-	rows.Close()
 	summaries, err := c.people.Summaries(ctx, personIDs)
 	if err != nil {
 		return nil, err

@@ -90,6 +90,7 @@ fun GroupScreen(
     var sending by remember { mutableStateOf(false) }
     var draft by rememberDraft(api, threadId = "c:$conversationId")
     var error by remember { mutableStateOf<String?>(null) }
+    var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     // The rows' keys, so jumps find a row by key, never by counting positions.
@@ -99,6 +100,10 @@ fun GroupScreen(
     val reveal = rememberTimeReveal()
     val refresh = remember { Channel<Unit>(CONFLATED) }
     val opener = rememberUnreadOpener(conversationId, scope)
+    val reading = rememberReadOpening()
+    val active = LocalScreenActive.current
+    val activeNow by rememberUpdatedState(active)
+    LaunchedEffect(active) { if (active) refresh.trySend(Unit) }
 
     suspend fun reload() {
         val g = api.group(conversationId)
@@ -111,7 +116,9 @@ fun GroupScreen(
         val oldest = latest.firstOrNull()?.ts ?: Long.MAX_VALUE
         entries = entries.filter { it.ts < oldest && latest.none { l -> l.item?.id == it.item?.id } } + latest
         // Open at the unread divider before marking read (views.md "Message bubbles").
-        opener.onLoaded(listState, g.conversations.associate { it.id to it.unreadCount }, { entries.mapNotNull { it.item } },
+        val counts = g.conversations.associate { it.id to it.unreadCount }
+        opener.onLoaded(listState, counts, { entries.mapNotNull { it.item } },
+            loadAnchors = { api.loadUnreadAnchors(counts) },
             loadOlder = {
                 val first = entries.firstOrNull() ?: return@onLoaded false
                 val asked = netsNow
@@ -123,7 +130,7 @@ fun GroupScreen(
                 merged != null
             },
             rowOf = { m -> rowKeys.indexOf(personRowKey(m.firstUnreadId)) })
-        for (c in g.conversations) if (c.unreadCount > 0 && c.id !in timeline.keepUnread) api.markReadOnOpen(c.id)
+        if (activeNow) for (c in g.conversations) if (c.unreadCount > 0) reading.read(api, c.id) { activeNow }
     }
 
     LaunchedEffect(conversationId, nets) {
@@ -212,6 +219,8 @@ fun GroupScreen(
         )
     }, snackbarHost = { androidx.compose.material3.SnackbarHost(pendingSends.snackbar) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            val emailImages = rememberRemoteImages("group:$conversationId")
+            EmailImagesBanner(api, emailImages)
             if (searchOpen) {
                 TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${g?.title?.ifBlank { null } ?: "this group"}",
                     onClose = { searchOpen = false; searchQuery = "" })
@@ -241,9 +250,8 @@ fun GroupScreen(
             ) { keyedRows(rowKeys) {
                 val reversed = entries.asReversed()
                 val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
-                val networkChanges = networkChangeIds(entries.mapNotNull { en ->
-                    en.item?.let { NetworkRun(it.id, en.network, it.accountId, chat = it.kind == "message" && !albums.hides(it)) }
-                })
+                val shownGroupChannels = g?.conversations.orEmpty().filter { nets.isEmpty() || it.network in nets }
+                val showSources = showTimelineSources(shownGroupChannels.map { it.id }, entries)
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
                     val convs = g?.conversations.orEmpty()
                     PendingSendBubbles(pendingSends, convs.associate { it.id to it.network }) { m ->
@@ -257,12 +265,13 @@ fun GroupScreen(
                     val item = e.item ?: return@items
                     if (albums.hides(item)) return@items
                     val onBadge = { onOpenConversation(item.conversationId, "") }
+                    val sourceNetwork = e.network.ifBlank { item.accountId.substringBefore(':') }
+                    val sourceAccount = accountLabel(LocalAccounts.current, item.accountId)
+                    val openSource = onBadge.takeIf { item.conversationId > 0 }
                     val onSender = { ident: Long -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } }; Unit }
                     // The unread divider sits above the first unread message (views.md).
                     Column {
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
-                    // Where the network changes, a quiet "on WhatsApp" line (views.md "Bubbles").
-                    if (item.id in networkChanges) NetworkDivider(networkDividerLabel(LocalAccounts.current, e.network, item.accountId), onBadge)
                     Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
                         val system = item.systemLine()
@@ -275,13 +284,20 @@ fun GroupScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = onSender),
-                                network = e.network, account = accountLabel(LocalAccounts.current, item.accountId))
+                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource)
+                        } else if (item.kind == "email") {
+                            EmailBubble(api, item, reveal, images = emailImages,
+                                onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource,
+                                onMarkedUnread = opener::apply)
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
-                        } else RevealRow(reveal, item.ts, e.network, accountLabel(LocalAccounts.current, item.accountId)) {
-                            GroupBubble(api, item, onSender = onSender)
+                        } else RevealRow(reveal, item.ts, sourceNetwork.takeUnless { showSources }, sourceAccount) {
+                            Column {
+                                if (showSources) InlineMessageNetwork(sourceNetwork, sourceAccount, openSource)
+                                GroupBubble(api, item, onSender = onSender)
+                            }
                         }
                     }
                     }
@@ -340,6 +356,7 @@ fun GroupScreen(
         }
     }
     }
+    emailReport?.let { target -> EmailReportDialog(api, target, onDismiss = { emailReport = null }) }
 }
 
 @Composable
@@ -388,7 +405,11 @@ fun GroupProfileScreen(
     suspend fun load() { group = try { api.group(conversationId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
     LaunchedEffect(conversationId) {
         load()
-        api.client.events.collect { if (it.isPeopleEvent()) load() }
+        api.client.events.collect { event ->
+            val changed = (event["conversation"] as? JsonObject)?.long("id")
+            if (event.isPeopleEvent() || event.type() == "conversation.changed" && changed != null &&
+                (changed == conversationId || group?.conversations?.any { it.id == changed } == true)) load()
+        }
     }
     fun act(block: suspend () -> Unit) {
         scope.launch { try { block(); error = null; load() } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
@@ -453,12 +474,33 @@ fun GroupProfileScreen(
                     }
                 }
             }
+            val roster = g.roster
+            val count = roster?.members?.size ?: g.members.size
+            val limited = roster?.incomplete == true ||
+                roster == null && g.conversations.singleOrNull()?.network == "whatsapp"
             item {
                 HorizontalDivider()
-                SectionLabel("${g.members.size} members")
+                val member = if (count == 1) "member" else "members"
+                SectionLabel(if (limited) "$count known $member" else "$count $member")
             }
-            items(g.members, key = { "p${it.id}" }) { p ->
-                PersonRow(p, api, onClick = { onOpenPerson(p.id) })
+            if (roster == null) {
+                items(g.members, key = { "p${it.id}" }) { p ->
+                    PersonRow(p, api, onClick = { onOpenPerson(p.id) })
+                }
+            } else {
+                items(roster.members, key = { "member:${it.id}" }) { member ->
+                    val name = member.name.ifBlank { "Unknown member" }
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = member.personId > 0 && !member.isSelf) {
+                            onOpenPerson(member.personId)
+                        }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(name, "whatsapp", member.avatar, api, size = 40)
+                        Spacer(Modifier.width(12.dp))
+                        Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
     }

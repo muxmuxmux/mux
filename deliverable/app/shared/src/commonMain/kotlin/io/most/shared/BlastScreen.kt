@@ -74,6 +74,7 @@ fun BlastScreen(
     var previewing by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
     var reviewError by remember { mutableStateOf<String?>(null) }
+    var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf<Broadcast?>(null) }
     var retrying by remember { mutableStateOf(false) }
@@ -93,8 +94,10 @@ fun BlastScreen(
         launch {
             api.client.events.collect { event ->
                 val id = event.long("id")
+                val people = event.changedAvatarPeople()
                 if (event.type() in setOf("core.ready", "account.changed") ||
-                    (event.type() == "blast.changed" && (id == null || id == blastId))
+                    (event.type() == "blast.changed" && (id == null || id == blastId)) ||
+                    (people.isNotEmpty() && group?.hasChangedMemberAvatar(people) == true)
                 ) refresh.trySend(Unit)
             }
         }
@@ -220,6 +223,7 @@ fun BlastScreen(
                     entry.item?.let { item ->
                         BlastIncomingBubble(
                             api, entry, item, reveal, highlighted = item.id == firstItemId, onOpenSource = onOpenSource,
+                            onReport = { emailReport = item.reportTarget() },
                             onQuote = {
                                 val target = entry.quotedBroadcastId?.let { id -> timeline.indexOfFirst { it.broadcast?.id == id } } ?: -1
                                 if (target >= 0) scope.launch { listState.animateScrollToItem(target) }
@@ -290,6 +294,9 @@ fun BlastScreen(
         )
     }
 
+    emailReport?.let { target ->
+        EmailReportDialog(api, target, onDismiss = { emailReport = null }, onApplied = { refresh.trySend(Unit) })
+    }
     retry?.let { broadcast ->
         AlertDialog(
             onDismissRequest = { if (!retrying) retry = null },
@@ -354,6 +361,7 @@ private fun BlastIncomingBubble(
     highlighted: Boolean,
     onOpenSource: (Long, String, BlastReply?) -> Unit,
     onQuote: () -> Unit,
+    onReport: () -> Unit,
 ) {
     val source = entry.conversation
     val network = source?.network ?: item.accountId.substringBefore(':')
@@ -380,10 +388,9 @@ private fun BlastIncomingBubble(
         if (item.kind == "email") {
             RevealRow(reveal, item.ts, network, account) {
                 Column(Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
-                    val email = item.emailPayload()
-                    if (item.senderName.isNotBlank()) Text(item.senderName, style = MaterialTheme.typography.labelMedium)
-                    email?.subject?.takeIf { it.isNotBlank() }?.let { Text(it, fontWeight = FontWeight.SemiBold) }
-                    val text = email?.text.orEmpty().ifBlank { item.summary }
+                    val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload()
+                    EmailMetadataHeader(api, item, email, rememberEmailDisplay(api, item), onReport)
+                    val text = email.text.ifBlank { item.summary }
                     LinkText(remember(text) { linkify(text) }, itemId = item.id)
                 }
             }

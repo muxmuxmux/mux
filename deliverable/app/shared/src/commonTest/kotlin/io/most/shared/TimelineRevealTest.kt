@@ -2,9 +2,10 @@ package io.most.shared
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-// The timeline's swipe-left reveal and network dividers (views.md "Message bubbles", "Bubbles").
+// The timeline's swipe-left reveal and inline message sources (views.md "Message bubbles").
 class TimelineRevealTest {
     private val berlin = "Europe/Berlin"
 
@@ -36,48 +37,33 @@ class TimelineRevealTest {
         assertEquals(RevealTime("Wed 31 Dec 2025", "8:00"), revealTime(zoneMillis(20_453L, 8, 0, berlin), now, berlin))
     }
 
-    private fun run(id: Long, network: String, account: String = "$network:1", chat: Boolean = true) = NetworkRun(id, network, account, chat)
+    private fun row(id: Long, channel: Long, network: String = "whatsapp", kind: String = "message") =
+        TimelineEntry(type = "item", network = network, item = Item(id, conversationId = channel, kind = kind))
 
     @Test
-    fun aDividerMarksEachNetworkChangeOnce() {
-        val rows = listOf(
-            run(1, "whatsapp"), run(2, "whatsapp"),
-            run(3, "telegram"), run(4, "telegram"), run(5, "telegram"),
-            run(6, "whatsapp"),
-        )
-        assertEquals(setOf(3L, 6L), networkChangeIds(rows), "never above the oldest message, once per change")
+    fun mergedRowsUseAnInlineSourceBeforeAnOlderRouteLoads() {
+        assertTrue(showTimelineSources(listOf(1, 2), listOf(row(1, 1))))
     }
 
     @Test
-    fun aSingleNetworkHasNoDividers() {
-        assertTrue(networkChangeIds(listOf(run(1, "whatsapp"), run(2, "whatsapp"), run(3, "whatsapp"))).isEmpty())
-        assertTrue(networkChangeIds(emptyList()).isEmpty())
+    fun aSingleConversationStillKeepsTheNetworkInTheSwipeReveal() {
+        assertFalse(showTimelineSources(listOf(1), listOf(row(1, 1), row(2, 1))))
+        assertFalse(showTimelineSources(emptyList(), emptyList()))
     }
 
     @Test
-    fun emailsEventsAndCallsNeitherGetADividerNorBreakARun() {
-        val rows = listOf(
-            run(1, "whatsapp"),
-            run(2, "gmail", chat = false), // an email between two WhatsApp messages
-            run(3, "whatsapp"),
-            run(4, "telegram"),
-        )
-        assertEquals(setOf(4L), networkChangeIds(rows))
-        // Only emails besides one chat network: no chat change, so nothing.
-        assertTrue(networkChangeIds(listOf(run(1, "whatsapp"), run(2, "gmail", chat = false))).isEmpty())
+    fun emailAndChatSourcesBothCountInAMergedView() {
+        assertTrue(showTimelineSources(listOf(1), listOf(row(1, 1), row(2, 2, "gmail", kind = "email"))))
     }
 
     @Test
-    fun anotherAccountOnTheSameNetworkIsAChange() {
-        val rows = listOf(run(1, "whatsapp", "whatsapp:1"), run(2, "whatsapp", "whatsapp:2"))
-        assertEquals(setOf(2L), networkChangeIds(rows))
+    fun separateChatsOnTheSameNetworkStillHaveTheirOwnSource() {
+        assertTrue(showTimelineSources(emptyList(), listOf(row(1, 1), row(2, 2))))
     }
 
     @Test
-    fun theDividerNamesTheNetworkAndTheAccountWhenThereAreSeveral() {
-        val one = listOf(Account(id = "whatsapp:1", kind = "chat", network = "whatsapp"))
-        assertEquals("on WhatsApp", networkDividerLabel(one, "whatsapp", "whatsapp:1"))
-        val two = one + Account(id = "whatsapp:2", kind = "chat", network = "whatsapp", remoteName = "Work")
-        assertEquals("on WhatsApp · Work", networkDividerLabel(two, "whatsapp", "whatsapp:2"))
+    fun theInlineLabelNamesTheNetworkAndAnAccountWhenGiven() {
+        assertEquals("WhatsApp", inlineMessageNetworkLabel("whatsapp", null))
+        assertEquals("WhatsApp · Work", inlineMessageNetworkLabel("whatsapp", "Work"))
     }
 }

@@ -91,6 +91,8 @@ func NewEngine(s *store.Store) *Engine {
 
 // Change reports what a recomputation changed.
 type Change struct {
+	// Avatars contains existing people whose resolved picture changed in this recomputation.
+	Avatars []int64
 	// Persons is true when any person was created, removed, regrouped, renamed or re-pictured.
 	Persons bool
 	// Conversations lists the conversations whose thread changed.
@@ -536,7 +538,7 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	e.personal = snap.personal
 	change := &Change{Identities: len(snap.idents)}
 	t1 := time.Now()
-	if change.Persons, err = e.writePersons(ctx, snap, g, plans); err != nil {
+	if change.Persons, err = e.writePersons(ctx, snap, g, plans, change); err != nil {
 		return nil, fmt.Errorf("write persons: %w", err)
 	}
 	personOf := map[int64]int64{} // identity ID → person ID
@@ -824,7 +826,7 @@ func looksLikePhone(name string) bool {
 
 // writePersons applies the plan: new persons are inserted, changed ones updated, memberships moved
 // and persons that no longer hold any identity deleted.
-func (e *Engine) writePersons(ctx context.Context, snap *snapshot, g *grouping, plans []*personPlan) (bool, error) {
+func (e *Engine) writePersons(ctx context.Context, snap *snapshot, g *grouping, plans []*personPlan, change *Change) (bool, error) {
 	type personRow struct {
 		name, avatar, tier string
 		self               bool
@@ -886,6 +888,9 @@ func (e *Engine) writePersons(ctx context.Context, snap *snapshot, g *grouping, 
 			p.id, _ = res.LastInsertId()
 			changed = true
 		} else if old := existing[p.id]; old.name != p.name || old.avatar != p.avatar || old.self != p.self || old.tier != p.tier {
+			if old.avatar != p.avatar {
+				change.Avatars = append(change.Avatars, p.id)
+			}
 			if old.name != p.name {
 				if _, err = tx.ExecContext(ctx, `UPDATE most_person SET display_name = ? WHERE id = ?`, p.name, p.id); err != nil {
 					return false, err

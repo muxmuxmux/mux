@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -110,6 +111,9 @@ data class ForceParams(
         }
     }
 }
+
+/** Avatar loading does not change the forces or restart the current layout. */
+internal fun forceLayoutNodes(nodes: List<ForceNode>): List<ForceNode> = nodes.map { it.copy(avatar = "") }
 
 /**
  * The simulation: positions and speeds in world units, around (0, 0). [pinnedId] stays fixed at
@@ -787,14 +791,20 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     val params = remember(auto, overrides) { overrides.applyTo(auto) }
     // A new set of people (a filter change) continues from the last picture.
     val last = remember { arrayOfNulls<ForceSim>(1) }
-    val sim = remember(nodes, links, pinnedId) { ForceSim(nodes, links, pinnedId, from = last[0], params = params).also { last[0] = it } }
+    val layoutNodes = remember(nodes) { forceLayoutNodes(nodes) }
+    val sim = remember(layoutNodes, links, pinnedId) {
+        ForceSim(layoutNodes, links, pinnedId, from = last[0], params = params).also { last[0] = it }
+    }
+    val currentNodes by rememberUpdatedState(nodes)
+    val onCurrentTap by rememberUpdatedState(onTap)
     var frame by remember { mutableIntStateOf(0) }
     var ready by remember(sim) { mutableStateOf(false) }
     // Where drawing is within the current step (see ForceSim.FramesPerTick), and whether the first
     // untangle's slow pace still applies.
     var phase by remember(sim) { androidx.compose.runtime.mutableFloatStateOf(1f) }
     var slow by remember(sim) { mutableStateOf(true) }
-    val pictures = remember(nodes) { mutableStateMapOf<Long, ImageBitmap>() }
+    val pictures = remember(api) { mutableStateMapOf<String, ImageBitmap?>() }
+    val avatarUris = remember(nodes) { nodes.sortedByDescending { it.weight }.map { it.avatar }.filter { it.isNotBlank() }.distinct() }
     val reducedMotion = rememberReducedMotion()
     val measurer = rememberTextMeasurer()
     val lineColour = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
@@ -816,12 +826,10 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     LaunchedEffect(sim, params) { sim.applyParams(params) }
     // Spacing is read by every step; a change wakes the picture gently (graph.md "Filters apply live").
     LaunchedEffect(sim, spacing) { if (ready) sim.applySpacing(spacing) else sim.spacing = spacing }
-    LaunchedEffect(nodes) {
-        // The most connected first, so the pictures people look at load first.
-        for (node in nodes.sortedByDescending { it.weight }) {
-            if (node.avatar.isBlank()) continue
-            avatarBitmap(api, node.avatar, 96)?.let { pictures[node.id] = it }
-        }
+    LaunchedEffect(api, avatarUris) {
+        val wanted = avatarUris.toSet()
+        pictures.keys.filter { it !in wanted }.forEach { pictures.remove(it) }
+        for (uri in avatarUris) if (uri !in pictures) pictures[uri] = avatarBitmap(api, uri, 96)
     }
     LaunchedEffect(sim) {
         slow = !reducedMotion && !sim.warm
@@ -887,7 +895,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                     ch.consume()
                 }
                 sim.held = -1
-                if (moved < 12f) onTap(sim.nodes[hit])
+                if (moved < 12f) onCurrentTap(currentNodes[hit])
             } else {
                 while (true) {
                     val ev = awaitPointerEvent()
@@ -945,7 +953,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
             }
             drawCircle(surface.copy(alpha = dim), r + 2.5f, p)
             drawCircle(ring.copy(alpha = dim), r + 1.5f, p)
-            val pic = pictures[node.id]
+            val pic = pictures[nodes[i].avatar]
             if (pic != null) {
                 val clip = Path().apply { addOval(androidx.compose.ui.geometry.Rect(p, r)) }
                 clipPath(clip) {

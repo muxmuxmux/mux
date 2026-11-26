@@ -90,7 +90,7 @@ func (c *Core) groupSelectionMembers(p groupSelection) (*groupCreationOptions, e
 	case rosterMissing:
 		opts.Reason = "A selected group has no current member list on this device"
 	case opts.UnresolvedMembers != 0:
-		opts.Reason = "Some selected members cannot be identified yet"
+		opts.Reason = "Some selected members cannot be identified as distinct recipients"
 	case len(opts.Members) == 0:
 		opts.Reason = "Choose at least one group member"
 	case len(p.GroupIDs) == 0 && len(opts.Members) < 2:
@@ -102,6 +102,26 @@ func (c *Core) groupSelectionMembers(p groupSelection) (*groupCreationOptions, e
 func (c *Core) copyGroupMembers(conv *store.Conversation, people map[int64]bool) (known bool, unresolved int, err error) {
 	if conv.Kind != "group" || conv.ThreadKind != "group" || conv.Request {
 		return false, 0, nil
+	}
+	if conv.Network == "whatsapp" {
+		roster, err := c.whatsappGroupRoster(conv)
+		if err != nil || roster == nil {
+			return false, 0, err
+		}
+		inRoom := map[int64]bool{}
+		unresolved := roster.unknown
+		for _, member := range roster.Members {
+			if member.Self {
+				continue
+			}
+			if member.Person <= 0 || member.selfLinked || inRoom[member.Person] {
+				// A canonical contact alone cannot select between two distinct joined recipients.
+				unresolved++
+				continue
+			}
+			inRoom[member.Person], people[member.Person] = true, true
+		}
+		return roster.peerState, unresolved, nil
 	}
 	rows, err := c.Store.DB.QueryContext(c.ctx, `
 		SELECT st.state_key, st.content, COALESCE((

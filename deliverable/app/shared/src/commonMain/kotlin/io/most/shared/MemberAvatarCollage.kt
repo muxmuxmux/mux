@@ -5,8 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -73,13 +73,14 @@ internal fun MemberAvatarCollage(title: String, members: List<AvatarMember>, api
         return
     }
     val faceDp = circles.first().radius * 2 * size
-    val pictures by produceState(emptyMap<String, ImageBitmap>(), api, people, faceDp >= 10f) {
-        value = emptyMap()
-        if (faceDp >= 10f) {
-            for (uri in people.map { it.avatar }.filter { it.isNotBlank() }.distinct()) {
-                val image = memberAvatarDecodes.withPermit { avatarBitmap(api, uri, 132) }
-                if (image != null) value += uri to image
-            }
+    val uris = remember(people, faceDp >= 10f) {
+        if (faceDp >= 10f) people.map { it.avatar }.filter { it.isNotBlank() }.toSet() else emptySet()
+    }
+    val pictures = remember(api) { mutableStateMapOf<String, ImageBitmap?>() }
+    LaunchedEffect(api, uris) {
+        pictures.keys.filter { it !in uris }.forEach { pictures.remove(it) }
+        for (uri in uris) {
+            if (uri !in pictures) pictures[uri] = memberAvatarDecodes.withPermit { avatarBitmap(api, uri, 132) }
         }
     }
     val theme = MaterialTheme.colorScheme

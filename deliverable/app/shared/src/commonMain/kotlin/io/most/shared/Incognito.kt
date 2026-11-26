@@ -189,6 +189,7 @@ fun ReceiptBanner(api: Api, chats: List<Pair<Long, Int>>, featuresOf: (Long) -> 
     val scope = rememberCoroutineScope()
     val modes = chats.map { (id, unread) -> Triple(id, unread, featuresOf(id)) }
     if (modes.isEmpty() || modes.none { it.third.receiptBanner }) return
+    val reading = rememberReadOpening()
     val manual = modes.filter { it.third.receiptMode == "manual" }
     val never = modes.filter { it.third.receiptMode == "never" }
     val unread = manual.sumOf { it.second }
@@ -209,7 +210,9 @@ fun ReceiptBanner(api: Api, chats: List<Pair<Long, Int>>, featuresOf: (Long) -> 
             Text(if (manual.isNotEmpty()) (if (unread > 0) "Manual read · $unread unread" else "Manual read") else "Receipts off",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             if (manual.isNotEmpty() && unread > 0) {
-                TextButton(onClick = { scope.launch { onError(runAction { manual.forEach { api.markReadNow(it.first) } }) } }) { Text("Mark as read") }
+                TextButton(onClick = { scope.launch { onError(runAction {
+                    manual.forEach { chat -> reading.state.markRead(chat.first, clearHold = true) { api.markReadNow(chat.first) } }
+                }) } }) { Text("Mark as read") }
             } else {
                 TextButton(enabled = !sending && outcome?.ok != true, onClick = {
                     scope.launch {

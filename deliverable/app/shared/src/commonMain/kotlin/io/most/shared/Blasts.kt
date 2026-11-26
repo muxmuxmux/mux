@@ -28,6 +28,9 @@ data class BlastGroup(
     val avatarMembers: List<AvatarMember> = emptyList(),
 )
 
+internal fun BlastGroup.hasChangedMemberAvatar(ids: Set<Long>): Boolean =
+    avatarMembers.any { it.personId in ids } || members.any { member -> member.personId?.let { it in ids } == true }
+
 @Serializable
 data class BlastMember(
     val threadId: String,
@@ -155,7 +158,9 @@ internal fun rememberBlastGroups(api: Api): List<BlastGroup> {
         val refresh = Channel<Unit>(Channel.CONFLATED)
         launch {
             api.client.events.collect { event ->
-                if (event.type() == "blast.changed" || event.type() == "core.ready") refresh.trySend(Unit)
+                val ids = event.changedAvatarPeople()
+                if (event.type() == "blast.changed" || event.type() == "core.ready" ||
+                    (ids.isNotEmpty() && groups.any { it.hasChangedMemberAvatar(ids) })) refresh.trySend(Unit)
             }
         }
         refresh.trySend(Unit)
