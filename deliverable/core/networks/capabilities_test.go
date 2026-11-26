@@ -54,14 +54,14 @@ func TestAppNetworkSpecsListEveryNetwork(t *testing.T) {
 		t.Skipf("no app sources beside the core: %v", err)
 	}
 	specs := map[string]bool{}
-	for _, m := range regexp.MustCompile(`NetworkSpec\("([a-z]+)"`).FindAllStringSubmatch(string(raw), -1) {
+	for _, m := range regexp.MustCompile(`NetworkSpec\("([a-z0-9]+)"`).FindAllStringSubmatch(string(raw), -1) {
 		specs[m[1]] = true
 	}
 	// Constants the Kotlin rows use instead of a literal ID.
 	for _, m := range regexp.MustCompile(`NetworkSpec\((ArrivalsNetwork|PhoneNetwork)`).FindAllStringSubmatch(string(raw), -1) {
 		specs[map[string]string{"ArrivalsNetwork": "quickshare", "PhoneNetwork": "androidcalllog"}[m[1]]] = true
 	}
-	want := append(IDs(), "gmail", "outlook", "github", "bitchat", "localsend", "kdeconnect", "quickshare", "androidcalllog")
+	want := append(IDs(), "gmail", "outlook", "imap", "pop3", "github", "bitchat", "localsend", "kdeconnect", "quickshare", "androidcalllog")
 	var missing []string
 	for _, id := range want {
 		if !specs[id] {
@@ -75,7 +75,7 @@ func TestAppNetworkSpecsListEveryNetwork(t *testing.T) {
 }
 
 func TestBroadcastRefusal(t *testing.T) {
-	for _, id := range []string{"discord", "x", "irc", "line", "googlechat", "bonjour", "bitchat", "localsend", "kdeconnect"} {
+	for _, id := range []string{"discord", "x", "irc", "line", "googlechat", "bonjour", "bitchat", "localsend", "kdeconnect", "imap", "pop3"} {
 		if BroadcastRefusal(id) == "" {
 			t.Errorf("%s must refuse broadcasts (outbound.md \"Ban safety\")", id)
 		}
@@ -126,7 +126,7 @@ func TestAppLiveLocationFollowsTheCore(t *testing.T) {
 	if err != nil {
 		t.Skipf("no app sources beside the core: %v", err)
 	}
-	rows := regexp.MustCompile(`NetworkSpec\("([a-z]+)"`).FindAllStringSubmatchIndex(string(raw), -1)
+	rows := regexp.MustCompile(`NetworkSpec\("([a-z0-9]+)"`).FindAllStringSubmatchIndex(string(raw), -1)
 	for i, m := range rows {
 		end := len(raw)
 		if i+1 < len(rows) {

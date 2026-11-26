@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"most/core/sources/gmail"
 	srctracking "most/core/sources/tracking"
 )
 
@@ -175,8 +176,10 @@ func (c *Core) emailAccountsRunning() map[string]*gmailHandle {
 func (c *Core) lookbackPending() ([]string, map[string]*gmailHandle) {
 	running := c.emailAccountsRunning()
 	ids := make([]string, 0, len(running))
-	for id := range running {
-		ids = append(ids, id)
+	for id, handle := range running {
+		if handle.acc.Provider().Network != gmail.POP3Network {
+			ids = append(ids, id)
+		}
 	}
 	return c.tracking.LookbackPending(c.ctx, ids), running
 }

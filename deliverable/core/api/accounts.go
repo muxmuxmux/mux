@@ -203,6 +203,7 @@ func (c *Core) removeAccount(id string) error {
 		}
 		_ = c.secrets.Delete(gmailSecretKey(id))
 		_ = c.secrets.Delete(outlookRefreshKey(id))
+		_ = c.secrets.Delete(genericMailSecretKey(id))
 	case acc.Network == store.GitHubNetwork:
 		c.removeGitHub(acc)
 	case acc.Network == bitchat.Network:

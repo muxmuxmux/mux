@@ -13,6 +13,7 @@ import (
 
 	"most/core/localmx"
 	"most/core/networks"
+	"most/core/sources/gmail"
 	"most/core/store"
 )
 
@@ -151,7 +152,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				out = append(out, info)
 			}
 		}
-		return append(out, c.gmailNetworkInfo(), c.outlookNetworkInfo(), c.githubNetworkInfo()), nil
+		return append(out, c.gmailNetworkInfo(), c.outlookNetworkInfo(), genericMailNetworkInfo(gmail.IMAPNetwork), genericMailNetworkInfo(gmail.POP3Network), c.githubNetworkInfo()), nil
 
 	case "telegram.configure":
 		p, err := parse[struct {

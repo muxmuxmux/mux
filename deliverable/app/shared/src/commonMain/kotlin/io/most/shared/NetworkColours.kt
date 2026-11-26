@@ -138,7 +138,8 @@ fun networkColours(network: String): NetworkColours? {
         // Bonjour chat: Apple's Bonjour mark, the bitmap the project owner supplied, unaltered on
         // white; amber, clear of Reddit's orange (xmpp.md "Bonjour chat").
         "bonjour" -> NetworkColours(Color(0xFFF57C00), backdrop = Backdrop.White, bitmapMark = "bonjour", markScale = 0.78f)
-        "email", "imap" -> NetworkColours(Color(0xFFEA4335))
+        "email" -> NetworkColours(Color(0xFFEA4335))
+        "imap", "pop3" -> networkSpec(network)?.let { NetworkColours(it.colour) }
         "androidcalllog" -> NetworkColours(Color(0xFF34A853))
         "quickshare" -> NetworkColours(Color(0xFF1E88E5))
         // Google Photos: its pinwheel's yellow.

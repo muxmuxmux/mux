@@ -256,6 +256,9 @@ func (a *Account) SendBlastReply(ctx context.Context, itemID int64, address, tex
 // SendNew sends a new email, starting a new thread (email.md, New email). Its conversation is
 // provisional until Gmail's copy moves the item into the Gmail thread.
 func (a *Account) SendNew(ctx context.Context, to, cc []Address, subject, text string) (*store.Item, error) {
+	if !a.CanSend() {
+		return nil, ErrUnsupported
+	}
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, errors.New("empty message")
@@ -290,6 +293,9 @@ func (a *Account) SendNew(ctx context.Context, to, cc []Address, subject, text s
 
 // storeOutgoing stores a message being sent as a pending item and hands it to SMTP.
 func (a *Account) storeOutgoing(ctx context.Context, convID int64, thrid string, out *Outgoing, text string, now time.Time) (*store.Item, error) {
+	if !a.CanSend() {
+		return nil, ErrUnsupported
+	}
 	st := a.opts.Store
 	p := &Payload{
 		MessageID: out.MessageID, GmThrID: thrid, Subject: out.Subject,

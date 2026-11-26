@@ -63,9 +63,11 @@ type Options struct {
 
 	// IMAPAddr and SMTPAddr default to Gmail's servers. Plain turns TLS off, for tests against
 	// local fake servers only.
-	IMAPAddr string
-	SMTPAddr string
-	Plain    bool
+	IMAPAddr  string
+	SMTPAddr  string
+	Plain     bool
+	POP3Addr  string
+	TLSConfig *tls.Config
 }
 
 // Account syncs one Gmail account and sends its replies.
@@ -97,10 +99,10 @@ func New(opts Options) *Account {
 	if opts.Provider.Network == "" {
 		opts.Provider = GmailProvider
 	}
-	if opts.IMAPAddr == "" {
+	if opts.IMAPAddr == "" && !IsReceiveOnlyNetwork(opts.Provider.Network) {
 		opts.IMAPAddr = DefaultIMAPAddr
 	}
-	if opts.SMTPAddr == "" {
+	if opts.SMTPAddr == "" && !IsReceiveOnlyNetwork(opts.Provider.Network) {
 		opts.SMTPAddr = DefaultSMTPAddr
 	}
 	opts.Address = people.NormalizeEmail(opts.Address)
@@ -168,27 +170,83 @@ func dialIMAP(addr string, plain bool) (*client.Client, error) {
 	return client.DialWithDialerTLS(d, addr, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
 }
 
+func mailTLS(addr string, config *tls.Config) *tls.Config {
+	if config != nil {
+		return config.Clone()
+	}
+	host, _, _ := net.SplitHostPort(addr)
+	return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+}
+
+func dialGenericIMAP(ctx context.Context, opts Options) (*client.Client, error) {
+	dialer := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 30 * time.Second}, Config: mailTLS(opts.IMAPAddr, opts.TLSConfig)}
+	c, err := dialer.DialContext(ctx, "tcp", opts.IMAPAddr)
+	if err != nil {
+		return nil, err
+	}
+	_ = c.SetDeadline(time.Now().Add(time.Minute))
+	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
+	defer stop()
+	imap, err := client.New(c)
+	if err != nil {
+		_ = c.Close()
+		return nil, err
+	}
+	return imap, nil
+}
+
+func dialAccountIMAP(ctx context.Context, opts Options) (*client.Client, error) {
+	if opts.Provider.Network == IMAPNetwork {
+		return dialGenericIMAP(ctx, opts)
+	}
+	return dialIMAP(opts.IMAPAddr, opts.Plain)
+}
+
 // Verify checks an address and credential against IMAP without saving anything. A rejected login
 // returns ErrBadCredentials.
 func Verify(opts Options) error {
-	if opts.IMAPAddr == "" {
+	return VerifyContext(context.Background(), opts)
+}
+
+func VerifyContext(ctx context.Context, opts Options) error {
+	if opts.Provider.Network == POP3Network {
+		c, err := openPOP3(ctx, opts.POP3Addr, opts.Auth, mailTLS(opts.POP3Addr, opts.TLSConfig))
+		if err != nil {
+			return err
+		}
+		defer c.close()
+		_, err = c.list()
+		if err == nil {
+			_ = c.command("QUIT")
+		}
+		return err
+	}
+	if opts.IMAPAddr == "" && !IsReceiveOnlyNetwork(opts.Provider.Network) {
 		opts.IMAPAddr = DefaultIMAPAddr
 	}
 	if opts.Provider.Network == "" {
 		opts.Provider = GmailProvider
 	}
 	name := opts.Provider.Name
-	c, err := dialIMAP(opts.IMAPAddr, opts.Plain)
+	c, err := dialAccountIMAP(ctx, opts)
 	if err != nil {
 		return fmt.Errorf("could not reach %s: %w", name, err)
 	}
 	defer func() { _ = c.Logout() }()
+	if opts.Provider.Network == IMAPNetwork {
+		stop := context.AfterFunc(ctx, func() { _ = c.Terminate() })
+		defer stop()
+	}
 	c.Timeout = time.Minute
 	if err = opts.Auth.LoginIMAP(c); err != nil {
 		if isNetworkError(err) {
 			return fmt.Errorf("could not reach %s: %w", name, err)
 		}
 		return fmt.Errorf("%w: %v", ErrBadCredentials, err)
+	}
+	if opts.Provider.Network == IMAPNetwork {
+		_, err = c.Select("INBOX", true)
+		return err
 	}
 	return nil
 }
@@ -262,11 +320,18 @@ func (a *Account) Run(ctx context.Context) {
 
 // session is one IMAP connection: login, select All Mail, sync, then IDLE until something changes.
 func (a *Account) session(ctx context.Context) error {
-	c, err := dialIMAP(a.opts.IMAPAddr, a.opts.Plain)
+	if a.opts.Provider.Network == POP3Network {
+		return a.pop3Session(ctx)
+	}
+	c, err := dialAccountIMAP(ctx, a.opts)
 	if err != nil {
 		return err
 	}
 	a.setBusy(true)
+	if a.opts.Provider.Network == IMAPNetwork {
+		stop := context.AfterFunc(ctx, func() { _ = c.Terminate() })
+		defer stop()
+	}
 	defer a.setBusy(false)
 	// The client must never block on unilateral updates, so they are drained here and only
 	// recorded as work to do.
@@ -316,6 +381,9 @@ func (a *Account) session(ctx context.Context) error {
 	if err = a.opts.Auth.LoginIMAP(c); err != nil {
 		if isNetworkError(err) {
 			return err
+		}
+		if a.opts.Provider.Network == IMAPNetwork {
+			return ErrBadCredentials
 		}
 		return fmt.Errorf("%w: %v", ErrBadCredentials, err)
 	}

@@ -15,10 +15,13 @@ import (
 // connection of its own so the IDLE connection is not disturbed, and writes its decoded content to w,
 // up to limit bytes.
 func (a *Account) FetchPart(ctx context.Context, uid, validity uint32, part string, w io.Writer, limit int64) error {
+	if a.opts.Provider.Network == POP3Network {
+		return errors.New("this attachment is not in the locally cached POP3 message")
+	}
 	if uid == 0 {
 		return errors.New("this email is not on the server yet")
 	}
-	c, err := dialIMAP(a.opts.IMAPAddr, a.opts.Plain)
+	c, err := dialAccountIMAP(ctx, a.opts)
 	if err != nil {
 		return fmt.Errorf("could not reach %s: %w", a.opts.Provider.Name, err)
 	}

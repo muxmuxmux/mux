@@ -76,6 +76,19 @@ var sourceBroadcasts = map[string]Capability{
 	"bitchat":    No("Bitchat chats never get broadcasts"),
 	"localsend":  No("LocalSend chats never get broadcasts"),
 	"kdeconnect": No("KDE Connect chats never get broadcasts"),
+	"imap":       IncomingMailCapabilities.Broadcasts,
+	"pop3":       IncomingMailCapabilities.Broadcasts,
+}
+
+// IncomingMailCapabilities describes the native receive-only IMAP and POP3 sources.
+var IncomingMailCapabilities = Capabilities{
+	Broadcasts:          No("this account receives mail only"),
+	Requests:            No("native email has no message requests"),
+	Wake:                Yes("recheck the connection or poll after device wake (email.md)"),
+	Directory:           Yes("correspondents appear as messages sync (email.md)"),
+	LiveLocationReceive: No("the email protocols do not carry live locations"),
+	LiveLocationSend:    No("the email protocols do not carry live locations"),
+	StartByEmail:        No("this account receives mail only"),
 }
 
 // Reasons shared by several networks.

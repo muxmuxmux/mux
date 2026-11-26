@@ -212,6 +212,7 @@ fun EmailBubble(
                         if (replyHook != null) replyHook(target) else replyDialog = target
                     },
                     openState = menuOpen,
+                    receiveOnly = item.accountId.substringBefore(':') in ReceiveOnlyEmailNetworks,
                     modifier = Modifier.align(Alignment.TopEnd),
                 ) { dismiss ->
                     if (readerReady) {

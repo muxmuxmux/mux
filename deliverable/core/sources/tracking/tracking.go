@@ -370,7 +370,7 @@ func (e *Engine) candidates(ctx context.Context, after, through, since int64, li
 		FROM most_item it JOIN most_conversation c ON c.id = it.conversation_id JOIN most_account a ON a.id = c.account_id
 		LEFT JOIN most_identity si ON si.id = it.sender_identity_id
 		WHERE it.id > ? AND it.id <= ? AND it.from_me = 0 AND it.relation_type = '' AND it.ts >= ?
-			AND ((it.kind = 'email' AND a.network IN ('gmail', 'outlook', 'imap')) OR (it.kind = 'message' AND a.network = 'gmessages' AND c.kind = 'dm'))
+			AND ((it.kind = 'email' AND a.network IN ('gmail', 'outlook', 'imap', 'pop3')) OR (it.kind = 'message' AND a.network = 'gmessages' AND c.kind = 'dm'))
 		ORDER BY it.id LIMIT ?`, after, through, since, limit)
 	if err != nil {
 		return nil, after, err

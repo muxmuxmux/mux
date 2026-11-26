@@ -4,7 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
+
+	"most/core/people"
 )
 
 // Provider is the mail service an account runs against (email.md). Gmail has its IMAP extensions
@@ -29,6 +32,18 @@ var GmailProvider = Provider{Network: Network, Name: "Gmail", GmailExtensions: t
 
 // OutlookProvider is Outlook over plain IMAP (email.md, Outlook).
 var OutlookProvider = Provider{Network: "outlook", Name: "Outlook", SMTPStartTLS: true}
+
+const IMAPNetwork = "imap"
+const POP3Network = "pop3"
+
+var IMAPProvider = Provider{Network: IMAPNetwork, Name: "IMAP"}
+var POP3Provider = Provider{Network: POP3Network, Name: "POP3"}
+
+func IsReceiveOnlyNetwork(network string) bool {
+	return network == IMAPNetwork || network == POP3Network
+}
+
+func (a *Account) CanSend() bool { return !IsReceiveOnlyNetwork(a.opts.Provider.Network) }
 
 // ErrNoDraftSync is returned by draft calls on an account whose drafts stay on the device.
 var ErrNoDraftSync = errors.New("this account's drafts stay on the device")
@@ -69,6 +84,25 @@ func threadKey(references []string, inReplyTo, messageID string) string {
 	return "ref-" + hex.EncodeToString(sum[:12])
 }
 
+func subjectThreadKey(p *Parsed) string {
+	subject := strings.ToLower(strings.Join(strings.Fields(BaseSubject(p.Subject)), " "))
+	var addresses []string
+	for _, list := range [][]Address{p.From, p.To, p.Cc} {
+		for _, a := range list {
+			if email := people.NormalizeEmail(a.Addr); email != "" {
+				addresses = append(addresses, email)
+			}
+		}
+	}
+	if subject == "" || len(addresses) == 0 {
+		return ""
+	}
+	slices.Sort(addresses)
+	key := subject + "\x00" + strings.Join(slices.Compact(addresses), "\x00")
+	sum := sha256.Sum256([]byte(key))
+	return "subject-" + hex.EncodeToString(sum[:12])
+}
+
 // Provider is the service the account runs against.
 func (a *Account) Provider() Provider { return a.opts.Provider }
 
@@ -77,6 +111,9 @@ func (a *Account) SyncsDrafts() bool { return a.opts.Provider.SyncsDrafts }
 
 // Actions lists the actions the account offers, in menu order (email.md, Actions).
 func (a *Account) Actions() []string {
+	if !a.CanSend() {
+		return []string{ActionRead, ActionUnread, ActionStar, ActionUnstar}
+	}
 	if a.opts.Provider.GmailExtensions {
 		return Actions
 	}

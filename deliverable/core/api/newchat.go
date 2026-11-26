@@ -54,6 +54,10 @@ func networkDisplayName(network string) string {
 		return "Gmail"
 	case "outlook":
 		return "Outlook"
+	case "imap":
+		return "IMAP"
+	case "pop3":
+		return "POP3"
 	case "github":
 		return "GitHub"
 	case "bitchat":

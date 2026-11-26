@@ -72,7 +72,7 @@ func (s *Store) LatestEmailFrom(ctx context.Context, address string) (*Item, err
 		return nil, nil
 	}
 	it, err := scanItem(s.DB.QueryRowContext(ctx, `SELECT `+itemCols+itemFrom+`
-		WHERE it.sender_identity_id IN (SELECT id FROM most_identity WHERE network IN ('gmail', 'outlook') AND native_id = ?)
+		WHERE it.sender_identity_id IN (SELECT id FROM most_identity WHERE network IN ('gmail', 'outlook', 'imap', 'pop3') AND native_id = ?)
 			AND it.kind = 'email' AND it.from_me = 0
 		ORDER BY it.ts DESC, it.id DESC LIMIT 1`, address))
 	if errors.Is(err, sql.ErrNoRows) {
