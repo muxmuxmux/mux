@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "qa-checklist-initial",
+  "buildId": "android-20261126T190035Z-qa",
   "items": [
     {
       "id": "in-app-qa-checklist",
@@ -55,6 +55,12 @@
       "description": "The floating plus opens the Calendar event editor when a writable calendar is visible.",
       "destination": "calendar",
       "instructions": "Tap New event and close the editor without saving."
+    },
+    {
+      "id": "signal-cached-about",
+      "description": "Signal direct chats can show cached About text and emoji.",
+      "destination": "inbox",
+      "instructions": "Open an already-read Signal direct chat with a cached About and check below the name."
     }
   ]
 }
