@@ -359,8 +359,13 @@ fun HubScreen(
         requests = railCounts.requestsShown, requestCount = railCounts.requests,
         photos = (photoStats?.people ?: 0) > 0, calendar = CalendarHook.workspaceAvailable)
     val railShown = railSections(railViews(railViewState), railMembers, railLabels, chrome.railLayout)
-    // A selected group follows its members as they change (an account added, another profile).
-    LaunchedEffect(railShown) { chrome.refreshSelected(railShown.groups.map { it.entry }) }
+    // A selected group follows its visible members and its layout in the active profile.
+    LaunchedEffect(railShown, channel?.key, answered) {
+        val group = channel?.group ?: return@LaunchedEffect
+        val replacement = railSelectedGroup(group, railShown.groups)
+        if (replacement != null && replacement.key == channel.key) chrome.refreshSelected(listOf(replacement))
+        else if (answered) chrome.pick(replacement)
+    }
     // Back: edit mode, then search (all of it at once), then a member returns to its group and any other
     // rail selection to Inbox (each remembered); on Inbox Back leaves the app. It never opens or
     // closes the rail (views.md "Channel rail").
@@ -399,7 +404,15 @@ fun HubScreen(
             views = railViewState,
             onOpenView = { v -> leaveSearchFor { onRailView(v) } },
             layout = chrome.railLayout,
-            onLayout = { chrome.saveRailLayout(it) },
+            onLayout = { updated ->
+                if (channel != null && channel.group == null && updated.hidden != chrome.railLayout.hidden &&
+                    railShown.showsChannel(channel.key)
+                ) {
+                    val next = railSections(railViews(railViewState), railMembers, railLabels, updated)
+                    if (!next.showsChannel(channel.key)) chrome.pick(null)
+                }
+                chrome.saveRailLayout(updated)
+            },
             edit = chrome.railEdit,
             onEdit = { chrome.railEdit = it },
             expanded = chrome.railExpanded,
@@ -407,7 +420,10 @@ fun HubScreen(
             onNewLabel = { leaveSearchFor(onLabels) },
             labelFraction = chrome.railLabels.fraction,
         )
-    }, profileSwipe = profileSwipe, labels = chrome.railLabels, labelsWidth = railLabelsWidth(maxWidth)) {
+    }, profileSwipe = profileSwipe, labels = chrome.railLabels,
+        labelsWidth = if (chrome.railEdit.editing) 264.dp else railLabelsWidth(maxWidth),
+        onDismissRailEditor = if (chrome.railEdit.editing) ({ chrome.railEdit = RailEdit() }) else null,
+    ) {
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         if (selection.active) SelectionBar(selectedRows, allSelected = selectedRows.size == shownRows.size,
             hasCustomProfile = profiles?.custom?.isNotEmpty() == true,

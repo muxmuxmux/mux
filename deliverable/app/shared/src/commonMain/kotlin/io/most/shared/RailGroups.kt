@@ -1,6 +1,7 @@
 package io.most.shared
 
 import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -13,7 +14,7 @@ enum class RailGroup(val key: String, val label: String) {
     Chats("chats", "Chats"),
     Social("social", "Social"),
     Email("email", "Email"),
-    GitHub("github", "GitHub"),
+    GitHub("github", "Developer"),
     Nearby("nearby", "Nearby"),
     Travel("travel", "Travel"),
     Shopping("shopping", "Shopping");
@@ -145,12 +146,27 @@ fun railRestorable(accounts: List<Account>): List<RailChannel> {
 }
 
 /** A group on the rail: its own entry and its members (GitHub organizations and Discord guilds follow their parent). */
-data class RailGroupEntry(val group: RailGroup, val entry: RailChannel, val members: List<RailChannel>) {
+data class RailGroupEntry(val group: RailGroup, val entry: RailChannel, val members: List<RailChannel>, val grouped: Boolean) {
     /** The members that count: organizations, repositories and guilds belong to their account. */
     val primary: List<RailChannel> get() = members.filter { it.repo == null && it.space == null }
 
-    /** A group with one member shows that member, with no group around it. */
+    /** Whether the category has one visible primary member. */
     val single: Boolean get() = primary.size == 1
+
+    fun childrenOf(member: RailChannel): List<RailChannel> =
+        members.drop(members.indexOf(member) + 1).takeWhile { it.repo != null || it.space != null }
+}
+
+@Serializable
+enum class RailGrouping(val label: String) {
+    @SerialName("auto") Automatic("Automatic"),
+    @SerialName("group") Group("Group"),
+    @SerialName("ungroup") Ungroup("Ungroup"),
+}
+
+/** One movable row in the network section: a group header or one ungrouped account or network. */
+data class RailNetworkRow(val group: RailGroupEntry, val member: RailChannel? = null) {
+    val key: String get() = member?.key ?: group.entry.key
 }
 
 /**
@@ -163,6 +179,7 @@ data class RailLayout(
     val order: List<String> = emptyList(),
     val members: Map<String, List<String>> = emptyMap(),
     val hidden: List<String> = emptyList(),
+    val grouping: Map<String, RailGrouping> = emptyMap(),
 ) {
     fun isHidden(key: String): Boolean = key in hidden
 
@@ -171,12 +188,47 @@ data class RailLayout(
 
     fun show(key: String): RailLayout = copy(hidden = hidden - key)
 
+    fun groupingFor(group: RailGroup): RailGrouping = grouping[group.entryKey] ?: RailGrouping.Automatic
+
+    fun withGrouping(group: RailGroup, mode: RailGrouping): RailLayout = copy(
+        grouping = if (mode == RailGrouping.Automatic) grouping - group.entryKey else grouping + (group.entryKey to mode),
+    )
+
     /** [shown] after moving its entry at [from] to [to], as the top-level order. */
     fun moved(shown: List<String>, from: Int, to: Int): RailLayout = copy(order = mergeOrder(order, move(shown, from, to)))
 
     /** A group's [shown] members after moving the one at [from] to [to]. */
-    fun movedMember(group: String, shown: List<String>, from: Int, to: Int): RailLayout =
-        copy(members = members + (group to mergeOrder(members[group].orEmpty(), move(shown, from, to))))
+    fun movedMember(group: String, shown: List<String>, from: Int, to: Int): RailLayout {
+        val moved = move(shown, from, to)
+        if (moved == shown) return this
+        // Old flat positions must not supersede a newly chosen order inside this group.
+        return copy(order = order.filterNot { it in shown },
+            members = members + (group to mergeOrder(members[group].orEmpty(), moved)))
+    }
+
+    fun movedNetworks(shown: List<RailNetworkRow>, from: Int, to: Int): RailLayout {
+        if (from !in shown.indices || to !in shown.indices || from == to) return this
+        val reordered = shown.toMutableList().apply { add(to, removeAt(from)) }
+        val oldFlatOrder = shown.filter { it.member != null }.groupBy { it.group.entry.key }
+        val flatOrder = reordered.filter { it.member != null }.groupBy { it.group.entry.key }
+        val anchors = mutableSetOf<String>()
+        val nextOrder = buildList {
+            for (row in reordered) {
+                val groupKey = row.group.entry.key
+                // A saved header anchors its members when their presentation changes.
+                if (anchors.add(groupKey)) add(groupKey)
+                if (row.member != null) add(row.member.key)
+                else {
+                    val memberKeys = row.group.primary.map { it.key } + members[groupKey].orEmpty()
+                    addAll(order.filter { it in memberKeys })
+                }
+            }
+        }
+        val nextMembers = flatOrder.filter { (key, rows) -> rows != oldFlatOrder[key] }.mapValues { (key, rows) ->
+            mergeOrder(members[key].orEmpty(), rows.map { it.key })
+        }
+        return copy(order = mergeOrder(order, nextOrder), members = members + nextMembers)
+    }
 
     fun encode(): String = RailLayoutJson.encodeToString(serializer(), this)
 
@@ -206,7 +258,7 @@ data class RailLayout(
         var newHidden = hidden.map { if (it == old) DeliveriesChannel.key else it }
         if (keepDeliveries) newHidden = newHidden - shopping - DeliveriesChannel.key +
             (ShoppingTypes.map { "trk:${it.first}" } + MarketplaceChannel.key)
-        return RailLayout(newOrder.distinct(), members - old, newHidden.distinct())
+        return copy(order = newOrder.distinct(), members = members - old, hidden = newHidden.distinct())
     }
 }
 
@@ -263,7 +315,30 @@ data class RailSections(
     val groups: List<RailGroupEntry>,
     val labels: List<RailChannel>,
     val hidden: List<RailHidden>,
-)
+    val networkRows: List<RailNetworkRow>,
+) {
+    fun showsChannel(key: String): Boolean = views.any { it.channel()?.key == key } ||
+        labels.any { it.key == key } ||
+        groups.any { group -> group.members.any { it.key == key } }
+}
+
+private fun railNetworkRows(groups: List<RailGroupEntry>, order: List<String>): List<RailNetworkRow> {
+    val rows = groups.flatMap { group ->
+        if (group.grouped) listOf(RailNetworkRow(group))
+        else group.primary.map { RailNetworkRow(group, it) }
+    }
+    val byKey = rows.associateBy { it.key }
+    val byGroup = groups.associateBy { it.entry.key }
+    val placed = order.toSet()
+    // Old layouts place groups by their header. An ungrouped category inherits that position
+    // until its individual members are moved.
+    val rowOrder = order.flatMap { key ->
+        val group = byGroup[key]
+        if (group != null && !group.grouped) group.primary.map { it.key }.filterNot { it in placed }
+        else listOf(key)
+    }
+    return applyOrder(rows.map { it.key }, rowOrder).map(byKey::getValue)
+}
 
 /**
  * The rail's sections from what shows now (views.md "Channel rail"): [views] the top entries,
@@ -295,13 +370,20 @@ fun railSections(views: List<RailView>, channels: List<RailChannel>, labels: Lis
             !layout.isHidden(m.key).also { if (it) hidden += RailHidden(m.key, m.label, channel = m) }
         }
         if (members.isEmpty()) null
-        else RailGroupEntry(g, railGroupEntry(g, members), members.flatMap { listOf(it) + children[it.key].orEmpty() })
+        else {
+            val grouped = when (layout.groupingFor(g)) {
+                RailGrouping.Automatic -> members.size >= 2 || g == RailGroup.GitHub
+                RailGrouping.Group -> true
+                RailGrouping.Ungroup -> false
+            }
+            RailGroupEntry(g, railGroupEntry(g, members), members.flatMap { listOf(it) + children[it.key].orEmpty() }, grouped)
+        }
     }
     val labelOrder = applyOrder(labels.map { it.key }, layout.order)
     val shownLabels = labelOrder.mapNotNull { k -> labels.firstOrNull { it.key == k } }.filter { l ->
         !layout.isHidden(l.key).also { if (it) hidden += RailHidden(l.key, l.label, channel = l) }
     }
-    return RailSections(shownViews, groups, shownLabels, hidden)
+    return RailSections(shownViews, groups, shownLabels, hidden, railNetworkRows(groups, layout.order))
 }
 
 /**
@@ -310,8 +392,8 @@ fun railSections(views: List<RailView>, channels: List<RailChannel>, labels: Lis
  */
 fun railExpandedKeys(expanded: Set<String>, selected: RailChannel?, groups: List<RailGroupEntry>, editing: Boolean = false): Set<String> {
     val withSelected = if (editing || selected == null) null
-        else groups.firstOrNull { !it.single && it.members.any { m -> m.key == selected.key } }?.entry?.key
-    return groups.filter { !it.single && (it.entry.key in expanded || it.entry.key == withSelected) }.map { it.entry.key }.toSet()
+        else groups.firstOrNull { it.grouped && it.members.any { m -> m.key == selected.key } }?.entry?.key
+    return groups.filter { it.grouped && (it.entry.key in expanded || it.entry.key == withSelected) }.map { it.entry.key }.toSet()
 }
 
 /** What a tap on a group's header does: the groups expanded after it, and the channel to pick (null: the selection stays). */
@@ -333,8 +415,12 @@ fun tapRailGroup(group: RailGroupEntry, expanded: Set<String>, selected: RailCha
 
 /** The group entry a selected member returns to on Back; null for a group itself or anything else. */
 fun railParent(selected: RailChannel?, groups: List<RailGroupEntry>): RailChannel? = selected?.let { s ->
-    groups.firstOrNull { !it.single && it.members.any { m -> m.key == s.key } }?.entry
+    groups.firstOrNull { it.grouped && it.members.any { m -> m.key == s.key } }?.entry
 }
+
+/** A selected header follows its presentation, or gives way to its sole visible member or Inbox. */
+internal fun railSelectedGroup(group: RailGroup, groups: List<RailGroupEntry>): RailChannel? =
+    groups.firstOrNull { it.group == group }?.let { if (it.grouped) it.entry else it.primary.singleOrNull() }
 
 /**
  * The rail's edit mode (views.md "Channel rail"). The Edit button toggles it, a long-press on a tile
@@ -358,7 +444,7 @@ fun railGroupIcon(g: RailGroup): ImageVector = when (g) {
     RailGroup.Chats -> Glyphs.Chat
     RailGroup.Social -> Glyphs.Group
     RailGroup.Email -> Glyphs.Mail
-    RailGroup.GitHub -> BrandMarks.GitHub
+    RailGroup.GitHub -> MenuGlyphs.Code
     RailGroup.Nearby -> Glyphs.Nearby
     RailGroup.Travel -> Glyphs.Plane
     RailGroup.Shopping -> Glyphs.Tag

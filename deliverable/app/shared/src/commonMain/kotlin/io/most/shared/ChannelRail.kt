@@ -20,8 +20,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -43,6 +45,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,6 +70,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -378,19 +384,30 @@ fun ChannelRail(
     /** How far the rail is into its labels stage: 0 icons only … 1 names beside every icon. */
     labelFraction: Float = 0f,
 ) = CompositionLocalProvider(LocalRailLabels provides labelFraction) {
-    val sections = railSections(railViews(views), channels, labels, layout)
+    val availableViews = railViews(views)
+    val sections = railSections(availableViews, channels, labels, layout)
     val editing = edit.editing
     val reduced = rememberReducedMotion()
     val wiggle = rememberWiggle(editing && !reduced)
-    val enterEdit = { onEdit(edit.longPress()) }
-    // In edit mode a tap only opens or folds a group; the eye hides an entry.
-    fun eye(key: String): RailEye? = if (!editing || key == RailLayout.InboxKey) null else RailEye(hidden = false) { onLayout(layout.hide(key)) }
+    val enterEdit: (() -> Unit)? = if (editing) null else ({ onEdit(edit.longPress()) })
+    fun eye(key: String): RailEye? {
+        if (!editing || key == RailLayout.InboxKey) return null
+        val hidden = layout.isHidden(key)
+        return RailEye(hidden) { onLayout(if (hidden) layout.show(key) else layout.hide(key)) }
+    }
+    fun grouping(g: RailGroupEntry): RailGroupControl? = if (!editing) null
+    else RailGroupControl(g.grouped, layout.groupingFor(g.group)) { mode -> onLayout(layout.withGrouping(g.group, mode)) }
+
     @Composable
-    fun ChannelTile(c: RailChannel, modifier: Modifier = Modifier, eyeKey: String? = c.key, member: Boolean = false) {
+    fun ChannelTile(
+        c: RailChannel, modifier: Modifier = Modifier, eyeKey: String? = c.key, member: Boolean = false,
+        drag: RailDrag? = null,
+    ) {
         RailEntry(c.label, c.network.ifBlank { null }, selected?.key == c.key, unread(c), color = c.color,
             icon = railChannelIcon(c), tag = c.tag ?: c.labelId?.let { c.label.take(RailTagLength).trimEnd() },
             modifier = modifier, onLongClick = enterEdit, eye = eyeKey?.let(::eye), rotation = wiggle,
-            enabled = !editing, small = member, slot = if (member) RailMemberSlot else RailWidth) { onPick(c) }
+            enabled = !editing, editing = editing, small = member, slot = if (member) RailMemberSlot else RailWidth,
+            drag = drag) { onPick(c) }
     }
     Column(
         // As wide as its stage: the icon rail, or the drawer with names.
@@ -405,9 +422,10 @@ fun ChannelRail(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(RailGap),
         ) {
-            val viewKeys = sections.views.map { it.layoutKey }
-            ReorderColumn(viewKeys, editing, onMove = { from, to -> onLayout(layout.moved(viewKeys, from, to)) }) { key, mod ->
-                val v = sections.views.first { it.layoutKey == key }
+            val allViews = if (editing) RailView.entries else sections.views
+            val viewKeys = if (editing) applyOrder(allViews.map { it.layoutKey }, layout.order) else allViews.map { it.layoutKey }
+            ReorderColumn(viewKeys, editing, onMove = { from, to -> onLayout(layout.moved(viewKeys, from, to)) }) { key, mod, drag ->
+                val v = allViews.first { it.layoutKey == key }
                 val c = v.channel()
                 val isSelected = if (v == RailView.Inbox) selected == null else c != null && selected?.key == c.key
                 val badge = when (v) {
@@ -421,7 +439,8 @@ fun ChannelRail(
                 // The Map entry: a green live dot and "Map · 2 live" while anyone shares a live location.
                 val live = v == RailView.Map && railMapLive(views)
                 RailEntry(if (v == RailView.Map) railMapLabel(views.live) else v.label, null, isSelected, badge, icon = railViewIcon(v),
-                    modifier = mod, onLongClick = enterEdit, eye = eye(key), rotation = wiggle, enabled = !editing, live = live) {
+                    modifier = mod, onLongClick = enterEdit, eye = eye(key), rotation = wiggle, enabled = !editing, live = live,
+                    editing = editing, dim = editing && (layout.isHidden(key) && v != RailView.Inbox || v !in availableViews), drag = drag) {
                     when {
                         v == RailView.Inbox -> onPick(null)
                         c != null -> onPick(c)
@@ -432,19 +451,23 @@ fun ChannelRail(
             if (sections.groups.isNotEmpty()) RailDivider()
             // Expanding is the user's own toggle, apart from the selection (views.md "Channel rail").
             val openKeys = railExpandedKeys(expanded, selected, sections.groups, editing)
-            val groupKeys = sections.groups.map { it.entry.key }
-            ReorderColumn(groupKeys, editing, onMove = { from, to -> onLayout(layout.moved(groupKeys, from, to)) }) { key, mod ->
-                val g = sections.groups.first { it.entry.key == key }
-                if (g.single) {
-                    // One member: the member itself, with any organizations or guilds after it.
+            val networkRows = sections.networkRows
+            val networkKeys = networkRows.map { it.key }
+            ReorderColumn(networkKeys, editing, onMove = { from, to -> onLayout(layout.movedNetworks(networkRows, from, to)) }) { key, mod, drag ->
+                val row = networkRows.first { it.key == key }
+                val g = row.group
+                val flatMember = row.member
+                if (flatMember != null) {
                     Column(mod, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(RailGap)) {
-                        for (m in g.members) ChannelTile(m, eyeKey = m.key.takeIf { m.repo == null && m.space == null })
+                        ChannelTile(flatMember, drag = drag)
+                        for (child in g.childrenOf(flatMember)) ChannelTile(child, eyeKey = null)
                     }
                 } else {
                     val shown = key in openKeys
-                    RailGroupBox(shown, reduced, mod.padding(top = if (key == groupKeys.first()) 0.dp else RailGroupSpace)) {
+                    RailGroupBox(shown, reduced, mod.padding(top = if (key == networkKeys.first()) 0.dp else RailGroupSpace)) {
                         RailEntry(g.entry.label, null, selected?.key == g.entry.key, unread(g.entry), icon = railGroupIcon(g.group),
-                            tag = g.entry.label, onLongClick = enterEdit, eye = eye(key), rotation = wiggle, header = shown, slot = RailTile + RailGap) {
+                            tag = g.entry.label, onLongClick = enterEdit, eye = eye(key), rotation = wiggle, header = shown,
+                            slot = RailTile + RailGap, editing = editing, drag = drag, grouping = grouping(g)) {
                             val tap = tapRailGroup(g, expanded, selected, sections.groups, editing)
                             onExpanded(tap.expanded)
                             tap.pick?.let(onPick)
@@ -452,13 +475,11 @@ fun ChannelRail(
                         val panel: @Composable () -> Unit = {
                             val memberKeys = g.primary.map { it.key }
                             RailGroupMembers {
-                                ReorderColumn(memberKeys, editing, onMove = { from, to -> onLayout(layout.movedMember(key, memberKeys, from, to)) }) { mk, mmod ->
+                                ReorderColumn(memberKeys, editing, onMove = { from, to -> onLayout(layout.movedMember(key, memberKeys, from, to)) }) { mk, mmod, memberDrag ->
                                     val m = g.primary.first { it.key == mk }
-                                    val at = g.members.indexOf(m)
-                                    val children = g.members.drop(at + 1).takeWhile { it.repo != null || it.space != null }
                                     Column(mmod, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(RailGap)) {
-                                        ChannelTile(m, member = true)
-                                        for (child in children) ChannelTile(child, eyeKey = null, member = true)
+                                        ChannelTile(m, member = true, drag = memberDrag)
+                                        for (child in g.childrenOf(m)) ChannelTile(child, eyeKey = null, member = true)
                                     }
                                 }
                             }
@@ -468,23 +489,33 @@ fun ChannelRail(
                     }
                 }
             }
+            val flatGroups = sections.groups.filterNot { it.grouped }
+            if (editing && flatGroups.isNotEmpty()) {
+                RailDivider()
+                Text("Network groups", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                for (g in flatGroups) key(g.entry.key) {
+                    RailEntry(g.entry.label, null, false, 0, icon = railGroupIcon(g.group), enabled = false,
+                        editing = true, grouping = grouping(g)) {}
+                }
+            }
             if (sections.labels.isNotEmpty()) {
                 // Each label is its own entry (views.md "Labels"): a dot alone does not say which, so the name's start is the tag.
                 RailDivider()
                 val labelKeys = sections.labels.map { it.key }
-                ReorderColumn(labelKeys, editing, onMove = { from, to -> onLayout(layout.moved(labelKeys, from, to)) }) { key, mod ->
-                    ChannelTile(sections.labels.first { it.key == key }, mod)
+                ReorderColumn(labelKeys, editing, onMove = { from, to -> onLayout(layout.moved(labelKeys, from, to)) }) { key, mod, drag ->
+                    ChannelTile(sections.labels.first { it.key == key }, mod, drag = drag)
                 }
             }
-            if (edit.showsHidden && sections.hidden.isNotEmpty()) {
+            val hiddenChannels = sections.hidden.filter { it.view == null }
+            if (edit.showsHidden && hiddenChannels.isNotEmpty()) {
                 // Hidden entries, only in edit mode: dimmed, with the eye to show them again.
                 RailDivider()
                 Text("Hidden", fontSize = 9.sp, lineHeight = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                for (h in sections.hidden) {
+                for (h in hiddenChannels) key(h.key) {
                     val c = h.channel
                     RailEntry(h.label, c?.network?.ifBlank { null }, false, 0, color = c?.color,
                         icon = h.view?.let(::railViewIcon) ?: c?.let(::railChannelIcon) ?: c?.group?.let(::railGroupIcon),
-                        eye = RailEye(hidden = true) { onLayout(layout.show(h.key)) }, dim = true, enabled = false) {}
+                        eye = eye(h.key), dim = true, enabled = false, editing = true) {}
                 }
             }
             if (edit.showsAdd) RailAdd(onAddAccount, onNewLabel)
@@ -568,11 +599,11 @@ private fun rememberWiggle(on: Boolean): Float {
 /**
  * A column whose items can be dragged up and down while [enabled] (views.md "Channel rail", edit
  * mode). An item follows the finger and swaps with its neighbour once past half of it; [onMove] gets
- * each swap. Only vertical drags are taken, so the rail's sideways swipe still works.
+ * each swap. The pointer modifier is applied only to the row's grip.
  */
 @Composable
 private fun ReorderColumn(keys: List<String>, enabled: Boolean, onMove: (from: Int, to: Int) -> Unit,
-    item: @Composable (key: String, modifier: Modifier) -> Unit) {
+    item: @Composable (key: String, modifier: Modifier, drag: RailDrag?) -> Unit) {
     val current by rememberUpdatedState(keys)
     val move by rememberUpdatedState(onMove)
     var dragging by remember { mutableStateOf<String?>(null) }
@@ -580,29 +611,49 @@ private fun ReorderColumn(keys: List<String>, enabled: Boolean, onMove: (from: I
     val heights = remember { mutableStateMapOf<String, Int>() }
     val gap = with(LocalDensity.current) { RailGap.toPx() }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(RailGap)) {
-        for (k in keys) key(k) {
-            val drag = if (!enabled) Modifier else Modifier.pointerInput(k) {
-                detectVerticalDragGestures(
-                    onDragStart = { dragging = k; offset = 0f },
-                    onDragEnd = { dragging = null; offset = 0f },
-                    onDragCancel = { dragging = null; offset = 0f },
-                ) { change, dy ->
-                    change.consume()
-                    offset += dy
-                    val ks = current
-                    val i = ks.indexOf(k)
-                    if (offset > 0 && i in 0 until ks.lastIndex) {
-                        val h = (heights[ks[i + 1]] ?: 0) + gap
-                        if (offset > h / 2) { move(i, i + 1); offset -= h }
-                    } else if (offset < 0 && i > 0) {
-                        val h = (heights[ks[i - 1]] ?: 0) + gap
-                        if (-offset > h / 2) { move(i, i - 1); offset += h }
-                    }
-                }
+        for ((index, k) in keys.withIndex()) key(k) {
+            fun moveBy(delta: Int): Boolean {
+                val i = current.indexOf(k)
+                if (i < 0 || i + delta !in current.indices) return false
+                move(i, i + delta)
+                return true
             }
+            val drag = if (!enabled || keys.size < 2) null else RailDrag(
+                modifier = Modifier.pointerInput(k) {
+                    detectVerticalDragGestures(
+                        onDragStart = { dragging = k; offset = 0f },
+                        onDragEnd = { dragging = null; offset = 0f },
+                        onDragCancel = { dragging = null; offset = 0f },
+                    ) { change, dy ->
+                        change.consume()
+                        offset += dy
+                        val ks = current
+                        val i = ks.indexOf(k)
+                        if (i >= 0) {
+                            val above = ks.getOrNull(i - 1)?.let(heights::get)
+                            val below = ks.getOrNull(i + 1)?.let(heights::get)
+                            val step = railDragStep(offset, above, below, gap)
+                            if (step != 0f && moveBy(if (step > 0) 1 else -1)) offset -= step
+                        }
+                    }
+                },
+                moveUp = if (index > 0) ({ moveBy(-1) }) else null,
+                moveDown = if (index < keys.lastIndex) ({ moveBy(1) }) else null,
+            )
             item(k, Modifier.onSizeChanged { heights[k] = it.height }.zIndex(if (dragging == k) 1f else 0f)
-                .graphicsLayer { translationY = if (dragging == k) offset else 0f }.then(drag))
+                .graphicsLayer { translationY = if (dragging == k) offset else 0f }, drag)
         }
+    }
+}
+
+/** The signed row displacement after crossing a measured neighbour's midpoint. */
+internal fun railDragStep(offset: Float, above: Int?, below: Int?, gap: Float): Float {
+    val height = (if (offset < 0) above else below) ?: return 0f
+    val step = height + gap
+    return when {
+        offset < -step / 2 -> -step
+        offset > step / 2 -> step
+        else -> 0f
     }
 }
 
@@ -621,84 +672,162 @@ fun railViewIcon(v: RailView): ImageVector = when (v) {
     RailView.Requests -> Glyphs.PersonAdd
 }
 
-/** A tile's eye in edit mode: tapping it hides the entry, or shows a hidden one again. */
-class RailEye(val hidden: Boolean, val onToggle: () -> Unit)
+private class RailEye(val hidden: Boolean, val onToggle: () -> Unit)
+private class RailGroupControl(val grouped: Boolean, val mode: RailGrouping, val onChange: (RailGrouping) -> Unit)
+private class RailDrag(val modifier: Modifier, val moveUp: (() -> Boolean)?, val moveDown: (() -> Boolean)?)
+
+private val RailControlWidth = 48.dp
+
+private val RailGripGlyph = glyph("rail_grip") {
+    stroked(2f) {
+        moveTo(5f, 6f); lineTo(19f, 6f)
+        moveTo(5f, 12f); lineTo(19f, 12f)
+        moveTo(5f, 18f); lineTo(19f, 18f)
+    }
+}
+
+private val RailGroupedGlyph = glyph("rail_grouped") {
+    stroked(1.8f) {
+        moveTo(4f, 4f); lineTo(20f, 4f); lineTo(20f, 20f); lineTo(4f, 20f); close()
+        moveTo(8f, 9f); lineTo(16f, 9f)
+        moveTo(8f, 15f); lineTo(16f, 15f)
+    }
+}
+
+private val RailFlatGlyph = glyph("rail_ungrouped") {
+    stroked(1.8f) {
+        moveTo(4f, 7f); lineTo(7f, 7f)
+        moveTo(10f, 7f); lineTo(20f, 7f)
+        moveTo(4f, 17f); lineTo(7f, 17f)
+        moveTo(10f, 17f); lineTo(20f, 17f)
+    }
+}
+
+@Composable
+private fun RailDragHandle(label: String, drag: RailDrag) {
+    Box(
+        Modifier.size(RailControlWidth).then(drag.modifier).semantics {
+            contentDescription = "Reorder $label"
+            customActions = buildList {
+                drag.moveUp?.let { add(CustomAccessibilityAction("Move $label up", it)) }
+                drag.moveDown?.let { add(CustomAccessibilityAction("Move $label down", it)) }
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(RailGripGlyph, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun RailVisibility(label: String, eye: RailEye) {
+    Box(
+        Modifier.size(RailControlWidth).toggleable(value = !eye.hidden, role = Role.Switch, onValueChange = { eye.onToggle() })
+            .semantics { contentDescription = if (eye.hidden) "Show $label" else "Hide $label" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (eye.hidden) Glyphs.EyeOff else Glyphs.Eye, contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun RailGroupMenu(label: String, grouping: RailGroupControl) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(
+            onClick = { open = true },
+            modifier = Modifier.size(RailControlWidth).semantics {
+                stateDescription = if (grouping.grouped) "Grouped" else "Ungrouped"
+            },
+        ) {
+            Icon(if (grouping.grouped) RailGroupedGlyph else RailFlatGlyph,
+                contentDescription = "Grouping for $label", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (mode in RailGrouping.entries) {
+                DropdownMenuItem(text = { Text(mode.label) }, leadingIcon = menuCheck(mode == grouping.mode), onClick = {
+                    open = false
+                    grouping.onChange(mode)
+                })
+            }
+        }
+    }
+}
 
 /**
  * One rail tile: the glyph in a small rounded square, an unread badge, and an optional short [tag]
- * under it. [label] is only the tile's description for accessibility. In edit mode it has an [eye]
- * on its corner, tilts by [rotation] degrees, and is [dim] while hidden; [enabled] false ignores
- * taps (a long-press still enters edit mode). A group's header has [header] set (true while
- * expanded): a chevron on its lower corner and its name as a heavier tag. A [small] tile is a
- * member inside an expanded group (views.md "Channel rail").
+ * under it. In edit mode the body tilts by [rotation] degrees and dims for hidden entries.
+ * The visibility, grouping and drag controls have their own touch and accessibility targets.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, color: String? = null,
+private fun RailEntry(label: String, network: String?, selected: Boolean, unread: Int, color: String? = null,
     icon: ImageVector? = null, tag: String? = null, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null,
     eye: RailEye? = null, rotation: Float = 0f, dim: Boolean = false, enabled: Boolean = true,
-    header: Boolean? = null, small: Boolean = false, slot: Dp = RailWidth, live: Boolean = false, onClick: () -> Unit) {
+    header: Boolean? = null, small: Boolean = false, slot: Dp = RailWidth, live: Boolean = false,
+    editing: Boolean = false, drag: RailDrag? = null, grouping: RailGroupControl? = null, onClick: () -> Unit) {
     val tile = if (small) RailMemberTile else RailTile
     val glyph = if (small) 18 else 22
     val corner = RoundedCornerShape(if (small) 10.dp else 12.dp)
     // At the labels stage the name fades in beside the tile (views.md "Channel rail").
-    val names = railNamesAlpha(LocalRailLabels.current)
-    Row(
-        modifier.fillMaxWidth()
-            .combinedClickable(onClick = { if (enabled) onClick() }, onLongClick = onLongClick)
-            .semantics(mergeDescendants = true) {
-                contentDescription = label
-                if (header != null) stateDescription = if (header) "Expanded" else "Collapsed"
-            }
-            .graphicsLayer { rotationZ = rotation; alpha = if (dim) 0.45f else 1f },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-    Column(Modifier.width(slot), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box {
-            if (icon == null && color == null && network != null && NetworkLogos.colour) {
-                // The colour icons: the tile itself takes the brand colour, a ring marks the selected one.
-                NetworkTile(network, tile, corner, markFraction = 0.55f, selected = selected, contentDescription = null)
-            } else Box(
-                Modifier.size(tile).clip(corner)
-                    .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(glyph.dp))
-                else if (color != null) LabelDot(color, if (small) 13 else 16)
-                else if (network == null) Icon(Glyphs.Inbox, contentDescription = null, modifier = Modifier.size(glyph.dp))
-                else NetworkIcon(network, glyph)
-            }
-            if (unread > 0) RailCount(unread, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
-            else if (live) RailLiveDot(Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-5).dp))
-            if (header != null) RailChevron(header, Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 4.dp))
-            if (eye != null) {
-                Box(Modifier.align(Alignment.TopStart).offset(x = (-4).dp, y = (-4).dp).size(18.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainer).padding(1.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .clickable(onClickLabel = if (eye.hidden) "Show $label" else "Hide $label", onClick = eye.onToggle),
-                    contentAlignment = Alignment.Center) {
-                    Icon(if (eye.hidden) Glyphs.EyeOff else Glyphs.Eye, contentDescription = if (eye.hidden) "Show" else "Hide",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(11.dp))
+    val names = if (editing) 1f else railNamesAlpha(LocalRailLabels.current)
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (drag != null) RailDragHandle(label, drag)
+        else if (editing) Spacer(Modifier.width(RailControlWidth))
+        val click = if (enabled || onLongClick != null) {
+            Modifier.combinedClickable(onClick = { if (enabled) onClick() }, onLongClick = onLongClick)
+        } else Modifier
+        Row(
+            Modifier.weight(1f).then(click)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = label
+                    if (header != null) stateDescription = if (header) "Expanded" else "Collapsed"
+                }
+                .graphicsLayer { rotationZ = rotation; alpha = if (dim) 0.45f else 1f },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.width(if (editing) minOf(slot, 44.dp) else slot), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box {
+                    if (icon == null && color == null && network != null && NetworkLogos.colour) {
+                        // The colour icons: the tile itself takes the brand colour, a ring marks the selected one.
+                        NetworkTile(network, tile, corner, markFraction = 0.55f, selected = selected, contentDescription = null)
+                    } else Box(
+                        Modifier.size(tile).clip(corner)
+                            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(glyph.dp))
+                        else if (color != null) LabelDot(color, if (small) 13 else 16)
+                        else if (network == null) Icon(Glyphs.Inbox, contentDescription = null, modifier = Modifier.size(glyph.dp))
+                        else NetworkIcon(network, glyph)
+                    }
+                    if (unread > 0) RailCount(unread, Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp))
+                    else if (live) RailLiveDot(Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-5).dp))
+                    if (header != null) RailChevron(header, Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 4.dp))
+                }
+                if (tag != null && names < 1f) {
+                    // Compact captions fade as the full name appears beside the icon.
+                    Text(tag, fontSize = if (small) 8.sp else 9.sp, lineHeight = 10.sp, maxLines = 1, overflow = TextOverflow.Clip,
+                        fontWeight = if (header != null) FontWeight.SemiBold else null,
+                        color = if (header != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp)
+                            .graphicsLayer { alpha = 1f - names }.clearAndSetSemantics {})
                 }
             }
+            if (names > 0f) {
+                Text(label, maxLines = if (names == 1f) 2 else 1, overflow = TextOverflow.Ellipsis,
+                    style = if (small) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (header != null) FontWeight.SemiBold else null,
+                    color = if (header != null || selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(end = RailGap).graphicsLayer { alpha = names }.clearAndSetSemantics {})
+            }
         }
-        if (tag != null && names < 1f) {
-            // Compact captions fade as the full name appears beside the icon.
-            Text(tag, fontSize = if (small) 8.sp else 9.sp, lineHeight = 10.sp, maxLines = 1, overflow = TextOverflow.Clip,
-                fontWeight = if (header != null) FontWeight.SemiBold else null,
-                color = if (header != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp)
-                    .graphicsLayer { alpha = 1f - names }.clearAndSetSemantics {})
-        }
-    }
-    if (names > 0f) {
-        Text(label, maxLines = if (names == 1f) 2 else 1, overflow = TextOverflow.Ellipsis,
-            style = if (small) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
-            fontWeight = if (header != null) FontWeight.SemiBold else null,
-            color = if (header != null || selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f).padding(end = RailGap).graphicsLayer { alpha = names }.clearAndSetSemantics {})
-    }
+        if (grouping != null) RailGroupMenu(label, grouping)
+        if (eye != null) RailVisibility(label, eye)
     }
 }
 
