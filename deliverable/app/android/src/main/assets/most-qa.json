@@ -1,48 +1,36 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261126T193437Z-graph-map-calendar",
+  "buildId": "android-20261126T194221Z-sidebar-calendar-editor",
   "items": [
     {
-      "id": "graph-circle-selection",
-      "description": "Tap a Graph circle label at overview zoom.",
-      "destination": "graph",
-      "instructions": "Check that the circle’s people and links stand out. Tap empty space to clear it."
+      "id": "sidebar-drag-grips",
+      "description": "Reorder in the sidebar by its grips.",
+      "destination": "inbox",
+      "instructions": "Enter sidebar Edit, drag a three-line grip, then swipe outside a grip and check that the rail scrolls."
     },
     {
-      "id": "map-contacts-before-photos",
-      "description": "Check that contact markers appear before optional photos.",
-      "destination": "map",
-      "instructions": "With Photos already enabled, reopen Map and watch the first contact markers appear."
+      "id": "sidebar-item-visibility",
+      "description": "Check individual sidebar visibility controls.",
+      "destination": "inbox",
+      "instructions": "In sidebar Edit, use an optional item’s eye to hide it. Reopen Edit and use the eye to show it again."
     },
     {
-      "id": "map-far-zoom-packing",
-      "description": "Check that contacts stay compact at far zoom.",
-      "destination": "map",
-      "instructions": "Zoom out on a group of nearby contacts and check that their markers stay close together."
+      "id": "sidebar-group-overrides",
+      "description": "Check Automatic, Group and Ungroup in the sidebar.",
+      "destination": "inbox",
+      "instructions": "Choose a category with at least two visible members. Compare Automatic with Ungroup, then use Network groups to regroup it."
     },
     {
-      "id": "map-contact-card-controls",
-      "description": "Switch between two contacts on the Map.",
-      "destination": "map",
-      "instructions": "Tap a second contact while the first card is open. Check that both floating controls stay above the card."
+      "id": "sidebar-developer-github",
+      "description": "Find GitHub under Developer in the sidebar.",
+      "destination": "inbox",
+      "instructions": "With a GitHub account, check the Developer header and its account row in Automatic grouping."
     },
     {
-      "id": "calendar-view-mode-retention",
-      "description": "Check that Calendar remembers your view.",
+      "id": "calendar-editor-account-picker",
+      "description": "Check the calendar picker in the new event editor.",
       "destination": "calendar",
-      "instructions": "Choose a different view, then reopen Calendar. Check that the same view opens after an app restart."
-    },
-    {
-      "id": "calendar-direct-year-jump",
-      "description": "Jump to another year from the Calendar date picker.",
-      "destination": "calendar",
-      "instructions": "Tap the date heading, tap the year, then choose a year and day. Check the displayed date."
-    },
-    {
-      "id": "calendar-vertical-pinch",
-      "description": "Resize the timed Calendar grid with a vertical pinch.",
-      "destination": "calendar",
-      "instructions": "Open Day view and pinch vertically over the hours. Check that the height of the hour rows changes."
+      "instructions": "Open New event and tap the calendar field. Check the account groups and calendar colours, then close the editor without saving."
     }
   ]
 }
