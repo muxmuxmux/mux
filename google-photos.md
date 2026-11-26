@@ -819,7 +819,7 @@ them and crop avatars from them.
 
 ## Photos on the Map
 
-- The [Map](graph.md#map) has a **Photos** checkbox (in its floating layer controls, off until
+- The [Map](graph.md#map) has a **Photos** icon toggle (in its floating layer controls, off until
   turned on, the choice remembered): the photos of the index that have a place, drawn
   at their coarse location (a tenth of a degree) as small rounded-square thumbnails, those close
   together on screen grouped into one with a count, newest on top. Photos are drawn under the

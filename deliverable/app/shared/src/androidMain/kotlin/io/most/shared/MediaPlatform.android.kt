@@ -7,13 +7,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
-import android.location.Location
 import android.location.LocationManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import android.os.CancellationSignal
 import android.os.SystemClock
 import android.provider.ContactsContract
 import android.provider.OpenableColumns
@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.location.LocationManagerCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -260,39 +261,50 @@ actual fun rememberVoiceRecorder(): VoiceRecorder {
 @SuppressLint("MissingPermission")
 private fun Context.currentLocation(onLocation: (Double, Double) -> Unit, onError: (String) -> Unit) {
     val lm = getSystemService(LocationManager::class.java)
-    val providers = listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+    val enabled = listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
         .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
-    if (providers.isEmpty()) {
+    if (enabled.isEmpty()) {
         onError("Location is turned off")
         return
     }
+    val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    val providers = if (fine) enabled else enabled.filter { it != LocationManager.GPS_PROVIDER }
+    if (providers.isEmpty()) {
+        onError("The current location is not available")
+        return
+    }
+    val now = SystemClock.elapsedRealtimeNanos()
     val last = providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
-        .filter { System.currentTimeMillis() - it.time < 2 * 60_000 }.maxByOrNull { it.time }
+        .filter { now - it.elapsedRealtimeNanos in 0 until 2 * 60_000_000_000L }
+        .maxByOrNull { it.elapsedRealtimeNanos }
     if (last != null) {
         onLocation(last.latitude, last.longitude)
         return
     }
-    if (Build.VERSION.SDK_INT >= 30) {
-        lm.getCurrentLocation(providers.first(), null, mainExecutor) { loc: Location? ->
-            if (loc != null) onLocation(loc.latitude, loc.longitude) else onError("The current location is not available")
-        }
-    } else {
-        @Suppress("DEPRECATION")
-        lm.requestSingleUpdate(providers.first(), { loc -> onLocation(loc.latitude, loc.longitude) }, mainLooper)
+    val cancellationSignal: CancellationSignal? = null
+    LocationManagerCompat.getCurrentLocation(lm, providers.first(), cancellationSignal, mainExecutor) { loc ->
+        if (loc != null) onLocation(loc.latitude, loc.longitude) else onError("The current location is not available")
     }
 }
 
 @Composable
-actual fun rememberLocationRequest(onLocation: (lat: Double, lng: Double) -> Unit, onError: (String) -> Unit): () -> Unit {
+actual fun rememberLocationRequest(onLocation: (lat: Double, lng: Double) -> Unit, onError: (String) -> Unit,
+    permissionError: String): () -> Unit {
     val context = LocalContext.current
+    fun readLocation() {
+        try {
+            context.currentLocation(onLocation, onError)
+        } catch (_: SecurityException) {
+            onError(permissionError)
+        }
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (granted.values.any { it }) context.currentLocation(onLocation, onError)
-        else onError("most needs the location permission to send where you are")
+        if (granted.values.any { it }) readLocation() else onError(permissionError)
     }
     return {
         val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (fine || coarse) context.currentLocation(onLocation, onError)
+        if (fine || coarse) readLocation()
         else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
 }

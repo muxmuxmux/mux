@@ -4,6 +4,7 @@ import androidx.compose.runtime.collectAsState
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -16,12 +17,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -31,21 +30,29 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
@@ -72,9 +79,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
@@ -133,9 +140,9 @@ data class GraphMapData(
     val myCity: GraphCity? = null,
     /** Exact addresses: the switch, whether the Map's question was answered, and progress. */
     val geocode: GeocodeStatus = GeocodeStatus(),
-    /** The Photos checkbox's remembered state: off until turned on (graph.md "Layers"). */
+    /** The Photos toggle's remembered state: off until turned on (graph.md "Layers"). */
     val photosOn: Boolean = false,
-    /** The Guesses checkbox's remembered state: off until turned on (graph.md "Map"). */
+    /** The Guesses toggle's remembered state: off until turned on (graph.md "Map"). */
     val guessesOn: Boolean = false,
 )
 
@@ -583,23 +590,30 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     var opening by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     val refreshLock = remember { Mutex() }
-    var camera by rememberSaveable(stateSaver = GeoCameraSaver) { mutableStateOf<GeoCamera?>(null) }
+    var savedCamera by rememberSaveable(stateSaver = GeoCameraSaver) { mutableStateOf<GeoCamera?>(null) }
+    // Keep a device-centred view out of the saved navigation state.
+    var locationCamera by remember { mutableStateOf<GeoCamera?>(null) }
+    val camera by remember { derivedStateOf { locationCamera ?: savedCamera } }
+    fun setCamera(next: GeoCamera) {
+        if (locationCamera == null) savedCamera = next else locationCamera = next
+    }
     val overview = remember { initialCamera(null, null).capped() }
     var sheet by remember { mutableStateOf<GraphMapCluster?>(null) }
     // The people sheet a profile was opened from, shown again on the way back.
     var pendingSheet by rememberSaveable { mutableStateOf<String?>(null) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchText by rememberSaveable { mutableStateOf("") }
-    var askCity by remember { mutableStateOf(false) }
+    var locating by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
     var error by remember { mutableStateOf<String?>(null) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
     // The Photos layer (google-photos.md "Photos on the Map"): this screen's own choice (a tap on
-    // the Photos checkbox, or opened with Photos on from a profile), else the remembered one; its
+    // the Photos toggle, or opened with Photos on from a profile), else the remembered one; its
     // person filter and time range. People and live locations are always shown (graph.md "Layers").
     var photosChoice by rememberSaveable { mutableStateOf<Boolean?>(if (photosOn) true else null) }
     val photosLayer = mapPhotosOn(photosChoice, data?.photosOn ?: false)
     var photoFilter by rememberSaveable { mutableStateOf(photoPerson) }
-    // The Guesses checkbox (graph.md "Map"): this screen's tap, else the remembered choice.
+    // The Guesses toggle (graph.md "Map"): this screen's tap, else the remembered choice.
     var guessesChoice by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val guessesOn = guessesChoice ?: (data?.guessesOn ?: false)
     var photoRange by rememberSaveable { mutableStateOf(0) }
@@ -658,10 +672,10 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     var heading by remember { mutableStateOf<GeoCamera?>(null) }
     // Glides the map to [target] over about a third of a second, or jumps with reduced motion.
     fun moveTo(target: GeoCamera) {
-        val from = camera ?: overview.also { camera = it }
+        val from = camera ?: overview.also(::setCamera)
         moving?.cancel()
         val to = target.capped()
-        if (reducedMotion) { heading = null; camera = to; return }
+        if (reducedMotion) { heading = null; setCamera(to); return }
         heading = to
         moving = scope.launch {
             val ms = (250 + 60 * kotlin.math.abs(to.zoom - from.zoom)).coerceAtMost(700.0)
@@ -671,7 +685,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                     val now = androidx.compose.runtime.withFrameNanos { it }
                     if (start < 0) start = now
                     val t = ((now - start) / 1e6 / ms).coerceAtMost(1.0)
-                    camera = cameraBetween(from, to, t)
+                    setCamera(cameraBetween(from, to, t))
                     if (t >= 1.0) break
                 }
             } finally {
@@ -702,7 +716,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                 val focus = query?.let { q ->
                     try { api.graphMapSearch(q) } catch (e: Exception) { e.rethrowCancellation(); null }
                 }?.let { it.copy(zoom = maxOf(it.zoom, 9)) }
-                if (camera == null) camera = initialCamera(data, focus).capped()
+                if (camera == null) setCamera(initialCamera(data, focus).capped())
             }
             // A people sheet that was open when a profile was opened from it comes back too.
             pendingSheet?.let { k -> sheet = data?.bands?.values?.flatten()?.firstOrNull { it.key == k }; pendingSheet = null }
@@ -720,9 +734,29 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     PlatformBackHandler(enabled = !searchOpen) { close() }
     // Share (graph.md "Sharing a picture"): the map as it is now, with the most branding.
     val shareState = remember { ShareState() }
+    val isActive by rememberUpdatedState(LocalScreenActive.current)
+    val locate = rememberLocationRequest(
+        onLocation = { lat, lng ->
+            scope.launch {
+                locating = false
+                if (isActive && !shareState.framing) {
+                    val zoom = heading?.zoom ?: camera?.zoom ?: overview.zoom
+                    locationCamera = camera ?: overview
+                    moveTo(currentLocationCamera(lat, lng, zoom))
+                }
+            }
+        },
+        onError = { message ->
+            scope.launch {
+                locating = false
+                if (isActive) snackbar.showSnackbar(message)
+            }
+        },
+        permissionError = "Location permission is needed to center the map on you.",
+    )
     val live = rememberLivePositions(api)
     val shareLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-    Scaffold(topBar = {
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         TopAppBar(title = { Text("Map") },
             navigationIcon = { IconButton(onClick = close) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
     }) { padding ->
@@ -739,7 +773,7 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                     // A shared picture shows people only, at their city (graph.md "Layers").
                     val exactHomes = !shareState.framing
-                    WorldPeopleMap(api, d, cam, onCamera = { moving?.cancel(); heading = null; camera = it.capped() },
+                    WorldPeopleMap(api, d, cam, onCamera = { moving?.cancel(); heading = null; setCamera(it.capped()) },
                         modifier = Modifier.fillMaxSize().onSizeChanged { mapSize = it }, onGlide = { moveTo(it) },
                         hideLabels = shareState.namesHidden, onPerson = { id -> d.people[id.toString()]?.let { personCard = mapPersonCard(it) } ?: onOpenProfile(id) },
                         photos = if (photosLayer && !shareState.framing) mapPhotos else emptyList(),
@@ -841,34 +875,37 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
                     }
                     if (!shareState.framing) MapControls(cam.zoom, Modifier.align(Alignment.BottomEnd).padding(12.dp),
                         onSearch = { searchOpen = true; error = null },
+                        locating = locating,
                         onMyLocation = {
-                            val c = d.myCity
-                            if (c != null) moveTo(GeoCamera(c.lat, c.lon, 10)) else askCity = true
+                            if (!locating) {
+                                locating = true
+                                locate()
+                            }
                         },
                         onZoom = { dir -> zoomBy(dir) },
                         onShare = { searchOpen = false; shareState.start() })
                     val layerControlsBottom = if (pickFor == 0L) 32.dp else 72.dp
-                    if (!shareState.framing) Column(
-                        Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = layerControlsBottom)
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), RoundedCornerShape(12.dp)),
+                    if (!shareState.framing) Row(
+                        Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = layerControlsBottom),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        MapLayerOption("Photos", photosLayer, loading = photosLoading, onChange = { on ->
+                        MapLayerToggle("Photos", photosLayer, loading = photosLoading, onChange = { on ->
                             photosChoice = on
                             // Show progress as soon as the layer is turned on.
                             if (on) { photosLoading = true; photosError = null }
                             scope.launch { runCatching { api.graphSetMapPhotos(on) } }
-                        })
-                        MapLayerOption("Guesses", guessesOn, onChange = { on ->
+                        }) { Icon(Glyphs.Gallery, contentDescription = null, modifier = Modifier.size(22.dp)) }
+                        MapLayerToggle("Guesses", guessesOn, onChange = { on ->
                             guessesChoice = on
                             scope.launch { runCatching { api.graphSetMapGuesses(on) } }
-                        })
+                        }) { Text("≈", modifier = Modifier.clearAndSetSemantics {}, fontSize = 22.sp) }
                     }
                     // A fresh photo load: a thin progress line along the top of the map.
                     if (photosLoading && !shareState.framing) androidx.compose.material3.LinearProgressIndicator(
                         Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp))
                     photosError?.let { msg ->
                         Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = layerControlsBottom + 108.dp, start = 12.dp, end = 12.dp)
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = layerControlsBottom + 60.dp, start = 12.dp, end = 12.dp)
                                 .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp))
                     }
                     ShareFraming(shareState, shareLayer, "most map", attribution = ShareBrand.MapAttribution, onError = { error = it })
@@ -960,21 +997,6 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
             }
         }
     }
-    if (askCity) {
-        androidx.compose.material3.AlertDialog(onDismissRequest = { askCity = false },
-            confirmButton = { TextButton(onClick = { askCity = false }) { Text("Close") } },
-            title = { Text("Set your city") },
-            text = {
-                Column {
-                    GraphCitySection(api, null, onChanged = {
-                        scope.launch {
-                            reload()
-                            data?.myCity?.let { c -> askCity = false; moveTo(GeoCamera(c.lat, c.lon, 10)) }
-                        }
-                    })
-                }
-            })
-    }
     photoSheet?.let { ps ->
         ModalBottomSheet(onDismissRequest = { photoSheet = null }) {
             val place = ps.firstOrNull { it.city.isNotBlank() }?.city.orEmpty()
@@ -1012,32 +1034,46 @@ fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, 
     }
 }
 
-/** The map's floating layer checklist (graph.md "Layer controls"). */
+/** The Map's compact layer toggles, with labels on focus or long press. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MapLayerOption(label: String, checked: Boolean, loading: Boolean = false, onChange: (Boolean) -> Unit) {
-    Row(Modifier.toggleable(checked, role = Role.Checkbox, onValueChange = onChange)
-        .heightIn(min = 48.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = checked, onCheckedChange = null)
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium)
-        if (loading) {
-            Spacer(Modifier.width(8.dp))
-            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+private fun MapLayerToggle(label: String, checked: Boolean, loading: Boolean = false, onChange: (Boolean) -> Unit,
+    content: @Composable () -> Unit) {
+    val selected = MaterialTheme.colorScheme.primary
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            FilledTonalIconToggleButton(
+                checked = checked,
+                onCheckedChange = onChange,
+                modifier = Modifier.size(48.dp)
+                    .then(if (checked) Modifier.border(1.5.dp, selected, CircleShape) else Modifier)
+                    .semantics { contentDescription = label },
+                content = content,
+            )
+            if (loading) CircularProgressIndicator(Modifier.size(46.dp), strokeWidth = 2.dp)
         }
     }
 }
 
-/** The map's floating controls, bottom right: search, my location, zoom in, zoom out, share. */
+/** The map's floating controls, top to bottom: search, share, location, plus, minus. */
 @Composable
 fun MapControls(zoom: Double, modifier: Modifier, onSearch: () -> Unit, onMyLocation: () -> Unit, onZoom: (Int) -> Unit,
-    onShare: (() -> Unit)? = null) {
+    onShare: (() -> Unit)? = null, locating: Boolean = false) {
     val state = zoomControls(zoom)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
         MapControlButton("Search places", enabled = true, onClick = onSearch) { Icon(Glyphs.Search, null, Modifier.size(22.dp)) }
-        MapControlButton("My location", enabled = true, onClick = onMyLocation) { Icon(Glyphs.Place, null, Modifier.size(22.dp)) }
+        if (onShare != null) MapControlButton("Share", enabled = true, onClick = onShare) { Icon(MenuGlyphs.Share, null, Modifier.size(22.dp)) }
+        val locationLabel = if (locating) "Finding current location" else "My location"
+        MapControlButton(locationLabel, enabled = !locating, onClick = onMyLocation) {
+            if (locating) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            else Icon(Glyphs.Place, null, Modifier.size(22.dp))
+        }
         MapControlButton("Zoom in", enabled = state.canZoomIn, onClick = { onZoom(1) }) { Text("+", fontSize = 22.sp) }
         MapControlButton("Zoom out", enabled = state.canZoomOut, onClick = { onZoom(-1) }) { Text("−", fontSize = 22.sp) }
-        if (onShare != null) MapControlButton("Share", enabled = true, onClick = onShare) { Icon(MenuGlyphs.Share, null, Modifier.size(22.dp)) }
     }
 }
 

@@ -97,6 +97,10 @@ class MapProjection(camera: GeoCamera, val tilePx: Double, val width: Double, va
 /** A camera with its zoom kept in the map's range (every camera change goes through it). */
 fun GeoCamera.capped(minZoom: Int = WorldMinZoom): GeoCamera = copy(zoom = zoom.coerceIn(minZoom.toDouble(), MaxZoom.toDouble()))
 
+/** Center on the device fix at neighbourhood scale, keeping any closer map zoom. */
+internal fun currentLocationCamera(lat: Double, lng: Double, zoom: Double): GeoCamera =
+    GeoCamera(lat, lng, maxOf(16.0, zoom)).capped()
+
 /** What tapping a cluster does (graph.md "Tapping a cluster zooms into it"). */
 sealed interface ClusterTap {
     /** Move the map to [camera], at least one level closer. */
