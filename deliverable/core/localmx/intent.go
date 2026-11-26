@@ -70,6 +70,9 @@ func (i *Intent) SendMessage(ctx context.Context, roomID id.RoomID, evtType even
 	}
 	if redaction, ok := content.Parsed.(*event.RedactionEventContent); ok {
 		evt.Redacts = redaction.Redacts
+		if evtType == event.EventRedaction {
+			ctx = i.c.remoteDeletionContext(ctx, i.kind, redaction, extra)
+		}
 	}
 	notify := i.kind == intentGhost && time.Since(time.UnixMilli(evt.Timestamp)) < notifyWindow
 	if _, err := i.c.saveEvent(ctx, evt, notify, true); err != nil {
@@ -426,7 +429,7 @@ func (i *Intent) DeleteRoom(ctx context.Context, roomID id.RoomID, puppetsOnly b
 	if err != nil || convID == 0 {
 		return err
 	}
-	if err = i.c.Store.SetConversationArchived(ctx, convID, true); err != nil {
+	if err = i.c.Store.ArchiveRemovedConversation(ctx, convID); err != nil {
 		return err
 	}
 	i.c.Sink.ConversationChanged(ctx, convID)

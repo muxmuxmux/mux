@@ -78,6 +78,8 @@ type Connector struct {
 	// InvitesAsRequests makes a room the user is only invited to a pending request until the user
 	// joins it, such as a Google Chat space invitation (requests.md). AnswerInviteEvent answers it.
 	InvitesAsRequests bool
+	// CanKeepRevokedContent checks bridge-native metadata for protected content.
+	CanKeepRevokedContent func(metadata any) bool
 
 	bot *Intent
 	// router is the HTTP mux of MatrixConnectorWithServer. Nothing serves it: there is no
@@ -178,6 +180,13 @@ func (c *Connector) SendMessageStatus(ctx context.Context, st *bridgev2.MessageS
 		errText = st.Message
 		if errText == "" && st.InternalError != nil {
 			errText = st.InternalError.Error()
+		}
+	}
+	if statusText == "sent" || statusText == "delivered" {
+		// An outbound relation only reaches this path after the provider confirmed it.
+		switch c.Network {
+		case "whatsapp", "signal", "telegram":
+			ctx = store.WithMessageDeletion(ctx, c.BridgeID, true, false, c.deletionMediaExists)
 		}
 	}
 	convID, err := c.Store.SetItemSendStatus(ctx, string(evt.SourceEventID), statusText, errText)
@@ -460,6 +469,10 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 		c.Sink.ItemChanged(ctx, convID, mapped.RelatesTo)
 		return true, nil
 	}
+	if it.Redacted {
+		c.Sink.ItemChanged(ctx, convID, it.NativeID)
+		return true, nil
+	}
 	if it.Kind == store.KindPending {
 		// A placeholder stays silent until its message arrives (chat-networks.md "WhatsApp messages
 		// waiting for decryption").
@@ -503,6 +516,10 @@ func (c *Connector) resolvePending(ctx context.Context, evt *event.Event, convID
 	it, err := c.Store.ResolvePending(ctx, target.NativeID, m.Kind, evt.Type.Type, m.Summary, newContent, blobHash(m.MediaURL), bumpUnread)
 	if err != nil || it == nil {
 		return false, err
+	}
+	if it.Redacted {
+		c.Sink.ItemChanged(ctx, convID, it.NativeID)
+		return true, nil
 	}
 	c.announce(ctx, it, (notify || bumpUnread) && !it.FromMe)
 	return true, nil

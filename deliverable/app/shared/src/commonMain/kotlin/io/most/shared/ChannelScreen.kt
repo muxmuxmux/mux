@@ -344,7 +344,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         else if (item.kind == "github") GitHubBubble(api, item, onReply = { editing = null; replyingTo = it }, onError = { error = it })
                         else if (!albums.hides(item)) MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal,
                             network = conv?.network, account = accountLabel(LocalAccounts.current, item.accountId),
-                            actions = actions, album = albums.albumOf(item))
+                            actions = actions, album = albums.albumOf(item), canRevealDeleted = item.conversationId == conversationId)
                     } }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }

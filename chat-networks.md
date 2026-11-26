@@ -41,6 +41,12 @@ them into the network's own action. Each one is sent only when the user taps it.
   passes them to the UI with the conversation (see [core-api.md](core-api.md)).
 - On a network that allows one reaction per person, a new reaction replaces the user's previous
   one; bridgev2 redacts the old reaction itself.
+- **Keep deleted messages** is local to this device. It applies to confirmed **Delete for everyone**
+  actions from most on WhatsApp, Signal and Telegram, and to incoming WhatsApp and Signal revokes
+  whose bridge events distinguish a revoke from other deletion types. View-once and disappearing
+  content, delete-for-me, chat/history removal and expiration never qualify. The app keeps text and
+  media already available at deletion and never fetches removed content. A deletion event received
+  before its original content leaves a tombstone without revealable content.
 - **Editing** follows the connector's room features: whether the chat takes edits, the maximum age
   of the edited message and the maximum number of edits. The core passes them to the UI with the
   network's name, and checks them again before it hands the edit to the connector. Telegram's

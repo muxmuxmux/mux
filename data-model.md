@@ -160,6 +160,11 @@ An item is one thing that happened. Items are polymorphic by `kind`:
 
 - Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.
   One that the network rejected keeps `send_status = failed` and is not applied.
+- Confirmed message redactions clear canonical text, media references and derived text. On a
+  supported explicit deletion, the local kept content lives in a private table linked to the deleted
+  item. Only the conversation's explicit reveal can read it. Hub previews, search, notifications,
+  exports, ordinary media listings and sharing use the canonical item. Removing the item also
+  removes its kept content.
 - A live location's newest point is one row of relation type `live` per live location (native ID
   `most.live:<target>`), replaced by each update, so earlier points are not kept (see
   [location-sharing.md](location-sharing.md#telegram-updates)).

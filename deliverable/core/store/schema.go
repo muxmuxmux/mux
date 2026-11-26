@@ -4,7 +4,7 @@
 package store
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 34
+const schemaVersion = 35
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -831,6 +831,26 @@ CREATE TABLE IF NOT EXISTS most_blast_template (
 	name TEXT NOT NULL,
 	body TEXT NOT NULL
 );
+`,
+	// v35: private, local content from confirmed deletes for everyone (data-model.md "Item").
+	`
+CREATE TABLE IF NOT EXISTS most_deleted_content (
+	item_id INTEGER PRIMARY KEY REFERENCES most_item(id) ON DELETE CASCADE,
+	body TEXT NOT NULL,
+	blob_ref TEXT NOT NULL,
+	mime TEXT NOT NULL
+);
+UPDATE most_item AS target SET summary = '', payload = '{}', blob_ref = ''
+WHERE (target.kind IN ('message', 'pending') AND target.relation_type = '' OR target.relation_type IN ('edit', 'live'))
+	AND EXISTS (SELECT 1 FROM most_item d WHERE d.relates_to =
+		CASE WHEN target.relation_type = '' THEN target.native_id ELSE target.relates_to END
+		AND d.relates_to <> '' AND d.conversation_id = target.conversation_id AND d.event_type = 'm.room.redaction'
+		AND d.relation_type = 'redaction' AND d.send_status IN ('', 'sent', 'delivered', 'read'));
+DELETE FROM most_item_text WHERE EXISTS (
+	SELECT 1 FROM most_item d JOIN most_item target ON target.native_id = d.relates_to
+	WHERE target.native_id = most_item_text.item_native_id AND target.kind IN ('message', 'pending')
+		AND d.relates_to <> '' AND target.relation_type = '' AND d.conversation_id = target.conversation_id AND d.event_type = 'm.room.redaction'
+		AND d.relation_type = 'redaction' AND d.send_status IN ('', 'sent', 'delivered', 'read'));
 `,
 }
 

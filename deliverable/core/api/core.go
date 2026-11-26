@@ -566,6 +566,7 @@ func (c *Core) startBridge(networkID string) error {
 	mx.StartMuted = h.net.StartMuted
 	mx.RequestChanged = c.requestChanged
 	mx.InvitesAsRequests = h.net.InvitesAsRequests
+	mx.CanKeepRevokedContent = h.net.CanKeepRevokedContent
 	bcfg := networks.BridgeConfig("!" + networkID)
 	if h.net.AdjustBridge != nil {
 		h.net.AdjustBridge(bcfg)

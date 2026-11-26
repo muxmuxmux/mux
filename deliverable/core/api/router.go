@@ -270,6 +270,27 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return c.Store.ListItems(ctx, p.ConversationID, p.BeforeTS, p.Limit)
 
+	case "channel.reveal_deleted":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+			ItemID         int64 `json:"item_id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		content, err := c.Store.RevealDeletedContent(ctx, p.ConversationID, p.ItemID)
+		if err != nil || content == nil {
+			return nil, err
+		}
+		path := ""
+		if content.BlobRef != "" && c.blobs != nil {
+			path, _ = c.blobs.PathFor(c.blobs.URI(content.BlobRef))
+		}
+		if content.Body == "" && path == "" {
+			return nil, nil
+		}
+		return map[string]string{"body": content.Body, "mime": content.MIME, "path": path}, nil
+
 	case "channel.send":
 		p, err := parse[struct {
 			ConversationID int64  `json:"conversation_id"`

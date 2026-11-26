@@ -284,7 +284,8 @@ fun GroupScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = onSender),
-                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource)
+                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource,
+                                canRevealDeleted = true)
                         } else if (item.kind == "email") {
                             EmailBubble(api, item, reveal, images = emailImages,
                                 onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource,

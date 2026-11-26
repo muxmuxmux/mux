@@ -70,6 +70,10 @@ It also offers the actions the hub, person view and merge screens need:
   its why line, the text that was read and the rule choices for the source view; `otp.rules`,
   `otp.rule_add` and `otp.rule_delete` list, add and delete the **Not a code** rules; `otp.recent`
   lists the recent detections
+- deleted messages (see [views.md](views.md#message-actions)): `settings.set_privacy` sets
+  `keep_deleted_messages`. Timeline tombstones can indicate that kept content is available.
+  An explicit `channel.reveal_deleted` with the source conversation ID and item ID can return
+  kept text and the path of available local media. It returns no content with the setting off.
 - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
   The core debounces writes; an empty draft deletes it
 - archive (see [views.md](views.md#archive)): archive and unarchive a thread, and the Archived list
