@@ -673,6 +673,17 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		c.selfChanged(change)
 		return nil, ok, nil
 
+	case "people.me":
+		ids, err := c.reads.SelfPersonIDs(ctx)
+		if err != nil {
+			return nil, ok, err
+		}
+		var id *int64
+		if len(ids) > 0 {
+			id = &ids[0]
+		}
+		return map[string]*int64{"person_id": id}, ok, nil
+
 	case "people.self_addresses":
 		mine, err := c.people.SelfAddresses(ctx)
 		if err != nil {

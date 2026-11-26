@@ -270,9 +270,15 @@ fun LazyListScope.peopleSection(api: Api, people: List<PeopleRow>, onOpenPerson:
     }
 }
 
-/** A person row that opens its reachable channels: Open an existing chat, or Message on a network. */
+/** A person row that opens its reachable channels, or opens the profile directly when requested. */
 @Composable
-fun PeopleResultRow(api: Api, p: PeopleRow, onOpenPerson: (Long) -> Unit, onOpenChannel: (Long, String) -> Unit) {
+fun PeopleResultRow(
+    api: Api,
+    p: PeopleRow,
+    onOpenPerson: (Long) -> Unit,
+    onOpenChannel: (Long, String) -> Unit,
+    openDirectly: Boolean = false,
+) {
     var open by remember(p.id) { mutableStateOf(false) }
     var detail by remember(p.id) { mutableStateOf<PersonDetail?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -282,7 +288,9 @@ fun PeopleResultRow(api: Api, p: PeopleRow, onOpenPerson: (Long) -> Unit, onOpen
         if (open && detail == null) detail = try { api.person(p.id) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null }
     }
     Column {
-        Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 8.dp),
+        Row(Modifier.fillMaxWidth().clickable {
+            if (openDirectly) onOpenPerson(p.id) else open = !open
+        }.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Avatar(p.displayName, p.reach.firstOrNull() ?: "", p.avatar, api, size = 40, networks = p.reach)
             Spacer(Modifier.width(12.dp))

@@ -101,6 +101,8 @@ Auto-merge uses exact normalized keys and exact unique full names only, never fu
 
 The user's own identities (the identity of each logged-in account, and everything grouped with it)
 form the **self** person. It never appears in the hub as a person thread and is never suggested.
+When self identities belong to multiple groups, the earliest self person is the primary profile,
+shared by **My profile**, the [hub search](views.md#hub-search) result and the Graph You node.
 
 ### Marking yourself
 

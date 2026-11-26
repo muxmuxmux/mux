@@ -115,7 +115,8 @@ fun HubScreen(
     onRailView: (RailView) -> Unit = {},
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
-    onOpenPhotoProfile: (Long) -> Unit = onOpenPerson,
+    onOpenProfile: (Long) -> Unit = onOpenPerson,
+    onOpenMe: (() -> Unit)? = null,
 ) {
     // Until the core's first answer, the hub shows the last list it showed (views.md "Opening the app").
     // Read without observing: the snapshot only seeds the hub, and is rewritten on every refresh.
@@ -446,6 +447,9 @@ fun HubScreen(
             if (onConnect != null) IconButton(onClick = onConnect) {
                 Icon(Glyphs.PersonAdd, contentDescription = "Connect", modifier = Modifier.size(22.dp))
             }
+            if (onOpenMe != null) IconButton(onClick = onOpenMe) {
+                Icon(Glyphs.Contact, contentDescription = "My profile", modifier = Modifier.size(22.dp))
+            }
             var overflow by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { overflow = true }) {
@@ -492,7 +496,7 @@ fun HubScreen(
         Column(Modifier.fillMaxSize()) {
             BackgroundHealthCard()
             if (photos && !session.searching) photoHubState.SaveableStateProvider(PhotosChannel.key) {
-                PhotosHubContent(api, photoStats, onOpenPhotoProfile)
+                PhotosHubContent(api, photoStats, onOpenProfile)
             } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                     HubSearchBar(session, focus, onExit = { exitSearch() })
@@ -530,6 +534,7 @@ fun HubScreen(
                             rail = railSearchFilter(channel),
                             onOpenThread = { onOpenThread(it, emptyList()) },
                             onOpenPerson = onOpenPerson,
+                            onOpenProfile = onOpenProfile,
                             onOpenConversation = onOpenConversation,
                             onOpenChannel = { id, _ -> scope.launch { api.conversation(id)?.let(onOpenConversation) } },
                             onAddTo = onEditPerson)

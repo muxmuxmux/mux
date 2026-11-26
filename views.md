@@ -246,9 +246,10 @@ Everything the hub shows is stored on the device, so opening the app never waits
 - During [multi-select](#multi-select) the contextual selection bar replaces the top bar.
 - The top bar shows the `most` logo mark and wordmark (or the selected channel, see
   [Channel rail](#channel-rail)), a **Connect** button (a person with a plus) that opens
-  [Connect](#connect), and right beside it a "…" overflow menu; it has no search action (search is
-  pulled down, see [Search and filters](#search-and-filters)). Tapping the wordmark or channel name
-  opens or closes the channel rail.
+  [Connect](#connect), a plain person icon immediately to its right labelled **My profile**, and a
+  "…" overflow menu. **My profile** opens the primary [self profile](people.md#marking-yourself),
+  or **My addresses** if none exists. Search is pulled down (see [Search and filters](#search-and-filters)).
+  Tapping the wordmark or channel name opens or closes the channel rail.
 - While the user has a custom profile (see [Profiles](#profiles)), a small chip after the title
   shows the active profile's icon and name in its colour, Global and Everything included. Tapping
   it opens the profile switcher. Without a custom profile no chip shows.
@@ -2175,6 +2176,9 @@ before a weak message match.
   shows the glyphs of the networks the person can be reached on. Tapping one lists their channels
   as in [New conversation](#new-conversation): **Open** an existing chat or **Message** on a network
   with no conversation yet.
+- With no channel or content type selected, a search by your own name or exactly **Me** or **You**
+  shows one **Your profile** result, even under a custom profile. Names from any self group point to
+  the same primary profile as the top bar. Tapping the result opens the profile directly.
 - **Chats** are group and other threads whose title matches; a 1:1 chat whose person is already in
   the list is not listed again. Tapping one opens it.
 - **Messages** show the sender, the conversation and the snippet with the match. Tapping one opens

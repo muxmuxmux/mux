@@ -210,6 +210,25 @@ type PersonName struct {
 	Name string
 }
 
+// SelfPersonIDs lists the self groups in the same order as Graph's You node, primary first.
+func (s *Store) SelfPersonIDs(ctx context.Context) ([]int64, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM most_person WHERE is_self = 1 ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // PersonNames lists every person but the user with at least one identity.
 func (s *Store) PersonNames(ctx context.Context) ([]PersonName, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT p.id, p.display_name FROM most_person p

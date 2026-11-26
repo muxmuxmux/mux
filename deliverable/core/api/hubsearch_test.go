@@ -166,6 +166,93 @@ func TestHubSearchRanked(t *testing.T) {
 	}
 }
 
+func TestHubSearchSelfProfile(t *testing.T) {
+	c, _ := newBareCore(t)
+	me := func() *int64 {
+		t.Helper()
+		var res struct {
+			PersonID *int64 `json:"person_id"`
+		}
+		if err := json.Unmarshal(call(t, c, "people.me", nil), &res); err != nil {
+			t.Fatal(err)
+		}
+		return res.PersonID
+	}
+	if id := me(); id != nil {
+		t.Fatalf("empty store has a self profile: %d", *id)
+	}
+	ctx := context.Background()
+	if _, err := c.Store.ImportIdentities(ctx, "linkedin:me", store.OriginDirectory, 1, []store.DirectoryEntry{
+		{Network: "linkedin", NativeID: "alice", Name: "Alice Example", Relation: "connection"},
+		{Network: "linkedin", NativeID: "ali", Name: "Ali Example", Relation: "connection"},
+		{Network: "linkedin", NativeID: "bob", Name: "Bob Example", Relation: "connection"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]int64{}
+	for _, name := range []string{"Alice Example", "Ali Example", "Bob Example"} {
+		var idsForName int64
+		if err := c.Store.DB.QueryRow(`SELECT id FROM most_person WHERE display_name = ?`, name).Scan(&idsForName); err != nil {
+			t.Fatal(err)
+		}
+		ids[name] = idsForName
+	}
+	call(t, c, "people.self_mark", map[string]any{"person_ids": []int64{ids["Alice Example"], ids["Ali Example"]}})
+	want := min(ids["Alice Example"], ids["Ali Example"])
+	if id := me(); id == nil || *id != want {
+		t.Fatalf("primary self profile: %v, want %d", id, want)
+	}
+	var prof struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(call(t, c, "profiles.create", map[string]any{"name": "Work"}), &prof); err != nil {
+		t.Fatal(err)
+	}
+	for _, params := range []map[string]any{
+		{"query": "Alice Example"}, {"query": "Ali Example"}, {"query": "example"},
+		{"query": " ME "}, {"query": "you", "profile_id": prof.ID},
+	} {
+		rs := hubSearch(t, c, params)
+		n := 0
+		for _, r := range rs {
+			if r.Person != nil && r.Person.IsSelf {
+				n++
+				if r.Person.ID != want || r.Reason != "Your profile" || len(r.Person.Reach) != 0 {
+					t.Errorf("wrong self result for %v: %+v", params, r)
+				}
+			}
+		}
+		if n != 1 {
+			t.Errorf("want exactly one self result for %v:\n%s", params, describe(rs))
+		}
+	}
+	for _, params := range []map[string]any{
+		{"query": "Alice Example", "types": []string{"media"}},
+		{"query": "Alice Example", "rail": store.HubFilter{Networks: []string{"linkedin"}}},
+		{"query": "me elsewhere"},
+	} {
+		for _, r := range hubSearch(t, c, params) {
+			if r.Person != nil && r.Person.IsSelf {
+				t.Errorf("unexpected self result for %v", params)
+			}
+		}
+	}
+	for _, scope := range []string{"new_conversation", "merge", "directory"} {
+		var res SearchResponse
+		if err := json.Unmarshal(call(t, c, "search.query", map[string]any{"scope": scope, "query": "example"}), &res); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range res.People {
+			if p.IsSelf {
+				t.Errorf("%s search exposed a self profile", scope)
+			}
+		}
+	}
+}
+
 // fakeWord makes a pronounceable made-up word, so the fixture holds no real names.
 func fakeWord(r *rand.Rand) string {
 	cons, vow := "bcdfghklmnprstvz", "aeiou"
