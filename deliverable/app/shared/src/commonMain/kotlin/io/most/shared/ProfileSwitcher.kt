@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
 
 // The rail's profile switcher, the swipe indicator, and the Profile… row menu (views.md "Profiles").
 
-/** A profile's colour; Global and Everything use the theme's text colour. */
+/** A profile's colour; Global and All use the theme's text colour. */
 @Composable
 fun profileColor(p: Profile): Color =
     if (p.color.isBlank()) MaterialTheme.colorScheme.onSurface else labelColor(p.color)
@@ -112,7 +112,7 @@ fun ProfileSwipeIndicator(state: ProfileState, progress: Float) {
     }
 }
 
-/** The switcher list: Global and the custom profiles, then Everything and Edit profiles…. */
+/** The switcher list: Global and the custom profiles, then All and Edit profiles…. */
 @Composable
 private fun ProfileMenu(state: ProfileState, expanded: Boolean, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
@@ -205,7 +205,6 @@ private fun ExpandedProfileSwitcher(state: ProfileState, onSelect: (String) -> U
                         .background(if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                         ProfileGlyph(p, 20, description = null)
-                        if (p.unreadThreads > 0) RailCount(p.unreadThreads, Modifier.align(Alignment.TopEnd))
                     }
                     Text(p.name, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         fontWeight = if (active) FontWeight.SemiBold else null, textAlign = TextAlign.Center)
