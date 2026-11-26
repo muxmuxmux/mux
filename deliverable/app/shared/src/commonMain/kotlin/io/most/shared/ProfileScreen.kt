@@ -360,7 +360,7 @@ fun ProfileScreen(
                                 ProfileCard(section) {
                                     GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile) { onOpenPersonGraph(p.id) }
                                 }
-                                if (ProfileSection.Map !in sections) GraphStoriesStrip(api, stories) { storyAt = it }
+                                if (ProfileSection.Map !in sections) GraphStoriesStrip(api, stories) { storyAt = stories.getOrNull(it)?.key }
                             }
                         }
                     }
