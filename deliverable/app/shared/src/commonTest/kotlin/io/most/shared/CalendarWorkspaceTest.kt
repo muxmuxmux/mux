@@ -43,9 +43,41 @@ class CalendarWorkspaceTest {
         val planning = event("4", 8, 10, "Project planning", "Room A")
         val review = event("5", 9, 11, "Short review")
         val demo = event("6", 12, 13, "Demo")
-        assertEquals(listOf(2, 2, 1), calendarTimed(listOf(planning, review, demo), zone).map { it.columns })
-        assertEquals(listOf(0, 1, 0), calendarTimed(listOf(planning, review, demo), zone).map { it.column })
+        assertEquals(listOf(2, 2, 1), calendarTimed(listOf(planning, review, demo), zone, 28).map { it.columns })
+        assertEquals(listOf(0, 1, 0), calendarTimed(listOf(planning, review, demo), zone, 28).map { it.column })
         assertTrue(calendarMatch(planning, "project room"))
         assertFalse(calendarMatch(review, "project room"))
     }
+
+    @Test
+    fun shortCardsReserveTheirVisibleHeightAndPreserveTheirEventTimes() {
+        fun event(id: String, startMinute: Int, endMinute: Int) =
+            CalendarOccurrence(id, "work", zoneMillis(monday, 10, startMinute, zone),
+                zoneMillis(monday, 10, endMinute, zone), false, id)
+        val fiveMinutes = event("Call", 0, 5)
+        val next = event("Review", 7, 15)
+        val late = CalendarOccurrence("Late", "work", zoneMillis(monday, 23, 58, zone),
+            zoneMillis(monday + 1, 0, 0, zone), false, "Late")
+        val (a, b, c) = calendarTimed(listOf(fiveMinutes, next, late), zone, 32)
+        assertEquals(5, a.end - a.start)
+        assertEquals(32, a.displayEnd - a.start)
+        assertEquals(fiveMinutes, a.event)
+        assertEquals(2, a.columns)
+        assertEquals(2, b.columns)
+        assertTrue(a.column != b.column)
+        assertEquals(1440, c.end)
+        assertEquals(32, c.displayEnd - c.start)
+    }
+
+    @Test
+    fun dateNavigationFollowsTheSelectedPeriod() {
+        assertEquals(monday - 28, calendarNavigationDay(CalendarView.Schedule, monday, -1))
+        assertEquals(monday + 1, calendarNavigationDay(CalendarView.Day, monday, 1))
+        assertEquals(monday - 3, calendarNavigationDay(CalendarView.ThreeDays, monday, -1))
+        assertEquals(monday + 7, calendarNavigationDay(CalendarView.Week, monday, 1))
+        val nextMonth = calendarNavigationDay(CalendarView.Month, monday, 1)
+        assertEquals(4, calendarDateParts(nextMonth).month)
+        assertEquals(1, calendarDateParts(nextMonth).day)
+    }
+
 }
