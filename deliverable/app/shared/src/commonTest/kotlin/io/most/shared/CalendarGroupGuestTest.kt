@@ -42,4 +42,25 @@ class CalendarGroupGuestTest {
             calendarGuestListWithGroups(listOf(typed), listOf(next, reused)))
         assertFalse(next.seats.any { it.needsAddress(organizer) })
     }
+
+    @Test
+    fun decodesScopedCoreResponseWithoutTreatingDirectRoutesAsEmails() {
+        val roster = MostJson.decodeFromString<CalendarLocalRoster>(
+            """
+            {
+              "conversation_id":20,
+              "rooms":[{"conversation_id":20,"label":"Workshop","network":"whatsapp","account_id":"example-account"}],
+              "needs_room_selection":false,
+              "members":[{"key":"seat","name":"Alice","person_id":1,"emails":[],
+                          "routes":[{"conversation_id":30,"label":"Alice","network":"whatsapp"}]}],
+              "unresolved_count":1,
+              "incomplete":true
+            }
+            """.trimIndent(),
+        )
+        val audience = roster.toAudience(organizer)!!
+        assertEquals("example-account", audience.room.accountId)
+        assertEquals(1, audience.unavailable)
+        assertTrue(audience.seats.single().needsAddress(organizer))
+    }
 }
