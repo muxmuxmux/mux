@@ -537,7 +537,10 @@ A world map of where people live.
   settings separately from people, tiles, photos and live positions. Once the core has resolved
   eligible locations, the first people batch favours the opening viewport and further batches fill
   in the rest. Marker packing runs in the background and completed layouts replace one another
-  without clearing the map. Refreshes keep the available layers until replacements arrive. Once
+  without clearing the map. On opening the Map, optional photos start after the first visible
+  contact marker has drawn, or once the people layer has finished with no visible marker. Explicit
+  photo requests can start immediately. Tiles and live positions load independently. Refreshes
+  keep the available layers until replacements arrive. Once
   you pan or zoom, background results leave the camera where you put it. A failed read retries
   after 1, 2 and 4 seconds while the map is open.
 - **Tiles fill in while loading.** While a tile of the current level loads, the nearest wider

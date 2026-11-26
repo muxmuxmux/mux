@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -237,7 +238,7 @@ internal fun positionedPlacePins(places: List<PersonMapPlace>, projection: MapPr
 @Composable
 internal fun PersonMapPins(
     places: List<PersonMapPlace>, camera: GeoCamera, selectedId: String?, onSelect: (PersonMapPlace) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier, onVisiblePinDrawn: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.clipToBounds()) {
@@ -255,7 +256,13 @@ internal fun PersonMapPins(
             val selected = selectedId == place.id
             Box(Modifier.absoluteOffset { IntOffset((point.x - radius).roundToInt(), (point.y - radius).roundToInt()) }
                 .size(target).clickable(onClickLabel = place.label) { onSelect(place) }, contentAlignment = Alignment.Center) {
-                Box(Modifier.size(symbol).clip(CircleShape)
+                val visiblePin = if (onVisiblePinDrawn != null && point.x in 0f..w && point.y in 0f..h) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        onVisiblePinDrawn()
+                    }
+                } else Modifier
+                Box(Modifier.size(symbol).then(visiblePin).clip(CircleShape)
                     .background(if (selected) colors.primary else colors.surface), contentAlignment = Alignment.Center) {
                     Icon(Glyphs.Place, place.label, Modifier.size(symbol * .8f),
                         tint = if (selected) colors.onPrimary else colors.primary)

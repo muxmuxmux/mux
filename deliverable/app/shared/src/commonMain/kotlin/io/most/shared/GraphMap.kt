@@ -196,6 +196,7 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
     showProgress: Boolean = false, layersLoading: Boolean = false,
     onBlank: () -> Unit = {}, focusedPhotos: Boolean = false, selectedPhotoKeys: Set<String> = emptySet(),
     placePins: List<PersonMapPlace> = emptyList(), allowExactAddresses: Boolean = true,
+    peopleReadPending: Boolean = false, onContactPass: ((Boolean, Boolean) -> Unit)? = null,
 ) {
     val services = rememberDeviceServices()
     val faces = remember(api) { mutableStateMapOf<String, ImageBitmap?>() }
@@ -421,15 +422,25 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
                         outlineWidth = (if (selected) 2.5f else if (focusedPhotos) 1.5f else 1f) * density.density)
                 }
                 MapLayer.People -> {
+                    var visibleContact = false
                     fun drawPerson(i: Int, opacity: Float) {
                         val marker = people[i]
-                        drawMapPerson(marker, personAt(i), face * scaleOf(marker.person), faces[marker.person.avatar], initials,
+                        val position = personAt(i)
+                        val diameter = face * scaleOf(marker.person)
+                        drawMapPerson(marker, position, diameter, faces[marker.person.avatar], initials,
                             density, measurer, accent, onSurface, opacity)
+                        val radius = diameter / 2
+                        if (onContactPass != null && !visibleContact && position.x in -radius..(size.width + radius) &&
+                            position.y in -radius..(size.height + radius)) visibleContact = true
                     }
                     for (i in people.indices) if (matchingPeople == null || people[i].person.id !in matchingPeople) {
                         drawPerson(i, if (matchingPeople == null) 1f else .23f)
                     }
                     if (matchingPeople != null) for (i in people.indices) if (people[i].person.id in matchingPeople) drawPerson(i, 1f)
+                    if (onContactPass != null) {
+                        val exactPackingPending = exact && data.people.isNotEmpty() && exactPacking?.source != data.people
+                        onContactPass(visibleContact, peopleReadPending || packingPeople || exactPackingPending)
+                    }
                 }
                 MapLayer.Live -> {}
             }
@@ -536,6 +547,15 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     val storedPhotos = mapPhotosOn(photosChoice, data?.photosOn ?: false)
     val photosLayer = if (selectedPerson > 0) focusedPhotoChoice ?: ((focused?.photoTotal ?: 0) > 0) else storedPhotos
     val effectivePhotoPerson = selectedPerson.takeIf { it > 0 } ?: photoFilter
+    val initialPhotos = remember { InitialMapPhotos() }
+    var contactFramePassed by remember { mutableStateOf(false) }
+    LaunchedEffect(initialPhotos) {
+        initialPhotos.awaitContactFrame { withFrameNanos { } }
+        contactFramePassed = true
+    }
+    val photosRequestedDirectly = photosOn ||
+        if (selectedPerson > 0) focusedPhotoChoice == true else photosChoice == true
+    val startPhotos = photosLayer && (photosRequestedDirectly || contactFramePassed)
     var searchMatches by remember { mutableStateOf<List<MapPersonMatch>>(emptyList()) }
     var searchPlace by remember { mutableStateOf<GraphMapPlace?>(null) }
     var loadedQuery by remember { mutableStateOf("") }
@@ -570,7 +590,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     var photosLoading by remember { mutableStateOf(false) }
     var photosError by remember { mutableStateOf<String?>(null) }
     var loadedPerson by remember { mutableStateOf<Long?>(null) }
-    val photoQuery = camera?.takeIf { viewportStarted && graphAvailable && photosLayer && mapSize.width > 0 }?.let { c ->
+    val photoQuery = camera?.takeIf { viewportStarted && graphAvailable && startPhotos && mapSize.width > 0 }?.let { c ->
         photoCellQuery(c, with(LocalDensity.current) { 256.dp.toPx().toDouble() }, mapSize.width.toDouble(), mapSize.height.toDouble(),
             effectivePhotoPerson)
     }
@@ -935,7 +955,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                 selectPerson(p.id, if (p.id.toString() in loaded?.people.orEmpty()) homeMarkerCard(p, exactShown)
                                     else MapPersonCard(p.id, p.name, p.avatar, "", MapsTarget()))
                             },
-                            photos = if (!photosLayer || shareState.framing) emptyList()
+                            photos = if (!startPhotos || shareState.framing) emptyList()
                                 else if (loadedPerson == effectivePhotoPerson) mapPhotos else previewPhotos,
                             cachedTilesOnly = camera == null && contactCamera != null,
                             showProgress = !shareState.framing,
@@ -946,12 +966,17 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                             focusedPhotos = !shareState.framing && selectedPerson > 0,
                             selectedPhotoKeys = photoSelection?.keys.orEmpty(),
                             placePins = if (shareState.framing) emptyList() else focused?.markerPlaces.orEmpty(),
-                            allowExactAddresses = showExact)
+                            allowExactAddresses = showExact,
+                            peopleReadPending = opening,
+                            onContactPass = if (contactFramePassed || shareState.framing) null else initialPhotos::reportContactPass)
                     }
                     if (!shareState.framing) focused?.let { focus ->
                         PersonMapPins(focus.markerPlaces, cam, placeSelection?.id,
                             onSelect = { selectDetail(MapCardSelection.Place(it.id)) },
-                            modifier = Modifier.matchParentSize())
+                            modifier = Modifier.matchParentSize(),
+                            onVisiblePinDrawn = if (contactFramePassed) null else {
+                                { initialPhotos.reportContactPass(visibleContact = true, peoplePending = false) }
+                            })
                     }
                     val loading = opening || refreshing || focusLoading
                     if (peopleError && !loading) Text("Couldn't load all people", color = MaterialTheme.colorScheme.error,
@@ -960,7 +985,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                     // No place on the phone's photos yet: ask for where they were taken.
                     val gpStatus by GPhotosState.status.collectAsState()
                     val locAccess by GPhotosHook.locationAccess.collectAsState()
-                    if (photosLayer && !shareState.framing && GPhotosHook.requestLocation != null &&
+                    if (startPhotos && !shareState.framing && GPhotosHook.requestLocation != null &&
                         needsPhotoLocation(gpStatus?.device ?: GPhotosDeviceStats(), locAccess)) {
                         Row(Modifier.align(Alignment.TopCenter).padding(top = 56.dp, start = 12.dp, end = 12.dp)
                             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp),

@@ -1,5 +1,6 @@
 package io.most.shared
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -71,4 +72,18 @@ internal suspend fun readWorldMarkers(
         }
     }
     return false
+}
+
+/** A draw signal shared by the world markers and the focused contact's place pins. */
+internal class InitialMapPhotos {
+    private val contactPass = CompletableDeferred<Unit>()
+
+    fun reportContactPass(visibleContact: Boolean, peoplePending: Boolean) {
+        if (visibleContact || !peoplePending) contactPass.complete(Unit)
+    }
+
+    suspend fun awaitContactFrame(nextFrame: suspend () -> Unit) {
+        contactPass.await()
+        nextFrame()
+    }
 }
