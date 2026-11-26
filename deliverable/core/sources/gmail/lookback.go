@@ -47,7 +47,10 @@ type LookbackResult struct {
 // matches it does not have yet. It is resumable: messages already stored are skipped before their
 // bodies are fetched, so a lookback cut short simply runs again.
 func (a *Account) Lookback(ctx context.Context, days, limit int) (*LookbackResult, error) {
-	c, err := dialIMAP(a.opts.IMAPAddr, a.opts.Plain)
+	if a.opts.Provider.Network == POP3Network {
+		return nil, ErrUnsupported
+	}
+	c, err := dialAccountIMAP(ctx, a.opts)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +108,7 @@ func (a *Account) Lookback(ctx context.Context, days, limit int) (*LookbackResul
 		if hasFlag(m.flags, imap.DraftFlag) || hasFlag(m.labels, `\Draft`) {
 			continue
 		}
-		if it, err := st.ItemByNativeID(ctx, a.itemNativeID(m.messageID, m.msgid)); err == nil && it != nil {
+		if it, err := st.ItemByNativeID(ctx, a.incomingNativeID(m, m.messageID, mb.UidValidity)); err == nil && it != nil {
 			res.Known++
 			continue
 		}

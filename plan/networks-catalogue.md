@@ -114,7 +114,7 @@ Legend:
 | Google Calendar API | calendar | **deferred** | Calendar API | Google OAuth | Same reason; the phone calendar covers synced accounts |
 | Zoom | meetings | **on hold** ([zoom.md](zoom.md)) | Zoom REST | user's own OAuth app | Join already works through meeting links |
 | iMessage | chat | Planned (P2, macOS only) | helper beeper/platform-imessage (Swift, MIT) | the user's Mac | Full Disk Access + Accessibility |
-| Generic IMAP, POP3 | email | Planned (P2) | go-lib (same code as Gmail) | password / app password | Threads from References |
+| [Generic IMAP, POP3](../email.md#generic-imap-and-pop3) | email | Built (receive only) | native IMAP / POP3 over TLS | password or app password | Provider-specific archives may exist. There is no uniform export through either mail protocol. |
 | macOS contacts and calendar | contacts, calendar | Planned (P2) | helper CNContactStore, EventKit | permission | |
 | Google Voice | chat | Planned (P3) | bv2 mautrix-gvoice | cookies | Sending shells out to Electron for signatures |
 | Google Chat | chat | **Built (P1)** | Deniel9204/mautrix-googlechat, a community Go bridgev2 port (pre-alpha, AGPL) | cookies | Built at the user's request; cookies only in the secret store ([chat-networks.md](../chat-networks.md#google-chat-p1)) |

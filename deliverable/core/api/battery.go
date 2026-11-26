@@ -580,7 +580,7 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 		out = append(out, f)
 	}
 	{
-		n := byNetwork["gmail"] + byNetwork["outlook"] + byNetwork["imap"]
+		n := byNetwork["gmail"] + byNetwork["outlook"] + byNetwork["imap"] + byNetwork["pop3"]
 		f := BatteryFeature{ID: "email", Title: "Email", On: n > 0, Link: "accounts"}
 		if f.On {
 			f.State, f.Cadence = strconv.Itoa(n)+" account(s) on IMAP IDLE", "Checked at each connection check"

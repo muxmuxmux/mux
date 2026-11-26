@@ -187,7 +187,11 @@ fun MessageInfoDialog(item: Item, onDismiss: () -> Unit, extra: @Composable () -
                 Text("${if (item.fromMe) "Sent" else "Received"} ${exactTime(item.ts)}")
                 Text("Status: $status")
                 if (!item.fromMe && item.senderName.isNotBlank()) Text("From: ${item.senderName}")
-                Text("On: ${networkLabel(item.accountId.substringBefore(':'))} · ${item.accountId.substringAfter(':')}")
+                val network = item.accountId.substringBefore(':')
+                val account = if (network in ReceiveOnlyEmailNetworks) {
+                    LocalAccounts.current.firstOrNull { it.id == item.accountId }?.remoteName.orEmpty()
+                } else item.accountId.substringAfter(':')
+                Text("On: ${networkLabel(network)}" + if (account.isBlank()) "" else " · $account")
                 if (item.edited) Text("Edited")
                 extra()
             }

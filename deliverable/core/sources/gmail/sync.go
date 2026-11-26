@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -123,6 +124,22 @@ func (a *Account) itemNativeID(messageID, gmMsgID string) string {
 	return a.opts.AccountID + "/msg/" + messageID
 }
 
+func (a *Account) incomingNativeID(m *meta, messageID string, validity uint32) string {
+	switch a.opts.Provider.Network {
+	case POP3Network:
+		return a.opts.AccountID + "/msg/" + m.msgid
+	case IMAPNetwork:
+		if messageID == "" {
+			folder := "inbox"
+			if m.sentCopy {
+				folder = "sent"
+			}
+			return fmt.Sprintf("%s/msg/imap-%s-%d-%d", a.opts.AccountID, folder, validity, m.uid)
+		}
+	}
+	return a.itemNativeID(messageID, m.msgid)
+}
+
 func rawString(v interface{}) string {
 	switch v := v.(type) {
 	case nil:
@@ -230,14 +247,24 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 	}
 	last, _ := strconv.ParseUint(lastRaw, 10, 32)
 	if validity != strconv.FormatUint(uint64(mb.UidValidity), 10) {
+		if a.opts.Provider.Network == IMAPNetwork && mb.UidValidity == 0 {
+			return errors.New("the IMAP server did not provide UIDVALIDITY")
+		}
 		// The server renumbered the mailbox: start over; messages already stored are matched by
 		// Message-ID and only get their new UIDs.
 		last = 0
+		if err = st.SetSourceState(ctx, a.opts.AccountID, "last_uid", ""); err != nil {
+			return err
+		}
 		if err = st.SetSourceState(ctx, a.opts.AccountID, "uidvalidity", strconv.FormatUint(uint64(mb.UidValidity), 10)); err != nil {
 			return err
 		}
+		lastRaw = ""
 	}
 	initial := last == 0
+	if a.opts.Provider.Network == IMAPNetwork {
+		initial = lastRaw == ""
+	}
 	var metas []*meta
 	if initial {
 		if mb.Messages > 0 {
@@ -251,7 +278,7 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 				return err
 			}
 		}
-	} else {
+	} else if mb.Messages > 0 || a.opts.Provider.Network != IMAPNetwork {
 		set := new(imap.SeqSet)
 		set.AddRange(uint32(last)+1, 0)
 		if metas, err = fetchMeta(c, a.metaFetch(inboxLabel), true, set); err != nil {
@@ -279,7 +306,7 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 			return err
 		}
 	}
-	if maxUID > uint32(last) {
+	if maxUID > uint32(last) || (initial && a.opts.Provider.Network == IMAPNetwork) {
 		if err = st.SetSourceState(ctx, a.opts.AccountID, "last_uid", strconv.FormatUint(uint64(maxUID), 10)); err != nil {
 			return err
 		}
@@ -424,7 +451,7 @@ func (a *Account) refreshRecentFlags(ctx context.Context, c *client.Client, vali
 func (a *Account) applyFlags(ctx context.Context, ms []*meta, validity uint32, touched map[int64]bool) error {
 	st := a.opts.Store
 	for _, m := range ms {
-		it, err := st.ItemByNativeID(ctx, a.itemNativeID(m.messageID, m.msgid))
+		it, err := st.ItemByNativeID(ctx, a.incomingNativeID(m, m.messageID, validity))
 		if err != nil {
 			return err
 		} else if it == nil || it.AccountID != a.opts.AccountID {
@@ -482,7 +509,7 @@ func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, in
 	var small, large []*meta
 	var known []*meta
 	for _, m := range ms {
-		it, err := st.ItemByNativeID(ctx, a.itemNativeID(m.messageID, m.msgid))
+		it, err := st.ItemByNativeID(ctx, a.incomingNativeID(m, m.messageID, validity))
 		if err != nil {
 			return err
 		}
@@ -552,6 +579,9 @@ func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, in
 			for _, b := range bodies {
 				convID, err := a.storeMessage(ctx, b.m, b.raw, b.truncated, initial, validity)
 				if err != nil {
+					if a.opts.Provider.Network == IMAPNetwork {
+						return err
+					}
 					a.log.Warn().Err(err).Uint32("uid", b.m.uid).Msg("Failed to store an email")
 					continue
 				}
@@ -567,7 +597,7 @@ func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, in
 func (a *Account) applyKnown(ctx context.Context, ms []*meta, validity uint32, touched map[int64]bool) error {
 	st := a.opts.Store
 	for _, m := range ms {
-		it, err := st.ItemByNativeID(ctx, a.itemNativeID(m.messageID, m.msgid))
+		it, err := st.ItemByNativeID(ctx, a.incomingNativeID(m, m.messageID, validity))
 		if err != nil || it == nil {
 			continue
 		}
@@ -686,8 +716,16 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 	if !gm {
 		thrid = threadKey(parsed.References, parsed.InReplyTo, parsed.MessageID)
 	}
+	if IsReceiveOnlyNetwork(a.opts.Provider.Network) && len(parsed.References) == 0 && parsed.InReplyTo == "" {
+		if fallback := subjectThreadKey(parsed); fallback != "" {
+			thrid = fallback
+		}
+	}
 	if thrid == "" {
 		thrid = "msg-" + m.msgid
+		if a.opts.Provider.Network == IMAPNetwork {
+			thrid = fmt.Sprintf("imap-%t-%d-%d", m.sentCopy, validity, m.uid)
+		}
 	}
 	var convID int64
 	created := false
@@ -702,6 +740,7 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 		}
 	}
 	uid := m.uid
+	nativeID := a.incomingNativeID(m, parsed.MessageID, validity)
 	if m.sentCopy {
 		uid, validity = 0, 0
 	}
@@ -780,7 +819,7 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 	}
 	it := &store.Item{
 		AccountID: a.opts.AccountID, ConversationID: convID, Kind: "email",
-		NativeID: a.itemNativeID(parsed.MessageID, m.msgid), FromMe: fromMe, TS: ts.UnixMilli(),
+		NativeID: nativeID, FromMe: fromMe, TS: ts.UnixMilli(),
 		Summary: summary, Payload: payload, BlobRef: blobRef,
 	}
 	if senderID != 0 {

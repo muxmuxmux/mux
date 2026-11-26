@@ -821,7 +821,12 @@ object Notifications {
                 if (emailText != null) emailIcon?.let { setLargeIcon(it.toIcon(context)) }
                 else if (isGroup && convIcon != null) setLargeIcon(convIcon.toIcon(context))
             }
-            .apply { if (blast == null) { addAction(reply); addAction(markRead) } }
+            .apply {
+                if (blast == null) {
+                    if (conv.network !in io.most.shared.ReceiveOnlyEmailNetworks) addAction(reply)
+                    addAction(markRead)
+                }
+            }
             .build()
         try {
             NotificationManagerCompat.from(context).notify(notificationId(conversationId), n)

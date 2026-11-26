@@ -15,7 +15,7 @@ import (
 // IsEmail reports an email: an email network, or a message with a subject.
 func IsEmail(in Input) bool {
 	switch in.Network {
-	case "gmail", "outlook", "email", "imap":
+	case "gmail", "outlook", "email", "imap", "pop3":
 		return true
 	}
 	return in.Subject != ""

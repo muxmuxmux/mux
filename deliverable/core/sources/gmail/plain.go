@@ -19,6 +19,16 @@ func (a *Account) referredConversation(ctx context.Context, ids []string) int64 
 		if ids[i] == "" {
 			continue
 		}
+		if a.opts.Provider.Network == POP3Network {
+			var convID int64
+			err := a.opts.Store.DB.QueryRowContext(ctx, `SELECT conversation_id FROM most_item
+        WHERE account_id = ? AND kind = 'email' AND json_extract(payload, '$.message_id') = ?
+        ORDER BY id DESC LIMIT 1`, a.ID(), ids[i]).Scan(&convID)
+			if err == nil {
+				return convID
+			}
+			continue
+		}
 		it, err := a.opts.Store.ItemByNativeID(ctx, a.itemNativeID(ids[i], ""))
 		if err == nil && it != nil && it.AccountID == a.opts.AccountID && it.Kind == "email" {
 			return it.ConversationID
@@ -91,13 +101,13 @@ func (a *Account) syncSent(ctx context.Context, c *client.Client, boxes mailboxe
 		}
 		m.sentCopy = true
 		m.msgid = "sent-uid" + strconv.FormatUint(uint64(m.uid), 10)
-		it, err := st.ItemByNativeID(ctx, a.itemNativeID(m.messageID, m.msgid))
+		it, err := st.ItemByNativeID(ctx, a.incomingNativeID(m, m.messageID, mb.UidValidity))
 		if err != nil {
 			return err
 		}
 		if it != nil {
 			// Already stored: a reply sent from most, or a message to oneself.
-			if err = a.applyKnown(ctx, []*meta{m}, 0, touched); err != nil {
+			if err = a.applyKnown(ctx, []*meta{m}, mb.UidValidity, touched); err != nil {
 				return err
 			}
 			continue

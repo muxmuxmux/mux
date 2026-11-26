@@ -73,7 +73,7 @@ object NotificationIcons {
         "irc" -> R.drawable.ic_net_irc
         "gmail" -> R.drawable.ic_net_gmail
         "outlook" -> R.drawable.ic_net_outlook
-        "email", "imap" -> R.drawable.ic_net_mail
+        "email", "imap", "pop3" -> R.drawable.ic_net_mail
         "androidcontacts", "maccontacts" -> R.drawable.ic_net_contacts
         "marketplace" -> R.drawable.ic_net_marketplace
         "androidcalllog" -> R.drawable.ic_net_phone

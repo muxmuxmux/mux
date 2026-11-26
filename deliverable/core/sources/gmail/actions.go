@@ -93,7 +93,7 @@ func (a *Account) Action(ctx context.Context, convID, itemID int64, action, labe
 	thread := itemID == 0
 	pick := all
 	gm := a.opts.Provider.GmailExtensions
-	if !gm && !slices.Contains(OutlookActions, action) {
+	if !slices.Contains(a.Actions(), action) {
 		// Outlook has folders, not labels, and only the Inbox is followed (email.md, Outlook).
 		return fmt.Errorf("%s: %w", action, ErrUnsupported)
 	}

@@ -179,6 +179,7 @@ func (c *Core) startSources() {
 		c.startGmail(acc.ID, acc.LoginID, auth)
 	}
 	c.startOutlookAccounts()
+	c.startGenericMailAccounts()
 	c.startGitHubAccounts()
 	c.startBitchat()
 	c.startLocalSend()
@@ -197,7 +198,7 @@ func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Op
 
 // isEmailNetwork reports whether network is one the email source runs (email.md): Gmail or Outlook.
 func isEmailNetwork(network string) bool {
-	return network == gmail.Network || network == outlook.Network
+	return network == gmail.Network || network == outlook.Network || gmail.IsReceiveOnlyNetwork(network)
 }
 
 // startGmail (re)starts one Gmail account's connection.
@@ -356,6 +357,11 @@ func (c *Core) nativeLogin(networkID, flowID string) (bridgev2.LoginProcess, boo
 			return nil, true, fmt.Errorf("unknown Outlook login %q", flowID)
 		}
 		return &outlookLogin{c: c}, true, nil
+	case gmail.IMAPNetwork, gmail.POP3Network:
+		if flowID != "" && flowID != incomingMailFlow {
+			return nil, true, errors.New("unknown incoming mail login")
+		}
+		return &genericMailLogin{c: c, network: networkID}, true, nil
 	case github.Network:
 		switch flowID {
 		case "", "token", "device":

@@ -235,7 +235,8 @@ data class DesktopPages(
 data class SearchHit(val kind: String, val ref: Long, val text: String = "", val snippet: String = "", val item: Item? = null)
 
 /** The networks the email source runs (email.md): Gmail and Outlook. */
-val EmailNetworks = setOf("gmail", "outlook")
+val ReceiveOnlyEmailNetworks = setOf("imap", "pop3")
+val EmailNetworks = setOf("gmail", "outlook") + ReceiveOnlyEmailNetworks
 
 /** The email network of an account ID ("outlook:…" or "gmail:…"), Gmail when it names neither. */
 fun emailNetworkOf(accountId: String): String = accountId.substringBefore(':').takeIf { it in EmailNetworks } ?: "gmail"

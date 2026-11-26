@@ -43,7 +43,7 @@ suspend fun Api.emailLabels(conversationId: Long): EmailLabels =
 @Composable
 fun EmailThreadMenu(api: Api, conv: Conversation?, onLeave: () -> Unit, extra: @Composable ((dismiss: () -> Unit) -> Unit)? = null) {
     if (conv == null || conv.kind != "email_thread") return
-    EmailActionsMenu(api, conv.id, itemId = 0, starred = false, archived = conv.archived, labelsOfTarget = emptyList(), onLeave = onLeave, extra = extra)
+    EmailActionsMenu(api, conv.id, itemId = 0, starred = false, archived = conv.archived, labelsOfTarget = emptyList(), onLeave = onLeave, receiveOnly = conv.network in ReceiveOnlyEmailNetworks, extra = extra)
 }
 
 /**
@@ -90,6 +90,7 @@ fun EmailActionsMenu(
     /** Lets the caller open the menu, for example on long-press. */
     openState: androidx.compose.runtime.MutableState<Boolean>? = null,
     modifier: Modifier = Modifier,
+    receiveOnly: Boolean = false,
     /** More items for the message or thread (views.md "Message actions" and "Open in app"). */
     extra: @Composable ((dismiss: () -> Unit) -> Unit)? = null,
 ) {
@@ -126,13 +127,14 @@ fun EmailActionsMenu(
         if (thread) MoreIconButton({ open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val what = if (thread) "thread" else "message"
-            if (onReply != null) {
+            if (onReply != null && !receiveOnly) {
                 DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply") }, onClick = { open = false; onReply(false) })
                 DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ReplyAll), text = { Text("Reply all") }, onClick = { open = false; onReply(true) })
             }
             if (!thread) extra?.invoke { open = false }
             val hasUserLabels = labelsOfTarget.any { !it.startsWith("\\") }
-            for (entry in emailMenuEntries(offered, thread, starred, archived, hasUserLabels)) {
+            val actions = if (receiveOnly) CommonEmailActions.filter { it in setOf("read", "unread", "star", "unstar") } else offered
+            for (entry in emailMenuEntries(actions, thread, starred, archived, hasUserLabels)) {
                 when (entry) {
                     "inbox" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Inbox), text = { Text("Move to Inbox") }, onClick = { run("inbox") })
                     "archive" -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Archive), text = { Text("Archive") }, onClick = { run("archive") })

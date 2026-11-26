@@ -598,9 +598,23 @@ the count, and the grouping under the profile's summary.
   Up to the last 7 emails show.
 - A reply sent from the notification, or why it failed, shows as the user's own message.
 
-## Generic IMAP and POP3 (P2)
+## Generic IMAP and POP3
 
-- Generic IMAP and POP3 reuse the same email code as Gmail and Outlook.
-- Threads come from `References` and `In-Reply-To`, falling back to the normalized subject plus the
-  participants.
-- POP3 polls, and keeps read state locally.
+- In **Accounts → IMAP** or **Accounts → POP3**, add the email address, incoming server host,
+  password or app password, and an optional username if it differs from the email address.
+  The port can be changed and defaults to 993 for IMAP or 995 for POP3. Sign-in verifies the
+  server and its TLS certificate before saving the credential in the encrypted store.
+- These accounts receive mail. They offer no compose, reply, or broadcast route. They never
+  move or delete mail on the server. Removing an account removes its local copy and sign-in.
+- IMAP follows Inbox by UID and UIDVALIDITY and reads the discovered Sent mailbox, if present.
+  It uses IDLE where available and reconnects or polls when needed. Marking read or starred
+  synchronizes those IMAP flags where the mailbox permits. A message already kept locally
+  stays available when it disappears from Inbox.
+- POP3 polls every five minutes and on wake. It requires UIDL to distinguish messages across
+  sessions, keeps read and star state on this device, and leaves every message on the server.
+  An initial sync brings in the newest 200 Inbox messages without arrival notifications.
+- Both share the local email timeline, search, authentication metadata, attachment protection,
+  one-time code detection and on-device signature reading. Threads prefer References and
+  In-Reply-To and can fall back to the normalized subject and participants. IMAP can fetch
+  an Inbox attachment on demand. POP3 can open attachments in the locally cached raw message.
+  Large messages can show a partial preview within the download limit.

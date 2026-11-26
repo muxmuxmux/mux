@@ -5,6 +5,7 @@ package gmailtest
 import (
 	"bufio"
 	"bytes"
+	"crypto/tls"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -111,6 +112,29 @@ func New(t *testing.T, user, pass string) *IMAP {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return newIMAP(t, ln, user, pass)
+}
+
+func NewTLS(t *testing.T, user, pass string, config *tls.Config) *IMAP {
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newIMAP(t, ln, user, pass)
+}
+
+func (f *IMAP) RenumberInbox(validity uint32, firstUID uint32) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.validity = validity
+	f.nextUID = firstUID
+	for _, m := range f.msgs {
+		m.UID = f.nextUID
+		f.nextUID++
+	}
+}
+
+func newIMAP(t *testing.T, ln net.Listener, user, pass string) *IMAP {
 	f := &IMAP{t: t, ln: ln, user: user, pass: pass, nextUID: 100, validity: 7, conns: map[*fakeConn]bool{},
 		Idling: make(chan struct{}, 16)}
 	go f.serve()
