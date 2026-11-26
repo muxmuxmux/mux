@@ -62,6 +62,17 @@ class MapMarkersTest {
     }
 
     @Test
+    fun combinedMarkerKeepsTheFaceAndPhotoBadgeTappable() {
+        val person = MapMarkerItem("person", Offset.Zero, GraphMapCluster("person", people = listOf(1)))
+        val photo = MapMarkerItem("photo", Offset.Zero, photo = GPhotosMapCell(count = 10,
+            previews = listOf("content://media/a", "content://media/b", "content://media/c")))
+        val marker = MapMarkerVisual(MapMarkerGroup(listOf(person, photo)), close = true, thumb = 26f, density = 1f)
+        assertEquals(0, marker.faceAt(Offset.Zero))
+        assertFalse(marker.photoHit(Offset.Zero))
+        assertTrue(marker.photoHit(marker.photoOffset))
+    }
+
+    @Test
     fun localPreviewsAreDistinctAndBoundedWhileTheGroupKeepsItsCount() {
         val first = GPhotosMapCell(uri = "content://media/a", count = 5, previews = listOf("content://media/a", "content://media/b"))
         val more = GPhotosMapCell(count = 4, previews = listOf("content://media/b", "", "content://media/c", "content://media/d"))

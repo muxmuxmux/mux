@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 /** One drawable group. All members stay in the group, even when only a few faces fit in its preview. */
-internal class MapMarkerVisual(val group: MapMarkerGroup, close: Boolean, thumb: Float, val density: Float) {
+internal class MapMarkerVisual(val group: MapMarkerGroup, private val close: Boolean, thumb: Float, val density: Float) {
     val people = group.people
     private val peopleLimit = if (close) 3 else 12
     val visiblePeople = people?.people.orEmpty().take(peopleLimit)
@@ -34,15 +34,18 @@ internal class MapMarkerVisual(val group: MapMarkerGroup, close: Boolean, thumb:
     val tail = if (pin) 7f * density else 0f
     val photoUris = mapPhotoPreviews(group.photos)
     val photoSize = if (people == null) thumb else 0.78f * thumb
-    val photoOffset = Offset(radius * 0.87f, radius * 0.81f)
+    val photoOffset = if (people == null) Offset.Zero else
+        Offset(radius * 0.87f + photoSize * 0.15f, radius * 0.81f + photoSize * 0.15f)
     private val photoRadius = photoSize * (0.65f + (photoUris.size - 1).coerceAtLeast(0) * 0.21f)
     val countOffset = Offset(radius * 0.70f, -radius * 0.73f)
     val body = MapMarkerBody(group.key, if (pin) group.anchor - Offset(0f, radius + tail) else group.anchor,
         maxOf(radius, if (group.photoCount > 0) photoOffset.getDistance() + photoRadius else 0f),
         weight = if (people == null) 1f else 1.5f)
 
+    fun faceAt(local: Offset): Int = if (close) blobFaceAt(faceLayout, face, local.x, local.y) else -1
+
     fun photoHit(local: Offset): Boolean = group.photoCount > 0 &&
-        (local - photoOffset).getDistance() <= photoRadius + 6f * density
+        (local - photoOffset).getDistance() <= photoRadius + 6f * density && faceAt(local) < 0
 
     fun countHit(local: Offset): Boolean = (people?.people?.size ?: 0) > 1 &&
         (local - countOffset).getDistance() <= 12f * density

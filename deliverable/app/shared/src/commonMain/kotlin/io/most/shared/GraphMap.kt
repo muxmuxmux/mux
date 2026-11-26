@@ -342,7 +342,7 @@ fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (G
                 val hitCount = m.countHit(local)
                 if (m.photoHit(local)) { onCombined(people, m.group.photos); return@tap }
                 if (!hitCount && local.getDistance() > m.radius + 8f * density.density) continue
-                val face = if (z >= PersonZoom && !hitCount) blobFaceAt(m.faceLayout, m.face, local.x, local.y) else -1
+                val face = if (hitCount) -1 else m.faceAt(local)
                 when {
                     face >= 0 -> onPerson(m.visiblePeople[face])
                     m.group.photoCount > 0 -> onCombined(people, m.group.photos)
