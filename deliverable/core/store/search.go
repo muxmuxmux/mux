@@ -13,7 +13,9 @@ import (
 // Content types a hub search can be narrowed to (views.md "Search and filters").
 const (
 	TypeMessage  = "message"
-	TypeMedia    = "media"
+	TypeMedia    = "media" // Compatibility filter for clients that request both.
+	TypePhoto    = "photo"
+	TypeVideo    = "video"
 	TypeFile     = "file"
 	TypeAudio    = "audio"
 	TypeLocation = "location"
@@ -23,7 +25,7 @@ const (
 )
 
 // ContentTypes are the types the hub's type chips offer.
-var ContentTypes = []string{TypeMedia, TypeFile, TypeAudio, TypeLocation, TypeLink, TypeEvent, TypeCall}
+var ContentTypes = []string{TypePhoto, TypeVideo, TypeFile, TypeAudio, TypeLocation, TypeLink, TypeEvent, TypeCall}
 
 // msgTypeSQL is a message item's Matrix msgtype, NULL for anything else.
 const msgTypeSQL = `(CASE WHEN it.kind = 'message' AND json_valid(it.payload) THEN json_extract(it.payload, '$.msgtype') END)`
@@ -32,7 +34,8 @@ const msgTypeSQL = `(CASE WHEN it.kind = 'message' AND json_valid(it.payload) TH
 const ContentTypeSQL = `(CASE
 	WHEN it.kind = 'call' THEN 'call'
 	WHEN it.kind = 'event' THEN 'event'
-	WHEN ` + msgTypeSQL + ` IN ('m.image', 'm.video') THEN 'media'
+	WHEN ` + msgTypeSQL + ` = 'm.image' THEN 'photo'
+	WHEN ` + msgTypeSQL + ` = 'm.video' THEN 'video'
 	WHEN ` + msgTypeSQL + ` = 'm.audio' THEN 'audio'
 	WHEN ` + msgTypeSQL + ` = 'm.location' THEN 'location'
 	WHEN ` + msgTypeSQL + ` = 'm.file' THEN 'file'
@@ -46,7 +49,7 @@ type ItemHit struct {
 	ConversationID int64
 	TS             int64
 	Kind           string
-	// Type is the content type (TypeMessage, TypeMedia…).
+	// Type is the content type (TypeMessage, TypePhoto…).
 	Type string
 	// Text is the matched text: the summary, or the transcript when Transcript is set.
 	Text       string
@@ -74,10 +77,11 @@ type ItemSearch struct {
 // newest ones, without duplicates. Calendar events that have not surfaced are left out.
 func (s *Store) SearchItems(ctx context.Context, q ItemSearch) ([]*ItemHit, error) {
 	match := s.ftsMatch(q.Query)
+	q.Types = expandSearchTypes(q.Types)
 	if match == "" && len(q.Types) == 0 {
 		return []*ItemHit{}, nil
 	}
-	where := []string{EventSurfacedSQL, `c.kind <> 'story_feed'`}
+	where := []string{EventSurfacedSQL, searchableItemSQL, `c.kind <> 'story_feed'`}
 	args := []any{now()}
 	if len(q.Types) > 0 {
 		where = append(where, ContentTypeSQL+` IN (`+placeholders(len(q.Types))+`)`)
@@ -246,4 +250,22 @@ func (s *Store) PersonNames(ctx context.Context) ([]PersonName, error) {
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// searchableItemSQL guards both indexed and filter-only searches.
+const searchableItemSQL = `it.relation_type = '' AND NOT EXISTS (SELECT 1 FROM most_item d
+	WHERE d.conversation_id = it.conversation_id AND d.relates_to = it.native_id
+	AND d.relates_to <> '' AND d.relation_type = 'redaction'
+	AND d.send_status IN ('', 'sent', 'delivered', 'read'))`
+
+func expandSearchTypes(types []string) []string {
+	var expanded []string
+	for _, t := range types {
+		if t == TypeMedia {
+			expanded = append(expanded, TypePhoto, TypeVideo)
+		} else {
+			expanded = append(expanded, t)
+		}
+	}
+	return expanded
 }

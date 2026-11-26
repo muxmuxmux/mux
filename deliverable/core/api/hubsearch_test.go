@@ -87,6 +87,7 @@ func TestHubSearchRanked(t *testing.T) {
 	}
 	dm := dmOf(t, c, "nadja")
 	addItem(t, c, dm, "$photo", "message", "Photo: the lake", map[string]any{"msgtype": "m.image", "body": "lake.jpg", "filename": "lake.jpg"}, 2*time.Hour)
+	addItem(t, c, dm, "$video", "message", "Video: the lake", map[string]any{"msgtype": "m.video"}, 150*time.Minute)
 	addItem(t, c, dm, "$file", "message", "File: lake-plan.pdf", map[string]any{"msgtype": "m.file", "body": "lake-plan.pdf"}, 3*time.Hour)
 	addItem(t, c, dm, "$link", "message", "the lake https://example.com/lake", map[string]any{"msgtype": "m.text"}, 4*time.Hour)
 	addItem(t, c, dm, "$loc", "message", "Location: Lake shore", map[string]any{"msgtype": "m.location"}, 5*time.Hour)
@@ -117,13 +118,18 @@ func TestHubSearchRanked(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"media", "file", "link", "location"} {
+	for _, want := range []string{"photo", "video", "file", "link", "location"} {
 		if !types[want] {
 			t.Errorf("lake has no %s result:\n%s", want, describe(rs))
 		}
 	}
-	if rs := hubSearch(t, c, map[string]any{"query": "lake", "types": []string{"media"}}); len(rs) != 1 || rs[0].Type != "media" {
-		t.Fatalf("media only:\n%s", describe(rs))
+	for _, mediaType := range []string{store.TypePhoto, store.TypeVideo} {
+		if rs := hubSearch(t, c, map[string]any{"types": []string{mediaType}}); len(rs) != 1 || rs[0].Type != mediaType {
+			t.Fatalf("%s only:\n%s", mediaType, describe(rs))
+		}
+	}
+	if rs := hubSearch(t, c, map[string]any{"query": "lake", "types": []string{"media"}}); len(rs) != 2 {
+		t.Fatalf("combined media:\n%s", describe(rs))
 	}
 	if rs := hubSearch(t, c, map[string]any{"query": "", "types": []string{"link", "location"}}); len(rs) != 2 || rs[0].Type != "link" || rs[1].Type != "location" {
 		t.Fatalf("links and locations, newest first:\n%s", describe(rs))

@@ -107,7 +107,7 @@ own keep their words.
   icon for the same action in every menu: the hub's "…", a row's long-press menu, the multi-select
   overflow, a message's long-press menu, the person, channel and group "…", the email "⋯", the
   Requests row menu and the settings menus. For example Pin, Mute (a struck bell) and Unmute (a bell),
-  Snooze, Archive, Labels (a tag), Profile, Search in conversation, Open in app (a box with an arrow
+  Snooze, Archive, Labels (a tag), Profile, Open in app (a box with an arrow
   leaving it), Reply, Edit (a pencil), Copy, Forward, Share, Info and Delete (a bin).
 - In a menu of choices (a language, an account, a receipt setting) the current choice has a check
   mark in the icon's place.
@@ -569,7 +569,7 @@ scrolling page.
   under Messenger and under the rail's Shopping group.
 - **One chip row**, the same before and while searching. People and groups are always searched,
   so there is no people or groups chip. Instead, **type chips**, each with its glyph, pick what kind
-  of content to find: **Photos & videos**, **Files**, **Audio** (voice notes and audio files,
+  of content to find: **Photos**, **Videos**, **Files**, **Audio** (voice notes and audio files,
   searched through their transcripts too), **Locations** (shared locations), **Links**, **Events**
   (calendar events) and **Calls**. They are single-select: none is selected at first, which means
   everything; choosing a type selects only it (choosing Audio while Files is selected deselects
@@ -1194,10 +1194,10 @@ a composer:
 ### Header
 
 The header shows the person's picture and name, a **Call** button (see [Call](#call)) and a "…"
-menu with **Search in conversation** (see [Network filter and search](#network-filter-and-search)),
-Pin or Unpin (see [Pinning](#pinning)), Snooze… (Unsnooze or Clear while one is set) and Archive (see
-[Reminders and snooze](#reminders-and-snooze)). Tapping
-the name or picture opens the [contact profile](#contact-profile).
+menu next to the [search icon](#search-in-conversation). The menu has Pin or Unpin (see
+[Pinning](#pinning)), Snooze… (Unsnooze or Clear while one is set) and Archive (see
+[Reminders and snooze](#reminders-and-snooze)). Tapping the name or picture opens the
+[contact profile](#contact-profile).
 
 - The header shows a known provider-supplied About line under the name when available. It is
   separate from story captions. The person's networks stay reachable through **Open in <Network>**
@@ -1300,32 +1300,19 @@ that places it. `most` never places a call itself and never dials on its own.
   points the composer at that message's conversation; Edit puts the text into the composer. The
   composer has the same attachment, emoji and microphone buttons, for the chosen channel.
 
-### Network filter and search
+### Search in conversation
 
-- A **channel rail** filters by network, in the hub's compact style (see
-  [Channel rail](#channel-rail)): **All**, then one entry per network the person has a 1:1
-  conversation on (Email, WhatsApp, Messenger, Telegram, SMS/RCS, …). Choosing one shows only that
-  network's items. The Send dropdown then defaults to that network's 1:1 channel, when there is one.
-- The rail is hidden whenever the view opens. Swiping right on the timeline slides it in, with the
-  hub rail's following and snapping; swiping left on it or the timeline, or Back, hides it. Tapping
-  an entry filters and leaves the rail open. Swiping left on the timeline with the rail hidden still
-  reveals message times (see [Message bubbles](#message-bubbles)), and long-press still opens the
-  message menu.
-- While a network is chosen, its glyph shows small next to the name in the header.
-- **Opened from a filtered hub,** the person view starts with the same filter: when the hub (or the
-  [channel rail](#channel-rail)) is filtered to a network or an account and the user taps a person
-  row, only that network's or account's items show. The rail's All switches back. A merged group
-  opens the same way.
-- **Search within this contact:** **Search in conversation** in the header's "…" menu opens a field
-  that searches the
-  person's items full-text (the FTS index), within the selected network. Back or the ✕ at the end
-  of the field closes it. Results list as snippets;
-  tapping one closes search and shows the timeline from that message on, scrolled to it and
-  highlighted.
-- The core does the filtering: the person timeline request takes networks, accounts and a search
-  query (see [core-api.md](core-api.md)), so the UI never filters a page itself.
-- All activity and a merged group's view offer the same channel rail and search, with Search in
-  conversation and [Open in app](#open-in-app) in the merged group's "…" menu.
+- A search icon beside the overflow menu opens a focused search field above the timeline. Back
+  or the close button dismisses search. The field and type chips use the hub search style.
+- Search reads the on-device index for the current conversation. A merged person or group searches
+  its timeline members, All activity uses the contact's activity scope, and Blast searches within
+  the current Blast timeline.
+- **Photos**, **Videos**, **Files**, **Audio**, **Locations**, **Links**, **Events** and **Calls** can
+  narrow results, including without typed text. A separate row selects the network when the chat
+  has more than one distinct network. This selection applies to search results.
+- Opening a chat from a filtered hub keeps the originating network or account scope. Search results
+  exclude hidden Stories and deleted messages. Selecting a result closes search and reveals the
+  item in the current timeline.
 
 ### Reply channel
 
@@ -1342,7 +1329,7 @@ The composer sends on one of the person's channels. The **Send** button carries 
 - A network that cannot be used is listed disabled with its reason, as in
   [New conversation](#new-conversation).
 - The channel chosen when the view opens, in order:
-  1. while a network filter is active (a chip, or a filtered hub), that network's 1:1 (filtered to
+  1. when opened from a network-filtered hub, that network's 1:1 (filtered to
      Email means email);
   2. otherwise the contact's **default send channel**, if the user set one;
   3. otherwise the 1:1 channel the user last sent on, and when the user never sent to the person,
@@ -2242,7 +2229,7 @@ before a weak message match.
   its conversation. Other content shows as itself, with the existing bubble components:
   - **Photos and videos** are thumbnails. With no type chosen, the matching photos and videos sit together
     in one compact horizontal strip of thumbnails, at the place of the best of them in the list;
-    with **Photos & videos**, they fill a thumbnail grid. Tapping one opens the media viewer, which
+    with **Photos** or **Videos**, the chosen type fills a thumbnail grid. Tapping one opens the media viewer, which
     swipes through the search's photos and videos.
   - **Audio** rows have a play button, the length and the matching transcript snippet.
   - **Locations** are a small map with the pin, on the OpenStreetMap tiles location messages use,

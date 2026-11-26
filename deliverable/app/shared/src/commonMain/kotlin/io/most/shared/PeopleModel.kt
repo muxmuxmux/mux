@@ -266,6 +266,7 @@ data class TimelineEntry(
     val network: String = "",
     val item: Item? = null,
     val group: Conversation? = null,
+    val broadcast: Broadcast? = null,
 )
 
 @Serializable
@@ -362,7 +363,7 @@ suspend fun Api.person(personId: Long): PersonDetail =
     client.request("person.get", buildJsonObject { put("person_id", personId) })
 
 /**
- * What a timeline page shows (views.md "Network filter and search"): only some networks, only items
+ * What a timeline page shows (views.md "Search in conversation"): only some networks, only items
  * matching a full-text query, and either the newest items before beforeTs or the oldest from afterTs.
  */
 data class TimelineQuery(
@@ -371,14 +372,22 @@ data class TimelineQuery(
     val beforeTs: Long = 0,
     val afterTs: Long = 0,
     val limit: Int = 60,
+    val types: List<String> = emptyList(),
+    val accountIds: List<String> = emptyList(),
+    val search: Boolean = false,
+    val afterId: Long = 0,
 )
 
-private fun kotlinx.serialization.json.JsonObjectBuilder.putQuery(q: TimelineQuery) {
+internal fun kotlinx.serialization.json.JsonObjectBuilder.putQuery(q: TimelineQuery) {
     put("limit", q.limit)
     if (q.beforeTs > 0) put("before_ts", q.beforeTs)
     if (q.afterTs > 0) put("after_ts", q.afterTs)
+    if (q.afterId > 0) put("after_id", q.afterId)
+    if (q.search) put("search", true)
     if (q.networks.isNotEmpty()) put("networks", strings(q.networks))
     if (q.query.isNotBlank()) put("query", q.query)
+    if (q.types.isNotEmpty()) put("types", strings(q.types))
+    if (q.accountIds.isNotEmpty()) put("account_ids", strings(q.accountIds))
 }
 
 suspend fun Api.timeline(personId: Long, q: TimelineQuery = TimelineQuery()): List<TimelineEntry> =
@@ -537,3 +546,9 @@ internal fun JsonObject.changedAvatarPeople(): Set<Long> {
 }
 
 fun JsonObject.isPeopleEvent(): Boolean = type() == "hub.changed" || type() == "people.changed"
+
+internal suspend fun Api.channelTimeline(conversationId: Long, q: TimelineQuery): List<Item> =
+    client.request("channel.timeline", buildJsonObject { put("conversation_id", conversationId); putQuery(q) })
+
+internal suspend fun Api.activityNetworks(personId: Long): List<String> =
+    client.request("person.activity_networks", buildJsonObject { put("person_id", personId) })

@@ -102,22 +102,31 @@ fun HubSearchBar(
  */
 @Composable
 fun SearchChipRow(row: ChipRow, trackingAvailable: List<String>, momentsOn: Boolean, onChange: (ChipRow) -> Unit) {
+    SearchFilterRow(chipRow(trackingAvailable, momentsOn),
+        selected = { if (it == ChipUnread) row.unread else if (it == ChipMoments) row.moments else row.type == it },
+        onPick = { onChange(row.tap(it)) })
+}
+
+@Composable
+internal fun SearchFilterRow(
+    chips: List<Pair<String, String>>,
+    selected: (String) -> Boolean,
+    onPick: (String) -> Unit,
+    icon: @Composable (String) -> Unit = {
+        Icon(SearchGlyphs.of(it), contentDescription = null, modifier = Modifier.size(18.dp))
+    },
+) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        for ((chip, label) in chipRow(trackingAvailable, momentsOn)) {
-            val on = when (chip) {
-                ChipUnread -> row.unread
-                ChipMoments -> row.moments
-                else -> row.type == chip
-            }
+        for ((chip, label) in chips) {
             FilterChip(
-                selected = on,
-                onClick = { onChange(row.tap(chip)) },
+                selected = selected(chip),
+                onClick = { onPick(chip) },
                 label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-                leadingIcon = { Icon(SearchGlyphs.of(chip), contentDescription = null, modifier = Modifier.size(18.dp)) },
+                leadingIcon = { icon(chip) },
                 shape = RoundedCornerShape(16.dp),
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -164,7 +173,7 @@ fun UnifiedSearchResults(
         SearchEmpty(query, type, modifier)
         return
     }
-    if (type == "media") {
+    if (isVisualSearchType(type)) {
         val media = res.results.mapNotNull { it.message?.item }
         LazyVerticalGrid(GridCells.Adaptive(108.dp), modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -239,7 +248,7 @@ private fun LocalRow(api: Api, r: RankedResult, onOpenThread: (Thread) -> Unit, 
             }
             LinkPreviewCard(api, item, features)
         }
-        item != null && r.type == "media" -> MediaStrip(api, listOf(item))
+        item != null && isVisualSearchType(r.type) -> MediaStrip(api, listOf(item))
         else -> ContentCard(r, item, openItem) { Snippet(r) }
     }
 }
@@ -293,6 +302,8 @@ private fun Snippet(r: RankedResult) {
 
 /** The label of a result's content type, or null for plain text. */
 fun typeLabel(type: String): String? = when (type) {
+    "photo" -> "Photo"
+    "video" -> "Video"
     "media" -> "Photo or video"
     "file" -> "File"
     "audio" -> "Audio"
@@ -348,7 +359,7 @@ private fun openMediaList(items: List<Item>, index: Int) {
 
 /** A photo or video's thumbnail, cropped square, with a play mark on videos. */
 @Composable
-private fun SearchThumb(api: Api, item: Item, modifier: Modifier, onClick: () -> Unit) {
+internal fun SearchThumb(api: Api, item: Item, modifier: Modifier, onClick: () -> Unit) {
     val frame by produceState<ImageBitmap?>(null, item.blobRef) {
         val path = if (item.blobRef.isBlank()) null else runCatching { api.mediaPath("mxc://most.local/${item.blobRef}") }.getOrNull()
         value = path?.let { if (item.isVideo()) loadVideoFrame(it, 320) else loadImageFile(it, 320) }

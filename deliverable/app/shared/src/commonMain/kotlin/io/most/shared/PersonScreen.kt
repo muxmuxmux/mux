@@ -44,7 +44,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -77,16 +76,13 @@ fun PersonScreen(
     onOpenConversation: (Long, String) -> Unit,
     onOpenProfile: (Long) -> Unit,
     initialNetworks: List<String> = emptyList(),
+    initialAccountIds: List<String> = emptyList(),
 ) {
-    // The network chip (views.md "Network filter and search"); a filtered hub opens with its network.
     // The networks shown: a filtered hub passes the networks of the row it opened (views.md).
-    var nets by rememberSaveable { mutableStateOf(initialNetworks) }
+    val nets = initialNetworks
     val network = nets.singleOrNull()
     val netsNow by rememberUpdatedState(nets)
-    var searchOpen by rememberSaveable { mutableStateOf(false) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
-    var searching by remember { mutableStateOf(false) }
+    val chatSearch = rememberChatSearch(personId)
     var highlight by remember { mutableStateOf<Long?>(null) }
     var person by remember { mutableStateOf<PersonDetail?>(null) }
     var entries by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
@@ -167,7 +163,7 @@ fun PersonScreen(
         // Opening: a network filter wins, then the contact's default, then the last used (views.md).
         reply = if (reply == null) network?.let { filterTarget(p, emails, it) } ?: resolveReply(p, null, emails)
             else resolveReply(p, reply, emails)
-        val latest = api.timeline(personId, TimelineQuery(networks = nets, limit = 60))
+        val latest = api.timeline(personId, TimelineQuery(accountIds = initialAccountIds, networks = nets, limit = 60))
         val oldest = latest.firstOrNull()?.ts ?: Long.MAX_VALUE
         val older = entries.filter { it.ts < oldest && it.type == "item" && latest.none { l -> l.item?.id == it.item?.id } }
         entries = older + latest
@@ -178,7 +174,7 @@ fun PersonScreen(
             loadOlder = {
                 val first = entries.firstOrNull() ?: return@onLoaded false
                 val asked = netsNow
-                val older = api.timeline(personId, TimelineQuery(networks = asked, beforeTs = first.ts, limit = 60))
+                val older = api.timeline(personId, TimelineQuery(accountIds = initialAccountIds, networks = asked, beforeTs = first.ts, limit = 60))
                 if (older.isEmpty()) hasOlder = false
                 // A page asked under another network filter never mixes in; paging stops then.
                 val merged = if (older.isEmpty()) null else prependOlder(entries, older, asked, netsNow)
@@ -215,7 +211,7 @@ fun PersonScreen(
                 loadingOlder = true
                 try {
                     val asked = netsNow
-                    val older = api.timeline(personId, TimelineQuery(networks = asked, beforeTs = entries.first().ts, limit = 60))
+                    val older = api.timeline(personId, TimelineQuery(accountIds = initialAccountIds, networks = asked, beforeTs = entries.first().ts, limit = 60))
                     if (older.isEmpty()) hasOlder = false
                     // A page asked under another network filter never mixes into this one.
                     else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
@@ -227,23 +223,12 @@ fun PersonScreen(
         }
     }
 
-    // Search within this contact, in the chosen network, through the core's full-text index.
-    LaunchedEffect(searchQuery, nets) {
-        if (searchQuery.isBlank()) { searchResults = emptyList(); return@LaunchedEffect }
-        searching = true
-        delay(250)
-        searchResults = try {
-            api.timeline(personId, TimelineQuery(networks = nets, query = searchQuery, limit = 50))
-        } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
-        searching = false
-    }
     // Choosing a network makes its 1:1 the default reply channel.
     LaunchedEffect(network, person, emails) {
         val n = network ?: return@LaunchedEffect
         val p = person ?: return@LaunchedEffect
         if (reply?.network != n) filterTarget(p, emails, n)?.let { reply = it }
     }
-    PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchQuery = "" }
 
     fun act(block: suspend () -> Unit) {
         scope.launch {
@@ -261,8 +246,6 @@ fun PersonScreen(
     // Pending scheduled messages of the shown channels (views.md "Pending scheduled messages").
     val shownChannels = p?.channels?.filter { nets.isEmpty() || it.network in nets }.orEmpty()
     val pendingSends = rememberPendingSends(api, shownChannels.map { it.id }.toSet())
-    // The channel rail replaces the network chips (views.md "Network filter and search").
-    TimelineRail(p?.channels?.map { it.network }?.distinct() ?: emptyList(), nets, { nets = listOfNotNull(it) }) {
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -281,14 +264,13 @@ fun PersonScreen(
             navigationIcon = { BackIconButton(onBack) },
             actions = {
                 if (p != null) {
-                    // Call where search used to be; search moves into the "…" menu (views.md "Header").
                     // Open in <Network>, one per network the person is on (views.md "Open in app"); the
                     // Discord and X ones also open the chat to call from.
                     val openInApp = rememberOpenInApp(api, p.channels)
                     CallButton(p.displayName, remember(p.identities, openInApp) { callOptions(p.identities, chatLinks = openInApp) })
                     val openUrl = rememberUrlOpener { error = it }
+                    ChatSearchButton(chatSearch)
                     ThreadMenuButton(api, threadId = p.threadId, extra = { dismiss ->
-                        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search in conversation") }, onClick = { dismiss(); searchOpen = true })
                         DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text(if (p.pinned) "Unpin" else "Pin") }, onClick = {
                             dismiss(); act { if (p.pinned) api.unpin(p.threadId) else api.pin(p.threadId) }
                         })
@@ -299,26 +281,27 @@ fun PersonScreen(
         )
     }, snackbarHost = { androidx.compose.material3.SnackbarHost(pendingSends.snackbar) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-            if (searchOpen) {
-                TimelineSearchField(searchQuery, { searchQuery = it }, "Search ${p?.displayName?.ifBlank { null } ?: "this contact"}" +
-                    (network?.let { " on ${chipLabel(it)}" } ?: ""), onClose = { searchOpen = false; searchQuery = "" })
-                if (searchQuery.isNotBlank()) {
-                    TimelineSearchResults(searchResults, searching, Modifier.weight(1f).fillMaxWidth()) { hit ->
-                        scope.launch {
-                            try {
-                                val since = rowKeys.version
-                                entries = jumpPage(hit, { q -> api.timeline(personId, q) }, nets)
-                                hasOlder = true
-                                highlight = hit.id
-                                searchOpen = false; searchQuery = ""
-                                // By the row's key, so pending bubbles or moments never shift it.
-                                rowKeys.awaitIndex(personRowKey(hit.id), since)?.let { listState.scrollToItem(it) }
-                            } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                        }
+            if (chatSearch.open && ChatSearchPanel(
+                    api, chatSearch, "Search this conversation", p?.channels.orEmpty().filter { initialAccountIds.isEmpty() || it.accountId in initialAccountIds }
+                        .map { it.network }, nets, accountIds = initialAccountIds,
+                    modifier = Modifier.weight(1f).fillMaxWidth(), fetch = { q -> api.timeline(personId, q) },
+                ) { result ->
+                    val hit = result.item ?: return@ChatSearchPanel
+                    val isCurrent = chatSearch.claimPick()
+                    scope.launch {
+                        try {
+                            val since = rowKeys.version
+                            val page = entries.takeIf { rows -> rows.any { it.item?.id == hit.id } } ?: jumpPage(hit, { q -> api.timeline(personId, q) }, nets, initialAccountIds)
+                            if (!isCurrent() || page.none { it.item?.let { item -> item.id == hit.id && !item.redacted } == true }) return@launch
+                            entries = page
+                            hasOlder = true
+                            val target = groupAlbums(page.mapNotNull { it.item }).visibleRowId(hit)
+                            highlight = target
+                            chatSearch.close()
+                            rowKeys.awaitIndex(personRowKey(target), since)?.let { listState.scrollToItem(it) }
+                        } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
-                    return@Column
-                }
-            }
+                }) return@Column
             val emailImages = rememberRemoteImages("person:$personId")
             val moments = rememberPersonMoments(api, personId)
             EmailImagesBanner(api, emailImages)
@@ -508,7 +491,6 @@ fun PersonScreen(
             }
             translateSend.Sheet()
         }
-    }
     }
     emailReport?.let { target -> EmailReportDialog(api, target, onDismiss = { emailReport = null }) }
 }

@@ -148,10 +148,10 @@ sealed interface SearchRow {
 fun blendSearchRows(results: List<RankedResult>, live: List<LiveHit>, type: String?): List<SearchRow> {
     val local = mutableListOf<SearchRow>()
     if (type == null) {
-        val media = results.filter { it.kind == "message" && it.type == "media" }
+        val media = results.filter { it.kind == "message" && isVisualSearchType(it.type) }
         var stripPlaced = false
         for (r in results) {
-            if (r.kind == "message" && r.type == "media") {
+            if (r.kind == "message" && isVisualSearchType(r.type)) {
                 if (!stripPlaced) { local += SearchRow.MediaStrip(media); stripPlaced = true }
             } else local += SearchRow.Local(r)
         }
@@ -172,3 +172,5 @@ fun blendSearchRows(results: List<RankedResult>, live: List<LiveHit>, type: Stri
     while (i < hits.size) out += SearchRow.Live(hits[i++])
     return out
 }
+
+internal fun isVisualSearchType(type: String?) = type == "photo" || type == "video" || type == "media"

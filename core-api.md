@@ -36,7 +36,7 @@ The API answers at least these queries:
   events per network and account (results, or limited, or error), and the UI cancels a search when
   its query changes. A separate request runs the explicit "Search <network> for …" tap. For hub
   search the same request also returns the one ranked list (see [views.md](views.md#hub-search)):
-  each result has its kind (person, chat or message), its score, its content type (message, media,
+  each result has its kind (person, chat or message), its score, its content type (message, photo, video,
   file, audio, location, link, event or call) and, for a person, the reason it matched. It takes
   content types to keep only messages of those types, which works with an empty query too, and the
   channel rail's filter (networks, accounts, labels, repositories, guilds, Drafts, Snoozed,
@@ -177,9 +177,10 @@ It also offers the actions the hub, person view and merge screens need:
   login flows and state, and for each bridge network its `capabilities`: broadcasts, requests, wake
   check and directory, each `supported` or not, with a `reason` that says how or why not
 
-- the person timeline, All activity and a merged group's timeline take optional networks, accounts
-  and a full-text query, and a page can end before or start at a time, so the views filter and jump
-  to a search result in the core
+- the single-conversation, person, All activity and merged-group timelines accept network, account,
+  content type and full-text queries. The time and item ID together identify an exact row when
+  timestamps tie. Blast search limits its indexed candidates to replies attributed to that Blast
+  and also matches text in its saved sends. Both paths exclude hidden Stories and deleted messages.
 - merged groups (see [views.md](views.md#merged-groups)): get a group with its member conversations
   and members, its interleaved timeline, merge groups, split a conversation off, and list, accept
   and dismiss group suggestions

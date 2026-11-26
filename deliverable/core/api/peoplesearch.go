@@ -129,7 +129,7 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 		Messages: []*searchResult{}, Live: []*LiveSearching{}, Results: []*RankedResult{}}
 	var types []string
 	for _, t := range p.Types {
-		if (containsStr(store.ContentTypes, t) || containsStr(TrackingTypes, t)) && !containsStr(types, t) {
+		if (containsStr(store.ContentTypes, t) || t == store.TypeMedia || containsStr(TrackingTypes, t)) && !containsStr(types, t) {
 			types = append(types, t)
 		}
 	}

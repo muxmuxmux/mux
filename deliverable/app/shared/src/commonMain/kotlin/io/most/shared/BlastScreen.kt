@@ -81,6 +81,9 @@ fun BlastScreen(
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val listState = rememberLazyListState()
+    val chatSearch = rememberChatSearch(blastId)
+    var searchTarget by remember(blastId) { mutableStateOf<String?>(null) }
+    var jumpTarget by remember(blastId) { mutableStateOf<String?>(null) }
     val reveal = rememberTimeReveal()
     val refresh = remember(blastId) { Channel<Unit>(Channel.CONFLATED) }
 
@@ -137,6 +140,16 @@ fun BlastScreen(
 
     val timeline = remember(entries, older) {
         (entries.asReversed() + older.asReversed()).distinctBy { it.key }.sortedByDescending { it.ts }
+    }
+    LaunchedEffect(jumpTarget, timeline, chatSearch.open) {
+        val key = jumpTarget ?: return@LaunchedEffect
+        if (!chatSearch.open) {
+            val row = timeline.indexOfFirst { it.key == key }
+            if (row >= 0) {
+                listState.scrollToItem(row)
+                jumpTarget = null
+            }
+        }
     }
     val senderAvatars = rememberGroupSenderAvatars(api, remember(timeline) { timeline.mapNotNull { it.item } })
     var jumped by rememberSaveable(blastId, firstItemId) { mutableStateOf(false) }
@@ -203,6 +216,7 @@ fun BlastScreen(
                 }
             },
             navigationIcon = { BackIconButton(onBack) },
+            actions = { if (group != null) ChatSearchButton(chatSearch) },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
@@ -212,6 +226,33 @@ fun BlastScreen(
                     TextButton(onClick = { error = null; refresh.trySend(Unit) }) { Text("Reload") }
                 }
             }
+            if (chatSearch.open && ChatSearchPanel(
+                    api, chatSearch, "Search this Blast",
+                    group?.searchNetworks.orEmpty(),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    fetch = { q -> api.searchBlast(blastId, q).map {
+                        TimelineEntry(it.kind, it.ts, it.conversation?.network.orEmpty(), it.item, broadcast = it.broadcast)
+                    } },
+                ) { hit ->
+                    val target = hit.item?.let { "item:${it.id}" } ?: "send:${hit.broadcast?.id}"
+                    val isCurrent = chatSearch.claimPick()
+                    scope.launch {
+                        try {
+                            val loaded = timeline.toMutableList()
+                            while (isCurrent() && loaded.none { it.key == target }) {
+                                val before = loaded.minOfOrNull { it.ts } ?: 0
+                                val page = api.blastTimeline(blastId, beforeTs = before, limit = 200)
+                                if (page.isEmpty()) return@launch
+                                loaded += page
+                            }
+                            if (!isCurrent()) return@launch
+                            older = (loaded + older).distinctBy { it.key }.filter { candidate -> entries.none { it.key == candidate.key } }
+                            searchTarget = target
+                            jumpTarget = target
+                            chatSearch.close()
+                        } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                    }
+                }) return@Column
             LazyColumn(
                 state = listState,
                 reverseLayout = true,
@@ -221,13 +262,15 @@ fun BlastScreen(
             ) {
                 items(timeline, key = { it.key }) { entry ->
                     entry.broadcast?.let { broadcast ->
-                        BlastSendBubble(broadcast, reveal, onRetry = { retry = broadcast }, onOpenSource = onOpenSource)
+                        Box(searchHighlightModifier(entry.key == searchTarget)) {
+                            BlastSendBubble(broadcast, reveal, onRetry = { retry = broadcast }, onOpenSource = onOpenSource)
+                        }
                     }
                     entry.item?.let { item ->
                         BlastIncomingBubble(
                             api, entry, item, reveal,
                             senderAvatar = item.senderIdentityId?.let(senderAvatars::get),
-                            highlighted = item.id == firstItemId, onOpenSource = onOpenSource,
+                            highlighted = item.id == firstItemId || entry.key == searchTarget, onOpenSource = onOpenSource,
                             onReport = { emailReport = item.reportTarget() },
                             onQuote = {
                                 val target = entry.quotedBroadcastId?.let { id -> timeline.indexOfFirst { it.broadcast?.id == id } } ?: -1
