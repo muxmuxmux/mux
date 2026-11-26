@@ -10,13 +10,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,10 +34,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.Serializable
@@ -49,6 +55,7 @@ internal data class PersonMapPlace(
     val precision: String = "", val approximate: Boolean = true, val primary: Boolean = false,
     val tier: String = "", val source: String = "", val evidence: String = "",
     val coarseLat: Double? = null, val coarseLon: Double? = null,
+    val redundantMarker: Boolean = false,
 )
 
 @Serializable
@@ -62,8 +69,10 @@ internal data class PersonMapFocus(
     val places: List<PersonMapPlace> = emptyList(), val photos: List<GPhotosPersonPhoto> = emptyList(),
     val photoTotal: Int = 0, val photoBounds: PersonMapBounds? = null,
 ) {
+    @kotlinx.serialization.Transient
+    val markerPlaces = places.filterNot { it.redundantMarker }
     val points: List<MapPoint> get() =
-        places.map { MapPoint(it.lat, it.lon) } + (photoBounds?.corners ?: photos.map { MapPoint(it.lat, it.lon) })
+        markerPlaces.map { MapPoint(it.lat, it.lon) } + (photoBounds?.corners ?: photos.map { MapPoint(it.lat, it.lon) })
 }
 
 @Serializable
@@ -198,16 +207,30 @@ internal fun selectedMapLocation(
         }
 
 @Composable
-internal fun MapLocationRow(detail: MapLocationDetail, onExternal: () -> Unit) {
+internal fun MapLocationRow(detail: MapLocationDetail, expanded: Boolean = false, onExternal: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Icon(Glyphs.Place, null, Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(detail.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val lines = if (expanded) Int.MAX_VALUE else 2
+            Text(detail.title, style = MaterialTheme.typography.bodyMedium, maxLines = lines, overflow = TextOverflow.Ellipsis)
             Text(detail.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                maxLines = lines, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onClick = onExternal) { Icon(Glyphs.OpenExternal, "Open in Maps", Modifier.size(20.dp)) }
+    }
+}
+
+internal const val PlacePinTargetDp = 48f
+
+internal fun positionedPlacePins(places: List<PersonMapPlace>, projection: MapProjection, density: Float): List<Pair<PersonMapPlace, Offset>> {
+    val step = PlacePinTargetDp * density
+    return places.groupBy { it.lat to it.lon }.flatMap { (anchor, group) ->
+        val (x, y) = projection.point(anchor.first, anchor.second)
+        group.mapIndexed { index, place ->
+            val spread = (index - (group.size - 1) / 2f) * step
+            place to Offset(x.toFloat() + spread, y.toFloat())
+        }
     }
 }
 
@@ -218,25 +241,24 @@ internal fun PersonMapPins(
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.clipToBounds()) {
-        val pinSize = 32.dp
-        val pinPx = with(density) { pinSize.toPx() }
+        val target = PlacePinTargetDp.dp
+        val radius = with(density) { target.toPx() / 2 }
         val w = with(density) { maxWidth.toPx() }
         val h = with(density) { maxHeight.toPx() }
         val tile = with(density) { 256.dp.toPx() }
-        val project = MapProjection(camera, tile.toDouble(), w.toDouble(), h.toDouble())
-        val groups = remember(places) { places.groupBy { it.lat to it.lon } }
-        for ((anchor, group) in groups) {
-            val (x, y) = project.point(anchor.first, anchor.second)
-            if (x !in -pinPx.toDouble()..(w + pinPx).toDouble() || y !in -pinPx.toDouble()..(h + pinPx).toDouble()) continue
-            for ((i, place) in group.withIndex()) {
-                val spread = (i - (group.size - 1) / 2.0) * pinPx * .85
-                val colors = MaterialTheme.colorScheme
-                val selected = selectedId == place.id
-                Box(Modifier.absoluteOffset { IntOffset((x + spread - pinPx / 2).roundToInt(), (y - pinPx / 2).roundToInt()) }
-                    .size(pinSize).clip(CircleShape).background(if (selected) colors.primary else colors.primaryContainer)
-                    .clickable(onClickLabel = place.label) { onSelect(place) }, contentAlignment = Alignment.Center) {
-                    Icon(Glyphs.Place, place.label, Modifier.size(18.dp),
-                        tint = if (selected) colors.onPrimary else colors.onPrimaryContainer)
+        val projection = MapProjection(camera, tile.toDouble(), w.toDouble(), h.toDouble())
+        val pins = remember(places, camera, w, h, density) { positionedPlacePins(places, projection, density.density) }
+        val symbol = (mapPersonDp(camera.zoom) * .55f).coerceIn(16f, 24f).dp
+        val colors = MaterialTheme.colorScheme
+        for ((place, point) in pins) {
+            if (point.x !in -radius..(w + radius) || point.y !in -radius..(h + radius)) continue
+            val selected = selectedId == place.id
+            Box(Modifier.absoluteOffset { IntOffset((point.x - radius).roundToInt(), (point.y - radius).roundToInt()) }
+                .size(target).clickable(onClickLabel = place.label) { onSelect(place) }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(symbol).clip(CircleShape)
+                    .background(if (selected) colors.primary else colors.surface), contentAlignment = Alignment.Center) {
+                    Icon(Glyphs.Place, place.label, Modifier.size(symbol * .8f),
+                        tint = if (selected) colors.onPrimary else colors.primary)
                 }
             }
         }
@@ -265,11 +287,11 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, onOpenMap: () ->
             }
             if (camera != null) {
                 WorldPeopleMap(api, GraphMapData(), camera, onCamera = {}, modifier = Modifier.matchParentSize(),
-                    photos = previewCells, interactive = false, cachedTilesOnly = true, onPhotos = { cells ->
+                    photos = previewCells, interactive = false, cachedTilesOnly = true, placePins = focus.markerPlaces, onPhotos = { cells ->
                         activePhoto = cells.firstOrNull()?.key?.toIntOrNull()?.let { focus.photos.getOrNull(it) }
                         activePlaceId = null
                     })
-                PersonMapPins(focus.places, camera, activePlaceId, onSelect = {
+                PersonMapPins(focus.markerPlaces, camera, activePlaceId, onSelect = {
                     activePlaceId = it.id
                     activePhoto = null
                 }, modifier = Modifier.matchParentSize())
@@ -282,34 +304,93 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, onOpenMap: () ->
     }
 }
 
+internal sealed interface MapCardSelection {
+    data class Place(val id: String) : MapCardSelection
+    data class Location(val detail: MapLocationDetail) : MapCardSelection
+    data class Photos(val keys: Set<String>, val photos: List<GPhotosPersonPhoto>? = null) : MapCardSelection
+}
+
 @Composable
 internal fun PersonMapCard(
-    api: Api, person: MapPersonCard, detail: MapLocationDetail?, previews: List<GPhotosPersonPhoto>,
-    onProfile: () -> Unit, onPhotos: () -> Unit, onClose: () -> Unit, onExternal: (MapsTarget) -> Unit,
-    modifier: Modifier = Modifier, closeLabel: String = "Close person", onViewPhoto: (() -> Unit)? = null,
+    api: Api, person: MapPersonCard?, focus: PersonMapFocus?, fallback: MapPersonCard?, selection: MapCardSelection?,
+    bodyHeight: Dp,
+    onProfile: () -> Unit, onPhotos: () -> Unit, onSelectPlace: (PersonMapPlace) -> Unit,
+    onClose: () -> Unit, onExternal: (MapsTarget) -> Unit, modifier: Modifier = Modifier,
 ) {
     Surface(modifier, shape = RoundedCornerShape(16.dp), tonalElevation = 4.dp, shadowElevation = 2.dp) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clickable(onClickLabel = "Open profile", onClick = onProfile).padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(person.name, "", person.avatar, api, size = 36)
-                    Spacer(Modifier.width(8.dp))
-                    Text(person.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                IconButton(onClick = onClose) { Icon(Glyphs.Close, closeLabel, Modifier.size(18.dp)) }
-            }
-            if (detail != null) MapLocationRow(detail) { onExternal(detail.target) }
-            if (onViewPhoto != null) TextButton(onClick = onViewPhoto) { Text("View photo") }
-            val thumbnails = previews.filter { it.uri.isNotBlank() }.distinctBy { it.uri }.take(3)
-            if (previews.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Photos with ${person.name}", onClick = onPhotos).padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    for (p in thumbnails) {
-                        Avatar(p.city, "", "mxc://most.local/${p.uri}", api, size = 22)
+                if (person != null) {
+                    Row(Modifier.weight(1f).clickable(onClickLabel = "Open profile", onClick = onProfile).padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(person.name, "", person.avatar, api, size = 36)
+                        Spacer(Modifier.width(8.dp))
+                        Text(person.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text("Photos with ${person.name.substringBefore(' ')}", style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    val title = when (selection) {
+                        is MapCardSelection.Photos -> selection.photos?.let { if (it.size == 1) "Photo" else "Photos" } ?: "Photos"
+                        else -> "Location"
+                    }
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                }
+                IconButton(onClick = onClose) {
+                    Icon(Glyphs.Close, if (person != null) "Close person" else "Close detail", Modifier.size(18.dp))
+                }
+            }
+            Column(if (person == null) Modifier else Modifier.height(bodyHeight)) {
+                when (selection) {
+                    is MapCardSelection.Place -> focus?.places?.firstOrNull { it.id == selection.id }?.detail()?.let { detail ->
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            MapLocationRow(detail, expanded = true) { onExternal(detail.target) }
+                        }
+                    }
+                    is MapCardSelection.Location -> MapLocationRow(selection.detail) { onExternal(selection.detail.target) }
+                    is MapCardSelection.Photos -> {
+                        val photos = selection.photos
+                        if (photos == null) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                        } else if (photos.isEmpty()) {
+                            Text("No photos at this location", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            if (person == null && photos.size == 1) {
+                                val detail = photos.single().mapLocationDetail()
+                                MapLocationRow(detail) { onExternal(detail.target) }
+                            }
+                            androidx.compose.runtime.key(selection.keys) {
+                                PhotoGrid(api, photos, Modifier.heightIn(max = 168.dp))
+                            }
+                        }
+                    }
+                    null -> if (person != null) {
+                        val places = focus?.places.orEmpty()
+                        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                            if (fallback?.live == true || places.isEmpty()) {
+                                selectedMapLocation(null, null, null, fallback)?.let { detail ->
+                                    MapLocationRow(detail) { onExternal(detail.target) }
+                                }
+                            }
+                            for (place in places) {
+                                val detail = place.detail()
+                                Box(Modifier.clickable(onClickLabel = "Show location") { onSelectPlace(place) }) {
+                                    MapLocationRow(detail) { onExternal(detail.target) }
+                                }
+                            }
+                        }
+                        val previews = focus?.photos.orEmpty()
+                        if (previews.isNotEmpty()) {
+                            val thumbnails = previews.filter { it.uri.isNotBlank() }.distinctBy { it.uri }.take(3)
+                            Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Photos with ${person.name}", onClick = onPhotos)
+                                .padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                for (photo in thumbnails) {
+                                    Avatar(photo.city, "", "mxc://most.local/${photo.uri}", api, size = 28)
+                                }
+                                Text("Photos with ${person.name.substringBefore(' ')}", style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -150,8 +150,9 @@ It also offers the actions the hub, person view and merge screens need:
   `photo_limit`. It returns the person, their mapped places with the current home first, a
   bounded set of linked geotagged photo previews, and `photo_total` and `photo_bounds` for all
   of that person's eligible photos. Each place has a stable opaque ID, its evidence, certainty
-  tier and actual precision. A street point is included only while it is supported by a
-  currently allowed exact address lookup. Exact places also include their coarser point. Photo
+  tier and actual precision. A place marked `redundant_marker` stays in the contact summary and
+  is omitted from the focused map's pins and camera fit. A street point is included only while
+  supported by a currently allowed exact address lookup. Exact places also include their coarser point. Photo
   points retain the photo index's rounded precision, the original photo reference and source,
   and any available date or local asset. An unmatched photo has no local asset URL. The viewer
   checks whether the asset can be read. A photo bound

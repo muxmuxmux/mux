@@ -79,7 +79,9 @@ internal fun DrawScope.drawMapPerson(marker: PlacedMapPerson, at: Offset, face: 
 }
 
 internal fun DrawScope.drawMapPhotos(marker: MapPhotoVisual, at: Offset, thumbs: Map<String, ImageBitmap>,
-    surface: Color, onSurface: Color, placeholder: Color, measurer: TextMeasurer, alpha: Float) {
+    surface: Color, onSurface: Color, placeholder: Color, measurer: TextMeasurer, alpha: Float,
+    outline: Color = surface, outlineWidth: Float = 1f,
+) {
     val size = marker.size
     val corner = CornerRadius(size * 0.22f)
     val cards = marker.photoUris.size.coerceAtLeast(1)
@@ -92,7 +94,7 @@ internal fun DrawScope.drawMapPhotos(marker: MapPhotoVisual, at: Offset, thumbs:
         drawRoundRect(Color.Black.copy(alpha = 0.12f * alpha), top + Offset(0f, marker.density), Size(size, size), corner)
         if (img == null) drawRoundRect(placeholder.copy(alpha = alpha), top, Size(size, size), corner)
         else drawMapMarkerImage(img, top, size, alpha)
-        drawRoundRect(surface.copy(alpha = 0.7f * alpha), top, Size(size, size), corner, style = Stroke(width = 1f))
+        drawRoundRect(outline.copy(alpha = alpha), top, Size(size, size), corner, style = Stroke(width = outlineWidth))
     }
     if (marker.group.count > 1) {
         val badge = at + Offset(size * 0.36f, size * 0.49f)

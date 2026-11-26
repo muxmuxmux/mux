@@ -22,6 +22,16 @@ class MapMarkersTest {
     }
 
     @Test
+    fun contactPhotoStackMakesRoomForThePlaceTouchTarget() {
+        val pin = Offset(100f, 100f)
+        val group = MapPhotoGroup(listOf(MapPhotoItem(pin, GPhotosMapCell(key = "photo", count = 1))))
+        val centre = photoSlots(listOf(group), emptyList(), face = 30f, thumb = 22f,
+            pins = listOf(pin), pinRadius = 24f).single()
+        assertEquals(pin, group.anchor)
+        assertTrue((centre - pin).getDistance() >= 24f + 22f * 0.68f)
+    }
+
+    @Test
     fun denseScreenConsolidatesMarkersWithoutDroppingMembers() {
         val items = (0 until 400).map { i ->
             MapPhotoItem(Offset(50f + i % 20 * 12f, 50f + i / 20 * 12f), GPhotosMapCell(key = "$i", count = i + 1))

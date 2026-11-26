@@ -60,10 +60,14 @@ internal fun groupMapPhotos(items: List<MapPhotoItem>, width: Float, height: Flo
 }
 
 /** Keeps a photo stack reachable beside a nearby face without placing it in a people marker. */
-internal fun photoSlots(groups: List<MapPhotoGroup>, people: List<PlacedMapPerson>, face: Float, thumb: Float): List<Offset> {
+internal fun photoSlots(groups: List<MapPhotoGroup>, people: List<PlacedMapPerson>, face: Float, thumb: Float,
+    pins: List<Offset> = emptyList(), pinRadius: Float = 0f,
+): List<Offset> {
     val gap = face / 2f + thumb * 0.68f
+    val pinGap = pinRadius + thumb * 0.68f
     val occupied = people.groupBy { markerCell(floor(it.slot.x / gap).toInt(), floor(it.slot.y / gap).toInt()) }
     fun free(at: Offset): Boolean {
+        if (pins.any { (it - at).getDistance() < pinGap }) return false
         val bx = floor(at.x / gap).toInt()
         val by = floor(at.y / gap).toInt()
         for (dx in -1..1) for (dy in -1..1) {

@@ -579,10 +579,14 @@ A world map of where people live.
   **Open Map**, below Connections, opens the Map focused on the profile's person. A selected
   person shows their known home and alternative locations and linked map photos. The camera fits
   those points in the space above the detail card. Other people stay visible but subdued.
-  Tapping another place or photo marker for the same person shows that marker's details. Back or
-  Close location returns to the contact's card at the same camera position. Returning from the
-  photo viewer returns to the selected marker's detail. Without a selected contact, a marker
-  opens its own location or photo details.
+  Place pins keep accessible touch targets around compact symbols. The contact's photo markers
+  have a visible outline. The Map omits a broad marker when a more specific location has the same
+  verified administrative hierarchy. Distinct addresses, user-chosen locations and places with
+  uncertain hierarchy keep their markers. The summary keeps the underlying locations and evidence.
+  Tapping a place or photo marker replaces the card's detail. Back or tapping blank map restores
+  the contact summary at the same camera position. The header's close button dismisses the contact
+  and its detail together. Returning from the photo viewer returns to the selected photo set.
+  Standalone places and photo sets use the same nonmodal card.
 - **Returning keeps your place.** Opening a profile from the map and coming back restores the map
   centre, zoom, search, focused contact, selected location and layer choices. The same Map entry
   keeps its already-loaded layers and tiles in memory and refreshes affected data when it changes.
@@ -756,12 +760,13 @@ is off until the user turns it on.
 Places open in the device's maps app, which the user chooses; `most` hands over the place as an
 intent and sends nothing anywhere itself.
 
-- **A person's map card** sits at the bottom while the map stays interactive. The picture and name
-  open the profile. Linked photo previews open Photos with that person. The location row describes
-  the active home, alternative, photo or live marker and its precision or evidence, with an
-  **Open in Maps** icon for that point. A photo point is labeled approximate and uses the location
-  already rounded by the local photo index. An address is exact only with the existing geocoding
-  opt-in.
+- **The map card** sits at the bottom while the map stays interactive. A selected person's picture,
+  name and close button stay in place while the body changes. The picture and name open
+  the profile. The summary shows their locations and a compact photo row that opens Photos with
+  that person. A selected place shows only its location, precision and evidence, with an
+  **Open in Maps** button. A selected photo set shows larger thumbnails that open the tapped
+  photo in the fullscreen viewer. A photo point uses the approximate location from the local
+  photo index. An address is exact only with the existing geocoding opt-in.
 - **The profile.** The address row (and a city row), the Lives in row and each Places row in About
   have **Directions** beside **On the map**.
 - **Where to.** The card's address as written when there is one (the exact address when it was
