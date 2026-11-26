@@ -220,8 +220,9 @@ class MainActivity : ComponentActivity() {
         if (startError == null) route(intent)
         // Files or text shared from another app open "Send with LocalSend" (localsend.md "Sending").
         if (startError == null && savedInstanceState == null) LocalSendAndroid.onShareIntent(this, intent)
+        val qaChecklist = if (startError == null) loadQaChecklist(this) else null
         setContent {
-            if (startError != null) Text("most could not start: $startError") else App(AndroidCore)
+            if (startError != null) Text("most could not start: $startError") else App(AndroidCore, qaChecklist = qaChecklist)
         }
     }
 

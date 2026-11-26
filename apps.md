@@ -68,6 +68,42 @@ disclaimer.
   persisted Storage Access Framework grant, and optionally Quick Share's own notifications through
   a `NotificationListenerService` that ignores every other app's notifications.
 
+### In-app QA checklist (Android)
+
+The hub has a QA shortcut while checks are pending. Its More menu and the Calendar More menu
+always offer **QA checklist**. The checklist shows recent changes first. Each check describes
+what to try and links to an in-app page or picker. Checking an item dismisses it on this device.
+Unchecked items and dismissals survive restarts and APK upgrades. The checklist works offline,
+and its links only navigate. Actions such as sending, archiving, accepting invitations and
+authorizing accounts require the user's own input.
+
+For each delivered APK, set a fresh release stamp in `buildId` in
+`deliverable/app/android/src/main/assets/most-qa.json`. Keep Android's package versioning
+independent. The file is packaged in the APK by the normal Android build. Use this shape:
+
+```json
+{
+  "schemaVersion": 1,
+  "buildId": "2026-11-26-01",
+  "items": [
+    {
+      "id": "calendar-period-controls",
+      "description": "Calendar has clearer controls for changing the period.",
+      "destination": "calendar",
+      "instructions": "Change the period and return to today."
+    }
+  ]
+}
+```
+
+Add a short entry for every user-visible change in that build, including small fixes. Use a
+stable, unique item ID per change, put the newest entries first, and use
+`inbox`, `map`, `calendar`, `graph`, `accounts`, `settings`, `new-conversation` or `qa` for
+the destination. Add optional instructions where the page needs more context. Keep personal
+data out of both fields. The build always gets a generic Inbox check keyed by its stamp, even
+if `items` is empty. On development builds with an absent or unreadable asset, the app uses a
+generic check keyed by the package version and available local revision.
+
 ### Background connection (Android)
 
 - The foreground service starts with the app, after the phone boots and after the app is updated.

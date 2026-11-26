@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "buildId": "qa-checklist-initial",
+  "items": [
+    {
+      "id": "in-app-qa-checklist",
+      "description": "The hub has a QA checklist for testing changes in this build.",
+      "destination": "qa",
+      "instructions": "Open a check’s destination, then return and check off a completed item."
+    },
+    {
+      "id": "progressive-map-loading",
+      "description": "Map layers can appear independently as each one loads.",
+      "destination": "map",
+      "instructions": "Open the map and switch between enabled layers."
+    },
+    {
+      "id": "graph-1000-person-default",
+      "description": "Graph starts with a limit of 1,000 people and restores that limit on reset.",
+      "destination": "graph",
+      "instructions": "Open Graph controls and check the Max people value."
+    },
+    {
+      "id": "graph-force-layout-performance",
+      "description": "Graph uses less work to lay out large networks.",
+      "destination": "graph",
+      "instructions": "Open a populated Graph, then pan and zoom while the layout settles."
+    },
+    {
+      "id": "new-chat-plus",
+      "description": "New conversations start from the plus button on the hub.",
+      "destination": "new-conversation",
+      "instructions": "Browse the picker and go back."
+    },
+    {
+      "id": "gmail-spam-includes-archive",
+      "description": "The Gmail report sheet shows that reporting spam includes archiving.",
+      "destination": "inbox",
+      "instructions": "Open the report sheet for an eligible Gmail message, then back out before submitting."
+    },
+    {
+      "id": "calendar-period-controls",
+      "description": "Calendar has clearer controls for changing the period.",
+      "destination": "calendar",
+      "instructions": "Change the period and return to today."
+    },
+    {
+      "id": "calendar-short-event-title",
+      "description": "Short Calendar events have more room for their titles.",
+      "destination": "calendar",
+      "instructions": "Look for a short timed event in the Day or Week view."
+    },
+    {
+      "id": "calendar-new-event-plus",
+      "description": "The floating plus opens the Calendar event editor when a writable calendar is visible.",
+      "destination": "calendar",
+      "instructions": "Tap New event and close the editor without saving."
+    }
+  ]
+}
