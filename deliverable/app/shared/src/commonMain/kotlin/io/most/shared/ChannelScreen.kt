@@ -226,8 +226,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }) {
                     val market = conv?.takeIf { it.threadKind == "marketplace" }?.let { marketplaceParts(it.title) }
                     Text(market?.listing ?: conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
-                    if (conv?.kind == "dm" && (conv.network == "whatsapp" || conv.network == "telegram")) {
-                        ProfileAboutLine(api, conversationId = conversationId, refreshTelegram = conv.network == "telegram")
+                    val profileNetwork = conv?.takeIf { it.kind == "dm" }?.network
+                    if (profileNetwork == "whatsapp" || profileNetwork == "telegram") {
+                        ProfileAboutLine(api, conversationId = conversationId, refreshTelegram = profileNetwork == "telegram")
                     }
                     if (market != null) MarketplaceLabel(market.party)
                     githubThread?.let { GitHubStateChips(it) }
