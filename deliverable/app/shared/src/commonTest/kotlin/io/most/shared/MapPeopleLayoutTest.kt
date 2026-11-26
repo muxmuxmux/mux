@@ -82,7 +82,10 @@ class MapPeopleLayoutTest {
 
     @Test
     fun faceSizeEasesBetweenAReadableMinimumAndStreetZoom() {
-        assertEquals(14f, mapPersonDp(1.0))
+        assertEquals(9f, mapPersonDp(1.0))
+        assertEquals(9f, mapPersonDp(2.0))
+        assertTrue(mapPersonDp(3.0) in 9f..mapPersonDp(4.0))
+        assertEquals(15.185185f, mapPersonDp(4.0), absoluteTolerance = 0.0001f)
         assertEquals(30f, mapPersonDp(19.0))
         assertTrue(mapPersonDp(5.2) > mapPersonDp(5.1))
         assertTrue(mapPersonDp(2.0) - mapPersonDp(1.0) < mapPersonDp(10.0) - mapPersonDp(9.0))

@@ -1,5 +1,8 @@
 package io.most.shared
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,4 +54,48 @@ class WorldMapLoadingTest {
         }) { _, markers, _ -> batches += markers.keys })
         assertEquals(listOf(setOf("1")), batches)
     }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun photosWaitForTheFirstContactDrawAndNextFrameWhileMorePeopleAreLoading() = runTest {
+        val opening = InitialMapPhotos()
+        val frame = CompletableDeferred<Unit>()
+        val events = mutableListOf<String>()
+        launch {
+            opening.awaitContactFrame { frame.await() }
+            events += "photo query"
+        }
+
+        // A page can be published before its background packing produces an on-screen face.
+        opening.reportContactPass(visibleContact = false, peoplePending = true)
+        runCurrent()
+        assertTrue(events.isEmpty())
+
+        events += "contact drawn"
+        opening.reportContactPass(visibleContact = true, peoplePending = true)
+        runCurrent()
+        assertEquals(listOf("contact drawn"), events)
+
+        frame.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("contact drawn", "photo query"), events)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun aFinishedPeoplePassWithoutVisibleContactsReleasesPhotos() = runTest {
+        val opening = InitialMapPhotos()
+        var started = false
+        launch {
+            opening.awaitContactFrame {}
+            started = true
+        }
+        opening.reportContactPass(visibleContact = false, peoplePending = true)
+        runCurrent()
+        assertFalse(started)
+        opening.reportContactPass(visibleContact = false, peoplePending = false)
+        runCurrent()
+        assertTrue(started)
+    }
+
 }

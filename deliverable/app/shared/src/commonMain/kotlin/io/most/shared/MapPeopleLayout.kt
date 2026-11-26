@@ -15,7 +15,9 @@ internal fun mapPackingZoom(zoom: Double): Double = floor(zoom.coerceIn(WorldMin
 /** Smoothly changes the face diameter without shrinking it indefinitely with map scale. */
 internal fun mapPersonDp(zoom: Double): Float {
     val t = ((zoom - WorldMinZoom) / (MaxZoom - WorldMinZoom)).coerceIn(0.0, 1.0)
-    return (14.0 + 16.0 * t * t * (3.0 - 2.0 * t)).toFloat()
+    val standard = 14.0 + 16.0 * t * t * (3.0 - 2.0 * t)
+    val regional = ((zoom - 2.0) / 2.0).coerceIn(0.0, 1.0)
+    return (9.0 + (standard - 9.0) * regional * regional * (3.0 - 2.0 * regional)).toFloat()
 }
 
 internal data class PlacedMapPerson(val person: GraphMapPerson, val anchor: Offset, val slot: Offset, val exact: Boolean)
