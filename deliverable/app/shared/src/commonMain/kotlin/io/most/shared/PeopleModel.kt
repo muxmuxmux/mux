@@ -409,8 +409,21 @@ data class GroupDetail(
     val conversations: List<PersonChannel> = emptyList(),
     val replyConversationId: Long = 0,
     val members: List<PersonSummary> = emptyList(),
+    val roster: GroupRoster? = null,
     /** The chosen photo; null for Automatic (views.md "Choose photo"). */
     val photo: PhotoChoice? = null,
+)
+
+@Serializable
+data class GroupRoster(val members: List<GroupRosterMember> = emptyList(), val incomplete: Boolean = false)
+
+@Serializable
+data class GroupRosterMember(
+    val id: String,
+    val name: String = "",
+    val avatar: String = "",
+    val personId: Long = 0,
+    val isSelf: Boolean = false,
 )
 
 @Serializable

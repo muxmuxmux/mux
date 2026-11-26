@@ -49,6 +49,12 @@ own.
 - Its **group profile**, opened by tapping the header, lists the member conversations per network,
   each labelled "Linked by you", and the group's members (tapping one opens their contact profile).
   It offers **Edit** (see [Edit screen](#edit-screen)) and **Pin** or **Unpin**.
+- A single WhatsApp group's profile counts the joined participants in its saved network roster,
+  including **You**, and omits the bridge's support account. Distinct WhatsApp recipients remain
+  separate in this list even when both lead to the same linked contact profile. A joined
+  participant whose contact is unavailable still has a row. A departed participant's old
+  messages do not put them back in the roster. If the roster has not synced, the profile labels
+  its fallback as known members.
 - Groups are merged and split with **Edit…** on a group row's long-press menu, **Edit** in a group
   profile, or by accepting a group suggestion with one tap.
 - Every merge and split is recorded in the merge-op log (see [people.md](people.md#group-merging)).
@@ -789,8 +795,10 @@ chips. It opens without a selection, and the compact **Next** button floats at t
   way to reach them.
 - **Group** takes two or more people, or copies the members of a selected existing group. It
   deduplicates known members across people and copied groups. An incomplete group membership blocks
-  creation until the user changes the selection. The next step lists available network accounts
-  first, **Create a Blast** after them, and unavailable routes dimmed with their reasons. When no
+  creation until the user changes the selection. A WhatsApp group with distinct joined
+  recipients linked to one contact cannot be silently reduced to one recipient. The next step
+  lists available network accounts first, **Create a Blast** after them, and unavailable routes
+  dimmed with their reasons. When no
   account can create the group, **Create a Blast** is the first option. Switching to Blast keeps
   the selection and opens routing, where the user can review it before creating anything.
 - **Blast** takes a person or group audience. In routing, the preferred network choices come from all

@@ -405,7 +405,11 @@ fun GroupProfileScreen(
     suspend fun load() { group = try { api.group(conversationId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
     LaunchedEffect(conversationId) {
         load()
-        api.client.events.collect { if (it.isPeopleEvent()) load() }
+        api.client.events.collect { event ->
+            val changed = (event["conversation"] as? JsonObject)?.long("id")
+            if (event.isPeopleEvent() || event.type() == "conversation.changed" && changed != null &&
+                (changed == conversationId || group?.conversations?.any { it.id == changed } == true)) load()
+        }
     }
     fun act(block: suspend () -> Unit) {
         scope.launch { try { block(); error = null; load() } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
@@ -470,12 +474,33 @@ fun GroupProfileScreen(
                     }
                 }
             }
+            val roster = g.roster
+            val count = roster?.members?.size ?: g.members.size
+            val limited = roster?.incomplete == true ||
+                roster == null && g.conversations.singleOrNull()?.network == "whatsapp"
             item {
                 HorizontalDivider()
-                SectionLabel("${g.members.size} members")
+                val member = if (count == 1) "member" else "members"
+                SectionLabel(if (limited) "$count known $member" else "$count $member")
             }
-            items(g.members, key = { "p${it.id}" }) { p ->
-                PersonRow(p, api, onClick = { onOpenPerson(p.id) })
+            if (roster == null) {
+                items(g.members, key = { "p${it.id}" }) { p ->
+                    PersonRow(p, api, onClick = { onOpenPerson(p.id) })
+                }
+            } else {
+                items(roster.members, key = { "member:${it.id}" }) { member ->
+                    val name = member.name.ifBlank { "Unknown member" }
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = member.personId > 0 && !member.isSelf) {
+                            onOpenPerson(member.personId)
+                        }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(name, "whatsapp", member.avatar, api, size = 40)
+                        Spacer(Modifier.width(12.dp))
+                        Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
     }
