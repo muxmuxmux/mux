@@ -166,3 +166,110 @@ func TestMarkSelfMixedCaseAndThisIsntMe(t *testing.T) {
 		t.Fatalf("after This isn't me: self %v, marked %v", d.IsSelf, d.SelfMarked)
 	}
 }
+
+func TestVerifiedSelfChatsShareThePrimaryMeThread(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.ctx
+	for _, schema := range []string{
+		`CREATE TABLE portal (bridge_id TEXT, id TEXT, receiver TEXT, mxid TEXT, parent_id TEXT, metadata TEXT,
+			other_user_id TEXT, room_type TEXT, relay_login_id TEXT)`,
+		`CREATE TABLE whatsmeow_device (jid TEXT, lid TEXT)`,
+		`INSERT INTO whatsmeow_device VALUES ('16135550100:1@s.whatsapp.net', '905550100:1@lid')`,
+	} {
+		if _, err := f.s.DB.ExecContext(ctx, schema); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const waLogin = "16135550100"
+	const tgLogin = "1001"
+	const signalLogin = "06341175-b1f4-4da3-b4a4-c234bdebc001"
+	wa := f.ident("whatsapp", waLogin, "Alice", "phone:+16135550100")
+	tg := f.ident("telegram", tgLogin, "Alice")
+	f.ident("signal", signalLogin, "Alice")
+	lid := f.ident("whatsapp", "lid-905550100", "Alice", "phone:+16135550100")
+	bob := f.ident("whatsapp", "16135550101", "Alice", "phone:+16135550101")
+	// An address marked "this is me" is preserved as its own identity, but its username alone
+	// cannot establish the exact authenticated recipient of an unrelated provider portal.
+	alias := f.ident("whatsapp", "lid-999999999", "Alice")
+	dm := func(network, login, route, mxid, kind, receiver string, members ...int64) int64 {
+		t.Helper()
+		account := network + ":" + login
+		if err := f.s.UpsertAccount(ctx, &store.Account{ID: account, Network: network, BridgeID: network, LoginID: login, Kind: "chat"}); err != nil {
+			t.Fatal(err)
+		}
+		id, _, err := f.s.EnsureConversation(ctx, mxid, account, kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = f.s.DB.ExecContext(ctx, `INSERT INTO portal (bridge_id,id,receiver,mxid,other_user_id,room_type) VALUES (?,?,?,?,?,?)`,
+			network, route, receiver, mxid, route, kind); err != nil {
+			t.Fatal(err)
+		}
+		for _, member := range members {
+			if err = f.s.AddConversationIdentity(ctx, id, member); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err = f.s.InsertItem(ctx, &store.Item{AccountID: account, ConversationID: id, NativeID: "$" + mxid, Kind: "message", FromMe: true, TS: id, Summary: "Note"}, false); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	whatsapp := dm("whatsapp", waLogin, "905550100@lid", "!whatsapp-self", "dm", waLogin, lid)
+	telegram := dm("telegram", tgLogin, "user:"+tgLogin, "!telegram-self", "dm", tgLogin)
+	signal := dm("signal", signalLogin, signalLogin, "!signal-self", "dm", signalLogin)
+	other := dm("whatsapp", waLogin, "16135550101@s.whatsapp.net", "!other", "dm", waLogin, bob)
+	group := dm("telegram", tgLogin, "chat:812", "!group", "group", tgLogin, tg, bob)
+	unknown := dm("telegram", tgLogin, "user:999", "!unknown", "dm", tgLogin)
+	wrongReceiver := dm("telegram", tgLogin, "user:"+tgLogin, "!wrong-account", "dm", "2002")
+	unverifiedAlias := dm("whatsapp", waLogin, "999999999@lid", "!unverified-alias", "dm", waLogin, alias)
+	f.recompute()
+	if _, err := f.e.MarkSelf(ctx, nil, []int64{alias}); err != nil {
+		t.Fatal(err)
+	}
+	selfIDs, err := f.s.SelfPersonIDs(ctx)
+	if err != nil || len(selfIDs) < 3 {
+		t.Fatalf("separate self groups were lost: %v %v", selfIDs, err)
+	}
+	primary := selfIDs[0]
+	if f.personOf(wa) == f.personOf(tg) {
+		t.Fatal("presentation grouping merged person records")
+	}
+	hub, err := f.s.ListThreads(ctx, store.HubFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var me *store.Thread
+	for _, thread := range hub {
+		if thread.Title == "Me" {
+			if me != nil {
+				t.Fatal("more than one Me row")
+			}
+			me = thread
+		}
+	}
+	if me == nil || me.PersonID == nil || *me.PersonID != primary || len(me.ConversationIDs) != 3 {
+		t.Fatalf("unexpected Me thread: %+v", me)
+	}
+	channels := f.person(primary).Channels
+	if len(channels) != 3 {
+		t.Fatalf("Me has %d known channels", len(channels))
+	}
+	routes := map[int64]string{whatsapp: "whatsapp:" + waLogin, telegram: "telegram:" + tgLogin, signal: "signal:" + signalLogin}
+	for _, channel := range channels {
+		if routes[channel.ID] != channel.AccountID {
+			t.Fatalf("channel escaped its original account: %+v", channel)
+		}
+	}
+	for id, expected := range map[int64]string{other: ThreadPerson, group: ThreadGroup, unknown: ThreadStandalone,
+		wrongReceiver: ThreadStandalone, unverifiedAlias: ThreadStandalone} {
+		conv, err := f.s.GetConversation(ctx, id)
+		if err != nil || conv == nil || conv.ThreadKind != expected || (conv.ThreadPersonID != nil && *conv.ThreadPersonID == primary) {
+			t.Fatalf("unverified or other people's room joined Me: %+v, %v", conv, err)
+		}
+	}
+	timeline, err := f.s.PersonTimeline(ctx, primary, store.TimelineQuery{Networks: []string{"telegram"}})
+	if err != nil || len(timeline) != 1 || timeline[0].Item.ConversationID != telegram {
+		t.Fatalf("filtered Me history: %+v, %v", timeline, err)
+	}
+}

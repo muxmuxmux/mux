@@ -149,6 +149,9 @@ The hub list is the first screen.
   Unmuted rows follow by last activity, newest first, then muted rows in the same order. When the
   sidebar filters to one or more networks, pinned chats appear in that ordinary order as rows
   without a pin mark. The core sorts before paging.
+- **Me** is one row when there are verified self-to-self chats. It opens the primary self
+  person's merged timeline, where Send can use each available chat's original account and route.
+  A network filter still narrows the row and timeline to that network.
 - **Muted rows** are dimmed (about 60% opacity on the picture and text) and show a small bell-off
   icon; their unread badge is grey instead of the accent colour. A row counts as muted when its
   chats are muted, when every account it is on is muted (account settings), or when it belongs to a

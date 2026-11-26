@@ -66,6 +66,19 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 	if err != nil {
 		return nil, false, err
 	}
+	var primarySelf int64
+	for id := range selfPersons {
+		if primarySelf == 0 || id < primarySelf {
+			primarySelf = id
+		}
+	}
+	var selfChats map[int64]bool
+	if primarySelf != 0 {
+		selfChats, err = ownDirectChats(ctx, db)
+		if err != nil {
+			return nil, false, err
+		}
+	}
 	members, err := pairsQuery(ctx, db, `SELECT conversation_id, identity_id FROM most_conversation_identity`)
 	if err != nil {
 		return nil, false, err
@@ -141,10 +154,13 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 		case "dm":
 			// The room decides (views.md): a 1:1 room is the person thread of its other side.
 			others := otherPersons(members[c.id], c.network, c.loginID)
-			if len(others) == 0 {
-				next = threadState{ThreadStandalone, 0}
-			} else {
+			switch {
+			case len(others) > 0:
 				next = threadState{ThreadPerson, others[0]}
+			case selfChats[c.id]:
+				next = threadState{ThreadPerson, primarySelf}
+			default:
+				next = threadState{ThreadStandalone, 0}
 			}
 		case "group":
 			next = threadState{ThreadGroup, 0}

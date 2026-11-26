@@ -100,9 +100,12 @@ The rules apply in this order:
 Auto-merge uses exact normalized keys and exact unique full names only, never fuzzy matching.
 
 The user's own identities (the identity of each logged-in account, and everything grouped with it)
-form the **self** person. It never appears in the hub as a person thread and is never suggested.
-When self identities belong to multiple groups, the earliest self person is the primary profile,
-shared by **My profile**, the [hub search](views.md#hub-search) result and the Graph You node.
+belong to one or more **self** groups. When self identities belong to multiple groups, the earliest
+self person is the primary profile, shared by **My profile**, the
+[hub search](views.md#hub-search) result and the Graph You node. The hub's **Me** thread uses that
+profile and gathers verified self-to-self chats across the user's accounts. Each chat keeps its
+exact account and recipient. The user's self groups and saved identity links retain their own
+records. Ordinary groups and chats with other people keep their own threads.
 
 ### Marking yourself
 
@@ -118,12 +121,11 @@ old address, their own contact card. Until marked, each shows up as another pers
   from accounts cannot be unmarked: when the person holds any, the menu shows "From your accounts:
   can't be undone" as an item that cannot be tapped, next to This isn't me when it has both.
 - **What a mark does.** A marked identity counts as the user's own, like an account's login: the
-  person holding it is a self person (`is_self`). So it is never in the hub as a person thread,
-  never in merge suggestions, never offered in the directory or a new conversation as someone to
-  message, not a person node in [Graph](graph.md) (whose people are the non-self persons; with Show
-  me on, every self person is the one You node), and not counted
-  in people counts or statistics. Email from a marked address counts as sent by the user (see
-  [email.md](email.md)); email to it counts as to the user.
+  person holding it is a self person (`is_self`). Verified self-to-self chats are shown together
+  under **Me**. It is never in merge suggestions, never offered in the directory or a new
+  conversation as someone to message, and never counted in people counts or statistics. With Show
+  me on, [Graph](graph.md) represents all self groups as one You node. Email from a marked address
+  counts as sent by the user (see [email.md](email.md)); email to it counts as to the user.
 - **My addresses.** Settings → People & contacts → **My addresses** lists every identity of the
   self persons, each with its network and address. An account's own identity says "From your
   account" and cannot be removed. A marked one has **Remove**, which undoes the mark: the identity

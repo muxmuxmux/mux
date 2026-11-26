@@ -260,6 +260,13 @@ func (c *Core) newChatOptions(d *people.PersonDetail) []*NewChatOption {
 		if !isChatNetwork(ii.Network) || have[ii.Network] {
 			continue
 		}
+		if d.IsSelf {
+			accountID := localmx.AccountID(ii.Network, networkid.UserLoginID(ii.NativeID))
+			account, err := c.Store.GetAccount(c.ctx, accountID)
+			if err != nil || account == nil || account.LoginID != ii.NativeID {
+				continue
+			}
+		}
 		if cur := byNetwork[ii.Network]; cur == nil || identityRank(ii) < identityRank(cur) {
 			byNetwork[ii.Network] = ii
 		}
@@ -288,6 +295,9 @@ func (c *Core) newChatOptions(d *people.PersonDetail) []*NewChatOption {
 		}
 		// One option per account that can start the chat, so the user picks which one does.
 		for _, accountID := range startAccounts(caps, ii) {
+			if d.IsSelf && accountID != localmx.AccountID(ii.Network, networkid.UserLoginID(ii.NativeID)) {
+				continue
+			}
 			o := *opt
 			o.AccountID = accountID
 			if h, login, err := c.chatLogin(network, accountID); err == nil {
@@ -321,9 +331,22 @@ func (c *Core) startChat(identityID int64, accountID string) (*store.Conversatio
 	} else if ident == nil {
 		return nil, errors.New("no such identity")
 	}
+	var self bool
+	if err = c.Store.DB.QueryRowContext(c.ctx, `SELECT EXISTS(
+		SELECT 1 FROM most_person_identity pi JOIN most_person p ON p.id = pi.person_id
+		WHERE pi.identity_id = ? AND p.is_self = 1
+	)`, identityID).Scan(&self); err != nil {
+		return nil, err
+	}
+	if self && accountID != localmx.AccountID(ident.Network, networkid.UserLoginID(ident.NativeID)) {
+		return nil, errors.New("choose the account that owns this self chat")
+	}
 	_, login, err := c.chatLogin(ident.Network, accountID)
 	if err != nil {
 		return nil, err
+	}
+	if self && localmx.AccountID(ident.Network, login.ID) != accountID {
+		return nil, errors.New("the selected self chat account is not connected")
 	}
 	identifier := string(localmx.GhostMXID(ident.Network, networkid.UserID(ident.NativeID)))
 	if ident.Network == "gmessages" {

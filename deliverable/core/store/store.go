@@ -918,24 +918,6 @@ func statusRank(expr string) string {
 	return `(CASE ` + expr + ` WHEN 'sent' THEN 1 WHEN 'delivered' THEN 2 WHEN 'read' THEN 3 ELSE 0 END)`
 }
 
-// SetItemSendStatus records a send status. A success never moves back from delivered or read to an
-// earlier status (a late "sent" or "pending" after "read"), except to failed; it reports 0 when
-// nothing changed.
-func (s *Store) SetItemSendStatus(ctx context.Context, nativeID, status, errMsg string) (int64, error) {
-	var convID int64
-	err := s.DB.QueryRowContext(ctx, `UPDATE most_item SET send_status = ?, send_error = ? WHERE native_id = ?
-		AND NOT (? <> 'failed' AND `+statusRank("send_status")+` > `+statusRank("?")+`)
-		AND NOT (? = 'uncertain' AND send_status = 'failed')
-		AND NOT (? = 'failed' AND send_status IN ('sent', 'delivered', 'read') AND
-			EXISTS (SELECT 1 FROM most_blast_attempt WHERE item_native_id = most_item.native_id))
-		RETURNING conversation_id`,
-		status, errMsg, nativeID, status, status, status, status).Scan(&convID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
-	return convID, err
-}
-
 // DeleteItemForMe removes a message from this device with its edits, reactions and redactions, and
 // the redactions of those reactions (chat-networks.md "Chat actions").
 func (s *Store) DeleteItemForMe(ctx context.Context, nativeID string) error {

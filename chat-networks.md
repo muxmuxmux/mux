@@ -69,6 +69,8 @@ them into the network's own action. Each one is sent only when the user taps it.
 Inbound, `localmx` keeps what the connectors report:
 
 - **Replies** keep their `m.in_reply_to` target, so the UI can quote it.
+- The core retries a local status update briefly if SQLite is busy. This reuses the connector's
+  reported state and never resends the message.
 - **Delivery** arrives as a successful message status with `delivered_to`, and moves the user's
   message to `delivered`.
 - **Read receipts from other people** arrive as `MarkRead` from a ghost. They mark the user's own
