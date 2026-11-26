@@ -201,10 +201,16 @@ private fun LocalRow(api: Api, r: RankedResult, onOpenThread: (Thread) -> Unit, 
     val tracking = r.tracking
     when {
         tracking != null -> TrackingResult(tracking, onOpen = { openItem(Item(id = 0, conversationId = tracking.conversationId)) })
-        person != null -> PeopleResultRow(
-            api, person.copy(known = r.reason.ifBlank { person.known }),
-            if (person.isSelf) onOpenProfile else onOpenPerson, onOpenChannel, openDirectly = person.isSelf,
-        )
+        person != null -> {
+            val merged = r.mergedPersonChat
+            val open = when {
+                person.isSelf -> onOpenProfile
+                merged != null -> { _: Long -> onOpenThread(merged) }
+                else -> onOpenPerson
+            }
+            PeopleResultRow(api, person.copy(known = r.reason.ifBlank { person.known }), open, onOpenChannel,
+                openDirectly = person.isSelf || merged != null)
+        }
         chat != null -> Row(Modifier.fillMaxWidth().clickable { onOpenThread(chat) }.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             val networks = badgeNetworks(chat)

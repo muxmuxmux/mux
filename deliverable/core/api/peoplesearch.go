@@ -167,8 +167,16 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 	if p.Scope != "merge" && p.Scope != "directory" {
 		if rail != nil {
 			threads = rail.threads
-		} else if threads, err = c.reads.ListThreads(ctx, store.HubFilter{Limit: 2000, ProfileID: p.ProfileID}); err != nil {
-			return nil, err
+		} else {
+			filter := store.HubFilter{Limit: 2000, ProfileID: p.ProfileID}
+			if hub && !scoped {
+				// Match member titles on the canonical threads before capping the ranked results.
+				filter.Limit = 0
+				filter.SearchTitles = true
+			}
+			if threads, err = c.reads.ListThreads(ctx, filter); err != nil {
+				return nil, err
+			}
 		}
 		for _, t := range threads {
 			if strings.Contains(people.Fold(t.Title), folded) {

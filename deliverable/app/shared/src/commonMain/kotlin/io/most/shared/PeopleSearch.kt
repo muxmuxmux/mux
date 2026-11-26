@@ -91,12 +91,16 @@ data class RankedResult(
     /** Why a person matched ("Lives in Bratislava", "Works at Initech"). */
     val reason: String = "",
     val person: PeopleRow? = null,
+    /** A chat hit, or the complete thread to open for a merged person hit. */
     val chat: Thread? = null,
     val message: SearchHit? = null,
     val conversationTitle: String = "",
     /** A delivery, flight, booking or trip (tracking.md "In search"). */
     val tracking: TrackingHit? = null,
-)
+) {
+    val mergedPersonChat: Thread?
+        get() = chat?.takeIf { person != null && !person.isSelf && it.kind == "person" && it.personId == person.id }
+}
 
 /** A tracking item or trip in search: its chat and the status card's one line. */
 @Serializable

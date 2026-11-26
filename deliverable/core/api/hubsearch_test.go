@@ -166,6 +166,80 @@ func TestHubSearchRanked(t *testing.T) {
 	}
 }
 
+func TestHubSearchOpensOneMergedPersonAcrossNetworks(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := context.Background()
+	alice, wa := netPerson(t, c, "whatsapp", "Alice Brook", "alice-wa", "copper mosaic from one channel")
+	alias, tg := netPerson(t, c, "telegram", "Alicia Reed", "alice-tg", "copper mosaic from another channel")
+	var merged struct {
+		PersonID int64 `json:"person_id"`
+	}
+	if err := json.Unmarshal(call(t, c, "people.merge", map[string]any{"person_ids": []int64{alice, alias}}), &merged); err != nil {
+		t.Fatal(err)
+	}
+	call(t, c, "people.rename", map[string]any{"person_id": merged.PersonID, "name": "Alice Example"})
+	for _, conv := range []int64{wa, tg} {
+		if err := c.Store.SetConversationTitle(ctx, conv, "Canal Quill"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, query := range []string{"Alice Example", "Alicia Reed", "Canal Quill"} {
+		rows := hubSearch(t, c, map[string]any{"query": query, "profile_id": store.EverythingProfile})
+		if len(rows) != 1 || rows[0].Kind != "person" || rows[0].Person == nil || rows[0].Person.ID != merged.PersonID {
+			t.Fatalf("query %q did not return one canonical result: %+v", query, rows)
+		}
+		chat := rows[0].Chat
+		if chat == nil || chat.Kind != "person" || chat.PersonID == nil || *chat.PersonID != merged.PersonID ||
+			len(chat.ConversationIDs) != 2 || len(chat.Networks) != 2 || chat.Title != "Alice Example" {
+			t.Fatalf("query %q did not keep the combined thread: %+v", query, chat)
+		}
+	}
+	var timeline []*store.TimelineEntry
+	if err := json.Unmarshal(call(t, c, "person.timeline", map[string]any{"person_id": merged.PersonID}), &timeline); err != nil {
+		t.Fatal(err)
+	}
+	networks := map[string]bool{}
+	for _, entry := range timeline {
+		networks[entry.Network] = true
+	}
+	if !networks["whatsapp"] || !networks["telegram"] || len(timeline) != 2 {
+		t.Fatalf("combined timeline has %d rows across %d networks", len(timeline), len(networks))
+	}
+	rows := hubSearch(t, c, map[string]any{"query": "copper mosaic"})
+	if len(rows) != 2 || rows[0].Message == nil || rows[1].Message == nil || rows[0].Message.Ref == rows[1].Message.Ref {
+		t.Fatalf("individual matches lost: %+v", rows)
+	}
+	rows = hubSearch(t, c, map[string]any{"query": "Alice Example", "rail": store.HubFilter{Networks: []string{"whatsapp"}}})
+	if len(rows) != 1 || rows[0].Person == nil || rows[0].Person.ID != merged.PersonID || rows[0].Chat != nil {
+		t.Fatalf("network search changed the scoped person behavior: %+v", rows)
+	}
+	bob, _ := netPerson(t, c, "whatsapp", "Bob Dune", "bob-dune", "hello")
+	rows = hubSearch(t, c, map[string]any{"query": "Bob Dune"})
+	if len(rows) != 1 || rows[0].Person == nil || rows[0].Person.ID != bob || rows[0].Chat != nil {
+		t.Fatalf("unmerged person's result changed: %+v", rows)
+	}
+}
+
+func TestHubSearchKeepsOneMergedGroupResult(t *testing.T) {
+	c, _ := newBareCore(t)
+	first := groupConversation(t, c, "!garden-first:example.com", "Garden Circle")
+	second := groupConversation(t, c, "!garden-second:example.com", "Garden Circle")
+	if _, err := c.people.Recompute(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var merged struct {
+		ConversationID int64 `json:"conversation_id"`
+	}
+	if err := json.Unmarshal(call(t, c, "groups.merge", map[string]any{"conversation_ids": []int64{first, second}}), &merged); err != nil {
+		t.Fatal(err)
+	}
+	rows := hubSearch(t, c, map[string]any{"query": "Garden Circle"})
+	if len(rows) != 1 || rows[0].Kind != "chat" || rows[0].Chat == nil || rows[0].Chat.GroupID != merged.ConversationID ||
+		len(rows[0].Chat.ConversationIDs) != 2 {
+		t.Fatalf("merged group result changed: %+v", rows)
+	}
+}
+
 func TestHubSearchSelfProfile(t *testing.T) {
 	c, _ := newBareCore(t)
 	me := func() *int64 {

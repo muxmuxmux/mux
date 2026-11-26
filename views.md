@@ -2185,9 +2185,12 @@ before a weak message match.
 - Each person result says **why it matched** under the name: "Lives in Bratislava", "Works at
   Initech", "In the group 'Climbing'", "In the circle 'Climbing'", a handle or email address that
   matched, or, for a name match, how the person is known ("In your LinkedIn connections"). It
-  shows the glyphs of the networks the person can be reached on. Tapping one lists their channels
-  as in [New conversation](#new-conversation): **Open** an existing chat or **Message** on a network
-  with no conversation yet.
+  shows the glyphs of the networks the person can be reached on. A person result can list their
+  channels, with **Open** for an existing chat and **Message** for a network with no conversation yet.
+- With **All** and the Inbox selected, a merged contact has one person result. A name, handle or
+  title from a member chat can match it. Tapping the result opens the person's full conversation
+  across networks and accounts. An explicit profile or sidebar filter keeps its search scope and
+  channel choices.
 - With no channel or content type selected, a search by your own name or exactly **Me** or **You**
   shows one **Your profile** result, even under a custom profile. Names from any self group point to
   the same primary profile as the top bar. Tapping the result opens the profile directly.

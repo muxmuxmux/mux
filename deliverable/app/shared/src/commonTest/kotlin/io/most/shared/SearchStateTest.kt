@@ -74,6 +74,21 @@ class SearchStateTest {
     }
 
     @Test
+    fun mergedPersonHitUsesTheWholeTimelineAndOneResultKey() {
+        val json = """{"kind":"person","score":200.0,"person":{"id":42,"display_name":"Alice Example"},
+            "chat":{"id":"p:42","kind":"person","person_id":42,"networks":["telegram","whatsapp"],
+            "conversation_ids":[5,6],"conversation_id":5}}"""
+        val hit = MostJson.decodeFromString<RankedResult>(json)
+        val rows = blendSearchRows(listOf(hit), emptyList(), type = null)
+        assertEquals(listOf("person-42"), rows.map { it.key })
+        assertEquals(Screen.Person(42), hit.mergedPersonChat?.let { threadScreen(it) })
+        assertNull(hit.copy(chat = null).mergedPersonChat)
+        assertNull(hit.copy(person = hit.person?.copy(isSelf = true)).mergedPersonChat)
+        val group = Thread("c:7", kind = "group", groupId = 7L, networks = listOf("telegram", "whatsapp"))
+        assertEquals(Screen.Group(7), threadScreen(group))
+    }
+
+    @Test
     fun trackingResultsDecodeAndBlend() {
         val json = """{"results":[{"kind":"tracking","type":"flights","score":130.0,
             "tracking":{"conversation_id":4,"kind":"flight","summary":"✈️ AC 856 YYZ→LHR · Fri 12 Dec · Landed","active":false,"matched":"QX7Z2K"}}]}"""
