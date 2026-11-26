@@ -6,5 +6,5 @@ entities:
 - ent:android-app
 sources:
 - doc: chat-networks.md
-  section: /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-read-fallback-p3-android
-  quote: RCS is never visible this way.
+  section: /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-fallback-android
+  quote: Phone SMS reads no MMS, RCS, drafts or pending sends.

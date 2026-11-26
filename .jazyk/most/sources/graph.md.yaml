@@ -23,7 +23,7 @@ sections:
   /graph/connections:
     title: Connections
     kind: heading
-    order: 13
+    order: 14
     parent: /graph
     raw: |
       ## Connections
@@ -36,7 +36,7 @@ sections:
   /graph/connections/circles:
     title: Circles
     kind: heading
-    order: 1
+    order: 2
     parent: /graph/connections
     raw: |
       ### Circles
@@ -80,7 +80,8 @@ sections:
         hidden from Graph, or group chats the user archived. Nodes are only people: a repository, an
         organization or a team is evidence on a link, never a node. A pair's weight is the sum over its kinds. "The user" includes
         every self person, so an address the user marked as their own (see
-        [people.md](people.md#marking-yourself)) is never a node, and its links are the user's own.
+        [people.md](people.md#marking-yourself)) is never a node, and its links are the user's own
+        (see [Links to the user](#links-to-the-user)).
       - Each edge keeps up to 5 named pieces of evidence per kind (the group's title, the email's subject,
         the event's title, the org's name, the photos' cities, the repository, team or organization), so
         **how they know each other** can be said in words: "Both contributed to example-org/api", "Bob
@@ -95,11 +96,11 @@ sections:
         A `gh_repo` link whose two people's activity in the repository (pull request dates, where known)
         is more than 3 years apart counts half. All years count. A `photo` link says how many photos and the month of the last: "12 photos
         together, last in Aug 2026".
-    hash: c4901666e3425586
+    hash: 3b580438b1472a09
   /graph/connections/in-search:
     title: In search
     kind: heading
-    order: 2
+    order: 3
     parent: /graph/connections
     raw: |
       ### In search
@@ -120,10 +121,48 @@ sections:
         recomputed; until the rebuild finishes, search uses the previous index. With Graph off or
         paused, search finds none of these and works as before.
     hash: 11b98dfb5e90e768
+  /graph/connections/links-to-the-user:
+    title: Links to the user
+    kind: heading
+    order: 1
+    parent: /graph/connections
+    raw: |
+      ### Links to the user
+
+      The user's own links, kept beside the edges and used only by the Graph page's **Show me**. All
+      self persons count as one user, so a person linked to two of the user's addresses has one link to
+      the user, and an item that holds several of them counts once. The people are the same as for
+      edges (never a self person, never someone hidden from Graph). A link's weight is the sum over its
+      kinds:
+
+      | Kind | From | Weight |
+      |---|---|---|
+      | `chat` | Messages and emails in the user's own thread with the person (the last 3 years, as for emails and meetings) | log₂(1 + n) ÷ 2 for n of them, at most 4 (1 gives 0.5, 3 give 1, 15 give 2, 255 give 4) |
+      | `call` | Calls in that thread (the last 3 years) | 1 per call, at most 3 |
+      | `group` | A group chat the user has not archived, with at most 50 members (the user is in each) | as `group` above |
+      | `thread` | An email with at least two other people on it, at most 20 (a one-to-one email is `chat`) | as `thread` above |
+      | `meeting` | A phone calendar event the person attends | as `meeting` above |
+      | `photo` | A Google Photos photo the user is tagged in with the person | as `photo` above |
+      | `gh_repo`, `gh_review`, `gh_team`, `gh_org`, `gh_thread` | The user's GitHub login sharing a repository, a review, a team or an organization with the person, or a thread the user wrote in | as above |
+
+      They are never part of circles, bridges, Connections or a person's strength.
+    hash: 424a61431816f343
+  /graph/facts-from-file-imports:
+    title: Facts from file imports
+    kind: heading
+    order: 4
+    parent: /graph
+    raw: |
+      ## Facts from file imports
+
+      With **Account data exports** enabled, the About section shows sourced Facebook friendship and
+      LinkedIn connection dates and LinkedIn company and position. These facts come from the current
+      [import](data-exports.md). The import's **Forget** action removes the data that supports the facts.
+    hash: c704cfad15a8f54c
   /graph/facts-from-text:
     title: Facts from text
     kind: heading
-    order: 4
+    order: 5
     parent: /graph
     raw: |
       ## Facts from text
@@ -158,7 +197,7 @@ sections:
   /graph/graph-page:
     title: Graph page
     kind: heading
-    order: 11
+    order: 12
     parent: /graph
     raw: |
       ## Graph page
@@ -166,14 +205,19 @@ sections:
       The **Graph** page draws everyone who has at least one [connection](#connections) as one live
       picture, for fun and for seeing one's circles at a glance.
 
-      - **What is on it.** Everyone with at least one link, and every link among them; there is no cap
-        (the **Max people** slider can narrow it). A person is their picture in a ring of their circle's
+      - **What is on it.** People with a positive-strength link, including strengths below 1, qualify
+        by default. The picture starts with up to 300 of the most connected people and the links among
+        them. When the cap hides people, a subdued yellow warning with a triangle floats at the bottom
+        center of the available graph. It shows how many of the eligible people are drawn after the
+        current filters. **Dismiss** hides the warning. **Show all** removes the cap for this view.
+        A person is their picture in a ring of their circle's
         colour, sized by [Sizing](#sizing): the more connected are up to 1.3 times larger, a selected
         person 1.5 times; a person with no picture shows their initial. Links within a circle take the circle's colour, links across
-        circles are faint grey, and a stronger link is thicker. **Names** show under people as the user
-        zooms in, the most connected first (from a zoom of 0.45) and everyone's by a zoom of 0.8, on a
-        soft halo in the surface colour so they stay legible over links. There is no caption over the
-        picture.
+        circles are faint grey, and a stronger link is thicker. Zoomed out, names sit near the visible
+        circles, using each circle's existing name and colour. Labels avoid covering one another and
+        yield when space is tight. As the user zooms in, names show under people, the most connected
+        first (from a zoom of 0.45) and everyone's by a zoom of 0.8. A soft halo keeps names legible
+        over links.
       - **The colours are circles**, not networks: each colour is one circle, a group of people found
         from how they are linked (see [Circles](#circles)). The filter panel says so and lists every
         circle's colour, name and size, each a filter; nothing over the picture labels the colours.
@@ -193,20 +237,20 @@ sections:
         Dragging the background pans, and a pinch zooms around the fingers (on this page; the small
         graph on a profile neither pans nor zooms, see [On the profile](#on-the-profile)). With the system's
         reduced-motion setting on, the picture is laid out at once and only moves while dragged.
-      - **Sizing.** Faces and forces follow how many people are drawn (n, with g = log10 n), so a few
-        people and a thousand both look right:
-        - a face's radius is 34 − 3.5·g world units, kept between 22 and 32 (about 30 for 10 people,
-          28 for 50, 25 for 400, 23.5 for 1,000);
-        - a link's rest length is 2.8 radii and the push between people 0.2 link lengths squared;
+      - **Sizing.** The Graph page's default face radius is 48 world units, and its default repulsion
+        is 4000. Its link distance follows the number of people drawn (n, with g = log10 n). The base
+        link length is 2.8 times a reference radius of 34 − 3.5·g, kept between 22 and 32. Profile graphs use
+        that reference radius for faces and a repulsion of 0.2 link lengths squared.
         - **connection strength**: how strongly two people are linked moves them closer or further
           apart. A link's weight becomes a strength s from 0 to 1 by its rank among the links drawn (the
           weakest 0, the strongest 1, equal weights share their middle rank), so one huge chat does not
           squash every other link to the weak end. With the factor k (the **Connection strength** slider,
-          0 to 3, 1 by default), the rest length is the base × (1 − k·0.25·(2s − 1)), kept between 0.45
+          0 to 3, default 1.6 on the Graph page and 1 on profiles), the rest length is the base ×
+          (1 − k·0.25·(2s − 1)), kept between 0.45
           and 1.75 of it, and the spring's stiffness 0.25 × (1 + k·s), at most 0.9 (each divided by the
           smaller of the two people's link counts, so a hub is not yanked about). At k = 0 every link is
           the same spring; at 1 the strongest sit at 0.75 of the base and the weakest at 1.25; the
-          no-overlap rule still holds however short a link gets. The default of 1 comes from settling
+          no-overlap rule still holds however short a link gets. The factor was tested by settling
           made-up pictures (40 people in 2 circles; 300 in 3 and 600 in 4 with hubs, mostly weight-1
           links, a few much stronger ones and one huge chat), three starts each. The settled length of
           the strongest quarter of links over the weakest quarter, and the circles' separation (mean
@@ -216,11 +260,9 @@ sections:
           500 steps with no overlaps and the separation varied by at most 0.07 between starts; past 2
           the length bounds make each step count for less. At 1 strong ties are visibly closer and
           circles a little clearer, while a circle's weak members stay near it;
-        - everyone is pulled softly to the middle (0.03 + 0.015·g), and each circle as a whole is pulled
-          to the middle by its centre (0.006·g, at most 0.016): the pull moves a circle without squashing
-          it, so in a big picture circles sit close to each other while their insides keep their spacing.
-          It stays small on purpose: from about 0.03 every circle is pulled onto the same spot and they
-          overlap;
+        - **Gravity** pulls each person toward the middle. **Cluster pull** moves each circle toward
+          the middle as a whole. On the Graph page these default to 0.15 and 0.02. Profile graphs use
+          0.03 + 0.015·g for gravity and 0.006·g for cluster pull, up to 0.016;
         - **no two faces overlap**: faces closer than their radii plus a padding of 6 are pushed apart on
           every step, and again until clear when the picture stops;
         - the view never fits closer than 0.8 dp per world unit, so a handful of people is not blown up
@@ -229,10 +271,43 @@ sections:
         live sliders over these values: **avatar size**, **link distance**, **connection strength**
         (how much a link's strength sets its length and stiffness, 0 for all alike), **repulsion**
         ("magnetism"), **gravity** (centre pull), **cluster pull**, **collision padding**, **fluidity**
-        (the share of speed kept per step) and **cooling speed**. Each starts at the automatic value for
-        the people drawn and shows its value; a change applies live and wakes the picture gently.
-        **Reset to auto** drops every change. Changes are kept in the app's settings (`graph.physics`)
-        and survive restarts.
+        (the share of speed kept per step) and **cooling speed**. Each slider shows its value, and changes
+        apply live and wake the picture gently.
+        The app saves changes in `graph.physics` across restarts. **Reset to auto** clears saved changes
+        to these sliders and restores the Graph page defaults.
+      - **Show me** (a switch in the Advanced group, **off by default**) adds the user to the picture as
+        one node, **You**. Turned off, the page is exactly as without it. On:
+        - there is a single You node with the user's own picture (the self person's, as on their own
+          profile; their initial without one), 1.45 times a least connected face, in a double ring in the
+          text colour rather than a circle's colour, named "You" whenever names show. Every self person
+          (each account's own identity and everything marked **This is me**, see
+          [people.md](people.md#marking-yourself)) is this one node; none is ever drawn as a person;
+        - it is linked to everyone drawn whom the user has a direct relationship with, each link weighed
+          from the same evidence as links between people (see [Links to the user](#links-to-the-user)).
+          These links never change who is drawn, the circles, or anyone's size: the filters, Max people and
+          the circles are worked out without them, and the You node is added to whoever they leave. The
+          **Minimum link strength** slider hides the user's weaker links as it does other links, and the
+          **Connection strength** slider shapes them too, by their rank among the user's links only (so
+          the links between people keep their own ranks). They are drawn fainter than other links;
+        - the node moves with the graph's forces and can be dragged like any other node. It keeps its
+          position when the filters change, then settles with the rest of the graph;
+        - since it is linked to almost everyone, its links pull with 0.3 of a link's usual stiffness,
+          so the circles around it stay apart instead of collapsing onto it. Tapping it selects it like a
+          person; its card opens the user's own profile.
+        - The 0.3 comes from settling the made-up pictures used for connection strength (40 people in 2
+          circles, 300 in 3 and 600 in 4) with the user linked to 85% of them and pinned at the centre,
+          three starts each, for factors 1, 0.5, 0.3, 0.2 and 0.1, measuring circle separation (as in
+          Sizing), the settled length of the user's strongest quarter of links over their weakest quarter,
+          and how far the people's centre ends up from the user (in link lengths). For 300 people:
+          without the user, separation 2.99; factor 1: 2.84, 0.79, 0.39; 0.5: 2.91, 0.85, 0.15; 0.3:
+          2.95, 0.92, 0.09; 0.2: 2.97, 0.96, 0.11; 0.1: 2.98, 0.96, 0.13. For 600 people separation goes
+          3.25 without, 3.05 at 1 and 3.22 at 0.3, with the picture best centred on the user at 0.3
+          (0.06); 40 people follow the same trend. At 1 the user drags whole circles towards themselves
+          and off-centre; from 0.3 down the circles are within about 1% of their separation without the
+          user, and 0.3 is the strongest factor there, so the user's closest people still sit visibly
+          nearer them. Every run settled in the usual 500 steps with no overlaps.
+        The switch is kept in the app's settings (`graph.me`) and survives restarts. Reset to auto
+        leaves it.
       - **Scale.** The push between people is computed with a Barnes–Hut quadtree (θ = 0.9): distant
         groups of people push as one, so a step costs about n·log n and a few thousand people stay smooth.
       - **Selection.** Tapping a person selects them: they and the people they are linked to (first
@@ -260,8 +335,9 @@ sections:
       - **Filters apply live.** Every chip and slider changes the picture at once. People who stay keep
         their places and the picture settles gently around the change (no new tangle), and the view
         follows so the filtered people stay in view in the free part of the page, until the user pans or
-        zooms. **Spacing** changes only the link length and push, never who is drawn: the picture
-        spreads or tightens in place, gently reheated.
+        zooms. **Spacing** ranges from 0.5 to 2.5 and starts at 2.5. It scales link length by that
+        factor and repulsion by its square. The picture spreads or tightens in place while keeping
+        the same people.
       - **Filters** (the panel), each narrowing who is drawn; links are kept only between people still
         drawn. Each group of choices (circles, networks, profiles, places) is **one row of chips that
         scrolls sideways** rather than wrapping; a row whose chips go past an edge fades out at that
@@ -272,11 +348,11 @@ sections:
         - **Networks**: people reachable on that network (WhatsApp 182, Telegram 96, email, …);
         - **Profile**: people in a profile (Personal, Work, …), by the profile's membership;
         - **City or country**: one of the places people on the page live in, with its count;
-        - sliders: **Max people** (the most connected first; 1,000 by default, up to how many there
-          are), **Minimum link strength** (whole steps from 0 up to the strongest link's strength, so its
-          top still shows someone; 1 by default: weaker links are hidden, and people left with none; **0**
-          also shows the people with no link at all, unlinked, drifting at the picture's edge) and
-          **Spacing** (link length and push).
+        - sliders: **Max people** (the most connected first, 300 by default), **Minimum link strength**
+          and **Spacing** (link length and push). **Any positive link** is the default strength step, so
+          even links weaker than 1 qualify. Higher whole steps hide weaker links and people left with
+          none by the filters. The lowest step, **Show people with no links**, keeps people without a
+          qualifying link as well, subject to the other filters and the people cap.
         - **Reset** returns every filter to its default.
       - The simulation is most's own code (no library): no maintained Compose Multiplatform force-graph
         library exists.
@@ -290,12 +366,14 @@ sections:
       - The data comes from the core's `graph.network` (see [core-api.md](core-api.md)), computed from
         the same in-memory edges as the profile's connections: each person with their circle, how
         connected they are, the networks they can be reached on, whether the user chats with them, star
-        and cadence, city and country, and the profiles they are in; and each circle with its name.
-    hash: 4953bea5e2ec242a
+        and cadence, city and country, and the profiles they are in; and each circle with its name. It
+        also carries **the user**, for Show me: the self person to draw (the lowest-numbered self person,
+        with the first picture any self person has) and the user's links to the people in the result.
+    hash: d3a00eff2c25e97d
   /graph/in-the-channel-rail:
     title: In the channel rail
     kind: heading
-    order: 9
+    order: 10
     parent: /graph
     raw: |
       ## In the channel rail
@@ -312,17 +390,19 @@ sections:
   /graph/map:
     title: Map
     kind: heading
-    order: 10
+    order: 11
     parent: /graph
     raw: |
       ## Map
 
       A world map of where people live.
 
-      - **Data.** Each person's places are their card addresses: the city on a card is matched to the
-        on-device [gazetteer](#the-gazetteer), else a city from a fact. The city's centroid places
-        them, unless [exact addresses](#exact-addresses) are on and found the street address, in which
-        case closer zooms show them at that point.
+      - **Data.** Each person is placed where they live, as [Where people live](#where-people-live)
+        works it out from every location source: a card address matched to the on-device
+        [gazetteer](#the-gazetteer) (at its street address on closer zooms when
+        [exact addresses](#exact-addresses) found it), their GitHub profile, their phone number's area
+        or country code, their photos, the places they shared, and the user's own choice. Everyone with
+        a place is on the map, drawn by how certain the place is.
       - **The map.** OpenStreetMap raster tiles, as location messages draw them (see
         [chat-networks.md](chat-networks.md#maps)): pan with a drag and zoom with a pinch or a double tap,
         from the whole world to a street. **Zoom is smooth**: a pinch zooms by any fraction around the
@@ -332,67 +412,64 @@ sections:
         current zoom. Tiles, people and gestures share one projection, so people stay on their place at
         every zoom, and the map draws only inside its own area, below the search field. Tiles load only
         for what is on screen, are cached, carry only the tile's coordinates, and show the attribution.
+      - **Map loading.** The base map opens while the app loads the people layer. A centered loading
+        indicator sits over the map while its data loads or refreshes. You can pan and zoom, and existing
+        markers stay visible until the refresh finishes. A failed read retries after 1, 2 and 4 seconds
+        while the map is open.
       - **Tiles fill in while loading.** While a tile of the current level loads, the nearest wider
         level's tile that is already loaded stands in, scaled up to cover it; when zooming out, the
-        closer level's four tiles stand in, scaled down. A tile that fails to load is retried twice and
-        then asked for again on the next move; the map never leaves a level blank for good.
-      - **Clusters by zoom.** People are grouped by the map's zoom (its whole level): zoomed out (zoom 1–3) by **country**,
-        at mid zoom (4–6) by **region** (the gazetteer's first-level division, such as a state or a
-        Slovak kraj), closer (7–10) by **city**, and from zoom 11 by **person**: the people who share a
-        city form one blob at that city, in which each face is that person, and a person whose exact
-        address was found is a pin of their own at that address (see [Layers](#layers)). The country,
-        region and city groupings always use the city, so zoomed out the map shows city-level counts
-        whether or not addresses are exact. The core builds the four groupings once per change, so
-        moving the map only picks a grouping and draws it.
-      - **Clusters are blobs of faces.** A cluster is drawn at its members' mean position as a round
-        blob of **every** member's picture; nobody is left out and there is no "+N". The pictures are
-        packed in concentric rings: one in the middle, then rings outward, each ring as full as its
-        circumference allows without two pictures overlapping, the outermost ring spread evenly, so the
-        blob reads as a compact disc of faces whose radius grows with the square root of its size.
-        Pictures are 30 dp for up to 8 people and shrink a little for bigger clusters, never below 16 dp.
-        Where neighbouring blobs would overlap, both are scaled down to fit (to no less than half their
-        size); what still overlaps is left to the next zoom level. A cluster of one is that person's
-        picture alone. A person with no photo shows their initial on a coloured disc. The place's name
-        sits under the blob while few clusters are on screen. Only blobs on screen are drawn, and
-        pictures are loaded once, cut round once and kept while the map is open, so a blob of 200
-        people stays smooth.
-      - **Tapping a cluster zooms into it.** Tapping a country, region or city blob moves the map so all
-        its people fit on screen, at least the next whole level closer than now (never past 19), with the same
-        glide. From zoom 11, where faces are people, tapping a face opens that person's card (see
-        [Directions](#directions)). A
-        blob tapped while the map is already at its closest zoom (19) lists its people in a sheet
-        (name, city, the address's source, and **Directions**), and a person there opens their profile. A blob that carries
-        photos opens its sheet instead (see [Layers](#layers)).
+        closer level's four tiles stand in, scaled down. A visible tile that fails retries after 1, 2
+        and 4 seconds. Moving away cancels its pending retry. Returning to the tile starts a fresh
+        request if it is still missing.
+      - **People markers.** Each eligible person with a located place has a face or initials at every
+        zoom. It anchors to their recorded city, region, or country, and at zoom 11 or closer uses the
+        exact address when available. Tapping a face selects the person and opens their map card
+        (see [Directions](#directions)).
+        Faces shrink gently at wider zooms, down to a legible minimum.
+      - **Marker layout.** People who share or nearly share a place keep separate faces and tap targets.
+        Markers follow their geographic anchors as the map pans or zooms. During the gesture, nearby
+        markers also make room for one another and move gently toward their updated positions, carrying
+        their motion as the view changes. After a brief settle they stop. Dense views keep their faces
+        in stable screen positions, with every person reachable by panning. The Map draws and loads
+        pictures for the viewport. With reduced motion, markers snap to their settled positions.
+      - **Layer controls.** Two icon toggles float at the lower left. **Photos** shows the photos
+        (see [Layers](#layers)). **Guesses** includes people whose place is a guess (see
+        [Where people live](#where-people-live)). Each shows its selected state and has a tooltip.
+        Both are off by default and remember your choice for the next time the Map opens.
       - **Floating controls.** Over the map's bottom right corner, a vertical stack of round buttons on a
         translucent surface that follows the light or dark theme, top to bottom:
-        - **Photos**: shows or hides the photos (see [Layers](#layers)); tinted in the theme's primary
-          container colour while on;
-        - **Search**: shows the place search field at the top of the map, focused with the keyboard
-          open, ready to type; it finds a city, region or
-          country ("Portugal") and moves the map there. The field is hidden otherwise and closes with its
-          back arrow or the system Back;
-        - **My location**: centres the map on the user's city (Settings → Graph → Your city) at city
-          zoom. With no city set, it offers **Set your city** (typed) and **Use my location**, the same
-          one coarse location read as in Settings, which keeps only the nearest city; no new permission
-          is asked for beyond that one;
+        - **Search**: opens a focused field at the top of the map. As the user types, local people
+          matches become larger and the other people fade. After a brief pause the camera fits the
+          matches. The same field finds a city, region or country ("Portugal"). Tapping a result moves
+          the map to the place or selects the person. The back arrow and system Back close the field;
+        - **Share**: see [Sharing a picture](#sharing-a-picture).
+        - **My location**: on tap, reads the device position once using the existing location permission.
+          It centres on the result at neighbourhood zoom (16) or keeps a closer zoom. If permission is
+          denied or the current position is unavailable, the map reports it and keeps its view. This
+          action leaves the saved city alone.
         - **Zoom in** (+) and **Zoom out** (−), one whole level each tap, disabled at 19 and at 1. From
           a fractional zoom (after a pinch) a tap goes to the next whole level that way, and a tap while
           the map is still gliding steps on from where the glide is heading, so quick taps add up. A
           double tap likewise zooms in to the next whole level.
-        - **Share**: see [Sharing a picture](#sharing-a-picture).
         The stack stays inside the map, clear of the system bars and the rail, with tap targets of at
         least 48 dp.
-      - People whose place the gazetteer does not know are left off the map without a notice.
+      - People with no place from any source, or whose only place the gazetteer does not know, are left
+        off the map without a notice.
       - **On the map**, from a profile's city row, opens the map centred on that city at city zoom.
+        **Open Map**, below Connections, opens the Map focused on the profile's person. A selected
+        person shows their known home and alternative locations and linked map photos. The camera fits
+        those points in the space above the detail card. Other people stay visible but subdued.
+        Tapping another place or photo marker for the same person updates the card and keeps the
+        person's selection.
       - **Returning keeps your place.** Opening a profile from the map and coming back restores the map
-        exactly as it was: centre, zoom, the search field and its text, and an open people sheet. The
-        map only starts afresh when it is opened again from the rail or from a profile's city (closing
-        the map forgets it).
-    hash: 878924b914943377
+        centre, zoom, and the search field and its text. A view centred on the
+        device position stays in memory while the Map is open. Its camera is left out of saved
+        navigation state. Closing the Map forgets its view.
+    hash: b8ec49a3e98a936a
   /graph/map/directions:
     title: Directions
     kind: heading
-    order: 2
+    order: 3
     parent: /graph/map
     raw: |
       ### Directions
@@ -400,15 +477,18 @@ sections:
       Places open in the device's maps app, which the user chooses; `most` hands over the place as an
       intent and sends nothing anywhere itself.
 
-      - **A person's card.** Tapping a face on the Map, or a live ring, opens a small card: the picture,
-        the name, the address (or "Probably lives in Vienna", or "Live · updated 2 min ago"), and
-        **Directions**, **Open in maps** and **Profile**. The people sheets of a cluster and of a
-        combined cluster have **Directions** on each row.
-      - **The profile.** The address row (and a city row), the inferred home and each Places row in About
+      - **A person's map card** sits at the bottom while the map stays interactive. The picture and name
+        open the profile. Linked photo previews open Photos with that person. The location row describes
+        the active home, alternative, photo or live marker and its precision or evidence, with an
+        **Open in Maps** icon for that point. A photo point is labeled approximate and uses the location
+        already rounded by the local photo index. An address is exact only with the existing geocoding
+        opt-in.
+      - **The profile.** The address row (and a city row), the Lives in row and each Places row in About
         have **Directions** beside **On the map**.
       - **Where to.** The card's address as written when there is one (the exact address when it was
-        found), else the point; a live location goes to its current point. An inferred home ("Probably
-        lives in") goes to its city and says "Approximate: city only".
+        found), else the point; a live location goes to its current point. A place that is not a card
+        address (see [Where people live](#where-people-live)) goes to its point and says "Approximate:
+        city only" (or "region only", "country only").
       - **Open in maps** sends `geo:0,0?q=<address>`, or `geo:0,0?q=<lat>,<lng>(<name>)` when there is
         no address, so any maps app can show it.
       - **Directions** opens Google Maps' navigation (`google.navigation:q=…`) when Google Maps is
@@ -416,11 +496,11 @@ sections:
         (`https://www.google.com/maps/dir/?api=1&destination=…`). On macOS it is Apple Maps
         (`maps://?daddr=…`).
       - With no maps app at all, a short note says so.
-    hash: 8b12bb42fb40a464
+    hash: 9ccfc6e550052990
   /graph/map/exact-addresses:
     title: Exact addresses
     kind: heading
-    order: 1
+    order: 2
     parent: /graph/map
     raw: |
       ### Exact addresses
@@ -467,7 +547,7 @@ sections:
   /graph/map/in-town-and-trips:
     title: In town and trips
     kind: heading
-    order: 4
+    order: 5
     parent: /graph/map
     raw: |
       ### In town and trips
@@ -486,7 +566,7 @@ sections:
   /graph/map/layers:
     title: Layers
     kind: heading
-    order: 0
+    order: 1
     parent: /graph/map
     raw: |
       ### Layers
@@ -497,61 +577,42 @@ sections:
       context, so the layers merge instead of piling up.
 
       - **People and live locations always show**; they have no switch.
-      - **Photos** is a round button at the top of the floating controls (see below), off by default
-        and tinted while on. The choice is remembered for the next time the Map opens. Opening the Map
+      - **Photos** is an icon toggle in the floating layer controls. Opening the Map
         from a profile's places, or from a photo's Show on map, shows Photos for that visit without
         changing the remembered choice.
-      - **Loading photos.** Turning Photos on, or changing its person filter or time range, shows its
-        progress at once: a progress ring around the Photos button and a thin progress line along the
-        top of the map, until the first photos are drawn. If they cannot be read, a short "Couldn't
-        load photos" shows for a few seconds, and the next move of the map tries again.
-      - **Only what is on screen.** The core counts the photos per cell of a grid that follows the zoom
-        (a quarter of a map tile, never finer than a hundredth of a degree) and returns only the cells in
-        the view and half a screen around it, each with its count, its mean point and its newest photo as
-        the cover; panning within those cells asks for nothing new. The counts per zoom are kept until
-        the photo index changes. Thumbnails load only for the groups on screen. A tapped group reads its
-        photos from the core then (see [google-photos.md](google-photos.md#photos-on-the-map)).
-      - **Photo chips.** Only while Photos is on, chips over the map's top left: the person filter
-        (**Photos with Alice ✕**, while the Map was opened for a person; tapping it clears the filter)
-        and the time range (**All time**, **Last 12 months**, **Last 5 years**).
-      - **Drawing order**, bottom to top: tiles, photos, people, live rings, then the controls. A person
-        is never under a photo.
-      - **Combined clusters.** Photos that fall on a people blob (within the blob plus half a thumbnail)
-        join it instead of being drawn on their own: the blob keeps its ring of faces and gains a small
-        photo-stack badge at its lower right, "📷 34", with the newest photo as the stack's top card.
-        Tapping the badge, or a blob that has one (outside a face at person zoom), opens one sheet with
-        two sections: **People here** (as in the people sheet, each opening the profile) and **Photos
-        here** (a grid, each photo opening the viewer). The sheet's title is the place and both counts
-        ("Vienna · 3 people · 34 photos"), with **Zoom in** while the map is not at its closest zoom.
-      - **Photos on their own** are grouped by where they fall on screen, as before, into a thumbnail
-        with a count.
-      - **Zoomed out** (country, region and city groupings) both layers aggregate: people blobs by
-        place, photo groups by screen cell, with counts.
-      - **Zoomed in** (from zoom 11): people are individual pins, at their exact address when it is
-        known; from zoom 15, a photo group of up to 9 photos opens into its individual thumbnails.
-        Pins or thumbnails that would sit on top of each other fan out in concentric rings around their
-        shared spot (pins with a thin line back to their true point), so every one can be seen and
-        tapped.
-      - **Smooth transitions.** When the zoom crosses into another grouping, the new blobs fade in over
-        about a fifth of a second (no fade with the system's reduced-motion setting). Photo thumbnails
-        grow and become opaque gradually with zoom rather than in steps.
+      - **Loading photos.** Turning Photos on or changing its person filter shows its
+        progress at once: a progress ring around Photos and a thin progress line along the top of the map,
+        until the first photos are drawn. A failed read retries after 1, 2 and 4 seconds for the current
+        view. Photos already shown for the same person stay visible during a refresh.
+        If a first read still fails, "Couldn't load photos" appears for a few seconds.
+      - **Only what is on screen.** The core counts photos per grid cell and returns the cells in
+        view and half a screen around it. Each cell has a count, a mean point, and up to three
+        available recent thumbnails. Panning within those cells asks for nothing new. The counts
+        per zoom are kept until the photo index changes. Only previews on screen load thumbnails.
+        Tapping a group reads its photos from the core (see [google-photos.md](google-photos.md#photos-on-the-map)).
+      - **Photo history.** The Map shows photos from all time. When opened for a person, **Photos
+        with Alice ✕** at the top left shows that filter while Photos is on. Tapping it shows photos
+        for everyone.
+      - **Drawing order**, bottom to top: tiles, photos, people, live rings, then the controls.
+      - **Photo stacks.** Photos stay in their own layer, including at a place shared with people.
+        Each stack shows up to three available thumbnails and a count. Tapping it opens the photos,
+        each with its existing viewer action. Thumbnails enlarge gently with zoom.
       - **Styles**, in light and dark themes alike, with soft edges and no hard outlines:
         - **people**: round face pictures with a thin white ring and a subtle shadow;
         - **an exact home**: a pin: the face in its ring with a short pointer below it, whose tip is the
           address;
-        - **photos**: rounded-square thumbnails, smaller than faces (22 dp zoomed out, growing to 32 dp
-          from zoom 15), slightly translucent at low zoom (80% opaque up to zoom 8, fully opaque from
-          zoom 12), with a hairline edge in the surface colour and a subtle shadow;
-        - **an inferred home** (google-photos.md "Where they probably live"): a dashed ring around the
-          face;
+        - **photos**: rounded-square thumbnails, smaller than faces and slightly translucent, with a
+          hairline edge in the surface colour and a subtle shadow;
+        - **a likely place** (see [Where people live](#where-people-live)): a dashed ring around the
+          face; **a guess**: the face slightly faded inside a wide, soft halo;
         - **a live location**: a pulsing ring (see location-sharing.md).
       - A shared picture of the Map shows people only, each at their city: never photos, live rings or
         exact homes, so a picture never says where someone lives.
-    hash: a55b00b2fe1952ee
+    hash: 9195a37ada24b90f
   /graph/map/the-gazetteer:
     title: The gazetteer
     kind: heading
-    order: 3
+    order: 4
     parent: /graph/map
     raw: |
       ### The gazetteer
@@ -568,10 +629,96 @@ sections:
       - **Coordinates to a city.** A point is matched to the nearest gazetteer place within 50 km.
       - A city the gazetteer does not know is left off the map.
     hash: ab3475c3e1ae7afe
+  /graph/map/where-people-live:
+    title: Where people live
+    kind: heading
+    order: 0
+    parent: /graph/map
+    raw: |
+      ### Where people live
+
+      Where a person lives is worked out from every **location source** Graph has. Each source gives
+      **candidates**: a place, its **precision**, a **certainty** from 0 to 1, the evidence in words and
+      the source. The candidates are then combined into one place per person with one certainty.
+
+      - **Precision** is how fine the place is: **exact** (a street address that was geocoded), **city**,
+        **region** (a state, province or the gazetteer's first-level division) or **country**. A city,
+        region or country is placed at its gazetteer point: the city's own point, the
+        population-weighted centre of the region's places, or the country's most populous place.
+      - **Candidates**, each only while its source's switch is on and only for a person Graph places
+        (below):
+
+        | Candidate | Source | Precision | Certainty | Evidence |
+        |---|---|---|---|---|
+        | A place the user chose in the picker (a candidate, or **Custom**) | The user | As chosen | 1 | "You chose it" |
+        | A contact card address | Phone contacts | Exact when geocoded, else city (region or country when the card has only those) | 0.95 | "Phone contact card 'Alice'" |
+        | A city the user accepted from photos | Google Photos | City | 1 | "You accepted it, from your Google Photos" |
+        | "Probably lives in", from photo days (see [google-photos.md](google-photos.md#where-they-probably-live)) | Google Photos | City | 0.6 | "In 18 photos on 9 days across 5 months, from your Google Photos" |
+        | **Most seen in**: the city with the most of their photo days, when "Probably lives in" does not qualify | Google Photos | City | 0.2, plus 0.05 per further month it spans, at most 0.45 | "Most photos with you are in Vienna: 6 days across 3 months" |
+        | A move they wrote about ("I moved to Lisbon", see [Facts from text](#facts-from-text)) | Facts from your messages or emails | City | 0.6 | "She wrote it on WhatsApp · 2 Dec" |
+        | Their GitHub profile's location | GitHub people | City, region or country, as it matches | 0.6 for a city, 0.5 for a region or country | "From their GitHub profile" |
+        | The location a LinkedIn identity carries, when a connector or import holds one | Places on profiles | As it matches | 0.6 for a city, 0.5 otherwise | "From their LinkedIn profile" |
+        | A phone number's North American area code, by libphonenumber's offline prefix data | Places from phone numbers | City when the prefix names one ("Ottawa, ON"), else region | 0.3 for a city, 0.35 for a region | "Area code 613" |
+        | Any phone number's country code | Places from phone numbers | Country | 0.4 | "Country code +421" |
+        | Live and static locations the person sent in a chat in the last 2 years, matched to the nearest gazetteer city within 50 km | Shared locations | City | 0.25, or 0.4 when sent on 2 or more days | "Shared a location in Lisbon · 2 Dec" |
+        | Phone calendar events with a location that the person attended with the user | Phone calendar | City | 0.15, plus 0.1 per further event in that city, at most 0.45 | "At 2 events with you in Lisbon" |
+        | A place another extractor found, such as an email signature's city or address (a `located_in` claim) | The extractor's own source | As found | The claim's confidence | The claim's evidence |
+
+        The same place from one kind of candidate is one candidate, so many photos or events in one city
+        count once, with their number in the evidence. Tracking trips are not a source: a booking has no
+        person it is shared with.
+      - **Combining.** Two candidates **agree** when the coarser one contains the finer: the same
+        country, the same region of that country, or cities (and exact points) within 50 km of each
+        other. Each candidate's **support** combines its own certainty with the others' as independent
+        evidence (1 − the product of 1 − certainty): a candidate that agrees at the same or a finer
+        precision counts in full, a coarser one that agrees counts half, and one that disagrees at the
+        same or a coarser precision, and is at least as certain, takes away half its certainty (so a
+        phone's country code never casts doubt on a card address). Each candidate is scored by its
+        support times its precision's weight (exact 1, city 0.9, region 0.6, country 0.4), so a likely
+        city beats a certain country. The highest score is the person's **place**; on a tie, the finer
+        place, then the higher certainty. Its support is the place's certainty.
+      - **Tiers.** The certainty reads as one of three words: **certain** (0.85 or more), **likely**
+        (0.5 or more) or **guess** (below 0.5). A card address is certain on its own; GitHub or a photo
+        home is likely; a phone's area or country code alone is a guess. Agreeing sources lift a place: a
+        GitHub city in the region of the person's area code is likelier than either alone.
+      - **The user's word wins.** A place the user chose is the person's place with certainty 1 whatever
+        the sources say. **Confirm** on a guess or likely place chooses it, so it becomes certain.
+        **Automatic** forgets the choice. Choices are the user's ops (`location`), kept by the person's
+        identities so they follow merges.
+      - **Never over a real address.** With a contact card address, no other source can place the
+        person elsewhere: only the user's own choice can.
+      - **Who is placed.** Everyone Graph shows on a profile (see [On the profile](#on-the-profile)):
+        people with a conversation or a card, Google Photos names, and GitHub co-contributors and
+        teammates. The rest of the `directory` tier, the user and people hidden from Graph are never
+        placed. [Unanswered callers in discovery](people.md#unanswered-callers-in-discovery) are omitted
+        from the main Graph and Connections, Map people and automatic live pins, and proactive Today
+        and Keep in touch suggestions.
+      - **On the map**, everyone with a place is drawn, styled by tier:
+        - **certain**: the face as it is (a pin at an exact address on closer zooms);
+        - **likely**: the face with a dashed ring;
+        - **guess**: the face slightly faded inside a wide, soft halo.
+
+        A region or country place is drawn at its point like a city, with the same styling, and the
+        [Guesses](#map) toggle shows the guesses when selected. A shared picture of the Map shows
+        people at their city or coarser place, never an exact one.
+      - **On the profile**, About's **Lives in** row shows the place, its tier and its source ("Ottawa ·
+        likely · From their GitHub profile"). Tapping it opens the **location picker**, a sheet like
+        [Choose photo](views.md#choose-photo):
+        - **Automatic**, first: the combined place and its tier, checked while no choice is stored;
+        - one row per candidate, best first: the place, its precision and tier in words ("City ·
+          likely"), and its evidence; tapping one chooses it, and the chosen one is checked;
+        - **Custom**: a search field that finds a city, region or country as the Map's search does, and
+          **Pick on the map**, which opens the Map in picking mode (a crosshair in the middle and **Use
+          this place**, which keeps the nearest gazetteer city to the crosshair, else the country);
+        - while the place is a guess or likely and not the user's, **Confirm** under the sheet's title.
+
+        The row keeps **On the map** and **Directions**; Directions to a place coarser than an exact
+        address says "Approximate".
+    hash: 62febb5f3579dccd
   /graph/moments:
     title: Moments
     kind: heading
-    order: 8
+    order: 9
     parent: /graph
     raw: |
       ## Moments
@@ -590,9 +737,9 @@ sections:
       ### Inbox lifts and the Moments filter
 
       - Only two kinds **lift** a person's row in the hub: their birthday today, and their being in town
-        today. A lifted row moves up to just below the pinned rows and shows the moment ("Birthday
-        today") as a line above its preview, with a small mark. It never gets an unread count and its
-        unread state is unchanged.
+        today. A lifted row moves above the ordinary rows, below the pin strip when shown, and shows
+        the moment ("Birthday today") as a line above its preview, with a small mark. It never gets an
+        unread count and its unread state is unchanged.
       - A row lifts at most once per person per day, and never when it is muted or archived, or the
         person is in the `directory` tier or hidden from Graph. People with no thread get no row.
       - A fact from the last 7 days shows as the row's moment line too, without a lift.
@@ -600,7 +747,7 @@ sections:
       - The hub's filter chips gain **Moments** while Graph is on: it shows only the threads whose person
         has a moment.
       - With Graph off, the hub has no lifts, no moment lines and no Moments chip.
-    hash: eb88481e7eaf26ca
+    hash: 875a0add3eab75f8
   /graph/moments/moments-in-threads:
     title: Moments in threads
     kind: heading
@@ -618,7 +765,7 @@ sections:
   /graph/network-emails-statuses-and-events:
     title: Network emails, statuses and events
     kind: heading
-    order: 5
+    order: 6
     parent: /graph
     raw: |
       ## Network emails, statuses and events
@@ -716,15 +863,19 @@ sections:
     raw: |
       ### WhatsApp statuses
 
-      - WhatsApp's own connection already receives statuses into its status chat (the connector's
-        `status@broadcast` room). **WhatsApp statuses** reads the statuses of the last 24 hours from it:
-        the text, the photo or the video, and who posted it and when.
-      - They show on the poster's profile (see [Stories and statuses](#stories-and-statuses)).
-    hash: 2c1506b0728e4990
+      - Only the exact WhatsApp `status@broadcast` portal supplies these stories. Already received text,
+        photos and videos belong to the person of the verified poster identity for 24 hours. A status
+        feed has no chat row, search result, unread badge or message notification. Other broadcast and
+        group chats keep their regular chat behavior.
+      - WhatsApp's separate About profile field can show in the chat header (see
+        [WhatsApp status and About](chat-networks.md#whatsapp-status-and-about)).
+      - The connected Facebook, Messenger and Instagram sources supply no verified contact story feed.
+        A story shared in a message remains part of its chat and a network email stays a pointer.
+    hash: 87734cdb84317c93
   /graph/notifications:
     title: Notifications
     kind: heading
-    order: 7
+    order: 8
     parent: /graph
     raw: |
       ## Notifications
@@ -804,23 +955,23 @@ sections:
   /graph/on-the-profile:
     title: On the profile
     kind: heading
-    order: 6
+    order: 7
     parent: /graph
     raw: |
       ## On the profile
 
       Graph has no feed of its own. What it knows about a person shows on their contact profile (see
-      [views.md](views.md#sections)) while Graph is on: the stories strip under the header; About, Life
-      events and Keep in touch in the profile's About section; the places together in Places; and the
-      connections graph in Connections. With Graph off or paused, or the person hidden from Graph, none of
-      it is there.
+      [views.md](views.md#sections)) while Graph is on. The connections graph follows the header actions,
+      then the stories strip. The profile's About section shows facts, Life events and Keep in touch.
+      Places shows the places together. With Graph off or paused, or the person hidden from Graph, these
+      sections are hidden.
 
       - People in the `directory` tier (see [people.md](people.md#tiers-and-directory-identities)) and
         the user's own person get no Graph sections, except About on the user's own profile. A person
         with a Google Photos name is the exception: it gets them, merged or not; so is a GitHub
         co-contributor or teammate (relation `collaborator` or `team`, see
         [github.md](github.md#who-becomes-an-identity)).
-    hash: bde786912723f59c
+    hash: e82ed111e4ed5bff
   /graph/on-the-profile/about:
     title: About
     kind: heading
@@ -832,8 +983,10 @@ sections:
       The person's facts: birthday (with the age when the year is known), anniversaries and other dates,
       work (title and company), city and addresses. Each row names its source in small type; tapping it
       opens Why do I see this?, which also lists disagreeing values ("Says 15 March"). A city row has
-      **On the map**, which opens the [Map](#map) centred on that city.
-    hash: 9851c98d37a30e7f
+      **On the map**, which opens the [Map](#map) centred on that city. The **Lives in** row is where
+      the person lives as [Where people live](#where-people-live) combines it, with its tier and source;
+      tapping it opens the location picker.
+    hash: e0ac4b96ec3aaabf
   /graph/on-the-profile/connections:
     title: Connections
     kind: heading
@@ -853,8 +1006,10 @@ sections:
       - Tapping someone in the graph opens **How they're connected**: every piece of evidence (shared
         groups, emails together, meetings, the employer, an introduction), and **Open profile**, which
         opens that person's profile with their own graph, so the user can walk from person to person.
-      - **See all** lists every link, strongest first, with the same line and sheet.
-    hash: 8f2c79e8d06be220
+      - **Open Graph**, at the lower right, opens the main Graph and focuses this person while keeping
+        the usual Graph settings. The person can be shown even if they are outside the visible cap
+        or have no links.
+    hash: 4f35acc7fddeb30c
   /graph/on-the-profile/from-google-photos:
     title: From Google Photos
     kind: heading
@@ -913,10 +1068,10 @@ sections:
     raw: |
       ### Keep in touch
 
-      - **Star** (or **Unstar**) and **Keep in touch**: Automatic, every week, 2 weeks, month, 3 months,
-        6 months, year, or Never. Both are the user's ops, kept by identity, so they follow the person
-        through merges.
-      - Under them, the person's rhythm in words: "You usually talk every 2 weeks; last 4 months ago",
+      - The profile header's **Star** button toggles the person's star. **Keep in touch** sets the
+        cadence to Automatic, every week, 2 weeks, month, 3 months, 6 months, year, or Never. Both are the
+        user's ops, kept by identity, so they follow the person through merges.
+      - Keep in touch shows the person's rhythm in words: "You usually talk every 2 weeks; last 4 months ago",
         and, when they are **fading** or **due**, a line saying so with **Snooze a month** and **Fine as
         it is**.
       - **Rhythm and fading.** A person's messages, calls and emails in their person thread are grouped
@@ -930,7 +1085,7 @@ sections:
         them out.
       - **Snooze a month** hides the line for 30 days; **Fine as it is** hides it until the silence
         doubles from what it was then.
-    hash: d3f48b874f8f30df
+    hash: 169855a1a5e42396
   /graph/on-the-profile/life-events:
     title: Life events
     kind: heading
@@ -954,19 +1109,18 @@ sections:
     raw: |
       ### Stories and statuses
 
-      - When the person has a WhatsApp status or a Telegram story from the last 24 hours, their picture
-        in the profile header has a **ring**, and a **strip** under the header shows one thumbnail per
-        status or story, oldest first (a text status as its first words on its colour), each with its
-        network's glyph and time.
-      - Tapping the ring or a thumbnail opens **most's viewer** on that one: a photo, a video (played),
-        or a text status in large type, with the caption under it. Swiping (or tapping the right edge)
-        moves to the next, the left edge to the previous; swiping down closes it.
-      - **No seen receipt.** Viewing in `most` never tells WhatsApp or Telegram, whatever the Incognito
-        setting. The viewer has **Mark seen on WhatsApp** (or **on Telegram**): only that tap sends the
-        network's read receipt for that status (or `stories.readStories` up to that story).
-      - The hub row's picture and the person view's header picture carry the same ring while the person
-        has a new status or story, as a visual cue only: tapping them does what it always did.
-    hash: d08f762a0bdf888d
+      - A person's unexpired stories span the enabled sources while Graph is on. The profile shows a
+        ring and one thumbnail per story, oldest first, with its source glyph and time. New stories get
+        a bright ring and viewed stories stay available on the profile until they expire.
+      - The unfiltered hub pin strip appends one separate tile per person with a new story, newest
+        activity first, after the user's pins. Its source glyphs name the available stories. A tile or
+        the ring in a chat opens the person's viewer at the first new story. A thumbnail opens its
+        story. Swiping or using the navigation controls moves through that person's stories.
+      - The viewer plays cached photos and videos or shows text and captions. When a media file is
+        unavailable it says so. Opening a story updates its local viewed state and sends no receipt.
+        The existing **Mark seen on WhatsApp** or **Mark seen on Telegram** action remains explicit.
+        Source expiry and deletions apply to the viewer and to rings and tiles.
+    hash: 5fe44c3b9bfa850f
   /graph/principles:
     title: Principles
     kind: heading
@@ -995,7 +1149,7 @@ sections:
   /graph/privacy:
     title: Privacy
     kind: heading
-    order: 14
+    order: 15
     parent: /graph
     raw: |-
       ## Privacy
@@ -1022,7 +1176,7 @@ sections:
   /graph/sharing-a-picture:
     title: Sharing a picture
     kind: heading
-    order: 12
+    order: 13
     parent: /graph
     raw: |
       ## Sharing a picture
@@ -1037,8 +1191,9 @@ sections:
         frame's top left corner shows that this area is the picture.
       - There is no text over the framing mode.
       - **Floating controls** at the bottom: **Names**, a chip with a check mark while names show and
-        none when they are hidden (people's names on the Graph page, place names on the Map, applied live
-        while framing; names show by default, and the choice is kept while the page is open), **Cancel** (also the system
+        none when they are hidden (circle and person names on the Graph page, place names on the Map,
+        applied live while framing; names show by default, and the choice is kept while the page is open),
+        **Cancel** (also the system
         Back) and **Share**. The page's usual floating controls hide while framing.
       - **Share** renders exactly the framed area, drawn again at up to twice the screen's resolution
         (at most 2,048 pixels on its longer side, never below the screen's own), adds the branding and opens the phone's share sheet. The image is written to one cache file, overwritten
@@ -1052,7 +1207,7 @@ sections:
         framing the Map, people are drawn at their city and photos, live rings and exact homes are hidden
         (see [Layers](#layers)).
       - Nothing is uploaded by `most`; what the user shares it with is up to them.
-    hash: b0fe80b8c97b7d3b
+    hash: 53e8842813b3a3e8
   /graph/sources:
     title: Sources
     kind: heading
@@ -1074,6 +1229,7 @@ sections:
       | **Phone calendar** (`calendar`) | Contacts and calendar | The events `most` already holds from the phone calendar, and their attendees | Upcoming events with people | Phone calendar on (see [calendar-meetings.md](calendar-meetings.md)) | On |
       | **Find exact addresses on the map** (`geocode`) | Location | The street addresses on phone contact cards (the address text only), each sent once to the phone's geocoder (see [Exact addresses](#exact-addresses)) | People at their own address on the Map's closer zooms | **Android's Geocoder** (Google, through Google Play services) | Off, asked once |
       | **Your city** (`nearby`) | Location | The city you set (Settings → Graph), typed or from one on-demand coarse location read | In town, trips | Nothing, or location once when you tap Use my location | On |
+      | **Account data exports** (`file_exports`) | Contacts and calendar | LinkedIn connection dates and work details, and Facebook friendship dates from file imports | Sourced profile About facts | Nothing | On |
       | **Facts from your messages** (`text.messages`) | Your messages and mail | The text of 1:1 and small-group (up to 10 people) messages people send you, read by on-device rules | Moves, new jobs, engagements and weddings, birthdays | Nothing | On |
       | **Facts from your emails** (`text.email`) | Your messages and mail | The subject and text of emails people send you, read by the same rules | The same | Nothing | On |
       | **Network emails** (`mail.networks`) | Network emails and notifications | The emails LinkedIn, Facebook and Instagram send you, already in Gmail, read by their templates | Pointers: new positions, work anniversaries, birthdays, posts and stories | Nothing | On |
@@ -1084,6 +1240,10 @@ sections:
       | **Calendar feeds** (`ics`) | Event feeds | The ICS feeds you subscribe to by pasting their link (a Luma calendar, a Meetup group) | Events with the people who attend them | **The feed's host**, hourly, only for feeds you added | On |
       | **Google Photos** (`gphotos`) | Photos | The photo index of the Google Photos exports you imported: when each photo was taken, its city and the names you gave the people in it (see [google-photos.md](google-photos.md)) | Photo links, places together, known since, last seen together | A Google Photos export imported | On |
       | **GitHub people** (`github.people`) | Contacts and calendar | Through each GitHub account's token: the user's non-fork repositories and who commits, opens pull requests and reviews in them, the user's organizations, their members and teams, and those people's public profiles and avatars (see [github.md](github.md#people-from-github)), paced at a tenth of GitHub's limits | Co-contributors, teammates and their profiles; `gh_*` links | **GitHub**, through a signed-in account | On |
+      | **Places from phone numbers** (`location.phones`) | Location | The phone numbers `most` already holds for people: their country code and, for North American numbers, the area code and prefix, looked up in libphonenumber's offline data | Guesses of the country, region or city people live in (see [Where people live](#where-people-live)) | Nothing | On |
+      | **Shared locations** (`location.shared`) | Location | The live and static locations people sent the user in chats in the last 2 years | Cities people are often in | Nothing | On |
+      | **Places on profiles** (`location.profiles`) | Location | The location a LinkedIn identity carries, when a connector or import holds one (GitHub's location belongs to GitHub people) | Cities people live in | Nothing | On |
+      | **Email signatures** (`mail.signatures`) | Your messages and mail | The city or street address in the signatures of emails people send you, as read on the device by Email signatures (see [email.md](email.md#signatures)) | Where people live or work (see [Where people live](#where-people-live)) | Email signatures on | On |
       | **Conversation rhythm** (`history`) | Your messages and mail | When the user and each person talked, and who wrote last. It reads times and directions only, never message text | Fading and reconnect | Nothing | On |
 
       - Each source has its own switch under the main one. A source that is switched off is not read and
@@ -1094,7 +1254,7 @@ sections:
         [Facts from text](#facts-from-text)).
       - A source that would contact a host (ICS feeds, a geocoder) must list it in the registry before it
         is built, and it is shown under the source in the settings screen.
-    hash: 393c025df2206d73
+    hash: 621dea2d30548f64
   /graph/sources/card-facts:
     title: Card facts
     kind: heading

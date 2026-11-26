@@ -6,7 +6,5 @@ entities:
 - ent:android-app
 sources:
 - doc: chat-networks.md
-  section: /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-read-fallback-p3-android
-  quote: |-
-    This fallback is read-only: it never sends
-    and never takes the default-SMS role.
+  section: /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-fallback-android
+  quote: The Phone SMS timeline is read-only.

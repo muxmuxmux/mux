@@ -63,20 +63,11 @@ sections:
     raw: |-
       ## File imports
 
-      Exports the user downloads from a network are imported as contact cards on their own contacts
-      network, so they glue by name and email exactly like phone contacts (see
-      [people.md](people.md#merge-rules)):
-
-      - **LinkedIn `Connections.csv`** (LinkedIn → Settings → Data privacy → Get a copy of your data →
-        Connections): first and last name, profile URL, email address when the connection shares it,
-        company and position. Network `linkedinexport`, one account per import file's owner.
-      - **Facebook friends** (Facebook → Settings → Download your information → Friends, JSON): names.
-        Network `fbexport`.
-      - Importing a file again replaces that account's cards with the file's.
-      - **Google Photos** Takeout exports are not contact cards: each name the user gave a face group is
-        a directory identity on `gphotos` with relation `photo`, "Named in your Google Photos" (see
-        [google-photos.md](google-photos.md)).
-    hash: 6300c2d13a032758
+      LinkedIn connections and Facebook friends from a user's own export are directory identities with
+      relation `connection` or `friend`. See [Data exports](data-exports.md) for account setup, supported
+      files and the data each import keeps. Google Photos names are directory identities on `gphotos`
+      with relation `photo` (see [Google Photos Takeout](google-photos.md)).
+    hash: 93ba2a52649a2b5d
   /contact-directories-and-people-search/people-search:
     title: People search
     kind: heading
@@ -85,9 +76,10 @@ sections:
     raw: |
       ## People search
 
-      Hub search, New conversation, the People directory, Merge contacts and the Edit screen search
-      everyone, chat or no chat.
-    hash: 9a5c301dd17a2f8b
+      Hub search, New conversation and the People directory search everyone, chat or no chat.
+      Merge contacts and the Edit screen search existing local people, including synced and imported
+      identities. Identities known only through a cached search or lookup do not qualify.
+    hash: 6a29c30f3dd28717
   /contact-directories-and-people-search/people-search/live-search:
     title: Live search
     kind: heading
@@ -96,7 +88,8 @@ sections:
     raw: |
       ### Live search
 
-      While the user types in a search field, `most` also asks the networks, for every logged-in account
+      While the user types in Hub search, New conversation or the People directory, `most` also asks the
+      networks, for every logged-in account
       whose network can search and that is in the search's profile scope (a custom profile's member
       accounts; for Global, the accounts no custom profile claims; every account for Everything, see
       [views.md](views.md#search-and-filters)):
@@ -117,7 +110,7 @@ sections:
         locally; a tapped result becomes `lookup`.
       - Live search runs only in search fields, only for networks the user is logged in to, and never for
         message-text search. **Search networks while typing** (on by default) turns it off everywhere.
-    hash: fe74712855a8bc7f
+    hash: 4b60d052a07e7690
   /contact-directories-and-people-search/people-search/local-search:
     title: Local search
     kind: heading

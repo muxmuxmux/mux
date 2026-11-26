@@ -16,7 +16,7 @@ sections:
   /chat-networks/building-connectors:
     title: Building connectors
     kind: heading
-    order: 11
+    order: 12
     parent: /chat-networks
     raw: |
       ## Building connectors
@@ -75,7 +75,7 @@ sections:
   /chat-networks/cross-network-group-merging:
     title: Cross-network group merging
     kind: heading
-    order: 25
+    order: 26
     parent: /chat-networks
     raw: |-
       ## Cross-network group merging
@@ -87,7 +87,7 @@ sections:
   /chat-networks/discord-p1:
     title: Discord (P1)
     kind: heading
-    order: 18
+    order: 19
     parent: /chat-networks
     raw: |
       ## Discord (P1)
@@ -180,7 +180,7 @@ sections:
   /chat-networks/facebook-marketplace:
     title: Facebook Marketplace
     kind: heading
-    order: 9
+    order: 10
     parent: /chat-networks
     raw: |
       ## Facebook Marketplace
@@ -208,7 +208,7 @@ sections:
   /chat-networks/google-chat-p1:
     title: Google Chat (P1)
     kind: heading
-    order: 20
+    order: 21
     parent: /chat-networks
     raw: |
       ## Google Chat (P1)
@@ -247,7 +247,12 @@ sections:
         join persons by that exact key.
       - **Directory and search:** the connector lists no contacts and has no user search, so there is no
         directory sync and people search never reaches it. New 1:1 chats start only on the user's tap,
-        with identities `most` already has.
+        with identities `most` already has or with an email address on [Connect](views.md#connect):
+        the connector opens a DM from an email (`create_dm` with the address as the invitee) but has no
+        lookup that only checks one, so the tap itself asks Google.
+      - **Connect code:** the account's Google email, which the connector reads at login into the login's
+        remote profile. Google Chat has no link to a person, so the code is the bare address with "Start
+        a chat with me in Google Chat" (see [views.md](views.md#connect)).
       - **Capabilities** come from the connector: text with formatting and mentions, replies, edits,
         deletes, reactions, read receipts, typing, media both ways, renaming spaces and changing their
         description, and per-chat mute, which reaches Google Chat. **Delete chat leaves the space** (or
@@ -258,7 +263,7 @@ sections:
         the chat read, is **[unverified]**.
       - **Cost on the phone:** the connector grows the arm64 `libmost.so` by about 2.3 MB (139.9 MB to
         142.2 MB in the first build with it).
-    hash: 83a2d257ad39e0f8
+    hash: 100382a39db1151b
   /chat-networks/google-chat-p1/login:
     title: Login
     kind: heading
@@ -376,8 +381,15 @@ sections:
       - **Removing the account** deletes the cookies on this device. The connector has no remote logout,
         so the session stays valid at Google until it expires or the user signs it out in the Google
         Account under Security → Your devices; the network settings page says how.
-      - **Several accounts** are several logins, one per Google account.
-    hash: 5eb374a6740ccd71
+      - **Several accounts** are several logins, one per Google account. The connector keys a DM to the
+        login that sees it but a space only by its ID, and bridgev2 refuses a room without a receiver
+        while split portals are on ("receiver must always be set when split portals is enabled"). So
+        Google Chat alone runs with split portals off, and the core clears bridgev2's record that they
+        were on, which the shared default left at the network's first start. A space is one
+        conversation, whichever account sees it: it belongs to the first of the logins in it, by login
+        ID, and replies go out through that login. A space two of the user's Google accounts share
+        therefore shows once, not once per account as on other networks.
+    hash: fe2031634997151b
   /chat-networks/google-chat-p1/sync-history-and-pacing:
     title: Sync, history and pacing
     kind: heading
@@ -441,7 +453,7 @@ sections:
   /chat-networks/google-messages-sms-mms-and-rcs-p1:
     title: 'Google Messages: SMS, MMS and RCS (P1)'
     kind: heading
-    order: 12
+    order: 13
     parent: /chat-networks
     raw: |
       ## Google Messages: SMS, MMS and RCS (P1)
@@ -465,18 +477,32 @@ sections:
         talks to Google Messages on the same phone. It is the only way to show RCS inside `most` on
         Android.
     hash: 85501fe8fc67d376
-  /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-read-fallback-p3-android:
-    title: Native SMS read fallback (P3, Android)
+  /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-fallback-android:
+    title: Native SMS fallback (Android)
     kind: heading
     order: 1
     parent: /chat-networks/google-messages-sms-mms-and-rcs-p1
     raw: |
-      ### Native SMS read fallback (P3, Android)
+      ### Native SMS fallback (Android)
 
-      When gmessages is disconnected, the Android app can read plain SMS from `Telephony.Sms` and
-      `Telephony.Mms` (with `READ_SMS` and a `ContentObserver`). This fallback is read-only: it never sends
-      and never takes the default-SMS role. RCS is never visible this way.
-    hash: 81a36db9f4420a2a
+      **Accounts → Phone SMS → Add** opts in to reading the phone’s sent and received SMS. Android asks
+      for `READ_SMS` from that tap. Phone SMS is available in the private debug APK when its installer
+      allows that restricted permission. Google Messages stays the default SMS app. Phone SMS reads no
+      MMS, RCS, drafts or pending sends.
+
+      While Google Messages is starting, connected or syncing history, Phone SMS pauses provider reads.
+      When Google Messages is unavailable, Phone SMS imports in batches from `Telephony.Sms` and checks
+      for changes while the service runs. Imported copies are quiet and do not repeat carrier app alerts.
+      They keep the phone’s timestamp and are grouped with people by a normalized phone number when
+      available. A phone copy is removed only when an existing Google Messages item matches its number,
+      exact timestamp, direction and text unambiguously. Other copies stay on this device. Remove Phone
+      SMS from Accounts to stop the import and remove its most copies. It leaves the phone’s SMS
+      provider alone.
+
+      The Phone SMS timeline is read-only. **Open SMS app** opens a compose window in the default SMS
+      app for the exact number. The user chooses whether to send and which SIM to use there. Short codes
+      and alphanumeric sender IDs without a routable phone number have no compose action.
+    hash: 392e84ce51abeb18
   /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs:
     title: Where gmessages runs
     kind: heading
@@ -549,7 +575,7 @@ sections:
   /chat-networks/incoming-calls-p1:
     title: Incoming calls (P1)
     kind: heading
-    order: 24
+    order: 25
     parent: /chat-networks
     raw: |
       ## Incoming calls (P1)
@@ -583,7 +609,7 @@ sections:
   /chat-networks/instagram-p1:
     title: Instagram (P1)
     kind: heading
-    order: 15
+    order: 16
     parent: /chat-networks
     raw: |
       ## Instagram (P1)
@@ -647,7 +673,7 @@ sections:
   /chat-networks/line-p1:
     title: LINE (P1)
     kind: heading
-    order: 21
+    order: 22
     parent: /chat-networks
     raw: |
       ## LINE (P1)
@@ -790,7 +816,7 @@ sections:
   /chat-networks/linkedin-p1:
     title: LinkedIn (P1)
     kind: heading
-    order: 13
+    order: 14
     parent: /chat-networks
     raw: |
       ## LinkedIn (P1)
@@ -906,6 +932,12 @@ sections:
         passes them to the UI with the conversation (see [core-api.md](core-api.md)).
       - On a network that allows one reaction per person, a new reaction replaces the user's previous
         one; bridgev2 redacts the old reaction itself.
+      - **Keep deleted messages** is local to this device. It applies to confirmed **Delete for everyone**
+        actions from most on WhatsApp, Signal and Telegram, and to incoming WhatsApp and Signal revokes
+        whose bridge events distinguish a revoke from other deletion types. View-once and disappearing
+        content, delete-for-me, chat/history removal and expiration never qualify. The app keeps text and
+        media already available at deletion and never fetches removed content. A deletion event received
+        before its original content leaves a tombstone without revealable content.
       - **Editing** follows the connector's room features: whether the chat takes edits, the maximum age
         of the edited message and the maximum number of edits. The core passes them to the UI with the
         network's name, and checks them again before it hands the edit to the connector. Telegram's
@@ -934,6 +966,8 @@ sections:
       Inbound, `localmx` keeps what the connectors report:
 
       - **Replies** keep their `m.in_reply_to` target, so the UI can quote it.
+      - The core retries a local status update briefly if SQLite is busy. This reuses the connector's
+        reported state and never resends the message.
       - **Delivery** arrives as a successful message status with `delivered_to`, and moves the user's
         message to `delivered`.
       - **Read receipts from other people** arrive as `MarkRead` from a ghost. They mark the user's own
@@ -948,7 +982,7 @@ sections:
       - **`com.beeper.dont_render_edited`** at the top level of an edit means the connector replaced the
         content for a technical reason (a message that decrypted late, an HD photo replacing its preview).
         The new content is shown, but the message is not marked "edited".
-    hash: b21690acf6fe48b1
+    hash: b47fb66a0adfce95
   /chat-networks/networks-and-priorities:
     title: Networks and priorities
     kind: heading
@@ -982,7 +1016,7 @@ sections:
   /chat-networks/notificationlistener-fallback-p3-android:
     title: NotificationListener fallback (P3, Android)
     kind: heading
-    order: 22
+    order: 23
     parent: /chat-networks
     raw: |
       ## NotificationListener fallback (P3, Android)
@@ -997,7 +1031,7 @@ sections:
   /chat-networks/notifications:
     title: Notifications
     kind: heading
-    order: 10
+    order: 11
     parent: /chat-networks
     raw: |
       ## Notifications
@@ -1063,7 +1097,7 @@ sections:
   /chat-networks/reddit-p1:
     title: Reddit (P1)
     kind: heading
-    order: 16
+    order: 17
     parent: /chat-networks
     raw: |
       ## Reddit (P1)
@@ -1325,7 +1359,7 @@ sections:
   /chat-networks/signal-p1:
     title: Signal (P1)
     kind: heading
-    order: 17
+    order: 18
     parent: /chat-networks
     raw: |
       ## Signal (P1)
@@ -1383,7 +1417,7 @@ sections:
   /chat-networks/slack-p1:
     title: Slack (P1)
     kind: heading
-    order: 14
+    order: 15
     parent: /chat-networks
     raw: |
       ## Slack (P1)
@@ -1495,7 +1529,7 @@ sections:
   /chat-networks/telegram-keepalive:
     title: Telegram keepalive
     kind: heading
-    order: 23
+    order: 24
     parent: /chat-networks
     raw: |
       ## Telegram keepalive
@@ -1560,7 +1594,7 @@ sections:
   /chat-networks/whatsapp-lids:
     title: WhatsApp LIDs
     kind: heading
-    order: 7
+    order: 8
     parent: /chat-networks
     raw: |
       ## WhatsApp LIDs
@@ -1573,7 +1607,7 @@ sections:
   /chat-networks/whatsapp-messages-waiting-for-decryption:
     title: WhatsApp messages waiting for decryption
     kind: heading
-    order: 8
+    order: 9
     parent: /chat-networks
     raw: |
       ## WhatsApp messages waiting for decryption
@@ -1608,10 +1642,26 @@ sections:
       - Placeholders stored before `localmx` knew the marker are converted when the core starts: their
         kind and text change, but the unread count they already added stays.
     hash: 2eeff6526d3db5c2
+  /chat-networks/whatsapp-status-and-about:
+    title: WhatsApp status and About
+    kind: heading
+    order: 7
+    parent: /chat-networks
+    raw: |
+      ## WhatsApp status and About
+
+      The exact WhatsApp `status@broadcast` portal supplies [stories](graph.md#stories-and-statuses)
+      for the accounts that already receive them. It is kept out of chats and notifications. A status
+      quoted or shared in an ordinary chat stays in that chat.
+
+      When the connected account receives a WhatsApp About update for a known identity, the chat
+      header can show that About under the person's name. A newer update replaces it and a cleared
+      value hides it. It is separate from temporary status posts. Opening a chat makes no About lookup.
+    hash: 6a8d51d754cff316
   /chat-networks/x-p1:
     title: X (P1)
     kind: heading
-    order: 19
+    order: 20
     parent: /chat-networks
     raw: |
       ## X (P1)
@@ -1701,10 +1751,6 @@ coverage:
     state: covered
     note: Every sentence, table row and bullet carried by req:chat-networks-chat-actions-* (m47n, egmt, vetr, v15v, j3c3, 8mvt, gjb0, nt2t, epd6, 6dn6, hgyd, eaqh, 3z0f, rrh5, s533, 5rbh, s2ps, 43vs, rpe7). The lead-in "Message actions that stay on this device:" is carried by the item requirements (5rbh, s2ps, 43vs, rpe7).
     claimedBy: g23
-  /chat-networks/google-messages-sms-mms-and-rcs-p1/native-sms-read-fallback-p3-android:
-    state: covered
-    note: Three sentences, three requirements.
-    claimedBy: g14
   /chat-networks/google-messages-sms-mms-and-rcs-p1/where-gmessages-runs:
     state: covered
     note: Lead-in plus both outcome bullets.
@@ -1716,10 +1762,6 @@ coverage:
   /chat-networks/localmx:
     state: covered
     note: Existing 9af5, vx96, eg2q, exs5, 3rxy, 5gxs unchanged; new "Every event localmx hands to QueueMatrixEvent names the owner..." The tuimessenger prior-art sentence is a reference to outside work, no obligation.
-    claimedBy: g22
-  /chat-networks/message-features:
-    state: covered
-    note: 'Staged: actions become Matrix events; sent only on tap; action→Matrix event table; per-network support table; UI offers actions per room features; one-reaction replacement; edit room features; core passes/rechecks edit limits; Telegram 48h; pinned connector edit limits table; text-only edits; related items stored at once; rejected marked failed; inbound replies, delivery, read receipts, Telegram/Google Messages receipt limits, typing, network edits event IDs, dont_render_edited. "Inbound, localmx keeps what the connectors report:" is the lead-in carried by its items.'
     claimedBy: g22
   /chat-networks/networks-and-priorities:
     state: covered

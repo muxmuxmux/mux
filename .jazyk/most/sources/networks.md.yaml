@@ -34,14 +34,14 @@ sections:
       |---|---|---|
       | Docs: the network's own section or doc, linked from [README.md](README.md) and listed here | `chat-networks.md` or `<network>.md` | review |
       | Core registration, login flows, recommended flow | `deliverable/core/networks/<network>.go` (`register`) | `api_test.go` `networks.list` |
-      | Core capabilities: broadcasts, requests, wake, directory, live location | `networks/capabilities.go` `declared` | `TestEveryNetworkDeclaresEveryCapability` |
+      | Core capabilities: broadcasts, requests, wake, directory, live location, start by email | `networks/capabilities.go` `declared` | `TestEveryNetworkDeclaresEveryCapability` |
       | App row: name, kind, colour, rail group, Connect code and scan, Call option, Incognito note, live card note | `NetworkSpecs.kt` | `TestAppNetworkSpecsListEveryNetwork`, `NetworkSpecsTest` |
       | Mark: the Simple Icons mark, or the app's own glyph | `BrandMarks.kt`, `Glyphs.kt` `networkGlyph` | `NetworkSpecsTest.everyNetworkHasItsNameColourMarkAndRailGroup` |
       | Icon colours: brand colour, backdrop, official mark | `NetworkColours.kt` `networkColours` | same |
       | Rail group (Chats, Social, Nearby…) | `RailGroups.kt` | same |
-      | Connect code: the profile link built from a phone, username or ID | `Connect.kt` `profileLink`, `views.md` "Connect" | `NetworkSpecsTest.connectCodesFollowTheSpecs` |
+      | Connect code: the profile link built from a phone, username, ID or (Google Chat) email | `Connect.kt` `profileLink`, `views.md` "Connect" | `NetworkSpecsTest.connectCodesFollowTheSpecs` |
       | Connect scan: the network's profile links and invites | `Connect.kt` `parseWebLink`, `parseScan` | `NetworkSpecsTest.scannedLinksFollowTheSpecs` |
-      | Message on <network> from a scan | `Connect.kt` `messageTargets`, core `connect.message` | `ConnectTest` |
+      | Message on <network> from a scan | `Connect.kt` `messageTargets` (`emailChatNetworks` for an email), core `connect.message` | `ConnectTest`, `TestAppEmailNetworksFollowTheCore` |
       | Call option | `CallOptions.kt` `callApps` | `NetworkSpecsTest.callOptionsFollowTheSpecs` |
       | Notification channel and small icon | Android `Notifications.kt` (from `NetworkSpecs`), `NotificationIcons.kt` | review |
       | Account settings and network settings sections | `AccountSettings.kt`, `login-and-health.md` "Network settings" | review |
@@ -50,12 +50,13 @@ sections:
       | Requests that are room invitations the user answers by joining or leaving (Google Chat spaces) | `Network.InvitesAsRequests`, and `BridgeMatrixLeave` in its `AdjustBridge` | `localmx` `TestInvitedRoomIsARequest`, `TestGoogleChatInvitesAreRequests` |
       | Call option: a link that opens the chat to call from | `CallOptions.kt` (`chatCallApps`, `chatLinkCallApps`), `views.md` "Call" | `NetworkSpecsTest.callOptionsFollowTheSpecs`, `CallOptionsTest` |
       | Starting chats with several accounts | `api/newchat.go` (`chatCaps`, `startAccounts`) | `TestChatCapsAcrossAccounts` |
+      | Supports export import: record what the provider offers and whether the import is supported when adding the network | [Data exports](data-exports.md), [network catalogue](plan/networks-catalogue.md) | review |
       | Directory: listing, search, identifier lookup | `api/directorytargets.go` (`resolvable`, `noSearch`), `directory/policy.go` | `directory_test.go` |
       | Edits: an age limit the connector doesn't report | `api/messages.go` `editPolicy` | `editcaps_test.go` |
       | Secrets in logs: the network's cookie and token names (Meta, Google, LinkedIn, X, Slack, Reddit and GitHub are covered) | `api/redact.go` | `redact_test.go` `TestRedactNetworkSecrets` |
       | Backfill limits | the connector's config in `networks/<network>.go` | review |
       | Name in core errors for sources that are not bridge networks | `api/newchat.go` `networkDisplayName` | review |
-    hash: 18c2b7c031d06883
+    hash: b938bb8349085e4b
   /networks/audit:
     title: Audit
     kind: heading
@@ -84,21 +85,23 @@ sections:
       | X | Y | Y | Y | Y | Y (opens chat) | N | N | Y (lookup) |
       | IRC | Y | N | N | N | N | N | Y | N |
       | LINE | Y | N | N | Y | N | N | N | N |
-      | Google Chat | Y | N (email chip) | N | Y (space invitations) | N | N | N | N |
+      | Google Chat | Y | Y (the account's email, no link) | N (an email offers Message on) | Y (space invitations) | N | N | N | N |
       | XMPP | Y | Y | Y | N | N | Y | N | N |
       | Bonjour | Y | N | N | N | N | N | N | N |
       | Bitchat | Y | Y (verify code) | Y | – | N | N | – | – |
       | LocalSend, KDE Connect | Y | N | N | – | N | N | – | – |
       | Quick Share | Y | N | N | – | N | – | – | – |
       | Gmail, Outlook | Y | N (email chip) | N (mailto) | – | – | Y | Y | Y (correspondents) |
+      | IMAP, POP3 | Y | N (email chip) | N (mailto) | N (email only) | N | N (receive only) | Y | Y (correspondents) |
       | GitHub | Y | Y | Y | Y | – | – | – | Y (people pass) |
       | Phone (call history) | Y | N (phone chip) | N (tel) | – | N (dialer) | – | – | – |
+      | Phone SMS | Y | N (phone chip) | N (sms number) | N | N | N | N (device provider) | N |
 
       Message actions (replies, reactions, edits, deletes, typing, receipts, attachments, voice notes)
       come from each connector's room features at run time (see
       [chat-networks.md](chat-networks.md#message-features)), so they need no table; the Open in app links
       come from the core with the conversation (see [requests.md](requests.md#open-in-app)).
-    hash: 09e1df9505ad84a8
+    hash: 265a8c874d9670fe
   /networks/capabilities:
     title: Capabilities
     kind: heading
@@ -117,7 +120,8 @@ sections:
       | `directory` | The account's contacts or a user search feed the directory (see [directory.md](directory.md#directory-sources)). |
       | `live_location_receive` | A received live location keeps moving in the chat and on the Map (see [location-sharing.md](location-sharing.md#what-each-connector-does)). |
       | `live_location_send` | **Share live location** is offered: a start, updates and a stop (see [location-sharing.md](location-sharing.md#sending)). Where it is not, chats that take locations offer **Send current location**. |
-    hash: b7052eb932777a30
+      | `start_by_email` | A scanned email address offers **Message on <network>** on Connect, and `connect.message` starts the 1:1 through the connector's `ResolveIdentifier` with the address (see [views.md](views.md#connect)). Only Google Chat's connector starts a DM from an email; no other pinned connector declares an email lookup. |
+    hash: 4bab4fdfd48122d2
   /networks/known-gaps:
     title: Known gaps
     kind: heading

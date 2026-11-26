@@ -8,7 +8,4 @@ entities:
 sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/phone-calendar-on-android-p1
-  quote: |-
-    The permission is
-      asked for only after the user taps **Use phone calendar** on the Accounts screen, or was already
-      granted for the attachment event picker.
+  quote: The permission is asked for after the user taps **Use phone calendar** in setup under **Accounts → Calendar → + Add** or restores access for an existing Calendar account.

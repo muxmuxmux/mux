@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - safety.md#/account-safety/rules
-message: safety.md#/account-safety/rules is 26661 chars (cap 6000); split the section
+message: safety.md#/account-safety/rules is 27198 chars (cap 6000); split the section

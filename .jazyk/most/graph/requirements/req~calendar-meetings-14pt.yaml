@@ -9,6 +9,4 @@ entities:
 sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings
-  quote: |-
-    an event appears in
-    the conversation with the people in it
+  quote: The same event can appear in the conversation with its attendees

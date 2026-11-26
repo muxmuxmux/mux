@@ -106,9 +106,10 @@ sections:
       picture (`{"conversation":"<native_id>"}` a conversation's, for a group), `{"blob":"<mxc uri>"}`
       a photo of the user's own in the local blob store, and `{"logo":"bimi"}`, `{"logo":"favicon"}` or
       `{"logo":"initials"}` a person's sender logo or initials (see
-      [sender-logos.md](sender-logos.md#picture-priority)). No value means Automatic. The people engine
-      applies a person's choice when it computes `person.avatar`; the hub applies a group's.
-    hash: 36969a7fad3778ff
+      [sender-logos.md](sender-logos.md#picture-priority)). For a group, `{"members":true}` chooses the current
+      members’ collage. No value means Automatic. The people engine applies a person's choice when it
+      computes `person.avatar`. The hub applies a group's choice.
+    hash: ce21bf719929cc1a
   /data-model/code-block-1:
     title: ''
     kind: code-block
@@ -158,7 +159,15 @@ sections:
       [Archive, reminders and labels](#archive-reminders-and-labels)).
 
       For a bridge network, a conversation maps 1:1 to a bridgev2 portal. `localmx` creates it when the
-      connector calls `CreateRoom`.
+      connector calls `CreateRoom`. A verified story feed is a private container of kind `story_feed`.
+      The exact portal and source event IDs preserve deduplication and optional explicit receipts.
+      Story feeds are outside chat lists, search, activity, normal unread state and notifications.
+      A person's story follows the current canonical membership of the sender identity. Local views
+      are keyed by the story's source key and expire with the story.
+
+      `profile_about` holds the latest provider-supplied About for a known identity and receiving
+      account, including the timestamp of a cleared value. It is separate from story content and
+      follows the matching identity when people are merged or split.
 
       `request_chat(conversation_id)` lists the chat conversations that are pending message requests
       (see [requests.md](requests.md)). `localmx` keeps it equal to the message-request flag of each
@@ -170,7 +179,7 @@ sections:
       `chat` (Reddit), `repo_invite` or `org_invite` (GitHub). `native_id` is the network's key (user ID,
       room ID, invitation ID or organization), unique per account and kind; a read replaces the account's
       rows of that kind. `notified` is set once the request was announced (or seeded on the first read).
-    hash: 65f53f7cd71a8a10
+    hash: 4f060cada4ee96f6
   /data-model/default-send-channel:
     title: Default send channel
     kind: heading
@@ -201,10 +210,32 @@ sections:
         person view's.
       - An empty draft deletes its row.
     hash: 8b0e18aa5e01c751
+  /data-model/email-signatures:
+    title: Email signatures
+    kind: heading
+    order: 14
+    parent: /data-model
+    raw: |
+      ## Email signatures
+
+      Derived data per sender address (email.md "Signatures"), deleted when Email signatures is turned
+      off, and the user's decisions, which are kept:
+
+      | Table | Holds |
+      |---|---|
+      | `most_signature_sender(address, name, messages, signed, confidence, last_ts)` | Emails read and emails with a signature kept, the best signature confidence |
+      | `most_signature_print(address, fingerprint, count, confidence, last_ts)` | Each signature fingerprint and how many emails had it |
+      | `most_signature_line(address, hash, count, last_ts)` | Hashes of the lines that ended the sender's emails and how many emails ended with each, at most 200 per sender |
+      | `most_signature_field(address, type, value, label, hash, base, count, first_ts, last_ts)` | Each field read, its one-signature confidence and how many emails' signatures held it |
+      | `most_signature_decision(address, type, value, state, ts)` | User-curated: `accepted` (Link, Correct) or `rejected` (Not right) |
+
+      The `emailsig` identities (people.md "Email signatures") are ordinary identities, rebuilt from these
+      tables. Reading progress is in `most_meta` (`signatures/live`, `signatures/back`).
+    hash: 1846ec2602d84f92
   /data-model/google-photos:
     title: Google Photos
     kind: heading
-    order: 16
+    order: 17
     parent: /data-model
     raw: |
       ## Google Photos
@@ -227,7 +258,7 @@ sections:
   /data-model/graph-database:
     title: Graph database
     kind: heading
-    order: 24
+    order: 25
     parent: /data-model
     raw: |
       ## Graph database
@@ -304,11 +335,12 @@ sections:
       - Its display name and avatar are the card's name and photo.
       - Its identity keys are the card's phones (E.164) and emails.
       - A card is never a participant in a conversation.
-      - File imports (see [directory.md](directory.md#file-imports)) are cards on the contacts networks
-        `linkedinexport` and `fbexport`. Codes saved from
-        [Connect](views.md#connect) are cards on the contacts network `qrcontacts` (see
+      - Codes saved from [Connect](views.md#connect) are cards on the contacts network `qrcontacts` (see
         [people.md](people.md#connect-codes)).
-    hash: 560e0e4cb538d2b4
+      - Provider file imports are directory identities scoped to the owner of the export. They keep
+        dates and profile fields on the imported identity, with the import as their source (see
+        [Data exports](data-exports.md)).
+    hash: b2f8c6e8d4dab1c1
   /data-model/identity/identity-sources:
     title: Identity sources
     kind: heading
@@ -355,6 +387,11 @@ sections:
 
       - Edits, reactions and redactions of a message are separate item rows linked to it by `relates_to`.
         One that the network rejected keeps `send_status = failed` and is not applied.
+      - Confirmed message redactions clear canonical text, media references and derived text. On a
+        supported explicit deletion, the local kept content lives in a private table linked to the deleted
+        item. Only the conversation's explicit reveal can read it. Hub previews, search, notifications,
+        exports, ordinary media listings and sharing use the canonical item. Removing the item also
+        removes its kept content.
       - A live location's newest point is one row of relation type `live` per live location (native ID
         `most.live:<target>`), replaced by each update, so earlier points are not kept (see
         [location-sharing.md](location-sharing.md#telegram-updates)).
@@ -373,11 +410,11 @@ sections:
         time of its latest surfaced instance, or 0 while none has surfaced (see
         [calendar-meetings.md](calendar-meetings.md#surfacing)).
       - `summary` is the one-line text shown in list rows.
-    hash: 807b1742329cf1a4
+    hash: 28422fa1b4bb99c3
   /data-model/item-texts:
     title: Item texts
     kind: heading
-    order: 19
+    order: 20
     parent: /data-model
     raw: |
       ## Item texts
@@ -417,7 +454,7 @@ sections:
   /data-model/one-time-codes:
     title: One-time codes
     kind: heading
-    order: 18
+    order: 19
     parent: /data-model
     raw: |
       ## One-time codes
@@ -437,7 +474,7 @@ sections:
   /data-model/outbound-tables-p2:
     title: Outbound tables (P2)
     kind: heading
-    order: 23
+    order: 24
     parent: /data-model
     raw: |
       ## Outbound tables (P2)
@@ -447,8 +484,12 @@ sections:
         item_native_id, attempts, sent_ts)`: one row per recipient, in review order, with the resolved
         text and the conversation it goes to. `item_native_id` is empty until sent; `status` is `queued`,
         `sending`, `sent`, `failed` or `cancelled`. Delivery and read come from the sent item. These
-        are the [broadcasts](outbound.md#broadcasts)' tables; they keep the feature's earlier name,
-        "blast", so existing databases need no migration.
+        are the [broadcasts](outbound.md#broadcasts)' tables. A saved Blast uses a group ID and
+        review ID on each confirmed send. The send freezes its destination, text and optional email
+        address. Saved membership refers to stable person and conversation keys, independently of
+        confirmed sends. A Blast's timeline links to source items, preserving the original messages.
+        Its seen marker is local. Templates store a name and body. Earlier sends keep their existing
+        status and remain in Broadcast history.
       - `scheduled_send(id, conversation_id, text, reply_to, due_ts, status, error, item_id, sent_ts,
         created_ts, updated_ts)` holds send-later messages (P1, on the device). `status` is `pending`,
         `sending`, `sent`, `sent_late`, `cancelled` or `failed`; `item_id` is the sent item.
@@ -464,7 +505,7 @@ sections:
       - `pending_receipt(conversation_id, up_to_item_id)` holds read receipts withheld while incognito.
 
       [outbound.md](outbound.md) describes these features.
-    hash: f4214c1f30032d2d
+    hash: 093917e6120fcd93
   /data-model/person:
     title: Person
     kind: heading
@@ -514,7 +555,7 @@ sections:
   /data-model/preferences:
     title: Preferences
     kind: heading
-    order: 20
+    order: 21
     parent: /data-model
     raw: |
       ## Preferences
@@ -538,7 +579,9 @@ sections:
         `translate.incoming_from` (the incoming source language; absent means Detect; an older
         `mn-Latn` value is read as `mn` and rewritten), `translate.incoming_to` (the incoming target; absent means the
         translation language),
-        `translate.send` (the target language while Always for this conversation is on) and
+        `translate.send` (the target language while Always for this conversation is on),
+        `translate.contact_auto_target` (marks a matching outgoing target as adopted from contact
+        inference), and
         `translate.send_last` and `translate.send_from` (the target and source language last picked
         for translate-and-send there).
       - The `replies` scope holds the suggested-reply settings (see
@@ -548,11 +591,11 @@ sections:
         (when the backfill or the last Rebuild finished) and `model_version` (the bank's layout at that
         build; an older one is rebuilt at start).
       - Removing a setting deletes its row.
-    hash: 6dbbc64174ef9ba0
+    hash: 658c5208f1c800fa
   /data-model/profiles:
     title: Profiles
     kind: heading
-    order: 22
+    order: 23
     parent: /data-model
     raw: |
       ## Profiles
@@ -592,7 +635,7 @@ sections:
   /data-model/reply-bank:
     title: Reply bank
     kind: heading
-    order: 21
+    order: 22
     parent: /data-model
     raw: |
       ## Reply bank
@@ -632,7 +675,7 @@ sections:
   /data-model/secrets:
     title: Secrets
     kind: heading
-    order: 26
+    order: 27
     parent: /data-model
     raw: |-
       ## Secrets
@@ -701,7 +744,7 @@ sections:
   /data-model/storage-layout:
     title: Storage layout
     kind: heading
-    order: 25
+    order: 26
     parent: /data-model
     raw: |
       ## Storage layout
@@ -747,7 +790,7 @@ sections:
   /data-model/the-phone-s-own-photos:
     title: The phone's own photos
     kind: heading
-    order: 17
+    order: 18
     parent: /data-model
     raw: |
       ## The phone's own photos
@@ -784,7 +827,7 @@ sections:
   /data-model/tracking:
     title: Tracking
     kind: heading
-    order: 15
+    order: 16
     parent: /data-model
     raw: |
       ## Tracking
@@ -819,7 +862,7 @@ sections:
   /data-model/unsubscribed-senders:
     title: Unsubscribed senders
     kind: heading
-    order: 14
+    order: 15
     parent: /data-model
     raw: |
       ## Unsubscribed senders

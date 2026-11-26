@@ -6,5 +6,5 @@ entities:
 - ent:blast
 sources:
 - doc: outbound.md
-  section: /outbound-features/broadcasts/recipients-and-channels
+  section: /outbound-features/broadcasts/earlier-one-off-broadcasts
   quote: 'The body supports `{first_name}`: the first word of the person''s name, or "everyone" in a group.'

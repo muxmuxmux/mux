@@ -7,7 +7,7 @@ entities:
 - ent:conversation
 sources:
 - doc: email.md
-  section: /email/generic-imap-and-pop3-p2
+  section: /email/generic-imap-and-pop3
   quote: |-
-    - Threads come from `References` and `In-Reply-To`, falling back to the normalized subject plus the
-      participants.
+    Threads prefer References and
+      In-Reply-To and can fall back to the normalized subject and participants.

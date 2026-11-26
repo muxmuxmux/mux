@@ -11,19 +11,33 @@ sections:
       Email is a native source, not a bridge. It keeps email shapes in the store and is never converted
       into Matrix events.
     hash: 93fa97ec77cbb1dd
-  /email/generic-imap-and-pop3-p2:
-    title: Generic IMAP and POP3 (P2)
+  /email/generic-imap-and-pop3:
+    title: Generic IMAP and POP3
     kind: heading
-    order: 5
+    order: 9
     parent: /email
     raw: |-
-      ## Generic IMAP and POP3 (P2)
+      ## Generic IMAP and POP3
 
-      - Generic IMAP and POP3 reuse the same email code as Gmail and Outlook.
-      - Threads come from `References` and `In-Reply-To`, falling back to the normalized subject plus the
-        participants.
-      - POP3 polls, and keeps read state locally.
-    hash: f3bf6b514be6500a
+      - In **Accounts → IMAP** or **Accounts → POP3**, add the email address, incoming server host,
+        password or app password, and an optional username if it differs from the email address.
+        The port can be changed and defaults to 993 for IMAP or 995 for POP3. Sign-in verifies the
+        server and its TLS certificate before saving the credential in the encrypted store.
+      - These accounts receive mail. They offer no compose, reply, or broadcast route. They never
+        move or delete mail on the server. Removing an account removes its local copy and sign-in.
+      - IMAP follows Inbox by UID and UIDVALIDITY and reads the discovered Sent mailbox, if present.
+        It uses IDLE where available and reconnects or polls when needed. Marking read or starred
+        synchronizes those IMAP flags where the mailbox permits. A message already kept locally
+        stays available when it disappears from Inbox.
+      - POP3 polls every five minutes and on wake. It requires UIDL to distinguish messages across
+        sessions, keeps read and star state on this device, and leaves every message on the server.
+        An initial sync brings in the newest 200 Inbox messages without arrival notifications.
+      - Both share the local email timeline, search, authentication metadata, attachment protection,
+        one-time code detection and on-device signature reading. Threads prefer References and
+        In-Reply-To and can fall back to the normalized subject and participants. IMAP can fetch
+        an Inbox attachment on demand. POP3 can open attachments in the locally cached raw message.
+        Large messages can show a partial preview within the download limit.
+    hash: e26d16e873e2d439
   /email/gmail-p1:
     title: Gmail (P1)
     kind: heading
@@ -149,13 +163,14 @@ sections:
       | Report spam | moves the message to Spam (the `\Junk` mailbox) | every message |
 
       - The labels offered are the account's own Gmail labels, listed from IMAP at each connect.
-      - Marking a thread unread returns to the previous screen, so opening the thread does not mark it read
-        again.
-    hash: 511cf90b6585561a
+      - Marking an email or a thread unread keeps the view open and shows the unread divider at the
+        marked message. The mark stays through refreshes and leaving the view. A later opening clears
+        the mark according to the read-receipt policy, as does an explicit **Mark read**.
+    hash: fc107574b67b7b8c
   /email/gmail-p1/login:
     title: Login
     kind: heading
-    order: 2
+    order: 3
     parent: /email/gmail-p1
     raw: |
       ### Login
@@ -190,10 +205,90 @@ sections:
       authentication result. It runs as a poll, never in Doze or offline, and resumes after an
       interruption because stored messages are skipped by Message-ID.
     hash: 0869a117a0332cff
+  /email/gmail-p1/report-an-email:
+    title: Report an email
+    kind: heading
+    order: 2
+    parent: /email/gmail-p1
+    raw: |
+      ### Report an email
+
+      Each email bubble and its full-screen reader offer **Report**. The popup checks the selected
+      message and its receiving account. The choices start unchecked. **Apply** runs only the selected
+      actions and reports their outcomes separately.
+
+      - **Unsubscribe** is offered when the selected email's cached headers pass the authentication
+        gate and provide a trusted unsubscribe method. The popup describes an email sent from the
+        receiving account or a browser page the user needs to finish. The action uses the selected
+        email's method. The thread menu still offers the sender's usual Unsubscribe flow.
+      - **Mute this thread in most** silences future alerts in this thread on this device. Mail still
+        arrives. The action creates no rule for other messages from the sender.
+      - **Archive this email** appears for a message in an active Inbox with a verified archive route.
+        Gmail removes its Inbox label. Outlook uses its existing IMAP Archive folder, retaining the
+        local message. **Report spam** moves a Gmail message to Spam. It requires the account's Spam
+        mailbox and server support for IMAP UID MOVE. Outlook Junk is outside the popup's supported
+        routes. IMAP and POP3 accounts keep their receive-only provider access.
+      - Selecting both Archive and Report spam issues one move to Spam. The core verifies the exact
+        account and mailbox UID before changing it. A confirmed action is kept when another action
+        fails. An unconfirmed external action is shown separately so the user can check its outcome.
+    hash: 586d18a8393c5770
+  /email/message-segmentation:
+    title: Message segmentation
+    kind: heading
+    order: 4
+    parent: /email
+    raw: |
+      ## Message segmentation
+
+      Signature extraction (see [Signatures](#signatures)) reads only what the sender wrote in that
+      message, so the core first splits each email into its parts. One shared reader does it for every
+      email provider, current and future (`mailtext.Segment`), on the HTML body when there is one and on
+      the plain text otherwise.
+
+      - **Parts.** Every line is one of: the author's **new text**, their **signature** container, their
+        **mobile signature** container, a **quoted reply** (with its depth: a quote inside a quote is
+        depth 2) or a **forwarded message**. Quoted and forwarded lines are grouped into blocks, each with
+        the line that introduces it ("On 2 Mar, Bob wrote:") when there is one.
+      - **By client, in HTML:**
+        - Gmail: `div.gmail_quote` (and `gmail_quote_container`) is a quote, or a forward when it starts
+          with "Forwarded message"; `div.gmail_signature` is the signature.
+        - Outlook on the web, new Outlook and Outlook mobile: `div#divRplyFwdMsg` and `div#appendonsend`
+          start the history, which runs to the end of the message; `div#Signature` is the signature and
+          `div#ms-outlook-mobile-signature` the mobile signature.
+        - Outlook desktop: the top-bordered `div` that holds the From:, Sent:, To:, Subject: block starts
+          the history.
+        - Apple Mail: `blockquote type="cite"`; `div#AppleMailSignature` is the signature (often only
+          "Sent from my iPhone").
+        - Thunderbird: `div.moz-cite-prefix` and everything after it, `div.moz-forward-container`, and
+          `div.moz-signature`.
+        - Yahoo: `div.yahoo_quoted`; `ymail_android_signature` is the mobile signature.
+        - Any other `blockquote` is a quote.
+      - **In any text** (plain text, and HTML lines no marker claimed):
+        - `>` quoting, line by line, with its depth. Text between quoted lines is new (inline replies), as
+          is a "Bob wrote:" line's text after its quote.
+        - The "On … wrote:" line, also wrapped over up to three lines, in English, German ("Am … schrieb
+          …:"), Slovak ("… napísal(a):", "Dňa … napísal(a):"), Czech ("… napsal(a):", "Dne …"), French,
+          Spanish, Italian, Dutch, Portuguese, Polish and the Scandinavian languages. Gmail's Slovak and
+          Czech form starts with the date ("po 2. 3. 2026 o 9:00 Bob <bob@…> napísal(a):"). Everything
+          after it is history, unless `>` lines follow it.
+        - Outlook's header block: a From: line followed within a few lines by Sent: or Date: and To: or
+          Subject:, in the same languages (Von:/Gesendet:/An:/Betreff:, Od:/Odoslané:/Komu:/Predmet:,
+          Od:/Odesláno:/Komu:/Předmět: …), with the underscore line above it. Everything from it on is
+          history.
+        - `-----Original Message-----` and its translations, and the forward separators ("----------
+          Forwarded message ---------", "Begin forwarded message:", "Weitergeleitete Nachricht",
+          "Preposlaná správa", "Přeposlaná zpráva", "Anfang der weitergeleiteten Nachricht:").
+      - **First email or reply.** A message is a **forward** when it carries a forwarded block or its
+        subject starts with a forward prefix (Fwd:, FW:, WG:, TR: …), a **reply** when it quotes a message,
+        has `In-Reply-To` or `References`, or its subject starts with a reply prefix (Re:, AW:, Odp: …),
+        and otherwise a **first email**.
+      - Segmentation is used only to read signatures; rendering keeps its own quote split (see
+        [Rendering](#rendering)).
+    hash: 5918a0d598c01d74
   /email/notifications:
     title: Notifications
     kind: heading
-    order: 4
+    order: 8
     parent: /email
     raw: |
       ## Notifications
@@ -372,6 +467,33 @@ sections:
       - Microsoft Graph mail would need the same app registration and adds nothing that IMAP lacks for
         this source, so it is not used.
     hash: 828320a9a368a31e
+  /email/reading-signatures:
+    title: Reading signatures
+    kind: heading
+    order: 7
+    parent: /email
+    raw: |
+      ## Reading signatures
+
+      - **The setting.** Settings → People & contacts → **Email signatures**, "Read contact details from
+        email signatures, on this device", is one global switch for every email provider, current and
+        future (Gmail, Outlook, generic email). It is on by default. Turning it off deletes everything read
+        from signatures and the identities it made (see [people.md](people.md#email-signatures)); the
+        user's Link and Not right decisions stay. Turning it on reads everything again.
+      - **New mail** is read soon after it arrives (about 30 seconds after a new email from someone else),
+        and every 30 minutes as a poll (see [battery.md](battery.md#polls)), up to 200 emails a pass.
+      - **Older mail** is read in the background from the newest down, 200 emails a pass, only while the
+        phone is charging or not in use (screen off, battery saver off, not in Doze); on the Mac at any
+        time. It resumes where it stopped.
+      - **What it reads.** The cached raw message when there is one, else the stored text and its quoted
+        part (an older email whose raw message is not on the device). Bulk mail and the user's own email
+        are skipped.
+      - **What it keeps,** per sender address only (see [data-model.md](data-model.md#email-signatures)):
+        the hashes of the last lines of their emails, how many emails ended with each, their signatures'
+        fingerprints and confidences, and the fields read; never an email's text. Each email is read once.
+      - When the reader changes in a way that reads differently, it reads everything again.
+      - The log says only how many emails were read, never an address or a field.
+    hash: 6705788d3f7cfba0
   /email/rendering:
     title: Rendering
     kind: heading
@@ -390,31 +512,23 @@ sections:
         HTML tags count as markup: plain text keeps its angle brackets, and `<https://…>` links and
         `<name@host>` addresses lose only their brackets. Stored summaries that still hold markup or
         bracketed links are cleaned once when the core starts.
+      - The email header shows the stored sender name and address, the subject, and CC addresses when
+        present. BCC appears only for the user's own outgoing mail when its exact cached message
+        headers retain the BCC list. An email without that stored evidence omits BCC. See
+        [views.md](views.md#bubbles) for the header layout.
       - **Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an
         email_reply_parser port (`Teamwork/mailstrip`). URLs in the text are links.
-      - **HTML emails** render inline where they are read, in the thread's bubble, through the platform's
-        web engine: an Android WebView per email (on macOS, WKWebView). The view is as tall as its
-        content, never scrolls inside, and is created only when the bubble comes on screen. Views are
-        reused as the list scrolls, so a long thread scrolls smoothly.
-      - **Stable heights:** a bubble takes its final height before its web view has measured, so the
-        thread does not jump while emails load:
-        - its height is the one measured the last time it was shown at about the same width, which the
-          app reports to the core and the core keeps in the email item; otherwise a 180 dp placeholder;
-        - the page's measurements are coalesced: the bubble changes size once, animated, after the page
-          and its images have settled (about a second), and afterwards it only grows;
-        - an email whose remembered height still fits does not change size at all, so a reopened thread
-          lays out exactly, including where it opens at "New messages";
-        - remembered heights carry a measurement version; heights measured by an older version are
-          ignored and measured again.
-      - **Measuring:** the height is the content's own, measured only after the fit to width, while the
-        web view is no taller than what it measured, so the view's size never feeds back into the page.
-        Styles that tie a page's height to the view are neutralized first: `vh` and percentage heights and
-        minimum heights (`100vh` wrappers, `height="100%"` tables) become automatic, so a newsletter is
-        as tall as its content, not as tall as the screen.
-      - **Maximum height:** an inline HTML email is at most 60% of the screen height, and never more than
-        480 dp. A longer one fades out at the bottom with **Show more**, which opens the full-screen viewer
-        (pinch zoom, pan, selectable text). An email that fits shows in full, with no button.
-      - **Quoted history** stays collapsed behind "Show quoted text". The core splits the HTML at the
+      - **HTML emails** render in the same bubble as the subject, through the platform's web engine.
+        The view is mounted when its bubble comes on screen. The list reuses views as it scrolls.
+      - **Stable preview height:** an inline HTML body reserves 60% of the screen height, capped at
+        480 dp, from the moment the bubble appears. Loading, fitting to width, and image arrival leave
+        that height fixed. A cached-text fallback uses the same space. Body content that exceeds the
+        preview fades out with **Show more**, which opens the full-screen viewer.
+      - **Measuring:** the web view measures the fitted content to tell whether it exceeds the fixed preview.
+        Viewport-relative and percentage heights and minimum heights, such as `100vh` wrappers and
+        `height="100%"` tables, become automatic so the preview frame does not stretch the email.
+      - **Quoted history** stays collapsed behind **Show quoted text**. For HTML previews this action is
+        in the message menu. The core splits the HTML at the
         quote markers mail clients use: Gmail's `div.gmail_quote`, `blockquote type="cite"` (Apple Mail,
         Thunderbird), `div.moz-cite-prefix`, Yahoo's `div.yahoo_quoted` and Outlook's `div#divRplyFwdMsg`
         with everything after it.
@@ -431,6 +545,8 @@ sections:
           (for images) `data:image`;
         - removes tracking pixels: images sized 1×1 or smaller and images from known tracker hosts. They
           stay removed even after remote images are loaded.
+      - The visible email body can paint as soon as its page is ready to draw. Fit and size callbacks
+        apply only to the current page. A recycled web view stays blank until that email is ready.
       - **Sandbox:** the web view has JavaScript, file access, content access and storage off. The page
         carries the core's Content-Security-Policy, which forbids scripts, frames and forms and, unless
         remote images were allowed, every remote load; the web view also blocks network loads until then.
@@ -448,14 +564,14 @@ sections:
           who belongs to no person is approved as that sender alone.
         - Tracking pixels stay removed either way.
       - A person approved for remote images shows "Remote images: always load" with **Revoke** in their
-        contact profile.
+        contact profile's **⋮ → Remote images** dialog.
       - **Links** never open inside the web view. Tapping one opens it at once, in the in-app browser or
         the browser app, unless it looks suspicious, which shows the warning sheet first; long-pressing one
         shows the link sheet with its full real address (see [links.md](links.md)). The core compares each
         link's text in the email's HTML with its address, and a link in an email that failed DMARC always
         warns (see [links.md](links.md#suspicious-links)). Plain-text emails' links behave the same.
-      - **Width:** an HTML email's bubble uses the full width of the timeline, not the narrower width of
-        text bubbles, and the email fills the bubble edge to edge.
+      - **Width:** an HTML email's bubble uses the timeline's full width. The HTML body runs edge to edge
+        within the bubble.
       - **Fit to width:** an inline email never scrolls sideways. It lays out at the bubble's width, with
         images limited to that width and long words and URLs wrapping. When its content is still wider (a
         fixed 600 px newsletter table), the core of the page is scaled down with CSS `zoom` so it fits
@@ -463,7 +579,8 @@ sections:
         height so the email opens at once at its fitted size next time.
       - **Gestures:** the inline web view takes no gestures of its own, so one-finger drags always scroll
         the timeline. A tap reaches the email (links, see below). A two-finger pinch opens the full-screen
-        viewer, which zooms and pans natively with sharp text; "Full screen" opens it too. Zooming in place
+        viewer, which zooms and pans natively with sharp text. **Open email** in the message actions also
+        opens the viewer. Long-press the body to open message actions, or a link to open link actions. Zooming in place
         inside the timeline was rejected: a zoomed web view has to own drags to pan, which takes scrolling
         away from the list, and scaling its picture blurs the text.
       - **Attachments** show under the email's body, one card each: a file-type icon, the file name and
@@ -478,9 +595,89 @@ sections:
           progress and any error.
         - **Long-press or "⋯"** offers Save to Downloads, Share and Open with.
         - Saved attachment files are a cache, removed with the app's other caches.
-      - **Dark mode:** HTML emails render on a light card in both themes. Inverting colours breaks many
+      - **Dark mode:** the HTML body has a light background in both themes. Inverting colours breaks many
         designed emails and their images, so `most` does not transform them.
-    hash: e80931ed178cacf9
+    hash: 62701e2e80aa42b2
+  /email/signature-fields:
+    title: Signature fields
+    kind: heading
+    order: 6
+    parent: /email
+    raw: |
+      ## Signature fields
+
+      From each signature `most` reads the sender's contact details (`mailtext.Extract`). Every field
+      carries a confidence for that one signature; the same field in the signatures of several of the
+      sender's emails raises it (see [people.md](people.md#email-signatures)).
+
+      | Field | How it is read | Confidence |
+      |---|---|---|
+      | **Name** | The line near the top that names the sender (the words of their display name or address), the fullest one; when the sender's display name further down is their organisation's, the first line's person name | 0.85; 0.55–0.6 for a first-line name |
+      | **Title** | A line, or the part of the name line after `|`, with a role word (CEO, Founder, Manager, Engineer, Counsel, konateľ, ředitel, Geschäftsführer …); "VP, Product" stays one title | 0.7–0.75 |
+      | **Company** | A line with a legal form (Inc., LLC, Ltd, GmbH, s.r.o., a.s. …) or an organisation word, "<title> at <company>", "<title> \| <company>", or the sender's organisation display name | 0.6–0.75 |
+      | **Phone** | Every number of 7 to 15 digits, with its label before or after it: mobile (M, Mobile, Cell, Handy, mobil), work (T, Tel, Phone, Office, W), direct (D, Direct) or fax (F, Fax); an unlabelled number is mobile when libphonenumber says so. Lines with company or bank IDs (IČO, DIČ, VAT, IBAN, registration numbers) and dates give no number. A number with its country code is kept when valid; one without is read with the shared phone normalisation (see [people.md](people.md#keys)) and kept only when it is a valid number in a hinted region: the signature's own country, the sender's country-code domain, then the user's default region (North American numbers are tried in both the US and Canada) | 0.8 labelled, 0.6 unlabelled, 0.1 less without a country code |
+      | **Other email** | Any address in the signature except the sender's own and role or machine addresses | 0.8 |
+      | **Website** | A link that is not a profile, a mail or calendar service, a shortener or an image | 0.7; 0.55 for a bare domain |
+      | **LinkedIn, X, GitHub** | `linkedin.com/in/<name>`, `x.com/<handle>` or `twitter.com/<handle>`, `github.com/<login>` | 0.8–0.85 |
+      | **Location** | A line with a postal code and a city the on-device gazetteer knows, joined with a street line (and a suite line) above and a country line below, or a "City, Country" or "City, ST" line; "Address:" labels are dropped | 0.7 for a street address, 0.6 for a postal code and city, 0.55 for a city |
+
+      - **Repetition.** A field seen in the signatures of n of the sender's emails has confidence
+        1 − (1 − c) × 0.5^(n − 1), where c is its confidence in one signature.
+      - Signature fields are kept per sender, never the emails' text (see
+        [data-model.md](data-model.md#email-signatures)).
+    hash: 638b52cb3b2d7d3f
+  /email/signatures:
+    title: Signatures
+    kind: heading
+    order: 5
+    parent: /email
+    raw: |
+      ## Signatures
+
+      Within an email's new text (see [Message segmentation](#message-segmentation)), `most` finds the
+      sender's signature and how sure it is of it (`mailtext.Detect`). Signatures inside quoted or
+      forwarded blocks belong to other people and are never read as the sender's.
+
+      - **What is taken off first.** From the end of the new text: mobile clients' stock lines ("Sent from
+        my iPhone", "Get Outlook for Android", "Sent from Yahoo Mail", "Odoslané z iPhonu", "Odesláno z
+        iPhonu", "Von meinem iPhone gesendet" and the like, and the mobile signature containers), and legal
+        disclaimers: a last paragraph of at least 100 characters with the words disclaimers use
+        (confidential, intended recipient, privileged, received this in error, consider the environment,
+        vertraulich, dôverné, důvěrné …). Neither is ever part of a signature.
+      - **Where it starts,** looked for in the last 20 lines, from the bottom up:
+        1. a mail client's signature container (Gmail's `gmail_signature`, Outlook's `#Signature`,
+           Thunderbird's `moz-signature`, Apple Mail's `AppleMailSignature`);
+        2. the `-- ` delimiter line (RFC 3676), or `__`;
+        3. a closing line, alone or with a first name ("Best regards,", "Thanks,", "Cheers", "Mit
+           freundlichen Grüßen", "Viele Grüße", "S pozdravom", "S pozdravem", "Ďakujem", "Děkuji",
+           "Cordialement", "Saludos", "Met vriendelijke groet", "Pozdrawiam" and others); the signature is
+           what follows it, and "Thanks!" as the last line has none;
+        4. a trailing block of two to eight short lines after a blank line, holding a phone number, an
+           address, a link or the sender's name;
+        5. **repetition**, the strongest signal: the run of last lines that also ended the sender's
+           earlier emails (one changed line may sit between them). It finds a signature with no delimiter
+           at all, and it extends one the structure found.
+
+        Body text is never part of it: the block starts after its last line longer than 90 characters
+        and after its last closing line. A block of more than 12 lines (16 under a container or a
+        delimiter) is not a signature, and neither is a block with a mailing footer's words
+        (unsubscribe, privacy policy, "you are receiving this email", "do not reply", a tracking or order
+        number, ©).
+      - **Confidence.** Structure gives a base: 0.55 for a container or a delimiter, 0.35 for a closing
+        line, 0.2 for a short-line block or repetition alone, plus 0.1 when it holds contact details and
+        0.1 when a line names the sender (the words of their display name or address); more than 12
+        lines costs 0.15 and a lone name without details 0.1. Each earlier email that ended with the same
+        lines (the median over its lines) then halves the remaining doubt: confidence = 1 − (1 − base) ×
+        0.5^repeats, at most 0.99.
+      - **Fingerprint.** Lines are compared folded (case, accents, punctuation and spacing ignored) and
+        kept only as short hashes. A signature's fingerprint is the hash of its sorted line hashes, so
+        the same signature in any email has the same fingerprint.
+      - **Whose.** Signature details are kept only for people: not for bulk mail (see
+        [sender-logos.md](sender-logos.md#automated-senders)), not for role and machine addresses
+        (`noreply@`, `notifications@`, `info@`, `support@`, `sales@` and the like, and GitHub's system
+        addresses), and only when the user has written to the sender or the signature names the sender.
+        The user's own emails are not read.
+    hash: b764f0d0dd5c9429
   /email/unsubscribe:
     title: Unsubscribe
     kind: heading

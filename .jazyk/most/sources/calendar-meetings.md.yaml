@@ -8,14 +8,13 @@ sections:
     raw: |
       # Calendar and meetings
 
-      **`most` is not a calendar app.** Calendar events only supplement conversations: an event appears in
-      the conversation with the people in it, and enters the inbox shortly before it starts. `most` has no
-      agenda, upcoming list, day grid or RSVP screens; the phone's calendar app does that.
+      **Calendar** in the sidebar opens a calendar in the main app area. The same event can appear in
+      the conversation with its attendees and enter the inbox shortly before it starts.
 
       Calendar events and Zoom meetings become items that deduplicate into activities (see
       [dedup.md](dedup.md)). The phone's calendar is P1, pulled forward at the user's request. The Google
       Calendar API source and Zoom are P2; [plan/zoom.md](plan/zoom.md) holds the Zoom plan, which is on hold.
-    hash: 46602ec08938ab7e
+    hash: 6c7d36a77efd669f
   /calendar-and-meetings/google-calendar-api-deferred:
     title: Google Calendar API (deferred)
     kind: heading
@@ -52,8 +51,9 @@ sections:
       Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 
       - **Access.** `most` reads the calendar only once `READ_CALENDAR` is granted. The permission is
-        asked for only after the user taps **Use phone calendar** on the Accounts screen, or was already
-        granted for the attachment event picker. When access is turned off, the
+        asked for after the user taps **Use phone calendar** in setup under **Accounts → Calendar → + Add**
+        or restores access for an existing Calendar account. It may already be granted for the
+        attachment event picker. When access is turned off, the
         calendar accounts say "Calendar access off" and nothing is read.
       - **Accounts.** Each phone account that has calendars `most` reads is one `most` account of kind
         `calendar` and network `androidcalendar`, named after the phone account (`me@gmail.com`,
@@ -70,11 +70,51 @@ sections:
       - **When it syncs.** At start, when the calendar provider reports a change (after a 5-second settle),
         and every 30 minutes while the service runs. A read identical to the last one is not sent to the
         core again.
-    hash: de6f2cb1ee8ae1e3
+    hash: 8c200838fb488452
+  /calendar-and-meetings/phone-calendar-on-android-p1/calendar-view:
+    title: Calendar view
+    kind: heading
+    order: 0
+    parent: /calendar-and-meetings/phone-calendar-on-android-p1
+    raw: |
+      ### Calendar view
+
+      - Choose **Schedule**, **Day**, **3 days**, **Week** or **Month**. Tap the date heading to jump to a
+        date or **Today** to return to the current date. The month picker marks dates with events.
+        Previous and next move by the current view's period. In Schedule, dates group event times and
+        locations. The day and week grids keep all-day and spanning events above the timed columns,
+        show overlapping appointments side by side, and mark the current time. Month shows event colours,
+        spanning events and an overflow count when a date has more events than fit.
+      - The Calendar view reads the phone provider for the dates on screen, including recurring
+        instances. It can browse dates outside the separate inbox synchronization window. Search uses the
+        app's search surface and matches event titles, locations, and descriptions across the selected
+        calendars, grouping results by date. Calendar search covers one year on either side of today.
+        It includes upcoming events before they would surface in the inbox.
+      - **Calendars** lists the calendars under their provider accounts with a colour and visibility
+        control. Visibility and the default calendar for new events belong to the selected profile.
+        Global starts with calendars from accounts unclaimed by another profile. A custom profile uses
+        the accounts included in it. All uses every phone calendar account. The phone calendar account's
+        Show setting supplies the initial visibility, and Calendar can override it in the current
+        profile without changing the inbox. A saved default is used while it remains visible and writable.
+        Otherwise the first eligible writable calendar is offered.
+      - Select an event to see its date, time, location, description, calendar, attendees, and reminders
+        when available. **Join** opens a meeting link. **Open in calendar** hands off to the device
+        calendar for actions such as editing series or answering invitations.
+      - **New event** uses the selected date and the profile's default writable calendar. The editor
+        can change the calendar, title, start and end, all-day state, location, description and alert.
+        Save is an explicit user action. The first Save asks for Android calendar write permission if
+        needed. Saving writes to the phone calendar provider so that the account's normal sync can pick
+        it up. All-day dates are stored as UTC dates with an exclusive end; timed events use the
+        device's time zone. No guest invitations are generated.
+      - Google Tasks has its own API and authorization, separate from Google Calendar and the Android
+        calendar provider. The **Google Tasks** entry hands off to Google Tasks to access existing task
+        lists. MOST leaves those tasks intact. Listing them in MOST requires explicit API authorization
+        with the Tasks scope.
+    hash: eeb8dae814acd434
   /calendar-and-meetings/phone-calendar-on-android-p1/deduplication:
     title: Deduplication
     kind: heading
-    order: 3
+    order: 4
     parent: /calendar-and-meetings/phone-calendar-on-android-p1
     raw: |
       ### Deduplication
@@ -95,7 +135,7 @@ sections:
   /calendar-and-meetings/phone-calendar-on-android-p1/event-card:
     title: Event card
     kind: heading
-    order: 4
+    order: 5
     parent: /calendar-and-meetings/phone-calendar-on-android-p1
     raw: |
       ### Event card
@@ -114,7 +154,7 @@ sections:
   /calendar-and-meetings/phone-calendar-on-android-p1/event-reminders:
     title: Event reminders
     kind: heading
-    order: 5
+    order: 6
     parent: /calendar-and-meetings/phone-calendar-on-android-p1
     raw: |
       ### Event reminders
@@ -127,13 +167,18 @@ sections:
         conversation.
       - Reminders use the core's timer and the platform's exact alarm, like chat reminders (see
         [views.md](views.md#reminders-and-snooze)). A reminder missed while the phone was off fires on the
-        next start if the event has not ended; nothing fires twice.
-      - Cancelled events and events the user declined do not remind.
-    hash: fd1fe22954e6a980
+        next start if the event has not ended. A due reminder remains in the core until the Android
+        notification service handles it, including when the app starts from an alarm. Retries use the same
+        notification ID.
+      - Cancelled events and events the user declined do not remind. The Calendar master
+        notification switch starts on and takes precedence over the detailed calendar reminder settings.
+        Event alerts honor the owning profile's notification schedule and quiet hours. Silent delivery
+        shows a silent system notification. Alerts suppressed by quiet hours are skipped.
+    hash: f023d4a90c8d8acf
   /calendar-and-meetings/phone-calendar-on-android-p1/events-in-threads:
     title: Events in threads
     kind: heading
-    order: 0
+    order: 1
     parent: /calendar-and-meetings/phone-calendar-on-android-p1
     raw: |
       ### Events in threads
@@ -162,7 +207,7 @@ sections:
   /calendar-and-meetings/phone-calendar-on-android-p1/meeting-links-and-join:
     title: Meeting links and Join
     kind: heading
-    order: 2
+    order: 3
     parent: /calendar-and-meetings/phone-calendar-on-android-p1
     raw: |
       ### Meeting links and Join
@@ -178,7 +223,7 @@ sections:
   /calendar-and-meetings/phone-calendar-on-android-p1/surfacing:
     title: Surfacing
     kind: heading
-    order: 1
+    order: 2
     parent: /calendar-and-meetings/phone-calendar-on-android-p1
     raw: |
       ### Surfacing
@@ -186,7 +231,7 @@ sections:
       - An event instance **surfaces** (enters the inbox) one hour before it starts. An instance of a
         daily series, and an all-day event, surfaces at the midnight its day starts, in the phone's time
         zone. Other recurring series surface like single events, one hour before each instance.
-      - Before it surfaces, an instance is invisible: it is not in the hub and not in any timeline.
+      - Before it surfaces, an instance is absent from the hub and messaging timelines. It remains visible in Calendar.
       - An event conversation's hub time is the surface time of its latest surfaced instance, so the
         thread rises to the top of the inbox when the event surfaces. The core's shared timer wakes at the
         next surface time and re-sorts the hub.
@@ -195,7 +240,7 @@ sections:
         (up to 2,000 characters), organizer, attendees with their RSVP, the user's own RSVP, the
         calendar's name and colour, the reminder minutes, whether it is cancelled, its iCalendar UID, and
         its meeting link.
-    hash: c0f3a1f0641a275a
+    hash: b59df98d36f98390
   /calendar-and-meetings/phone-calendar-on-macos-p2:
     title: Phone calendar on macOS (P2)
     kind: heading
@@ -229,18 +274,10 @@ sections:
       - Meetings deduplicate against calendar events on the meeting id plus the occurrence start.
     hash: 96ade5a9b9d75b8a
 coverage:
-  /calendar-and-meetings:
-    state: covered
-    note: Not a calendar app (req:calendar-meetings-9www); event appears in conversation with its people (14pt); enters inbox shortly before start (gwc6); no agenda/upcoming/day grid/RSVP screens (1mhy); items deduplicate into activities (b3pe); phone calendar P1 (deqc); Google Calendar API and Zoom P2 (1htg); Zoom plan on hold (tfpf).
-    claimedBy: g6
   /calendar-and-meetings/google-calendar-api-deferred:
     state: covered
     note: 'Deferral: new requirement (deferred indefinitely); phone provider: new requirement on Android Calendar Source; worth-building condition: req:calendar-meetings-google-ardd; "When it is built:" lead-in is carried by the item requirements; several accounts: v1me; own project/OAuth client: v8gs; scopes: f0d8; consent screen steps: 0xzg; sync: j29f; recurrence window: j7vd; storage: 4g3b.'
     claimedBy: g21
-  /calendar-and-meetings/phone-calendar-on-android-p1:
-    state: covered
-    note: 'Every sentence extracted: intro (wdyv, mwj7), Access (t1hp, kbsh, aak1), Accounts (bqj5, 2m2d, 5ymy), Which calendars (p3d8, 62ww, 5pth), Window (wj8f, qgq7, 1jsg), When it syncs (ekp5 and the core-dedup requirement).'
-    claimedBy: g106
   /calendar-and-meetings/phone-calendar-on-android-p1/deduplication:
     state: covered
     note: Keys lead-in (req:calendar-meetings-deduplication-4f74); ical_uid (xkn5); bare UID on first instance (9rpf); unverified UID_2445 fallback (2p6v); zoom_id (dsbc); meet_code (qnfb); invite+event+meeting one activity (5gzx); source chips (mysb); tapping chip opens conversation (krmg).
@@ -248,10 +285,6 @@ coverage:
   /calendar-and-meetings/phone-calendar-on-android-p1/event-card:
     state: covered
     note: 'Lead-in: req:calendar-meetings-event-card-hf98; title/time/place: req:calendar-meetings-event-card-bfrj; calendar colour: -8njm; attendees and RSVP: -t82g; Join, source chips, Open in calendar: -52zt.'
-    claimedBy: g1
-  /calendar-and-meetings/phone-calendar-on-android-p1/event-reminders:
-    state: covered
-    note: 'Off by default: req:calendar-meetings-event-1nqd; switches: -x6s3; posting at alert times with Join: -tgjp; tap opens conversation: -5jeh; core timer and exact alarm: -06gt; missed reminder on next start, no duplicates: -734r; cancelled/declined do not remind: -ztvh.'
     claimedBy: g1
   /calendar-and-meetings/phone-calendar-on-android-p1/events-in-threads:
     state: covered
@@ -261,10 +294,6 @@ coverage:
     state: covered
     note: Link detection patterns (req:calendar-meetings-meeting-links-pwj7); first link is join link (vscg); Join button labelled with service (90zj); Join opens link via app or browser (4dyz).
     claimedBy: g6
-  /calendar-and-meetings/phone-calendar-on-android-p1/surfacing:
-    state: covered
-    note: Surface timing (cc54, 71sf, 7vhx), invisibility (tsnz), hub time and timer (1qeh, 9pz1), unread/notify (gafs), stored fields (e9fb).
-    claimedBy: g106
   /calendar-and-meetings/phone-calendar-on-macos-p2:
     state: covered
     note: 'EventKit maccalendar source behaving like Android: req:calendar-meetings-phone-calendar-gr76; every Mac Calendar account without Google sign-in: -p7ca.'

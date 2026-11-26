@@ -21,6 +21,21 @@ sections:
       - On macOS, the Swift helper reads Contacts.framework (`CNContactStore`) and pushes contacts through
         the same request.
     hash: 9bf6e40d0f069279
+  /contacts/email-signatures:
+    title: Email signatures
+    kind: heading
+    order: 5
+    parent: /contacts
+    raw: |
+      ## Email signatures
+
+      People's email signatures (see [email.md](email.md#signatures)) are a contact source of their own,
+      read on the device from the email `most` already holds, with no permission and no network. They give
+      suggestions on the sender's person and, for a phone or email seen in many of their signatures, an
+      `emailsig` identity that links like a contact card's keys (see
+      [people.md](people.md#email-signatures)). Settings → People & contacts → **Email signatures** turns
+      it off.
+    hash: 62262a1007d3e73a
   /contacts/google-contacts:
     title: Google contacts
     kind: heading
@@ -37,7 +52,7 @@ sections:
   /contacts/google-photos-names:
     title: Google Photos names
     kind: heading
-    order: 5
+    order: 6
     parent: /contacts
     raw: |-
       ## Google Photos names
@@ -67,9 +82,9 @@ sections:
 
       Each chat account's own contact list (WhatsApp's synced address book, Telegram contacts, Google
       Messages' phone contacts, Slack workspace members) and the user's own LinkedIn and Facebook exports
-      are imported as described in [directory.md](directory.md). An export is stored as contact cards, on
-      the contacts networks `linkedinexport` and `fbexport`.
-    hash: 8833a2b9de1c6372
+      are imported as described in [directory.md](directory.md). Each export supplies directory people
+      with provenance from the import, and leaves the user's address book alone. See [Data exports](data-exports.md).
+    hash: 503c79947f43a78d
   /contacts/phone-contacts-on-android-p1:
     title: Phone contacts on Android (P1)
     kind: heading
@@ -148,7 +163,3 @@ coverage:
     state: covered
     note: The single sentence "Contact names that networks provide".
     claimedBy: g16
-  /contacts/network-directories-and-file-imports:
-    state: covered
-    note: 'Import sentence: req:contacts-network-directories-and-k93f; export storage sentence: req:contacts-network-directories-and-dfsa.'
-    claimedBy: g5

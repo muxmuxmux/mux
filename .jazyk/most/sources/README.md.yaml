@@ -48,6 +48,7 @@ sections:
         as threads per sending device; AirDrop arrivals on the Mac later.
       - [google-photos.md](google-photos.md): Google Photos Takeout exports, downloaded and read as a
         stream for their metadata only: people's names, when and where, for suggestions and Graph.
+      - [data-exports.md](data-exports.md): optional account import setup and the data read from a provider export.
       - [directory.md](directory.md): each chat account's contact directory, provenance, sync limits and
         people search across networks.
       - [calendar-meetings.md](calendar-meetings.md): Google Calendar and Zoom.
@@ -86,7 +87,7 @@ sections:
         suspicious links and the optional Google Safe Browsing check.
       - [safety.md](safety.md): account safety, session limits and running beside Beeper.
       - [roadmap.md](roadmap.md): priorities, phases and exit criteria.
-    hash: 782936c1d3798cce
+    hash: d21f2d227474a05c
   /most/goals:
     title: Goals
     kind: heading
@@ -150,10 +151,6 @@ coverage:
     state: covered
     note: readme-4rth, readme-s1tk, readme-1dec, readme-vymg, readme-2wmj, readme-wy1q.
     claimedBy: g3
-  /most/documents:
-    state: non-normative
-    note: 'Navigation only: each item says which document describes what, and the owning documents state the facts. Added lines, all navigation: [networks.md](networks.md): every network''s surfaces and capabilities, the two tables that declare them, the checklist for adding a network, the audit and its known gaps. [email.md](email.md): Gmail and Outlook, and later generic IMAP and POP3. [sender-logos.md](sender-logos.md): company logos as email senders'' pictures: Gmail''s DMARC verdict, BIMI with mark certificates, opt-in website icons and the domain heuristic. [outlook-setup.md](outlook-setup.md): registering the Microsoft Entra app that Outlook''s sign-in needs. [contacts.md](contacts.md): device address books, which also carry Google contacts. [phone.md](phone.md): the phone''s own call history on Android, in each person''s timeline. [nearby-share.md](nearby-share.md): files received by Quick Share (and AirDrop through Quick Share) as threads per sending device; AirDrop arrivals on the Mac later. [google-photos.md](google-photos.md): Google Photos Takeout exports, downloaded and read as a stream for their metadata only: people''s names, when and where, for suggestions and Graph. [directory.md](directory.md): each chat account''s contact directory, provenance, sync limits and people search across networks. [shopping.md](shopping.md): orders, returns and refunds, store and marketplace messages and price watches, from emails and texts, built on Tracking. [github.md](github.md): GitHub notifications, issues, pull requests and discussions as threads. [tracking.md](tracking.md): deliveries, flights and other bookings found in emails and texts, one chat each with a status card, optional live updates, reminders, past trips and a two-year backfill. Also requests, imessage, matrix, bitchat, xmpp, localsend, kdeconnect, irc, login-and-health, apps, battery, graph, outbound, location-sharing, suggested-replies, sync, links, safety and roadmap entries: each only names the document and its topic.'
-    claimedBy: g95
   /most/goals:
     state: covered
     note: Hub list goal revised in req:readme-goals-53yt (added lines "One hub list that mixes chats, email threads, GitHub threads, tracked deliveries and flights and, later, calendar events and meetings."); person view req:readme-goals-p97b; no duplicates req:readme-goals-cpae; local storage req:readme-goals-mysn; same model on Android and macOS req:readme-goals-h671; Beeper parity req:readme-goals-shm7.
