@@ -1728,9 +1728,10 @@ user taps an action.
 - **Mark unread** (labelled "Mark unread (this device)" where the network has no unread mark)
   marks the conversation unread from that message: the "New messages" divider moves to it, and the
   unread count becomes the number of messages from others from it to the end (at least one). In
-  the person view and merged groups it applies to that message's conversation. The chat stays
-  unread while it is open; opening it later shows the divider there, and **Mark as read** (or, in
-  Normal mode, reopening the chat) clears it.
+  the person view and merged groups it applies to that message's conversation. Marking unread
+  keeps the conversation open. Refreshes, a back gesture, and returning to an opening that stayed
+  on the navigation stack keep the mark. A later opening shows the divider and follows the read
+  policy. **Mark as read** clears it immediately.
 - **Info** shows the message's exact sent date and time ("Mon 23 Nov 2026, 14:05:32"), its status,
   and the network and account it is on. It is the only place that shows an exact time.
 

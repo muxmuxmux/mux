@@ -41,9 +41,8 @@ suspend fun Api.muteChats(conversationIds: List<Long>, muted: Boolean) {
     })
 }
 
-suspend fun Api.markChatUnread(conversationId: Long) {
-    client.call("chat.mark_unread", buildJsonObject { put("conversation_id", conversationId) })
-}
+suspend fun Api.markChatUnread(conversationId: Long): UnreadAction =
+    client.request<UnreadAction?>("chat.mark_unread", buildJsonObject { put("conversation_id", conversationId) }) ?: UnreadAction()
 
 suspend fun Api.deleteChat(conversationId: Long) {
     client.call("chat.delete", buildJsonObject { put("conversation_id", conversationId) })
@@ -84,14 +83,18 @@ class ChatActions internal constructor(private val api: Api, private val scope: 
 
     /** The same actions in a chat's header "…" menu, saying which stay on this device. */
     @Composable
-    fun HeaderItems(conv: Conversation?, features: ChatFeatures, dismiss: () -> Unit) {
+    fun HeaderItems(conv: Conversation?, features: ChatFeatures, dismiss: () -> Unit, onMarkedUnread: (UnreadAction) -> Unit = {}) {
         if (conv == null || !features.chat) return
+        val reading = rememberReadOpening()
         val local = " (this device)"
         DropdownMenuItem(leadingIcon = menuIcon(if (conv.muted) MenuGlyphs.Bell else Glyphs.BellOff), text = { Text((if (conv.muted) "Unmute" else "Mute") + if (features.networkMute) "" else local) },
             onClick = { dismiss(); act { api.muteChats(listOf(conv.id), !conv.muted) } })
         if (conv.unreadCount == 0) {
             DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkUnread), text = { Text("Mark unread" + if (features.networkMarkUnread) "" else local) },
-                onClick = { dismiss(); act { api.markChatUnread(conv.id) } })
+                onClick = {
+                    dismiss()
+                    reading.markUnread(conv.id, scope, { error = it }, onMarkedUnread) { api.markChatUnread(conv.id) }
+                })
         }
         ChatReceiptsMenuItem(api, conv.id, features, dismiss, onError = { error = it })
         DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete chat…", color = MaterialTheme.colorScheme.error) },

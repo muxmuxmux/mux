@@ -99,6 +99,10 @@ fun GroupScreen(
     val reveal = rememberTimeReveal()
     val refresh = remember { Channel<Unit>(CONFLATED) }
     val opener = rememberUnreadOpener(conversationId, scope)
+    val reading = rememberReadOpening()
+    val active = LocalScreenActive.current
+    val activeNow by rememberUpdatedState(active)
+    LaunchedEffect(active) { if (active) refresh.trySend(Unit) }
 
     suspend fun reload() {
         val g = api.group(conversationId)
@@ -111,7 +115,9 @@ fun GroupScreen(
         val oldest = latest.firstOrNull()?.ts ?: Long.MAX_VALUE
         entries = entries.filter { it.ts < oldest && latest.none { l -> l.item?.id == it.item?.id } } + latest
         // Open at the unread divider before marking read (views.md "Message bubbles").
-        opener.onLoaded(listState, g.conversations.associate { it.id to it.unreadCount }, { entries.mapNotNull { it.item } },
+        val counts = g.conversations.associate { it.id to it.unreadCount }
+        opener.onLoaded(listState, counts, { entries.mapNotNull { it.item } },
+            loadAnchors = { api.loadUnreadAnchors(counts) },
             loadOlder = {
                 val first = entries.firstOrNull() ?: return@onLoaded false
                 val asked = netsNow
@@ -123,7 +129,7 @@ fun GroupScreen(
                 merged != null
             },
             rowOf = { m -> rowKeys.indexOf(personRowKey(m.firstUnreadId)) })
-        for (c in g.conversations) if (c.unreadCount > 0 && c.id !in timeline.keepUnread) api.markReadOnOpen(c.id)
+        if (activeNow) for (c in g.conversations) if (c.unreadCount > 0) reading.read(api, c.id) { activeNow }
     }
 
     LaunchedEffect(conversationId, nets) {

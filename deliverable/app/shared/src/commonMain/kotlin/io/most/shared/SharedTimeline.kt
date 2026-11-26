@@ -25,7 +25,10 @@ import kotlinx.coroutines.launch
 // conversation's network; the screen adds a source badge and wires reply and edit to its composer.
 
 /** The features of every conversation a timeline shows, loaded once per conversation. */
-class TimelineActions internal constructor(private val api: Api, private val scope: CoroutineScope, private val onError: (String?) -> Unit) {
+class TimelineActions internal constructor(
+    private val api: Api, private val scope: CoroutineScope, private val onError: (String?) -> Unit,
+    private val reading: ReadOpening,
+) {
     private val features = mutableStateMapOf<Long, ChatFeatures>()
     private val loading = HashSet<Long>()
 
@@ -60,9 +63,6 @@ class TimelineActions internal constructor(private val api: Api, private val sco
     }
 
     /** The actions for one message; [onReply] and [onEdit] also point the composer at its chat. */
-    /** Conversations the user marked unread while this screen is open; opening must not read them. */
-    val keepUnread = mutableSetOf<Long>()
-
     fun actionsFor(
         item: Item, onReply: (Item) -> Unit, onEdit: (Item) -> Unit, onSender: (Long) -> Unit,
         /** Called after Mark unread with the message and the new unread count, to move the divider. */
@@ -81,8 +81,9 @@ class TimelineActions internal constructor(private val api: Api, private val sco
             onForward = { it, to -> act { api.forward(it.nativeId, to) } },
             onDeleteForMe = { act { api.deleteForMe(conv, it.nativeId) } },
             onMarkUnread = { msg ->
-                keepUnread += conv
-                scope.launch { onError(runAction { onMarkedUnread(msg, api.markUnreadFrom(conv, msg.nativeId)) }) }
+                reading.markUnread(conv, scope, onError, { onMarkedUnread(msg, it.count) }) {
+                    UnreadAction(msg.id, api.markUnreadFrom(conv, msg.nativeId))
+                }
             },
         )
     }
@@ -113,7 +114,8 @@ class TimelineActions internal constructor(private val api: Api, private val sco
 @Composable
 fun rememberTimelineActions(api: Api, onError: (String?) -> Unit): TimelineActions {
     val scope = rememberCoroutineScope()
-    val actions = remember(api) { TimelineActions(api, scope, onError) }
+    val reading = rememberReadOpening()
+    val actions = remember(api, reading) { TimelineActions(api, scope, onError, reading) }
     LaunchedEffect(IncognitoState.revision) { actions.refresh() }
     LaunchedEffect(actions) {
         api.client.events.collect { if (it.type() == "account.changed" || it.type() == "core.ready") actions.reload() }

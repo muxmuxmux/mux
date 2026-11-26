@@ -29,21 +29,20 @@ import kotlinx.serialization.json.put
 @Serializable
 data class EmailLabels(val labels: List<String> = emptyList(), val actions: List<String> = emptyList())
 
-suspend fun Api.emailAction(conversationId: Long, itemId: Long, action: String, label: String = "") {
-    client.call("email.action", buildJsonObject {
+suspend fun Api.emailAction(conversationId: Long, itemId: Long, action: String, label: String = ""): UnreadAction =
+    client.request("email.action", buildJsonObject {
         put("conversation_id", conversationId); put("item_id", itemId); put("action", action)
         if (label.isNotBlank()) put("label", label)
     })
-}
 
 suspend fun Api.emailLabels(conversationId: Long): EmailLabels =
     client.request("email.labels", buildJsonObject { put("conversation_id", conversationId) })
 
 /** The header menu of an email thread; nothing for other conversations. */
 @Composable
-fun EmailThreadMenu(api: Api, conv: Conversation?, onLeave: () -> Unit, extra: @Composable ((dismiss: () -> Unit) -> Unit)? = null) {
+fun EmailThreadMenu(api: Api, conv: Conversation?, onLeave: () -> Unit, onMarkedUnread: (UnreadAction) -> Unit = {}, extra: @Composable ((dismiss: () -> Unit) -> Unit)? = null) {
     if (conv == null || conv.kind != "email_thread") return
-    EmailActionsMenu(api, conv.id, itemId = 0, starred = false, archived = conv.archived, labelsOfTarget = emptyList(), onLeave = onLeave, receiveOnly = conv.network in ReceiveOnlyEmailNetworks, extra = extra)
+    EmailActionsMenu(api, conv.id, itemId = 0, starred = false, archived = conv.archived, labelsOfTarget = emptyList(), onLeave = onLeave, receiveOnly = conv.network in ReceiveOnlyEmailNetworks, onMarkedUnread = onMarkedUnread, extra = extra)
 }
 
 /**
@@ -79,7 +78,7 @@ fun emailMenuEntries(offered: List<String>, thread: Boolean, starred: Boolean, a
 
 /**
  * The email actions menu opened from a thread header ([itemId] 0) or a message long-press. Deleting or reporting a
- * whole thread, and marking unread, leave the thread so opening it does not mark it read again.
+ * whole thread leaves it. Marking unread stays in this opening and moves its divider.
  */
 @Composable
 fun EmailActionsMenu(
@@ -91,6 +90,7 @@ fun EmailActionsMenu(
     openState: androidx.compose.runtime.MutableState<Boolean>? = null,
     modifier: Modifier = Modifier,
     receiveOnly: Boolean = false,
+    onMarkedUnread: (UnreadAction) -> Unit = {},
     /** More items for the message or thread (views.md "Message actions" and "Open in app"). */
     extra: @Composable ((dismiss: () -> Unit) -> Unit)? = null,
 ) {
@@ -102,15 +102,27 @@ fun EmailActionsMenu(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val thread = itemId == 0L
+    val reading = rememberReadOpening()
 
     fun run(action: String, label: String = "") {
         open = false
         picking = null
+        if (action == "unread") {
+            reading.markUnread(conversationId, scope, { error = it }, onMarkedUnread) {
+                api.emailAction(conversationId, itemId, action, label)
+            }
+            return
+        }
         scope.launch {
             try {
-                api.emailAction(conversationId, itemId, action, label)
-                if (action == "unread" || (thread && action in setOf("delete", "spam"))) onLeave()
+                if (action == "read") {
+                    reading.state.markRead(conversationId, clearHold = thread) { api.emailAction(conversationId, itemId, action, label) }
+                } else {
+                    api.emailAction(conversationId, itemId, action, label)
+                }
+                if (thread && action in setOf("delete", "spam")) onLeave()
             } catch (e: Exception) {
+                e.rethrowCancellation()
                 error = e.message
             }
         }

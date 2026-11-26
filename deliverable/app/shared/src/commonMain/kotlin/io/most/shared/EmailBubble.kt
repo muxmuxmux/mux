@@ -103,6 +103,7 @@ fun EmailBubble(
     showSender: Boolean = false,
     onLeave: () -> Unit = {},
     images: RemoteImagesScope? = null,
+    onMarkedUnread: (UnreadAction) -> Unit = {},
 ) {
     val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload(text = item.summary)
     val hasHtml = email.hasHtml && item.blobRef.isNotBlank()
@@ -212,6 +213,7 @@ fun EmailBubble(
                         if (replyHook != null) replyHook(target) else replyDialog = target
                     },
                     openState = menuOpen,
+                    onMarkedUnread = onMarkedUnread,
                     receiveOnly = item.accountId.substringBefore(':') in ReceiveOnlyEmailNetworks,
                     modifier = Modifier.align(Alignment.TopEnd),
                 ) { dismiss ->

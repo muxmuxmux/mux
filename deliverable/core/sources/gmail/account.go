@@ -76,9 +76,11 @@ type Account struct {
 	log  zerolog.Logger
 	kick chan struct{}
 
+	itemMu      sync.Mutex // serializes local item flags and recounts with remote flag refreshes
 	mu          sync.Mutex
 	uidValidity uint32
 	pending     []op
+	inFlight    []op
 	newMail     bool
 	expunged    bool
 	flagSeqs    []uint32
