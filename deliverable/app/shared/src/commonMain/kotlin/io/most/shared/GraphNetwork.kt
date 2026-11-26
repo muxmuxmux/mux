@@ -258,6 +258,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     val shown = remember(n, people) { applyNetworkFilters(n, people) }
                     val minimum = filters.minStrength ?: 0
                     val (nodes, links) = remember(shown, showMe, minimum) { forceDataOf(shown, showMe, minimum) }
+                    val auto = remember(nodes.size) { ForceParams.forNetwork(nodes.size) }
                     val circleNames = remember(shown.circles) { graphCircleNames(shown.circles) }
                     val picked = nodes.firstOrNull { it.id == pickedId }
                     var warningDismissed by remember(people, shown.total, shown.nodes.size) { mutableStateOf(false) }
@@ -266,7 +267,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                         ForceGraphView(api, nodes, links, Modifier.fillMaxSize(), highlightId = picked?.id, controller = controller,
                             spacing = filters.spacing, hideNames = shareState.namesHidden, matchIds = matches, overrides = overrides,
-                            circleNames = circleNames, onBackground = { pickedId = null }) { pickedId = it.id }
+                            circleNames = circleNames, auto = auto, onBackground = { pickedId = null }) { pickedId = it.id }
                     }
                     if (searchOpen && !shareState.framing) {
                         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp)
@@ -352,7 +353,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                         }
                     }
                     if (panel.open && !shareState.framing) NetworkFilterPanel(n, filters, panel, onChange = { filters = it },
-                        auto = ForceParams.auto(nodes.size), overrides = overrides, onOverrides = { overrides = it },
+                        auto = auto, overrides = overrides, onOverrides = { overrides = it },
                         showMe = showMe, onShowMe = { on ->
                             showMe = on
                             scope.launch { try { api.setPref(0, ShowMePrefKey, if (on) "1" else "0") } catch (e: Exception) { e.rethrowCancellation() } }
@@ -397,7 +398,7 @@ private fun GraphLimitWarning(shown: Int, eligible: Int, modifier: Modifier, onD
  */
 @Composable
 fun androidx.compose.foundation.layout.BoxScope.NetworkFilterPanel(net: GraphNetwork, f: NetworkFilters, panel: FilterPanelState,
-    onChange: (NetworkFilters) -> Unit, auto: ForceParams = ForceParams.auto(net.nodes.size), overrides: ForceOverrides = ForceOverrides(),
+    onChange: (NetworkFilters) -> Unit, auto: ForceParams = ForceParams.forNetwork(net.nodes.size), overrides: ForceOverrides = ForceOverrides(),
     onOverrides: (ForceOverrides) -> Unit = {}, showMe: Boolean = false, onShowMe: (Boolean) -> Unit = {}) {
     var advancedOpen by remember { mutableStateOf(false) }
     val choices = remember(net) { filterChoices(net) }

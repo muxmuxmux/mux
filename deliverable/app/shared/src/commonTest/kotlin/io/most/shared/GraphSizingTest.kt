@@ -79,6 +79,20 @@ class GraphSizingTest {
         for (p in seen.values) assertTrue(p.linkLength * 0.7f >= 2 * p.radius * 0.9f)
     }
 
+    @Test
+    fun networkClusterPullUsesTheNewDefaultAndKeepsSavedOverrides() {
+        for (count in listOf(1, 10, 300, 1000)) {
+            assertEquals(ForceParams.auto(count).copy(clusterPull = 0.1f), ForceParams.forNetwork(count))
+        }
+        val auto = ForceParams.forNetwork(300)
+        assertEquals("0.1", ForceKnob.Cluster.format(auto.clusterPull))
+        assertEquals(0.1f, ForceOverrides.decode(null).applyTo(auto).clusterPull)
+        assertEquals(0.1f, ForceOverrides.decode("radius=20.0").applyTo(auto).clusterPull)
+        assertEquals(0.0f, ForceOverrides.decode("cluster=0.0").applyTo(auto).clusterPull)
+        assertEquals(0.015f, ForceOverrides.decode("cluster=0.015").applyTo(auto).clusterPull)
+        assertEquals(0.1f, ForceOverrides().applyTo(auto).clusterPull)
+    }
+
     /** The Advanced sliders' changes go on top of the automatic values, are kept in prefs and reset. */
     @Test
     fun advancedOverrides() {

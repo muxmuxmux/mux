@@ -875,11 +875,8 @@ picture, for fun and for seeing one's circles at a glance.
     500 steps with no overlaps and the separation varied by at most 0.07 between starts; past 2
     the length bounds make each step count for less. At 1 strong ties are visibly closer and
     circles a little clearer, while a circle's weak members stay near it;
-  - everyone is pulled softly to the middle (0.03 + 0.015·g), and each circle as a whole is pulled
-    to the middle by its centre (0.006·g, at most 0.016): the pull moves a circle without squashing
-    it, so in a big picture circles sit close to each other while their insides keep their spacing.
-    It stays small on purpose: from about 0.03 every circle is pulled onto the same spot and they
-    overlap;
+  - everyone is pulled softly to the middle (0.03 + 0.015·g). **Cluster pull** moves each circle
+    as a whole toward the middle and defaults to 0.1 on the Graph page;
   - **no two faces overlap**: faces closer than their radii plus a padding of 6 are pushed apart on
     every step, and again until clear when the picture stops;
   - the view never fits closer than 0.8 dp per world unit, so a handful of people is not blown up
@@ -890,8 +887,8 @@ picture, for fun and for seeing one's circles at a glance.
   ("magnetism"), **gravity** (centre pull), **cluster pull**, **collision padding**, **fluidity**
   (the share of speed kept per step) and **cooling speed**. Each starts at the automatic value for
   the people drawn and shows its value; a change applies live and wakes the picture gently.
-  **Reset to auto** drops every change. Changes are kept in the app's settings (`graph.physics`)
-  and survive restarts.
+  **Reset to auto** drops every change and restores Cluster pull to 0.1. Changes are kept in the
+  app's settings (`graph.physics`) and survive restarts.
 - **Show me** (a switch in the Advanced group, **off by default**) adds the user to the picture as
   one node, **You**. Turned off, the page is exactly as without it. On:
   - there is a single You node with the user's own picture (the self person's, as on their own

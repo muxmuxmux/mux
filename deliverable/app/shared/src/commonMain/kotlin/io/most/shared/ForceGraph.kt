@@ -86,10 +86,14 @@ data class ForceParams(
         /** The Connection strength slider's default (graph.md "Sizing"), chosen by experiment. */
         const val DefaultConnection = 1f
 
+        /** The main Graph page's automatic values, shared by its drawing and Advanced sliders. */
+        fun forNetwork(n: Int): ForceParams = auto(n).copy(clusterPull = 0.1f)
+
         /**
          * The sizes and forces for [n] people on the page (graph.md "Sizing"), with g = log10 n:
          * radius 34 − 3.5·g (22 to 32), link length 2.8 radii, push 0.2 link lengths squared,
-         * gravity 0.03 + 0.015·g, circle pull 0.006·g (at most 0.016: stronger pulls every circle onto one spot), padding 6, friction 0.82, cooling 0.011.
+         * gravity 0.03 + 0.015·g, circle pull 0.006·g (at most 0.016), padding 6, friction 0.82,
+         * cooling 0.011. The Graph page applies its own automatic circle pull through [forNetwork].
          */
         fun auto(n: Int): ForceParams {
             val g = kotlin.math.log10(max(n, 1).toFloat())
@@ -770,9 +774,10 @@ fun ringColour(node: ForceNode, text: Color): Color = if (node.me) text else for
 fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, modifier: Modifier = Modifier, pinnedId: Long? = null,
     highlightId: Long? = null, controller: ForceGraphController = remember { ForceGraphController() }, spacing: Float = 1f,
     hideNames: Boolean = false, matchIds: Set<Long>? = null, overrides: ForceOverrides = ForceOverrides(), pannable: Boolean = true,
-    circleNames: Map<Long, String> = emptyMap(), onBackground: () -> Unit = {}, onTap: (ForceNode) -> Unit) {
-    // Sizes and forces follow how many people are drawn, with the Advanced sliders' changes on top.
-    val params = remember(nodes.size, overrides) { overrides.applyTo(ForceParams.auto(nodes.size)) }
+    circleNames: Map<Long, String> = emptyMap(), auto: ForceParams = ForceParams.auto(nodes.size),
+    onBackground: () -> Unit = {}, onTap: (ForceNode) -> Unit) {
+    // The Advanced sliders apply their changes on top of the view's automatic sizes and forces.
+    val params = remember(auto, overrides) { overrides.applyTo(auto) }
     // A new set of people (a filter change) continues from the last picture.
     val last = remember { arrayOfNulls<ForceSim>(1) }
     val sim = remember(nodes, links, pinnedId) { ForceSim(nodes, links, pinnedId, from = last[0], params = params).also { last[0] = it } }
