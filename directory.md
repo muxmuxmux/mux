@@ -135,8 +135,9 @@ by the network's minimum interval and daily budget:
 
 ## People search
 
-Hub search, New conversation, the People directory, Merge contacts and the Edit screen search
-everyone, chat or no chat.
+Hub search, New conversation and the People directory search everyone, chat or no chat.
+Merge contacts and the Edit screen search existing local people, including synced and imported
+identities. Identities known only through a cached search or lookup do not qualify.
 
 ### Local search
 
@@ -146,7 +147,8 @@ everyone, chat or no chat.
 
 ### Live search
 
-While the user types in a search field, `most` also asks the networks, for every logged-in account
+While the user types in Hub search, New conversation or the People directory, `most` also asks the
+networks, for every logged-in account
 whose network can search and that is in the search's profile scope (a custom profile's member
 accounts; for Global, the accounts no custom profile claims; every account for Everything, see
 [views.md](views.md#search-and-filters)):

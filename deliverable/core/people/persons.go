@@ -238,6 +238,15 @@ func digitsOf(s string) string {
 // Search finds persons by name, phone, email or network handle across all networks (people.md),
 // most recently active first.
 func (e *Engine) Search(ctx context.Context, query string, limit int) ([]*PersonSummary, error) {
+	return e.search(ctx, query, limit, false)
+}
+
+// SearchForMerge searches contacts and synced identities without including cached live results.
+func (e *Engine) SearchForMerge(ctx context.Context, query string, limit int) ([]*PersonSummary, error) {
+	return e.search(ctx, query, limit, true)
+}
+
+func (e *Engine) search(ctx context.Context, query string, limit int, forMerge bool) ([]*PersonSummary, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -253,6 +262,9 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) ([]*Person
 	}
 	var out []*PersonSummary
 	for _, p := range all {
+		if forMerge {
+			p = mergeSearchSummary(p)
+		}
 		if len(p.Identities) == 0 {
 			continue
 		}
@@ -265,6 +277,35 @@ func (e *Engine) Search(ctx context.Context, query string, limit int) ([]*Person
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+func mergeSearchSummary(p *PersonSummary) *PersonSummary {
+	local := *p
+	local.Identities = []*IdentityInfo{}
+	local.Networks = []string{}
+	for _, identity := range p.Identities {
+		if !mergeSearchIdentity(identity) {
+			continue
+		}
+		local.Identities = append(local.Identities, identity)
+		if !containsString(local.Networks, identity.Network) {
+			local.Networks = append(local.Networks, identity.Network)
+		}
+	}
+	return &local
+}
+
+func mergeSearchIdentity(identity *IdentityInfo) bool {
+	// Some existing local identities predate provenance. A manual link also confirms the identity.
+	if len(identity.Sources) == 0 || identity.Source == "manual" {
+		return true
+	}
+	for _, source := range identity.Sources {
+		if source.Origin != store.OriginSearch && source.Origin != store.OriginLookup {
+			return true
+		}
+	}
+	return false
 }
 
 // searchCandidates finds the persons a query may match through the full-text indexes and the key

@@ -436,42 +436,6 @@ internal fun LiveHitRow(api: Api, h: LiveHit, onOpenChannel: (Long, String) -> U
     }
 }
 
-/**
- * Live network results for the Merge and Edit screens (people.md "Merge contacts"): tapping one
- * stores it as a used identity and hands its person to [onPick], which checks it.
- */
-fun LazyListScope.livePickSections(api: Api, live: LiveSearchState, shownPersons: Set<Long>, onPick: (PersonSummary) -> Unit) {
-    val accounts = (live.pending.keys + live.results.keys).distinct().sorted()
-    for (acc in accounts) {
-        val r = live.results[acc]
-        val hits = r?.results.orEmpty().filter { it.personId != 0L && it.personId !in shownPersons }
-        if (r != null && hits.isEmpty()) continue
-        val network = r?.network ?: live.pending[acc]?.network ?: ""
-        item(key = "pick-head-$acc") { SectionLabel("More on ${networkLabel(network)}") }
-        items(hits, key = { "pick-$acc-${it.identityId}" }) { h ->
-            val scope = rememberCoroutineScope()
-            Row(Modifier.fillMaxWidth().clickable {
-                scope.launch {
-                    try {
-                        api.useSearchResult(h.accountId, h.userId)
-                        onPick(api.person(h.personId).let { d -> PersonSummary(d.id, d.displayName, d.avatar, d.isSelf, d.networks, d.identities) })
-                    } catch (e: Exception) { e.rethrowCancellation() }
-                }
-            }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(h.name, h.network, "", api, size = 36)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(h.name.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${networkLabel(h.network)} · found by search", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text("Add", color = MaterialTheme.colorScheme.primary)
-            }
-            HorizontalDivider(thickness = 0.5.dp)
-        }
-    }
-}
-
 private val originOrder = listOf("chat", "card", "directory", "email", "lookup", "search")
 
 /** How an identity is known, in plain words (directory.md "Provenance"); mirrors the core's SourceText. */

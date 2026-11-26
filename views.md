@@ -1620,8 +1620,8 @@ conversations. It replaces separate merge and split flows.
 - At the top, a pinned section **In this contact** (for a group: **In this group**) lists what is
   linked now: the person's identities, one row per account as in the contact profile, or the merged
   group's member conversations. Each is checked; unchecking one splits it off.
-- Below, a search field and a list of everything else: other persons (with their identities), or
-  other group threads. Checking an item merges it in.
+- Below, a search field lists other local people (with their identities) or other group threads.
+  Checking an item merges it in.
 - **Save** first shows a summary of the change, such as "Link 2, unlink 1", and applies it only after
   the user confirms. The change is written to the merge-op log as merges and splits (see
   [people.md](people.md#the-merge-op-log)): one merge of everything checked, then one split of what

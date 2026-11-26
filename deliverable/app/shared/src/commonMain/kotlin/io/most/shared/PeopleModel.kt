@@ -445,10 +445,12 @@ suspend fun Api.createGroup(network: String, identityIds: List<Long>, name: Stri
         put("network", network); put("account_id", accountId); put("name", name); put("identity_ids", longs(identityIds))
     })
 
-suspend fun Api.searchPeople(query: String, limit: Int = 60, contacts: Boolean = false, profileId: String? = null): List<PersonSummary> =
+suspend fun Api.searchPeople(query: String, limit: Int = 60, contacts: Boolean = false, profileId: String? = null,
+    forMerge: Boolean = false): List<PersonSummary> =
     client.request("people.search", buildJsonObject {
         put("query", query); put("limit", limit); if (contacts) put("contacts", true)
         profileId?.let { put("profile_id", it) }
+        if (forMerge) put("for_merge", true)
     })
 
 suspend fun Api.suggestions(): List<SuggestionView> = client.request("people.suggestions")

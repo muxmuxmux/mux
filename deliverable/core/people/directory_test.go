@@ -49,6 +49,46 @@ func (f *fixture) suggested(a, b int64) bool {
 	return false
 }
 
+// The merge picker searches existing people once and excludes cached remote identity results.
+func TestSearchForMerge(t *testing.T) {
+	f := newFixture(t)
+	card := f.ident("androidcontacts", "device/1", "Alice Local", "phone:+16135550101")
+	chat := f.chatIdent("whatsapp:1", "whatsapp", "16135550101", "Alice Local", "phone:+16135550101")
+	directory := f.dirIdent("linkedin:me", store.OriginDirectory, "connection", "linkedin", "synced", "Alice Synced")
+	search := f.dirIdent("linkedin:me", store.OriginSearch, "friend", "linkedin", "cached", "Alice Cached")
+	lookup := f.dirIdent("linkedin:me", store.OriginLookup, "", "linkedin", "lookup", "Alice Lookup")
+	legacy := f.ident("telegram", "120", "Alice Legacy")
+	f.recompute()
+	if f.personOf(card) != f.personOf(chat) {
+		t.Fatal("fixture identities did not form a single person")
+	}
+	expected := map[int64]bool{f.personOf(card): true, f.personOf(directory): true, f.personOf(legacy): true}
+	local, err := f.e.SearchForMerge(f.ctx, "Alice", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range local {
+		if !expected[p.ID] {
+			t.Fatalf("unexpected or duplicate merge result %d", p.ID)
+		}
+		delete(expected, p.ID)
+	}
+	if len(expected) != 0 {
+		t.Fatalf("missing local merge results: %v", expected)
+	}
+	ordinary, err := f.e.Search(f.ctx, "Alice", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[int64]bool{}
+	for _, p := range ordinary {
+		found[p.ID] = true
+	}
+	if !found[f.personOf(search)] || !found[f.personOf(lookup)] {
+		t.Fatal("ordinary local search must still include cached search and lookup results")
+	}
+}
+
 // TestTiers: a person's tier comes from how its identities are known (people.md "Tiers and
 // directory identities").
 func TestTiers(t *testing.T) {
