@@ -42,7 +42,11 @@ expect fun rememberVoiceRecorder(): VoiceRecorder
 
 /** Gets the current position once, asking for the location permission first. */
 @Composable
-expect fun rememberLocationRequest(onLocation: (lat: Double, lng: Double) -> Unit, onError: (String) -> Unit): () -> Unit
+expect fun rememberLocationRequest(
+    onLocation: (lat: Double, lng: Double) -> Unit,
+    onError: (String) -> Unit,
+    permissionError: String = "most needs the location permission to send where you are",
+): () -> Unit
 
 /** Opens a stored file in the system's viewer (videos, documents, contact cards, events). */
 @Composable

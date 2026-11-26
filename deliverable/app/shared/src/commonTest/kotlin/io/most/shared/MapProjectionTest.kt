@@ -20,6 +20,16 @@ class MapProjectionTest {
 
     private fun near(a: Double, b: Double, what: String) = assertTrue(abs(a - b) < 1e-5, "$what: $a vs $b")
 
+    @Test
+    fun currentLocationCentersOnTheFixAtNeighbourhoodZoomOrCloser() {
+        val lat = 48.15
+        val lng = 17.10
+        assertEquals(GeoCamera(lat, lng, 16), currentLocationCamera(lat, lng, 4.0))
+        assertEquals(GeoCamera(lat, lng, 16), currentLocationCamera(lat, lng, 10.0))
+        assertEquals(GeoCamera(lat, lng, 17.5), currentLocationCamera(lat, lng, 17.5))
+        assertEquals(GeoCamera(lat, lng, MaxZoom), currentLocationCamera(lat, lng, 22.0))
+    }
+
     /** A person's marker sits exactly where the point is on its tile, at every zoom and density. */
     @Test
     fun markersLandOnTheirTile() {

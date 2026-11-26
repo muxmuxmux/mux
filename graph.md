@@ -558,34 +558,34 @@ A world map of where people live.
   blob tapped while the map is already at its closest zoom (19) lists its people in a sheet
   (name, city, the address's source, and **Directions**), and a person there opens their profile. A blob that carries
   photos opens its sheet instead (see [Layers](#layers)).
-- **Layer controls.** A compact checklist floats at the lower left, clear of the map attribution.
-  **Photos** shows the photos (see [Layers](#layers)). **Guesses** includes people whose place is a
-  guess (see [Where people live](#where-people-live)). Both are off by default and remember your
-  choice for the next time the Map opens.
+- **Layer controls.** Two icon toggles float at the lower left. **Photos** shows the photos
+  (see [Layers](#layers)). **Guesses** includes people whose place is a guess (see
+  [Where people live](#where-people-live)). Each shows its selected state and has a tooltip.
+  Both are off by default and remember your choice for the next time the Map opens.
 - **Floating controls.** Over the map's bottom right corner, a vertical stack of round buttons on a
   translucent surface that follows the light or dark theme, top to bottom:
   - **Search**: shows the place search field at the top of the map, focused with the keyboard
     open, ready to type; it finds a city, region or
     country ("Portugal") and moves the map there. The field is hidden otherwise and closes with its
     back arrow or the system Back;
-  - **My location**: centres the map on the user's city (Settings → Graph → Your city) at city
-    zoom. With no city set, it offers **Set your city** (typed) and **Use my location**, the same
-    one coarse location read as in Settings, which keeps only the nearest city; no new permission
-    is asked for beyond that one;
+  - **Share**: see [Sharing a picture](#sharing-a-picture).
+  - **My location**: on tap, reads the device position once using the existing location permission.
+    It centres on the result at neighbourhood zoom (16) or keeps a closer zoom. If permission is
+    denied or the current position is unavailable, the map reports it and keeps its view. This
+    action leaves the saved city alone.
   - **Zoom in** (+) and **Zoom out** (−), one whole level each tap, disabled at 19 and at 1. From
     a fractional zoom (after a pinch) a tap goes to the next whole level that way, and a tap while
     the map is still gliding steps on from where the glide is heading, so quick taps add up. A
     double tap likewise zooms in to the next whole level.
-  - **Share**: see [Sharing a picture](#sharing-a-picture).
   The stack stays inside the map, clear of the system bars and the rail, with tap targets of at
   least 48 dp.
 - People with no place from any source, or whose only place the gazetteer does not know, are left
   off the map without a notice.
 - **On the map**, from a profile's city row, opens the map centred on that city at city zoom.
 - **Returning keeps your place.** Opening a profile from the map and coming back restores the map
-  exactly as it was: centre, zoom, the search field and its text, and an open people sheet. The
-  map only starts afresh when it is opened again from the rail or from a profile's city (closing
-  the map forgets it).
+  centre, zoom, the search field and its text, and an open people sheet. A view centred on the
+  device position stays in memory while the Map is open. Its camera is left out of saved
+  navigation state. Closing the Map forgets its view.
 
 ### Where people live
 
@@ -649,7 +649,7 @@ the source. The candidates are then combined into one place per person with one 
   - **guess**: the face slightly faded inside a wide, soft halo.
 
   A region or country place is drawn at its point like a city, with the same styling, and the
-  [Guesses](#map) checkbox shows the guesses when selected. A shared picture of the Map shows
+  [Guesses](#map) toggle shows the guesses when selected. A shared picture of the Map shows
   people at their city or coarser place, never an exact one.
 - **On the profile**, About's **Lives in** row shows the place, its tier and its source ("Ottawa ·
   likely · From their GitHub profile"). Tapping it opens the **location picker**, a sheet like
@@ -673,11 +673,11 @@ The Map draws up to three layers: **people** (where they live), **photos** (see
 context, so the layers merge instead of piling up.
 
 - **People and live locations always show**; they have no switch.
-- **Photos** is a checkbox in the floating layer controls. Opening the Map
+- **Photos** is an icon toggle in the floating layer controls. Opening the Map
   from a profile's places, or from a photo's Show on map, shows Photos for that visit without
   changing the remembered choice.
 - **Loading photos.** Turning Photos on, or changing its person filter or time range, shows its
-  progress at once: a spinner beside Photos and a thin progress line along the top of the map,
+  progress at once: a progress ring around Photos and a thin progress line along the top of the map,
   until the first photos are drawn. A failed read retries after 1, 2 and 4 seconds for the current
   view. Photos already shown for the same person and time range stay visible during a refresh.
   If a first read still fails, "Couldn't load photos" appears for a few seconds.
