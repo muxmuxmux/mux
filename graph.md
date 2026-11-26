@@ -481,9 +481,9 @@ main store.
 ### Inbox lifts and the Moments filter
 
 - Only two kinds **lift** a person's row in the hub: their birthday today, and their being in town
-  today. A lifted row moves up to just below the pinned rows and shows the moment ("Birthday
-  today") as a line above its preview, with a small mark. It never gets an unread count and its
-  unread state is unchanged.
+  today. A lifted row moves above the ordinary rows, below the pin strip when shown, and shows
+  the moment ("Birthday today") as a line above its preview, with a small mark. It never gets an
+  unread count and its unread state is unchanged.
 - A row lifts at most once per person per day, and never when it is muted or archived, or the
   person is in the `directory` tier or hidden from Graph. People with no thread get no row.
 - A fact from the last 7 days shows as the row's moment line too, without a lift.

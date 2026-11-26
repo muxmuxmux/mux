@@ -148,6 +148,8 @@ fun HubScreen(
     val query = session.query
     // The channel rail (views.md "Channel rail"): the selected channel narrows the hub on top of filter.
     val channel = chrome.channel
+    val effectiveFilter = channel?.apply(filter) ?: filter
+    val showPins = effectiveFilter.networks.isEmpty()
     val blastGroups = rememberBlastGroups(api)
     val photos = channel?.photos == true
     val photoHubState = rememberSaveableStateHolder()
@@ -200,7 +202,7 @@ fun HubScreen(
         refresh.trySend(Unit)
         refresh.receiveAsFlow().collect {
             try {
-                val effective = channel?.apply(filter) ?: filter
+                val effective = effectiveFilter
                 // The first answer asks for one screen of rows, which the core and the app turn
                 // around fastest, then the full list follows (views.md "Opening the app").
                 // The rows are decoded off the main thread: a full list is hundreds of them.
@@ -243,7 +245,7 @@ fun HubScreen(
         if (channel?.requests == true || photos) emptyList()
         else if (session.showsResults) emptyList()
         else if (filter.mutedOnly || channel?.filter != null) l
-        else l.partition { it.muted && !it.pinned }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
+        else l.partition { it.muted && !(showPins && it.pinned) }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
     }
     val shownIds = shownRows.map { it.id }
     LaunchedEffect(shownIds) { selection = selection.retain(shownIds) }
@@ -306,7 +308,6 @@ fun HubScreen(
     // The networks a person or merged group opens filtered to (views.md "Network filter and search"):
     // while the hub is narrowed by network, account or label, the row's own networks, which the core
     // computed from only the matching conversations. Works the same for chips, the rail and labels.
-    val effectiveFilter = channel?.apply(filter) ?: filter
     fun scopeOf(t: Thread): List<String> = hubScope(effectiveFilter.copy(profileId = profileId), t)
     // Edit… on a row or a pin: the person's or the merged group's edit screen.
     fun rowEdit(thread: Thread): (() -> Unit)? = when {
@@ -519,8 +520,7 @@ fun HubScreen(
             }
             Column(Modifier.fillMaxSize()) {
             (error ?: threadActions.error ?: chatActions.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            val list = threads?.let { liftRows(it, LocalGraph.current, filter.momentsOnly) } // Graph's lifts (graph.md)
-            val effectiveFilter = channel?.apply(filter) ?: filter
+            val list = threads?.let { liftRows(it, LocalGraph.current, filter.momentsOnly, showPins) }
             val visibleBlasts = if (showBlastsInHub(effectiveFilter)) {
                 blastGroups.filter { !effectiveFilter.unreadOnly || it.unseen > 0 }.associateBy { "blast:${it.id}" }
             } else emptyMap()
@@ -556,13 +556,12 @@ fun HubScreen(
                     else Text(text, modifier = Modifier.padding(16.dp))
                 }
                 else -> {
-                    val pinnedIds = list.filter { it.pinned }.map { it.id }
+                    val (pins, rows) = if (showPins) list.partition { it.pinned } else emptyList<Thread>() to list
+                    val pinnedIds = pins.map { it.id }
                     // The core sorts muted rows last; they sit behind a collapsible "Muted (N)" divider,
                     // except under the Muted filter and the rail's other filters (views.md "Hub list").
-                    // Pinned chats are the pin strip at the top, not rows (views.md "Pinning").
-                    val (pins, unpinned) = list.partition { it.pinned }
-                    val (mutedRows, mainRows) = if (filter.mutedOnly || channel?.filter != null) emptyList<Thread>() to unpinned
-                        else unpinned.partition { it.muted }
+                    val (mutedRows, mainRows) = if (filter.mutedOnly || channel?.filter != null) emptyList<Thread>() to rows
+                        else rows.partition { it.muted }
                     fun openRow(thread: Thread) {
                         // Opening a thread whose reminder came due clears its mark (views.md).
                         if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
@@ -616,6 +615,7 @@ fun HubScreen(
                                 onMove = { delta -> movePin(thread, delta) },
                                 canMoveUp = pinnedIds.indexOf(thread.id) > 0,
                                 canMoveDown = pinnedIds.indexOf(thread.id).let { it >= 0 && it < pinnedIds.lastIndex },
+                                showPinMark = showPins,
                                 menuExtras = { dismiss ->
                                     threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss)
                                     chatActions.RowItems(thread, dismiss)
@@ -793,6 +793,7 @@ private fun ThreadRow(
     onMove: (Int) -> Unit,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
+    showPinMark: Boolean,
     menuExtras: @Composable (dismiss: () -> Unit) -> Unit = {},
     labelColors: List<String> = emptyList(),
     /** Multi-select (views.md "Multi-select"): the picture toggles; while selecting, so does the row. */
@@ -838,7 +839,7 @@ private fun ThreadRow(
                     if (thread.conversationIds.isNotEmpty() || thread.conversationId != 0L) {
                         GPhotosHubChip(thread.conversationIds + thread.conversationId)
                     }
-                    if (thread.pinned) {
+                    if (showPinMark && thread.pinned) {
                         Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(end = 4.dp).size(14.dp))
                     }
@@ -896,7 +897,7 @@ private fun ThreadRow(
                 if (canMoveUp) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ArrowUp), text = { Text("Move up") }, onClick = { menu = false; onMove(-1) })
                 if (canMoveDown) DropdownMenuItem(leadingIcon = menuIcon(Glyphs.ArrowDown), text = { Text("Move down") }, onClick = { menu = false; onMove(1) })
             } else {
-                DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text("Pin to top") }, onClick = { menu = false; onPin() })
+                DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text(if (showPinMark) "Pin to top" else "Pin") }, onClick = { menu = false; onPin() })
             }
             if (onMerge != null) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Edit), text = { Text("Edit…") }, onClick = { menu = false; onMerge() })
             menuExtras { menu = false }

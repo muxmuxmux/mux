@@ -149,7 +149,7 @@ func ThreadIDOf(c *Conversation) string {
 	return ConversationThreadID(c.ID)
 }
 
-// ListThreads returns the hub: pinned threads first in their order, then the rest by last activity.
+// ListThreads returns the hub in activity order, with pins first outside network filters.
 func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error) {
 	// A pending message request lives in Requests, not in the hub (requests.md).
 	where := []string{`c.last_activity_ts > 0`, `NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)`,
@@ -353,13 +353,16 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		sort.Strings(t.Networks)
 		out = append(out, t)
 	}
+	showPins := len(f.Networks) == 0
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
-		if a.Pinned != b.Pinned {
-			return a.Pinned
-		}
-		if a.Pinned {
-			return a.PinPosition < b.PinPosition
+		if showPins {
+			if a.Pinned != b.Pinned {
+				return a.Pinned
+			}
+			if a.Pinned {
+				return a.PinPosition < b.PinPosition
+			}
 		}
 		// Unmuted rows, then muted rows, each by last message time (views.md "Hub list").
 		if a.Muted != b.Muted {

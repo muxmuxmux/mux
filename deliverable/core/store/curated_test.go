@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 )
@@ -65,6 +66,64 @@ func (f *curatedFixture) thread(t *testing.T, filter HubFilter, id string) *Thre
 		}
 	}
 	return nil
+}
+
+func TestNetworkHubSortsSavedPinsAsOrdinaryRows(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	for _, network := range []string{"whatsapp", "signal"} {
+		if err := s.UpsertAccount(ctx, &Account{ID: network + ":example", Kind: "chat", Network: network}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	addGroup := func(network, name string, ts int64, pinned bool) string {
+		t.Helper()
+		account := network + ":example"
+		id, _, err := s.EnsureConversation(ctx, "!"+name+":example.com", account, "group")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.InsertItem(ctx, &Item{AccountID: account, ConversationID: id,
+			NativeID: name, Kind: "message", TS: ts, Summary: "Hello"}, true); err != nil {
+			t.Fatal(err)
+		}
+		threadID := ConversationThreadID(id)
+		if pinned {
+			if err := s.PinThread(ctx, threadID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return threadID
+	}
+	whatsPin := addGroup("whatsapp", "whats-pinned", 100, true)
+	signalPin := addGroup("signal", "signal-pinned", 200, true)
+	signalNew := addGroup("signal", "signal-new", 300, false)
+	whatsNew := addGroup("whatsapp", "whats-new", 400, false)
+
+	check := func(filter HubFilter, want ...string) {
+		t.Helper()
+		rows, err := s.ListThreads(ctx, filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, row := range rows {
+			ids = append(ids, row.ID)
+			if row.Pinned != (row.ID == whatsPin || row.ID == signalPin) {
+				t.Fatalf("saved pin changed on %s", row.ID)
+			}
+		}
+		if !slices.Equal(ids, want) {
+			t.Fatalf("threads %v, want %v", ids, want)
+		}
+	}
+	check(HubFilter{Networks: []string{"whatsapp"}}, whatsNew, whatsPin)
+	check(HubFilter{Networks: []string{"signal"}}, signalNew, signalPin)
+	check(HubFilter{Networks: []string{"whatsapp", "signal"}, ProfileID: EverythingProfile, UnreadOnly: true},
+		whatsNew, signalNew, signalPin, whatsPin)
+	check(HubFilter{Networks: []string{"whatsapp"}, Limit: 1}, whatsNew)
+	check(HubFilter{AccountIDs: []string{"whatsapp:example"}}, whatsPin, whatsNew)
+	check(HubFilter{}, whatsPin, signalPin, whatsNew, signalNew)
 }
 
 func TestDraftsPerConversationAndThread(t *testing.T) {

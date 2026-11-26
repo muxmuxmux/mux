@@ -107,6 +107,23 @@ class ChannelRailTest {
     }
 
     @Test
+    fun graphKeepsPinsInActivityOrderUnderANetworkFilter() {
+        val base = HubFilter(unreadOnly = true, profileId = "p1")
+        val channel = railChannels(listOf(whatsapp)).single()
+        val effective = channel.apply(base)
+        assertEquals(base.copy(networks = listOf("whatsapp")), effective)
+        val recent = Thread("new", kind = "group", lastActivityTs = 200)
+        val pinned = Thread("old", kind = "group", lastActivityTs = 100, pinned = true)
+        val rows = listOf(recent, pinned)
+        val graph = GraphUiState(Api(FakeCore())).apply {
+            state = "on"
+            decorations = mapOf(1L to GraphDecoration(personId = 1, lift = true))
+        }
+        assertEquals(rows, liftRows(rows, graph, momentsOnly = false, showPins = effective.networks.isEmpty()))
+        assertEquals(listOf(pinned, recent), liftRows(rows, graph, momentsOnly = false))
+    }
+
+    @Test
     fun eachRailFilterAppliesItsOwnHubFilterAndKeepsTheOthers() {
         val base = HubFilter(unreadOnly = true, profileId = "p1")
         assertEquals(base.copy(hasDraft = true), RailFilter.Drafts.apply(base))

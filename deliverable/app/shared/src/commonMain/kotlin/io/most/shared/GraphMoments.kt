@@ -95,16 +95,16 @@ val LocalGraph = compositionLocalOf<GraphUiState?> { null }
  * lifted person row that is not muted, archived or pinned moves to just below the pinned rows. With
  * [momentsOnly], only rows whose person has a moment today. Unchanged while Graph is off.
  */
-fun liftRows(rows: List<Thread>, graph: GraphUiState?, momentsOnly: Boolean): List<Thread> {
+fun liftRows(rows: List<Thread>, graph: GraphUiState?, momentsOnly: Boolean, showPins: Boolean = true): List<Thread> {
     if (graph == null || graph.state != "on") return rows
     val deco = graph.decorations
     val withMoment = { t: Thread -> t.kind == "person" && t.personId != null && deco.containsKey(t.personId) }
     val base = if (momentsOnly) rows.filter(withMoment) else rows
     if (deco.isEmpty()) return base
     val lifts = { t: Thread -> withMoment(t) && deco[t.personId]?.lift == true && !t.muted && !t.archived && !t.pinned }
-    val pinned = base.filter { it.pinned }
+    val pinned = if (showPins) base.filter { it.pinned } else emptyList()
     val lifted = base.filter(lifts)
-    return pinned + lifted + base.filter { !it.pinned && !lifts(it) }
+    return pinned + lifted + base.filter { !(showPins && it.pinned) && !lifts(it) }
 }
 
 /** The moment line on a hub row: a small mark and the moment, never an unread count. */
