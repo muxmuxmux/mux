@@ -278,8 +278,9 @@ It also offers the actions the hub, person view and merge screens need:
   story-only refresh. `graph.story.load` accepts a person ID and an active Telegram story stub key.
   It fetches one known story on the viewer's explicit action and sends no view receipt.
   `person.profile_about` reads the local, provider-supplied About for a
-  canonical person (WhatsApp About) or exact 1:1 channel. The reply includes `remaining_ms` when a visible About
-  has a local freshness limit. `person.profile_about.refresh` refreshes an exact Telegram DM's bio
+  canonical person (WhatsApp About) or exact 1:1 channel. The reply includes `remaining_ms` when a
+  visible About has a freshness limit. `person.profile_about.refresh` refreshes profile text for an
+  exact Telegram or Slack DM
   on the user's action. `profile.about.changed` signals a local update.
 
 - suggested replies (see [suggested-replies.md](suggested-replies.md#core-api)): get and set the

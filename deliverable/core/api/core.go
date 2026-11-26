@@ -213,7 +213,9 @@ type Core struct {
 	// graphFetching is set while Graph's calendar feeds are fetched (graph.go).
 	graphFetching atomic.Bool
 	// graphTG schedules Graph's Telegram story and birthday polls (graphstories.go).
-	graphTG graphTelegram
+	profileReadMu   sync.Mutex
+	lastProfileRead time.Time
+	graphTG         graphTelegram
 	// graphTGLogin replaces bridgeLogin for Graph's Telegram polls in tests.
 	graphTGLogin func(*store.Account) (*bridgev2.UserLogin, error)
 

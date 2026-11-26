@@ -97,7 +97,21 @@ func (s *Store) Upgrade(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, fill.Replace(upgrades[v])); err != nil {
+		migration := upgrades[v]
+		// A replay of upgrade history may encounter the column already installed.
+		if v+1 == profileAboutExpiryVersion {
+			var exists bool
+			err = tx.QueryRowContext(ctx, `SELECT EXISTS (
+				SELECT 1 FROM pragma_table_info('most_profile_about') WHERE name = 'expires_ts')`).Scan(&exists)
+			if err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("check profile About expiry column: %w", err)
+			}
+			if exists {
+				migration = ""
+			}
+		}
+		if _, err = tx.ExecContext(ctx, fill.Replace(migration)); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("upgrade most schema to v%d: %w", v+1, err)
 		}

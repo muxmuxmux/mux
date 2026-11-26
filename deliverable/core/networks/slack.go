@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	slackgo "github.com/slack-go/slack"
 	"go.mau.fi/mautrix-meta/pkg/messagix/useragent"
@@ -14,6 +15,7 @@ import (
 	"go.mau.fi/mautrix-slack/pkg/slackid"
 	"gopkg.in/yaml.v3"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/directory"
 )
@@ -149,11 +151,12 @@ func init() {
 			slack.LoginFlowIDAuthToken: "Browser",
 			slack.LoginFlowIDEmail:     "Email code",
 		},
-		Recommended:     slack.LoginFlowIDAuthToken,
-		RecommendReason: "Works with every workspace's sign-in",
-		AdjustLoginStep: adjustSlackStep,
-		AccountName:     slackWorkspaceName,
-		Directory:       slackMembers,
+		Recommended:       slack.LoginFlowIDAuthToken,
+		RecommendReason:   "Works with every workspace's sign-in",
+		AdjustLoginStep:   adjustSlackStep,
+		AccountName:       slackWorkspaceName,
+		Directory:         slackMembers,
+		FetchProfileAbout: slackFetchStatus,
 	})
 }
 
@@ -288,4 +291,40 @@ func newSlack(s *Settings) (bridgev2.NetworkConnector, error) {
 	}
 	slackgo.BrowserUserAgent = SlackUserAgent
 	return connector, nil
+}
+
+func slackFetchStatus(ctx context.Context, login *bridgev2.UserLogin, portalID networkid.PortalID) (ProfileAboutSnapshot, error) {
+	client, ok := login.Client.(*slack.SlackClient)
+	team, channel := slackid.ParsePortalID(portalID)
+	if !ok || client.Client == nil || team == "" || team != client.TeamID || channel == "" {
+		return ProfileAboutSnapshot{}, errors.New("this Slack conversation is unavailable")
+	}
+	room, err := client.Client.GetConversationInfoContext(ctx, &slackgo.GetConversationInfoInput{ChannelID: channel})
+	if err != nil {
+		return ProfileAboutSnapshot{}, err
+	}
+	if room == nil || room.ID != channel || !room.IsIM || room.IsMpIM || room.User == "" || room.User == client.UserID {
+		return ProfileAboutSnapshot{}, errors.New("this Slack conversation has no verified direct peer")
+	}
+	profile, err := client.Client.GetUserProfileContext(ctx, &slackgo.GetUserProfileParameters{UserID: room.User})
+	if err != nil {
+		return ProfileAboutSnapshot{}, err
+	}
+	if profile == nil {
+		return ProfileAboutSnapshot{}, errors.New("Slack did not return a profile")
+	}
+	return slackStatusSnapshot(team, room.User, profile), nil
+}
+
+func slackStatusSnapshot(team, user string, profile *slackgo.UserProfile) ProfileAboutSnapshot {
+	snapshot := ProfileAboutSnapshot{NativeID: string(slackid.MakeUserID(team, user))}
+	emoji := strings.TrimSpace(profile.StatusEmoji)
+	if emoji == ":speech_balloon:" {
+		emoji = ""
+	}
+	snapshot.Text = strings.TrimSpace(emoji + " " + strings.TrimSpace(profile.StatusText))
+	if profile.StatusExpiration > 0 {
+		snapshot.Expires = time.Unix(int64(profile.StatusExpiration), 0)
+	}
+	return snapshot
 }

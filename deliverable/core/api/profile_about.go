@@ -20,7 +20,7 @@ func (c *Core) onProfileAbout(e networks.ProfileAboutEvent) {
 		return
 	}
 	accountID := localmx.AccountID(e.Network, e.Login.ID)
-	changed, err := c.Store.RecordProfileAbout(c.ctx, accountID, e.Network, e.NativeIDs, e.Text, e.Updated.UnixMilli())
+	changed, err := c.Store.RecordProfileAbout(c.ctx, accountID, e.Network, e.NativeIDs, e.Text, e.Updated.UnixMilli(), 0)
 	if err == nil && changed {
 		c.publish(map[string]any{"type": "profile.about.changed"})
 	}
@@ -72,23 +72,40 @@ func (c *Core) refreshProfileAbout(ctx context.Context, conversationID int64) (s
 	if network == nil || network.FetchProfileAbout == nil {
 		return store.ProfileAboutValue{}, errors.New("this chat has no profile refresh")
 	}
-	release, err := c.startTelegramProfileRead(ctx)
-	if err != nil {
-		return store.ProfileAboutValue{}, err
+	if network.ID == "telegram" {
+		release, err := c.startTelegramProfileRead(ctx)
+		if err != nil {
+			return store.ProfileAboutValue{}, err
+		}
+		defer release()
+	} else {
+		if !c.profileReadMu.TryLock() {
+			return store.ProfileAboutValue{}, errors.New("a profile refresh is already running")
+		}
+		defer c.profileReadMu.Unlock()
+		if c.now().Sub(c.lastProfileRead) < 10*time.Second {
+			return store.ProfileAboutValue{}, errors.New("profile refresh is temporarily paused")
+		}
+		c.lastProfileRead = c.now()
 	}
-	defer release()
 	fetchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	nativeID, text, err := network.FetchProfileAbout(fetchCtx, login, portal)
+	snapshot, err := network.FetchProfileAbout(fetchCtx, login, portal)
 	if err != nil {
-		c.telegramFlood(c.ctx, c.graph, err, networks.Graph)
+		if network.ID == "telegram" {
+			c.telegramFlood(c.ctx, c.graph, err, networks.Graph)
+		}
 		return store.ProfileAboutValue{}, err
 	}
-	if nativeID == "" || !utf8.ValidString(text) || len(text) > 4096 {
+	if snapshot.NativeID == "" || !utf8.ValidString(snapshot.Text) || len(snapshot.Text) > 4096 {
 		return store.ProfileAboutValue{}, errors.New("the provider returned invalid profile text")
 	}
 	now := c.now().UnixMilli()
-	changed, err := c.Store.RecordProfileAbout(ctx, account, network.ID, []string{nativeID}, text, now)
+	var expiresMS int64
+	if !snapshot.Expires.IsZero() {
+		expiresMS = snapshot.Expires.UnixMilli()
+	}
+	changed, err := c.Store.RecordProfileAbout(ctx, account, network.ID, []string{snapshot.NativeID}, snapshot.Text, now, expiresMS)
 	if err != nil {
 		return store.ProfileAboutValue{}, err
 	}
