@@ -66,7 +66,8 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   when available. **Join** opens a meeting link. **Open in calendar** hands off to the device
   calendar for actions such as editing series or answering invitations.
 - The floating **New event** plus opens the editor when a writable calendar is visible. It uses
-  the selected date and the profile's default writable calendar. The editor
+  the selected date and the profile's default writable calendar. The calendar picker groups the
+  profile's visible writable calendars by account and uses the same colours as **Calendars**. The editor
   can change the calendar, title, start and end, all-day state, location, description and alert.
   Save is an explicit user action. The first Save asks for Android calendar write permission if
   needed. Saving writes to the phone calendar provider so that the account's normal sync can pick

@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -77,10 +78,8 @@ internal fun CalendarChooser(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (message.isNotBlank()) CalendarFormError(message)
                 if (settings.calendars.isEmpty()) Text("Add a calendar account to this profile in Settings.")
-                for ((_, calendars) in settings.calendars.groupBy { it.accountId }) {
-                    Text(calendars.first().accountName.ifBlank { "Phone calendar" },
-                        modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
-                        style = MaterialTheme.typography.titleSmall)
+                for ((account, calendars) in calendarAccountGroups(settings.calendars)) {
+                    CalendarAccountHeading(account, Modifier.padding(top = 12.dp, bottom = 2.dp))
                     for (calendar in calendars) {
                         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                             CalendarColorDot(calendar)
@@ -192,6 +191,12 @@ private fun CalendarColorDot(calendar: WorkspaceCalendar?) {
 }
 
 @Composable
+private fun CalendarAccountHeading(account: String, modifier: Modifier) {
+    Text(account, modifier = modifier, style = MaterialTheme.typography.titleSmall, maxLines = 2,
+        overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
 internal fun CalendarEditor(settings: CalendarWorkspace, date: Long, today: Long, zone: String, onDismiss: () -> Unit) {
     val writable = settings.writable
     val scope = rememberCoroutineScope()
@@ -246,7 +251,7 @@ internal fun CalendarEditor(settings: CalendarWorkspace, date: Long, today: Long
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(summary, { summary = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                CalendarOption("Calendar", calendarId, writable.map { it.id to it.label }, onChange = { calendarId = it })
+                CalendarWritableOption(calendarId, writable, onChange = { calendarId = it })
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("All day", modifier = Modifier.weight(1f))
                     Switch(allDay, { allDay = it })
@@ -342,23 +347,69 @@ private fun CalendarEditorTime(minutes: Int, onDismiss: () -> Unit, onSet: (Int)
 
 @Composable
 private fun CalendarOption(label: String, selection: String, options: List<Pair<String, String>>, enabled: Boolean = true, onChange: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
     val current = options.firstOrNull { it.first == selection }?.second ?: "Choose"
+    CalendarOptionMenu(label, current, enabled && options.isNotEmpty(), onChange) { select ->
+        for ((key, text) in options) {
+            DropdownMenuItem(text = { Text(text) }, onClick = { select(key) },
+                trailingIcon = if (key == selection) ({ Icon(Glyphs.Check, contentDescription = "Selected") }) else null)
+        }
+    }
+}
+
+@Composable
+private fun CalendarWritableOption(selection: String, calendars: List<WorkspaceCalendar>, onChange: (String) -> Unit) {
+    val groups = remember(calendars) { calendarAccountGroups(calendars) }
+    val selected = calendars.firstOrNull { it.id == selection }
+    val account = groups.firstOrNull { group -> group.calendars.any { it.id == selection } }
+    CalendarOptionMenu(
+        "Calendar", selected?.label?.ifBlank { "Calendar" } ?: "Choose", calendars.isNotEmpty(),
+        onChange, selected, account?.label,
+    ) { select ->
+        for ((name, choices) in groups) {
+            CalendarAccountHeading(name, Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 2.dp))
+            for (calendar in choices) {
+                DropdownMenuItem(
+                    text = { Text(calendar.label.ifBlank { "Calendar" }) },
+                    onClick = { select(calendar.id) },
+                    leadingIcon = { CalendarColorDot(calendar) },
+                    trailingIcon = if (calendar.id == selection) ({ Icon(Glyphs.Check, contentDescription = "Selected") }) else null,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarOptionMenu(
+    label: String,
+    current: String,
+    enabled: Boolean,
+    onChange: (String) -> Unit,
+    calendar: WorkspaceCalendar? = null,
+    account: String? = null,
+    content: @Composable ColumnScope.((String) -> Unit) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-            .clickable(enabled = enabled && options.isNotEmpty()) { open = true }.padding(vertical = 8.dp),
+            .clickable(enabled = enabled) { open = true }.padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(current, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (calendar != null) CalendarColorDot(calendar)
+                    Text(current, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (account != null) Text(account, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.size(8.dp))
             Icon(Glyphs.ArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for ((key, text) in options) {
-                DropdownMenuItem(text = { Text(text) }, onClick = { open = false; onChange(key) },
-                    trailingIcon = if (key == selection) ({ Icon(Glyphs.Check, contentDescription = "Selected") }) else null)
+            content { key ->
+                open = false
+                onChange(key)
             }
         }
     }
