@@ -76,9 +76,11 @@ type Account struct {
 	log  zerolog.Logger
 	kick chan struct{}
 
+	itemMu      sync.Mutex // serializes local item flags and recounts with remote flag refreshes
 	mu          sync.Mutex
 	uidValidity uint32
 	pending     []op
+	inFlight    []op
 	newMail     bool
 	expunged    bool
 	flagSeqs    []uint32
@@ -391,6 +393,9 @@ func (a *Account) session(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if a.opts.Provider.Network == Network || a.opts.Provider.Network == OutlookProvider.Network {
+		boxes.move, _ = c.Support("MOVE")
+	}
 	a.mu.Lock()
 	a.mailboxes = boxes
 	a.mu.Unlock()
@@ -433,6 +438,7 @@ func (a *Account) session(ctx context.Context) error {
 // mailboxes are the special-use mailboxes and user labels of an account.
 type mailboxes struct {
 	all, trash, junk, drafts, sent, archive string
+	move                                    bool
 	labels                                  []string
 }
 

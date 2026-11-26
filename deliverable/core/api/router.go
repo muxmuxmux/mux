@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"maunium.net/go/mautrix/event"
@@ -695,18 +694,15 @@ func (c *Core) markRead(convID int64, auto bool) error {
 // markReadLocally clears the unread count and marks email and GitHub threads read at their source.
 func (c *Core) markReadLocally(conv *store.Conversation) error {
 	convID := conv.ID
-	if err := c.Store.MarkConversationRead(c.ctx, convID); err != nil {
-		return err
-	}
-	// A Mark unread start ends with the read (views.md "Message actions").
-	_ = c.Store.SetPref(c.ctx, unreadFromScope, strconv.FormatInt(convID, 10), "")
-	c.clearFiredReminder(convID)
 	if acc := c.gmailAccount(conv); acc != nil {
 		// Email read state syncs through IMAP \Seen (email.md).
 		if err := acc.MarkThreadSeen(c.ctx, convID); err != nil {
 			return err
 		}
+	} else if err := c.Store.ReadConversation(c.ctx, convID); err != nil {
+		return err
 	}
+	c.clearFiredReminder(convID)
 	if acc := c.githubAccount(conv); acc != nil {
 		// GitHub read state syncs through the notification (github.md "Sync"); a failure leaves
 		// it unread on GitHub, which the next poll shows.

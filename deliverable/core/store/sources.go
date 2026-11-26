@@ -101,7 +101,8 @@ func (s *Store) ConversationItems(ctx context.Context, convID int64) ([]*Item, e
 // SetConversationUnreadCount sets the unread count to an exact value (email threads count their
 // unseen messages).
 func (s *Store) SetConversationUnreadCount(ctx context.Context, id int64, n int) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET unread_count = ? WHERE id = ?`, n, id)
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET unread_count =
+		CASE WHEN `+unreadStartExists+` THEN MAX(unread_count, ?) ELSE ? END WHERE id = ?`, n, n, id)
 	return err
 }
 
@@ -167,11 +168,22 @@ func (s *Store) DeleteItem(ctx context.Context, id int64) error {
 
 // DeleteConversation removes a conversation with its items (an email thread with no messages left).
 func (s *Store) DeleteConversation(ctx context.Context, id int64) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM most_conversation WHERE id = ?`, id)
-	if err == nil {
-		s.conversationChanged(id)
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
 	}
-	return err
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `DELETE FROM most_pref WHERE scope = ? AND key = CAST(? AS TEXT)`, UnreadFromScope, id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM most_conversation WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.conversationChanged(id)
+	return nil
 }
 
 // RefreshConversationActivity recomputes a conversation's last activity from its remaining items.
@@ -202,6 +214,8 @@ func (s *Store) DeleteAccountData(ctx context.Context, accountID string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, q := range []string{
+		`DELETE FROM most_pref WHERE scope = 'unread_from' AND key IN
+			(SELECT CAST(id AS TEXT) FROM most_conversation WHERE account_id = ?)`,
 		`DELETE FROM most_item WHERE account_id = ?`,
 		`DELETE FROM most_conversation WHERE account_id = ?`,
 		`DELETE FROM most_source_state WHERE account_id = ?`,

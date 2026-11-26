@@ -67,6 +67,8 @@ func quoteIMAP(s string) string {
 
 // Action applies one action to a thread (itemID 0) or one of its messages.
 func (a *Account) Action(ctx context.Context, convID, itemID int64, action, label string) error {
+	a.itemMu.Lock()
+	defer a.itemMu.Unlock()
 	st := a.opts.Store
 	items, err := st.ConversationItems(ctx, convID)
 	if err != nil {
@@ -202,8 +204,31 @@ func (a *Account) Action(ctx context.Context, convID, itemID int64, action, labe
 	if removed {
 		st.MarkThreadsDirty()
 	}
+	switch action {
+	case ActionUnread:
+		conv, err := st.GetConversation(ctx, convID)
+		if err != nil {
+			return err
+		}
+		if conv == nil {
+			return errors.New("no such conversation")
+		}
+		if err = st.RecordUnreadStart(ctx, convID, pick[0].it.NativeID, conv.UnreadCount); err != nil {
+			return err
+		}
+	case ActionRead:
+		anchor, err := st.UnreadStart(ctx, convID)
+		if err != nil {
+			return err
+		}
+		if thread || pick[0].it.NativeID == anchor {
+			if err = st.ClearUnreadStart(ctx, convID); err != nil {
+				return err
+			}
+		}
+	}
 	a.log.Info().Str("action", action).Bool("thread", thread).Int("messages", len(pick)).Msg("Email action")
-	if err = a.finishConversations(ctx, map[int64]bool{convID: true}); err != nil {
+	if err = a.finishConversationsLocked(ctx, map[int64]bool{convID: true}); err != nil {
 		return err
 	}
 	a.Kick()
@@ -240,8 +265,14 @@ func (a *Account) flushOps(ctx context.Context, c *client.Client) error {
 	a.mu.Lock()
 	ops := a.pending
 	a.pending = nil
+	a.inFlight = ops
 	validity, boxes := a.uidValidity, a.mailboxes
 	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		a.inFlight = nil
+		a.mu.Unlock()
+	}()
 	for i, o := range ops {
 		if o.validity != validity {
 			a.log.Warn().Str("action", o.what).Msg("Dropped an email action: the mailbox was renumbered")

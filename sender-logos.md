@@ -193,6 +193,10 @@ such cases are rare, and the user can pin initials on the person.
 
 ## Picture priority
 
+An email bubble uses the sender's locally cached person or identity picture when one is available.
+Rendering the bubble only reads stored pictures. The existing authentication, logo settings and
+picture choice govern the logos that become sender pictures.
+
 A person's picture is the first of:
 
 1. the **pinned choice** on the contact profile (see [views.md](views.md#choose-photo)): an

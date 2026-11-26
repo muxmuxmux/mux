@@ -74,7 +74,14 @@ fun rememberLivePositions(api: Api): List<LivePosition> {
     var list by remember { mutableStateOf<List<LivePosition>>(emptyList()) }
     LaunchedEffect(api, profile) {
         val refresh = Channel<Unit>(Channel.CONFLATED)
-        launch { api.client.events.collect { if (it.type() == "discovery.changed") refresh.trySend(Unit) } }
+        launch {
+            api.client.events.collect { event ->
+                val ids = event.changedAvatarPeople()
+                if (event.type() == "discovery.changed" || (ids.isNotEmpty() && list.any { it.personId in ids })) {
+                    refresh.trySend(Unit)
+                }
+            }
+        }
         launch {
             while (true) {
                 refresh.trySend(Unit)

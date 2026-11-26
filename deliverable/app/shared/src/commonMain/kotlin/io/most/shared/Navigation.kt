@@ -368,6 +368,7 @@ class NavMotion(private val stack: BackStack) {
 @Composable
 fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composable (Screen) -> Unit) {
     val holder = rememberSaveableStateHolder()
+    val readOpenings = rememberSaveable(saver = ReadOpenings.Saver) { ReadOpenings() }
     val reducedMotion = rememberReducedMotion()
     val scope = rememberCoroutineScope()
     val motion = remember(stack) { NavMotion(stack) }
@@ -431,7 +432,8 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
                 LaunchedEffect(active) {
                     if (!active && stack.entries.any { it.id == e.id }) focusManager.clearFocus(force = true)
                 }
-                CompositionLocalProvider(LocalScreenActive provides active) {
+                val reading = remember(e.id, readOpenings) { ReadOpening(readOpenings, e.id) }
+                CompositionLocalProvider(LocalScreenActive provides active, LocalReadOpening provides reading) {
                     NavScreen(e.screen, content)
                 }
             }

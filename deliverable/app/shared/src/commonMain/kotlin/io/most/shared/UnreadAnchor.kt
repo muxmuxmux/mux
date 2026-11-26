@@ -22,13 +22,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Where the unread messages start in a timeline that may mix conversations: the oldest of the last
  * [unreadBy] incoming messages of each conversation. Null when nothing is unread.
  */
-fun unreadMarkOf(items: List<Item>, unreadBy: Map<Long, Int>): UnreadMark? {
+fun unreadMarkOf(items: List<Item>, unreadBy: Map<Long, Int>, anchors: Map<Long, String> = emptyMap()): UnreadMark? {
     var first: Item? = null
     var total = 0
     for ((conv, n) in unreadBy) {
         if (n <= 0) continue
         total += n
-        val start = items.filter { it.conversationId == conv && !it.fromMe }.takeLast(n).firstOrNull() ?: continue
+        val start = anchors[conv]?.let { anchor -> items.firstOrNull { it.conversationId == conv && it.nativeId == anchor } }
+            ?: items.filter { it.conversationId == conv && !it.fromMe }.takeLast(n).firstOrNull() ?: continue
         if (first == null || start.ts < first.ts || (start.ts == first.ts && start.id < first.id)) first = start
     }
     return first?.let { UnreadMark(it.id, total) }
@@ -47,6 +48,8 @@ class UnreadOpener internal constructor(private val scope: CoroutineScope) {
     var mark by mutableStateOf<UnreadMark?>(null)
         private set
     private var opened = false
+    private var manuallyMoved = false
+    private var placement: kotlinx.coroutines.Job? = null
 
     /**
      * Call after every load, before marking read. [loadOlder] loads one older page and returns false
@@ -59,32 +62,41 @@ class UnreadOpener internal constructor(private val scope: CoroutineScope) {
         items: () -> List<Item>,
         loadOlder: suspend () -> Boolean,
         rowOf: (UnreadMark) -> Int,
-        /** The message the user marked the chat unread from, if any: the divider goes there. */
-        unreadFrom: String? = null,
+        /** Explicit unread anchors, loaded only on the first snapshot of this view. */
+        loadAnchors: suspend () -> Map<Long, String> = { emptyMap() },
     ) {
         if (opened) return
         opened = true
         var pages = 0
-        val total = unreadBy.values.sum()
-        if (!unreadFrom.isNullOrBlank() && total > 0) {
-            while (items().none { it.nativeId == unreadFrom } && pages < 20 && loadOlder()) pages++
-            items().firstOrNull { it.nativeId == unreadFrom }?.let { start ->
-                val m = UnreadMark(start.id, total)
-                mark = m
-                scope.launch { awaitListRow { rowOf(m) }?.let { listState.openAtRow(it) } }
-                return
-            }
+        val anchors = loadAnchors()
+        fun missingAnchor(): Boolean = anchors.any { (conv, id) ->
+            items().none { it.conversationId == conv && it.nativeId == id }
         }
-        while (unreadBeyondPage(items(), unreadBy) && pages < 20 && loadOlder()) pages++
-        val m = unreadMarkOf(items(), unreadBy) ?: return
+        while (!manuallyMoved && (missingAnchor() || unreadBeyondPage(items(), unreadBy)) && pages < 20 && loadOlder()) pages++
+        if (manuallyMoved) return
+        val m = unreadMarkOf(items(), unreadBy, anchors) ?: return
         mark = m
-        scope.launch { awaitListRow { rowOf(m) }?.let { listState.openAtRow(it) } }
+        placement = scope.launch { awaitListRow { rowOf(m) }?.let { listState.openAtRow(it) } }
     }
 
     /** Moves the divider to a message the user just marked the chat unread from. */
     fun moveTo(itemId: Long, count: Int) {
         opened = true
+        manuallyMoved = true
+        placement?.cancel()
         mark = UnreadMark(itemId, count)
+    }
+
+    fun apply(action: UnreadAction) {
+        if (action.itemId != 0L && action.count > 0) moveTo(action.itemId, action.count)
+    }
+}
+
+internal suspend fun Api.loadUnreadAnchors(counts: Map<Long, Int>): Map<Long, String> = buildMap {
+    for ((conversation, count) in counts) {
+        if (count <= 0) continue
+        val start = try { features(conversation).unreadFrom } catch (e: Exception) { e.rethrowCancellation(); "" }
+        if (start.isNotBlank()) put(conversation, start)
     }
 }
 

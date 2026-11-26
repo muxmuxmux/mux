@@ -349,6 +349,40 @@ func (a *Account) sync(ctx context.Context, c *client.Client, full bool) error {
 	return a.finishConversations(ctx, touched)
 }
 
+type readFlags struct {
+	marked  map[string]string
+	pending map[[2]uint32]bool
+}
+
+// localReadFlags is sampled while itemMu is held. A fetched snapshot can predate the actions
+// this session has yet to submit. A saved unread anchor also survives reconnections.
+func (a *Account) localReadFlags(ctx context.Context) (readFlags, error) {
+	marked, err := a.opts.Store.Prefs(ctx, store.UnreadFromScope)
+	pending := map[[2]uint32]bool{}
+	a.mu.Lock()
+	for _, ops := range [][]op{a.inFlight, a.pending} {
+		for _, o := range ops {
+			if o.what == "read" || o.what == "unread" {
+				for _, uid := range o.uids {
+					pending[[2]uint32{o.validity, uid}] = o.what == "read"
+				}
+			}
+		}
+	}
+	a.mu.Unlock()
+	return readFlags{marked, pending}, err
+}
+
+func (f readFlags) seen(it *store.Item, validity, uid uint32, remote bool) bool {
+	if f.marked[strconv.FormatInt(it.ConversationID, 10)] == it.NativeID {
+		return false
+	}
+	if seen, ok := f.pending[[2]uint32{validity, uid}]; ok {
+		return seen
+	}
+	return remote
+}
+
 // refreshAllFlags refreshes the flags and labels of every stored message by UID, so messages older
 // than the 30-day window never keep a stale read state (email.md, First sync).
 func (a *Account) refreshAllFlags(ctx context.Context, c *client.Client, validity uint32, touched map[int64]bool) error {
@@ -401,6 +435,12 @@ func (a *Account) refreshAllFlags(ctx context.Context, c *client.Client, validit
 	if err = <-errc; err != nil {
 		return fmt.Errorf("fetch flags: %w", err)
 	}
+	a.itemMu.Lock()
+	defer a.itemMu.Unlock()
+	local, err := a.localReadFlags(ctx)
+	if err != nil {
+		return err
+	}
 	for _, g := range all {
 		id, ok := byUID[g.uid]
 		if !ok {
@@ -414,7 +454,7 @@ func (a *Account) refreshAllFlags(ctx context.Context, c *client.Client, validit
 		if err != nil {
 			continue
 		}
-		seen := hasFlag(g.flags, imap.SeenFlag) || it.FromMe
+		seen := local.seen(it, validity, g.uid, hasFlag(g.flags, imap.SeenFlag) || it.FromMe)
 		starred := hasFlag(g.flags, imap.FlaggedFlag)
 		if p.Seen == seen && p.Starred == starred && equalStrings(p.Labels, g.labels) {
 			continue
@@ -449,6 +489,15 @@ func (a *Account) refreshRecentFlags(ctx context.Context, c *client.Client, vali
 
 // applyFlags updates stored items whose \Seen flag, labels or UID changed on the server.
 func (a *Account) applyFlags(ctx context.Context, ms []*meta, validity uint32, touched map[int64]bool) error {
+	if len(ms) == 0 {
+		return nil
+	}
+	a.itemMu.Lock()
+	defer a.itemMu.Unlock()
+	local, err := a.localReadFlags(ctx)
+	if err != nil {
+		return err
+	}
 	st := a.opts.Store
 	for _, m := range ms {
 		it, err := st.ItemByNativeID(ctx, a.incomingNativeID(m, m.messageID, validity))
@@ -461,7 +510,7 @@ func (a *Account) applyFlags(ctx context.Context, ms []*meta, validity uint32, t
 		if err != nil {
 			continue
 		}
-		seen := hasFlag(m.flags, imap.SeenFlag)
+		seen := local.seen(it, validity, m.uid, hasFlag(m.flags, imap.SeenFlag))
 		starred := hasFlag(m.flags, imap.FlaggedFlag)
 		if p.Seen == seen && p.Starred == starred && equalStrings(p.Labels, m.labels) && p.UID == m.uid && p.UIDValidity == validity {
 			continue
@@ -595,6 +644,15 @@ func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, in
 }
 
 func (a *Account) applyKnown(ctx context.Context, ms []*meta, validity uint32, touched map[int64]bool) error {
+	if len(ms) == 0 {
+		return nil
+	}
+	a.itemMu.Lock()
+	defer a.itemMu.Unlock()
+	local, err := a.localReadFlags(ctx)
+	if err != nil {
+		return err
+	}
 	st := a.opts.Store
 	for _, m := range ms {
 		it, err := st.ItemByNativeID(ctx, a.incomingNativeID(m, m.messageID, validity))
@@ -622,7 +680,7 @@ func (a *Account) applyKnown(ctx context.Context, ms []*meta, validity uint32, t
 			p.UID, p.UIDValidity = m.uid, validity
 		}
 		if !m.sentCopy {
-			p.Seen = hasFlag(m.flags, imap.SeenFlag) || it.FromMe
+			p.Seen = local.seen(it, validity, m.uid, hasFlag(m.flags, imap.SeenFlag) || it.FromMe)
 			p.Starred = hasFlag(m.flags, imap.FlaggedFlag)
 			p.Labels = m.labels
 			if err = a.savePayload(ctx, it, p); err != nil {
@@ -880,6 +938,12 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 // (email.md: unread is the number of unseen messages; archived when no message is in the Inbox and
 // the latest is not the user's own).
 func (a *Account) finishConversations(ctx context.Context, touched map[int64]bool) error {
+	a.itemMu.Lock()
+	defer a.itemMu.Unlock()
+	return a.finishConversationsLocked(ctx, touched)
+}
+
+func (a *Account) finishConversationsLocked(ctx context.Context, touched map[int64]bool) error {
 	st := a.opts.Store
 	for convID := range touched {
 		items, err := st.ConversationItems(ctx, convID)
@@ -940,6 +1004,8 @@ func (a *Account) finishConversations(ctx context.Context, touched map[int64]boo
 // MarkThreadSeen marks a thread's unseen messages read, locally now and on Gmail at the next chance
 // (email.md, Read state).
 func (a *Account) MarkThreadSeen(ctx context.Context, convID int64) error {
+	a.itemMu.Lock()
+	defer a.itemMu.Unlock()
 	st := a.opts.Store
 	items, err := st.ConversationItems(ctx, convID)
 	if err != nil {
@@ -962,7 +1028,7 @@ func (a *Account) MarkThreadSeen(ctx context.Context, convID int64) error {
 			byValidity[p.UIDValidity] = append(byValidity[p.UIDValidity], p.UID)
 		}
 	}
-	if err = st.SetConversationUnreadCount(ctx, convID, 0); err != nil {
+	if err = st.ReadConversation(ctx, convID); err != nil {
 		return err
 	}
 	for validity, uids := range byValidity {

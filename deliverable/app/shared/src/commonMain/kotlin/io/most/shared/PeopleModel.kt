@@ -409,8 +409,21 @@ data class GroupDetail(
     val conversations: List<PersonChannel> = emptyList(),
     val replyConversationId: Long = 0,
     val members: List<PersonSummary> = emptyList(),
+    val roster: GroupRoster? = null,
     /** The chosen photo; null for Automatic (views.md "Choose photo"). */
     val photo: PhotoChoice? = null,
+)
+
+@Serializable
+data class GroupRoster(val members: List<GroupRosterMember> = emptyList(), val incomplete: Boolean = false)
+
+@Serializable
+data class GroupRosterMember(
+    val id: String,
+    val name: String = "",
+    val avatar: String = "",
+    val personId: Long = 0,
+    val isSelf: Boolean = false,
 )
 
 @Serializable
@@ -517,5 +530,10 @@ fun Exception.rethrowCancellation() {
 
 /** The event types after which hub rows, persons or suggestions may have changed. */
 val HubEvents = setOf("item.added", "item.changed", "conversation.changed", "core.ready", "account.changed", "hub.changed", "people.changed")
+
+internal fun JsonObject.changedAvatarPeople(): Set<Long> {
+    if (type() != "person.avatars_changed") return emptySet()
+    return (this["person_ids"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content?.toLongOrNull() }.toSet()
+}
 
 fun JsonObject.isPeopleEvent(): Boolean = type() == "hub.changed" || type() == "people.changed"

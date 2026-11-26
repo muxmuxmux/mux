@@ -155,18 +155,22 @@ func (c *Core) unsubSenderOf(ctx context.Context, convID int64) (*unsubSender, e
 	if u := s.Unsubscribed; u != nil && latest.TS > u.TS+stillReceivingMS {
 		s.StillReceiving = true
 	}
-	s.AccountID = latest.AccountID
-	s.Account = c.accountAddress(ctx, latest.AccountID)
-	acc, err := c.Store.GetAccount(ctx, latest.AccountID)
+	return s, c.prepareUnsubscribe(ctx, s, latest)
+}
+
+// prepareUnsubscribe checks one cached email's trusted headers. The caller chooses that message.
+func (c *Core) prepareUnsubscribe(ctx context.Context, s *unsubSender, item *store.Item) error {
+	s.AccountID = item.AccountID
+	s.Account = c.accountAddress(ctx, item.AccountID)
+	acc, err := c.Store.GetAccount(ctx, item.AccountID)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	raw := c.cachedRaw(latest)
+	raw := c.cachedRaw(item)
 	switch {
 	case raw == nil:
 		s.Reason = "not_cached"
-	case acc == nil || !gmail.TopAuthResult(raw).Authenticated(acc.Network, addr):
-		// The authentication gate: a spoofed email never offers Unsubscribe.
+	case acc == nil || !gmail.TopAuthResult(raw).Authenticated(acc.Network, s.Address):
 		s.Reason = "not_authenticated"
 	default:
 		if s.Method = gmail.UnsubscribeOf(raw).Method(); s.Method == "" {
@@ -175,7 +179,7 @@ func (c *Core) unsubSenderOf(ctx context.Context, convID int64) (*unsubSender, e
 			s.raw = raw
 		}
 	}
-	return s, nil
+	return nil
 }
 
 // accountAddress is an email account's own address.
@@ -243,26 +247,13 @@ func (c *Core) unsubscribe(ctx context.Context, convIDs []int64, archive, mute, 
 	done, failed := 0, 0
 	for _, s := range senders {
 		r := unsubResult{Address: s.Address, Name: s.Name, Method: s.Method}
-		u := gmail.UnsubscribeOf(s.raw)
-		var rerr error
-		switch s.Method {
-		case gmail.UnsubOneClick:
-			client := c.unsub.http
-			if client == nil {
-				client = gmail.NewUnsubscribeClient()
-			}
-			rerr = gmail.OneClickUnsubscribe(ctx, client, u.HTTPS)
-		case gmail.UnsubMailto:
-			m, _ := gmail.ParseMailto(u.Mailto)
-			rerr = c.sendUnsubscribeMail(ctx, s.AccountID, m)
-		case gmail.UnsubBrowser:
-			if bulk {
-				r.Status = "skipped"
-				results = append(results, r)
-				continue
-			}
-			r.OpenURL = u.HTTPS
+		if bulk && s.Method == gmail.UnsubBrowser {
+			r.Status = "skipped"
+			results = append(results, r)
+			continue
 		}
+		openURL, rerr := c.requestUnsubscribe(ctx, s)
+		r.OpenURL = openURL
 		if rerr != nil {
 			r.Status, r.Error = "failed", rerr.Error()
 			failed++
@@ -284,6 +275,29 @@ func (c *Core) unsubscribe(ctx context.Context, convIDs []int64, archive, mute, 
 	}
 	c.log.Info().Int("senders", len(senders)).Int("done", done).Int("failed", failed).Msg("Unsubscribed")
 	return map[string]any{"results": results, "done": done, "failed": failed}, nil
+}
+
+// requestUnsubscribe performs the already-confirmed method picked from the trusted raw email.
+func (c *Core) requestUnsubscribe(ctx context.Context, s *unsubSender) (string, error) {
+	u := gmail.UnsubscribeOf(s.raw)
+	switch s.Method {
+	case gmail.UnsubOneClick:
+		client := c.unsub.http
+		if client == nil {
+			client = gmail.NewUnsubscribeClient()
+		}
+		return "", gmail.OneClickUnsubscribe(ctx, client, u.HTTPS)
+	case gmail.UnsubMailto:
+		m, ok := gmail.ParseMailto(u.Mailto)
+		if !ok {
+			return "", errors.New("the unsubscribe email is unavailable")
+		}
+		return "", c.sendUnsubscribeMail(ctx, s.AccountID, m)
+	case gmail.UnsubBrowser:
+		return u.HTTPS, nil
+	default:
+		return "", errors.New("this email has no trusted unsubscribe method")
+	}
 }
 
 // sendUnsubscribeMail sends a mailto: unsubscribe from the receiving account, through the normal

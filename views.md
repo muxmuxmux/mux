@@ -49,6 +49,12 @@ own.
 - Its **group profile**, opened by tapping the header, lists the member conversations per network,
   each labelled "Linked by you", and the group's members (tapping one opens their contact profile).
   It offers **Edit** (see [Edit screen](#edit-screen)) and **Pin** or **Unpin**.
+- A single WhatsApp group's profile counts the joined participants in its saved network roster,
+  including **You**, and omits the bridge's support account. Distinct WhatsApp recipients remain
+  separate in this list even when both lead to the same linked contact profile. A joined
+  participant whose contact is unavailable still has a row. A departed participant's old
+  messages do not put them back in the roster. If the roster has not synced, the profile labels
+  its fallback as known members.
 - Groups are merged and split with **Edit…** on a group row's long-press menu, **Edit** in a group
   profile, or by accepting a group suggestion with one tap.
 - Every merge and split is recorded in the merge-op log (see [people.md](people.md#group-merging)).
@@ -789,8 +795,10 @@ chips. It opens without a selection, and the compact **Next** button floats at t
   way to reach them.
 - **Group** takes two or more people, or copies the members of a selected existing group. It
   deduplicates known members across people and copied groups. An incomplete group membership blocks
-  creation until the user changes the selection. The next step lists available network accounts
-  first, **Create a Blast** after them, and unavailable routes dimmed with their reasons. When no
+  creation until the user changes the selection. A WhatsApp group with distinct joined
+  recipients linked to one contact cannot be silently reduced to one recipient. The next step
+  lists available network accounts first, **Create a Blast** after them, and unavailable routes
+  dimmed with their reasons. When no
   account can create the group, **Create a Blast** is the first option. Switching to Blast keeps
   the selection and opens routing, where the user can review it before creating anything.
 - **Blast** takes a person or group audience. In routing, the preferred network choices come from all
@@ -832,7 +840,9 @@ The user pins the chats and groups they care about to the top of the hub.
     rows' avatars.
   - With more pins than fit, the strip scrolls sideways, with a subtle fade at its end while more
     pins are hidden there; it never wraps to a second row, so its height never changes and the pins
-    read in one order left to right.
+    read in one order left to right. A small arrow and unread dot at either edge indicate unread
+    pins hidden in that direction. The hint still shows when only story tiles are in view. It
+    disappears once the unread badges on its side come into view.
 - Unpinned rows keep sorting by last activity.
 - A pin belongs to the thread, not to one conversation. A pinned person thread stays pinned when the
   person's identities are merged with another person or split: after a split, the pin stays with
@@ -1257,20 +1267,14 @@ that places it. `most` never places a call itself and never dials on its own.
 
 ### Bubbles
 
-- Bubbles carry no network badge. A message's network shows in three places instead: the
-  swipe-left reveal next to its time (see [Message bubbles](#message-bubbles)), the long-press
-  **Info**, and a network divider.
-- **Network divider.** Where the network changes between two consecutive chat messages, a small,
-  centred, muted line reads "on WhatsApp" (with the account, "on WhatsApp · +1 613…", when the user
-  has several accounts on that network) above the first message of the new run. Tapping it opens
-  that conversation's channel view. To keep it quiet it shows only while the view spans more than
-  one network and account (not under a single-network filter), never above the oldest loaded
-  message, and only at a change: a long run on one network gets one divider. Emails, events and
-  calls neither get one nor break a run, since they look distinct already.
-- Email messages use one bubble for the subject, body and attachments. The subject is shown when
-  present, even when it matches the channel title. The sender appears above the bubble when it
-  distinguishes multiple senders. Swipe left for the time, network and account. The long-press menu
-  offers message actions and **Info** with the sender and recipients.
+- A merged person or group timeline shows a small network icon and name above each message,
+  with the account name when it helps distinguish accounts. Tapping it opens the message's source
+  conversation. Email shows its network above the bubble in single-source timelines too. Swipe
+  left for the time and date, and use long-press **Info** for full message details.
+- Email messages use one bubble for the header, body and attachments. A compact two-column header
+  shows **From** and **Subject**, with **CC** and **BCC** when available. Muted labels sit on the
+  right edge of their column, followed by a colon. Values wrap in the remaining space. A local
+  sender picture can sit beside the name. The header includes **Report**.
 - HTML mail fills the timeline width with a fixed-height preview of 60% of the screen, up to 480 dp.
   Pinching, tapping **Show more** on an overflowing email, or choosing **Open email** opens the
   full-screen reader. Plain-text email uses a text bubble. See [email.md](email.md#rendering).
@@ -1657,17 +1661,13 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   archive or move to Inbox, delete, mark read or unread, star or unstar, label, move to label and
   report spam. Long-press an email bubble for these actions on its individual message. A starred
   message displays a star.
+- An email bubble and its full-screen reader show **Report**. The popup offers only the actions
+  available for that message. **Apply** runs the checked actions (see [email.md](email.md#report-an-email)).
 - When the latest email from the thread's sender offers it and passed the authentication gate (see
-  [email.md](email.md#unsubscribe)), the thread's "⋯" has **Unsubscribe…** (**Unsubscribe again…**
-  once unsubscribed), and that sender's latest email in the thread carries a small
-  **Unsubscribe** chip until the sender is unsubscribed. Both open the
-  same confirmation. Once the sender is
-  unsubscribed, a line at the top of the thread says "Unsubscribed on <date>", or "Still receiving
-  after unsubscribing on <date>" with **Mute** and **Report spam**, and the "⋯" offers **Mute
-  sender** or **Unmute sender**.
-
-### Message bubbles
-
+  [email.md](email.md#unsubscribe)), the thread's menu offers **Unsubscribe…** or **Unsubscribe
+  again…**. Once the sender is unsubscribed, a line at the top of the thread says
+  "Unsubscribed on <date>", or "Still receiving after unsubscribing on <date>" with **Mute** and
+  **Report spam**. The menu offers **Mute sender** or **Unmute sender** for that sender.
 - A reply shows a quote at the top of its bubble: the quoted message's sender ("You" for the user)
   and the first line of its text, or "Original message not loaded" when it is not on this device.
   Tapping the quote scrolls to the quoted message when it is loaded.
@@ -1679,10 +1679,10 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   bubble's rounded corners. A caption, if any, goes below the media.
 - In a group, the sender's name sits above the bubble, outside it. Consecutive messages from one
   sender show the name once.
-- Bubbles show no time, date or network. Swiping the message list to the left, like iMessage,
-  slides every bubble over together and reveals a gutter on the right with, next to each message,
-  its clock time ("14:05", with the date above it when it isn't today) and its network's icon, with
-  the account's short name when the user has several accounts on that network. The reveal follows
+- Swiping the message list left slides every bubble over together. The gutter shows each
+  message's clock time ("14:05") and the date when it isn't today. For a message without an
+  inline source name, the gutter also shows its network icon and the account's short name when
+  the user has several accounts on that network. The reveal follows
   the finger and springs back on release; with reduced motion it snaps back without the spring.
   It is a horizontal drag on the whole list, decided by the first movement, so it never fights
   vertical scrolling. There is no swipe-right gesture on the timeline, so nothing competes with it.
@@ -1739,9 +1739,10 @@ user taps an action.
 - **Mark unread** (labelled "Mark unread (this device)" where the network has no unread mark)
   marks the conversation unread from that message: the "New messages" divider moves to it, and the
   unread count becomes the number of messages from others from it to the end (at least one). In
-  the person view and merged groups it applies to that message's conversation. The chat stays
-  unread while it is open; opening it later shows the divider there, and **Mark as read** (or, in
-  Normal mode, reopening the chat) clears it.
+  the person view and merged groups it applies to that message's conversation. Marking unread
+  keeps the conversation open. Refreshes, a back gesture, and returning to an opening that stayed
+  on the navigation stack keep the mark. A later opening shows the divider and follows the read
+  policy. **Mark as read** clears it immediately.
 - **Info** shows the message's exact sent date and time ("Mon 23 Nov 2026, 14:05:32"), its status,
   and the network and account it is on. It is the only place that shows an exact time.
 

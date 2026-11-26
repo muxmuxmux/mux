@@ -554,16 +554,15 @@ func (s *Store) ConversationIdentities(ctx context.Context, convID int64) ([]int
 }
 
 func (s *Store) MarkConversationRead(ctx context.Context, id int64) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET unread_count = 0 WHERE id = ?`, id)
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET unread_count = 0 WHERE id = ? AND NOT `+unreadStartExists, id)
 	return err
 }
 
 func (s *Store) SetConversationUnread(ctx context.Context, id int64, unread bool) error {
-	q := `UPDATE most_conversation SET unread_count = 0 WHERE id = ?`
-	if unread {
-		q = `UPDATE most_conversation SET unread_count = MAX(unread_count, 1) WHERE id = ?`
+	if !unread {
+		return s.MarkConversationRead(ctx, id)
 	}
-	_, err := s.DB.ExecContext(ctx, q, id)
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET unread_count = MAX(unread_count, 1) WHERE id = ?`, id)
 	return err
 }
 
@@ -843,7 +842,8 @@ func bumpConversation(ctx context.Context, tx *sql.Tx, convID, ts int64, fromMe,
 	var err error
 	if fromMe {
 		// Sending from another device means the chat was read there.
-		_, err = tx.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = MAX(last_activity_ts, ?), unread_count = 0 WHERE id = ?`, ts, convID)
+		_, err = tx.ExecContext(ctx, `UPDATE most_conversation SET last_activity_ts = MAX(last_activity_ts, ?),
+			unread_count = CASE WHEN `+unreadStartExists+` THEN unread_count ELSE 0 END WHERE id = ?`, ts, convID)
 	} else {
 		unread := 0
 		if bumpUnread {
