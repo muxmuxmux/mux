@@ -34,9 +34,10 @@ type RankedResult struct {
 
 // hubSearchIn is what the ranked list is built from.
 type hubSearchIn struct {
-	query  string
-	types  []string
-	scoped bool
+	query       string
+	types       []string
+	scoped      bool
+	includeSelf bool
 	// inConvs and inPersons are the profile's scope while scoped.
 	inConvs, inPersons map[int64]bool
 	// threads are the hub's threads in scope; found are the persons the people search matched.
@@ -72,6 +73,15 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 	cadence := func(id int64) bool { return idx != nil && idx.Cadence[id] }
 	personClose := map[int64]float64{}
 	if fq != "" && len(in.types) == 0 {
+		if in.includeSelf {
+			me, err := c.hubSelfResult(fq)
+			if err != nil {
+				return nil, err
+			}
+			if me != nil {
+				rs = append(rs, me)
+			}
+		}
 		hits := map[int64]personHit{}
 		offer := func(id int64, h personHit) {
 			if h.match <= 0 {
@@ -299,6 +309,47 @@ func (c *Core) rankedMessages(in hubSearchIn, fq string, personClose map[int64]f
 		out = append(out, best[id])
 	}
 	return out, nil
+}
+
+// hubSelfResult searches names across self groups and offers only the primary profile.
+func (c *Core) hubSelfResult(query string) (*ranked, error) {
+	ids, err := c.reads.SelfPersonIDs(c.ctx)
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	sums, err := c.peopleReads.Summaries(c.ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	primary := sums[ids[0]]
+	if primary == nil || !primary.IsSelf {
+		return nil, nil
+	}
+
+	match := 0.0
+	if query == "me" || query == "you" {
+		match = matchExact
+	} else {
+		for _, p := range sums {
+			if !p.IsSelf {
+				continue
+			}
+			match = max(match, nameMatch(people.Fold(p.DisplayName), query))
+			for _, identity := range p.Identities {
+				match = max(match, nameMatch(people.Fold(identity.DisplayName), query))
+			}
+		}
+	}
+	if match == 0 {
+		return nil, nil
+	}
+	return &ranked{
+		res: &RankedResult{
+			Kind: "person", Score: score("person", match, fieldName, 0, 0),
+			Reason: "Your profile", Person: &PeopleRow{PersonSummary: primary, Known: "Your profile", Reach: []string{}},
+		},
+		name: primary.DisplayName,
+	}, nil
 }
 
 // handleHit rates a person the people search found by something other than their name: another
