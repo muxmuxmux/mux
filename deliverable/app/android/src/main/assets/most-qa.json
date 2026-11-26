@@ -1,18 +1,54 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261126T232442Z-graph-session",
+  "buildId": "android-20261126T233703Z-calendar-map-sidebar",
   "items": [
     {
-      "id": "graph-profile-return-state",
-      "description": "Keep the Graph layout when returning from a profile.",
-      "destination": "graph",
-      "instructions": "Pan or zoom, select a person and open their profile. Go back and check the same view, positions and selection."
+      "id": "calendar-draft-guests",
+      "description": "Check guest selection in a Calendar draft.",
+      "destination": "calendar",
+      "instructions": "In New event, tap Add guests. Search contacts or enter a fixture email, then close the draft without saving."
     },
     {
-      "id": "graph-circle-member-avatars",
-      "description": "Check the faces and explanation on a Graph circle card.",
-      "destination": "graph",
-      "instructions": "Tap a circle label at overview zoom. Check its member pictures or initials and the connection explanation. Open a profile from a face and go back to the circle."
+      "id": "calendar-event-edit-preview",
+      "description": "Check the available Calendar edit scope.",
+      "destination": "calendar",
+      "instructions": "Open an editable event and tap Edit. For a recurring event, compare This event and Entire series, then cancel."
+    },
+    {
+      "id": "map-square-contact-photos",
+      "description": "Check the contact Map card’s rounded-square thumbnails.",
+      "destination": "map",
+      "instructions": "Open the summary for a contact with linked photos. Check that the preview thumbnails are square with rounded corners."
+    },
+    {
+      "id": "map-proven-parent-places",
+      "description": "Check that a proven enclosing place is omitted from the Map card and pins.",
+      "destination": "map",
+      "instructions": "With a contact whose places include both a region and a more specific location inside it, check that the region is folded into the finer place’s evidence."
+    },
+    {
+      "id": "map-supporting-place-photos",
+      "description": "Check the photos that supplied a Map place’s evidence.",
+      "destination": "map",
+      "instructions": "Open a photo-derived place and tap a supporting thumbnail. Check that it opens the same photo full screen."
+    },
+    {
+      "id": "sidebar-hidden-rows-inline",
+      "description": "Check that hidden Sidebar rows stay in place while editing.",
+      "destination": "inbox",
+      "instructions": "Use an optional row’s eye and check that the dimmed row remains in the same position. Use its eye again to restore it."
+    },
+    {
+      "id": "sidebar-one-tap-grouping",
+      "description": "Check the inline Sidebar Group and Ungroup control.",
+      "destination": "inbox",
+      "instructions": "Tap Ungroup on a category header. Check for its faded header and separate rows in Edit, then tap Group to restore it."
+    },
+    {
+      "id": "sidebar-zero-send-and-snooze",
+      "description": "Check Sidebar Send later and Snoozed when empty.",
+      "destination": "inbox",
+      "instructions": "Check that Send later and Snoozed stay visible at normal opacity even when their counts are zero."
     }
   ]
 }
