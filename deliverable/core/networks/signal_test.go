@@ -11,10 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	signal "go.mau.fi/mautrix-signal/pkg/connector"
 	"go.mau.fi/mautrix-signal/pkg/libsignalgo"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow"
+	signalstore "go.mau.fi/mautrix-signal/pkg/signalmeow/store"
 	"go.mau.fi/mautrix-signal/pkg/signalmeow/types"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/networkid"
 )
 
 // TestSignalRegistered checks the Signal network (chat-networks.md "Signal"): only the linked-device
@@ -158,4 +162,66 @@ func TestSignalCachedAboutText(t *testing.T) {
 	if text := signalAboutText(contact); text != "" {
 		t.Fatalf("cleared profile gave %q", text)
 	}
+}
+
+// Embedding a nil mutable interface makes an accidental write or upserting lookup fail the test.
+type signalAboutReadFixture struct {
+	signalstore.RecipientStore
+	aci, pni uuid.UUID
+	contact  *types.Recipient
+}
+
+func (f *signalAboutReadFixture) LoadRecipientByACI(_ context.Context, id uuid.UUID) (*types.Recipient, error) {
+	f.aci = id
+	return f.contact, nil
+}
+
+func (f *signalAboutReadFixture) LoadRecipientByPNI(_ context.Context, id uuid.UUID) (*types.Recipient, error) {
+	f.pni = id
+	return f.contact, nil
+}
+
+func TestSignalCachedAboutUsesExactReadOnlyRecipient(t *testing.T) {
+	peer := uuid.MustParse("00552266-1122-4333-8555-000000000001")
+	other := uuid.MustParse("00552266-1122-4333-8555-000000000002")
+	cache := &signalAboutReadFixture{}
+	device := &signalstore.Device{RecipientStore: cache}
+	login := &bridgev2.UserLogin{}
+	client := &signal.SignalClient{UserLogin: login, Client: &signalmeow.Client{Store: device}}
+	login.Client = client
+	aci := networkid.PortalID(peer.String())
+	pni := networkid.PortalID("PNI:" + peer.String())
+	check := func(login *bridgev2.UserLogin, portal networkid.PortalID, want string) {
+		t.Helper()
+		got, err := signalCachedAbout(context.Background(), login, portal)
+		if err != nil || got != want {
+			t.Fatalf("cached About = %q, %v; want %q", got, err, want)
+		}
+	}
+	check(login, aci, "")
+	if cache.aci != peer || cache.pni != uuid.Nil {
+		t.Fatal("ACI miss did not perform exactly the ACI lookup")
+	}
+	cache.aci = uuid.Nil
+	cache.contact = &types.Recipient{ACI: peer, PNI: other}
+	cache.contact.Profile.FetchedAt = time.Unix(100, 0)
+	cache.contact.Profile.About = "Out riding"
+	check(login, pni, "")
+	if cache.pni != peer || cache.aci != uuid.Nil {
+		t.Fatal("PNI looked up a different address or fell back to ACI")
+	}
+	cache.contact.PNI = peer
+	check(login, pni, "Out riding")
+	check(login, aci, "Out riding")
+	cache.contact.Blocked = true
+	check(login, pni, "")
+	cache.contact.Blocked = false
+	cache.aci, cache.pni = uuid.Nil, uuid.Nil
+	check(&bridgev2.UserLogin{Client: client}, aci, "")
+	check(login, networkid.PortalID(strings.Repeat("a", 44)), "")
+	if cache.aci != uuid.Nil || cache.pni != uuid.Nil {
+		t.Fatal("another login or a group accessed the recipient")
+	}
+	device.RecipientStore = struct{ signalstore.RecipientStore }{}
+	check(login, aci, "")
 }

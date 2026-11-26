@@ -812,7 +812,8 @@ Slack and LinkedIn use, because Reddit's phone site pushes its app.
 
 A direct chat can show Signal About text and its emoji under the person's name when the receiving
 account already has the decrypted profile in its local recipient cache. Opening the chat does not
-fetch a profile from Signal. An absent, blocked, or empty cached profile leaves the line blank.
+fetch a profile from Signal or change the local recipient cache. An absent, blocked, or empty
+cached profile leaves the line blank.
 
 Signal runs through mautrix-signal (`go.mau.fi/mautrix-signal`), a bridgev2 connector from the same
 monthly release set as the other connectors, pulled forward from P2 at the user's request. Its
