@@ -61,39 +61,29 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
     // The rows' keys, so jumps find a row by key, never by counting positions.
     val rowKeys = remember { RowKeys() }
 
-    // Network chips and search, as in the person view (views.md "Network filter and search").
     var networks by remember { mutableStateOf<List<String>>(emptyList()) }
-    var network by remember { mutableStateOf<String?>(null) }
-    var searchOpen by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
-    var searching by remember { mutableStateOf(false) }
+    val chatSearch = rememberChatSearch(personId)
     var highlight by remember { mutableStateOf<Long?>(null) }
-    val nets = listOfNotNull(network)
+    val nets = emptyList<String>()
     val netsNow by rememberUpdatedState(nets)
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(personId, network) {
+    LaunchedEffect(personId) {
         try {
             val p = api.person(personId)
             name = p.displayName
-            networks = p.networks.filter { !it.endsWith("contacts") }
             entries = api.activity(personId, TimelineQuery(networks = nets))
             hasOlder = true
         } catch (e: Exception) { e.rethrowCancellation();
             error = e.message
         }
     }
-    LaunchedEffect(searchQuery, network) {
-        if (searchQuery.isBlank()) { searchResults = emptyList(); return@LaunchedEffect }
-        searching = true
-        delay(250)
-        searchResults = try {
-            api.activity(personId, TimelineQuery(networks = nets, query = searchQuery, limit = 50))
-        } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
-        searching = false
+    LaunchedEffect(personId, chatSearch.open) {
+        if (chatSearch.open) {
+            networks = try { api.activityNetworks(personId) }
+            catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        }
     }
-    PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchQuery = "" }
     LaunchedEffect(listState) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
             if (hasOlder && !loading && entries.isNotEmpty() && last >= entries.size - 5) {
@@ -112,47 +102,43 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
         }
     }
 
-    // The channel rail replaces the network chips (views.md "Network filter and search").
-    TimelineRail(networks, nets, { network = it }) {
     Scaffold(topBar = {
         TopAppBar(
             title = {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("All activity", maxLines = 1)
-                        TimelineFilterMark(nets)
                     }
                     if (name.isNotBlank()) Text(name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
             actions = {
-                IconButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }) {
-                    Icon(if (searchOpen) Glyphs.Close else Glyphs.Search, contentDescription = "Search", modifier = Modifier.size(22.dp))
-                }
+                ChatSearchButton(chatSearch)
             },
         )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
-            if (searchOpen) {
-                TimelineSearchField(searchQuery, { searchQuery = it }, "Search all of ${name.ifBlank { "this contact" }}'s activity")
-                if (searchQuery.isNotBlank()) {
-                    TimelineSearchResults(searchResults, searching, Modifier.weight(1f).fillMaxWidth()) { hit ->
-                        scope.launch {
-                            try {
-                                val since = rowKeys.version
-                                entries = jumpPage(hit, { q -> api.activity(personId, q) }, nets)
-                                hasOlder = true
-                                highlight = hit.id
-                                searchOpen = false; searchQuery = ""
-                                rowKeys.awaitIndex("a${hit.id}", since)?.let { listState.scrollToItem(it) }
-                            } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                        }
+            if (chatSearch.open && ChatSearchPanel(
+                    api, chatSearch, "Search activity", networks, nets,
+                    modifier = Modifier.weight(1f).fillMaxWidth(), fetch = { q -> api.activity(personId, q) },
+                ) { result ->
+                    val hit = result.item ?: return@ChatSearchPanel
+                    val isCurrent = chatSearch.claimPick()
+                    scope.launch {
+                        try {
+                            val since = rowKeys.version
+                            val page = entries.takeIf { rows -> rows.any { it.item?.id == hit.id } } ?: jumpPage(hit, { q -> api.activity(personId, q) }, nets)
+                            if (!isCurrent() || page.none { it.item?.let { item -> item.id == hit.id && !item.redacted } == true }) return@launch
+                            entries = page
+                            hasOlder = true
+                            highlight = hit.id
+                            chatSearch.close()
+                            rowKeys.awaitIndex("a${hit.id}", since)?.let { listState.scrollToItem(it) }
+                        } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
-                    return@Column
-                }
-            }
+                }) return@Column
             val reversed = entries.asReversed()
             LazyColumn(
                 state = listState, reverseLayout = true,
@@ -184,7 +170,6 @@ fun ActivityScreen(api: Api, personId: Long, onBack: () -> Unit, onOpenConversat
                 }
             } }
         }
-    }
     }
 }
 

@@ -259,6 +259,16 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "story.feed_ids":
 		return c.reads.StoryFeedIDs(ctx)
 
+	case "channel.timeline":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+			store.TimelineQuery
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.reads.ChannelTimeline(ctx, p.ConversationID, p.TimelineQuery)
+
 	case "channel.items":
 		p, err := parse[struct {
 			ConversationID int64 `json:"conversation_id"`

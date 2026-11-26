@@ -1194,9 +1194,10 @@ a composer:
 ### Header
 
 The header shows the person's picture and name, a **Call** button (see [Call](#call)) and a "…"
-menu next to the [search icon](#search-in-conversation). The menu has Pin or Unpin (see [Pinning](#pinning)), Snooze… (Unsnooze or Clear while one is set) and Archive (see
-[Reminders and snooze](#reminders-and-snooze)). Tapping
-the name or picture opens the [contact profile](#contact-profile).
+menu next to the [search icon](#search-in-conversation). The menu has Pin or Unpin (see
+[Pinning](#pinning)), Snooze… (Unsnooze or Clear while one is set) and Archive (see
+[Reminders and snooze](#reminders-and-snooze)). Tapping the name or picture opens the
+[contact profile](#contact-profile).
 
 - The header shows a known provider-supplied About line under the name when available. It is
   separate from story captions. The person's networks stay reachable through **Open in <Network>**

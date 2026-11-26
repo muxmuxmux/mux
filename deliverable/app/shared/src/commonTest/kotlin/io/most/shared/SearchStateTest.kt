@@ -10,6 +10,23 @@ import kotlin.test.assertTrue
 /** Hub search's state (views.md "Search and filters", "Hub search"). */
 class SearchStateTest {
     @Test
+    fun chatSelectionFollowsTheQueryAndClosesIndependently() {
+        val chat = ChatSearch()
+        chat.field.open()
+        chat.field.pick("photo")
+        chat.network = "telegram"
+        val first = chat.claimPick()
+        assertTrue(first())
+        chat.field.pick("video")
+        assertFalse(first())
+        val second = chat.claimPick()
+        chat.close()
+        assertFalse(second())
+        assertNull(chat.network)
+        assertNull(chat.field.type)
+    }
+
+    @Test
     fun typeChipsAreSingleSelect() {
         val s = SearchSession()
         assertNull(s.type) // All
@@ -29,9 +46,9 @@ class SearchStateTest {
     fun trackingChipsShowOnlyForKindsTheUserHas() {
         // No All chip and no network chips: nothing selected means everything.
         val none = searchChips(emptyList()).map { it.second }
-        assertEquals(listOf("Photos & videos", "Files", "Audio", "Locations", "Links", "Events", "Calls"), none)
+        assertEquals(listOf("Photos", "Videos", "Files", "Audio", "Locations", "Links", "Events", "Calls"), none)
         val some = searchChips(listOf("flights", "deliveries")).map { it.first }
-        assertEquals(listOf("media", "file", "audio", "location", "link", "event", "call", "deliveries", "flights"), some)
+        assertEquals(listOf("photo", "video", "file", "audio", "location", "link", "event", "call", "deliveries", "flights"), some)
         // Every chip has its own glyph.
         val all = searchChips(TrackingSearchTypes.map { it.first }).map { it.first }
         assertEquals(all.size, all.map { SearchGlyphs.of(it) }.toSet().size)
@@ -65,7 +82,7 @@ class SearchStateTest {
     fun oneUniformRowWithoutDividerOrScope() {
         // One list of chips, all alike: types, then Unread and Moments, with nothing in between.
         val keys = chipRow(listOf("flights"), momentsOn = true).map { it.first }
-        assertEquals(listOf("media", "file", "audio", "location", "link", "event", "call", "flights", ChipUnread, ChipMoments), keys)
+        assertEquals(listOf("photo", "video", "file", "audio", "location", "link", "event", "call", "flights", ChipUnread, ChipMoments), keys)
         assertTrue(keys.all { SearchGlyphs.of(it) != Glyphs.Search })
         assertEquals(keys.size, keys.map { SearchGlyphs.of(it) }.toSet().size)
         assertEquals(listOf(ChipUnread), chipRow(emptyList(), momentsOn = false).map { it.first }.filter { it == ChipUnread || it == ChipMoments })

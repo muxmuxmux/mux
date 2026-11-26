@@ -177,9 +177,10 @@ It also offers the actions the hub, person view and merge screens need:
   login flows and state, and for each bridge network its `capabilities`: broadcasts, requests, wake
   check and directory, each `supported` or not, with a `reason` that says how or why not
 
-- the person timeline, All activity and a merged group's timeline take optional networks, accounts
-  and a full-text query, and a page can end before or start at a time, so the views filter and jump
-  to a search result in the core
+- the single-conversation, person, All activity and merged-group timelines accept network, account,
+  content type and full-text queries. The time and item ID together identify an exact row when
+  timestamps tie. Blast search limits its indexed candidates to replies attributed to that Blast
+  and also matches text in its saved sends. Both paths exclude hidden Stories and deleted messages.
 - merged groups (see [views.md](views.md#merged-groups)): get a group with its member conversations
   and members, its interleaved timeline, merge groups, split a conversation off, and list, accept
   and dismiss group suggestions

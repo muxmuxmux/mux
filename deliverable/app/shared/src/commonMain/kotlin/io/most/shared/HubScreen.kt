@@ -92,7 +92,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 @Composable
 fun HubScreen(
     api: Api,
-    onOpenThread: (Thread, List<String>) -> Unit,
+    onOpenThread: (Thread, List<String>, List<String>) -> Unit,
     onOpenConversation: (Conversation) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onAccounts: () -> Unit,
@@ -314,7 +314,7 @@ fun HubScreen(
     }
     // A rail entry that opens another screen leaves search first (views.md "Search and filters").
     fun leaveSearchFor(go: () -> Unit) { if (session.searching) { session.rail(RailTap.Destination); exitSearch() }; go() }
-    // The networks a person or merged group opens filtered to (views.md "Network filter and search"):
+    // The networks a person or merged group opens filtered to (views.md "Search in conversation"):
     // while the hub is narrowed by network, account or label, the row's own networks, which the core
     // computed from only the matching conversations. Works the same for chips, the rail and labels.
     fun scopeOf(t: Thread): List<String> = hubScope(effectiveFilter.copy(profileId = profileId), t)
@@ -558,7 +558,7 @@ fun HubScreen(
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
                         UnifiedSearchResults(api, query, profileId = profileId, type = session.type,
                             rail = railSearchFilter(channel),
-                            onOpenThread = { onOpenThread(it, emptyList()) },
+                            onOpenThread = { onOpenThread(it, railSearchFilter(channel)?.networks.orEmpty(), railSearchFilter(channel)?.accountIds.orEmpty()) },
                             onOpenPerson = onOpenPerson,
                             onOpenProfile = onOpenProfile,
                             onOpenConversation = onOpenConversation,
@@ -589,7 +589,7 @@ fun HubScreen(
                     fun openRow(thread: Thread) {
                         // Opening a thread whose reminder came due clears its mark (views.md).
                         if ((thread.reminder?.firedTs ?: 0L) > 0L) act { api.clearReminder(thread.id) }
-                        onOpenThread(thread, scopeOf(thread))
+                        onOpenThread(thread, scopeOf(thread), effectiveFilter.accountIds)
                     }
                     fun movePin(thread: Thread, delta: Int) {
                         val i = pinnedIds.indexOf(thread.id)

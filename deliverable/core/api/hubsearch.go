@@ -19,7 +19,7 @@ type RankedResult struct {
 	// Kind is person, chat or message.
 	Kind  string  `json:"kind"`
 	Score float64 `json:"score"`
-	// Type is a message's content type (message, media, file, audio, location, link, event, call).
+	// Type is a message's content type (message, photo, video, file, audio, location, link, event, call).
 	Type string `json:"type,omitempty"`
 	// Reason says why a person matched ("Lives in Bratislava", "Works at Initech").
 	Reason string     `json:"reason,omitempty"`

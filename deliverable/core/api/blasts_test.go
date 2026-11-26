@@ -134,7 +134,7 @@ func TestBlastRoutesOneNoticeAndLeavesSourceUnread(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := &store.Item{AccountID: conv.AccountID, ConversationID: convID, NativeID: "$blast-reply", Kind: "message",
-		TS: clock + 1, Summary: "Thanks"}
+		TS: clock + 1, Summary: "Thanks", Payload: json.RawMessage(`{"msgtype":"m.image"}`)}
 	if _, err := c.Store.InsertItem(c.ctx, in, true); err != nil {
 		t.Fatal(err)
 	}
@@ -159,6 +159,34 @@ func TestBlastRoutesOneNoticeAndLeavesSourceUnread(t *testing.T) {
 		timeline[1].Conversation == nil || timeline[1].Item.NativeID != in.NativeID || timeline[1].Conversation.ID != convID {
 		t.Fatalf("original references: %+v", timeline)
 	}
+	otherGroup, err := c.Store.SaveBlastGroup(c.ctx, 0, 0, "Elsewhere", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		p    map[string]any
+		kind string
+	}{
+		{"saved send", map[string]any{"id": groupID, "query": "hello"}, "send"},
+		{"reply photo", map[string]any{"id": groupID, "types": []string{"photo"}, "networks": []string{conv.Network}}, "incoming"},
+		{"different network", map[string]any{"id": groupID, "query": "hello", "networks": []string{"signal"}}, ""},
+		{"unrelated Blast", map[string]any{"id": otherGroup, "query": "thanks"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.p["limit"] = 10
+			var matches []blastEntry
+			if err := json.Unmarshal(call(t, c, "blast.search", tc.p), &matches); err != nil {
+				t.Fatal(err)
+			}
+			if tc.kind == "" && len(matches) == 0 {
+				return
+			}
+			if len(matches) != 1 || matches[0].Kind != tc.kind {
+				t.Fatalf("matches = %+v, want %q", matches, tc.kind)
+			}
+		})
+	}
 	call(t, c, "blast.read", map[string]any{"id": groupID})
 	after, err := c.Store.GetConversation(c.ctx, convID)
 	if err != nil || after.UnreadCount != 1 {
@@ -167,5 +195,8 @@ func TestBlastRoutesOneNoticeAndLeavesSourceUnread(t *testing.T) {
 	var group blastGroup
 	if err := json.Unmarshal(call(t, c, "blast.get", map[string]any{"id": groupID}), &group); err != nil || group.Unseen != 0 {
 		t.Fatalf("read Blast: %+v, %v", group, err)
+	}
+	if len(group.SearchNetworks) != 1 || group.SearchNetworks[0] != conv.Network {
+		t.Fatalf("Blast search networks = %v", group.SearchNetworks)
 	}
 }

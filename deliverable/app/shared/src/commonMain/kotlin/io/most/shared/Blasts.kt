@@ -25,6 +25,7 @@ data class BlastGroup(
     val lastTs: Long = 0,
     val preview: String = "",
     val memberCount: Int = members.size,
+    val searchNetworks: List<String> = emptyList(),
     val avatarMembers: List<AvatarMember> = emptyList(),
 )
 
@@ -195,3 +196,6 @@ internal fun interleaveBlastThreads(threads: List<Thread>, blasts: Collection<Bl
         for (row in pending) add(row)
     }
 }
+
+internal suspend fun Api.searchBlast(id: Long, query: TimelineQuery): List<BlastEntry> =
+    client.request("blast.search", buildJsonObject { put("id", id); putQuery(query) })

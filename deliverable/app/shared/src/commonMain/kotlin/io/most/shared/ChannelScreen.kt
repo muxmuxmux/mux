@@ -71,6 +71,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val listState = rememberLazyListState()
     // The rows' keys, so jumps find a row by key, never by counting positions.
     val rowKeys = remember { RowKeys() }
+    val chatSearch = rememberChatSearch(conversationId)
+    var searchHighlight by remember(conversationId) { mutableStateOf<Long?>(null) }
     // Message actions (views.md "Message actions"): the reply or edit in progress and what the network supports.
     var replyingTo by remember { mutableStateOf<Item?>(null) }
     var editing by remember { mutableStateOf<Item?>(null) }
@@ -260,6 +262,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     })
                 }
                 val openUrl = rememberUrlOpener { error = it }
+                if (conv != null && conv?.network != TrackingNetwork) ChatSearchButton(chatSearch)
                 if (conv?.kind != "email_thread" && conv?.network != "github") ThreadMenuButton(api, conversationId = conversationId,
                     extra = { dismiss ->
                         ThreadPinMenuItem(api, scope, conversationId = conversationId, dismiss = dismiss)
@@ -278,6 +281,32 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     }, snackbarHost = { androidx.compose.material3.SnackbarHost(pendingSends.snackbar) }) { padding ->
         CompositionLocalProvider(LocalAudioPlayer provides rememberAudioPlayer()) {
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            if (chatSearch.open && ChatSearchPanel(
+                    api, chatSearch, "Search this conversation", listOfNotNull(conv?.network),
+                    modifier = Modifier.weight(1f).fillMaxWidth(), fetch = { q ->
+                        api.channelTimeline(conversationId, q).map {
+                            TimelineEntry("item", it.ts, conv?.network.orEmpty(), it)
+                        }
+                    },
+                ) { result ->
+                    val hit = result.item ?: return@ChatSearchPanel
+                    val isCurrent = chatSearch.claimPick()
+                    scope.launch {
+                        try {
+                            val since = rowKeys.version
+                            val page = items.takeIf { rows -> rows.any { it.id == hit.id } } ?: jumpPage(hit, { q ->
+                                api.channelTimeline(conversationId, q).map { TimelineEntry("item", it.ts, item = it) }
+                            }, emptyList()).mapNotNull { it.item }
+                            if (!isCurrent() || page.none { it.id == hit.id && !it.redacted }) return@launch
+                            items = page
+                            hasOlder = true
+                            val target = groupAlbums(page).visibleRowId(hit)
+                            searchHighlight = target
+                            chatSearch.close()
+                            rowKeys.awaitIndex(target, since)?.let { listState.scrollToItem(it) }
+                        } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                    }
+                }) return@Column
             val emailImages = rememberRemoteImages("conv:$conversationId")
             EmailImagesBanner(api, emailImages)
             UnsubscribeBar(unsubscribe, onLeave = onBack)
@@ -330,7 +359,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 // Photos and videos sent together show as one album (views.md "Albums").
                 val albums = groupAlbums(items)
                 reversed.forEachIndexed { i, item ->
-                    item(key = item.id) { Column {
+                    item(key = item.id) { Column(searchHighlightModifier(item.id == searchHighlight)) {
                         // A tracking chat or trip gathers the emails and texts themselves (tracking.md "What is in a chat").
                         item.via?.let { TrackingViaLabel(it, onOpenConversation) }
                         val system = item.systemLine()

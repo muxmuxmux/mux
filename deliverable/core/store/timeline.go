@@ -2,22 +2,26 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 )
 
 // TimelineQuery narrows and pages a person timeline, All activity or a merged group's timeline
-// (views.md "Network filter and search"). Empty fields do not filter.
+// (views.md "Search in conversation"). Empty fields do not filter.
 type TimelineQuery struct {
 	// BeforeTS ends the page before this time (0 = now); the page is the newest items before it.
 	BeforeTS int64 `json:"before_ts,omitempty"`
 	// AfterTS, when set, starts the page at this time instead: the oldest items at or after it.
 	AfterTS int64 `json:"after_ts,omitempty"`
+	AfterID int64 `json:"after_id,omitempty"`
 	Limit   int   `json:"limit,omitempty"`
 	// Networks and AccountIDs keep only items of those networks or accounts.
 	Networks   []string `json:"networks,omitempty"`
 	AccountIDs []string `json:"account_ids,omitempty"`
 	// Query keeps only items matching a full-text search.
-	Query string `json:"query,omitempty"`
+	Query  string   `json:"query,omitempty"`
+	Types  []string `json:"types,omitempty"`
+	Search bool     `json:"search,omitempty"`
 }
 
 // ftsMatch turns typed words into an FTS MATCH expression of prefix terms, or "" for none.
@@ -43,7 +47,8 @@ func (s *Store) timelineItems(ctx context.Context, scope string, scopeArgs []any
 	where := []string{`it.relation_type = ''`, `(` + scope + `)`}
 	args := append([]any(nil), scopeArgs...)
 	// Calendar events show only once they have surfaced (calendar-meetings.md "Surfacing").
-	where = append(where, EventSurfacedSQL)
+	where = append(where, EventSurfacedSQL, `NOT EXISTS (SELECT 1 FROM most_conversation c
+		WHERE c.id = it.conversation_id AND c.kind = 'story_feed')`)
 	args = append(args, now())
 	if len(q.Networks) > 0 {
 		where = append(where, `it.account_id IN (SELECT id FROM most_account WHERE network IN (`+placeholders(len(q.Networks))+`))`)
@@ -57,14 +62,24 @@ func (s *Store) timelineItems(ctx context.Context, scope string, scopeArgs []any
 			args = append(args, a)
 		}
 	}
-	if m := s.ftsMatch(q.Query); m != "" {
+	m := s.ftsMatch(q.Query)
+	if q.Search || m != "" || len(q.Types) > 0 {
+		where = append(where, searchableItemSQL)
+	}
+	if types := expandSearchTypes(q.Types); len(types) > 0 {
+		where = append(where, ContentTypeSQL+` IN (`+placeholders(len(types))+`)`)
+		for _, t := range types {
+			args = append(args, t)
+		}
+	}
+	if m != "" {
 		where = append(where, `it.id IN (SELECT ref FROM most_fts WHERE most_fts MATCH ? AND kind IN ('item', 'transcript'))`)
 		args = append(args, m)
 	}
 	order := `ORDER BY it.ts DESC, it.id DESC`
 	if q.AfterTS > 0 {
-		where = append(where, `it.ts >= ?`)
-		args = append(args, q.AfterTS)
+		where = append(where, `(it.ts, it.id) >= (?, ?)`)
+		args = append(args, q.AfterTS, q.AfterID)
 		order = `ORDER BY it.ts ASC, it.id ASC`
 	} else {
 		before := q.BeforeTS
@@ -103,4 +118,26 @@ func (s *Store) timelineItems(ctx context.Context, scope string, scopeArgs []any
 		}
 	}
 	return items, nil
+}
+
+// ChannelTimeline queries a single conversation's stored timeline.
+func (s *Store) ChannelTimeline(ctx context.Context, id int64, q TimelineQuery) ([]*Item, error) {
+	items, err := s.timelineItems(ctx, "it.conversation_id = ?", []any{id}, q)
+	if err == nil && items == nil {
+		items = []*Item{}
+	}
+	return items, err
+}
+
+// SearchTimelineItems searches only the stored IDs selected by a composite timeline.
+func (s *Store) SearchTimelineItems(ctx context.Context, ids []int64, q TimelineQuery) ([]*Item, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	q.Search = true
+	return s.timelineItems(ctx, "it.id IN (SELECT value FROM json_each(?))", []any{string(raw)}, q)
 }

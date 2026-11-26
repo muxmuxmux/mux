@@ -40,14 +40,20 @@ type blastActionParams struct {
 	Limit       int    `json:"limit"`
 }
 
+type blastSearchParams struct {
+	ID int64 `json:"id"`
+	store.TimelineQuery
+}
+
 type blastGroup struct {
-	ID            int64                        `json:"id"`
-	Name          string                       `json:"name"`
-	Members       []*broadcastPreviewRecipient `json:"members"`
-	AvatarMembers []store.AvatarMember         `json:"avatar_members,omitempty"`
-	Unseen        int                          `json:"unseen"`
-	LastTS        int64                        `json:"last_ts"`
-	Preview       string                       `json:"preview,omitempty"`
+	ID             int64                        `json:"id"`
+	Name           string                       `json:"name"`
+	Members        []*broadcastPreviewRecipient `json:"members"`
+	AvatarMembers  []store.AvatarMember         `json:"avatar_members,omitempty"`
+	Unseen         int                          `json:"unseen"`
+	LastTS         int64                        `json:"last_ts"`
+	SearchNetworks []string                     `json:"search_networks,omitempty"`
+	Preview        string                       `json:"preview,omitempty"`
 }
 
 type blastPreview struct {
@@ -297,6 +303,10 @@ func (c *Core) describeBlastGroup(group *store.BlastGroup, members bool) (*blast
 		if err != nil {
 			return nil, err
 		}
+		result.SearchNetworks, err = c.reads.BlastNetworks(c.ctx, group.ID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	replies, err := c.Store.BlastIncomingItems(c.ctx, group.ID, 0)
 	if err != nil {
@@ -492,8 +502,84 @@ func (c *Core) blastTimeline(p blastActionParams) ([]blastEntry, error) {
 	return result, nil
 }
 
+func (c *Core) searchBlast(p blastSearchParams) ([]blastEntry, error) {
+	if _, err := c.readBlastGroup(p.ID); err != nil {
+		return nil, err
+	}
+	p.Limit = max(1, min(200, p.Limit))
+	replies, err := c.reads.BlastIncomingItems(c.ctx, p.ID, 0)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(replies))
+	for _, reply := range replies {
+		ids = append(ids, reply.ItemID)
+	}
+	matches, err := c.reads.SearchTimelineItems(c.ctx, ids, p.TimelineQuery)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]blastEntry, 0, len(matches))
+	for _, item := range matches {
+		conv, err := c.reads.GetConversation(c.ctx, item.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		if conv != nil {
+			out = append(out, blastEntry{Kind: "incoming", TS: item.TS, Item: item, Conversation: conv})
+		}
+	}
+	// Dispatch rows are saved Blast templates and carry no attachments. A route filter applies
+	// to the routes saved with that dispatch, including recipients who later left the audience.
+	if len(p.Types) == 0 {
+		dispatches, err := c.reads.BlastDispatches(c.ctx, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		terms := strings.Fields(strings.ToLower(p.Query))
+		added := 0
+		for i := len(dispatches) - 1; i >= 0 && added < p.Limit; i-- {
+			d := dispatches[i]
+			body := strings.ToLower(d.BodyTemplate)
+			matches := true
+			for _, term := range terms {
+				matches = matches && strings.Contains(body, term)
+			}
+			if !matches {
+				continue
+			}
+			if len(p.Networks) > 0 {
+				b, err := c.reads.GetBroadcast(c.ctx, d.ID)
+				if err != nil {
+					return nil, err
+				}
+				hasNetwork := false
+				if b != nil {
+					for _, recipient := range b.Recipients {
+						hasNetwork = hasNetwork || containsStr(p.Networks, recipient.Network)
+					}
+				}
+				if !hasNetwork {
+					continue
+				}
+			}
+			out = append(out, blastEntry{Kind: "send", TS: d.CreatedTS,
+				Broadcast: &store.Broadcast{ID: d.ID, BodyTemplate: d.BodyTemplate}})
+			added++
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].TS < out[j].TS })
+	return out[max(0, len(out)-p.Limit):], nil
+}
+
 func (c *Core) handleBlasts(method string, params json.RawMessage) (any, error) {
 	switch method {
+	case "blast.search":
+		p, err := parse[blastSearchParams](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.searchBlast(p)
 	case "blast.list":
 		return c.listBlasts()
 	case "blast.candidates":

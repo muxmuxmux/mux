@@ -60,7 +60,7 @@ The call history is a network like the others, named **Phone**, with the phone g
   [views.md](views.md#channel-rail)), and the filter panel a **Phone** network filter. Both filter
   the hub to the threads with phone calls: a number's own thread, and the people and merged threads
   whose calls are among their conversations. A person opened from there shows only their calls,
-  like any network filter (see [views.md](views.md#network-filter-and-search)).
+  like any network filter (see [views.md](views.md#search-in-conversation)).
 
 ## Duplicates
 

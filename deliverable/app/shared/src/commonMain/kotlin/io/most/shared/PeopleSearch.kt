@@ -145,7 +145,7 @@ data class SearchResponse(
 
 /** The hub's type chips (views.md "Search and filters"): core type to label. */
 val SearchContentTypes = listOf(
-    "media" to "Photos & videos", "file" to "Files", "audio" to "Audio", "location" to "Locations",
+    "photo" to "Photos", "video" to "Videos", "file" to "Files", "audio" to "Audio", "location" to "Locations",
     "link" to "Links", "event" to "Events", "call" to "Calls",
 )
 

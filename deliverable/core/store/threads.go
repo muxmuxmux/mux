@@ -511,14 +511,8 @@ func (s *Store) PersonActivity(ctx context.Context, personID int64, q TimelineQu
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.timelineItems(ctx, `
-			it.conversation_id IN (SELECT id FROM most_conversation WHERE thread_kind = 'person' AND thread_person_id = ?)
-			OR (it.sender_identity_id IN (SELECT identity_id FROM most_person_identity WHERE person_id = ?)
-				AND it.conversation_id IN (SELECT id FROM most_conversation WHERE thread_kind = 'group'))
-			OR (it.conversation_id IN (SELECT id FROM most_conversation WHERE thread_kind = 'group' AND kind NOT IN ('dm', 'group'))
-				AND it.id IN (SELECT ii.item_id FROM most_item_identity ii
-					JOIN most_person_identity pi ON pi.identity_id = ii.identity_id WHERE pi.person_id = ?))`,
-		[]any{personID, personID, personID}, q)
+	items, err := s.timelineItems(ctx, personActivityScope, []any{personID, personID, personID}, q)
+
 	if err != nil {
 		return nil, err
 	}
@@ -664,4 +658,34 @@ func hasSpace(spaces []ThreadSpace, accountID, id string) bool {
 		}
 	}
 	return false
+}
+
+const personActivityScope = `
+			it.conversation_id IN (SELECT id FROM most_conversation WHERE thread_kind = 'person' AND thread_person_id = ?)
+			OR (it.sender_identity_id IN (SELECT identity_id FROM most_person_identity WHERE person_id = ?)
+				AND it.conversation_id IN (SELECT id FROM most_conversation WHERE thread_kind = 'group'))
+			OR (it.conversation_id IN (SELECT id FROM most_conversation WHERE thread_kind = 'group' AND kind NOT IN ('dm', 'group'))
+				AND it.id IN (SELECT ii.item_id FROM most_item_identity ii
+					JOIN most_person_identity pi ON pi.identity_id = ii.identity_id WHERE pi.person_id = ?))`
+
+// PersonActivityNetworks lists the networks represented in the contact's All activity.
+func (s *Store) PersonActivityNetworks(ctx context.Context, id int64) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT a.network FROM most_item it
+		JOIN most_conversation c ON c.id = it.conversation_id
+		JOIN most_account a ON a.id = it.account_id
+		WHERE c.kind <> 'story_feed' AND (`+personActivityScope+`) AND `+searchableItemSQL+` AND `+EventSurfacedSQL+`
+		ORDER BY a.network`, id, id, id, now())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var network string
+		if err := rows.Scan(&network); err != nil {
+			return nil, err
+		}
+		out = append(out, network)
+	}
+	return out, rows.Err()
 }

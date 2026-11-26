@@ -134,7 +134,7 @@ func (s *Store) BlastLastDispatch(ctx context.Context, groupID int64) (*BlastDis
 }
 
 func (s *Store) BlastDispatches(ctx context.Context, groupID int64) ([]BlastDispatch, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT b.id, b.created_ts FROM most_blast_saved_send bs
+	rows, err := s.DB.QueryContext(ctx, `SELECT b.id, b.created_ts, b.body_template FROM most_blast_saved_send bs
 		JOIN most_blast b ON b.id = bs.blast_id WHERE bs.group_id = ? ORDER BY b.id`, groupID)
 	if err != nil {
 		return nil, err
@@ -143,12 +143,32 @@ func (s *Store) BlastDispatches(ctx context.Context, groupID int64) ([]BlastDisp
 	var out []BlastDispatch
 	for rows.Next() {
 		var d BlastDispatch
-		if err = rows.Scan(&d.ID, &d.CreatedTS); err != nil {
+		if err = rows.Scan(&d.ID, &d.CreatedTS, &d.BodyTemplate); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
 	}
 	return out, rows.Err()
+}
+
+// BlastNetworks includes the routes of saved sends, even after the audience changes.
+func (s *Store) BlastNetworks(ctx context.Context, groupID int64) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT r.network FROM most_blast_saved_send b
+		JOIN most_blast_recipient r ON r.blast_id = b.blast_id
+		WHERE b.group_id = ? AND r.network <> '' ORDER BY r.network`, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	networks := []string{}
+	for rows.Next() {
+		var network string
+		if err := rows.Scan(&network); err != nil {
+			return nil, err
+		}
+		networks = append(networks, network)
+	}
+	return networks, rows.Err()
 }
 
 func (s *Store) MarkBlastRead(ctx context.Context, groupID int64) error {

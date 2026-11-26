@@ -92,7 +92,8 @@ object SearchGlyphs {
 
     /** The glyph of a chip. */
     fun of(type: String): ImageVector = when (type) {
-        "media" -> Glyphs.Gallery
+        "photo", "media" -> Glyphs.Gallery
+        "video" -> Glyphs.Video
         "file" -> Glyphs.Attach
         "audio" -> Glyphs.Mic
         "location" -> Glyphs.Place

@@ -467,8 +467,16 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		return nil, ok, c.Store.SetPersonDefaultChannel(ctx, p.PersonID, ch)
 
+	case "person.activity_networks":
+		p, err := parse[mergeParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		networks, err := c.reads.PersonActivityNetworks(ctx, p.PersonID)
+		return networks, ok, err
+
 	case "person.timeline", "person.activity":
-		// Networks, accounts and a full-text query narrow the page (views.md "Network filter and search").
+		// Networks, accounts and a full-text query narrow the page (views.md "Search in conversation").
 		p, err := parse[struct {
 			PersonID int64 `json:"person_id"`
 			store.TimelineQuery

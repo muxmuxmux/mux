@@ -25,7 +25,7 @@ sealed interface Screen {
     @Serializable
     data object TelegramSetup : Screen
     @Serializable
-    data class Person(val personId: Long, val networks: List<String> = emptyList()) : Screen
+    data class Person(val personId: Long, val networks: List<String> = emptyList(), val accountIds: List<String> = emptyList()) : Screen
     @Serializable
     data class Profile(val personId: Long) : Screen
     @Serializable
@@ -33,7 +33,7 @@ sealed interface Screen {
     @Serializable
     data object NewConversation : Screen
     @Serializable
-    data class Group(val conversationId: Long, val networks: List<String> = emptyList()) : Screen
+    data class Group(val conversationId: Long, val networks: List<String> = emptyList(), val accountIds: List<String> = emptyList()) : Screen
     @Serializable
     data class GroupProfile(val conversationId: Long) : Screen
     @Serializable
@@ -182,7 +182,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
             })
             render = { screen -> when (val s = screen) {
                 Screen.Hub -> HubScreen(api,
-                    onOpenThread = { t, networks -> push(threadScreen(t, networks)) },
+                    onOpenThread = { t, networks, accounts -> push(threadScreen(t, networks, accounts)) },
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
                     onOpenPerson = { openPerson(it) },
                     onOpenProfile = { push(Screen.Profile(it)) },
@@ -221,7 +221,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     },
                     onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) },
                     profileSwipe = profiles.swipe(), onOpenBlast = { push(Screen.Blast(it)) })
-                is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks,
+                is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks, initialAccountIds = s.accountIds,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
@@ -233,7 +233,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onDone = { pop() })
                 is Screen.EditPerson -> EditPersonScreen(api, s.personId, onBack = { pop() },
                     onDone = { pop() })
-                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() }, initialNetworks = s.networks,
+                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() }, initialNetworks = s.networks, initialAccountIds = s.accountIds,
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
@@ -370,11 +370,11 @@ fun mostColorScheme(dark: Boolean) = if (dark) {
 fun networkColor(network: String): Color = networkSpec(network)?.colour ?: Color(0xFF888888)
 
 /** The screen a hub row opens: the person view, a merged group, or the channel view. */
-fun threadScreen(t: Thread, networks: List<String> = emptyList()): Screen {
+fun threadScreen(t: Thread, networks: List<String> = emptyList(), accountIds: List<String> = emptyList()): Screen {
     val person = t.personId
     return when {
-        t.kind == "person" && person != null -> Screen.Person(person, networks)
-        t.groupId != 0L -> Screen.Group(t.groupId, networks)
+        t.kind == "person" && person != null -> Screen.Person(person, networks, accountIds)
+        t.groupId != 0L -> Screen.Group(t.groupId, networks, accountIds)
         else -> Screen.Channel(t.conversationId, t.title)
     }
 }

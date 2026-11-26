@@ -40,7 +40,8 @@ var typeWeight = map[string]float64{
 	"tracking": 0.95, // a delivery, flight, booking or trip, like a conversation
 	"file":     0.65,
 	"message":  0.6,
-	"media":    0.6,
+	"photo":    0.6,
+	"video":    0.6,
 	"audio":    0.6,
 	"location": 0.6,
 	"link":     0.6,
