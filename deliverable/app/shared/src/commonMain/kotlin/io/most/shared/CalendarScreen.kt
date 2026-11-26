@@ -92,7 +92,7 @@ fun CalendarScreen(
         return
     }
     calendarState.SaveableStateProvider("calendar-browse") {
-        CalendarWorkspaceContent(api, settings, query, view, onView, onCalendarChange = { id, shown ->
+        CalendarWorkspaceContent(api, profileId, settings, query, view, onView, onCalendarChange = { id, shown ->
             configLock.withLock {
                 api.setCalendarWorkspaceCalendar(profileId, id, shown).also { workspace = it }
             }
@@ -105,6 +105,7 @@ private val CalendarSettingsEvents = setOf("calendar.workspace_changed", "profil
 @Composable
 internal fun CalendarWorkspaceContent(
     api: Api,
+    profileId: String?,
     settings: CalendarWorkspace,
     query: String?,
     view: CalendarView,
@@ -211,7 +212,7 @@ internal fun CalendarWorkspaceContent(
         )
     }
     if (showCalendars) CalendarChooser(settings, onCalendarChange, onDismiss = { showCalendars = false })
-    if (editing) CalendarEditor(settings, day, today, zone, onDismiss = { editing = false })
+    if (editing) CalendarEditor(api, profileId, settings, day, today, zone, onDismiss = { editing = false })
     selected?.let { event ->
         CalendarDetails(api, event, calendars[event.calendarId], zone, onDismiss = { selected = null })
     }

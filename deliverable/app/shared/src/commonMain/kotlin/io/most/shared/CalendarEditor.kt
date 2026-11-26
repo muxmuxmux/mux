@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.ListSerializer
 
 @Composable
 internal fun CalendarChooser(
@@ -197,10 +198,29 @@ private fun CalendarAccountHeading(account: String, modifier: Modifier) {
 }
 
 @Composable
-internal fun CalendarEditor(settings: CalendarWorkspace, date: Long, today: Long, zone: String, onDismiss: () -> Unit) {
+internal fun CalendarEditor(
+    api: Api, profileId: String?, settings: CalendarWorkspace, date: Long, today: Long, zone: String, onDismiss: () -> Unit,
+) {
     val writable = settings.writable
     val scope = rememberCoroutineScope()
     var calendarId by rememberSaveable { mutableStateOf(settings.defaultId) }
+    val calendar = writable.firstOrNull { it.id == calendarId }
+    var guests by rememberSaveable(stateSaver = jsonSaver(ListSerializer(CalendarGuest.serializer()))) {
+        mutableStateOf(emptyList())
+    }
+    var addingGuests by remember { mutableStateOf(false) }
+    val guestAccess by produceState<CalendarGuestAccess?>(null, calendar) {
+        value = null
+        if (calendar != null) value = try {
+            CalendarHook.guestAccess?.invoke(calendar) ?: CalendarGuestAccess(false)
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            CalendarGuestAccess(false)
+        }
+    }
+    val canAddGuests = guestAccess?.allowed == true
+    val organizer = guestAccess?.owner.orEmpty().lowercase()
+    val validGuests = guests.isEmpty() || (canAddGuests && guests.none { it.email.lowercase() == organizer })
     var summary by rememberSaveable { mutableStateOf("") }
     var location by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
@@ -216,7 +236,7 @@ internal fun CalendarEditor(settings: CalendarWorkspace, date: Long, today: Long
     var message by remember { mutableStateOf("") }
 
     fun save() {
-        if (saving || writable.none { it.id == calendarId }) return
+        if (saving || calendar == null || !validGuests) return
         val start = calendarDraftTime(dayStart, if (allDay) 0 else timeStart, zone, allDay)
         val finish = calendarDraftTime(if (allDay) dayEnd + 1 else dayEnd, if (allDay) 0 else timeEnd, zone, allDay)
         if (start == null || finish == null) {
@@ -228,7 +248,10 @@ internal fun CalendarEditor(settings: CalendarWorkspace, date: Long, today: Long
             return
         }
         val write = CalendarHook.write ?: return
-        val draft = CalendarDraft(calendarId, summary, start, finish, zone, allDay, location, description, reminder.takeIf { it >= 0 })
+        val draft = CalendarDraft(
+            calendar.id, summary, start, finish, zone, allDay, location, description, reminder.takeIf { it >= 0 },
+            calendar.accountName, calendar.accountType, guests,
+        )
         saving = true
         message = ""
         scope.launch {
@@ -265,16 +288,26 @@ internal fun CalendarEditor(settings: CalendarWorkspace, date: Long, today: Long
                 CalendarOption("Alert", reminder.toString(), listOf(-1, 0, 5, 10, 15, 30, 60, 1440).map {
                     it.toString() to if (it < 0) "None" else calendarReminderLabel(it)
                 }, onChange = { reminder = it.toInt() })
+                CalendarGuestList(
+                    guests, onAdd = if (canAddGuests && !saving) ({ addingGuests = true }) else null,
+                    onRemove = if (!saving) ({ guest -> guests = guests - guest }) else null,
+                    unavailable = if (calendar != null && guestAccess?.allowed == false) "This calendar does not support adding guests."
+                    else if (!validGuests && canAddGuests) "Remove the calendar organizer from the guest list to save." else null,
+                )
+                if (guests.isNotEmpty() && validGuests) Text("Your calendar service may notify guests when you save.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (message.isNotBlank()) CalendarFormError(message)
             }
         },
         confirmButton = {
-            Button(onClick = ::save, enabled = !saving && summary.isNotBlank() && writable.any { it.id == calendarId }) {
+            Button(onClick = ::save, enabled = !saving && summary.isNotBlank() && calendar != null && validGuests) {
                 Text(if (saving) "Saving…" else "Save")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") } },
     )
+    if (addingGuests) CalendarGuestPicker(api, profileId, guests.mapTo(mutableSetOf(organizer)) { it.email.lowercase() },
+        onAdd = { guests = guests + it }, onDismiss = { addingGuests = false })
     when (input) {
         CalendarInput.StartDate -> CalendarEditorDate(dayStart, onDismiss = { input = null }) { next ->
             dayEnd += next - dayStart

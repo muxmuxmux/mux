@@ -15,6 +15,7 @@ data class WorkspaceCalendar(
     val color: Long = 0,
     val shown: Boolean = false,
     val writable: Boolean = false,
+    val accountType: String = "",
 ) {
     val label get() = name.ifBlank { accountName }
 }
@@ -75,6 +76,11 @@ data class CalendarOccurrenceDetails(
     val reminders: List<Int> = emptyList(),
 )
 
+@Serializable
+data class CalendarGuest(val email: String, val name: String = "")
+
+data class CalendarGuestAccess(val allowed: Boolean, val owner: String = "")
+
 data class CalendarDraft(
     val calendarId: String,
     val title: String,
@@ -85,6 +91,9 @@ data class CalendarDraft(
     val location: String,
     val description: String,
     val reminder: Int?,
+    val accountName: String,
+    val accountType: String,
+    val guests: List<CalendarGuest>,
 )
 
 suspend fun CalendarHook.allowWriting(): Boolean =

@@ -78,6 +78,7 @@ object CalendarHook {
     val changed = MutableStateFlow(0)
     var occurrences: (suspend (Set<String>, Long, Long, String) -> List<CalendarOccurrence>)? = null
     var details: (suspend (String) -> CalendarOccurrenceDetails)? = null
+    var guestAccess: (suspend (WorkspaceCalendar) -> CalendarGuestAccess)? = null
     var write: (suspend (CalendarDraft) -> Unit)? = null
 
     /** Reads the calendar again now (after a calendar was switched on or off). */

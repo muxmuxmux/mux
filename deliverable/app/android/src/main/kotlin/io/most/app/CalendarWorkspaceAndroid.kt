@@ -13,10 +13,13 @@ import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
 import android.provider.CalendarContract.Reminders
 import io.most.shared.CalendarDraft
+import io.most.shared.CalendarGuest
+import io.most.shared.CalendarGuestAccess
 import io.most.shared.CalendarHook
 import io.most.shared.CalendarOccurrence
 import io.most.shared.CalendarOccurrenceDetails
 import io.most.shared.EventPerson
+import io.most.shared.calendarGuestEmail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -32,6 +35,12 @@ object CalendarWorkspaceAndroid {
             withContext(Dispatchers.IO) { occurrences(app, calendars, from, to, ZoneId.of(zone)) }
         }
         CalendarHook.details = { id -> withContext(Dispatchers.IO) { details(app, id) } }
+        CalendarHook.guestAccess = { calendar ->
+            withContext(Dispatchers.IO) {
+                val access = calendarAccess(app, calendar.id.toLong(), calendar.accountName, calendar.accountType)
+                CalendarGuestAccess(access?.guestType != null, access?.owner.orEmpty())
+            }
+        }
         CalendarHook.write = { draft ->
             withContext(Dispatchers.IO) { save(app, draft) }
             CalendarHook.changed.value++
@@ -121,16 +130,19 @@ object CalendarWorkspaceAndroid {
         require(draft.title.isNotBlank() && draft.end > draft.start)
         val zone = ZoneId.of(draft.zone)
         val cr = context.contentResolver
-        val access = cr.query(
-            ContentUris.withAppendedId(Calendars.CONTENT_URI, id),
-            arrayOf(Calendars.CALENDAR_ACCESS_LEVEL, Calendars.MAX_REMINDERS), null, null, null,
-        )?.use { if (it.moveToFirst()) it.getInt(0) to it.getInt(1) else null }
-        check(access != null && access.first >= Calendars.CAL_ACCESS_CONTRIBUTOR) {
+        val access = calendarAccess(context, id, draft.accountName, draft.accountType)
+        check(access != null) {
             "This calendar is no longer writable"
         }
         if (draft.reminder != null) {
-            check(access.second != 0) { "This calendar does not support event alerts" }
+            check(access.maxReminders != 0) { "This calendar does not support event alerts" }
         }
+        check(draft.guests.isEmpty() || access.guestType != null) { "This calendar does not support adding guests" }
+        val organizer = access.owner
+        val guestKeys = draft.guests.map { guest ->
+            requireNotNull(calendarGuestEmail(guest.email)).lowercase()
+        }
+        require(guestKeys.size == guestKeys.toSet().size && organizer.lowercase() !in guestKeys)
         val start = if (draft.allDay) allDayInUtc(draft.start, zone) else draft.start
         val end = if (draft.allDay) allDayInUtc(draft.end, zone) else draft.end
         val timeZone = if (draft.allDay) "UTC" else zone.id
@@ -144,9 +156,13 @@ object CalendarWorkspaceAndroid {
             .withValue(Events.ALL_DAY, if (draft.allDay) 1 else 0)
             .withValue(Events.EVENT_LOCATION, draft.location.trim())
             .withValue(Events.DESCRIPTION, draft.description.trim())
-            .withValue(Events.HAS_ALARM, if (draft.reminder == null) 0 else 1)
-            .build()
-        val operations = arrayListOf(event)
+            .withValue(Events.HAS_ATTENDEE_DATA, 1)
+        if (organizer.isNotBlank()) event.withValue(Events.ORGANIZER, organizer)
+        val operations = arrayListOf(event.build())
+        if (access.guestType != null) {
+            operations += attendeeInsert(null, CalendarGuest(organizer), access.guestType, organizer = true)
+            for (guest in draft.guests) operations += attendeeInsert(null, guest, access.guestType)
+        }
         draft.reminder?.let { minutes ->
             operations += ContentProviderOperation.newInsert(Reminders.CONTENT_URI)
                 .withValueBackReference(Reminders.EVENT_ID, 0)
@@ -154,9 +170,66 @@ object CalendarWorkspaceAndroid {
                 .withValue(Reminders.METHOD, Reminders.METHOD_ALERT)
                 .build()
         }
+        // Guard against the calendar being removed, reassigned, or losing access during the save.
+        operations += calendarAssertion(id, access)
         check(cr.applyBatch(CalendarContract.AUTHORITY, operations).firstOrNull()?.uri != null) {
             "The phone calendar could not save this event"
         }
+    }
+
+    private data class CalendarWriteAccess(
+        val accountName: String?,
+        val accountType: String?,
+        val accessLevel: Int,
+        val maxReminders: Int?,
+        val ownerColumn: String?,
+        val attendeeTypes: String?,
+    ) {
+        val owner: String get() = calendarGuestEmail(ownerColumn.orEmpty()).orEmpty()
+        val guestType: Int? get() {
+            if (owner.isEmpty()) return null
+            val allowed = attendeeTypes?.split(',')?.mapNotNull { it.trim().toIntOrNull() }
+                ?: listOf(Attendees.TYPE_REQUIRED)
+            return listOf(Attendees.TYPE_REQUIRED, Attendees.TYPE_OPTIONAL).firstOrNull { it in allowed }
+        }
+    }
+
+    private fun calendarAccess(context: Context, id: Long, accountName: String, accountType: String): CalendarWriteAccess? =
+        context.contentResolver.query(
+            ContentUris.withAppendedId(Calendars.CONTENT_URI, id),
+            arrayOf(Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.CALENDAR_ACCESS_LEVEL,
+                Calendars.MAX_REMINDERS, Calendars.OWNER_ACCOUNT, Calendars.ALLOWED_ATTENDEE_TYPES),
+            null, null, null,
+        )?.use {
+            if (!it.moveToFirst() || it.text(0) != accountName || it.text(1) != accountType ||
+                it.getInt(2) < Calendars.CAL_ACCESS_CONTRIBUTOR) null
+            else CalendarWriteAccess(
+                it.getString(0), it.getString(1), it.getInt(2), if (it.isNull(3)) null else it.getInt(3),
+                it.getString(4), it.getString(5),
+            )
+        }
+
+    private fun calendarAssertion(id: Long, access: CalendarWriteAccess) =
+        ContentProviderOperation.newAssertQuery(ContentUris.withAppendedId(Calendars.CONTENT_URI, id))
+            .withValue(Calendars.ACCOUNT_NAME, access.accountName)
+            .withValue(Calendars.ACCOUNT_TYPE, access.accountType)
+            .withValue(Calendars.CALENDAR_ACCESS_LEVEL, access.accessLevel)
+            .withValue(Calendars.MAX_REMINDERS, access.maxReminders)
+            .withValue(Calendars.OWNER_ACCOUNT, access.ownerColumn)
+            .withValue(Calendars.ALLOWED_ATTENDEE_TYPES, access.attendeeTypes)
+            .withExpectedCount(1)
+            .build()
+
+    private fun attendeeInsert(eventId: Long?, guest: CalendarGuest, type: Int, organizer: Boolean = false): ContentProviderOperation {
+        val attendee = ContentProviderOperation.newInsert(Attendees.CONTENT_URI)
+            .withValue(Attendees.ATTENDEE_EMAIL, guest.email)
+            .withValue(Attendees.ATTENDEE_NAME, guest.name)
+            .withValue(Attendees.ATTENDEE_TYPE, type)
+            .withValue(Attendees.ATTENDEE_RELATIONSHIP, if (organizer) Attendees.RELATIONSHIP_ORGANIZER else Attendees.RELATIONSHIP_ATTENDEE)
+            .withValue(Attendees.ATTENDEE_STATUS, if (organizer) Attendees.ATTENDEE_STATUS_ACCEPTED else Attendees.ATTENDEE_STATUS_NONE)
+        if (eventId == null) attendee.withValueBackReference(Attendees.EVENT_ID, 0)
+        else attendee.withValue(Attendees.EVENT_ID, eventId)
+        return attendee.build()
     }
 
     private fun Cursor.text(i: Int) = getString(i).orEmpty()

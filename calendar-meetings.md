@@ -68,11 +68,14 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 - The floating **New event** plus opens the editor when a writable calendar is visible. It uses
   the selected date and the profile's default writable calendar. The calendar picker groups the
   profile's visible writable calendars by account and uses the same colours as **Calendars**. The editor
-  can change the calendar, title, start and end, all-day state, location, description and alert.
-  Save is an explicit user action. The first Save asks for Android calendar write permission if
-  needed. Saving writes to the phone calendar provider so that the account's normal sync can pick
-  it up. All-day dates are stored as UTC dates with an exclusive end; timed events use the
-  device's time zone. No guest invitations are generated.
+  can change the calendar for a new event, title, start and end, all-day state, location, description
+  and an alert. When the calendar supports guests, **Add guests** searches local
+  contacts in the active profile. Choose a contact's email when they have several, or type an exact
+  email address. Each address appears once and can be removed before saving.
+  Save asks for Android calendar write permission if needed, then writes through the phone calendar
+  provider. The editor explains that the calendar service may notify guests when the event is saved.
+  Delivery depends on the provider and its sync. If permission is lost or the provider rejects
+  the write, the editor shows an error and keeps the draft.
 - Google Tasks has its own API and authorization, separate from Google Calendar and the Android
   calendar provider. The **Google Tasks** entry hands off to Google Tasks to access existing task
   lists. MOST leaves those tasks intact. Listing them in MOST requires explicit API authorization
