@@ -239,7 +239,7 @@ fun ProfileScreen(
                             ProfileAction.AllActivity -> onAllActivity(p.id)
                             ProfileAction.Rename -> renaming = true
                             // Linking and unlinking happen on the Edit screen (views.md "Edit screen").
-                            ProfileAction.Merge, ProfileAction.Split -> onEdit(p.id)
+                            ProfileAction.Merge -> onEdit(p.id)
                             ProfileAction.Mute -> act { api.muteChats(chatIds, true) }
                             ProfileAction.Unmute -> act { api.muteChats(chatIds, false) }
                             ProfileAction.Snooze -> threadActions.dialog = p.threadId to (0L to ThreadDialog.Snooze)
