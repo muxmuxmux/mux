@@ -93,8 +93,10 @@ fun BlastScreen(
         launch {
             api.client.events.collect { event ->
                 val id = event.long("id")
+                val people = event.changedAvatarPeople()
                 if (event.type() in setOf("core.ready", "account.changed") ||
-                    (event.type() == "blast.changed" && (id == null || id == blastId))
+                    (event.type() == "blast.changed" && (id == null || id == blastId)) ||
+                    (people.isNotEmpty() && group?.hasChangedMemberAvatar(people) == true)
                 ) refresh.trySend(Unit)
             }
         }

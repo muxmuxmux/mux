@@ -334,7 +334,9 @@ and off (on by default).
   (see [data-model.md](data-model.md#chosen-photo)), so it survives merges and splits; after a
   merge, the most recently made choice of the merged persons wins.
 - The chosen photo is the person's picture everywhere: the hub, the person view, the contact
-  profile, search results and notifications.
+  profile, search results and notifications. Open Connections, Graph, Map and member
+  collages update when the person's picture changes. Their view, selection and scroll position
+  stay in place.
 - A photo of the user's own is kept on the device as a local media file. It is never uploaded to
   any network.
 - **Sender domains.** The people grouping also feeds the sender-logo domain heuristic: per

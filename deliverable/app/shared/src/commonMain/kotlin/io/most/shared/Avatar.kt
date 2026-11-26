@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,8 +80,10 @@ fun avatarTextSize(size: Float, text: String): Float = if (text.length > 1) size
 @Composable
 fun Avatar(title: String, network: String, avatarUri: String = "", api: Api? = null, size: Int = 44,
     networks: List<String> = emptyList()) {
-    val image by produceState<ImageBitmap?>(null, avatarUri) {
-        value = if (api != null && avatarUri.isNotBlank()) AvatarCache.get(api, avatarUri, size * 3) else null
+    val image by key(api, avatarUri) {
+        produceState<ImageBitmap?>(null) {
+            value = if (api != null) avatarBitmap(api, avatarUri, size * 3) else null
+        }
     }
     // Not clipped, so badges past the circle's edge stay whole.
     Box {

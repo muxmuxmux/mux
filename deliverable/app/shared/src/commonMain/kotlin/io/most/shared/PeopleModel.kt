@@ -518,4 +518,9 @@ fun Exception.rethrowCancellation() {
 /** The event types after which hub rows, persons or suggestions may have changed. */
 val HubEvents = setOf("item.added", "item.changed", "conversation.changed", "core.ready", "account.changed", "hub.changed", "people.changed")
 
+internal fun JsonObject.changedAvatarPeople(): Set<Long> {
+    if (type() != "person.avatars_changed") return emptySet()
+    return (this["person_ids"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content?.toLongOrNull() }.toSet()
+}
+
 fun JsonObject.isPeopleEvent(): Boolean = type() == "hub.changed" || type() == "people.changed"
