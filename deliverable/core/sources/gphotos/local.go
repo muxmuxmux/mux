@@ -164,16 +164,22 @@ func IndexStats(ctx context.Context, st *store.Store) (Stats, error) {
 
 // PersonPhoto is one photo a person is tagged in, for "Photos with <name>".
 type PersonPhoto struct {
-	URI   string `json:"uri,omitempty"`
-	Taken int64  `json:"taken"`
-	City  string `json:"city,omitempty"`
+	ID     int64  `json:"id,omitempty"`
+	URI    string `json:"uri,omitempty"`
+	Taken  int64  `json:"taken"`
+	City   string `json:"city,omitempty"`
+	Source string `json:"source,omitempty"`
 	// Lat and Lon are the coarse location (a tenth of a degree), set for the Map.
 	Lat float64 `json:"lat,omitempty"`
 	Lon float64 `json:"lon,omitempty"`
 	// People are everyone tagged in it, as persons, for the viewer's info.
 	People []PhotoPerson `json:"people"`
-	id     int64
 }
+
+const (
+	takeoutPhotoSource = "google_photos"
+	devicePhotoSource  = "device"
+)
 
 // PhotoPerson is a person tagged in a photo.
 type PhotoPerson struct {
@@ -256,14 +262,14 @@ func photosWhere(ctx context.Context, st *store.Store, where string, args []any,
 	byID := map[int64]int{}
 	var ids []any
 	for rows.Next() {
-		var p PersonPhoto
-		if err = rows.Scan(&p.id, &p.URI, &p.Taken, &p.City, &p.Lat, &p.Lon); err != nil {
+		p := PersonPhoto{Source: takeoutPhotoSource}
+		if err = rows.Scan(&p.ID, &p.URI, &p.Taken, &p.City, &p.Lat, &p.Lon); err != nil {
 			rows.Close()
 			return nil, 0, err
 		}
 		p.People = []PhotoPerson{}
-		byID[p.id] = len(out)
-		ids = append(ids, p.id)
+		byID[p.ID] = len(out)
+		ids = append(ids, p.ID)
 		out = append(out, p)
 	}
 	rows.Close()
@@ -307,7 +313,7 @@ func deviceMapPhotosAll(ctx context.Context, st *store.Store, personID int64, li
 	defer rows.Close()
 	var out []PersonPhoto
 	for rows.Next() {
-		p := PersonPhoto{People: []PhotoPerson{}}
+		p := PersonPhoto{Source: devicePhotoSource, People: []PhotoPerson{}}
 		if err = rows.Scan(&p.URI, &p.Taken, &p.City, &p.Lat, &p.Lon); err != nil {
 			return nil, err
 		}

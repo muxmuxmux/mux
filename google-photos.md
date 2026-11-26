@@ -773,9 +773,11 @@ them and crop avatars from them.
 - **On the profile**, in its Photos section, while the person has a Google Photos identity:
   **Photos with <name>**, a grid of the photos they are tagged in, newest first (at most 60, with
   **Show all** for the rest).
-  A photo on this phone shows as its thumbnail and opens in `most`'s own
-  [media viewer](views.md#media-viewer) (never an outside app), swiping through the strip's photos;
-  one that is not on the phone shows as a placeholder with its date and city.
+  Every tile opens in [the media viewer](views.md#media-viewer), including a card with no
+  thumbnail. A matched local photo or video opens its media when readable. A Takeout entry
+  without a local match opens its details and says that no matching file was found on the phone.
+  An unreadable match says the local file could not be opened. Swiping moves through the strip's
+  entries, including those that only have details.
 - In the rail, **Photos** appears after Graph while there are people with imported photos.
   It fills the hub beside the rail. It lists the people, including "Unnamed person #N", by photo
   count, most recent photo or name. Each row shows their picture, name, count, first and last
@@ -786,8 +788,9 @@ them and crop avatars from them.
 - **Photo timelines** group photos newest day first, with the day and place above each group and
   the other people tagged that day as small pictures. They appear both in the expanded **Photos**
   gallery and from **See all** on the contact profile or **Photos** in the merged person's chat.
-  A photo on the phone loads as a MediaStore thumbnail and opens full screen in the media viewer.
-  A photo without a local match shows its date, place and tagged people. Nothing is copied.
+  A photo on the phone loads as a MediaStore thumbnail. Each photo opens in the media viewer.
+  Details show the source, capture date, place and tagged people where known. Takeout provides
+  metadata, and the viewer reads the media only from the phone. Nothing is copied.
 - **On a Graph link** ("How they're connected"): a `photo` link says "12 photos together" and
   shows the photos both are tagged in, the same way.
 

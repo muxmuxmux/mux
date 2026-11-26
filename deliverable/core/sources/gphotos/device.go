@@ -173,7 +173,7 @@ func deviceMapPhotosWhere(ctx context.Context, st *store.Store, personID int64, 
 	defer rows.Close()
 	var out []PersonPhoto
 	for rows.Next() {
-		p := PersonPhoto{People: []PhotoPerson{}}
+		p := PersonPhoto{Source: devicePhotoSource, People: []PhotoPerson{}}
 		if err = rows.Scan(&p.URI, &p.Taken, &p.City, &p.Lat, &p.Lon); err != nil {
 			return nil, err
 		}
@@ -473,7 +473,7 @@ func suggest(ctx context.Context, st *store.Store, personID int64, limit int, lo
 	first := strings.SplitN(name, " ", 2)[0]
 	for rows.Next() {
 		var id int64
-		p := PersonPhoto{People: []PhotoPerson{}}
+		p := PersonPhoto{Source: devicePhotoSource, People: []PhotoPerson{}}
 		if err = rows.Scan(&id, &p.URI, &p.Taken, &p.City, &p.Lat, &p.Lon); err != nil {
 			return nil, err
 		}

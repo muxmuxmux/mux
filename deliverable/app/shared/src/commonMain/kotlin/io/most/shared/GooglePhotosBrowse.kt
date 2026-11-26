@@ -75,8 +75,6 @@ suspend fun Api.gphotosPeople(sort: String = ""): List<GPhotosPersonRow> =
 
 private val monthShort = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
-private fun dayLabel(ms: Long): String = localParts(ms).let { "${it.day} ${monthShort[it.month - 1]} ${it.year}" }
-
 private fun monthLabel(ms: Long): String = localParts(ms).let { "${monthShort[it.month - 1]} ${it.year}" }
 
 /** One day of a person's photos: "Vienna · 3 Aug 2026", its photos, and the others tagged that day. */
@@ -89,13 +87,15 @@ data class PhotoDay(val key: String, val label: String, val photos: List<GPhotos
 fun groupByDay(photos: List<GPhotosPersonPhoto>, personId: Long): List<PhotoDay> {
     val days = LinkedHashMap<String, MutableList<GPhotosPersonPhoto>>()
     for (p in photos) {
-        val d = localParts(p.taken)
-        days.getOrPut("${d.year}-${d.month}-${d.day}") { mutableListOf() }.add(p)
+        val date = p.taken.takeIf { it > 0 }?.let { localParts(it) }
+        val key = date?.let { "${it.year}-${it.month}-${it.day}" } ?: "undated"
+        days.getOrPut(key) { mutableListOf() }.add(p)
     }
     return days.map { (key, list) ->
         val place = list.map { it.city }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
         val others = list.flatMap { it.people }.filter { it.id != personId }.distinctBy { it.id }
-        PhotoDay(key, listOfNotNull(place, dayLabel(list.first().taken)).joinToString(" · "), list, others)
+        val label = listOfNotNull(place, photoCaptureDate(list.first().taken)).joinToString(" · ").ifBlank { "Date unknown" }
+        PhotoDay(key, label, list, others)
     }
 }
 
@@ -148,7 +148,7 @@ internal fun PhotosHubContent(api: Api, stats: GPhotosStats?, onOpenProfile: (Lo
     }
     val photos = gallery?.photos.orEmpty()
     val days = remember(photos, expandedId) { groupByDay(photos, expandedId) }
-    val viewable = remember(photos) { viewerPhotos(photos) }
+    val viewable = remember(photos) { viewerPhotos(photos, includeUnavailable = true) }
     val listState = rememberLazyListState()
 
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
@@ -261,7 +261,7 @@ fun GPhotosTimelineScreen(api: Api, personId: Long, name: String, onBack: () -> 
             Text("Loading…", modifier = Modifier.padding(padding).padding(16.dp))
             return@Scaffold
         }
-        val viewable = viewerPhotos(d.photos)
+        val viewable = remember(d.photos) { viewerPhotos(d.photos, includeUnavailable = true) }
         val days = groupByDay(d.photos, personId)
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
             items(days, key = { it.key }) { day -> PhotoGalleryDay(api, day, viewable, onOpenProfile) }
@@ -281,7 +281,8 @@ private fun PhotoGalleryDay(api: Api, day: PhotoDay, viewable: List<ViewerMedia>
         LazyRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             items(day.photos) { photo ->
                 TimelineTile(api, photo, onOpen = {
-                    MediaViewerState.openList(viewable, viewable.indexOfFirst { it.key == "gp:" + photo.uri })
+                    val index = viewable.indexOfFirst { it.photo == photo }
+                    if (index >= 0) MediaViewerState.openList(viewable, index)
                 })
             }
         }
@@ -293,21 +294,21 @@ private fun TimelineTile(
     api: Api, p: GPhotosPersonPhoto, modifier: Modifier = Modifier.size(104.dp), preview: Boolean = false,
     onOpen: (() -> Unit)? = null,
 ) {
-    val tile = modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-    if (p.uri.isNotBlank()) {
-        val img by produceState<ImageBitmap?>(null, p.uri, preview) {
-            value = avatarBitmap(api, "mxc://most.local/" + p.uri, if (preview) 192 else 288)
-        }
-        Box(if (onOpen != null) tile.clickable(onClick = onOpen) else tile) {
-            img?.let { Image(it, contentDescription = if (preview) null else photoCaption(p),
-                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-        }
-    } else {
-        val others = if (!preview && p.people.size > 1) "\n" + p.people.joinToString(", ") { it.name.substringBefore(' ') } else ""
-        Box(tile.padding(6.dp), contentAlignment = Alignment.Center) {
-            Text(photoCaption(p) + others, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
+    val base = modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+    val tile = if (onOpen != null) base.clickable(onClickLabel = "View photo details", onClick = onOpen) else base
+    val image by produceState<ImageBitmap?>(null, p.uri, preview) {
+        value = if (p.uri.isNotBlank()) avatarBitmap(api, "mxc://most.local/" + p.uri, if (preview) 192 else 288) else null
+    }
+    Box(tile, contentAlignment = Alignment.Center) {
+        val bitmap = image
+        if (bitmap != null) {
+            Image(bitmap, contentDescription = if (preview) null else photoCaption(p),
+                contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } else {
+            val others = if (!preview && p.people.size > 1) "\n" + p.people.joinToString(", ") { it.name.substringBefore(' ') } else ""
+            Text(photoCaption(p).ifBlank { "Photo details" } + others, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (preview) 3 else Int.MAX_VALUE,
-                overflow = TextOverflow.Ellipsis)
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(6.dp))
         }
     }
 }

@@ -564,6 +564,15 @@ func TestLocalAndAvatars(t *testing.T) {
 		list[1].URI != "content://media/1" || list[1].Tagged < 2 {
 		t.Errorf("%+v %v", list, err)
 	}
+	gallery, _, err := PersonPhotos(ctx, st, alice, 60)
+	if err != nil || len(gallery) == 0 {
+		t.Fatalf("person gallery %v", err)
+	}
+	for _, photo := range gallery {
+		if photo.ID == 0 || photo.Source != takeoutPhotoSource {
+			t.Error("person gallery must identify each indexed Takeout entry")
+		}
+	}
 }
 
 // fakeTakeout serves an archive that needs a cookie, honours Range, and cuts the first answer
