@@ -36,7 +36,7 @@ The API answers at least these queries:
   events per network and account (results, or limited, or error), and the UI cancels a search when
   its query changes. A separate request runs the explicit "Search <network> for …" tap. For hub
   search the same request also returns the one ranked list (see [views.md](views.md#hub-search)):
-  each result has its kind (person, chat or message), its score, its content type (message, media,
+  each result has its kind (person, chat or message), its score, its content type (message, photo, video,
   file, audio, location, link, event or call) and, for a person, the reason it matched. It takes
   content types to keep only messages of those types, which works with an empty query too, and the
   channel rail's filter (networks, accounts, labels, repositories, guilds, Drafts, Snoozed,
