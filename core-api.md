@@ -204,7 +204,9 @@ It also offers the actions the hub, person view and merge screens need:
   profile to the new-email send operation to recheck eligibility.
 - email actions (see [email.md](email.md#actions)): one action (delete, archive, move to Inbox,
   read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
-  item, and the labels of an email account
+  item, and the labels of an email account. The selected email's Report options identify when
+  the provider's Spam move also removes that email from Inbox. Confirming those effects
+  applies one move, with independent actions and outcomes handled separately.
 - Tracking (see [tracking.md](tracking.md#core-api)): its status and settings, a service's key,
   running the backfill again, a tracking chat's status card and a live refresh, and the
   `tracking.changed` event

@@ -156,9 +156,12 @@ selected actions and reports their outcomes separately.
   local message. **Report spam** moves a Gmail message to Spam. It requires the account's Spam
   mailbox and server support for IMAP UID MOVE. Outlook Junk is outside the popup's supported
   routes. IMAP and POP3 accounts keep their receive-only provider access.
-- Selecting both Archive and Report spam issues one move to Spam. The core verifies the exact
-  account and mailbox UID before changing it. A confirmed action is kept when another action
-  fails. An unconfirmed external action is shown separately so the user can check its outcome.
+- When Gmail's **Report spam** is selected, the available **Archive this email** option
+  becomes checked and disabled. Its description explains that moving to Spam removes the email
+  from Inbox. Clearing Spam restores the user's previous Archive choice. **Apply** issues one
+  move to Spam for these effects and runs any selected independent actions. The core verifies
+  the exact account and mailbox UID before changing it. A confirmed action is kept when another
+  action fails. An unconfirmed external action is shown so the user can check its outcome.
 
 ### Login
 

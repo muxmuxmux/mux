@@ -10,7 +10,7 @@ import (
 
 func TestReportOutlookArchiveKeepsTheLocalMessage(t *testing.T) {
 	ctx := context.Background()
-	h := newOutlookHarness(t, "", nil)
+	h := newOutlookHarness(t, "127.0.0.1:1", nil)
 	uid := h.f.Add(&gmailtest.Msg{Raw: mkMail("alice@example.com", outlookMe, "", "Picnic", "report@example.com", "", "Saturday?")})
 	h.run()
 	h.waitSync()
@@ -20,12 +20,12 @@ func TestReportOutlookArchiveKeepsTheLocalMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts := h.acc.ReportMailActions(it, p); !opts.Archive || opts.Spam {
+	if opts := h.acc.ReportMailActions(it, p); !opts.Archive || opts.Spam || opts.SpamIncludesArchive {
 		t.Fatalf("invalid Outlook report options: %+v", opts)
 	}
 	old := *p
 	old.UIDValidity++
-	if opts := h.acc.ReportMailActions(it, &old); opts.Archive || opts.Spam {
+	if opts := h.acc.ReportMailActions(it, &old); opts.Archive || opts.Spam || opts.SpamIncludesArchive {
 		t.Fatal("a changed mailbox validity still offered report moves")
 	}
 	applied, err := h.acc.ApplyReportMailAction(ctx, it, ActionArchive)

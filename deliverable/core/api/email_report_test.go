@@ -17,6 +17,12 @@ import (
 )
 
 func TestEmailReportUsesTheExactMessageAndOneSpamMove(t *testing.T) {
+	t.Run("report selection", func(t *testing.T) { verifyExactReportSpamMove(t, false) })
+	t.Run("client requests both actions", func(t *testing.T) { verifyExactReportSpamMove(t, true) })
+}
+
+func verifyExactReportSpamMove(t *testing.T, archiveExplicit bool) {
+	t.Helper()
 	const address, password = "alice@example.com", "example-app-password"
 	id := gmail.AccountID(address)
 	var posts atomic.Int32
@@ -46,7 +52,8 @@ func TestEmailReportUsesTheExactMessageAndOneSpamMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	acc := gmail.New(gmail.Options{AccountID: id, Address: address, Auth: gmail.AppPassword{Username: address, Password: password},
-		Store: c.Store, Blobs: c.blobs, Sink: (*sink)(c), Log: c.log, IMAPAddr: fake.Addr(), Plain: true})
+		Store: c.Store, Blobs: c.blobs, Sink: (*sink)(c), Log: c.log, IMAPAddr: fake.Addr(),
+		SMTPAddr: "127.0.0.1:1", Plain: true})
 	accountCtx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	c.mu.Lock()
@@ -91,13 +98,17 @@ func TestEmailReportUsesTheExactMessageAndOneSpamMove(t *testing.T) {
 	if err := json.Unmarshal(optionsRaw, &options); err != nil {
 		t.Fatal(err)
 	}
-	if !options.Archive || !options.Spam || !options.Mute || options.Unsubscribe == nil || options.Unsubscribe.Method != gmail.UnsubOneClick {
+	if !options.Archive || !options.Spam || !options.SpamIncludesArchive || !options.Mute ||
+		options.Unsubscribe == nil || options.Unsubscribe.Method != gmail.UnsubOneClick {
 		t.Fatal("trusted report options were unavailable")
 	}
 	if strings.Contains(string(optionsRaw), server.URL) {
 		t.Fatal("preview returned an unsubscribe URL")
 	}
-	p.Actions = []string{"unsubscribe", "mute", "archive", "spam"}
+	p.Actions = []string{"unsubscribe", "mute", "spam"}
+	if archiveExplicit {
+		p.Actions = append(p.Actions, "archive")
+	}
 	p.UnsubscribeMethod = gmail.UnsubOneClick
 	params, _ := json.Marshal(p)
 	if _, err := c.handleEmailReport("email.report.apply", params); err == nil || posts.Load() != 0 || len(fake.Moved()) != 0 {
@@ -115,12 +126,15 @@ func TestEmailReportUsesTheExactMessageAndOneSpamMove(t *testing.T) {
 	if err := json.Unmarshal(call(t, c, "email.report.apply", p), &applied); err != nil {
 		t.Fatal(err)
 	}
-	if posts.Load() != 1 || wrong.Load() || len(applied.Results) != 4 {
+	if posts.Load() != 1 || wrong.Load() || len(applied.Results) != len(p.Actions) {
 		t.Fatal("the selected unsubscribe or report outcomes did not match")
 	}
 	for _, result := range applied.Results {
 		if result.Status != "done" {
 			t.Fatalf("%s was not confirmed: %s", result.Action, result.Detail)
+		}
+		if result.Action == "archive" && (!archiveExplicit || result.Detail != "included in the move to Spam") {
+			t.Fatalf("archive outcome should only reflect the overlapping Spam move: %+v", result)
 		}
 	}
 	if moves := fake.Moved(); len(moves) != 1 || moves[0] != fmt.Sprintf("%d [Gmail]/Spam", uid) {

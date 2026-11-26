@@ -507,7 +507,7 @@ fun HubScreen(
         })
     }, floatingActionButton = {
         if (!selection.active && !photos && !calendar) FloatingActionButton(onClick = onNewConversation) {
-            Icon(Glyphs.Compose, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
+            Icon(Glyphs.Add, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
         }
     }) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {

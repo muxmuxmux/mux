@@ -13,8 +13,9 @@ import (
 
 // ReportArchive and ReportSpam change the selected message using its current source mailbox.
 type ReportMailActions struct {
-	Archive bool
-	Spam    bool
+	Archive             bool
+	Spam                bool
+	SpamIncludesArchive bool
 }
 
 var ErrReportMailUnconfirmed = errors.New("the mail server did not confirm the change")
@@ -32,7 +33,8 @@ func (a *Account) ReportMailActions(item *store.Item, payload *Payload) ReportMa
 	inInbox := slices.Contains(payload.Labels, inboxLabel)
 	switch a.opts.Provider.Network {
 	case Network:
-		return ReportMailActions{Archive: inInbox, Spam: !item.FromMe && boxes.junk != "" && boxes.move}
+		spam := !item.FromMe && boxes.junk != "" && boxes.move
+		return ReportMailActions{Archive: inInbox, Spam: spam, SpamIncludesArchive: spam && inInbox}
 	case OutlookProvider.Network:
 		return ReportMailActions{Archive: inInbox && boxes.archive != "" && boxes.move}
 	default:
