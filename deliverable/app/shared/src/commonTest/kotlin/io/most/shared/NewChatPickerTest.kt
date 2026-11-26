@@ -46,6 +46,18 @@ class NewChatPickerTest {
     }
 
     @Test
+    fun onePickerListKeepsSelectedRowsThroughSearchAndDeduplicatesMatches() {
+        val email = ChatPick(0, "Alice", email = "Alice+News@Example.com")
+        val selections = listOf(group, email)
+        assertEquals(
+            listOf(group, email, bob, alice),
+            visibleChatPicks(selections, listOf(bob, group, email.copy(email = email.email.lowercase()), bob, alice)),
+        )
+        assertEquals(selections, visibleChatPicks(selections, emptyList()))
+        assertEquals(listOf(email, alice), visibleChatPicks(listOf(email), listOf(alice)))
+    }
+
+    @Test
     fun typedEmailLookupOnlyReadsTheExactRecipientAndProfileOptions() = runTest {
         val calls = mutableListOf<Pair<String, JsonObject>>()
         val api = fakeApi(calls) {
@@ -76,24 +88,35 @@ class NewChatPickerTest {
     }
 
     @Test
-    fun preferredNetworkOnlyChangesSupportedPeopleAndLeavesExactGroupsAlone() {
+    fun preferredNetworkKeepsUsableFallbacksAndExplicitPersonOrGroupRoutes() {
         val telegram = BroadcastChannel(9, "telegram")
         val signal = BroadcastChannel(10, "signal")
-        val room = BroadcastChannel(11, "signal")
+        val room = BroadcastChannel(11, "whatsapp", kind = "group")
+        val anotherRoom = BroadcastChannel(12, "messenger", kind = "group")
         val a = recipient(alice, listOf(telegram, signal), default = 9)
         val b = recipient(bob, listOf(telegram), default = 9)
-        val g = recipient(group, listOf(telegram, room), default = 9)
+        val g = recipient(group, listOf(anotherRoom, room), default = 11)
         val other = alice.copy(id = 5, title = "Carol")
         val c = recipient(other, listOf(telegram), default = 9)
-        val previous = mapOf(alice.threadId to 9L, bob.threadId to 9L, group.threadId to 11L)
-        val result = preferredBlastRoutes(listOf(a, b, c, g), previous, "signal")
+        val audience = listOf(a, b, c, g)
+        val previous = mapOf(alice.threadId to 9L, bob.threadId to 9L, other.threadId to 999L)
+        val overrides = mapOf(alice.threadId to 9L, group.threadId to 11L)
+        val result = preferredBlastRoutes(audience, previous, "signal")
+        assertEquals(listOf("signal", "telegram"), preferredBlastNetworks(audience))
         assertEquals(10L, result[alice.threadId])
         assertEquals(9L, result[bob.threadId])
         assertNull(result[other.threadId])
-        assertEquals(11L, result[group.threadId])
-        assertNull(blastPickerRoute(g, emptyMap()))
-        assertEquals(room, blastPickerRoute(g, result))
-        assertEquals(telegram, blastPickerRoute(c, result))
+        assertNull(result[group.threadId])
+        assertEquals(telegram, blastPickerRoute(a, overrides, result))
+        assertEquals(signal, blastPickerRoute(a, overrides - alice.threadId, result))
+        assertEquals(telegram, blastPickerRoute(c, overrides, result))
+        assertNull(blastPickerRoute(g, emptyMap(), result))
+        assertEquals(room, blastPickerRoute(g, overrides, result))
+
+        val automatic = preferredBlastRoutes(audience, result, null)
+        assertTrue(automatic.isEmpty())
+        assertEquals(telegram, blastPickerRoute(a, emptyMap(), automatic))
+        assertEquals(room, blastPickerRoute(g, overrides, automatic))
     }
 
     @Test

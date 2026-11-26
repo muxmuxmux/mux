@@ -1,7 +1,6 @@
 package io.most.shared
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -19,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -32,7 +31,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -178,7 +176,26 @@ private fun ChatPicker(
         emailPending = false
     }
     val matchingGroups = groups.orEmpty().filter { it.title.contains(query.trim(), ignoreCase = true) }
+    val emailPick = email?.let { target ->
+        val network = accounts.firstOrNull { it.id == target.defaultAccountId }?.network
+        ChatPick(0, target.contactName.ifBlank { target.address }, email = target.address,
+            avatar = target.contactAvatar, networks = listOfNotNull(network))
+    }
+    val matches = buildList {
+        if (emailPick != null) add(emailPick)
+        for (person in people.orEmpty()) {
+            add(ChatPick(person.id, person.displayName.ifBlank { "Unknown" }, avatar = person.avatar, networks = person.networks))
+        }
+        for (group in matchingGroups) {
+            val id = group.groupId.takeIf { it > 0 } ?: group.conversationId
+            add(ChatPick(id, group.title.ifBlank { "Unnamed group" }, group = true,
+                avatar = group.avatar, networks = group.networks))
+        }
+    }
     val selected = picks.mapTo(HashSet()) { it.threadId }
+    val rows = visibleChatPicks(picks, matches)
+    val listState = rememberLazyListState()
+    LaunchedEffect(query) { listState.scrollToItem(0) }
 
     NewChatFrame("New conversation", onBack, action = "Next", actionEnabled = problem == null, onAction = onNext) {
         NewChatModes(mode, onMode, onInfo)
@@ -187,67 +204,36 @@ private fun ChatPicker(
             placeholder = { Text("Search people, groups, or email") },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         )
-        if (picks.isNotEmpty()) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (p in picks) {
-                    InputChip(
-                        selected = true, onClick = { onToggle(p) },
-                        label = { Text(p.title, maxLines = 1) },
-                        trailingIcon = { Icon(Glyphs.Close, contentDescription = "Remove ${p.title}", modifier = Modifier.size(16.dp)) },
-                    )
-                }
-            }
-        }
         problem?.let { reason ->
             Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 76.dp)) {
-            email?.let { target ->
-                val pick = ChatPick(0, target.address, email = target.address)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(bottom = 76.dp)) {
+            items(rows, key = { it.threadId }) { pick ->
                 val checked = pick.threadId in selected
-                val network = accounts.firstOrNull { it.id == target.defaultAccountId }?.network
-                item(key = pick.threadId) {
-                    SectionLabel("Email")
-                    val description = when {
-                        !target.canCompose -> NoEmailAccount
-                        target.contactName.isNotBlank() -> target.address
-                        else -> "New email"
-                    }
-                    ChatPickRow(
-                        api, target.contactName.ifBlank { target.address }, target.contactAvatar,
-                        listOfNotNull(network), checked, { onToggle(pick) },
-                        description = description, enabled = target.canCompose || checked,
-                    )
-                    HorizontalDivider(thickness = 0.5.dp)
+                val unavailableEmail = pick.threadId == emailPick?.threadId && email?.canCompose == false
+                val description = when {
+                    unavailableEmail -> NoEmailAccount
+                    pick.email.isNotBlank() -> pick.email.takeIf { it != pick.title } ?: "New email"
+                    pick.group -> "Group chat"
+                    else -> null
                 }
+                ChatPickRow(api, pick.title, pick.avatar, pick.networks, checked, { onToggle(pick) },
+                    description = description, enabled = !unavailableEmail || checked)
+                HorizontalDivider(thickness = 0.5.dp)
             }
             if (emailError) item { PickerReason("Couldn’t check email options.", error = true) }
             peopleError?.let { message -> item { PickerReason(message) } }
             groupsError?.let { message -> item { PickerReason(message) } }
-            if (email == null && !emailError && people.isNullOrEmpty() && matchingGroups.isEmpty()) {
+            if (matches.isEmpty() && !emailError) {
                 item {
                     when {
                         emailPending || people == null && peopleError == null || groups == null && groupsError == null -> PickerReason("Loading…")
-                        peopleError == null && groupsError == null -> PickerReason("No people or groups found.")
+                        peopleError == null && groupsError == null -> PickerReason(
+                            if (picks.isEmpty()) "No recipients found." else "No other recipients found.",
+                        )
                     }
                 }
-            }
-            if (!people.isNullOrEmpty()) item(key = "people") { SectionLabel("People") }
-            items(people.orEmpty(), key = { "p:${it.id}" }) { p ->
-                val pick = ChatPick(p.id, p.displayName.ifBlank { "Unknown" })
-                NewGroupContactRow(p, api, checked = pick.threadId in selected, onToggle = { onToggle(pick) })
-                HorizontalDivider(thickness = 0.5.dp)
-            }
-            if (matchingGroups.isNotEmpty()) item(key = "groups") { SectionLabel("Existing groups") }
-            items(matchingGroups, key = { it.id }) { group ->
-                val id = group.groupId.takeIf { it > 0 } ?: group.conversationId
-                val pick = ChatPick(id, group.title.ifBlank { "Unnamed group" }, group = true)
-                ChatPickRow(api, pick.title, group.avatar, group.networks, checked = pick.threadId in selected, onToggle = { onToggle(pick) })
-                HorizontalDivider(thickness = 0.5.dp)
             }
         }
     }
