@@ -1857,8 +1857,8 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
 - The top bar shows the sender and the friendly time, and has **Share**, **Save to gallery** (into the
   phone's Pictures, with no storage permission), **Open with** and **Forward…** (the message's
   forward picker; an email attachment has no Forward).
-- **Photos with a person** open in the full-screen viewer from a profile, an expanded Photos
-  gallery, or a shared-photo strip. It shows the source (Google Photos Takeout or the phone photo
+- **Photos with a person** open in the full-screen viewer from a profile, a **Photos with <name>**
+  timeline, or a shared-photo strip. It shows the source (Google Photos Takeout or the phone photo
   library), capture date, place, and tagged people when those details are known. The tagged people
   open their contact profiles. When there is no matching local file or a matched file cannot be
   opened, the viewer explains that and keeps the details available. Swiping includes those entries.

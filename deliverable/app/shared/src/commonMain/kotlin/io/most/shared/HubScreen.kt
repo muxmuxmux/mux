@@ -108,6 +108,7 @@ fun HubScreen(
     onSuggestions: () -> Unit = {},
     /** Opens Connect (views.md "Connect"): the top bar's Connect button. */
     onConnect: (() -> Unit)? = null,
+    onOpenPhotos: (Long, String) -> Unit,
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
@@ -492,7 +493,7 @@ fun HubScreen(
         Column(Modifier.fillMaxSize()) {
             BackgroundHealthCard()
             if (photos && !session.searching) photoHubState.SaveableStateProvider(PhotosChannel.key) {
-                PhotosHubContent(api, photoStats, onOpenPhotoProfile)
+                PhotosHubContent(api, photoStats, onOpenPhotoProfile, onOpenPhotos)
             } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                     HubSearchBar(session, focus, onExit = { exitSearch() })
