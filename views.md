@@ -2433,13 +2433,15 @@ symbolic links and excludes the shared gallery, external originals and remote ar
 the background, stops when the page closes, and can be refreshed. Show a warning when part of
 the scan could not be measured.
 
-On Android, map tiles and generated link-preview text have separate cache controls. Clearing
-either asks for confirmation. Each has an optional limit from 1 to 1024 MiB, persisted on the
+On Android, map tiles, generated link-preview text and downloaded link-preview images have
+separate cache controls. Clearing any of them asks for confirmation. Each has an optional limit
+from 1 to 1024 MiB, persisted on the
 device. The default preserves existing cache behaviour. Setting a limit trims the oldest files
-first and subsequent writes respect it. Link-preview text also has a **Store on disk** switch.
-With it off, preview text can still be fetched and displayed for the current view. Existing files
-can be cleared separately. Map tiles keep disk caching available for reuse. Link images, retained
-media, account data, models, logs and staged imports have usage rows without deletion controls.
+first and subsequent writes respect it. Both link-preview caches also have a **Store on disk**
+switch. With it off, the preview can still be fetched and displayed for the current view. Existing files
+can be cleared separately. Map tiles keep disk caching available for reuse. Retained media,
+notification thumbnails, account data, models, logs and staged imports have usage rows without
+deletion controls.
 
 Storage links to Graph settings, which is the authority for source switches and forgetting
 learned data. Graph links back to Storage. Graph's database files have a single size because
