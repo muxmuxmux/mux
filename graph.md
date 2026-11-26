@@ -933,11 +933,15 @@ picture, for fun and for seeing one's circles at a glance.
   level) stay at full strength with their names shown, their links are drawn highlighted and
   thicker, and everyone and everything else fades to about a fifth. A card at the bottom shows
   their picture, name, how many connections they have on the page, and **Open profile**; Back
-  from the profile returns to the page. Tapping the background clears the selection.
+  or closing the profile returns to the same Graph camera, selection and layout. The simulation
+  pauses while Graph is covered. Tapping the background clears the selection.
   At overview zoom, tapping a visible circle label selects that circle without moving the view.
   A label takes precedence over a person under it. Only the circle's currently shown people and
   links between them stay prominent. A bottom card shows the circle's name and how many of its
-  people are shown under the current filters and cap. A circle name can be inferred from several
+  people are shown under the current filters and cap. A horizontal row shows those people's
+  pictures or initials. Tapping one opens their profile, and closing it returns to the selected
+  circle. The card explains that circles are found from the strength and pattern of connections
+  between people. A circle name can be inferred from several
   sources, so the name alone does not provide a destination to open. Tap another label or person
   to switch selection, or tap the background or close the card to clear it.
 - **Floating controls**, bottom right, round translucent buttons like the [Map](#map)'s:

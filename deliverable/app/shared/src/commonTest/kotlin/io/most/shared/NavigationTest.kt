@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -80,6 +81,8 @@ class NavigationTest {
         assertEquals(listOf(hub, profile), composedEntries(listOf(hub, person, profile), null))
         assertEquals(listOf(hub, person, profile), composedEntries(listOf(hub, person, profile), NavTransition(person, profile, NavDirection.Push)))
         assertEquals(listOf(hub, person), composedEntries(listOf(hub, person), NavTransition(hub, person, NavDirection.Pop)))
+        assertEquals(listOf(hub, person, profile),
+            composedEntries(listOf(hub, profile), NavTransition(person, profile, NavDirection.Replace)))
     }
 
     @Test
@@ -151,6 +154,52 @@ class NavigationTest {
         assertNotSame(personBefore, personList)
         assertEquals(18, personList!!.firstVisibleItemIndex)
         assertEquals(4, personList!!.firstVisibleItemScrollOffset)
+    }
+
+    @Test
+    fun returningFromProfileRetainsTheExactGraphSimulationAndCamera() = runHeadless {
+        val stack = BackStack(Screen.Hub, Screen.GraphNetwork())
+        var shown by mutableStateOf(composedEntries(stack.entries, null))
+        var camera: ForceGraphController? = null
+        var layout: ForceSim? = null
+        setContent {
+            NavEntries(shown, rememberSaveableStateHolder()) { entry ->
+                if (entry.screen is Screen.GraphNetwork) {
+                    camera = remember { ForceGraphController() }
+                    layout = remember { ForceSim(listOf(ForceNode(7, "Alice")), emptyList()) }
+                }
+            }
+        }
+        val expectedCamera = checkNotNull(camera)
+        val expectedLayout = checkNotNull(layout)
+        expectedCamera.pan = Offset(32f, -14f)
+        expectedCamera.scale = 0.3f
+        repeat(8) { expectedLayout.tick() }
+        val x = expectedLayout.x.single()
+        val y = expectedLayout.y.single()
+        val alpha = expectedLayout.alpha
+
+        stack.push(Screen.Profile(7))
+        shown = composedEntries(stack.entries, null)
+        frame()
+        stack.pop()
+        shown = composedEntries(stack.entries, null)
+        frame()
+        assertSame(expectedCamera, camera)
+        assertSame(expectedLayout, layout)
+        assertEquals(Offset(32f, -14f), camera!!.pan)
+        assertEquals(0.3f, camera!!.scale)
+        assertEquals(x, layout!!.x.single())
+        assertEquals(y, layout!!.y.single())
+        assertEquals(alpha, layout!!.alpha)
+
+        stack.pop()
+        shown = composedEntries(stack.entries, null)
+        frame()
+        stack.push(Screen.GraphNetwork())
+        shown = composedEntries(stack.entries, null)
+        frame()
+        assertNotSame(expectedLayout, layout)
     }
 
     @Test
