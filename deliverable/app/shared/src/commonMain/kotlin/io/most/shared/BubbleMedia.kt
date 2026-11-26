@@ -1,9 +1,11 @@
 package io.most.shared
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
@@ -55,8 +57,9 @@ private fun blobPath(api: Api, item: Item): String? {
 }
 
 /** Pictures fill the bubble edge to edge; videos and GIFs show their first frame and open on tap. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun BubbleMedia(api: Api, item: Item, onError: (String) -> Unit = {}) {
+fun BubbleMedia(api: Api, item: Item, onLongClick: (() -> Unit)? = null, onError: (String) -> Unit = {}) {
     val path = blobPath(api, item)
     val open = rememberFileOpener(onError)
     val frame by produceState<ImageBitmap?>(null, path) {
@@ -67,14 +70,23 @@ fun BubbleMedia(api: Api, item: Item, onError: (String) -> Unit = {}) {
     // unread divider stays put). Very tall pictures are cropped at 260 by 360.
     val ratio = item.aspectRatio()?.coerceAtLeast(260f / 360f)
     val sized = if (ratio != null) Modifier.fillMaxWidth().aspectRatio(ratio) else null
-    Box(
-        // Pictures, stickers and GIFs open the media viewer; videos the system player (views.md).
-        Modifier.fillMaxWidth().clickable(enabled = path != null) {
+    // Pictures, stickers and GIFs open the media viewer; videos the system player (views.md).
+    val openMedia: () -> Unit = {
+        val local = path
+        if (local != null) {
             if (item.opensInViewer()) MediaViewerState.open(item)
-            else if (item.isVideo()) path?.let { open(it, item.mime().ifBlank { "video/mp4" }) }
+            else if (item.isVideo()) open(local, item.mime().ifBlank { "video/mp4" })
             // A Quick Share arrival opens in the app for its type (nearby-share.md).
-            else if (item.isArrival()) path?.let { open(it, item.mime().ifBlank { "image/*" }) }
-        },
+            else if (item.isArrival()) open(local, item.mime().ifBlank { "image/*" })
+        }
+    }
+    val touch = if (onLongClick == null) Modifier.clickable(enabled = path != null, onClick = openMedia)
+    else Modifier.combinedClickable(
+        onClickLabel = "Open photo".takeIf { path != null }, onClick = openMedia,
+        onLongClickLabel = "Message actions", onLongClick = onLongClick,
+    )
+    Box(
+        Modifier.fillMaxWidth().then(touch),
         contentAlignment = Alignment.Center,
     ) {
         if (img != null) {
