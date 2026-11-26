@@ -37,6 +37,24 @@ func (c *Core) personMapFocus(personID int64, photoLimit int) (*mapFocusResult, 
 	return out, nil
 }
 
+// mapPlacePhotos resolves the place again so stale or foreign place IDs cannot return media.
+func (c *Core) mapPlacePhotos(personID int64, placeID string) ([]gphotos.PersonPhoto, error) {
+	empty := []gphotos.PersonPhoto{}
+	if placeID == "" {
+		return empty, nil
+	}
+	_, places, err := c.graph.FocusMapPerson(c.ctx, personID)
+	if err != nil {
+		return nil, err
+	}
+	for _, place := range places {
+		if place.ID == placeID && !place.RedundantMarker && place.PhotoCity != "" {
+			return gphotos.PlaceEvidencePhotos(c.ctx, c.Store, personID, place.PhotoCity)
+		}
+	}
+	return empty, nil
+}
+
 type mapPersonMatch struct {
 	PersonID int64   `json:"person_id"`
 	Name     string  `json:"name"`

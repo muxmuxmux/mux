@@ -79,6 +79,13 @@ func MapFocusPhotos(ctx context.Context, st *store.Store, personID int64, limit 
 	return out, nil
 }
 
+// PlaceEvidencePhotos previews locally matched photos from the exact city group used by Graph.
+func PlaceEvidencePhotos(ctx context.Context, st *store.Store, personID int64, city string) ([]PersonPhoto, error) {
+	photos, _, err := photosWhere(ctx, st, `p.id IN (`+personPhotosQuery+`) AND p.city = ? AND p.local_uri <> ''`,
+		[]any{personID, city}, 4)
+	return photos, err
+}
+
 // MapPhotoPoint is a real rounded point from the on-device photo index.
 type MapPhotoPoint struct {
 	Lat, Lon float64

@@ -113,4 +113,14 @@ class PersonMapTest {
         assertEquals(listOf(MapPoint(12.0, 30.0), MapPoint(12.1, 30.1)), focus.points)
     }
 
+    @Test
+    fun specificPlaceRetainsTheHiddenParentsEvidence() {
+        val parent = PersonMapPlace("province", "Example Province", 12.0, 30.0, redundantMarker = true)
+        val city = PersonMapPlace("city", "Example City", 13.0, 31.0,
+            supportingEvidence = listOf(GraphEvidence("contacts", "Example Province · Phone contact card")))
+        val focus = PersonMapFocus(42, "Alice", places = listOf(parent, city))
+        assertEquals(listOf(city), focus.markerPlaces)
+        assertTrue(city.detail().description.contains("Example Province · Phone contact card"))
+    }
+
 }

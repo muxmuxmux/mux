@@ -183,9 +183,13 @@ func photoCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locati
 			ev := ""
 			if len(f.Sources) > 0 {
 				ev = strings.TrimPrefix(f.Sources[0].Label, "Inferred: ")
-				ev = strings.ToUpper(ev[:1]) + ev[1:]
+				if ev != "" {
+					ev = strings.ToUpper(ev[:1]) + ev[1:]
+				}
 			}
-			out = append(out, LocationCandidate{PersonID: p.ID, Source: SourceGPhotos, Kind: kind, Place: cityPlace(pl),
+			place := cityPlace(pl)
+			place.photoCity = f.Text
+			out = append(out, LocationCandidate{PersonID: p.ID, Source: SourceGPhotos, Kind: kind, Place: place,
 				Precision: PrecisionCity, Certainty: cert, Evidence: ev})
 			break
 		}
@@ -204,7 +208,9 @@ func photoCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locati
 		if area.months > 1 {
 			months = fmt.Sprintf("%d months", area.months)
 		}
-		out = append(out, LocationCandidate{PersonID: p.ID, Source: SourceGPhotos, Kind: LocPhotoArea, Place: cityPlace(pl),
+		place := cityPlace(pl)
+		place.photoCity = area.city
+		out = append(out, LocationCandidate{PersonID: p.ID, Source: SourceGPhotos, Kind: LocPhotoArea, Place: place,
 			Precision: PrecisionCity, Certainty: min(certPhotoAreaMax, certPhotoArea+certPhotoAreaStep*float64(area.months-1)),
 			Evidence: fmt.Sprintf("Most photos with you are in %s: %s across %s", pl.Name, days, months)})
 	}

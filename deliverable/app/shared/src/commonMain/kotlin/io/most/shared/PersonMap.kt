@@ -1,7 +1,9 @@
 package io.most.shared
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
@@ -57,6 +61,8 @@ internal data class PersonMapPlace(
     val tier: String = "", val source: String = "", val evidence: String = "",
     val coarseLat: Double? = null, val coarseLon: Double? = null,
     val redundantMarker: Boolean = false,
+    val supportingEvidence: List<GraphEvidence> = emptyList(),
+    val hasPhotoEvidence: Boolean = false,
 )
 
 @Serializable
@@ -177,7 +183,8 @@ internal fun PersonMapPlace.detail(): MapLocationDetail {
     val title = label.ifBlank { city.ifBlank { "$lat, $lon" } }
     val level = if (approximate) "Approximate ${precision.ifBlank { "location" }}" else "Exact address"
     val provenance = evidence.ifBlank { source.replace('_', ' ').replaceFirstChar { it.uppercase() } }
-    val notes = listOf(if (primary) "Home" else "Other place", level, tier.replaceFirstChar { it.uppercase() }, provenance)
+    val notes = listOf(if (primary) "Home" else "Other place", level, tier.replaceFirstChar { it.uppercase() }, provenance) +
+        supportingEvidence.map { it.label }
     return MapLocationDetail(title, notes.filter { it.isNotBlank() }.distinct().joinToString(" · "),
         MapsTarget(lat, lon, label = if (approximate) city else title, approximate = approximate))
 }
@@ -320,7 +327,7 @@ internal sealed interface MapCardSelection {
 @Composable
 internal fun PersonMapCard(
     api: Api, person: MapPersonCard?, focus: PersonMapFocus?, fallback: MapPersonCard?, selection: MapCardSelection?,
-    bodyHeight: Dp,
+    bodyHeight: Dp, evidenceRevision: Int,
     onProfile: () -> Unit, onPhotos: () -> Unit, onSelectPlace: (PersonMapPlace) -> Unit,
     onClose: () -> Unit, onExternal: (MapsTarget) -> Unit, modifier: Modifier = Modifier,
 ) {
@@ -347,9 +354,13 @@ internal fun PersonMapCard(
             }
             Column(if (person == null) Modifier else Modifier.height(bodyHeight)) {
                 when (selection) {
-                    is MapCardSelection.Place -> focus?.places?.firstOrNull { it.id == selection.id }?.detail()?.let { detail ->
+                    is MapCardSelection.Place -> focus?.markerPlaces?.firstOrNull { it.id == selection.id }?.let { place ->
+                        val detail = place.detail()
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             MapLocationRow(detail, expanded = true) { onExternal(detail.target) }
+                            if (place.hasPhotoEvidence) androidx.compose.runtime.key(focus.personId, place.id, evidenceRevision) {
+                                PlacePhotoEvidence(api, focus.personId, place.id)
+                            }
                         }
                     }
                     is MapCardSelection.Location -> MapLocationRow(selection.detail) { onExternal(selection.detail.target) }
@@ -370,7 +381,7 @@ internal fun PersonMapCard(
                         }
                     }
                     null -> if (person != null) {
-                        val places = focus?.places.orEmpty()
+                        val places = focus?.markerPlaces.orEmpty()
                         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                             if (fallback?.live == true || places.isEmpty()) {
                                 selectedMapLocation(null, null, null, fallback)?.let { detail ->
@@ -391,7 +402,7 @@ internal fun PersonMapCard(
                                 .padding(vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                                 for (photo in thumbnails) {
-                                    Avatar(photo.city, "", "mxc://most.local/${photo.uri}", api, size = 28)
+                                    MapPhotoThumbnail(api, photo, size = 36.dp)
                                 }
                                 Text("Photos with ${person.name.substringBefore(' ')}", style = MaterialTheme.typography.bodySmall,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -400,6 +411,42 @@ internal fun PersonMapCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MapPhotoThumbnail(api: Api, photo: GPhotosPersonPhoto, size: Dp, modifier: Modifier = Modifier) {
+    val thumbnail by androidx.compose.runtime.key(api, photo.uri) {
+        produceState<ImageBitmap?>(null) { value = avatarBitmap(api, "mxc://most.local/${photo.uri}", 144) }
+    }
+    Box(modifier.size(size).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center) {
+        val image = thumbnail
+        if (image != null) Image(image, photoCaption(photo), Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        else Icon(Glyphs.Gallery, photoCaption(photo), Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun PlacePhotoEvidence(api: Api, personId: Long, placeId: String) {
+    val photos by produceState(emptyList<GPhotosPersonPhoto>(), api, personId, placeId) {
+        try {
+            value = api.client.request<GPhotosPersonPhotos>("graph.map.place_photos", buildJsonObject {
+                put("person_id", personId)
+                put("place_id", placeId)
+            }).photos.filter { it.uri.isNotBlank() }.distinctBy { it.uri }
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+        }
+    }
+    if (photos.isEmpty()) return
+    val viewer = remember(photos) { viewerPhotos(photos) }
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for ((index, photo) in photos.withIndex()) {
+            MapPhotoThumbnail(api, photo, size = 48.dp,
+                modifier = Modifier.clickable(onClickLabel = "View supporting photo") { MediaViewerState.openList(viewer, index) })
         }
     }
 }
