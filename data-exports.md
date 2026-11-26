@@ -9,7 +9,9 @@ marking an otherwise working chat account as needing attention.
 ## File imports
 
 **LinkedIn Import** reads the provider's ZIP or an extracted `Connections.csv`. It keeps the first
-and last name, profile URL, shared email address, company, position and connection date.
+and last name, profile URL and connection date. Older archives can also include a shared email
+address, company and position. LinkedIn says it will omit those three fields starting December 20,
+2026. [Download your data](https://www.linkedin.com/help/linkedin/answer/a1339364)
 
 **Messenger Import** reads Facebook's JSON export ZIP or the extracted friends JSON. It keeps the
 names and friendship dates. Friends that share a name are kept apart. A current friend can link to
@@ -36,8 +38,13 @@ verify a step, the WebView switches to manual guidance. For Meta, the import can
 account session if accepted by the provider. An import keeps its encrypted sign-in until its
 schedule ends, with **Sign out** available. The default schedule is every three months.
 
-Google Photos Takeout uses the shared guided flow first. Facebook, Instagram and LinkedIn
-continue to use their existing supported import entry points until their guided recipes are verified. Those recipes may retain message counts
+Google Photos Takeout uses the shared guided flow first. LinkedIn Import links to LinkedIn’s Data
+Privacy settings for a manual request in a desktop browser. The user selects Connections if offered,
+or chooses whether to request the larger archive, downloads it from LinkedIn’s ready email, and
+returns to Choose file. Messenger Import links to Facebook Accounts Center for a manual request
+for the matching Facebook profile. The user chooses a device export in JSON and selects the
+friends category if available, then imports the downloaded ZIP or friends JSON. Instagram keeps
+its existing import entry point until its guided recipe is verified. Those recipes may retain message counts
 and first and last message dates without bodies, the user's employers and schools for shared
 history, and a count of followers they do not follow back. See the
 [network catalogue](plan/networks-catalogue.md) for export potential when adding a network.
