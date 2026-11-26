@@ -774,43 +774,35 @@ The user acts on many hub rows at once.
 
 ### New conversation
 
-A floating action button on the hub opens the **New conversation** screen. It combines search with
-starting chats. Nothing is resolved, created or sent until the user explicitly taps the action that
-does it.
+The hub's compose button opens one searchable picker for people and existing group chats. Tap a
+row or its checkmark to select it. The picker keeps the selection through search and shows removable
+chips. It opens without a selection, and the compact **Next** button floats at the bottom right.
 
-- A search field at the top searches contacts (persons, including people known only from a network's
-  directory, and live network results), groups (group threads) and messages, grouped as in
-  [Search](#search). With an empty query, the screen lists the user's contacts by recent activity,
-  then their groups, and a **Browse all people** row opens the [People directory](#people-directory).
-- Tapping a group opens its channel view. Tapping a message opens its conversation.
-- Tapping a contact with no way to write to them (no chat, no email address and no network a chat
-  can be started on, such as a person known only from Google Photos) opens their
-  [contact profile](#contact-profile) instead (see [Opening a person](#opening-a-person)).
-- Tapping any other contact shows the networks the contact can be reached on, one row per network
-  with the contact's handle there:
-  - a network that already has a 1:1 chat with the contact offers **Open**, which opens it;
-  - a network where the contact has an identity, the user has a logged-in account, and the connector
-    can start chats offers **Start chat**, labelled "no conversation yet" with how the identity is
-    known ("In your LinkedIn connections"). Tapping it starts the 1:1 through the connector (see
-    [chat-networks.md](chat-networks.md#starting-chats-and-groups)) and opens it. Every logged-in
-    account on the network is considered, not only the first: with several accounts that can start
-    the chat, there is one row per account, named by the account ("Telegram · alice_ex…"), the
-    accounts that already know the contact first, so the user picks which account writes;
-  - a network that cannot start a chat is shown disabled, with a one-line reason, for example "Not
-    logged in to Telegram" or "Messenger can't start new chats from most".
-- Creating a group starts from a prominent **New group** row, with a group icon, at the top of the
-  list. Right below it, a **New broadcast** row, with a megaphone icon, opens the new
-  [saved Blast](outbound.md#saved-blast-groups) picker, with people and existing groups. Long-pressing
-  a contact, or tapping the checkbox next to it, also switches straight into
-  selection with that contact selected.
-  - Selected contacts show as removable chips at the top.
-  - **Next** leads to the second step: the network and an optional name.
-  - Only networks on which every selected contact has an identity, the user has a logged-in account,
-    and the connector can create groups are offered. Each other network is listed disabled with why,
-    for example "Sofia isn't on Telegram", "Not logged in to Telegram", "Messenger groups need at
-    least 2 other people" or "Telegram groups need a name".
-  - Tapping **Create group** creates the group through the connector and opens its channel view.
-    Nothing is created before that tap.
+- The mode choices at the top are **New group**, **New broadcast**, and **New conversation**. The
+  info button describes the difference between a shared group chat and the private deliveries of a
+  Blast. Without an explicit choice, one person selects Conversation, and two or more people or an
+  existing group selects Group. An explicit mode stays selected as the audience changes. The picker
+  states any selection problem and leaves **Next** disabled until the selection fits that mode.
+- **Conversation** takes one person. The next step lists the person's verified existing 1:1 chats and
+  the account-specific choices for starting a chat. Each available row can open the chat or start it
+  explicitly. Disabled routes state why. The person's contact profile is available when there is no
+  way to reach them.
+- **Group** takes two or more people, or copies the members of a selected existing group. It
+  deduplicates known members across people and copied groups. An incomplete group membership blocks
+  creation until the user changes the selection. The next step lists available network accounts
+  first, **Create a Blast** after them, and unavailable routes dimmed with their reasons. When no
+  account can create the group, **Create a Blast** is the first option. Switching to Blast keeps
+  the selection and opens routing, where the user can review it before creating anything.
+- **Blast** takes a person or group audience. In routing, the preferred network choices come from all
+  selected people's eligible existing chats. Choosing one uses it for the people it can reach and
+  retains the others' choices. The collapsed **Per person** section reveals each person's selected
+  and default route and opens their account-specific overrides when tapped. A selected existing
+  group goes to one exact existing group chat. The preferred network leaves that group route alone.
+- Group and Blast names start blank with a short suggested name as the placeholder. The user can
+  type another name or accept the suggestion by leaving the field blank. The compact creation
+  action floats at the bottom right. A group is created only when the user taps **Create group**.
+  **Create Blast** saves the audience locally and opens its composer. Only the review's **Send**
+  starts deliveries.
 
 ### Pinning
 

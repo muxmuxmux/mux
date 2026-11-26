@@ -1,7 +1,6 @@
 package io.most.shared
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,10 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -24,20 +20,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.launch
 
 internal fun insertBlastText(draft: TextFieldValue, insert: String): TextFieldValue {
     val start = draft.selection.min
@@ -50,54 +41,26 @@ internal fun insertBlastText(draft: TextFieldValue, insert: String): TextFieldVa
 
 @Composable
 internal fun BlastComposer(
-    api: Api,
     draft: TextFieldValue,
     onDraft: (TextFieldValue) -> Unit,
-    templates: List<BlastTemplate>,
-    onTemplates: (List<BlastTemplate>) -> Unit,
     availableTokens: List<String>,
+    example: BlastExample?,
     previewing: Boolean,
     onPreview: () -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    var naming by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-
     Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
-        Box {
-            Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                TextButton(onClick = { expanded = true }, enabled = !previewing) { Text("Templates") }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            for ((token, label) in inlineBlastTokens) {
+                TextButton(
+                    onClick = { onDraft(insertBlastText(draft, "{$token}")) },
+                    enabled = !previewing && token in availableTokens,
+                ) { Text(label) }
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                for (template in templates) {
-                    DropdownMenuItem(text = { Text(template.name) }, onClick = {
-                        expanded = false
-                        onDraft(insertBlastText(draft, template.body))
-                    })
-                }
-                val tokens = availableTokens.mapNotNull { token -> blastTokenLabel(token)?.let { label -> token to label } }
-                if (templates.isNotEmpty() && tokens.isNotEmpty()) HorizontalDivider()
-                for ((token, label) in tokens) {
-                    DropdownMenuItem(text = { Text("Insert $label") }, onClick = {
-                        expanded = false
-                        onDraft(insertBlastText(draft, "{$token}"))
-                    })
-                }
-                if (templates.isNotEmpty() || tokens.isNotEmpty()) HorizontalDivider()
-                DropdownMenuItem(
-                    text = { Text("Save draft as template") },
-                    enabled = draft.text.isNotBlank(),
-                    onClick = {
-                        expanded = false
-                        name = ""
-                        error = null
-                        naming = true
-                    },
-                )
-            }
+        }
+        example?.let {
+            Text("Example · ${it.name}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(it.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp, bottom = 4.dp))
         }
         Row(
             Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -118,38 +81,6 @@ internal fun BlastComposer(
                 Text(if (previewing) "Loading…" else "Preview")
             }
         }
-    }
-
-    if (naming) {
-        AlertDialog(
-            onDismissRequest = { if (!saving) naming = false },
-            title = { Text("Save template") },
-            text = {
-                Column {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, enabled = !saving,
-                        label = { Text("Name") })
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = !saving && name.isNotBlank(), onClick = {
-                    saving = true
-                    scope.launch {
-                        try {
-                            val saved = api.saveBlastTemplate(name.trim(), draft.text)
-                            onTemplates((templates.filter { it.id != saved.id } + saved).sortedBy { it.name.lowercase() })
-                            naming = false
-                        } catch (e: Exception) {
-                            e.rethrowCancellation()
-                            error = e.message
-                        } finally {
-                            saving = false
-                        }
-                    }
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(enabled = !saving, onClick = { naming = false }) { Text("Back") } },
-        )
     }
 }
 

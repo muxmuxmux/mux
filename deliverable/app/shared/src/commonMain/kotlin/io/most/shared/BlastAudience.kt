@@ -252,7 +252,7 @@ fun BlastAudienceScreen(api: Api, blastId: Long?, onBack: () -> Unit, onSaved: (
                                 if (id in picked) picked -= id
                                 else picked += id to PickedBlastMember(BlastMember(id), person.displayName.ifBlank { "Unknown" })
                             }
-                            NewGroupContactRow(person, api, checked = id in picked, onClick = toggle, onSelect = toggle)
+                            NewGroupContactRow(person, api, checked = id in picked, onToggle = toggle)
                             HorizontalDivider(thickness = 0.5.dp)
                         }
                     }

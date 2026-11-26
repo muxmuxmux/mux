@@ -60,9 +60,6 @@ data class BlastEntry(
     }
 }
 
-@Serializable
-data class BlastTemplate(val id: Long, val name: String, val body: String)
-
 /** The small quote context needed to open the original conversation ready for an explicit reply. */
 @Serializable
 data class BlastReply(
@@ -120,20 +117,23 @@ suspend fun Api.readBlast(id: Long) {
     client.call("blast.read", buildJsonObject { put("id", id) })
 }
 
-suspend fun Api.blastTemplates(): List<BlastTemplate> = client.request("blast.templates")
+@Serializable
+internal data class BlastPersonalization(
+    val availableTokens: List<String> = emptyList(),
+    val example: BlastExample? = null,
+)
 
-suspend fun Api.saveBlastTemplate(name: String, body: String): BlastTemplate =
-    client.request("blast.template_save", buildJsonObject { put("name", name); put("body", body) })
+@Serializable
+internal data class BlastExample(val name: String, val text: String)
 
-internal fun blastTokenLabel(token: String): String? = when (token) {
-    "recipient_name" -> "Recipient name"
-    "greeting_name" -> "Greeting name"
-    "group_name" -> "Group name"
-    "network_name" -> "Network name"
-    "recipient_phone" -> "Recipient phone"
-    "recipient_email" -> "Recipient email"
-    else -> null
-}
+internal suspend fun Api.blastPersonalization(id: Long, body: String): BlastPersonalization =
+    client.request("blast.preview", buildJsonObject {
+        put("id", id)
+        put("body", body)
+        put("example_only", true)
+    })
+
+internal val inlineBlastTokens = listOf("greeting_name" to "Greeting", "recipient_name" to "Recipient", "network_name" to "Network")
 
 internal fun blastReviewCanSend(review: BlastPreview): Boolean =
     review.canSend && review.reviewId.isNotBlank() && review.recipients.isNotEmpty() &&

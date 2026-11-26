@@ -10,8 +10,8 @@ mandatory; no feature overrides them.
 
 ### Saved Blast groups
 
-- **New broadcast** uses the New Group picker with **People** and **Existing groups**. Save a
-  name and audience to create a local Blast. A Blast appears in the hub with the group layout and
+- **New broadcast** uses the [unified picker](views.md#new-conversation) for people and existing
+  groups. Save its audience and suggested or custom name to create a local Blast. A Blast appears in the hub with the group layout and
   a Blast mark. Its group-style header opens the editable audience. Saving or editing the audience
   leaves the network chats alone. Earlier one-off broadcasts remain in Broadcast history.
 - At each send, a person gets a separate message in one existing 1:1 chat even when several people
@@ -27,14 +27,11 @@ mandatory; no feature overrides them.
   restarts and distinguish pending/accepted work from the network acknowledging the send.
   Delivery and reading appear for a route only with the network's own receipt. Failed destinations
   can be explicitly retried. An uncertain outcome offers the source conversation to check first.
-- The composer has a floating **Templates** picker. Choosing a template inserts text in the draft.
-  **Preview** shows its expansion for every destination. Recipient name, phone and email values
-  belong to 1:1 destinations and require one reliable value for every selected person. The exact
-  reviewed transport address may supply its own value. Ambiguous or missing values block the
-  token until resolved. **Greeting name** can say “everyone” in a group, **Group name** uses the
-  existing room's title, and **Network name** uses the selected route's name. Preview discloses
-  the use of phone or email values on other networks. Group previews contain no person-specific
-  values.
+- The composer offers **Greeting**, **Recipient**, and **Network** buttons that insert the
+  corresponding fields in the draft. Each button is available when the field can be resolved
+  for every selected destination. A group greeting can use “everyone”. A group preview carries
+  no person-specific value. The draft shows one read-only example rendered for an actual selected
+  destination. **Preview** still displays the complete resolved messages for all destinations.
 
 ### Blast replies
 
