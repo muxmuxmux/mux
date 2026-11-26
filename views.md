@@ -1493,10 +1493,14 @@ tapping the title collapses or expands it, and a collapsed section stays collaps
 while the app runs. A section with nothing to show is not there at all.
 
 1. **Connections**: the connections graph (see [graph.md](graph.md#connections)), directly after
-   the header actions.
-2. **About**: Graph's facts, including inferred ones with **Accept** and **Not right**, then **Life
+   the header actions. **Open Graph** at the lower right opens the main Graph focused on this
+   person.
+2. **Map**: a still preview of the person's known locations and linked geotagged photos. It
+   centers a single point and fits multiple points. **Open Map** opens the interactive Map focused
+   on this person. Opening the profile reads only cached map tiles and the local location data.
+3. **About**: Graph's facts, including inferred ones with **Accept** and **Not right**, then **Life
    events** and **Keep in touch** (see [graph.md](graph.md#on-the-profile)).
-3. **Channels and identities**:
+4. **Channels and identities**:
    - one compact row per identity: the network glyph, the display name, and the handle (a phone
      number, an email address, or the network's user name or ID) with why it belongs to the person
      and how it is known in small type. Identities on one network that share a phone number are one
@@ -1519,13 +1523,13 @@ while the app runs. A section with nothing to show is not there at all.
      emails · 92 % sure" (or "· linked"); a phone or email has **Link** and **Not right** (only
      **Not right** once linked), other fields **Correct** and **Not right**, and a confirmed one
      **Undo**. Not on the user's own profile.
-4. **Photos**: the strip of photos with the person (see
+5. **Photos**: the strip of photos with the person (see
    [google-photos.md](google-photos.md#photos-with-a-person)).
-5. **Places**: the places together, each with **On the map** and **Directions** (see
+6. **Places**: the places together, each with **On the map** and **Directions** (see
    [graph.md](graph.md#from-google-photos) and [graph.md](graph.md#directions)). The address row
    in About has **Directions** too; the Lives in row's says "Approximate" unless it is a card
    address (see [graph.md](graph.md#where-people-live)).
-6. **Recent**: the person's three newest items across their channels, each with its network glyph,
+7. **Recent**: the person's three newest items across their channels, each with its network glyph,
    "You: " for the user's own, one line of text and its time. Tapping one opens the person view.
    **All activity** opens [All activity](#all-activity).
 

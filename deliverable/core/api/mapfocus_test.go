@@ -44,7 +44,8 @@ func TestMapPeopleSearchFindsPhotoOnlyPersonByLinkedAlias(t *testing.T) {
 		}
 		return result.People
 	}
-	if matches := search(); len(matches) != 1 || matches[0].PersonID != personID || matches[0].Place != "" {
+	if matches := search(); len(matches) != 1 || matches[0].PersonID != personID || matches[0].Place != "" ||
+		!matches[0].Photo || matches[0].Lat != 40.0 || matches[0].Lon != -15.0 {
 		t.Fatalf("a photo-only alias should resolve to the canonical person: %+v", matches)
 	}
 	var focus mapFocusResult

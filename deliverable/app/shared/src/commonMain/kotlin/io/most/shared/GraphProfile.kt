@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -260,13 +259,10 @@ fun GraphLifeEvents(api: Api, personId: Long, onOpenConversation: (Long, String)
  * they are connected, with Open profile to walk on.
  */
 @Composable
-fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String, onOpenProfile: (Long) -> Unit) {
+fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String, onOpenProfile: (Long) -> Unit, onOpenGraph: () -> Unit) {
     val on = LocalGraph.current?.state == "on"
     var links by remember(personId) { mutableStateOf<List<GraphConnection>>(emptyList()) }
-    var everyone by remember(personId) { mutableStateOf<List<GraphConnection>?>(null) }
     var picked by remember { mutableStateOf<GraphConnection?>(null) }
-    var seeAll by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     LaunchedEffect(api, personId, on) {
         if (!on) {
             links = emptyList()
@@ -276,16 +272,12 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
         api.client.events.collect { event ->
             if (event.type() == "discovery.changed") {
                 links = runCatching { api.graphAllConnections(personId, 14) }.getOrDefault(links)
-                if (seeAll || picked != null) {
-                    everyone = runCatching { api.graphAllConnections(personId, -1) }.getOrDefault(everyone ?: links)
-                    picked = everyone?.firstOrNull { it.person.id == picked?.person?.id }
-                }
+                val selectedId = picked?.person?.id
+                picked = links.firstOrNull { it.person.id == selectedId }
             }
         }
     }
-    if (links.isEmpty()) return
-    val density = LocalDensity.current
-    val line = MaterialTheme.colorScheme.primary
+    if (!on) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         if (LocalShowSectionTitle.current) Text("Connections", style = MaterialTheme.typography.titleSmall)
         // The same live picture as the Graph page: the person pinned in the middle, their links
@@ -296,14 +288,11 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
                 links.map { ForceNode(it.person.id, it.person.name, it.person.avatar, group = 1, weight = (it.weight / maxW).toFloat()) }
         }
         val forceLinks = remember(links, personId) { links.map { ForceLink(personId, it.person.id, it.weight.toFloat()) } }
-        ForceGraphView(api, forceNodes, forceLinks, Modifier.fillMaxWidth().height(300.dp), pinnedId = personId,
+        if (links.isNotEmpty()) ForceGraphView(api, forceNodes, forceLinks, Modifier.fillMaxWidth().height(300.dp), pinnedId = personId,
             pannable = false) { tapped ->
             links.firstOrNull { it.person.id == tapped.id }?.let { picked = it }
         }
-        TextButton(onClick = {
-            seeAll = true
-            scope.launch { everyone = runCatching { api.graphAllConnections(personId, -1) }.getOrDefault(links) }
-        }) { Text("See all") }
+        TextButton(modifier = Modifier.align(Alignment.End), onClick = onOpenGraph) { Text("Open Graph") }
     }
     picked?.let { l ->
         AlertDialog(onDismissRequest = { picked = null },
@@ -323,24 +312,5 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
             confirmButton = { TextButton(onClick = { picked = null; onOpenProfile(l.person.id) }) { Text("Open profile") } },
             dismissButton = { TextButton(onClick = { picked = null }) { Text("Close") } })
     }
-    if (seeAll) {
-        AlertDialog(onDismissRequest = { seeAll = false },
-            title = { Text("All connections") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    for (l in everyone ?: links) {
-                        Row(Modifier.fillMaxWidth().clickable { seeAll = false; picked = l }.padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(l.person.name, "", l.person.avatar, api, size = 32)
-                            Spacer(Modifier.width(8.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(l.person.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(l.line, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { seeAll = false }) { Text("Close") } })
-    }
+
 }

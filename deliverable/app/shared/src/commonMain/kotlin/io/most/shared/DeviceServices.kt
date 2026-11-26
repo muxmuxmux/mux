@@ -26,6 +26,9 @@ interface DeviceServices {
     /** One OpenStreetMap raster tile, from the device cache or the tile server; null when unavailable. */
     suspend fun mapTile(z: Int, x: Int, y: Int): ImageBitmap?
 
+    /** A tile already on the device. Static contact previews must not fetch tiles. */
+    suspend fun cachedMapTile(z: Int, x: Int, y: Int): ImageBitmap? = null
+
     /** Places matching an address: the device Geocoder, then Nominatim. */
     suspend fun searchPlaces(query: String): List<Place>
 

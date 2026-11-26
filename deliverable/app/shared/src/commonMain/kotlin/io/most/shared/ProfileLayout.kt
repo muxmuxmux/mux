@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 /** The profile's sections, in the order they show (views.md "Sections"). */
 enum class ProfileSection(val title: String) {
     Connections("Connections"),
+    Map("Map"),
     About("About"),
     Channels("Channels and identities"),
     Photos("Photos"),
@@ -53,6 +54,7 @@ data class ProfileContent(
     val aboutFacts: Int = 0,
     val places: Int = 0,
     val googlePhotos: Boolean = false,
+    val hasMap: Boolean = false,
 )
 
 /**
@@ -68,6 +70,7 @@ fun profileSections(c: ProfileContent): List<ProfileSection> = ProfileSection.en
         ProfileSection.Photos -> c.googlePhotos && !c.isSelf
         ProfileSection.Places -> c.places > 0
         ProfileSection.Connections -> c.graphOn && !c.isSelf
+        ProfileSection.Map -> c.graphOn && !c.isSelf && c.hasMap
     }
 }
 

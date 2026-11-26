@@ -447,7 +447,9 @@ A small interactive graph of the person's links (see [Connections](#connections-
 - Tapping someone in the graph opens **How they're connected**: every piece of evidence (shared
   groups, emails together, meetings, the employer, an introduction), and **Open profile**, which
   opens that person's profile with their own graph, so the user can walk from person to person.
-- **See all** lists every link, strongest first, with the same line and sheet.
+- **Open Graph**, at the lower right, opens the main Graph and focuses this person while keeping
+  the usual Graph settings. The person can be shown even if they are outside the visible cap
+  or have no links.
 
 ## Notifications
 
@@ -533,7 +535,8 @@ A world map of where people live.
   request if it is still missing.
 - **People markers.** Each eligible person with a located place has a face or initials at every
   zoom. It anchors to their recorded city, region, or country, and at zoom 11 or closer uses the
-  exact address when available. Tapping a face opens that person's card (see [Directions](#directions)).
+  exact address when available. Tapping a face selects the person and opens their map card
+  (see [Directions](#directions)).
   Faces shrink gently at wider zooms, down to a legible minimum.
 - **Marker layout.** People who share or nearly share a place keep separate faces and tap targets.
   Markers follow their geographic anchors as the map pans or zooms. During the gesture, nearby
@@ -547,10 +550,10 @@ A world map of where people live.
   Both are off by default and remember your choice for the next time the Map opens.
 - **Floating controls.** Over the map's bottom right corner, a vertical stack of round buttons on a
   translucent surface that follows the light or dark theme, top to bottom:
-  - **Search**: shows the place search field at the top of the map, focused with the keyboard
-    open, ready to type; it finds a city, region or
-    country ("Portugal") and moves the map there. The field is hidden otherwise and closes with its
-    back arrow or the system Back;
+  - **Search**: opens a focused field at the top of the map. As the user types, local people
+    matches become larger and the other people fade. After a brief pause the camera fits the
+    matches. The same field finds a city, region or country ("Portugal"). Tapping a result moves
+    the map to the place or selects the person. The back arrow and system Back close the field;
   - **Share**: see [Sharing a picture](#sharing-a-picture).
   - **My location**: on tap, reads the device position once using the existing location permission.
     It centres on the result at neighbourhood zoom (16) or keeps a closer zoom. If permission is
@@ -565,6 +568,11 @@ A world map of where people live.
 - People with no place from any source, or whose only place the gazetteer does not know, are left
   off the map without a notice.
 - **On the map**, from a profile's city row, opens the map centred on that city at city zoom.
+  **Open Map**, below Connections, opens the Map focused on the profile's person. A selected
+  person shows their known home and alternative locations and linked map photos. The camera fits
+  those points in the space above the detail card. Other people stay visible but subdued.
+  Tapping another place or photo marker for the same person updates the card and keeps the
+  person's selection.
 - **Returning keeps your place.** Opening a profile from the map and coming back restores the map
   centre, zoom, and the search field and its text. A view centred on the
   device position stays in memory while the Map is open. Its camera is left out of saved
@@ -736,9 +744,12 @@ is off until the user turns it on.
 Places open in the device's maps app, which the user chooses; `most` hands over the place as an
 intent and sends nothing anywhere itself.
 
-- **A person's card.** Tapping a face on the Map, or a live ring, opens a small card: the picture,
-  the name, the address (or the place and its tier, "Vienna · likely", or "Live · updated 2 min ago"), and
-  **Directions**, **Open in maps** and **Profile**.
+- **A person's map card** sits at the bottom while the map stays interactive. The picture and name
+  open the profile. Linked photo previews open Photos with that person. The location row describes
+  the active home, alternative, photo or live marker and its precision or evidence, with an
+  **Open in Maps** icon for that point. A photo point is labeled approximate and uses the location
+  already rounded by the local photo index. An address is exact only with the existing geocoding
+  opt-in.
 - **The profile.** The address row (and a city row), the Lives in row and each Places row in About
   have **Directions** beside **On the map**.
 - **Where to.** The card's address as written when there is one (the exact address when it was

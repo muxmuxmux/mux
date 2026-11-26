@@ -38,10 +38,13 @@ func (c *Core) personMapFocus(personID int64, photoLimit int) (*mapFocusResult, 
 }
 
 type mapPersonMatch struct {
-	PersonID int64  `json:"person_id"`
-	Name     string `json:"name"`
-	Avatar   string `json:"avatar,omitempty"`
-	Place    string `json:"place,omitempty"`
+	PersonID int64   `json:"person_id"`
+	Name     string  `json:"name"`
+	Avatar   string  `json:"avatar,omitempty"`
+	Place    string  `json:"place,omitempty"`
+	Lat      float64 `json:"lat"`
+	Lon      float64 `json:"lon"`
+	Photo    bool    `json:"photo,omitempty"`
 }
 
 func (c *Core) searchMapPeople(query string, limit int) ([]mapPersonMatch, error) {
@@ -75,7 +78,7 @@ func (c *Core) searchMapPeople(query string, limit int) ([]mapPersonMatch, error
 			needPhoto = append(needPhoto, id)
 		}
 	}
-	hasPhoto, err := gphotos.PeopleWithMapPhotos(c.ctx, c.Store, needPhoto)
+	photoPoints, err := gphotos.PeopleMapPhotoPoints(c.ctx, c.Store, needPhoto)
 	if err != nil {
 		return nil, err
 	}
@@ -84,11 +87,15 @@ func (c *Core) searchMapPeople(query string, limit int) ([]mapPersonMatch, error
 		if p == nil {
 			continue
 		}
-		home, ok := homes.People[strconv.FormatInt(p.ID, 10)]
-		if !ok && !hasPhoto[p.ID] {
+		hit := mapPersonMatch{PersonID: p.ID, Name: p.Name, Avatar: p.Avatar}
+		if home, ok := homes.People[strconv.FormatInt(p.ID, 10)]; ok {
+			hit.Place, hit.Lat, hit.Lon = home.City, home.Lat, home.Lon
+		} else if point, ok := photoPoints[p.ID]; ok {
+			hit.Lat, hit.Lon, hit.Photo = point.Lat, point.Lon, true
+		} else {
 			continue
 		}
-		out = append(out, mapPersonMatch{PersonID: p.ID, Name: p.Name, Avatar: p.Avatar, Place: home.City})
+		out = append(out, hit)
 		if len(out) == limit {
 			break
 		}

@@ -121,6 +121,8 @@ fun ProfileScreen(
     onOpenProfile: (Long) -> Unit = {},
     /** Opens Graph's map at a city, from About's On the map (graph.md "Map"). */
     onOpenMap: (String) -> Unit = {},
+    onOpenPersonMap: (Long) -> Unit = {},
+    onOpenPersonGraph: (Long) -> Unit = {},
     /** Custom → Pick on the map in the location picker (graph.md "Where people live"). */
     onPickLocation: (Long) -> Unit = {},
     onOpenPhotoMap: (city: String, personId: Long, name: String) -> Unit = { c, _, _ -> onOpenMap(c) },
@@ -137,6 +139,7 @@ fun ProfileScreen(
     var discovery by remember(personId) { mutableStateOf(DiscoveryPreference()) }
     val snackbar = remember { SnackbarHostState() }
     val graphOn = LocalGraph.current?.state == "on"
+    val mapPreview = rememberProfileMap(api, personId, graphOn && person?.isSelf == false)
     var keep by remember(personId, graphOn) { mutableStateOf<GraphKeep?>(null) }
     var changingKeep by remember(personId, graphOn) { mutableStateOf(false) }
     // The person's email addresses, for the default send channel's Change menu.
@@ -288,6 +291,7 @@ fun ProfileScreen(
             reachable = p.newChats.count { it.available }, graphOn = graphOn,
             aboutFacts = facts.count { it.predicate != "photo_place" }, places = facts.count { it.predicate == "photo_place" },
             googlePhotos = p.identities.any { it.network == "gphotos" },
+            hasMap = mapPreview?.points?.isNotEmpty() == true,
         )
         val sections = profileSections(content)
         val summary = if (p.isSelf) "You · Settings › People & contacts › My addresses"
@@ -345,9 +349,12 @@ fun ProfileScreen(
                                 GraphAbout(api, p.id, onMap = onOpenMap, include = { it.predicate == "photo_place" },
                                     onPhotoMap = { city -> onOpenPhotoMap(city, p.id, p.displayName) })
                             }
+                            ProfileSection.Map -> ProfileCard(section) {
+                                mapPreview?.let { ProfileMapPreview(api, it) { onOpenPersonMap(p.id) } }
+                            }
                             ProfileSection.Connections -> Column {
                                 ProfileCard(section) {
-                                    GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile)
+                                    GraphConnectionsGraph(api, p.id, p.displayName, p.avatar, onOpenProfile) { onOpenPersonGraph(p.id) }
                                 }
                                 GraphStoriesStrip(api, stories) { storyAt = it }
                             }

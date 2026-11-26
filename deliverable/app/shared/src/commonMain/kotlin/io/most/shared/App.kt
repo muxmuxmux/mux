@@ -80,9 +80,9 @@ sealed interface Screen {
     /** The Map; with [photos] its Photos layer is on, filtered to [photoPerson] when set (google-photos.md). */
     data class GraphMap(val query: String? = null, val photos: Boolean = false, val photoPerson: Long = 0, val photoPersonName: String = "",
         /** Picking a place for this person's location (graph.md "Where people live"). */
-        val pickFor: Long = 0) : Screen
+        val pickFor: Long = 0, val focusPerson: Long = 0) : Screen
     @Serializable
-    data object GraphNetwork : Screen
+    data class GraphNetwork(val focusPerson: Long = 0) : Screen
 
 
     /** A person's photo timeline (google-photos.md "Photos with a person"). */
@@ -209,7 +209,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onRailView = { v ->
                         when (v) {
                             RailView.Map -> push(Screen.GraphMap())
-                            RailView.Network -> push(Screen.GraphNetwork)
+                            RailView.Network -> push(Screen.GraphNetwork())
                             RailView.SendLater -> push(Screen.Scheduled)
                             else -> {} // Inbox and the rail filters narrow the hub in place
                         }
@@ -239,6 +239,8 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenMap = { push(Screen.GraphMap(it)) },
                     onPickLocation = { push(Screen.GraphMap(pickFor = it)) },
+                    onOpenPersonMap = { push(Screen.GraphMap(focusPerson = it)) },
+                    onOpenPersonGraph = { push(Screen.GraphNetwork(focusPerson = it)) },
                     onOpenPhotoMap = { city, id, name -> push(Screen.GraphMap(city, photos = true, photoPerson = id, photoPersonName = name)) },
                     onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
@@ -301,11 +303,13 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onAccounts = { push(Screen.Accounts) },
                     onAddTo = { push(Screen.Merge(preselect = listOf(it))) },
                     onMerged = { openPerson(it) })
-                is Screen.GraphNetwork -> GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) })
+                is Screen.GraphNetwork -> GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) },
+                    focusPerson = s.focusPerson)
                 is Screen.GPhotosTimeline -> GPhotosTimelineScreen(api, s.personId, s.name, onBack = { pop() },
                     onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.GraphMap -> WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query,
-                    photosOn = s.photos, photoPerson = s.photoPerson, photoPersonName = s.photoPersonName, pickFor = s.pickFor)
+                    photosOn = s.photos, photoPerson = s.photoPerson, photoPersonName = s.photoPersonName, pickFor = s.pickFor,
+                    focusPerson = s.focusPerson, onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) })
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() },
                     onNotifications = { push(settingsRouteScreen("notifications")) })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) },

@@ -79,9 +79,15 @@ func MapFocusPhotos(ctx context.Context, st *store.Store, personID int64, limit 
 	return out, nil
 }
 
-// PeopleWithMapPhotos finds linked geotagged photos for a bounded search shortlist in one query.
-func PeopleWithMapPhotos(ctx context.Context, st *store.Store, shortlist []int64) (map[int64]bool, error) {
-	out := map[int64]bool{}
+// MapPhotoPoint is a real rounded point from the on-device photo index.
+type MapPhotoPoint struct {
+	Lat, Lon float64
+}
+
+// PeopleMapPhotoPoints picks the latest geotagged photo for each person in a bounded search
+// shortlist. The lookup is batched, and never reads an unrounded coordinate.
+func PeopleMapPhotoPoints(ctx context.Context, st *store.Store, shortlist []int64) (map[int64]MapPhotoPoint, error) {
+	out := map[int64]MapPhotoPoint{}
 	if len(shortlist) == 0 {
 		return out, nil
 	}
@@ -90,28 +96,38 @@ func PeopleWithMapPhotos(ctx context.Context, st *store.Store, shortlist []int64
 	for _, id := range shortlist {
 		args = append(args, id)
 	}
-	rows, err := st.DB.QueryContext(ctx, `WITH wanted(person_id) AS (VALUES `+values+`)
-		SELECT w.person_id FROM wanted w JOIN most_person_identity pi ON pi.person_id = w.person_id
-		JOIN most_identity i ON i.id = pi.identity_id
-		JOIN most_gphotos_tag t ON i.network = 'gphotos' AND t.name_key = i.native_id
-		JOIN most_gphotos_photo p ON p.id = t.photo_id
-		WHERE p.lat1 IS NOT NULL AND p.lon1 IS NOT NULL AND p.taken_ts >= 0
-		UNION
-		SELECT w.person_id FROM wanted w JOIN most_person_identity pi ON pi.person_id = w.person_id
-		JOIN most_identity i ON i.id = pi.identity_id
-		JOIN most_device_photo_person dp ON dp.network = i.network AND dp.native_id = i.native_id
-		JOIN most_device_photo d ON d.id = dp.photo_id
-		WHERE dp.state = 'accepted' AND d.lat2 IS NOT NULL AND d.lon2 IS NOT NULL AND d.taken_ts >= 0`, args...)
+	rows, err := st.DB.QueryContext(ctx, `WITH wanted(person_id) AS (VALUES `+values+`),
+		points AS (
+			SELECT w.person_id, p.lat1 AS lat, p.lon1 AS lon, p.taken_ts AS taken, p.id, 0 AS source
+			FROM wanted w JOIN most_person_identity pi ON pi.person_id = w.person_id
+			JOIN most_identity i ON i.id = pi.identity_id
+			JOIN most_gphotos_tag t ON i.network = 'gphotos' AND t.name_key = i.native_id
+			JOIN most_gphotos_photo p ON p.id = t.photo_id
+			WHERE p.lat1 IS NOT NULL AND p.lon1 IS NOT NULL AND p.taken_ts >= 0
+			UNION ALL
+			SELECT w.person_id, d.lat2, d.lon2, d.taken_ts, d.id, 1
+			FROM wanted w JOIN most_person_identity pi ON pi.person_id = w.person_id
+			JOIN most_identity i ON i.id = pi.identity_id
+			JOIN most_device_photo_person dp ON dp.network = i.network AND dp.native_id = i.native_id
+			JOIN most_device_photo d ON d.id = dp.photo_id
+			WHERE dp.state = 'accepted' AND d.lat2 IS NOT NULL AND d.lon2 IS NOT NULL AND d.taken_ts >= 0
+		),
+		ranked AS (
+			SELECT person_id, lat, lon, ROW_NUMBER() OVER (PARTITION BY person_id ORDER BY taken DESC, source, id) AS rank
+			FROM points
+		)
+		SELECT person_id, lat, lon FROM ranked WHERE rank = 1`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id int64
-		if err = rows.Scan(&id); err != nil {
+		var p MapPhotoPoint
+		if err = rows.Scan(&id, &p.Lat, &p.Lon); err != nil {
 			return nil, err
 		}
-		out[id] = true
+		out[id] = p
 	}
 	return out, rows.Err()
 }

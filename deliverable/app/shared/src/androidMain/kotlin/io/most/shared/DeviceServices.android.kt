@@ -73,8 +73,15 @@ private fun str(o: JsonObject?, key: String): String = (o?.get(key) as? JsonPrim
 private class AndroidDeviceServices(private val context: Context) : DeviceServices {
     private val json = Json { ignoreUnknownKeys = true }
 
+    private fun tileFile(z: Int, x: Int, y: Int) = File(context.cacheDir, "tiles/$z/$x/$y.png")
+
+    override suspend fun cachedMapTile(z: Int, x: Int, y: Int): ImageBitmap? = withContext(Dispatchers.IO) {
+        val file = tileFile(z, x, y)
+        if (file.exists()) BitmapFactory.decodeFile(file.path)?.asImageBitmap() else null
+    }
+
     override suspend fun mapTile(z: Int, x: Int, y: Int): ImageBitmap? = withContext(Dispatchers.IO) {
-        val file = File(context.cacheDir, "tiles/$z/$x/$y.png")
+        val file = tileFile(z, x, y)
         val cached = if (file.exists()) BitmapFactory.decodeFile(file.path)?.asImageBitmap() else null
         if (cached != null && System.currentTimeMillis() - file.lastModified() < SevenDays) return@withContext cached
         val bytes = tileSlots.withPermit { httpGet("https://tile.openstreetmap.org/$z/$x/$y.png", "image/png") }
