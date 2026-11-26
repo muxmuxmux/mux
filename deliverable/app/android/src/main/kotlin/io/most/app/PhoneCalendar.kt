@@ -46,7 +46,10 @@ object PhoneCalendar {
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private var observer: ContentObserver? = null
-    private val pending = Runnable { syncNow(force = false) }
+    private val pending = Runnable {
+        CalendarHook.changed.value++
+        syncNow(force = false)
+    }
     private val periodic = object : Runnable {
         override fun run() {
             syncNow(force = false)
@@ -77,6 +80,10 @@ object PhoneCalendar {
             }
             syncNow(force = false)
         } else {
+            observer?.let { app.contentResolver.unregisterContentObserver(it) }
+            observer = null
+            main.removeCallbacks(periodic)
+            main.removeCallbacks(pending)
             worker.execute {
                 val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 try {

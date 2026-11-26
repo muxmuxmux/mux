@@ -59,9 +59,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 
-// The phone's calendar (calendar-meetings.md): most is not a calendar app; events only supplement
-// conversations. This holds the event card with Join, and the opt-in and calendar settings on the
-// Accounts screen. The platform reads the calendar.
+// Calendar event cards in conversations and calendar account settings. The platform supplies the
+// device provider to the calendar workspace and the existing conversation sync.
 
 /** Whether the phone's calendar is read. */
 enum class CalendarAccess { Unavailable, NotGranted, On }
@@ -73,6 +72,13 @@ object CalendarHook {
 
     /** Asks for READ_CALENDAR and, once granted, syncs. Called only from a "Use phone calendar" tap. */
     var request: (() -> Unit)? = null
+
+    var requestWrite: (((Boolean) -> Unit) -> Unit)? = null
+    var workspaceAvailable = false
+    val changed = MutableStateFlow(0)
+    var occurrences: (suspend (Set<String>, Long, Long, String) -> List<CalendarOccurrence>)? = null
+    var details: (suspend (String) -> CalendarOccurrenceDetails)? = null
+    var write: (suspend (CalendarDraft) -> Unit)? = null
 
     /** Reads the calendar again now (after a calendar was switched on or off). */
     var resync: (() -> Unit)? = null
@@ -248,8 +254,8 @@ fun PhoneCalendarCard(modifier: Modifier = Modifier) {
     Card(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column(Modifier.padding(12.dp)) {
             Text("Phone calendar", style = MaterialTheme.typography.titleSmall)
-            Text("Show your meetings in the conversations with the people in them, an hour before they start, with " +
-                "Join for Zoom, Meet and Teams. Uses the calendars already on this phone; no sign-in, nothing leaves the phone.",
+            Text("Browse the calendars already on this phone and see meetings in conversations with the people in them. " +
+                "No extra sign-in is needed.",
                 style = MaterialTheme.typography.bodySmall)
             Button(onClick = { CalendarHook.request?.invoke() }, modifier = Modifier.padding(top = 6.dp)) {
                 Text("Use phone calendar")

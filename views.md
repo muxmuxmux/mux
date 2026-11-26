@@ -174,7 +174,7 @@ The hub list is the first screen.
   only muted rows, expanded.
 - An event or meeting enters the hub when it surfaces, one hour before it starts (a daily meeting at
   the midnight of its day), and sorts by that time (see
-  [calendar-meetings.md](calendar-meetings.md#surfacing)). There is no agenda view.
+  [calendar-meetings.md](calendar-meetings.md#surfacing)). The sidebar's Calendar shows the full schedule.
 - Each row has two lines: the name (with its label dots, pin and time) and a preview of its latest
   item with the unread count. There is no line listing the row's networks or accounts. While the hub
   is filtered to a network or account, a row's preview, unread count and time come only from that
@@ -536,6 +536,15 @@ list) is narrowed to the space beside it.
 - On a wide window (600 dp or wider, such as a tablet or the Mac app) the rail is always shown at
   least at icons: the swipe moves it only between icons and labels and never closes it.
 - The channel filter combines with the other filters (see [Search and filters](#search-and-filters)).
+
+### Calendar
+
+The sidebar's **Calendar** icon opens Calendar in the existing content area. The date title opens a
+month picker, **Today** goes to the current date, and **Search** opens the app's search field for
+calendar events. Back closes search and returns to the same Calendar view and date. Calendar
+supports Schedule, Day, 3 days, Week and Month. **Calendars** provides profile-specific visibility
+and a default writable calendar. **New event** opens the in-app editor. See
+[Calendar view](calendar-meetings.md#calendar-view) for the provider and reminder rules.
 
 ### Search and filters
 

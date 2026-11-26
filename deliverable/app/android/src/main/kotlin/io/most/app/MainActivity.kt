@@ -100,6 +100,12 @@ class MainActivity : ComponentActivity() {
 
     // Asked only after a "Use phone calendar" tap (calendar-meetings.md).
     private val calendarPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneCalendar.start(this) }
+    private var calendarWriteResult: ((Boolean) -> Unit)? = null
+    private val calendarWritePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val result = calendarWriteResult
+        calendarWriteResult = null
+        result?.invoke(granted)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -184,7 +190,18 @@ class MainActivity : ComponentActivity() {
             }
             GooglePhotos.start(this)
             GooglePhotos.matchDaily(this)
-            io.most.shared.CalendarHook.request = { calendarPermission.launch(android.Manifest.permission.READ_CALENDAR) }
+            CalendarWorkspaceAndroid.connect(this)
+            io.most.shared.CalendarHook.request = { calendarPermission.launch(Manifest.permission.READ_CALENDAR) }
+            io.most.shared.CalendarHook.requestWrite = { result ->
+                if (checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    result(true)
+                } else if (calendarWriteResult != null) {
+                    result(false)
+                } else {
+                    calendarWriteResult = result
+                    calendarWritePermission.launch(Manifest.permission.WRITE_CALENDAR)
+                }
+            }
             PhoneCalendar.start(this)
             // Contacts' street addresses, only while Find exact addresses on the map is on (graph.md "Exact addresses").
             ExactAddresses.start(this)
@@ -215,6 +232,7 @@ class MainActivity : ComponentActivity() {
         // Back from Settings (restricted settings, Call logs permission): pick up a change of access.
         if (CallHistoryHook.access.value != io.most.shared.CallHistoryAccess.Unavailable) CallHistory.start(this)
         if (PhoneSms.available(this)) PhoneSms.refresh(this)
+        if (io.most.shared.CalendarHook.workspaceAvailable) PhoneCalendar.start(this)
         // Back from notification access or the files app: pick up device names and new files.
         if (io.most.shared.ArrivalsHook.access.value != io.most.shared.ArrivalsAccess.Unavailable) Arrivals.start(this)
         if (io.most.shared.GPhotosHook.access.value != io.most.shared.GPhotosAccess.Unavailable) GooglePhotos.start(this)

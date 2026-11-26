@@ -96,6 +96,13 @@ It also offers the actions the hub, person view and merge screens need:
   profile; get and set quiet hours; and the phone's time zone. Each incoming message's event says
   how it is delivered (loud, silent, held or not at all) and which profile owns it, and the core
   pushes each summary it announces
+- Calendar view settings: `calendar.workspace` takes the active profile and returns its phone
+  calendars with account, visibility, and writability, and the saved default when valid.
+  `calendar.workspace_visibility` changes one calendar's visibility in this profile.
+  `calendar.workspace_default` chooses an eligible writable calendar for new events. The Android
+  view reads its date ranges, search results, and event details from the phone provider.
+  `calendar.pending_reminders` returns unhandled alert notices after Android registers its event
+  listener, and `calendar.reminder_ack` removes a handled notice.
 - the contact profile (see [views.md](views.md#contact-profile)): the person of an identity, the
   person's shared groups, and the person's All activity timeline. The `person.avatars_changed`
   event lists the canonical `person_ids` whose resolved pictures changed. Read their current

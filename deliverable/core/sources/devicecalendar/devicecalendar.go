@@ -229,15 +229,14 @@ func Sync(ctx context.Context, st *store.Store, req *Request) (*Result, error) {
 	cals := map[string]Calendar{}
 	accounts := map[string]Calendar{} // account ID → one of its calendars, for the names
 	for _, cal := range req.Calendars {
-		if !Included(cal, prefs) {
-			continue
-		}
-		cals[cal.ID] = cal
 		accounts[AccountID(req.Network, cal.AccountType, cal.AccountName)] = cal
+		if Included(cal, prefs) {
+			cals[cal.ID] = cal
+		}
 	}
 	res.Calendars = len(cals)
 
-	// Accounts whose calendars are all gone or off lose everything.
+	// Remove accounts that the provider no longer has. An account with hidden calendars remains configurable.
 	existing, err := st.ListAccountsByNetwork(ctx, req.Network)
 	if err != nil {
 		return nil, err

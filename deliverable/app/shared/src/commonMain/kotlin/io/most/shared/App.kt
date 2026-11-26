@@ -202,7 +202,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                         ProfileSwitcher(profiles) { id ->
                             if (id != profiles.active) {
                                 profiles.select(id)
-                                hubChrome.pick(null)
+                                if (hubChrome.channel?.calendar != true) hubChrome.pick(null)
                             }
                         }
                     },

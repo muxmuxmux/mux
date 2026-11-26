@@ -488,10 +488,13 @@ object Notifications {
         val minutes = str("minutes").toIntOrNull() ?: 0
         val start = str("start_ts").toLongOrNull() ?: 0L
         val joinUrl = str("join_url")
+        val now = System.currentTimeMillis()
+        val remaining = (start - now + 59_999) / 60_000
         val text = when {
-            minutes <= 0 -> "Starting now"
-            minutes < 60 -> "In $minutes min"
-            else -> "Starts " + io.most.shared.friendlyTime(start)
+            start < now - 60_000 -> "Started " + io.most.shared.friendlyTime(start, now)
+            remaining <= 0 -> "Starting now"
+            remaining < 60 -> "In $remaining min"
+            else -> "Starts " + io.most.shared.friendlyTime(start, now)
         } + str("location").takeIf { it.isNotBlank() && !it.startsWith("http") }?.let { " · $it" }.orEmpty()
         val id = 600_000 + ((itemId * 31 + minutes).toInt() and 0xffff)
         val open = conversationIntent(context, conversationId, title)
@@ -500,6 +503,8 @@ object Notifications {
             .setContentTitle(title)
             .setContentText(text)
             .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setSilent(str("delivery") == "silent")
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .apply {

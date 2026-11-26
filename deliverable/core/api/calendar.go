@@ -49,6 +49,7 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 			c.publishHubChanged()
 			c.publish(map[string]any{"type": "calendar.changed"})
 		}
+		c.publish(map[string]any{"type": "calendar.workspace_changed"})
 		c.calendarTimerChanged()
 		return res, true, nil
 
@@ -73,6 +74,24 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 			c.publishAccount(id)
 		}
 		return nil, true, err
+
+	case "calendar.pending_reminders":
+		res, err := c.pendingCalendarNotices()
+		return res, true, err
+
+	case "calendar.reminder_ack":
+		p, err := parse[struct {
+			Key string `json:"key"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		err = c.Store.SetPref(ctx, calendarNoticeScope, p.Key, "")
+		return nil, true, err
+
+	case "calendar.workspace", "calendar.workspace_visibility", "calendar.workspace_default":
+		res, err := c.handleCalendarWorkspace(method, params)
+		return res, true, err
 
 	case "calendar.sources":
 		p, err := parse[struct {
@@ -246,7 +265,7 @@ type eventReminder struct {
 
 // eventReminders lists the alerts due after since of the events that start in [since, startTo).
 func (c *Core) eventReminders(prefs map[string]string, since, startTo int64) ([]eventReminder, error) {
-	entries, err := c.Store.EventsBetween(c.ctx, since, startTo, 0)
+	entries, err := c.Store.EventsBetween(c.ctx, since, startTo, -1)
 	if err != nil {
 		return nil, err
 	}
@@ -325,22 +344,29 @@ func (c *Core) fireCalendar() {
 		if r.due > now {
 			continue
 		}
-		end := r.payload.End
-		if end <= r.entry.Item.TS {
-			end = r.entry.Item.TS + 1
+		item := r.entry.Item
+		notice := calendarNotice{item.ID, item.TS, r.minutes}
+		event, err := c.calendarNoticeEvent(item, &r.payload, notice, now)
+		if err != nil {
+			c.log.Warn().Err(err).Msg("Failed to evaluate event reminder delivery")
+			return
 		}
-		if end <= now {
+		if event == nil {
 			continue
 		}
-		evt := map[string]any{"type": "event.reminder", "item_id": r.entry.Item.ID,
-			"conversation_id": r.entry.Item.ConversationID, "title": r.payload.Title, "start_ts": r.entry.Item.TS,
-			"end_ts": r.payload.End, "all_day": r.payload.AllDay, "location": r.payload.Location,
-			"join_url": r.payload.JoinURL, "join_kind": r.payload.JoinKind, "minutes": r.minutes}
-		if r.entry.ThreadPersonID != nil {
-			evt["person_id"] = *r.entry.ThreadPersonID
+		raw, err := json.Marshal(notice)
+		if err != nil {
+			return
 		}
-		c.log.Info().Int64("item_id", r.entry.Item.ID).Int("minutes", r.minutes).Msg("Event reminder fired")
-		c.publish(evt)
+		if err = c.Store.SetPref(c.ctx, calendarNoticeScope, notice.key(), string(raw)); err != nil {
+			c.log.Warn().Err(err).Msg("Failed to save pending event reminder")
+			return
+		}
+		if r.entry.ThreadPersonID != nil {
+			event["person_id"] = *r.entry.ThreadPersonID
+		}
+		c.log.Info().Int64("item_id", item.ID).Int("minutes", r.minutes).Msg("Event reminder fired")
+		c.publish(event)
 	}
 	if err = c.Store.SetPref(c.ctx, devicecalendar.PrefScope, "reminded_until", strconv.FormatInt(now, 10)); err != nil {
 		c.log.Warn().Err(err).Msg("Failed to keep the event reminder mark")

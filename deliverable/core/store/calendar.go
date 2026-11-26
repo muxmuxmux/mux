@@ -126,9 +126,10 @@ type EventEntry struct {
 	ThreadPersonID *int64 `json:"thread_person_id,omitempty"`
 }
 
-// EventsBetween lists event instances that start in [from, to), oldest first.
+// EventsBetween lists event instances that start in [from, to), oldest first. A negative limit
+// returns all entries in the requested window.
 func (s *Store) EventsBetween(ctx context.Context, from, to int64, limit int) ([]*EventEntry, error) {
-	if limit <= 0 {
+	if limit == 0 {
 		limit = 500
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+`, c.title, c.thread_kind, c.thread_person_id
