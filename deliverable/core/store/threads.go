@@ -268,7 +268,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 				pid := *c.ThreadPersonID
 				t.PersonID = &pid
 				if p, ok := persons[pid]; ok {
-					if p.name != "" {
+					if p.self {
+						t.Title = "Me"
+					} else if p.name != "" {
 						t.Title = p.name
 					}
 					if p.avatar != "" {

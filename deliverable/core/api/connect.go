@@ -212,18 +212,10 @@ func (c *Core) selfCodesOf(ctx context.Context, accounts []*store.Account, profi
 		res.Accounts = append(res.Accounts, sa)
 	}
 	// The self person adds its phones and emails and names the vCard.
-	var selfIDs []int64
-	rows, err := c.Store.DB.QueryContext(ctx, `SELECT id FROM most_person WHERE is_self = 1 ORDER BY id`)
+	selfIDs, err := c.Store.SelfPersonIDs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var id int64
-		if rows.Scan(&id) == nil {
-			selfIDs = append(selfIDs, id)
-		}
-	}
-	rows.Close()
 	if len(selfIDs) > 0 {
 		ps, err := c.people.Summaries(ctx, selfIDs)
 		if err != nil {

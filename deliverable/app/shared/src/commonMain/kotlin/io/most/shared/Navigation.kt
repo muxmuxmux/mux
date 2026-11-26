@@ -74,6 +74,13 @@ class BackStack private constructor(initial: List<StackEntry>, private var nextI
         push(screen)
     }
 
+    /** Open the full chat. From a chat's own profile, replace the filtered chat with the full view. */
+    fun openChatFromProfile(personId: Long) {
+        val previous = entries.getOrNull(entries.size - 2)?.screen as? Screen.Person
+        if (previous?.personId == personId) pop()
+        replace(Screen.Person(personId))
+    }
+
     fun popToRoot() {
         while (entries.size > 1) entries.removeAt(entries.lastIndex)
     }
