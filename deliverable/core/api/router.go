@@ -417,6 +417,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if result, ok, err := c.handleOTP(method, params); ok {
 			return result, err
 		}
+		if strings.HasPrefix(method, "sms.") {
+			return c.handleAndroidSMS(method, params)
+		}
 		if result, ok, err := c.handleCallLog(method, params); ok {
 			return result, err
 		}

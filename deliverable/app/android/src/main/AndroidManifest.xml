@@ -62,6 +62,10 @@
         <package android:name="org.telegram.messenger" />
         <package android:name="org.telegram.messenger.web" />
         <package android:name="com.facebook.orca" />
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
         <!-- The default browser and Custom Tabs browsers, for opening links (links.md). -->
         <intent>
             <action android:name="android.intent.action.VIEW" />

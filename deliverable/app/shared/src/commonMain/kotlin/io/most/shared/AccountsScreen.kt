@@ -147,10 +147,12 @@ fun AccountsScreen(
     }
 
     val callAccess by CallHistoryHook.access.collectAsState()
+    val smsAccess by PhoneSmsHook.access.collectAsState()
     val arrivalsAccess by ArrivalsHook.access.collectAsState()
     val calendarAccess by CalendarHook.access.collectAsState()
     val phoneSetup = buildSet {
         if (callHistoryPromptShown(callAccess)) add(PhoneNetwork)
+        if (smsAccess == PhoneSmsAccess.Off || smsAccess == PhoneSmsAccess.NeedsAccess) add(PhoneSmsNetwork)
         if (arrivalsPromptShown(arrivalsAccess)) add(ArrivalsNetwork)
         if (calendarAccess == CalendarAccess.NotGranted) add("androidcalendar")
     }
@@ -249,6 +251,7 @@ fun AccountsScreen(
         ModalBottomSheet(onDismissRequest = { addingPhoneSource = null }) {
             when (network) {
                 PhoneNetwork -> CallHistoryPrompt()
+                PhoneSmsNetwork -> PhoneSmsPrompt()
                 ArrivalsNetwork -> ArrivalsPrompt()
                 "androidcalendar" -> PhoneCalendarCard()
                 else -> Unit
@@ -313,6 +316,7 @@ private fun AccountListRow(acc: Account, fix: AccountFix?, onClick: () -> Unit) 
     val name = when {
         acc.network == "gmessages" && acc.prefs.label.isBlank() -> "Google Messages (SMS/RCS)"
         acc.network == GPhotosNetwork -> "Google Photos"
+        acc.network == PhoneSmsNetwork && acc.prefs.label.isBlank() -> "On this phone"
         else -> accountDisplayName(acc)
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(start = 32.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
@@ -458,6 +462,7 @@ fun healthOf(state: String): Health = when (state) {
     "UNKNOWN_ERROR" -> Health(HealthLevel.Bad, "Error")
     "CONTACTS_OFF" -> Health(HealthLevel.Bad, "Contacts access off")
     "ACCESS_OFF" -> Health(HealthLevel.Bad, "Access off")
+    "SMS_STANDBY" -> Health(HealthLevel.Unknown, "Standby · Google Messages connected")
     else -> Health(HealthLevel.Unknown, state.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })
 }
 

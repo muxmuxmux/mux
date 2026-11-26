@@ -69,9 +69,14 @@ class MostService : Service() {
                         "account.changed" -> {
                             Notifications.onAccountsChanged()
                             LocalNetwork.refresh()
+                            val account = evt["account"] as? kotlinx.serialization.json.JsonObject
+                            if ((account?.get("network") as? kotlinx.serialization.json.JsonPrimitive)?.content == "gmessages") {
+                                PhoneSms.refresh(this@MostService)
+                            }
                         }
                         "core.ready", "account.removed" -> {
                             LocalNetwork.refresh()
+                            PhoneSms.refresh(this@MostService)
                             if (evt.type() == "core.ready") {
                                 // A resumed import shows its notification again after a restart.
                                 ImportNotification.onChanged(this@MostService)
@@ -130,6 +135,12 @@ class MostService : Service() {
                     CallHistory.periodic(this@MostService)
                 }
             }
+            scope.launch {
+                while (true) {
+                    PhoneSms.refresh(this@MostService)
+                    kotlinx.coroutines.delay(PhoneSms.PERIOD_MS)
+                }
+            }
             // Google Photos' watched folder: on change, at start and every 15 minutes (google-photos.md).
             GooglePhotos.start(this)
             scope.launch {
@@ -167,6 +178,7 @@ class MostService : Service() {
 
     override fun onDestroy() {
         watcher?.stop()
+        PhoneSms.stop(this)
         watcher = null
         scope.cancel()
         super.onDestroy()

@@ -53,7 +53,9 @@ func (c Capabilities) fields() map[string]Capability {
 // network's Caps.Broadcasts, or a source's row in sourceBroadcasts.
 func BroadcastRefusal(network string) string {
 	c, ok := sourceBroadcasts[network]
-	if n, isNet := registry[network]; isNet {
+	if caps, isSource := sourceCapabilities[network]; isSource {
+		c, ok = caps.Broadcasts, true
+	} else if n, isNet := registry[network]; isNet {
 		c, ok = n.Caps.Broadcasts, true
 	}
 	if !ok || c.Supported {
@@ -89,6 +91,19 @@ var IncomingMailCapabilities = Capabilities{
 	LiveLocationReceive: No("the email protocols do not carry live locations"),
 	LiveLocationSend:    No("the email protocols do not carry live locations"),
 	StartByEmail:        No("this account receives mail only"),
+}
+
+// Source capabilities are declared separately from bridge registration and connector hooks.
+var sourceCapabilities = map[string]Capabilities{
+	"androidsms": {
+		Broadcasts:          No("Phone SMS reads device history; send from the default SMS app"),
+		Requests:            No("the Android SMS provider holds sent and received messages"),
+		Wake:                No("the Android provider reports changes locally"),
+		Directory:           No("SMS rows supply only their correspondent"),
+		LiveLocationReceive: No("plain SMS has no live location event"),
+		LiveLocationSend:    No("Phone SMS opens the default SMS app to compose"),
+		StartByEmail:        No("SMS is addressed to a telephone number"),
+	},
 }
 
 // Reasons shared by several networks.

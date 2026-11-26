@@ -392,7 +392,17 @@ fun PersonScreen(
                 }
             } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-            val target = reply
+            val onlyPhoneSms = shownChannels.isNotEmpty() && shownChannels.all { it.network == PhoneSmsNetwork }
+            val target = reply.takeUnless { onlyPhoneSms }
+            if (onlyPhoneSms) {
+                val sms = rememberOpenInApp(api, shownChannels).singleOrNull()
+                if (sms != null) {
+                    val open = rememberUrlOpener { error = it }
+                    TextButton(onClick = { open(sms.url) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Text("Open SMS app")
+                    }
+                }
+            }
             // After every send the newest message comes into view, also once it arrives (views.md "Composer").
             val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.item?.id)
             // Sends on a reply channel; a "new chat" channel starts the 1:1 first. The tap is the explicit action.

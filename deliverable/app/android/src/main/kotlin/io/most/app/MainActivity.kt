@@ -37,6 +37,9 @@ class MainActivity : ComponentActivity() {
         val blocked = !granted && instant && !shouldShowRequestPermissionRationale(android.Manifest.permission.READ_CALL_LOG)
         CallHistory.start(this, blocked = blocked)
     }
+    private val smsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        PhoneSms.refresh(this, enable = granted, denied = !granted)
+    }
     // Quick Share arrivals: one folder, picked only after a "Use Quick Share arrivals" tap (nearby-share.md).
     private val arrivalsFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> Arrivals.onFolderPicked(this, uri) }
     // Google Photos (google-photos.md): a watched folder, a picked archive part, and the photo
@@ -123,6 +126,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
             CallHistory.start(this)
+            if (PhoneSms.available(this)) {
+                io.most.shared.PhoneSmsHook.request = {
+                    if (PhoneSms.granted(this)) PhoneSms.refresh(this, enable = true)
+                    else smsPermission.launch(Manifest.permission.READ_SMS)
+                }
+                io.most.shared.PhoneSmsHook.openAppSettings = CallHistoryHook.openAppSettings
+                PhoneSms.refresh(this)
+            }
             io.most.shared.ArrivalsHook.chooseFolder = { runCatching { arrivalsFolder.launch(Arrivals.initialUri()) } }
             io.most.shared.ArrivalsHook.openNotificationAccess = { Arrivals.openNotificationAccess(this) }
             io.most.shared.ArrivalsHook.openAppSettings = io.most.shared.CallHistoryHook.openAppSettings
@@ -203,6 +214,7 @@ class MainActivity : ComponentActivity() {
         tellAppVisible(true)
         // Back from Settings (restricted settings, Call logs permission): pick up a change of access.
         if (CallHistoryHook.access.value != io.most.shared.CallHistoryAccess.Unavailable) CallHistory.start(this)
+        if (PhoneSms.available(this)) PhoneSms.refresh(this)
         // Back from notification access or the files app: pick up device names and new files.
         if (io.most.shared.ArrivalsHook.access.value != io.most.shared.ArrivalsAccess.Unavailable) Arrivals.start(this)
         if (io.most.shared.GPhotosHook.access.value != io.most.shared.GPhotosAccess.Unavailable) GooglePhotos.start(this)

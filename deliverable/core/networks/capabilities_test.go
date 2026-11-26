@@ -38,6 +38,13 @@ func TestEveryNetworkDeclaresEveryCapability(t *testing.T) {
 			t.Errorf("%s registers a Directory hook but Caps.Directory says No", id)
 		}
 	}
+	for id, row := range sourceCapabilities {
+		for name, capability := range row.fields() {
+			if capability.Reason == "" {
+				t.Errorf("%s.%s has no reason", id, name)
+			}
+		}
+	}
 	// A row only for a network some build leaves out (Signal without libsignal, Matrix without goolm).
 	for id := range declared {
 		if _, ok := registry[id]; !ok && id != "signal" && id != "matrix" {
@@ -61,7 +68,7 @@ func TestAppNetworkSpecsListEveryNetwork(t *testing.T) {
 	for _, m := range regexp.MustCompile(`NetworkSpec\((ArrivalsNetwork|PhoneNetwork)`).FindAllStringSubmatch(string(raw), -1) {
 		specs[map[string]string{"ArrivalsNetwork": "quickshare", "PhoneNetwork": "androidcalllog"}[m[1]]] = true
 	}
-	want := append(IDs(), "gmail", "outlook", "imap", "pop3", "github", "bitchat", "localsend", "kdeconnect", "quickshare", "androidcalllog")
+	want := append(IDs(), "gmail", "outlook", "imap", "pop3", "github", "bitchat", "localsend", "kdeconnect", "quickshare", "androidcalllog", "androidsms")
 	var missing []string
 	for _, id := range want {
 		if !specs[id] {
@@ -75,7 +82,7 @@ func TestAppNetworkSpecsListEveryNetwork(t *testing.T) {
 }
 
 func TestBroadcastRefusal(t *testing.T) {
-	for _, id := range []string{"discord", "x", "irc", "line", "googlechat", "bonjour", "bitchat", "localsend", "kdeconnect", "imap", "pop3"} {
+	for _, id := range []string{"discord", "x", "irc", "line", "googlechat", "bonjour", "bitchat", "localsend", "kdeconnect", "imap", "pop3", "androidsms"} {
 		if BroadcastRefusal(id) == "" {
 			t.Errorf("%s must refuse broadcasts (outbound.md \"Ban safety\")", id)
 		}

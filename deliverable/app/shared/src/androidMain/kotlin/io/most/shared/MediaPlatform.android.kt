@@ -332,7 +332,13 @@ actual fun rememberUrlOpener(onError: (String) -> Unit): (url: String) -> Unit {
     val context = LocalContext.current
     return { url ->
         try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val uri = Uri.parse(url)
+            val intent = if (uri.scheme == "smsto") {
+                Intent(Intent.ACTION_SENDTO, uri).apply {
+                    android.provider.Telephony.Sms.getDefaultSmsPackage(context)?.let { setPackage(it) }
+                }
+            } else Intent(Intent.ACTION_VIEW, uri)
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: ActivityNotFoundException) {
             onError("No app on this phone opens this link")
         }

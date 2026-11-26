@@ -28,6 +28,9 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 	if err != nil || conv == nil {
 		return
 	}
+	if conv.Network == "gmessages" && it.Kind == "message" && it.RelationType == "" {
+		c.reconcileGoogleMessagesItem(ctx, it.NativeID)
+	}
 	evt := map[string]any{
 		"type": "item.added", "conversation_id": it.ConversationID, "item": it,
 		// Only the user's mute silences a chat; F's archive (most_archive) unarchives on a new message
@@ -124,6 +127,14 @@ func (s *sink) ItemAdded(ctx context.Context, it *store.Item, notify bool) {
 
 func (s *sink) ItemChanged(ctx context.Context, conversationID int64, nativeID string) {
 	c := s.core()
+	var googleMessages bool
+	if err := c.Store.DB.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM most_conversation cv JOIN most_account a ON a.id = cv.account_id
+		WHERE cv.id = ? AND a.network = 'gmessages' AND EXISTS (SELECT 1 FROM most_account WHERE id = 'androidsms:device')
+	)`, conversationID).Scan(&googleMessages); err == nil && googleMessages {
+		c.reconcileGoogleMessagesItem(ctx, nativeID)
+	}
+
 	c.publish(map[string]any{"type": "item.changed", "conversation_id": conversationID, "native_id": nativeID})
 	if c.Store.HasBlastRoute(ctx, conversationID) {
 		c.blastChanged(0, false)

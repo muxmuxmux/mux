@@ -70,6 +70,8 @@ func networkDisplayName(network string) string {
 		return "Quick Share"
 	case "androidcalllog":
 		return "Phone"
+	case "androidsms":
+		return "Phone SMS"
 	}
 	return network
 }

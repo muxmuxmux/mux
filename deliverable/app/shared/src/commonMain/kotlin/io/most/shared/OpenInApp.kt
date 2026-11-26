@@ -28,7 +28,8 @@ fun openInAppEntries(sources: List<OpenInAppSource>, accountLabel: (network: Str
     return picked.map { s ->
         val several = picked.count { it.network == s.network } > 1
         val account = if (several) accountLabel(s.network, s.accountId)?.takeIf { it.isNotBlank() } else null
-        OpenInAppEntry("Open in " + networkLabel(s.network) + (account?.let { " · $it" } ?: ""), s.network, s.url)
+        val label = if (s.network == PhoneSmsNetwork) "Open SMS app" else "Open in " + networkLabel(s.network)
+        OpenInAppEntry(label + (account?.let { " · $it" } ?: ""), s.network, s.url)
     }
 }
 

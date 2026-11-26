@@ -14,6 +14,7 @@ import (
 
 	"most/core/directory"
 	"most/core/networks"
+	"most/core/sources/androidsms"
 	"most/core/sources/arrivals"
 	"most/core/sources/bitchat"
 	"most/core/sources/kdeconnect"
@@ -82,7 +83,7 @@ func accountViewIn(ctx context.Context, from *store.Store, a *store.Account) *Ac
 	switch {
 	case a.BridgeID != "":
 		v.CanRemove, v.CanReconnect = true, true
-	case isEmailNetwork(a.Network) || a.Network == store.GitHubNetwork || a.Network == srctracking.Network:
+	case isEmailNetwork(a.Network) || a.Network == store.GitHubNetwork || a.Network == srctracking.Network || a.Network == androidsms.Network:
 		v.CanRemove = true
 	}
 	return v
@@ -210,6 +211,9 @@ func (c *Core) removeAccount(id string) error {
 		c.bitchatRemoveAccount()
 	case acc.Network == localsend.Network:
 		c.localsendRemoveAccount()
+	case acc.Network == androidsms.Network:
+		c.smsMu.Lock()
+		defer c.smsMu.Unlock()
 	case acc.Network == arrivals.Network:
 		// Nothing runs in the core; the app releases its folder grant (nearby-share.md).
 	case acc.Network == kdeconnect.Network:

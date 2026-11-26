@@ -61,6 +61,10 @@ It also offers the actions the hub, person view and merge screens need:
   (`bimi`, `favicon` or `initials`) to pin one
 - links (see [links.md](links.md#core-api)): check a link before opening it (`link.check`, with
   its text and, for an email, its item) and set the link settings (`settings.set_links`)
+- [Phone SMS](chat-networks.md#native-sms-fallback-android) uses `sms.access` to report Android's
+  permission and enable the local account from the user's opt-in, `sms.status` to read whether
+  import is active and its provider cursor, and `sms.sync` to apply one page. An inactive source
+  accepts no rows and advances no cursor. The channel offers an external compose link.
 - one-time codes (see [views.md](views.md#one-time-codes)): an incoming message's code rides on
   its `item.added` event as `otp`, with its score and why line; `otp.explain` gives an item's code,
   its why line, the text that was read and the rule choices for the source view; `otp.rules`,
