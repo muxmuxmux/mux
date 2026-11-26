@@ -187,6 +187,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val unsubscribe = rememberUnsubscribe(api, conv)
     var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     val isGroup = conv?.kind == "group" && conv?.threadKind == "group"
+    val groupMessages = conv?.kind == "group"
+    val senderAvatars = rememberGroupSenderAvatars(api, items, enabled = groupMessages)
     val group by produceState<GroupDetail?>(null, conversationId, isGroup, conv?.avatar) {
         if (isGroup) value = try {
             api.group(conversationId)
@@ -344,7 +346,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         else if (item.kind == "github") GitHubBubble(api, item, onReply = { editing = null; replyingTo = it }, onError = { error = it })
                         else if (!albums.hides(item)) MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal,
                             network = conv?.network, account = accountLabel(LocalAccounts.current, item.accountId),
-                            actions = actions, album = albums.albumOf(item))
+                            actions = actions, album = albums.albumOf(item),
+                            showGroupAvatar = groupMessages, senderAvatar = item.senderIdentityId?.let(senderAvatars::get))
                     } }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }

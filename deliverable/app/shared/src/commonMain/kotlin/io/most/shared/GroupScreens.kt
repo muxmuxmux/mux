@@ -183,6 +183,7 @@ fun GroupScreen(
 
     val g = group
     // Pending scheduled messages of the group's conversations (views.md "Pending scheduled messages").
+    val senderAvatars = rememberGroupSenderAvatars(api, remember(entries) { entries.mapNotNull { it.item } })
     val pendingSends = rememberPendingSends(api, g?.conversations?.map { it.id }?.toSet().orEmpty())
     // The channel rail replaces the network chips (views.md "Network filter and search").
     TimelineRail(g?.conversations?.map { it.network }?.distinct() ?: emptyList(), nets, { nets = listOfNotNull(it) }) {
@@ -284,7 +285,8 @@ fun GroupScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = onSender),
-                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource)
+                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource,
+                                senderAvatar = item.senderIdentityId?.let(senderAvatars::get))
                         } else if (item.kind == "email") {
                             EmailBubble(api, item, reveal, images = emailImages,
                                 onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource,

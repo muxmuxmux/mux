@@ -135,7 +135,10 @@ fun BlastScreen(
         }
     }
 
-    val timeline = (entries.asReversed() + older.asReversed()).distinctBy { it.key }.sortedByDescending { it.ts }
+    val timeline = remember(entries, older) {
+        (entries.asReversed() + older.asReversed()).distinctBy { it.key }.sortedByDescending { it.ts }
+    }
+    val senderAvatars = rememberGroupSenderAvatars(api, remember(timeline) { timeline.mapNotNull { it.item } })
     var jumped by rememberSaveable(blastId, firstItemId) { mutableStateOf(false) }
     LaunchedEffect(firstItemId, timeline) {
         if (firstItemId == 0L || jumped) return@LaunchedEffect
@@ -222,7 +225,9 @@ fun BlastScreen(
                     }
                     entry.item?.let { item ->
                         BlastIncomingBubble(
-                            api, entry, item, reveal, highlighted = item.id == firstItemId, onOpenSource = onOpenSource,
+                            api, entry, item, reveal,
+                            senderAvatar = item.senderIdentityId?.let(senderAvatars::get),
+                            highlighted = item.id == firstItemId, onOpenSource = onOpenSource,
                             onReport = { emailReport = item.reportTarget() },
                             onQuote = {
                                 val target = entry.quotedBroadcastId?.let { id -> timeline.indexOfFirst { it.broadcast?.id == id } } ?: -1
@@ -358,30 +363,33 @@ private fun BlastIncomingBubble(
     entry: BlastEntry,
     item: Item,
     reveal: TimeReveal,
+    senderAvatar: SenderAvatar?,
     highlighted: Boolean,
     onOpenSource: (Long, String, BlastReply?) -> Unit,
     onQuote: () -> Unit,
     onReport: () -> Unit,
 ) {
     val source = entry.conversation
-    val network = source?.network ?: item.accountId.substringBefore(':')
+    val network = groupSenderNetwork(item, source?.network)
     val account = accountLabel(LocalAccounts.current, item.accountId)
     val quote = item.blastReply()
+    val hasSenderBadge = item.kind != "email" && !item.fromMe
     val interaction = MessageActions(
         features = ChatFeatures.Unknown,
         onReply = {}, onEdit = {}, onReact = { _, _ -> }, onDelete = {},
-        onQuoteTap = { onQuote() }, onSender = {},
+        onQuoteTap = { onQuote() }, onSender = null,
     )
     Column(
         if (highlighted) Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f))
         else Modifier,
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (network.isNotBlank()) NetworkIcon(network, 14)
+            if (!hasSenderBadge && network.isNotBlank()) NetworkIcon(network, 14)
             Text(
                 source?.title?.ifBlank { null } ?: if (source == null) "Source unavailable" else networkLabel(network),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = if (hasSenderBadge) 0.dp else 6.dp),
             )
             if (source != null) TextButton(onClick = { onOpenSource(source.id, source.title, quote) }) { Text("Reply directly") }
         }
@@ -395,7 +403,8 @@ private fun BlastIncomingBubble(
                 }
             }
         } else {
-            MessageRow(api, item, older = null, isGroup = true, reveal, interaction, network = network, account = account)
+            MessageRow(api, item, older = null, isGroup = true, reveal, interaction, network = network, account = account,
+                senderAvatar = senderAvatar)
         }
     }
 }

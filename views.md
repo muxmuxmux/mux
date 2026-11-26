@@ -39,10 +39,9 @@ WhatsApp and Messenger. He merges them into one thread himself; `most` never mer
 own.
 
 - A merged group is one hub row and one timeline that interleaves the items of all its member
-  conversations by `ts`. Each bubble carries its sender's name; its network shows in the swipe-left
-  reveal and, where it changes, in an "on WhatsApp" divider (see [Bubbles](#bubbles)).
-  Chat messages use the channel view's bubbles, sender names and long-press menu, as in the
-  [person view](#bubbles).
+  conversations by `ts`. Received chat messages carry the sender's picture and the exact source
+  network beside the name and bubble. They use the channel view's message actions and swipe-left
+  reveal. The source label opens the original conversation.
 - Its composer is the same Send button with a channel dropdown as the person view's (see
   [Reply channel](#reply-channel)). It lists the member conversations by network, and defaults to
   the one the user last sent in, otherwise the most recently active one.
@@ -1662,8 +1661,10 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   and a **Call** button sits next to the "…" menu (see [Call](#call)).
 - The "…" menu (an email thread's "⋯") ends with **Open in <Network>** where the conversation has
   a link (see [Open in app](#open-in-app)).
-- In a group chat, every incoming message shows its sender's name. Tapping the name opens that
-  sender's contact profile.
+- A received group message has a sender avatar on the left of its name and bubble. The picture
+  follows the sender's contact profile, falling back to their network photo and then initials.
+  The message's source network is badged on the picture. Tapping the picture or name opens the
+  sender's contact profile when available.
 - A Marketplace chat's header shows the listing title, the other party's name and a "Marketplace"
   label.
 - An email thread's header has a menu with the thread actions of [email.md](email.md#actions):
@@ -1686,12 +1687,13 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   user's own.
 - Images and videos fill the bubble's width edge to edge, with no inner padding and with the
   bubble's rounded corners. A caption, if any, goes below the media.
-- In a group, the sender's name sits above the bubble, outside it. Consecutive messages from one
-  sender show the name once.
+- In a group, each received message's avatar aligns with the name above the bubble. A media
+  album uses one avatar and name above the album stack. Sent messages keep their usual layout.
 - Swiping the message list left slides every bubble over together. The gutter shows each
-  message's clock time ("14:05") and the date when it isn't today. For a message without an
-  inline source name, the gutter also shows its network icon and the account's short name when
-  the user has several accounts on that network. The reveal follows
+  message's clock time ("14:05") and the date when it isn't today. The gutter shows the
+  network icon when it isn't already shown in the row. It also shows the account's short name
+  when the user has several accounts on that network and the row doesn't already name it.
+  The reveal follows
   the finger and springs back on release; with reduced motion it snaps back without the spring.
   It is a horizontal drag on the whole list, decided by the first movement, so it never fights
   vertical scrolling. There is no swipe-right gesture on the timeline, so nothing competes with it.
