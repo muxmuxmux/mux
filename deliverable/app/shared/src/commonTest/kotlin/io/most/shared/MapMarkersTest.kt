@@ -8,31 +8,30 @@ import kotlin.test.assertTrue
 
 class MapMarkersTest {
     @Test
-    fun peopleAndPhotosGroupByAnchorWithDistinctPointsLeftSeparate() {
-        val person = MapMarkerItem("person", Offset(100f, 100f), GraphMapCluster("person", people = listOf(1)))
-        val here = MapMarkerItem("photo:here", Offset(104f, 100f), photo = GPhotosMapCell(count = 34))
-        val nearby = MapMarkerItem("photo:nearby", Offset(117f, 100f), photo = GPhotosMapCell(count = 5))
-        val far = MapMarkerItem("photo:far", Offset(270f, 270f), photo = GPhotosMapCell(count = 1))
-        val groups = groupMapMarkers(listOf(person, here, nearby, far), width = 300f, height = 300f, density = 1f)
-        assertEquals(3, groups.size)
-        val combined = groups.single { it.people != null }
-        assertEquals(person.anchor, combined.anchor)
-        assertEquals(listOf(1L), combined.people?.people)
-        assertEquals(34, combined.photoCount)
-        assertEquals(setOf(5, 1), groups.filter { it.people == null }.map { it.photoCount }.toSet())
+    fun photoStackHasItsOwnHitTargetAtASharedPlace() {
+        val place = Offset(100f, 100f)
+        val person = PlacedMapPerson(GraphMapPerson(1, "Alice"), place, place, exact = false)
+        val group = MapPhotoGroup(listOf(MapPhotoItem(place, GPhotosMapCell(key = "photos", count = 34))))
+        val centre = photoSlots(listOf(group), listOf(person), face = 30f, thumb = 22f).single()
+        val marker = MapPhotoVisual(group, size = 22f, density = 1f, rest = centre)
+        assertEquals(place, group.anchor)
+        assertTrue((centre - person.slot).getDistance() >= 15f)
+        assertTrue(marker.hit(centre, centre))
+        assertFalse(marker.hit(centre, place))
+        assertEquals(34, group.count)
     }
 
     @Test
     fun denseScreenConsolidatesMarkersWithoutDroppingMembers() {
         val items = (0 until 400).map { i ->
-            MapMarkerItem("photo:$i", Offset(50f + i % 20 * 12f, 50f + i / 20 * 12f), photo = GPhotosMapCell(count = i + 1))
+            MapPhotoItem(Offset(50f + i % 20 * 12f, 50f + i / 20 * 12f), GPhotosMapCell(key = "$i", count = i + 1))
         }
-        val offScreen = MapMarkerItem("photo:out", Offset(2000f, 2000f), photo = GPhotosMapCell(count = 1000))
-        val groups = groupMapMarkers(items + offScreen, width = 400f, height = 400f, density = 1f)
+        val offScreen = MapPhotoItem(Offset(2000f, 2000f), GPhotosMapCell(key = "out", count = 1000))
+        val groups = groupMapPhotos(items + offScreen, width = 400f, height = 400f, density = 1f)
         assertTrue(groups.size < items.size)
         assertTrue(groups.size <= 144)
         assertEquals(items.size, groups.sumOf { it.members.size })
-        assertEquals(items.sumOf { it.photo!!.count }, groups.sumOf { it.photoCount })
+        assertEquals(items.sumOf { it.photo.count }, groups.sumOf { it.count })
     }
 
     @Test
@@ -54,22 +53,11 @@ class MapMarkersTest {
         val offsets = mutableMapOf<String, Offset>()
         motion.saveOffsets(offsets)
         val shift = Offset(40f, -15f)
-        val moved = MapMarkerMotion(bodies.map { it.copy(rest = it.rest + shift) }, offsets, density = 1f)
+        val moved = MapMarkerMotion(bodies.map { it.copy(rest = it.rest + shift, anchor = it.anchor + shift) }, offsets, density = 1f)
         for (i in bodies.indices) assertTrue((moved[i] - (motion[i] + shift)).getDistance() < 0.001f)
         val one = MapMarkerMotion(listOf(bodies.first()), offsets, density = 1f)
         one.finish()
         assertTrue((one[0] - bodies[0].rest).getDistance() < (motion[0] - bodies[0].rest).getDistance())
-    }
-
-    @Test
-    fun combinedMarkerKeepsTheFaceAndPhotoBadgeTappable() {
-        val person = MapMarkerItem("person", Offset.Zero, GraphMapCluster("person", people = listOf(1)))
-        val photo = MapMarkerItem("photo", Offset.Zero, photo = GPhotosMapCell(count = 10,
-            previews = listOf("content://media/a", "content://media/b", "content://media/c")))
-        val marker = MapMarkerVisual(MapMarkerGroup(listOf(person, photo)), close = true, thumb = 26f, density = 1f)
-        assertEquals(0, marker.faceAt(Offset.Zero))
-        assertFalse(marker.photoHit(Offset.Zero))
-        assertTrue(marker.photoHit(marker.photoOffset))
     }
 
     @Test
@@ -78,10 +66,10 @@ class MapMarkersTest {
         val more = GPhotosMapCell(count = 4, previews = listOf("content://media/b", "", "content://media/c", "content://media/d"))
         assertEquals(listOf("content://media/a", "content://media/b", "content://media/c"), mapPhotoPreviews(listOf(first, more)))
         assertEquals(listOf("content://media/a"), mapPhotoPreviews(listOf(first.copy(previews = emptyList()))))
-        val group = MapMarkerGroup(listOf(MapMarkerItem("a", Offset.Zero, photo = first), MapMarkerItem("b", Offset.Zero, photo = more)))
-        val marker = MapMarkerVisual(group, close = true, thumb = 26f, density = 1f)
+        val group = MapPhotoGroup(listOf(MapPhotoItem(Offset.Zero, first), MapPhotoItem(Offset.Zero, more)))
+        val marker = MapPhotoVisual(group, size = 22f, density = 1f, rest = Offset.Zero)
         assertEquals(3, marker.photoUris.size)
-        assertEquals(9, marker.group.photoCount)
-        assertTrue(marker.photoHit(Offset.Zero))
+        assertEquals(9, marker.group.count)
+        assertTrue(marker.hit(Offset.Zero, Offset.Zero))
     }
 }

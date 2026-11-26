@@ -51,47 +51,10 @@ fun photoCellQuery(camera: GeoCamera, tilePx: Double, width: Double, height: Dou
 /** The order the Map draws its layers in. */
 val MapLayerOrder: List<MapLayer> = listOf(MapLayer.Tiles, MapLayer.Photos, MapLayer.People, MapLayer.Live)
 
-private const val FullThumbnailZoom = 15
-
-/** Photos stay smaller than faces, while thumbnails grow slightly toward street zoom. */
-fun photoThumbDp(zoom: Double): Float {
-    val t = ((zoom - 8.0) / (FullThumbnailZoom - 8.0)).coerceIn(0.0, 1.0)
-    return (20.0 + 6.0 * t).toFloat()
-}
+/** Thumbnails stay smaller than the people markers at every zoom. */
+fun photoThumbDp(zoom: Double): Float = mapPersonDp(zoom) * 0.75f
 
 fun photoAlpha(zoom: Double): Float {
     val t = ((zoom - 8.0) / 4.0).coerceIn(0.0, 1.0)
     return (0.72 + 0.18 * t).toFloat()
 }
-
-/** A pin's key prefix: a person placed at their exact address (graph.md "Exact addresses"). */
-const val PinKeyPrefix = "pin:"
-
-fun GraphMapCluster.isPin(): Boolean = key.startsWith(PinKeyPrefix)
-
-/**
- * The person-zoom grouping: with [exact], a person whose address was found is a pin of their own at
- * that point; everyone else at one city point forms one blob there (graph.md "Clusters by zoom").
- */
-fun personBlobs(clusters: List<GraphMapCluster>, people: Map<String, GraphMapPerson> = emptyMap(), exact: Boolean = false): List<GraphMapCluster> {
-    val pins = ArrayList<GraphMapCluster>()
-    val rest = ArrayList<GraphMapCluster>()
-    for (c in clusters) {
-        val p = if (exact && c.people.size == 1) people[c.people[0].toString()] else null
-        if (p != null && p.exact) pins.add(GraphMapCluster(PinKeyPrefix + p.id, p.name, p.exactLat, p.exactLon, 1, listOf(p.id)))
-        else rest.add(c)
-    }
-    val grouped = rest.groupBy { it.lat to it.lon }.values.map { list ->
-        if (list.size == 1) list[0]
-        else GraphMapCluster("city:" + list.first().key, "", list.first().lat, list.first().lon, list.sumOf { it.count }, list.flatMap { it.people })
-    }
-    return pins.distinctBy { it.key } + grouped
-}
-
-/** A person's point for fitting the map: their exact address when shown, else their city. */
-fun GraphMapPerson.mapPoint(exact: Boolean): Pair<Double, Double> = if (exact && this.exact) exactLat to exactLon else lat to lon
-
-/** The combined sheet's title: "Vienna · 3 people · 34 photos". */
-fun combinedSheetTitle(place: String, people: Int, photos: Int): String =
-    listOf(place, if (people == 1) "1 person" else "$people people", if (photos == 1) "1 photo" else "$photos photos")
-        .filter { it.isNotBlank() }.joinToString(" · ")
