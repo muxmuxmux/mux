@@ -1313,8 +1313,10 @@ that places it. `most` never places a call itself and never dials on its own.
   its timeline members, All activity uses the contact's activity scope, and Blast searches within
   the current Blast timeline.
 - **Photos**, **Videos**, **Files**, **Audio**, **Locations**, **Links**, **Events** and **Calls** can
-  narrow results, including without typed text. A separate row selects the network when the chat
-  has more than one distinct network. This selection applies to search results.
+  narrow results, including without typed text. When more than one distinct network is available
+  in the chat's search scope, a separate row shows the eligible networks. No chip is selected at
+  first, so search includes all eligible networks. Tap a network to narrow the results and tap it
+  again to clear the restriction without changing the query or content type.
 - Opening a chat from a filtered hub keeps the originating network or account scope. Search results
   exclude hidden Stories and deleted messages. Selecting a result closes search and reveals the
   item in the current timeline.

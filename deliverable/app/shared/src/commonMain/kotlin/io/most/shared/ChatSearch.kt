@@ -23,7 +23,12 @@ internal class ChatSearch {
     val field = SearchSession()
     val open get() = field.searching
     var network by mutableStateOf<String?>(null)
+        private set
     private var pickRevision = 0
+
+    fun pickNetwork(network: String) {
+        this.network = nextType(this.network, network)
+    }
 
     fun claimPick(): () -> Boolean {
         val revision = ++pickRevision
@@ -78,10 +83,9 @@ internal fun ChatSearchPanel(
     val choices = networks.filter { it.isNotBlank() && (initialNetworks.isEmpty() || it in initialNetworks) }.distinct()
     val network = search.network.takeIf { choices.size > 1 && it in choices }
     if (choices.size > 1) {
-        val all = ""
-        SearchFilterRow(listOf(all to "All networks") + choices.map { it to networkLabel(it) },
-            selected = { it == (network ?: all) }, onPick = { search.network = it.takeIf(String::isNotEmpty) },
-            icon = { if (it.isNotEmpty()) NetworkIcon(it, 18) })
+        SearchFilterRow(choices.map { it to networkLabel(it) },
+            selected = { it == network }, onPick = search::pickNetwork,
+            icon = { NetworkIcon(it, 18) })
     }
     if (!search.field.showsResults && network == null) return false
 
