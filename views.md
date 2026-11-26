@@ -824,6 +824,9 @@ The user pins the chats and groups they care about to the top of the hub.
     tap selects it instead.
   - The strip shows the active profile's pinned chats that match the current filters. A sidebar
     network view shows those chats as ordinary rows and keeps their saved pins.
+  - The unfiltered hub appends separate story tiles after all the pins, even when no chats are
+    pinned. Each shows one person's avatar, story ring and the sources of their active stories.
+    Tapping it opens the viewer. Story tiles are absent during selection, searching or filtering.
   - The strip fills the width beside the channel rail, like the rows below it: when the rail opens,
     closes or widens, the strip narrows or widens with the hub. Its first avatar lines up with the
     rows' avatars.
@@ -1178,9 +1181,10 @@ Pin or Unpin (see [Pinning](#pinning)), Snooze… (Unsnooze or Clear while one i
 [Reminders and snooze](#reminders-and-snooze)). Tapping
 the name or picture opens the [contact profile](#contact-profile).
 
-- The header lists no networks under the name, and the picture carries no network badge. The
-  person's networks stay reachable through **Open in <Network>** in the "…" menu, the Send
-  dropdown and the timeline's swipe-left reveal. A Graph story ring stays where Graph draws one.
+- The header shows a known provider-supplied About line under the name when available. It is
+  separate from story captions. The person's networks stay reachable through **Open in <Network>**
+  in the "…" menu, the Send dropdown and the timeline's swipe-left reveal. A story ring on the
+  avatar opens the viewer. Tapping the name opens the profile.
 - The "…" menu ends with **Open in <Network>** (see [Open in app](#open-in-app)).
 
 ### Open in app

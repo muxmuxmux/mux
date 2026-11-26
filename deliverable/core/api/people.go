@@ -390,6 +390,17 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		c.publishHubChanged()
 		return nil, ok, nil
 
+	case "person.profile_about":
+		p, err := parse[struct {
+			PersonID       int64 `json:"person_id"`
+			ConversationID int64 `json:"conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		about, err := c.reads.ProfileAbout(ctx, p.PersonID, p.ConversationID)
+		return map[string]string{"text": about}, ok, err
+
 	case "person.get":
 		p, err := parse[mergeParams](params)
 		if err != nil {

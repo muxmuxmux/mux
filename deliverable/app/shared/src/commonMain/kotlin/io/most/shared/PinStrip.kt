@@ -2,9 +2,12 @@ package io.most.shared
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -71,6 +74,8 @@ fun PinStrip(
     selecting: Boolean,
     isSelected: (Thread) -> Boolean,
     onToggle: (Thread) -> Unit,
+    stories: List<GraphStoryPerson> = emptyList(),
+    onOpenStory: (GraphStoryPerson) -> Unit = {},
     menu: @Composable (thread: Thread, dismiss: () -> Unit) -> Unit,
 ) {
     val state = rememberLazyListState()
@@ -79,9 +84,30 @@ fun PinStrip(
         LazyRow(Modifier.fillMaxWidth(), state = state,
             contentPadding = PaddingValues(start = PinStripPadding, top = 6.dp, bottom = 2.dp)) {
             items(pins, key = { it.id }) { t -> PinItem(t, api, onOpen, selecting, isSelected(t), onToggle, menu) }
+            items(stories, key = { "story:" + it.person.id }) { story -> StoryPin(api, story) { onOpenStory(story) } }
         }
         if (more) Box(Modifier.align(Alignment.CenterEnd).width(24.dp).fillMaxHeight()
             .background(Brush.horizontalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.surface))))
+    }
+}
+
+@Composable
+private fun StoryPin(api: Api, entry: GraphStoryPerson, onOpen: () -> Unit) {
+    val person = entry.person
+    val name = person.name.ifBlank { "Unknown" }
+    val sources = entry.networks.joinToString(", ") { networkLabel(it) }
+    Column(Modifier.width(PinItemWidth).clip(MaterialTheme.shapes.medium)
+        .clickable(onClickLabel = "View stories from $name on $sources", onClick = onOpen)
+        .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box {
+            Box(Modifier.storyRing(true)) { Avatar(name, "", person.avatar, api, size = PinAvatar - 6) }
+            Row(Modifier.align(Alignment.BottomEnd).clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surface).padding(2.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                entry.networks.forEach { NetworkIcon(it, 11) }
+            }
+        }
+        Text(name.substringBefore(' '), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
     }
 }
 

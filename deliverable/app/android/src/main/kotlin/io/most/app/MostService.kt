@@ -14,6 +14,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import io.most.shared.Api
 import io.most.shared.NetworkLogos
+import io.most.shared.request
 import io.most.shared.type
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +61,11 @@ class MostService : Service() {
         KdeConnectLock.init(this)
         if (!collecting) {
             collecting = true
+            scope.launch(Dispatchers.IO) {
+                // Clear notifications posted by older versions for the private story feed.
+                runCatching { AndroidCore.request<List<Long>>("story.feed_ids") }.getOrNull()
+                    ?.forEach { Notifications.dismiss(this@MostService, it) }
+            }
             scope.launch {
                 AndroidCore.events.collect { evt ->
                     when (evt.type()) {

@@ -45,7 +45,8 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 	var convs []*conv
 	rows, err := db.QueryContext(ctx, `
 		SELECT c.id, c.kind, c.native_id, COALESCE(a.network, ''), COALESCE(a.login_id, ''), c.thread_kind, COALESCE(c.thread_person_id, 0)
-		FROM most_conversation c LEFT JOIN most_account a ON a.id = c.account_id ORDER BY c.id`)
+		FROM most_conversation c LEFT JOIN most_account a ON a.id = c.account_id
+		WHERE c.kind <> 'story_feed' ORDER BY c.id`)
 	if err != nil {
 		return nil, false, err
 	}
@@ -89,13 +90,13 @@ func (e *Engine) classify(ctx context.Context, snap *snapshot, plans []*personPl
 		SELECT DISTINCT it.conversation_id, ii.identity_id FROM most_conversation c
 		CROSS JOIN most_item it ON it.conversation_id = c.id
 		CROSS JOIN most_item_identity ii ON ii.item_id = it.id
-		WHERE c.kind NOT IN ('dm', 'group')`)
+		WHERE c.kind NOT IN ('dm', 'group', 'story_feed')`)
 	if err != nil {
 		return nil, false, err
 	}
 	sentTo := map[int64]bool{}
 	rows, err = db.QueryContext(ctx, `
-		SELECT c.id FROM most_conversation c WHERE c.kind NOT IN ('dm', 'group')
+		SELECT c.id FROM most_conversation c WHERE c.kind NOT IN ('dm', 'group', 'story_feed')
 		AND EXISTS (SELECT 1 FROM most_item it WHERE it.conversation_id = c.id AND it.from_me = 1)`)
 	if err != nil {
 		return nil, false, err

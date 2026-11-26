@@ -78,6 +78,8 @@ type Connector struct {
 	// InvitesAsRequests makes a room the user is only invited to a pending request until the user
 	// joins it, such as a Google Chat space invitation (requests.md). AnswerInviteEvent answers it.
 	InvitesAsRequests bool
+	// StoriesChanged announces private story updates without a chat or notification event.
+	StoriesChanged func()
 
 	bot *Intent
 	// router is the HTTP mux of MatrixConnectorWithServer. Nothing serves it: there is no
@@ -301,13 +303,15 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 			return nil, err
 		}
 	}
-	if req.MarkReadBy != "" {
+	if !c.isStoryRoom(roomID) && req.MarkReadBy != "" {
 		if convID, _, err := c.Store.ConversationIDByNativeID(ctx, string(roomID)); err == nil && convID != 0 {
 			_ = c.Store.MarkConversationRead(ctx, convID)
 			c.Sink.ConversationChanged(ctx, convID)
 		}
 	}
-	c.Log.Debug().Stringer("room_id", roomID).Int("events", len(ids)).Bool("forward", req.Forward).Msg("Saved batch")
+	if !c.isStoryRoom(roomID) {
+		c.Log.Debug().Stringer("room_id", roomID).Int("events", len(ids)).Bool("forward", req.Forward).Msg("Saved batch")
+	}
 	return &mautrix.RespBeeperBatchSend{EventIDs: ids}, nil
 }
 
@@ -336,7 +340,9 @@ func (c *Connector) conversationFor(ctx context.Context, roomID id.RoomID, kind 
 	if !ok || bridgeID != c.BridgeID {
 		return 0, "", nil
 	}
-	if kind == "" {
+	if c.isStoryRoom(roomID) {
+		kind = store.KindStoryFeed
+	} else if kind == "" {
 		kind = "group"
 	}
 	accountID = AccountID(c.BridgeID, c.portalReceiver(ctx, key))
@@ -427,6 +433,9 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 	mapped, ok := MapEvent(evt.Type.Type, raw, string(evt.Redacts))
 	if !ok {
 		return false, nil
+	}
+	if c.isStoryRoom(evt.RoomID) {
+		return c.saveStoryEvent(ctx, evt, raw, mapped)
 	}
 	convID, accountID, err := c.conversationFor(ctx, evt.RoomID, "")
 	if err != nil || convID == 0 {
@@ -533,6 +542,9 @@ func (c *Connector) saveState(ctx context.Context, roomID id.RoomID, sender id.U
 	}
 	if err = c.Store.PutState(ctx, &store.StateEvent{RoomID: string(roomID), Type: evtType.Type, StateKey: stateKey, Sender: string(sender), Content: raw, TS: ts}); err != nil {
 		return err
+	}
+	if c.isStoryRoom(roomID) {
+		return nil
 	}
 	convID, _, err := c.Store.ConversationIDByNativeID(ctx, string(roomID))
 	if err != nil || convID == 0 {
