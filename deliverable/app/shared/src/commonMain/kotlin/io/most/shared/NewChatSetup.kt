@@ -44,6 +44,39 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 
+internal const val NoEmailAccount = "No connected email sending account in this profile."
+
+@Composable
+internal fun TypedEmailSetup(api: Api, address: String, profileId: String, onBack: () -> Unit) {
+    var target by remember(api, address, profileId) { mutableStateOf<EmailAddressOption?>(null) }
+    var error by remember(api, address, profileId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(api, address, profileId) {
+        try {
+            target = api.emailComposeOptions(address, profileId)
+            error = when (target?.canCompose) {
+                null -> "Enter one valid email address."
+                false -> NoEmailAccount
+                true -> null
+            }
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            error = "Couldn’t load email accounts."
+        }
+    }
+
+    PlatformBackHandler(enabled = true, onBack = onBack)
+    NewChatFrame("New email", onBack) {
+        error?.let { PickerReason(it, error = true) }
+        if (target == null && error == null) PickerReason("Loading email accounts…")
+    }
+    target?.takeIf { it.canCompose }?.let {
+        EmailComposeDialog(
+            api = api, reply = null, onDismiss = onBack, initialTo = it.address,
+            accounts = it.accounts, initialAccountId = it.defaultAccountId, profileId = profileId,
+        )
+    }
+}
+
 @Composable
 internal fun ConversationSetup(
     api: Api,

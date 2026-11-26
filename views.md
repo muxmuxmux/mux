@@ -792,7 +792,8 @@ The hub's compose button opens one searchable picker for people and existing gro
 row or its checkmark to select it. The picker keeps the selection through search and shows removable
 chips. It opens without a selection, and the compact **Next** button floats at the bottom right.
 
-- The mode choices at the top are **New group**, **New broadcast**, and **New conversation**. The
+- The mode choices at the top are **Conversation**, **Group**, and **Blast**, in that order. The
+  cards share a height and their labels can wrap at larger text sizes. The
   info button describes the difference between a shared group chat and the private deliveries of a
   Blast. Without an explicit choice, one person selects Conversation, and two or more people or an
   existing group selects Group. An explicit mode stays selected as the audience changes. The picker
@@ -801,6 +802,10 @@ chips. It opens without a selection, and the compact **Next** button floats at t
   the account-specific choices for starting a chat. Each available row can open the chat or start it
   explicitly. Disabled routes state why. The person's contact profile is available when there is no
   way to reach them.
+  Typing a valid email address also offers a checkable email recipient. The row includes the
+  contact name when one matching contact is visible in the active profile. Select one email
+  recipient by itself in **Conversation** and tap **Next** to open the email composer, regardless
+  of whether an email thread already exists. **Group** and **Blast** use their existing audiences.
 - **Group** takes two or more people, or copies the members of a selected existing group. It
   deduplicates known members across people and copied groups. An incomplete group membership blocks
   creation until the user changes the selection. A WhatsApp group with distinct joined
@@ -2521,7 +2526,7 @@ A search field filters the list by name or licence.
 | Suggestions | Settings → People & contacts → **Merge suggestions** |
 | Merge contacts | Settings → People & contacts → **Search everyone**: select people in the directory and tap **Merge**, or start from a person's Edit screen |
 | Labels | Settings → Messaging → **Labels** |
-| Broadcasts | Settings → Messaging, and New conversation → **New broadcast** |
+| Broadcasts | Settings → Messaging, and New conversation → **Blast** |
 | Accounts | Settings → Accounts (also the channel rail's **+**) |
 | Voice and translation | Settings → Messaging → **Voice and translation** |
 | Logs | Settings → Logs |

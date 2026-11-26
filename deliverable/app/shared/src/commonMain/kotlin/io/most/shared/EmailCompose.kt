@@ -35,7 +35,7 @@ import kotlinx.serialization.json.put
 // the composer UI) uses the API and the reply hook below; the dialog is the fallback where no
 // composer takes email replies.
 
-/** A Gmail account a message can be sent from. */
+/** An email account a message can be sent from. */
 @Serializable
 data class EmailAccountOption(val id: String, val address: String = "")
 
@@ -46,17 +46,31 @@ data class EmailAddressOption(
     val defaultAccountId: String = "",
     val defaultAccount: String = "",
     val accounts: List<EmailAccountOption> = emptyList(),
-)
+    val contactName: String = "",
+    val contactAvatar: String = "",
+) {
+    internal val canCompose: Boolean get() = defaultAccountId.isNotBlank() && accounts.any { it.id == defaultAccountId }
+}
 
 /** The Send dropdown's "Email · <address>" entries for a person (views.md "Reply channel"). */
 suspend fun Api.emailAddresses(personId: Long): List<EmailAddressOption> =
     client.request("email.addresses", buildJsonObject { put("person_id", personId) })
 
+internal suspend fun Api.emailComposeOptions(address: String, profileId: String): EmailAddressOption? =
+    client.request("email.compose_options", buildJsonObject {
+        put("address", address)
+        put("profile_id", profileId)
+    })
+
 /** Sends a new email; [accountId] empty picks the default account for the first recipient. */
-suspend fun Api.emailCompose(accountId: String, to: List<String>, cc: List<String>, subject: String, body: String, draftId: String = ""): Item =
+suspend fun Api.emailCompose(
+    accountId: String, to: List<String>, cc: List<String>, subject: String, body: String, draftId: String = "",
+    profileId: String? = null,
+): Item =
     client.request("email.compose", buildJsonObject {
         if (accountId.isNotBlank()) put("account_id", accountId)
         if (draftId.isNotBlank()) put("draft_id", draftId)
+        profileId?.let { put("profile_id", it) }
         put("to", JsonArray(to.map { JsonPrimitive(it) }))
         put("cc", JsonArray(cc.map { JsonPrimitive(it) }))
         put("subject", subject)
@@ -100,6 +114,8 @@ fun EmailComposeDialog(
     initialAccountId: String = "",
     /** A new-email draft to continue (email.md, Drafts). */
     draft: EmailDraft? = null,
+    /** The typed-address flow rechecks its sending and draft accounts against this profile. */
+    profileId: String? = null,
 ) {
     var to by remember { mutableStateOf(draft?.to?.joinToString(", ") ?: initialTo) }
     var cc by remember { mutableStateOf(draft?.cc?.joinToString(", ") ?: "") }
@@ -108,14 +124,22 @@ fun EmailComposeDialog(
     var accountId by remember { mutableStateOf(draft?.accountId ?: initialAccountId) }
     // A new email is kept as a draft as it is typed; the core saves it to Gmail after a pause.
     var draftId by remember { mutableStateOf(draft?.id ?: "") }
+    var draftAccountId by remember { mutableStateOf(draft?.accountId ?: "") }
     if (reply == null) {
         LaunchedEffect(to, cc, subject, body) {
             if (draftId.isBlank() && body.isBlank() && subject.isBlank()) return@LaunchedEffect
             delay(800)
-            runCatching {
-                val saved = api.emailDraftSet(EmailDraft(id = draftId, accountId = accountId, to = splitAddresses(to),
-                    cc = splitAddresses(cc), subject = subject, body = body))
+            try {
+                val savingAccountId = if (profileId == null) accountId else draftAccountId.ifBlank { accountId }
+                val saved = api.emailDraftSet(
+                    EmailDraft(id = draftId, accountId = savingAccountId, to = splitAddresses(to),
+                        cc = splitAddresses(cc), subject = subject, body = body),
+                    profileId,
+                )
                 draftId = saved.id
+                draftAccountId = saved.accountId
+            } catch (e: Exception) {
+                e.rethrowCancellation()
             }
         }
     }
@@ -140,6 +164,13 @@ fun EmailComposeDialog(
                         DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
                             for (a in accounts) DropdownMenuItem(leadingIcon = menuCheck(a.id == accountId), text = { Text(a.address) }, onClick = { accountId = a.id; accountMenu = false })
                         }
+                    } else if (profileId != null && accounts.size == 1) {
+                        Text("From ${accounts.single().address}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (profileId != null && draftAccountId.isNotBlank() && draftAccountId != accountId) {
+                        accounts.firstOrNull { it.id == draftAccountId }?.let {
+                            Text("Draft saved in ${it.address}", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     OutlinedTextField(to, { to = it }, label = { Text("To") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(cc, { cc = it }, label = { Text("Cc") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -155,7 +186,7 @@ fun EmailComposeDialog(
                 scope.launch {
                     try {
                         if (reply != null) api.emailReply(reply.itemId, reply.all, body)
-                        else api.emailCompose(accountId, split(to), split(cc), subject, body, draftId)
+                        else api.emailCompose(accountId, split(to), split(cc), subject, body, draftId, profileId)
                         onDismiss()
                     } catch (e: Exception) {
                         e.rethrowCancellation()

@@ -42,10 +42,11 @@ fun splitAddresses(s: String): List<String> = s.split(',', ';', ' ').map { it.tr
 
 suspend fun Api.emailDrafts(): List<EmailDraft> = client.request("email.drafts")
 
-suspend fun Api.emailDraftSet(d: EmailDraft): EmailDraft =
+suspend fun Api.emailDraftSet(d: EmailDraft, profileId: String? = null): EmailDraft =
     client.request("email.draft.set", buildJsonObject {
         if (d.id.isNotBlank()) put("id", d.id)
         if (d.accountId.isNotBlank()) put("account_id", d.accountId)
+        profileId?.let { put("profile_id", it) }
         put("to", JsonArray(d.to.map { JsonPrimitive(it) }))
         put("cc", JsonArray(d.cc.map { JsonPrimitive(it) }))
         put("subject", d.subject)
