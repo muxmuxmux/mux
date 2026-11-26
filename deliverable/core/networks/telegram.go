@@ -15,7 +15,7 @@ import (
 )
 
 func init() {
-	register(&Network{ID: "telegram", DisplayName: "Telegram", New: newTelegram, NeedsConfig: telegramNeeds, Wake: wakeTelegram,
+	register(&Network{ID: "telegram", DisplayName: "Telegram", New: newTelegram, NeedsConfig: telegramNeeds, Wake: wakeTelegram, FetchProfileAbout: telegramFetchBio,
 		Recommended: "qr", RecommendReason: "Most reliable; no code by SMS"})
 }
 

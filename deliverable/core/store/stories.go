@@ -64,7 +64,7 @@ const whatsappAboutFreshness = 24 * time.Hour
 
 // ProfileAbout returns a provider field already received on this device. For an exact chat only the
 // receiving account and a verified one-to-one participant qualify. A merged person follows the
-// newest update from its current identities, including a cleared value.
+// newest WhatsApp About update from its current identities, including a cleared value.
 func (s *Store) ProfileAbout(ctx context.Context, personID, conversationID, nowMS int64) (ProfileAboutValue, error) {
 	var where string
 	var arg int64
@@ -74,7 +74,7 @@ func (s *Store) ProfileAbout(ctx context.Context, personID, conversationID, nowM
 			JOIN most_conversation_identity ci ON ci.conversation_id = c.id
 			WHERE c.id = ? AND c.kind = 'dm' AND ci.identity_id = b.identity_id AND c.account_id = b.account_id)`, conversationID
 	case personID > 0:
-		where, arg = `EXISTS (SELECT 1 FROM most_person_identity pi WHERE pi.person_id = ? AND pi.identity_id = b.identity_id)`, personID
+		where, arg = `i.network = 'whatsapp' AND EXISTS (SELECT 1 FROM most_person_identity pi WHERE pi.person_id = ? AND pi.identity_id = b.identity_id)`, personID
 	default:
 		return ProfileAboutValue{}, nil
 	}
