@@ -36,6 +36,9 @@ object CalendarWorkspaceAndroid {
         CalendarHook.editOptions = { event, calendar, zone ->
             withContext(Dispatchers.IO) { CalendarProviderWrites.editOptions(app, event, calendar, zone) }
         }
+        CalendarHook.verifyNoticeProof = { proof ->
+            withContext(Dispatchers.IO) { CalendarProviderWrites.verifyNoticeProof(app, proof) }
+        }
         CalendarHook.write = { draft ->
             val saved = withContext(Dispatchers.IO) {
                 val result = CalendarProviderWrites.save(app, draft)

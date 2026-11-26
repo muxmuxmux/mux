@@ -128,6 +128,7 @@ data class CalendarSavedNoticeProof(
     val eventId: String,
     val uid: String,
     val providerStart: Long,
+    val providerEnd: Long,
     val start: Long,
     val end: Long,
     val allDay: Boolean,

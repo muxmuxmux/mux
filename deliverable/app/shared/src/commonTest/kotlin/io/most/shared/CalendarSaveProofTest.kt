@@ -13,7 +13,8 @@ class CalendarSaveProofTest {
         val proof = CalendarSavedNoticeProof(
             CalendarNoticeSaveRequest("global", "01234567-0123-4123-8123-0123456789ab"),
             "androidcalendar:example/alice@example.com", "20", "21", "event@most.local",
-            providerStart = 1_800_000_000_000L, start = 1_800_018_000_000L, end = 1_800_104_400_000L,
+            providerStart = 1_800_000_000_000L, providerEnd = 1_800_086_400_000L,
+            start = 1_800_018_000_000L, end = 1_800_104_400_000L,
             allDay = true, tz = "America/Toronto", title = "Design workshop",
         )
         val params = proof.recordParams()

@@ -127,28 +127,48 @@ internal object CalendarProviderWrites {
         val notice = draft.notice ?: return null
         val access = calendarAccess(context, calendarId, draft.accountName, draft.accountType) ?: return null
         if (!access.ownsCalendar) return null
-        val event = readRows(context.contentResolver,
-            ProviderQuery(ContentUris.withAppendedId(Events.CONTENT_URI, eventId)), eventColumns).singleOrNull() ?: return null
-        if (event[Events._ID]?.toLongOrNull() != eventId || event[Events.CALENDAR_ID]?.toLongOrNull() != calendarId ||
-            event[Events.UID_2445] != marker || event[Events.DELETED] == "1" || event[Events.LAST_SYNCED] == "1" ||
-            event[Events.STATUS]?.toIntOrNull() == Events.STATUS_CANCELED || event[Events.IS_ORGANIZER] != "1" ||
-            event[Events.DTSTART]?.toLongOrNull() != start || event[Events.DTEND]?.toLongOrNull() != end ||
-            (event[Events.ALL_DAY] == "1") != draft.allDay || event[Events.EVENT_TIMEZONE] != timeZone ||
-            event[Events.EVENT_END_TIMEZONE] != timeZone ||
-            event.text(Events.TITLE) != draft.title.trim() || event.text(Events.EVENT_LOCATION) != draft.location.trim() ||
-            event.text(Events.DESCRIPTION) != draft.description.trim() ||
-            !event[Events.RRULE].isNullOrBlank() || !event[Events.RDATE].isNullOrBlank() ||
-            !event[Events.ORIGINAL_ID].isNullOrBlank() || event[Events.ORIGINAL_INSTANCE_TIME] != null ||
-            !event[Events.ORIGINAL_SYNC_ID].isNullOrBlank()) return null
         val displayZone = ZoneId.systemDefault()
         fun display(ms: Long): Long = if (draft.allDay) Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC)
             .toLocalDate().atStartOfDay(displayZone).toInstant().toEpochMilli() else ms
         val normalizedStart = display(start)
         val normalizedEnd = display(end)
         if (normalizedEnd <= normalizedStart) return null
-        return CalendarSavedNoticeProof(notice, draft.calendarAccountId, calendarId.toString(), eventId.toString(),
-            marker, start, normalizedStart, normalizedEnd, draft.allDay, if (draft.allDay) displayZone.id else timeZone,
-            event.text(Events.TITLE))
+        val proof = CalendarSavedNoticeProof(notice, draft.calendarAccountId, calendarId.toString(), eventId.toString(),
+            marker, start, end, normalizedStart, normalizedEnd, draft.allDay, if (draft.allDay) displayZone.id else timeZone,
+            draft.title.trim())
+        val event = noticeRow(context.contentResolver, eventId) ?: return null
+        if (!event.matchesNotice(proof) || event.text(Events.EVENT_LOCATION) != draft.location.trim() ||
+            event.text(Events.DESCRIPTION) != draft.description.trim()) return null
+        return proof
+    }
+
+    fun verifyNoticeProof(context: Context, proof: CalendarSavedNoticeProof): Boolean {
+        val calendarId = proof.calendarId.toLongOrNull() ?: return false
+        val eventId = proof.eventId.toLongOrNull() ?: return false
+        if (!noticeId.matches(proof.request.operationId) || proof.uid != "${proof.request.operationId}@most.local") return false
+        return try {
+            val access = calendarAccess(context, calendarId) ?: return false
+            access.ownsCalendar && access.canonicalId == proof.calendarAccountId &&
+                noticeRow(context.contentResolver, eventId)?.matchesNotice(proof) == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun noticeRow(cr: ContentResolver, eventId: Long): ProviderRow? =
+        readRows(cr, ProviderQuery(ContentUris.withAppendedId(Events.CONTENT_URI, eventId)), eventColumns).singleOrNull()
+
+    private fun ProviderRow.matchesNotice(proof: CalendarSavedNoticeProof): Boolean {
+        val timeZone = if (proof.allDay) "UTC" else proof.tz
+        val expected = mapOf(Events._ID to proof.eventId, Events.CALENDAR_ID to proof.calendarId, Events.UID_2445 to proof.uid,
+            Events.DTSTART to proof.providerStart.toString(), Events.DTEND to proof.providerEnd.toString(),
+            Events.ALL_DAY to if (proof.allDay) "1" else "0", Events.EVENT_TIMEZONE to timeZone,
+            Events.EVENT_END_TIMEZONE to timeZone, Events.TITLE to proof.title, Events.IS_ORGANIZER to "1")
+        return expected.all { (key, value) -> get(key) == value } && get(Events.DELETED) != "1" &&
+            get(Events.LAST_SYNCED) != "1" && get(Events.STATUS)?.toIntOrNull() != Events.STATUS_CANCELED &&
+            get(Events.RRULE).isNullOrBlank() && get(Events.RDATE).isNullOrBlank() &&
+            get(Events.ORIGINAL_ID).isNullOrBlank() && get(Events.ORIGINAL_INSTANCE_TIME) == null &&
+            get(Events.ORIGINAL_SYNC_ID).isNullOrBlank()
     }
 
     private fun noticeMarkerQuery(calendarId: Long, marker: String) = ProviderQuery(Events.CONTENT_URI,
@@ -417,6 +437,7 @@ internal object CalendarProviderWrites {
         val attendeeTypes: String?,
     ) {
         val owner: String get() = calendarGuestEmail(ownerColumn.orEmpty()).orEmpty()
+        val canonicalId: String get() = "androidcalendar:${accountType.orEmpty()}/${accountName.orEmpty()}"
         val ownsCalendar: Boolean get() = accessLevel >= Calendars.CAL_ACCESS_OWNER &&
             !accountName.isNullOrBlank() && accountName.equals(ownerColumn, ignoreCase = true)
         val guestType: Int? get() {
@@ -428,14 +449,16 @@ internal object CalendarProviderWrites {
     }
 
     private fun calendarAccess(context: Context, id: Long, accountName: String, accountType: String): CalendarWriteAccess? =
+        calendarAccess(context, id)?.takeIf { it.accountName.orEmpty() == accountName && it.accountType.orEmpty() == accountType }
+
+    private fun calendarAccess(context: Context, id: Long): CalendarWriteAccess? =
         context.contentResolver.query(
             ContentUris.withAppendedId(Calendars.CONTENT_URI, id),
             arrayOf(Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.CALENDAR_ACCESS_LEVEL,
                 Calendars.MAX_REMINDERS, Calendars.OWNER_ACCOUNT, Calendars.ALLOWED_ATTENDEE_TYPES),
             null, null, null,
         )?.use {
-            if (!it.moveToFirst() || it.text(0) != accountName || it.text(1) != accountType ||
-                it.getInt(2) < Calendars.CAL_ACCESS_CONTRIBUTOR) null
+            if (!it.moveToFirst() || it.getInt(2) < Calendars.CAL_ACCESS_CONTRIBUTOR) null
             else CalendarWriteAccess(
                 it.getString(0), it.getString(1), it.getInt(2), if (it.isNull(3)) null else it.getInt(3),
                 it.getString(4), it.getString(5),
