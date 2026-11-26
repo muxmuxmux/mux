@@ -81,13 +81,13 @@ class ChannelRailTest {
     }
 
     @Test
-    fun theTopSectionHidesWhatIsEmptyOrOff() {
-        // No drafts, Graph off, nothing scheduled or snoozed, and nothing in Requests.
-        assertEquals(listOf(RailView.Inbox, RailView.Archived, RailView.Muted), railViews(RailViewState()))
+    fun scheduledAndSnoozedRowsStayAvailableWithZeroPendingItems() {
+        val empty = railViews(RailViewState())
+        assertEquals(listOf(RailView.Inbox, RailView.SendLater, RailView.Snoozed, RailView.Archived, RailView.Muted), empty)
         // Map follows Graph alone.
-        assertEquals(listOf(RailView.Inbox, RailView.Map, RailView.Network, RailView.Archived, RailView.Muted), railViews(RailViewState(graphOn = true)))
-        assertEquals(listOf(RailView.Inbox, RailView.SendLater, RailView.Snoozed, RailView.Archived, RailView.Muted),
-            railViews(RailViewState(scheduled = 1, snoozed = 1)))
+        assertEquals(listOf(RailView.Inbox, RailView.Map, RailView.Network, RailView.SendLater, RailView.Snoozed,
+            RailView.Archived, RailView.Muted), railViews(RailViewState(graphOn = true)))
+        assertEquals(empty, railViews(RailViewState(scheduled = 1, snoozed = 1)))
     }
 
     @Test

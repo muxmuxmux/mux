@@ -356,10 +356,11 @@ list) is narrowed to the space beside it.
      and their photo previews in the hub with the rail still available. A person's name opens their
      [contact profile](#contact-profile). Their preview opens **Photos with <name>** (see
      [google-photos.md](google-photos.md#photos-with-a-person)).
-  6. **Send later**, while messages are scheduled, with the number of pending ones: opens the
-     Scheduled screen (see [outbound.md](outbound.md#send-later)).
-  7. **Snoozed**, while any snooze is pending, with their number: filters the hub to the chats with
-     a pending snooze (see [Reminders and snooze](#reminders-and-snooze)).
+  6. **Send later** opens the Scheduled screen (see [outbound.md](outbound.md#send-later)).
+     It shows a count while messages are pending and opens the empty screen when none are scheduled.
+  7. **Snoozed** opens the hub's snoozed chats filter (see
+     [Reminders and snooze](#reminders-and-snooze)). It shows the count while any snooze is pending.
+     Both entries appear at normal opacity when their count is zero.
   8. **Archived**: filters the hub to the archived threads (see [Archive](#archive)). It has no
      unread badge.
   9. **Muted**: filters the hub to the muted threads, like the **Muted** filter chip (see
@@ -508,16 +509,17 @@ list) is narrowed to the space beside it.
     entries among themselves, network group headers and ungrouped members together, labels among
     themselves, and members within an expanded group. A group header tap still folds or expands it
     in edit mode, leaving the filter as it was.
-  - A right-side eye toggles **Show** or **Hide** for each optional entry. The top entries retain
-    their positions in edit mode, including unavailable or hidden features, so the user can change
-    their sidebar preference before they become available. **Inbox** and the edit control stay
-    accessible. Hiding affects sidebar presentation. Hidden networks, groups and labels are dimmed
-    in a **Hidden** section during editing, where their eyes restore them.
-  - A separate grouping control offers **Automatic**, **Group**, and **Ungroup**. Expanded and
-    collapsed group headers both have it. Ungrouped categories can be regrouped from the editor's
-    **Network groups** section. The choices preserve visibility, exact destinations and member
-    order. Ungrouping a selected group returns to its single visible member or Inbox.
-  - A **+** appears after the Hidden section. It offers **Add account**, which opens the Accounts
+  - A right-side eye toggles **Show** or **Hide** for each optional entry. Hidden views, networks,
+    groups and labels stay in their saved positions, dimmed in the edit list. The eye on each row
+    restores it. The top entries also appear in edit mode when their data is unavailable. **Inbox**
+    and the edit control stay accessible. Hiding affects sidebar presentation.
+  - A separate button on each category header switches between **Group** and **Ungroup** in one
+    tap. An ungrouped category has a faded header at its saved position in edit mode with the
+    Group button. Its member rows stay independently movable. Tapping a grouped header itself
+    still folds or expands its panel. A category follows its automatic layout until the first
+    explicit switch. The choices preserve visibility, exact destinations and member order.
+    Ungrouping a selected group returns to its single visible member or Inbox.
+  - A **+** appears after the entries. It offers **Add account**, which opens the Accounts
     screen (see [login-and-health.md](login-and-health.md#accounts-page)), and **New label**, which
     opens the Labels screen. Outside edit mode the rail has no +.
   - The Edit button becomes **Done** (a check mark), which leaves edit mode. Back leaves it too.
@@ -2536,7 +2538,7 @@ A search field filters the list by name or licence.
 | Search | Overflow menu |
 | Incognito | Overflow menu, and Settings → Privacy & security |
 | Archived | The channel rail's Archived filter |
-| Scheduled | Overflow menu and the channel rail's **Send later** while non-empty, and Settings → Messaging |
+| Scheduled | Overflow menu, the channel rail's **Send later** and Settings → Messaging |
 | People | Settings → People & contacts |
 | Suggestions | Settings → People & contacts → **Merge suggestions** |
 | Merge contacts | Settings → People & contacts → **Search everyone**: select people in the directory and tap **Merge**, or start from a person's Edit screen |
