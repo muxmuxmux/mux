@@ -130,6 +130,21 @@ class TakeoutSetupAutomationTest {
     }
 
     @Test
+    fun createChecksTheFinalSelectionAndNeverSubmitsTwice() {
+        val page = FakeTakeout().apply {
+            screen = 2
+            frequency = "monthly"
+            after = "Only new and updated items"
+            type = ".zip"
+            size = "50 GB"
+        }
+        assertIs<SetupMove.Click>(planSetup(SetupTask.Create, page.snapshot()))
+        assertIs<SetupMove.Stuck>(planSetup(SetupTask.Create, page.snapshot(), tries = 1))
+        page.size = "2 GB"
+        assertIs<SetupMove.Stuck>(planSetup(SetupTask.Create, page.snapshot()))
+    }
+
+    @Test
     fun panelSteps() {
         val titles = listOf("Sign in to Google", "Confirm the account", "Choosing Google Photos", "Settings", "Creating export", "Done")
         val start = setupPanel(SetupPanelInput())

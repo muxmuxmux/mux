@@ -54,7 +54,7 @@ func SessionClient(s *Session, transport http.RoundTripper) *http.Client {
 	if transport == nil {
 		transport = &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: time.Minute, TLSHandshakeTimeout: 30 * time.Second}
 	}
-	return &http.Client{Jar: newJar(s.Cookies), Transport: transport, Timeout: 2 * time.Minute}
+	return TakeoutEndpoints.Client(newJar(s.Cookies), transport, 2*time.Minute, ErrSignIn)
 }
 
 // partLinkRe finds part download links in a Manage page's HTML.
@@ -69,6 +69,9 @@ var ErrNoPartLinks = errors.New("The export's page lists no part links")
 // signs in again in the browser; nothing tries to get around it. That the page's HTML carries the
 // links, rather than drawing them with script, is [unverified].
 func ManageParts(ctx context.Context, client *http.Client, manage, userAgent string) (map[int]string, error) {
+	if _, kind, _, _, ok := TakeoutLink(manage); !ok || kind != "manage" {
+		return nil, ErrExpired
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, manage, nil)
 	if err != nil {
 		return nil, ErrExpired

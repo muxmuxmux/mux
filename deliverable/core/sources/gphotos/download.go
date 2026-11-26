@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"most/core/sources/exports"
 	"most/core/store"
 )
 
@@ -160,6 +161,7 @@ func (n *NetState) wait(ctx context.Context) error {
 
 // Downloader holds what a download needs besides the request.
 type Downloader struct {
+	Endpoints *exports.Endpoints
 	Store     *store.Store
 	Transport http.RoundTripper
 	Net       *NetState
@@ -320,6 +322,9 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 		transport = t
 	}
 	client := &http.Client{Jar: jar, Transport: transport}
+	if d.Endpoints != nil {
+		client = d.Endpoints.Client(jar, transport, 0, ErrSignIn)
+	}
 	// The part's state is written even once the download is cancelled, so Stop leaves it "Stopped".
 	saveCtx := context.WithoutCancel(ctx)
 	save := func() {
@@ -510,7 +515,7 @@ func (d *Downloader) Download(ctx context.Context, req Request) (*Part, Counts, 
 				d.note("network_changed", p.ID, offset, fails)
 				continue
 			}
-			if errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired) || ctx.Err() != nil {
+			if errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired) || errors.Is(err, exports.ErrUntrustedURL) || ctx.Err() != nil {
 				if ctx.Err() != nil {
 					err = ctx.Err()
 				}

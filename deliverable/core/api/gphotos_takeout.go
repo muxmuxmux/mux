@@ -2,13 +2,13 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
 	"time"
 
 	"most/core/secrets"
+	"most/core/sources/exports"
 	"most/core/sources/gphotos"
 )
 
@@ -24,11 +24,8 @@ var gphotosTestTransport http.RoundTripper
 const gphotosSweepEvery = time.Hour
 
 func (c *Core) gphotosDownloader() *gphotos.Downloader {
-	transport := c.gphotos.transport
-	if transport == nil {
-		transport = gphotosTestTransport
-	}
-	return &gphotos.Downloader{Store: c.Store, Net: &c.gphotos.net, Backoff: c.gphotos.backoff, Now: c.now, Transport: transport,
+	return &gphotos.Downloader{Store: c.Store, Net: &c.gphotos.net, Backoff: c.gphotos.backoff, Now: c.now,
+		Transport: c.gphotosTransport(), Endpoints: &gphotos.TakeoutEndpoints,
 		WifiOnly: func() bool { return c.gphotosSettings().WifiOnly },
 		// Stalls and retries, counts and offsets only (google-photos.md "Resuming").
 		Note: func(event string, partID int64, fields map[string]int64) {
@@ -71,26 +68,26 @@ func (c *Core) gphotosQueueDownload(req gphotos.Request) bool {
 // gphotosStoreHandOver keeps a handed-over part for a restart: its cookies and links in the secret
 // store, the export's account, user agent and expiry and the part's queued state in the database.
 func (c *Core) gphotosStoreHandOver(req gphotos.Request) error {
+	return c.gphotosStoreHandOvers([]gphotos.Request{req})
+}
+
+func (c *Core) gphotosStoreHandOvers(reqs []gphotos.Request) error {
+	req := reqs[0]
 	if req.ExportID == "" || c.secrets == nil {
 		return nil
 	}
 	now := c.now()
 	key := gphotos.SecretKey(req.ExportID)
-	sec := gphotos.TakeoutSecret{}
-	if raw, err := c.secrets.Get(key); err == nil {
-		_ = json.Unmarshal([]byte(raw), &sec)
-	}
+	sec, _ := exports.LoadSecret[gphotos.TakeoutSecret](c.secrets, key)
 	if sec.Parts == nil {
 		sec.Parts = map[int]gphotos.TakeoutLinks{}
 	}
 	// The newest cookies replace older ones: they are the browser's current sign-in.
 	sec.Cookies = req.Cookies
-	sec.Parts[req.Index] = gphotos.TakeoutLinks{URL: req.URL, SourceURL: req.SourceURL}
-	data, err := json.Marshal(sec)
-	if err != nil {
-		return err
+	for _, part := range reqs {
+		sec.Parts[part.Index] = gphotos.TakeoutLinks{URL: part.URL, SourceURL: part.SourceURL}
 	}
-	if err = c.secrets.Put(key, string(data)); err != nil {
+	if err := exports.SaveSecret(c.secrets, key, sec); err != nil {
 		return err
 	}
 	authuser := -1
@@ -99,11 +96,15 @@ func (c *Core) gphotosStoreHandOver(req gphotos.Request) error {
 	}
 	t := gphotos.Takeout{ExportID: req.ExportID, AuthUser: authuser, UserAgent: req.UserAgent, HandedTS: now.UnixMilli(),
 		ExpiresTS: c.gphotosExpiry(req.ExportID, now)}
-	if err = gphotos.SaveTakeout(c.ctx, c.Store, t); err != nil {
+	if err := gphotos.SaveTakeout(c.ctx, c.Store, t); err != nil {
 		return err
 	}
-	_, err = gphotos.QueuePart(c.ctx, c.Store, req, now)
-	return err
+	for _, part := range reqs {
+		if _, err := gphotos.QueuePart(c.ctx, c.Store, part, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // gphotosExpiry is when an export's links stop working: the email's date, else a week from now.
@@ -207,9 +208,8 @@ func (c *Core) gphotosResume() (resumed int) {
 	}
 	var jobs []job
 	for _, t := range list {
-		raw, err := c.secrets.Get(gphotos.SecretKey(t.ExportID))
-		var sec gphotos.TakeoutSecret
-		if err != nil || json.Unmarshal([]byte(raw), &sec) != nil || len(sec.Cookies) == 0 {
+		sec, err := exports.LoadSecret[gphotos.TakeoutSecret](c.secrets, gphotos.SecretKey(t.ExportID))
+		if err != nil || len(sec.Cookies) == 0 {
 			c.gphotosDropTakeout(t.ExportID)
 			continue
 		}

@@ -172,6 +172,9 @@ monthly choice, and the labels the script looks for are **[unverified]** until t
 on the live page. A link that preselects only Google Photos (a `products` parameter) is
 **[unverified]** and not used.
 
+Google Photos is the first [guided export provider](data-exports.md#provider-templates).
+The existing schedule, stored session, progress and resumable part IDs carry over.
+
 ## The stored Google session
 
 Every Takeout sign-in in the browser, at Setup or when downloading, stores the browser's Google

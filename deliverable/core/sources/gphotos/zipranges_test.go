@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"math/rand"
+	"most/core/sources/exports"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -262,30 +263,30 @@ func TestParseCentralZip64(t *testing.T) {
 	binary.LittleEndian.PutUint16(rec[30:], uint16(len(extra)))
 	binary.LittleEndian.PutUint32(rec[42:], 0xffffffff)
 	rec = append(append(rec, name...), extra...)
-	es, err := parseCentral(rec, 1)
-	if err != nil || len(es) != 1 || es[0].usize != 6<<30 || es[0].csize != 6<<30 || es[0].off != 9<<30 || es[0].name != name {
+	es, err := exports.ParseZipDirectory(rec, 1)
+	if err != nil || len(es) != 1 || es[0].Size != 6<<30 || es[0].Compressed != 6<<30 || es[0].Offset != 9<<30 || es[0].Name != name {
 		t.Fatalf("%+v %v", es, err)
 	}
 }
 
 // TestPlanRanges: sidecars close together share a request; far apart, they do not.
 func TestPlanRanges(t *testing.T) {
-	es := []zipEntry{
-		{name: "a.jpg", off: 0, csize: 10 << 20, usize: 10 << 20},
-		{name: "a.jpg.json", off: 10<<20 + 40, csize: 500, usize: 900},
-		{name: "b.jpg", off: 10<<20 + 700, csize: 1000, usize: 1000},
-		{name: "b.jpg.json", off: 10<<20 + 1800, csize: 500, usize: 900},
-		{name: "c.jpg", off: 10<<20 + 2400, csize: 5 << 20, usize: 5 << 20},
-		{name: "c.jpg.json", off: 15<<20 + 2500, csize: 500, usize: 900},
+	es := []exports.ZipEntry{
+		{Name: "a.jpg", Offset: 0, Compressed: 10 << 20, Size: 10 << 20},
+		{Name: "a.jpg.json", Offset: 10<<20 + 40, Compressed: 500, Size: 900},
+		{Name: "b.jpg", Offset: 10<<20 + 700, Compressed: 1000, Size: 1000},
+		{Name: "b.jpg.json", Offset: 10<<20 + 1800, Compressed: 500, Size: 900},
+		{Name: "c.jpg", Offset: 10<<20 + 2400, Compressed: 5 << 20, Size: 5 << 20},
+		{Name: "c.jpg.json", Offset: 15<<20 + 2500, Compressed: 500, Size: 900},
 	}
-	groups, of := planRanges(es, 0, 16<<20)
+	groups, of := exports.PlanZipRanges(es, 0, 16<<20, wantedSidecar)
 	if len(groups) != 2 || of[1] != 0 || of[3] != 0 || of[5] != 1 {
 		t.Fatalf("%+v %v", groups, of)
 	}
-	if groups[0].start != es[1].off || groups[0].end != es[4].off {
+	if groups[0].Start != es[1].Offset || groups[0].End != es[4].Offset {
 		t.Errorf("first group %+v", groups[0])
 	}
-	if groups, _ := planRanges(es, es[2].off, 16<<20); len(groups) != 2 || groups[0].start != es[3].off {
+	if groups, _ := exports.PlanZipRanges(es, es[2].Offset, 16<<20, wantedSidecar); len(groups) != 2 || groups[0].Start != es[3].Offset {
 		t.Errorf("from an offset: %+v", groups)
 	}
 }
@@ -310,7 +311,7 @@ func TestPrecisionAfterExpiredAddress(t *testing.T) {
 	req.Cookies = map[string]string{srv.URL: "SID=s3cret"}
 	// A stored offset from an earlier streaming run: an entry boundary half-way.
 	es, _ := parseCentralOf(t, data)
-	req.Resume = es[len(es)/2].off
+	req.Resume = es[len(es)/2].Offset
 	p, _, err := d.Download(context.Background(), req)
 	if err != nil || p.State != StateDone || p.Mode != ModeRanges {
 		t.Fatalf("%+v %v", p, err)
@@ -341,12 +342,12 @@ func TestPrecisionFallbackReason(t *testing.T) {
 }
 
 // parseCentralOf lists a zip's entries in offset order, for tests.
-func parseCentralOf(t *testing.T, data []byte) ([]zipEntry, error) {
+func parseCentralOf(t *testing.T, data []byte) ([]exports.ZipEntry, error) {
 	t.Helper()
 	srv := httptest.NewServer(&zipServer{data: data, ranges: true})
 	defer srv.Close()
 	rc := &rangeClient{client: &http.Client{Jar: newJar(map[string]string{srv.URL: "SID=s3cret"})}, req: Request{URL: srv.URL}}
-	es, err := readCentral(context.Background(), rc, int64(len(data)))
+	es, err := exports.ReadZipDirectory(context.Background(), rc.get, int64(len(data)))
 	if err != nil {
 		t.Fatal(err)
 	}
