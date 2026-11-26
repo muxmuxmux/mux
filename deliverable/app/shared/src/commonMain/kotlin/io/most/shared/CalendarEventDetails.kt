@@ -65,10 +65,10 @@ internal fun InboxCalendarDetails(api: Api, item: Item, payload: EventPayload, r
     ) }
     val live by produceState<InboxCalendarEvent?>(null, api, profile, access, version, snapshot) {
         value = null
-        if (item.network == "androidcalendar" && profile != null && access == CalendarAccess.On) {
+        if (item.accountId.isNotBlank() && profile != null && access == CalendarAccess.On) {
             value = try {
                 val settings = api.calendarWorkspace(profile)
-                val calendar = settings.shown.firstOrNull { it.id == snapshot.calendarId }
+                val calendar = settings.shown.firstOrNull { it.id == snapshot.calendarId && it.accountId == item.accountId }
                 val found = calendar?.let {
                     CalendarHook.occurrences?.invoke(setOf(it.id), snapshot.start - CalendarDayMs,
                         snapshot.start + CalendarDayMs, zone)?.singleOrNull { event -> inboxEventMatches(event, snapshot) }
