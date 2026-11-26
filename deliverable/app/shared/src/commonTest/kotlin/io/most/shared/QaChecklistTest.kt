@@ -1,48 +1,65 @@
 package io.most.shared
 
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class QaChecklistTest {
     @Test
     fun pendingAndDismissedItemsSurviveRestartUpgradeAndRollback() {
         var saved: String? = null
         fun open(build: String, items: String) =
-            QaChecklist("""{"buildId":"$build","items":[$items]}""", "local", "0.1", saved) { saved = it }
+            QaChecklist("""{"buildId":"$build","items":[$items]}""", saved) { saved = it }
 
         val map = item("map-change", "map")
         val calendar = item("calendar-change", "calendar")
         val initial = open("first", "$map,$map,$calendar")
-        assertEquals(listOf("map-change", "calendar-change", "build:release:first"), initial.pending.map { it.id })
+        assertEquals(listOf("map-change", "calendar-change"), initial.pending.map { it.id })
         initial.dismiss("map-change")
         assertEquals(initial.pending, open("first", "$map,$calendar").pending)
 
         val upgraded = open("second", "$map,${item("picker-change", "new-conversation")}")
         assertEquals(
-            listOf("picker-change", "build:release:second", "calendar-change", "build:release:first"),
+            listOf("picker-change", "calendar-change"),
             upgraded.pending.map { it.id },
         )
-        upgraded.dismiss("build:release:first")
-        assertFalse(open("first", "$map,$calendar").pending.any { it.id == "build:release:first" || it.id == "map-change" })
+        assertFalse(open("first", "$map,$calendar").pending.any { it.id == "map-change" })
     }
 
     @Test
-    fun buildCheckHasIndependentIdentityWithNoEntries() {
-        fun generic(manifest: String?, fallback: String) = qaBuildItems(manifest, fallback, "0.1").single()
+    fun onlyManifestFeaturesBecomeChecks() {
+        assertEquals(emptyList(), qaBuildItems("""{"buildId":"one","items":[]}"""))
+        assertEquals(emptyList(), qaBuildItems(null))
+        assertEquals(emptyList(), qaBuildItems("invalid JSON"))
+        assertEquals(emptyList(), qaBuildItems("""{"schemaVersion":2,"buildId":"one"}"""))
+        assertEquals(
+            listOf("feature"),
+            qaBuildItems("""{"buildId":"two","items":[${item("feature", "inbox")}]}""").map { it.id },
+        )
+    }
 
-        val first = generic("""{"buildId":"one","items":[]}""", "first")
-        val second = generic("""{"buildId":"two","items":[]}""", "first")
-        assertEquals("build:release:one", first.id)
-        assertEquals("build:release:two", second.id)
-        assertTrue(first.description.contains("one"))
-        assertEquals(first, generic("""{"buildId":"one","items":[]}""", "other"))
-        val fallback = generic(null, "local-revision")
-        assertEquals(QaDestination.Inbox, fallback.destination)
-        assertEquals("build:local:local-revision", fallback.id)
-        assertEquals(fallback, generic("invalid JSON", "local-revision"))
-        assertEquals(fallback, generic("""{"schemaVersion":2,"buildId":"one"}""", "local-revision"))
+    @Test
+    fun removesOnlyPendingLegacyStartupChecksAndKeepsDismissals() {
+        val instructions = "Confirm the Inbox loads and you can scroll it when it has entries."
+        val description = "Check that this build (0.1, one) opens the Inbox."
+        val inboxFeature = QaItem("inbox-feature", description, QaDestination.Inbox, instructions)
+        val legacyRelease = inboxFeature.copy(id = "build:release:one")
+        val legacyLocal = legacyRelease.copy(
+            id = "build:local:1:0.1:abc1234",
+            description = "Check that this build (0.1, local 1:0.1:abc1234) opens the Inbox.",
+        )
+        val differentShape = legacyRelease.copy(id = "build:release:two", instructions = "Check a feature.")
+        val dismissed = setOf("dismissed-feature", "build:release:old")
+        var saved = Json.encodeToString(QaProgress(listOf(legacyRelease, legacyLocal, inboxFeature, differentShape), dismissed))
+        val first = QaChecklist(null, saved) { saved = it }
+        assertEquals(listOf(inboxFeature, differentShape), first.pending)
+        assertEquals(dismissed, Json.decodeFromString<QaProgress>(saved).dismissed)
+        val upgraded = QaChecklist(
+            """{"buildId":"current","items":[${item("dismissed-feature", "inbox")}]}""",
+            saved,
+        ) { saved = it }
+        assertEquals(first.pending, upgraded.pending)
     }
 
     @Test
@@ -58,7 +75,7 @@ class QaChecklistTest {
                 ${item("build:release:one", "inbox")}
             ]}
         """.trimIndent()
-        assertEquals(listOf("valid", "build:release:one"), qaBuildItems(manifest, "local", "0.1").map { it.id })
+        assertEquals(listOf("valid"), qaBuildItems(manifest).map { it.id })
     }
 
     @Test

@@ -42,7 +42,7 @@ internal data class QaProgress(
     val dismissed: Set<String> = emptySet(),
 ) {
     fun include(items: List<QaItem>) =
-        copy(pending = (items + pending).distinctBy { it.id }.filterNot { it.id in dismissed })
+        copy(pending = (items + pending).distinctBy { it.id }.filterNot { it.id in dismissed || it.isLegacyInboxCheck() })
 
     fun dismiss(id: String) = copy(
         pending = pending.filterNot { it.id == id },
@@ -53,34 +53,32 @@ internal data class QaProgress(
 private val qaJson = Json { ignoreUnknownKeys = true }
 private val qaId = Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}")
 
-internal fun qaBuildItems(manifestText: String?, fallbackBuildId: String, versionName: String): List<QaItem> {
+// Older APKs wrote synthetic startup checks into the same device queue as feature checks.
+private fun QaItem.isLegacyInboxCheck(): Boolean {
+    val reservedId = (id.startsWith("build:release:") && qaId.matches(id.removePrefix("build:release:"))) ||
+        (id.startsWith("build:local:") && id.removePrefix("build:local:").isNotEmpty())
+    return reservedId && destination == QaDestination.Inbox &&
+        description.startsWith("Check that this build (") && description.endsWith(") opens the Inbox.") &&
+        instructions == "Confirm the Inbox loads and you can scroll it when it has entries."
+}
+
+internal fun qaBuildItems(manifestText: String?): List<QaItem> {
     val manifest = manifestText?.let { runCatching { qaJson.decodeFromString<QaManifest>(it) }.getOrNull() }
         ?.takeIf { it.schemaVersion == 1 && qaId.matches(it.buildId) }
-    val items = manifest?.items.orEmpty().mapNotNull { entry ->
+    return manifest?.items.orEmpty().mapNotNull { entry ->
         runCatching { qaJson.decodeFromJsonElement<QaItem>(entry) }.getOrNull()
             ?.takeIf { qaId.matches(it.id) && it.description.isNotBlank() }
-    }
-    val buildKey = if (manifest == null) "local:$fallbackBuildId" else "release:${manifest.buildId}"
-    val buildLabel = manifest?.let { "$versionName, ${it.buildId}" } ?: "$versionName, local $fallbackBuildId"
-    val smokeTest = QaItem(
-        id = "build:$buildKey",
-        description = "Check that this build ($buildLabel) opens the Inbox.",
-        destination = QaDestination.Inbox,
-        instructions = "Confirm the Inbox loads and you can scroll it when it has entries.",
-    )
-    return (items + smokeTest).distinctBy { it.id }
+    }.distinctBy { it.id }
 }
 
 class QaChecklist(
     manifestText: String?,
-    fallbackBuildId: String,
-    versionName: String,
     savedProgress: String?,
     private val saveProgress: (String) -> Unit,
 ) {
     private var progress by mutableStateOf(
         (savedProgress?.let { runCatching { qaJson.decodeFromString<QaProgress>(it) }.getOrNull() }
-            ?: QaProgress()).include(qaBuildItems(manifestText, fallbackBuildId, versionName))
+            ?: QaProgress()).include(qaBuildItems(manifestText))
     )
 
     val pending: List<QaItem> get() = progress.pending

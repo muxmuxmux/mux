@@ -100,9 +100,8 @@ Add a short entry for every user-visible change in that build, including small f
 stable, unique item ID per change, put the newest entries first, and use
 `inbox`, `map`, `calendar`, `graph`, `accounts`, `settings`, `new-conversation` or `qa` for
 the destination. Add optional instructions where the page needs more context. Keep personal
-data out of both fields. The build always gets a generic Inbox check keyed by its stamp, even
-if `items` is empty. On development builds with an absent or unreadable asset, the app uses a
-generic check keyed by the package version and available local revision.
+data out of both fields. Builds with no user-visible changes can use an empty `items` list.
+The checklist shows only feature checks. An empty, absent or unreadable manifest adds no entries.
 
 ### Background connection (Android)
 
