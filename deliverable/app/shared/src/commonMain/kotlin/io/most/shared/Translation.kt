@@ -369,7 +369,11 @@ suspend fun ItemTextState.recordTranslatedSend(
     sent: Item?, original: String, from: String, to: String, conversationId: Long?, always: Boolean, engine: String = "",
 ) {
     conversationId?.let { conv ->
-        setConversation(conv, TranslatePrefs.SEND_LAST, to)
+        val automaticTarget = conversationPrefs[conv]?.get(CONTACT_AUTO_TARGET)
+        if (automaticTarget != to) {
+            if (automaticTarget != null) setConversation(conv, CONTACT_AUTO_TARGET, "")
+            setConversation(conv, TranslatePrefs.SEND_LAST, to)
+        }
         setConversation(conv, TranslatePrefs.SEND_FROM, from)
         setConversation(conv, TranslatePrefs.SEND, if (always) to else "")
     }
@@ -464,7 +468,12 @@ class TranslateSend internal constructor(
     internal fun picked(from: String?, to: String?) {
         val conv = conversationId ?: return
         from?.let { st.setConversation(conv, TranslatePrefs.SEND_FROM, it) }
-        to?.let { st.setConversation(conv, TranslatePrefs.SEND_LAST, it) }
+        to?.let {
+            if (st.conversationPrefs[conv]?.get(CONTACT_AUTO_TARGET) == it) {
+                st.setConversation(conv, CONTACT_AUTO_TARGET, "")
+            }
+            st.setConversation(conv, TranslatePrefs.SEND_LAST, it)
+        }
     }
 }
 
