@@ -93,6 +93,10 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   recurrence, times and alerts unless the form changes the applicable field. If the event changes
   elsewhere, permission is lost or the provider rejects the write, the editor shows an error and
   keeps the draft.
+- A direct notice review can use a newly saved event after Android reads back its exact event and
+  calendar from the provider. This one-event check works beyond the regular sync window. An
+  unconfirmed save or a mismatch pauses the review. Saving the event and confirming direct notices
+  are separate actions.
 - Google Tasks has its own API and authorization, separate from Google Calendar and the Android
   calendar provider. The **Google Tasks** entry hands off to Google Tasks to access existing task
   lists. MOST leaves those tasks intact. Listing them in MOST requires explicit API authorization

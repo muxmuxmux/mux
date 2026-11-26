@@ -22,6 +22,8 @@ import io.most.shared.CalendarEditScope
 import io.most.shared.CalendarGuest
 import io.most.shared.CalendarGuestAccess
 import io.most.shared.CalendarOccurrence
+import io.most.shared.CalendarSaveResult
+import io.most.shared.CalendarSavedNoticeProof
 import io.most.shared.CalendarWriteProblem
 import io.most.shared.WorkspaceCalendar
 import io.most.shared.calendarGuestEmail
@@ -38,16 +40,19 @@ internal object CalendarProviderWrites {
         return CalendarGuestAccess(access?.guestType != null, access?.owner.orEmpty())
     }
 
-    fun save(context: Context, draft: CalendarDraft) {
+    fun save(context: Context, draft: CalendarDraft): CalendarSaveResult {
         if (context.checkSelfPermission(Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
             throw CalendarWriteProblem("Allow calendar editing to save this event.")
         }
         val id = requireNotNull(draft.calendarId.toLongOrNull())
-        try {
+        return try {
             val access = calendarAccess(context, id, draft.accountName, draft.accountType)
                 ?: throw CalendarWriteProblem("This calendar is no longer writable.")
-            if (draft.edit == null) create(context.contentResolver, id, access, draft)
-            else edit(context, id, access, draft)
+            if (draft.edit == null) create(context, id, access, draft)
+            else {
+                if (draft.notice != null) throw CalendarWriteProblem("Direct notices start from a new event.")
+                CalendarSaveResult(edit(context, id, access, draft).toString())
+            }
         } catch (e: OperationApplicationException) {
             throw CalendarWriteProblem("The calendar changed or rejected the save. Your edits are still here.")
         } catch (e: SecurityException) {
@@ -57,8 +62,9 @@ internal object CalendarProviderWrites {
         }
     }
 
-    private fun create(cr: ContentResolver, id: Long, access: CalendarWriteAccess, draft: CalendarDraft) {
+    private fun create(context: Context, id: Long, access: CalendarWriteAccess, draft: CalendarDraft): CalendarSaveResult {
         require(draft.title.isNotBlank() && draft.end > draft.start)
+        val cr = context.contentResolver
         val zone = ZoneId.of(draft.zone)
         checkAlertLimit(access, draft.alerts.size)
         if (draft.guests.isNotEmpty() && access.guestType == null) {
@@ -69,6 +75,15 @@ internal object CalendarProviderWrites {
         val start = if (draft.allDay) allDayInUtc(draft.start, zone) else draft.start
         val end = if (draft.allDay) allDayInUtc(draft.end, zone) else draft.end
         val timeZone = if (draft.allDay) "UTC" else zone.id
+        val marker = draft.notice?.let { notice ->
+            if (!access.ownsCalendar || draft.calendarAccountId != "androidcalendar:${draft.accountType}/${draft.accountName}") {
+                throw CalendarWriteProblem("Choose a calendar you own to review direct notices.")
+            }
+            if (notice.profileId.isBlank() || !noticeId.matches(notice.operationId)) {
+                throw CalendarWriteProblem("The direct notice review could not be verified.")
+            }
+            "${notice.operationId}@most.local"
+        }
         val event = ContentProviderOperation.newInsert(Events.CONTENT_URI)
             .withValue(Events.CALENDAR_ID, id)
             .withValue(Events.TITLE, draft.title.trim())
@@ -81,20 +96,67 @@ internal object CalendarProviderWrites {
             .withValue(Events.DESCRIPTION, draft.description.trim())
             .withValue(Events.HAS_ATTENDEE_DATA, 1)
         if (organizer.isNotBlank()) event.withValue(Events.ORGANIZER, organizer)
-        val operations = arrayListOf(event.build())
+        if (marker != null) event.withValue(Events.UID_2445, marker)
+        val operations = arrayListOf<ContentProviderOperation>()
+        if (marker != null) operations += noticeMarkerQuery(id, marker).assertCount(0)
+        val inserted = EventTarget.Inserted(operations.size)
+        operations += event.build()
         val guestType = access.guestType
         if (guestType != null) {
-            val target = EventTarget.Inserted(0)
-            operations += attendeeInsert(target, CalendarGuest(organizer), guestType, organizer = true)
-            for (guest in guests) operations += attendeeInsert(target, guest, guestType)
+            operations += attendeeInsert(inserted, CalendarGuest(organizer), guestType, organizer = true)
+            for (guest in guests) operations += attendeeInsert(inserted, guest, guestType)
         }
-        for (minutes in draft.alerts) operations += reminderInsert(EventTarget.Inserted(0), minutes)
+        for (minutes in draft.alerts) operations += reminderInsert(inserted, minutes)
         // Guard against the calendar being removed, reassigned, or losing access during the save.
         operations += calendarAssertion(id, access)
-        check(cr.applyBatch(CalendarContract.AUTHORITY, operations).firstOrNull()?.uri != null) {
-            "The phone calendar could not save this event"
+        val committed = cr.applyBatch(CalendarContract.AUTHORITY, operations).getOrNull(inserted.index)?.uri
+        val eventId = committed?.takeIf { it.authority == CalendarContract.AUTHORITY }
+            ?.lastPathSegment?.toLongOrNull()?.takeIf { it > 0 }
+            ?: throw CalendarWriteProblem("The calendar did not confirm the save. Check the calendar before trying again.")
+        val proof = if (marker == null) null else {
+            // The event is already committed here. A failed read leaves review unavailable.
+            runCatching { noticeProof(context, id, eventId, draft, marker, start, end, timeZone) }.getOrNull()
         }
+        return CalendarSaveResult(eventId.toString(), proof)
     }
+
+    private fun noticeProof(
+        context: Context, calendarId: Long, eventId: Long, draft: CalendarDraft,
+        marker: String, start: Long, end: Long, timeZone: String,
+    ): CalendarSavedNoticeProof? {
+        val notice = draft.notice ?: return null
+        val access = calendarAccess(context, calendarId, draft.accountName, draft.accountType) ?: return null
+        if (!access.ownsCalendar) return null
+        val event = readRows(context.contentResolver,
+            ProviderQuery(ContentUris.withAppendedId(Events.CONTENT_URI, eventId)), eventColumns).singleOrNull() ?: return null
+        if (event[Events._ID]?.toLongOrNull() != eventId || event[Events.CALENDAR_ID]?.toLongOrNull() != calendarId ||
+            event[Events.UID_2445] != marker || event[Events.DELETED] == "1" || event[Events.LAST_SYNCED] == "1" ||
+            event[Events.STATUS]?.toIntOrNull() == Events.STATUS_CANCELED || event[Events.IS_ORGANIZER] != "1" ||
+            event[Events.DTSTART]?.toLongOrNull() != start || event[Events.DTEND]?.toLongOrNull() != end ||
+            (event[Events.ALL_DAY] == "1") != draft.allDay || event[Events.EVENT_TIMEZONE] != timeZone ||
+            event[Events.EVENT_END_TIMEZONE] != timeZone ||
+            event.text(Events.TITLE) != draft.title.trim() || event.text(Events.EVENT_LOCATION) != draft.location.trim() ||
+            event.text(Events.DESCRIPTION) != draft.description.trim() ||
+            !event[Events.RRULE].isNullOrBlank() || !event[Events.RDATE].isNullOrBlank() ||
+            !event[Events.ORIGINAL_ID].isNullOrBlank() || event[Events.ORIGINAL_INSTANCE_TIME] != null ||
+            !event[Events.ORIGINAL_SYNC_ID].isNullOrBlank()) return null
+        val displayZone = ZoneId.systemDefault()
+        fun display(ms: Long): Long = if (draft.allDay) Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC)
+            .toLocalDate().atStartOfDay(displayZone).toInstant().toEpochMilli() else ms
+        val normalizedStart = display(start)
+        val normalizedEnd = display(end)
+        if (normalizedEnd <= normalizedStart) return null
+        return CalendarSavedNoticeProof(notice, draft.calendarAccountId, calendarId.toString(), eventId.toString(),
+            marker, start, normalizedStart, normalizedEnd, draft.allDay, if (draft.allDay) displayZone.id else timeZone,
+            event.text(Events.TITLE))
+    }
+
+    private fun noticeMarkerQuery(calendarId: Long, marker: String) = ProviderQuery(Events.CONTENT_URI,
+        "${Events.CALENDAR_ID}=? AND ${Events.UID_2445}=? AND ${Events.DELETED}=0 AND ${Events.LAST_SYNCED}=0",
+        listOf(calendarId.toString(), marker),
+    )
+
+    private val noticeId = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
     fun editOptions(
         context: Context, source: CalendarOccurrence, calendar: WorkspaceCalendar, displayZone: String,
@@ -115,7 +177,7 @@ internal object CalendarProviderWrites {
         }
     }
 
-    private fun edit(context: Context, id: Long, access: CalendarWriteAccess, draft: CalendarDraft) {
+    private fun edit(context: Context, id: Long, access: CalendarWriteAccess, draft: CalendarDraft): Long {
         val edit = requireNotNull(draft.edit)
         val original = edit.option
         val source = original.source
@@ -152,7 +214,7 @@ internal object CalendarProviderWrites {
         val newAlerts = draft.alerts.filterNot { it in state.alerts }
         if (newAlerts.isNotEmpty()) checkAlertLimit(access, state.reminders.size - alertIds.size + newAlerts.size)
         val alertChange = alertIds.isNotEmpty() || newAlerts.isNotEmpty()
-        if (!timeChange && differences.size() == 0 && !guestChanges.changed && !alertChange) return
+        if (!timeChange && differences.size() == 0 && !guestChanges.changed && !alertChange) return eventId
 
         val ops = arrayListOf(calendarAssertion(id, access), state.event.assertAt(Events.CONTENT_URI))
         ops += occurrenceQuery(source).assertCount(1)
@@ -189,7 +251,13 @@ internal object CalendarProviderWrites {
         if (type != null) for (guest in guestChanges.added) ops += attendeeInsert(target, guest, type)
         for (row in alertIds) ops += row.deleteFrom(Reminders.CONTENT_URI, Reminders.EVENT_ID, target)
         for (minutes in newAlerts) ops += reminderInsert(target, minutes)
-        cr.applyBatch(CalendarContract.AUTHORITY, ops)
+        val results = cr.applyBatch(CalendarContract.AUTHORITY, ops)
+        return when (target) {
+            is EventTarget.Existing -> target.id
+            is EventTarget.Inserted -> results.getOrNull(target.index)?.uri?.takeIf { it.authority == CalendarContract.AUTHORITY }
+                ?.lastPathSegment?.toLongOrNull()?.takeIf { it > 0 }
+                ?: throw CalendarWriteProblem("The calendar did not confirm the save. Check the calendar before trying again.")
+        }
     }
 
     private fun updateEvent(target: EventTarget, values: ContentValues): ContentProviderOperation {
@@ -349,6 +417,8 @@ internal object CalendarProviderWrites {
         val attendeeTypes: String?,
     ) {
         val owner: String get() = calendarGuestEmail(ownerColumn.orEmpty()).orEmpty()
+        val ownsCalendar: Boolean get() = accessLevel >= Calendars.CAL_ACCESS_OWNER &&
+            !accountName.isNullOrBlank() && accountName.equals(ownerColumn, ignoreCase = true)
         val guestType: Int? get() {
             if (owner.isEmpty()) return null
             val allowed = attendeeTypes?.split(',')?.mapNotNull { it.trim().toIntOrNull() }

@@ -119,6 +119,38 @@ data class CalendarEditRequest(
 
 class CalendarWriteProblem(message: String) : IllegalStateException(message)
 
+data class CalendarNoticeSaveRequest(val profileId: String, val operationId: String)
+
+data class CalendarSavedNoticeProof(
+    val request: CalendarNoticeSaveRequest,
+    val calendarAccountId: String,
+    val calendarId: String,
+    val eventId: String,
+    val uid: String,
+    val providerStart: Long,
+    val start: Long,
+    val end: Long,
+    val allDay: Boolean,
+    val tz: String,
+    val title: String,
+) {
+    fun recordParams() = buildJsonObject {
+        put("profile_id", request.profileId)
+        put("calendar_account_id", calendarAccountId)
+        put("calendar_id", calendarId)
+        put("event_id", eventId)
+        if (uid.isNotBlank()) put("uid", uid)
+        put("occurrence_start", start)
+        put("title", title)
+        put("start", start)
+        put("end", end)
+        put("all_day", allDay)
+        put("tz", tz)
+    }
+}
+
+data class CalendarSaveResult(val eventId: String, val noticeProof: CalendarSavedNoticeProof? = null)
+
 data class CalendarDraft(
     val calendarId: String,
     val title: String,
@@ -134,6 +166,8 @@ data class CalendarDraft(
     val accountType: String,
     val guests: List<CalendarGuest>,
     val edit: CalendarEditRequest? = null,
+    val calendarAccountId: String = "",
+    val notice: CalendarNoticeSaveRequest? = null,
 )
 
 suspend fun CalendarHook.allowWriting(): Boolean =

@@ -307,6 +307,7 @@ internal fun CalendarEditor(
         val draft = CalendarDraft(
             calendar.id, summary, start, finish, startZone, endZone, allDay, location, description, alerts,
             calendar.accountName, calendar.accountType, guestsForSave, edit?.let { CalendarEditRequest(it, startChanged, endChanged) },
+            calendarAccountId = calendar.accountId,
         )
         saving = true
         message = ""
