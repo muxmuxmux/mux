@@ -124,8 +124,8 @@ returns to it.
   its scroll position, the search field with its query and results, the chips and filters, the
   rail's selection and whether it is open, and the blocks that were expanded or collapsed.
 - The hub stays alive under every other screen, so coming back to it reloads nothing and its list
-  does not jump. A screen below the top other than the hub keeps its state but not its content, and
-  reloads its content when it shows again.
+  does not jump. Each open [Map](graph.md#map) also keeps its loaded viewport and layers while it
+  is covered. Other covered screens keep their saved state and reload their content when shown.
 - A screen that Back closed is forgotten: opening it again starts it afresh (the Map opened again
   from the rail, for example).
 - The stack and the screens' state survive Android stopping the app in the background.

@@ -148,13 +148,14 @@ fun navTransition(before: List<StackEntry>, after: List<StackEntry>): NavTransit
     }
 
 /**
- * The entries composed right now: the hub at the bottom always (it stays alive underneath, views.md
- * "Opening screens"), then the two screens of a running transition, or else the top screen.
- * Bottom first, in drawing order.
+ * The entries composed right now: the hub, covered Maps, and the two screens of a running
+ * transition or the top screen. Bottom first, in drawing order.
  */
 fun composedEntries(stack: List<StackEntry>, transition: NavTransition?): List<StackEntry> {
     val shown = if (transition != null) listOf(transition.back, transition.front) else listOfNotNull(stack.lastOrNull())
-    return (listOfNotNull(stack.firstOrNull()) + shown).distinctBy { it.id }
+    // Keep a covered Map's viewport, layers and tile cache alive for this stack entry.
+    val coveredMaps = stack.filter { entry -> entry.screen is Screen.GraphMap && shown.none { it.id == entry.id } }
+    return (listOfNotNull(stack.firstOrNull()) + coveredMaps + shown).distinctBy { it.id }
 }
 
 /** How the two screens of a transition draw, at [open] (0 = front gone, 1 = front covering). */
@@ -362,8 +363,8 @@ class NavMotion(private val stack: BackStack) {
 
 /**
  * Shows [stack] (views.md "Opening screens"): the top screen, and during a change the two screens
- * sliding. Each entry keeps its saved state while it is on the stack; the bottom entry (the hub)
- * stays composed underneath, measured but not drawn. Back, and on Android 14 the back gesture, pops.
+ * sliding. Each entry keeps its saved state while it is on the stack. The hub and any covered Map
+ * stay composed underneath, measured but not drawn. Back, and on Android 14 the back gesture, pops.
  */
 @Composable
 fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composable (Screen) -> Unit) {

@@ -524,10 +524,11 @@ A world map of where people live.
   current zoom. Tiles, people and gestures share one projection, so people stay on their place at
   every zoom, and the map draws only inside its own area, below the search field. Tiles load only
   for what is on screen, are cached, carry only the tile's coordinates, and show the attribution.
-- **Map loading.** The base map opens while the app loads the people layer. A centered loading
-  indicator sits over the map while its data loads or refreshes. You can pan and zoom, and existing
-  markers stay visible until the refresh finishes. A failed read retries after 1, 2 and 4 seconds
-  while the map is open.
+- **Map loading.** The base map and controls open while the app loads the visible tiles and enabled
+  layers. A thin progress line leaves the map usable. Opening from a profile uses the available
+  preview places and photos to start the view while the world people layer loads. Existing markers
+  stay visible while their data refreshes. Once you pan or zoom, background results leave the
+  camera where you put it. A failed read retries after 1, 2 and 4 seconds while the map is open.
 - **Tiles fill in while loading.** While a tile of the current level loads, the nearest wider
   level's tile that is already loaded stands in, scaled up to cover it; when zooming out, the
   closer level's four tiles stand in, scaled down. A visible tile that fails retries after 1, 2
@@ -571,10 +572,14 @@ A world map of where people live.
   **Open Map**, below Connections, opens the Map focused on the profile's person. A selected
   person shows their known home and alternative locations and linked map photos. The camera fits
   those points in the space above the detail card. Other people stay visible but subdued.
-  Tapping another place or photo marker for the same person updates the card and keeps the
-  person's selection.
+  Tapping another place or photo marker for the same person shows that marker's details. Back or
+  Close location returns to the contact's card at the same camera position. Returning from the
+  photo viewer returns to the selected marker's detail. Without a selected contact, a marker
+  opens its own location or photo details.
 - **Returning keeps your place.** Opening a profile from the map and coming back restores the map
-  centre, zoom, and the search field and its text. A view centred on the
+  centre, zoom, search, focused contact, selected location and layer choices. The same Map entry
+  keeps its already-loaded layers and tiles in memory and refreshes affected data when it changes.
+  A change of the app's active profile resets this entry's map state. A view centred on the
   device position stays in memory while the Map is open. Its camera is left out of saved
   navigation state. Closing the Map forgets its view.
 

@@ -93,7 +93,9 @@ internal fun rememberProfileMap(api: Api, personId: Long, enabled: Boolean): Per
             try { value = api.personMapFocus(personId) } catch (e: Exception) { e.rethrowCancellation() }
         }
         load()
-        api.client.events.collect { if (it.type() == "graph.changed") load() }
+        api.client.events.collect {
+            if (it.type() == "graph.changed" || it.type() == "gphotos.changed" || personId in it.changedAvatarPeople()) load()
+        }
     }
     return result
 }
@@ -284,7 +286,7 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, onOpenMap: () ->
 internal fun PersonMapCard(
     api: Api, person: MapPersonCard, detail: MapLocationDetail?, previews: List<GPhotosPersonPhoto>,
     onProfile: () -> Unit, onPhotos: () -> Unit, onClose: () -> Unit, onExternal: (MapsTarget) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier, closeLabel: String = "Close person", onViewPhoto: (() -> Unit)? = null,
 ) {
     Surface(modifier, shape = RoundedCornerShape(16.dp), tonalElevation = 4.dp, shadowElevation = 2.dp) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -295,9 +297,10 @@ internal fun PersonMapCard(
                     Spacer(Modifier.width(8.dp))
                     Text(person.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = onClose) { Icon(Glyphs.Close, "Close person", Modifier.size(18.dp)) }
+                IconButton(onClick = onClose) { Icon(Glyphs.Close, closeLabel, Modifier.size(18.dp)) }
             }
             if (detail != null) MapLocationRow(detail) { onExternal(detail.target) }
+            if (onViewPhoto != null) TextButton(onClick = onViewPhoto) { Text("View photo") }
             val thumbnails = previews.filter { it.uri.isNotBlank() }.distinctBy { it.uri }.take(3)
             if (previews.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Photos with ${person.name}", onClick = onPhotos).padding(vertical = 6.dp),
