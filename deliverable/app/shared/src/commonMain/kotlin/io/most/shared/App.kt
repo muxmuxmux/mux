@@ -171,7 +171,10 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
             AppNavigation.consumed(r)
         }
     }
-    MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph) {
+    MostTheme { androidx.compose.runtime.CompositionLocalProvider(
+        LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph,
+        LocalCalendarOpenProfile provides { id -> push(Screen.Profile(id)) },
+    ) {
         Surface {
             LinkSheetHost(api) // every link's tap and long-press (links.md)
             // Each stack entry gets its own state, so two person views in a row never share a filter.
