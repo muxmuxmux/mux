@@ -12,6 +12,9 @@ sealed interface NavRequest {
     /** Open a conversation on top of whatever is shown. */
     data class Conversation(val conversationId: Long, val title: String) : NavRequest
 
+    /** An inbound message associated with a saved Blast. */
+    data class Blast(val id: Long, val itemId: Long = 0) : NavRequest
+
     /** Go back to the hub, in a profile. */
     data class Hub(val profileId: String) : NavRequest
 
@@ -65,6 +68,10 @@ fun applyNavRequest(stack: BackStack, r: NavRequest) {
             val top = stack.top.screen
             if (top is Screen.Channel && top.conversationId == r.conversationId) return
             stack.push(Screen.Channel(r.conversationId, r.title))
+        }
+        is NavRequest.Blast -> {
+            val top = stack.top.screen
+            if (top !is Screen.Blast || top.id != r.id) stack.push(Screen.Blast(r.id, r.itemId))
         }
         is NavRequest.Hub -> stack.popToRoot()
         is NavRequest.Person -> if (stack.top.screen != Screen.Person(r.personId)) stack.push(Screen.Person(r.personId))

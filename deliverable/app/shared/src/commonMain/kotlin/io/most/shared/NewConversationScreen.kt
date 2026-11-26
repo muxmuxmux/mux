@@ -212,7 +212,7 @@ fun NewConversationScreen(
                             if (selected.any { it.id == p.id }) selected.removeAll { it.id == p.id } else selected.add(p)
                             if (!groupMode) { groupMode = true; openContact = null }
                         }
-                        ContactRow(p, api, checked = selected.any { it.id == p.id },
+                        NewGroupContactRow(p, api, checked = selected.any { it.id == p.id },
                             onClick = { if (groupMode) toggle() else openContact = if (openContact == p.id) null else p.id },
                             onSelect = { if (selected.none { it.id == p.id }) toggle() else if (groupMode) toggle() })
                         val d = detail
@@ -285,7 +285,7 @@ private fun SelectedChips(selected: List<PersonSummary>, onRemove: (PersonSummar
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ContactRow(p: PersonSummary, api: Api, checked: Boolean, onClick: () -> Unit, onSelect: () -> Unit) {
+internal fun NewGroupContactRow(p: PersonSummary, api: Api, checked: Boolean, onClick: () -> Unit, onSelect: () -> Unit) {
     Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onSelect).padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Avatar(p.displayName, "", p.avatar, api, size = 40)

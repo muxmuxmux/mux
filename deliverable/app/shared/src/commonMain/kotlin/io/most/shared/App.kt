@@ -17,7 +17,7 @@ sealed interface Screen {
     @Serializable
     data object Hub : Screen
     @Serializable
-    data class Channel(val conversationId: Long, val title: String) : Screen
+    data class Channel(val conversationId: Long, val title: String, val blastReply: BlastReply? = null) : Screen
     @Serializable
     data object Accounts : Screen
     @Serializable
@@ -62,6 +62,10 @@ sealed interface Screen {
     data object NewBroadcast : Screen
     @Serializable
     data class Broadcast(val broadcastId: Long) : Screen
+    @Serializable
+    data class Blast(val id: Long, val firstItemId: Long = 0) : Screen
+    @Serializable
+    data class EditBlast(val id: Long) : Screen
     @Serializable
     data object VoiceSettings : Screen
     @Serializable
@@ -211,7 +215,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                         }
                     },
                     onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) },
-                    profileSwipe = profiles.swipe())
+                    profileSwipe = profiles.swipe(), onOpenBlast = { push(Screen.Blast(it)) })
                 is Screen.Group -> GroupScreen(api, s.conversationId, onBack = { pop() }, initialNetworks = s.networks,
                     onOpenProfile = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
@@ -255,7 +259,7 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
                     onOpenPerson = { openPerson(it) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })
-                is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() },
+                is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() }, blastReply = s.blastReply,
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenGroup = { push(Screen.GroupProfile(it)) },
                     onOpenConversation = { push(Screen.Channel(it, "")) })
@@ -282,8 +286,12 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
                 Screen.Scheduled -> ScheduledScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
-                Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBroadcast) }, onOpen = { push(Screen.Broadcast(it)) })
-                Screen.NewBroadcast -> NewBroadcastScreen(api, onBack = { pop() }, onCreated = { replace(Screen.Broadcast(it)) })
+                Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBroadcast) },
+                    onOpen = { push(Screen.Broadcast(it)) }, onOpenBlast = { push(Screen.Blast(it)) })
+                Screen.NewBroadcast -> BlastAudienceScreen(api, blastId = null, onBack = { pop() }, onSaved = { replace(Screen.Blast(it)) })
+                is Screen.EditBlast -> BlastAudienceScreen(api, s.id, onBack = { pop() }, onSaved = { pop() })
+                is Screen.Blast -> BlastScreen(api, s.id, s.firstItemId, onBack = { pop() }, onEdit = { push(Screen.EditBlast(s.id)) },
+                    onOpenSource = { id, title, reply -> push(Screen.Channel(id, title, blastReply = reply)) })
                 is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
                 // The People page: suggestions, with Search everyone on its own page (views.md "People page").
