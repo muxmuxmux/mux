@@ -108,7 +108,12 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
                     .onFailure { error = "Couldn't open LinkedIn Data Privacy" }
             }, enabled = !busy) { Text("Open LinkedIn Data Privacy") }
         } else {
-            Text("In Facebook, open Accounts Center › Your information and permissions › Export your information. Choose Friends and followers, then JSON. Pick the ZIP or your_friends.json.")
+            Text("In Accounts Center, open Your information and permissions › Export your information. Confirm the Facebook profile for this Messenger account. Choose a device export in JSON, with Friends and followers if offered.")
+            Text("When Facebook makes the archive available, download it and choose the ZIP or friends JSON below.")
+            TextButton(onClick = {
+                runCatching { browser.openUri("https://accountscenter.facebook.com/info_and_permissions/") }
+                    .onFailure { error = "Couldn't open Facebook Accounts Center" }
+            }, enabled = !busy) { Text("Open Facebook Accounts Center") }
         }
         if (status.at > 0L) Text(status.label(), style = MaterialTheme.typography.bodySmall)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

@@ -41,8 +41,10 @@ schedule ends, with **Sign out** available. The default schedule is every three 
 Google Photos Takeout uses the shared guided flow first. LinkedIn Import links to LinkedIn’s Data
 Privacy settings for a manual request in a desktop browser. The user selects Connections if offered,
 or chooses whether to request the larger archive, downloads it from LinkedIn’s ready email, and
-returns to Choose file. Facebook and Instagram continue to use their existing supported import
-entry points until their guided recipes are verified. Those recipes may retain message counts
+returns to Choose file. Messenger Import links to Facebook Accounts Center for a manual request
+for the matching Facebook profile. The user chooses a device export in JSON and selects the
+friends category if available, then imports the downloaded ZIP or friends JSON. Instagram keeps
+its existing import entry point until its guided recipe is verified. Those recipes may retain message counts
 and first and last message dates without bodies, the user's employers and schools for shared
 history, and a count of followers they do not follow back. See the
 [network catalogue](plan/networks-catalogue.md) for export potential when adding a network.
