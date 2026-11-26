@@ -114,7 +114,8 @@ It also offers the actions the hub, person view and merge screens need:
   When several group rooms are visible, it returns room choices and requires an exact room ID.
   It reads locally saved joined members of that room and returns stable provider seats,
   an unresolved count, and exact eligible existing direct chats and verified email choices.
-  It excludes self and departed members. Distinct provider seats stay separate even when linked
+  It excludes self and departed members and counts hidden or unidentified seats without returning
+  their details. Distinct provider seats stay separate even when linked
   to the same contact. The lookup neither writes an event nor sends anything.
   `calendar.workspace_default` chooses an eligible writable calendar for new events. The Android
   view reads its date ranges, search results, and event details from the phone provider.

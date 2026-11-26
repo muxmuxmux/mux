@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 
@@ -60,21 +61,40 @@ func TestCalendarGroupInviteCandidatesKeepsExactSeatsAndScopesRoutes(t *testing.
 	join(groupRoom, "16135550103", "Drew", event.MembershipLeave, false)
 	join(groupRoom, "1", "Organizer", event.MembershipJoin, false)
 	join(dmRoom, "16135550101", "Alice alias", event.MembershipJoin, false)
+	join(groupRoom, "16135550104", "Private Unknown", event.MembershipJoin, false)
+	join(groupRoom, "16135550105", "Private Organizer Alias", event.MembershipJoin, false)
+	if _, err := c.Store.DB.ExecContext(c.ctx, `UPDATE most_identity SET avatar = ? WHERE network = 'whatsapp' AND native_id IN ('lid-9001','16135550101','16135550102','16135550104','16135550105')`, "mxc://most.local/private-fixture"); err != nil {
+		t.Fatal(err)
+	}
+	organizer := broadcastPerson(t, c, "Organizer Fixture", "organizer-fixture", false)
+	if _, err := c.Store.DB.ExecContext(c.ctx, `UPDATE most_person SET is_self = 1 WHERE id = ?`, organizer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Store.DB.ExecContext(c.ctx, `INSERT INTO most_person_identity (person_id, identity_id, source)
+		SELECT ?, id, 'auto' FROM most_identity WHERE network = 'whatsapp' AND native_id = '16135550105'`, organizer); err != nil {
+		t.Fatal(err)
+	}
 
 	lookup := func(profile string) calendarGroupInviteCandidates {
 		t.Helper()
 		var got calendarGroupInviteCandidates
-		if err := json.Unmarshal(call(t, c, "calendar.group_invite_candidates", calendarGroupInviteParams{GroupID: group, ProfileID: profile}), &got); err != nil {
+		raw := call(t, c, "calendar.group_invite_candidates", calendarGroupInviteParams{GroupID: group, ProfileID: profile})
+		for _, hidden := range []string{"Private Unknown", "Private Organizer Alias"} {
+			if bytes.Contains(raw, []byte(hidden)) {
+				t.Fatal("serialized roster exposed a private member")
+			}
+		}
+		if err := json.Unmarshal(raw, &got); err != nil {
 			t.Fatal(err)
 		}
 		return got
 	}
 	got := lookup(store.EverythingProfile)
-	if got.Incomplete || got.UnresolvedCount != 1 || len(got.Members) != 2 {
+	if !got.Incomplete || got.UnresolvedCount != 2 || len(got.Members) != 2 {
 		t.Fatalf("unexpected roster: %+v", got)
 	}
 	alice, bob := got.Members[0], got.Members[1]
-	if alice.Name != "Alice" || bob.Name != "Bob" || alice.PersonID != bob.PersonID || alice.Key == bob.Key ||
+	if alice.Name != "Alice" || alice.Avatar != "mxc://most.local/private-fixture" || bob.Name != "Bob" || alice.PersonID != bob.PersonID || alice.Key == bob.Key ||
 		len(alice.Routes) != 1 || alice.Routes[0].ConversationID != dm || len(bob.Routes) != 0 {
 		t.Fatalf("routes were not bound to exact seats: %+v", got.Members)
 	}
@@ -90,7 +110,13 @@ func TestCalendarGroupInviteCandidatesKeepsExactSeatsAndScopesRoutes(t *testing.
 	call(t, c, "profiles.set_account", map[string]any{"profile_id": work.ID, "account_id": "whatsapp:1", "member": true})
 	call(t, c, "profiles.assign", map[string]any{"thread_id": store.PersonThreadID(person), "profile_id": store.GlobalProfile})
 	got = lookup(work.ID)
-	if len(got.Members) != 2 || got.Members[0].Key != alice.Key || len(got.Members[0].Routes) != 0 || got.UnresolvedCount != 2 {
+	raw := call(t, c, "calendar.group_invite_candidates", calendarGroupInviteParams{GroupID: group, ProfileID: work.ID})
+	for _, hidden := range []string{"Alice", "Bob", "mxc://most.local/private-fixture", alice.Key, bob.Key} {
+		if bytes.Contains(raw, []byte(hidden)) {
+			t.Fatal("serialized roster exposed out-of-scope member details")
+		}
+	}
+	if len(got.Members) != 0 || !got.Incomplete || got.UnresolvedCount != 3 {
 		t.Fatalf("out-of-scope DM was offered: %+v", got)
 	}
 

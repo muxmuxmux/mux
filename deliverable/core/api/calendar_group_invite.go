@@ -168,15 +168,26 @@ func (c *Core) calendarGroupInviteCandidates(p calendarGroupInviteParams) (*cale
 	}
 	result.Incomplete = roster.Incomplete
 	result.UnresolvedCount = roster.unknown
-	if result.Incomplete {
-		result.Reason = "Some group membership is unavailable on this device"
-	}
 	personSeats := map[int64]int{}
 	for _, member := range roster.Members {
 		personSeats[member.Person]++
 	}
 	for _, member := range roster.Members {
-		if member.Self {
+		if member.Self || member.selfLinked {
+			continue
+		}
+		if member.Person == 0 || !people[member.Person] {
+			result.UnresolvedCount++
+			result.Incomplete = true
+			continue
+		}
+		convs, _, err := c.Store.PersonConversations(ctx, member.Person)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(convs, visible) {
+			result.UnresolvedCount++
+			result.Incomplete = true
 			continue
 		}
 		key := fmt.Sprintf("%x", sha256.Sum256([]byte(selected.Network+"/"+member.native)))
@@ -185,64 +196,52 @@ func (c *Core) calendarGroupInviteCandidates(p calendarGroupInviteParams) (*cale
 		if row.Name == "" {
 			row.Name = "Unknown member"
 		}
-		switch {
-		case member.selfLinked:
-			row.PersonID = 0
-			row.Reason = "This seat is linked to the organizer; its destination cannot be verified"
-		case member.Person == 0:
-			row.Reason = "This seat has no unambiguous linked contact"
-		case !people[member.Person]:
-			row.PersonID = 0
-			row.Reason = "No verified email or direct chat is visible in this profile"
-		default:
-			convs, _, err := c.Store.PersonConversations(ctx, member.Person)
+		for _, conv := range convs {
+			if !visible(conv) || (conv.Kind != "dm" && conv.Kind != "email_thread") {
+				continue
+			}
+			preview := &broadcastPreviewRecipient{ThreadID: store.PersonThreadID(member.Person),
+				ConversationID: conv.ID, PersonID: &row.PersonID}
+			lane, err := c.blastLane(ctx, preview, "")
 			if err != nil {
 				return nil, err
 			}
-			for _, conv := range convs {
-				if !visible(conv) || (conv.Kind != "dm" && conv.Kind != "email_thread") {
-					continue
-				}
-				preview := &broadcastPreviewRecipient{ThreadID: store.PersonThreadID(member.Person),
-					ConversationID: conv.ID, PersonID: &row.PersonID}
-				lane, err := c.blastLane(ctx, preview, "")
-				if err != nil {
-					return nil, err
-				}
-				if lane == nil {
-					continue
-				}
-				if conv.Kind == "email_thread" {
-					if personSeats[member.Person] == 1 && lane.EmailAddress != "" && !slices.Contains(row.Emails, lane.EmailAddress) {
-						row.Emails = append(row.Emails, lane.EmailAddress)
-					}
-					continue
-				}
-				if conv.Network != selected.Network {
-					continue
-				}
-				roster, err := c.calendarRoster(conv)
-				if err != nil {
-					return nil, err
-				}
-				if !calendarRosterHasExactPeer(roster, member.native, member.Person) {
-					continue
-				}
-				label := conv.Title
-				if label == "" {
-					label = row.Name
-				}
-				row.Routes = append(row.Routes, calendarInviteRoute{conv.ID, conv.Network, conv.AccountID, label})
+			if lane == nil {
+				continue
 			}
-			slices.Sort(row.Emails)
-			if len(row.Emails)+len(row.Routes) == 0 {
-				row.Reason = "No verified email or direct chat is visible in this profile"
+			if conv.Kind == "email_thread" {
+				if personSeats[member.Person] == 1 && lane.EmailAddress != "" && !slices.Contains(row.Emails, lane.EmailAddress) {
+					row.Emails = append(row.Emails, lane.EmailAddress)
+				}
+				continue
 			}
+			if conv.Network != selected.Network {
+				continue
+			}
+			roster, err := c.calendarRoster(conv)
+			if err != nil {
+				return nil, err
+			}
+			if !calendarRosterHasExactPeer(roster, member.native, member.Person) {
+				continue
+			}
+			label := conv.Title
+			if label == "" {
+				label = row.Name
+			}
+			row.Routes = append(row.Routes, calendarInviteRoute{conv.ID, conv.Network, conv.AccountID, label})
+		}
+		slices.Sort(row.Emails)
+		if len(row.Emails)+len(row.Routes) == 0 {
+			row.Reason = "No verified email or direct chat is visible in this profile"
 		}
 		if row.Reason != "" {
 			result.UnresolvedCount++
 		}
 		result.Members = append(result.Members, row)
+	}
+	if result.Incomplete {
+		result.Reason = "Some group members could not be listed in this profile"
 	}
 	slices.SortFunc(result.Members, func(a, b calendarInviteMember) int {
 		if cmp := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); cmp != 0 {
