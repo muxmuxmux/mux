@@ -37,33 +37,85 @@ func localName(n string) string {
 	return n
 }
 
+// ScanCoverage describes the outcome of each MediaStore collection scan.
+type ScanCoverage struct {
+	Images string `json:"images"`
+	Videos string `json:"videos"`
+}
+
+func (c *ScanCoverage) outcome(id string) string {
+	switch {
+	case strings.HasPrefix(id, "i"):
+		return c.Images
+	case strings.HasPrefix(id, "v"):
+		return c.Videos
+	default:
+		return ""
+	}
+}
+
+func (c *ScanCoverage) complete(id string) bool {
+	return c == nil || c.outcome(id) == "complete"
+}
+
+func (c *ScanCoverage) readable(id string) bool {
+	return c.complete(id) || c.outcome(id) == "selected"
+}
+
 // MatchLocal matches the phone's images to the index: the same name and a taken time within 2
 // seconds, or the same name and the same size. A name with several candidate photos, or a photo
-// with several candidate images, matches none. Earlier matches are replaced. It reports how many
-// photos matched.
-func MatchLocal(ctx context.Context, st *store.Store, images []LocalImage) (int, error) {
+// with several candidate images, matches none. Only complete scans replace saved links.
+// Without coverage, the legacy input describes a complete snapshot.
+func MatchLocal(ctx context.Context, st *store.Store, images []LocalImage, scan ...*ScanCoverage) (int, error) {
+	var coverage *ScanCoverage
+	if len(scan) != 0 {
+		coverage = scan[0]
+	}
+	tx, err := st.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	byName := map[string][]int{}
 	for i := range images {
-		byName[localName(images[i].Name)] = append(byName[localName(images[i].Name)], i)
+		if coverage.readable(images[i].ID) {
+			name := localName(images[i].Name)
+			byName[name] = append(byName[name], i)
+		}
 	}
-	rows, err := st.DB.QueryContext(ctx, `SELECT id, title, taken_ts, size FROM most_gphotos_photo`)
+	rows, err := tx.QueryContext(ctx, `SELECT id, title, taken_ts, size, local_id FROM most_gphotos_photo`)
 	if err != nil {
 		return 0, err
 	}
 	type photo struct {
 		id, taken, size int64
-		title           string
+		title, localID  string
 	}
 	var ps []photo
 	for rows.Next() {
 		var p photo
-		if err = rows.Scan(&p.id, &p.title, &p.taken, &p.size); err != nil {
+		if err = rows.Scan(&p.id, &p.title, &p.taken, &p.size, &p.localID); err != nil {
 			rows.Close()
 			return 0, err
 		}
 		ps = append(ps, p)
 	}
+	if err = rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
 	rows.Close()
+	preservedPhotos := map[int64]bool{}
+	preservedMedia := map[string]bool{}
+	for _, p := range ps {
+		if p.localID == "" {
+			continue
+		}
+		if !coverage.complete(p.localID) {
+			preservedPhotos[p.id] = true
+			preservedMedia[p.localID] = true
+		}
+	}
 	match := map[int64]int{}     // photo → image
 	claimed := map[int][]int64{} // image → photos
 	for _, p := range ps {
@@ -80,17 +132,16 @@ func MatchLocal(ctx context.Context, st *store.Store, images []LocalImage) (int,
 			claimed[hits[0]] = append(claimed[hits[0]], p.id)
 		}
 	}
-	tx, err := st.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.ExecContext(ctx, `UPDATE most_gphotos_photo SET local_id = '', local_uri = '' WHERE local_id <> ''`); err != nil {
-		return 0, err
+	for _, p := range ps {
+		if p.localID != "" && !preservedPhotos[p.id] {
+			if _, err = tx.ExecContext(ctx, `UPDATE most_gphotos_photo SET local_id = '', local_uri = '' WHERE id = ?`, p.id); err != nil {
+				return 0, err
+			}
+		}
 	}
 	n := 0
 	for pid, i := range match {
-		if len(claimed[i]) != 1 {
+		if len(claimed[i]) != 1 || preservedPhotos[pid] || preservedMedia[images[i].ID] {
 			continue
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE most_gphotos_photo SET local_id = ?, local_uri = ? WHERE id = ?`, images[i].ID, images[i].URI, pid); err != nil {
