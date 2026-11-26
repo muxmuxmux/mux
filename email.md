@@ -52,6 +52,13 @@ into Matrix events.
 - **Sending account:** for a new email to a contact, the default account is the Gmail account the
   user last sent to that address from; otherwise the primary account, the Gmail account added
   first. The user can pick another.
+  In the New conversation picker, a directly typed email address opens a new email with that
+  recipient filled in. The sender choices are the active profile’s connected Gmail and Outlook
+  accounts that support sending. The last eligible account used for that address is the default
+  when known, otherwise the first eligible account. The picker shows when no such account is
+  available. Sending requires an explicit tap and rechecks the selected account. An autosaved
+  draft stays in the account that created it, even if the user chooses a different sender for
+  delivery. The composer shows the draft account when it differs from the sender.
 - **Drafts** sync with Gmail's Drafts mailbox (the `\Drafts` special-use mailbox), text only:
   - **Kinds:** a draft that replies in a Gmail thread is that thread's composer draft in `most` (the
     channel view's draft of the email thread). A draft of a new email is a standalone draft with its
@@ -166,7 +173,9 @@ with an app password, the only method. The credential goes to the secret store (
 - There is no Google sign-in (OAuth): it would need the user's own Google Cloud project and OAuth
   client, which is not worth its setup here.
 - **Calendar invites:** `text/calendar` parts are indexed as activity keys (see
-  [dedup.md](dedup.md)). Once the matching event exists, the invitation email is hidden from the hub.
+  [dedup.md](dedup.md)). A meeting request shows its details and response actions in the email.
+  If the matching event hides the invitation from the hub, its details still offer the response.
+  See [Replying to meeting invitations](calendar-meetings.md#replying-to-meeting-invitations).
 
 ## Outlook (P1, at the user's request)
 

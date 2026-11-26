@@ -114,6 +114,10 @@ It also offers the actions the hub, person view and merge screens need:
   view reads its date ranges, search results, and event details from the phone provider.
   `calendar.pending_reminders` returns unhandled alert notices after Android registers its event
   listener, and `calendar.reminder_ack` removes a handled notice.
+- Email invitations: `calendar.email_invites` returns the action and delivery state for each
+  meeting request in a source email. `calendar.email_invite_for_event` finds a request for the
+  provider event’s precise calendar owner and identity. `calendar.email_reply` takes an item ID,
+  invitation key, current revision and explicitly confirmed response.
 - the contact profile (see [views.md](views.md#contact-profile)): the person of an identity, the
   person's shared groups, and the person's All activity timeline. The `person.avatars_changed`
   event lists the canonical `person_ids` whose resolved pictures changed. Read their current
@@ -202,6 +206,9 @@ It also offers the actions the hub, person view and merge screens need:
 - email sending (see [email.md](email.md)): composing an email, either new (account, recipients,
   subject, body) or as a Reply or Reply all to one email item, and a person's email addresses, each
   with its default sending account and the accounts it can be sent from
+  The typed-address composer can resolve a single bare email address locally, return an
+  unambiguous visible contact and eligible sending accounts for the active profile, and pass that
+  profile to the new-email send operation to recheck eligibility.
 - email actions (see [email.md](email.md#actions)): one action (delete, archive, move to Inbox,
   read, unread, star, unstar, label, unlabel, move to label, spam) on an email thread or one email
   item, and the labels of an email account

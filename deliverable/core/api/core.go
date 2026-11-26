@@ -124,8 +124,9 @@ type Core struct {
 	// pictureGet overrides the product-picture fetch, for tests.
 	pictureGet func(ctx context.Context, url string) ([]byte, error)
 	// unsub overrides how unsubscribing reaches the network, for tests (email.md "Unsubscribe").
-	unsub         unsubHooks
-	emailReportMu sync.Mutex
+	unsub                  unsubHooks
+	emailReportMu          sync.Mutex
+	calendarReplyTransport func(accountID string) calendarReplyTransport
 
 	ctx    context.Context
 	cancel context.CancelFunc

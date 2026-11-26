@@ -160,6 +160,10 @@ fun EmailBubble(
                         },
                 ) {
                     EmailMetadataHeader(api, item, email, display, onReport)
+                    if (!item.fromMe && !item.redacted && (email.calendar || email.attachments.any {
+                        it.name.endsWith(".ics", ignoreCase = true) || it.type.equals("application/ics", ignoreCase = true) ||
+                            it.type.startsWith("text/calendar", ignoreCase = true)
+                    })) EmailCalendarInvitations(api, item)
                     if (hasHtml) {
                         val cap = inlineEmailHeight()
                         if (preparation != null && (rendered == null || rendered.plain)) {
@@ -189,7 +193,6 @@ fun EmailBubble(
                     if (email.attachments.isNotEmpty() || email.calendar || item.fromMe || item.edited) {
                         Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                             if (email.attachments.isNotEmpty()) EmailAttachmentCards(api, item.id)
-                            if (email.calendar) Text("Calendar invitation", style = MaterialTheme.typography.labelSmall)
                             BubbleMeta(item)
                         }
                     }

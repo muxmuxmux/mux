@@ -14,7 +14,7 @@ class SearchStateTest {
         val chat = ChatSearch()
         chat.field.open()
         chat.field.pick("photo")
-        chat.network = "telegram"
+        chat.pickNetwork("telegram")
         val first = chat.claimPick()
         assertTrue(first())
         chat.field.pick("video")
@@ -24,6 +24,26 @@ class SearchStateTest {
         assertFalse(second())
         assertNull(chat.network)
         assertNull(chat.field.type)
+    }
+
+    @Test
+    fun tappingTheSelectedChatNetworkClearsOnlyThatFilter() {
+        val chat = ChatSearch()
+        chat.field.open()
+        chat.field.edit("lake")
+        chat.field.pick("photo")
+        assertNull(chat.network)
+
+        chat.pickNetwork("telegram")
+        assertEquals("telegram", chat.network)
+        chat.pickNetwork("signal")
+        assertEquals("signal", chat.network)
+        chat.pickNetwork("signal")
+
+        assertNull(chat.network)
+        assertTrue(chat.open)
+        assertEquals("lake", chat.field.query)
+        assertEquals("photo", chat.field.type)
     }
 
     @Test
