@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	signal "go.mau.fi/mautrix-signal/pkg/connector"
+	"go.mau.fi/mautrix-signal/pkg/libsignalgo"
 	"go.mau.fi/mautrix-signal/pkg/signalid"
 	"go.mau.fi/mautrix-signal/pkg/signalmeow/types"
 	"maunium.net/go/mautrix/bridgev2"
@@ -132,17 +134,44 @@ func resetSignal(login *bridgev2.UserLogin) bool {
 	return true
 }
 
+// The pinned SQL store exposes these reads separately from the mutable RecipientStore interface.
+type signalRecipientReader interface {
+	LoadRecipientByACI(context.Context, uuid.UUID) (*types.Recipient, error)
+	LoadRecipientByPNI(context.Context, uuid.UUID) (*types.Recipient, error)
+}
+
 func signalCachedAbout(ctx context.Context, login *bridgev2.UserLogin, portalID networkid.PortalID) (string, error) {
+	if login == nil {
+		return "", nil
+	}
 	sc, ok := login.Client.(*signal.SignalClient)
-	if !ok || sc.Client == nil || sc.Client.Store == nil {
+	if !ok || sc == nil || sc.UserLogin != login || sc.Client == nil || sc.Client.Store == nil {
 		return "", nil
 	}
 	peer, group, err := signalid.ParsePortalID(portalID)
-	if err != nil || group != "" {
+	if err != nil || group != "" || peer.IsEmpty() {
 		return "", nil
 	}
-	aci, pni := peer.ToACIAndPNI()
-	contact, err := sc.Client.Store.RecipientStore.LoadAndUpdateRecipient(ctx, aci, pni, nil)
+	reader, ok := sc.Client.Store.RecipientStore.(signalRecipientReader)
+	if !ok {
+		return "", nil
+	}
+
+	var contact *types.Recipient
+	switch peer.Type {
+	case libsignalgo.ServiceIDTypeACI:
+		contact, err = reader.LoadRecipientByACI(ctx, peer.UUID)
+		if contact != nil && contact.ACI != peer.UUID {
+			return "", nil
+		}
+	case libsignalgo.ServiceIDTypePNI:
+		contact, err = reader.LoadRecipientByPNI(ctx, peer.UUID)
+		if contact != nil && contact.PNI != peer.UUID {
+			return "", nil
+		}
+	default:
+		return "", nil
+	}
 	if err != nil {
 		return "", err
 	}
