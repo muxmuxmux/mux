@@ -535,12 +535,12 @@ A world map of where people live.
   zoom. It anchors to their recorded city, region, or country, and at zoom 11 or closer uses the
   exact address when available. Tapping a face opens that person's card (see [Directions](#directions)).
   Faces shrink gently at wider zooms, down to a legible minimum.
-- **Marker layout.** People who share or nearly share a place keep independent faces with
-  separate tap targets. Their screen positions make room for one another while each keeps a
-  link to its actual geographic point. Markers spring gently toward their positions and
-  settle after movement. Dense views use stable screen-space positions and keep every person.
-  Pan to reach faces that extend outside the viewport. The Map draws and loads images for the
-  viewport, and with reduced motion it snaps to each settled position.
+- **Marker layout.** People who share or nearly share a place keep separate faces and tap targets.
+  Markers follow their geographic anchors as the map pans or zooms. During the gesture, nearby
+  markers also make room for one another and move gently toward their updated positions, carrying
+  their motion as the view changes. After a brief settle they stop. Dense views keep their faces
+  in stable screen positions, with every person reachable by panning. The Map draws and loads
+  pictures for the viewport. With reduced motion, markers snap to their settled positions.
 - **Layer controls.** Two icon toggles float at the lower left. **Photos** shows the photos
   (see [Layers](#layers)). **Guesses** includes people whose place is a guess (see
   [Where people live](#where-people-live)). Each shows its selected state and has a tooltip.

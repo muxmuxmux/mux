@@ -73,6 +73,14 @@ class MapPeopleLayoutTest {
     }
 
     @Test
+    fun packingRefreshesDuringFractionalZoomAndRespectsExactAddressBoundary() {
+        assertEquals(7.0, mapPackingZoom(7.1))
+        assertEquals(7.5, mapPackingZoom(7.75))
+        assertEquals(10.5, mapPackingZoom(10.99))
+        assertEquals(11.0, mapPackingZoom(11.0))
+    }
+
+    @Test
     fun faceSizeEasesBetweenAReadableMinimumAndStreetZoom() {
         assertEquals(14f, mapPersonDp(1.0))
         assertEquals(30f, mapPersonDp(19.0))

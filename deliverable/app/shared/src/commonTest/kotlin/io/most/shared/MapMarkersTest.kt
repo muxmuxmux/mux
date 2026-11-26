@@ -35,29 +35,69 @@ class MapMarkersTest {
     }
 
     @Test
-    fun markersRepelAndKeepOffsetsDuringCameraMoves() {
+    fun markersRepelDuringCameraMotionAndKeepMomentumById() {
         val bodies = listOf(
             MapMarkerBody("person", Offset(100f, 100f), 18f, weight = 1.5f),
             MapMarkerBody("photo", Offset(114f, 100f), 13f),
-            MapMarkerBody("far", Offset(280f, 280f), 15f),
         )
-        val motion = MapMarkerMotion(bodies, emptyMap(), density = 1f)
-        assertTrue(motion.step())
-        assertTrue(motion[0].x < bodies[0].rest.x)
-        assertTrue(motion[1].x > bodies[1].rest.x)
+        val stationary = MapMarkerMotion(density = 1f)
+        val panning = MapMarkerMotion(density = 1f)
+        stationary.retarget(bodies)
+        panning.retarget(bodies)
+        for (i in 0..12) {
+            val delta = Offset(i * 5f, i * -2f)
+            val targets = bodies.map { it.copy(rest = it.rest + delta, anchor = it.anchor + delta) }.reversed()
+            panning.retarget(targets)
+            val frame = i * 16_666_667L
+            stationary.advance(frame)
+            panning.advance(frame)
+            for (body in bodies) {
+                val target = targets.single { it.key == body.key }
+                assertTrue((panning.position(target) - (stationary.position(body) + delta)).getDistance() < 0.001f)
+            }
+        }
+        assertTrue(stationary.position(bodies[0]).x < bodies[0].rest.x)
+        assertTrue(stationary.position(bodies[1]).x > bodies[1].rest.x)
+    }
+
+    @Test
+    fun repackingEasesWithoutHoldingTheGeographicAnchor() {
+        val before = MapMarkerBody("person", Offset(100f, 100f), 15f)
+        val after = before.copy(rest = Offset(143f, 100f), anchor = Offset(120f, 100f))
+        val motion = MapMarkerMotion(density = 1f)
+        motion.retarget(listOf(before))
         motion.finish()
-        assertFalse(motion.step())
-        assertTrue(motion[1].x - motion[0].x > 20f)
-        assertTrue((motion[0] - bodies[0].rest).getDistance() <= 38f)
-        assertEquals(bodies[2].rest, motion[2])
-        val offsets = mutableMapOf<String, Offset>()
-        motion.saveOffsets(offsets)
-        val shift = Offset(40f, -15f)
-        val moved = MapMarkerMotion(bodies.map { it.copy(rest = it.rest + shift, anchor = it.anchor + shift) }, offsets, density = 1f)
-        for (i in bodies.indices) assertTrue((moved[i] - (motion[i] + shift)).getDistance() < 0.001f)
-        val one = MapMarkerMotion(listOf(bodies.first()), offsets, density = 1f)
-        one.finish()
-        assertTrue((one[0] - bodies[0].rest).getDistance() < (motion[0] - bodies[0].rest).getDistance())
+        assertEquals(Offset(120f, 100f), motion.position(after))
+        motion.retarget(listOf(after))
+        motion.advance(0)
+        val first = motion.position(after).x
+        assertTrue(first > 120f && first < 123f)
+        for (i in 1..12) motion.advance(i * 16_666_667L)
+        assertTrue(motion.position(after).x > first + 5f)
+    }
+
+    @Test
+    fun movementUsesFrameTimeAndEventuallyStops() {
+        val initial = MapMarkerBody("person", Offset.Zero, 15f)
+        val target = initial.copy(rest = Offset(30f, 0f))
+        fun preview(interval: Long): Float {
+            val motion = MapMarkerMotion(density = 1f)
+            motion.retarget(listOf(initial))
+            motion.finish()
+            motion.retarget(listOf(target))
+            for (time in 0L..200_000_000L step interval) motion.advance(time)
+            return motion.position(target).x
+        }
+        assertTrue(kotlin.math.abs(preview(16_666_667L) - preview(8_333_333L)) < 2.5f)
+        val motion = MapMarkerMotion(density = 1f)
+        val bodies = listOf(target)
+        motion.retarget(bodies)
+        for (frame in 0..44) motion.advance(frame * 16_666_667L)
+        assertFalse(motion.running)
+        val settled = motion.position(target)
+        motion.retarget(bodies)
+        motion.advance(900_000_000)
+        assertEquals(settled, motion.position(target))
     }
 
     @Test
