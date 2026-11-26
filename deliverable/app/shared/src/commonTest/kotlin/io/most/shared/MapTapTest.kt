@@ -34,32 +34,38 @@ class MapTapTest {
     }
 
     @Test
-    fun clusterAlwaysZoomsAtLeastOneLevel() {
-        // Members spread across a continent, already fully on screen: still one level closer.
-        val t = clusterTap(listOf(1L, 2L), listOf(60.0 to -10.0, 36.0 to 30.0), GeoCamera(48.0, 10.0, 4), tile, w, h)
-        assertIs<ClusterTap.Zoom>(t)
-        assertEquals(5.0, t.camera.zoom)
+    fun aGroupNeedsRoomToFitAtTheCloserZoom() {
+        val points = listOf(60.0 to -10.0, 36.0 to 30.0)
+        val call = clusterTap(listOf(1L, 2L), points, GeoCamera(48.0, 10.0, 4), tile, w, h)
+        assertEquals(ClusterTap.Sheet, call)
     }
 
     @Test
-    fun peopleAtOnePlaceOpenAtPersonZoom() {
-        val t = clusterTap(listOf(1L, 2L, 3L), List(3) { 48.15 to 17.10 }, GeoCamera(48.0, 17.0, 8), tile, w, h)
-        assertIs<ClusterTap.Zoom>(t)
-        assertEquals(PersonZoom.toDouble(), t.camera.zoom)
-        // Past person zoom, one more level each tap.
-        val u = clusterTap(listOf(1L, 2L), List(2) { 48.15 to 17.10 }, GeoCamera(48.15, 17.10, 15), tile, w, h)
-        assertIs<ClusterTap.Zoom>(u)
-        assertEquals(16.0, u.camera.zoom)
+    fun peopleAtOnePlaceOpenTheirListAtAnyZoom() {
+        for (level in listOf(2, 8, 15, MaxZoom)) {
+            assertEquals(ClusterTap.Sheet,
+                clusterTap(listOf(1L, 2L), List(2) { 48.15 to 17.10 }, GeoCamera(48.15, 17.10, level), tile, w, h))
+        }
     }
 
     @Test
-    fun atTheClosestZoomAClusterListsItsPeople() {
-        val t = clusterTap(listOf(1L, 2L), List(2) { 48.15 to 17.10 }, GeoCamera(48.15, 17.10, MaxZoom), tile, w, h)
-        assertEquals(ClusterTap.Sheet, t)
-        // Never past the cap.
-        val u = clusterTap(listOf(1L, 2L), List(2) { 48.15 to 17.10 }, GeoCamera(48.15, 17.10, MaxZoom - 1), tile, w, h)
-        assertIs<ClusterTap.Zoom>(u)
-        assertEquals(MaxZoom.toDouble(), u.camera.zoom)
+    fun zoomOnlyWhenTheClosestViewCanSeparatePlaces() {
+        val almostIdentical = listOf(48.15 to 17.10, 48.15 to 17.100001)
+        assertEquals(ClusterTap.Sheet,
+            clusterTap(listOf(1L, 2L), almostIdentical, GeoCamera(48.15, 17.10, 10), tile, w, h))
+        val distinct = listOf(48.15 to 17.10, 48.15 to 17.1003)
+        assertEquals(MaxZoom.toDouble(),
+            assertIs<ClusterTap.Zoom>(clusterTap(listOf(1L, 2L), distinct, GeoCamera(48.15, 17.10, 18), tile, w, h)).camera.zoom)
+        assertEquals(ClusterTap.Sheet,
+            clusterTap(listOf(1L, 2L), distinct, GeoCamera(48.15, 17.10, MaxZoom), tile, w, h))
+    }
+
+    @Test
+    fun groupAcrossAntimeridianFitsTogether() {
+        val points = listOf(-15.0 to 179.99, -15.0 to -179.99)
+        val result = clusterTap(listOf(1L, 2L), points, GeoCamera(-15.0, 179.9, 6), tile, w, h)
+        val p = MapProjection(assertIs<ClusterTap.Zoom>(result).camera, tile, w, h)
+        assertTrue(points.all { p.point(it.first, it.second).first in 0.0..w })
     }
 
     @Test

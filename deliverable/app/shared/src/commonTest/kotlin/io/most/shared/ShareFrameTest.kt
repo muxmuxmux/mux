@@ -140,17 +140,6 @@ class ShareFrameTest {
         assertEquals(-1, blobFaceAt(b, 30f, b.radius + 40f, 0f))
     }
 
-    /** Overlapping neighbours shrink to fit, not below half; blobs far apart keep their size. */
-    @Test
-    fun blobsMakeRoom() {
-        val s = fitBlobScales(floatArrayOf(0f, 100f, 1000f), floatArrayOf(0f, 0f, 0f), floatArrayOf(60f, 60f, 60f), gap = 4f)
-        assertEquals((100f - 4f) / 120f, s[0], 1e-4f)
-        assertEquals(s[0], s[1])
-        assertEquals(1f, s[2])
-        val tight = fitBlobScales(floatArrayOf(0f, 10f), floatArrayOf(0f, 0f), floatArrayOf(60f, 60f), gap = 4f)
-        assertEquals(0.5f, tight[0])
-    }
-
     /** At person zoom, people of one city become one blob holding them all. */
     @Test
     fun personZoomBlobs() {

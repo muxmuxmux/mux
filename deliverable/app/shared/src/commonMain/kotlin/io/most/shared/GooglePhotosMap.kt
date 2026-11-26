@@ -35,33 +35,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 // The Map's Photos layer (google-photos.md "Photos on the Map"): photos with a place, clustered by
 // where they fall on screen. WorldPeopleMap draws them under the people (graph.md "Layers").
 
-/** The photos with a place, newest first: everyone's, or [personId]'s, taken from [since] on. */
-suspend fun Api.gphotosMapPhotos(personId: Long = 0, since: Long = 0): GPhotosPersonPhotos =
-    client.request("gphotos.map_photos", buildJsonObject { put("person_id", personId); put("since", since) })
-
-/**
- * Groups points by a square grid of [cell] pixels, so photos close on screen form one cluster. The
- * groups keep the points' order (newest first), and are ordered by their first point.
- */
-fun clusterScreen(xs: DoubleArray, ys: DoubleArray, cell: Double): List<List<Int>> {
-    val groups = LinkedHashMap<Pair<Int, Int>, MutableList<Int>>()
-    for (i in xs.indices) {
-        val key = floor(xs[i] / cell).toInt() to floor(ys[i] / cell).toInt()
-        groups.getOrPut(key) { mutableListOf() }.add(i)
-    }
-    return groups.values.toList()
-}
-
-/** One of the Photos layer's cells, counted by the core (gphotos.map_cells): its count, mean point and cover. */
+/** One of the Photos layer's cells, counted by the core (gphotos.map_cells): its count, mean point and local previews. */
 @kotlinx.serialization.Serializable
 data class GPhotosMapCell(val key: String = "", val lat: Double = 0.0, val lon: Double = 0.0, val count: Int = 0,
-    val uri: String = "", val taken: Long = 0, val city: String = "")
+    val uri: String = "", val taken: Long = 0, val city: String = "", val previews: List<String> = emptyList())
 
 @kotlinx.serialization.Serializable
 private data class GPhotosMapCells(val cells: List<GPhotosMapCell> = emptyList())
@@ -69,20 +51,17 @@ private data class GPhotosMapCells(val cells: List<GPhotosMapCell> = emptyList()
 /** The Photos layer's cells for [q]: counted in the core, only the viewport's (google-photos.md "Photos on the Map"). */
 suspend fun Api.gphotosMapCells(q: PhotoCellQuery): List<GPhotosMapCell> =
     client.request<GPhotosMapCells>("gphotos.map_cells", buildJsonObject {
-        put("person_id", q.personId); put("since", q.since); put("zoom", q.zoom)
+        put("person_id", q.personId); put("since", 0L); put("zoom", q.zoom)
         put("south", q.south); put("west", q.west); put("north", q.north); put("east", q.east)
     }).cells
 
 /** The photos of [cells] (each listed once), newest first: what a tapped group of photos shows. */
-suspend fun Api.gphotosCellPhotos(personId: Long, since: Long, cells: List<GPhotosMapCell>): List<GPhotosPersonPhoto> =
+suspend fun Api.gphotosCellPhotos(personId: Long, cells: List<GPhotosMapCell>): List<GPhotosPersonPhoto> =
     cells.map { it.key.split('/').take(3).joinToString("/") }.distinct().flatMap { key ->
         client.request<GPhotosPersonPhotos>("gphotos.map_photos", buildJsonObject {
-            put("person_id", personId); put("since", since); put("cell", key)
+            put("person_id", personId); put("since", 0L); put("cell", key)
         }).photos
     }.distinctBy { it.uri.ifBlank { "t${it.taken}/${it.city}" } }.sortedByDescending { it.taken }
-
-/** The time ranges the layer offers, with how far back each reaches in milliseconds (0: all). */
-val PhotoRanges = listOf("All time" to 0L, "Last 12 months" to 365L * 86_400_000, "Last 5 years" to 5 * 365L * 86_400_000)
 
 /** A cluster's or a place's photos as a grid: thumbnails open the in-app viewer; others are dated cards. */
 @Composable

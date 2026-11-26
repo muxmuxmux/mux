@@ -92,9 +92,10 @@ class MapZoomStepTest {
     }
 
     @Test
-    fun clusterTapGoesAtLeastOneWholeLevelCloser() {
+    fun clusterTapToSeparatePlacesGoesAtLeastOneWholeLevelCloser() {
         for (start in listOf(3.0, 3.4, 12.0, 15.7)) {
-            val t = clusterTap(listOf(1L, 2L), List(2) { 48.15 to 17.10 }, GeoCamera(48.15, 17.10, start), tile, w, h)
+            val points = listOf(48.15 to 17.10, 48.15 to 17.1003)
+            val t = clusterTap(listOf(1L, 2L), points, GeoCamera(48.15, 17.10, start), tile, w, h)
             assertIs<ClusterTap.Zoom>(t)
             assertTrue(t.camera.zoom >= zoomStep(start, 1), "cluster tap from $start went to ${t.camera.zoom}")
             assertEquals(t.camera.zoom, kotlin.math.floor(t.camera.zoom), "a whole level from $start")
