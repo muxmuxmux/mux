@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -97,9 +98,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val reveal = rememberTimeReveal()
     val chatActions = rememberChatActions(api) { onBack() }
     val opener = rememberUnreadOpener(conversationId, scope)
-    // After Mark unread the chat stays unread while it is open (views.md "Message actions").
-    var keepUnread by remember { mutableStateOf(false) }
+    val reading = rememberReadOpening()
+    val active = LocalScreenActive.current
+    val activeNow by rememberUpdatedState(active)
     val unread = opener.mark
+    val dirty = remember(conversationId) { Channel<Unit>(CONFLATED) }
+    LaunchedEffect(active) { if (active) dirty.trySend(Unit) }
     // A GitHub thread's state, CI and reason (github.md "Rendering").
     val githubThread = rememberGitHubThread(api, conv)
     // A tracking chat's status card (tracking.md "Status card").
@@ -121,7 +125,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     }
 
     LaunchedEffect(conversationId) {
-        val dirty = Channel<Unit>(CONFLATED)
         launch {
             api.client.events.collect { evt ->
                 when (evt.type()) {
@@ -141,8 +144,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 if (!markedRead) {
                     // Open at the unread divider (views.md): rows are the typing line, then the
                     // messages newest first, with the divider right after the first unread one.
-                    val unreadFrom = runCatching { api.features(conversationId).unreadFrom }.getOrNull()
-                    opener.onLoaded(listState, mapOf(conversationId to (conv?.unreadCount ?: 0)), { items }, unreadFrom = unreadFrom,
+                    val counts = mapOf(conversationId to (conv?.unreadCount ?: 0))
+                    opener.onLoaded(listState, counts, { items }, loadAnchors = { api.loadUnreadAnchors(counts) },
                         loadOlder = {
                             val older = if (items.isEmpty()) emptyList() else api.items(conversationId, beforeTs = items.first().ts, limit = 50)
                             if (older.isEmpty()) hasOlder = false else items = older.filter { o -> items.none { it.id == o.id } } + items
@@ -150,10 +153,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         },
                         rowOf = { rowKeys.indexOf("unread") })
                 }
-                if (!keepUnread && (!markedRead || (conv?.unreadCount ?: 0) > 0)) {
+                if (activeNow && (!markedRead || (conv?.unreadCount ?: 0) > 0)) {
                     markedRead = true
                     // Opening, not the user's Mark as read: the receipt policy decides (Manual leaves it unread).
-                    api.markReadOnOpen(conversationId)
+                    reading.read(api, conversationId) { activeNow }
                 }
             } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
@@ -255,11 +258,11 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 else ThreadMenuButton(api, conversationId = conversationId,
                     extra = { dismiss ->
                         ThreadPinMenuItem(api, conversationId = conversationId, dismiss = dismiss)
-                        chatActions.HeaderItems(conv, features, dismiss)
+                        chatActions.HeaderItems(conv, features, dismiss, opener::apply)
                         OpenInAppMenuItems(openInApp, dismiss, openUrl)
                         TrackingMenuItems(trackingCard, conv, dismiss, onError = { error = it })
                     })
-                EmailThreadMenu(api, conv, onBack, extra = { dismiss ->
+                EmailThreadMenu(api, conv, onBack, onMarkedUnread = opener::apply, extra = { dismiss ->
                     UnsubscribeMenuItems(unsubscribe, dismiss)
                     OpenInAppMenuItems(openInApp, dismiss, openUrl)
                 })
@@ -312,8 +315,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     onForward = { it, to -> scope.launch { error = runAction { api.forward(it.nativeId, to) } } },
                     onDeleteForMe = { it -> scope.launch { error = runAction { api.deleteForMe(conversationId, it.nativeId) } } },
                     onMarkUnread = { it ->
-                        keepUnread = true
-                        scope.launch { error = runAction { opener.moveTo(it.id, api.markUnreadFrom(conversationId, it.nativeId)) } }
+                        reading.markUnread(conversationId, scope, { error = it }, opener::apply) {
+                            UnreadAction(it.id, api.markUnreadFrom(conversationId, it.nativeId))
+                        }
                     },
                 )
                 val reversed = items.asReversed()
@@ -329,7 +333,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             val emailThread = conv?.takeIf { it.id == item.conversationId && it.kind == "email_thread" }
                             EmailBubble(api, item, reveal, emailThread?.title.orEmpty(),
                                 onLeave = onBack, images = emailImages, onReport = { emailReport = item.reportTarget() },
-                                onOpenSource = if (item.conversationId != conversationId) ({ onOpenConversation(item.conversationId) }) else null)
+                                onOpenSource = if (item.conversationId != conversationId) ({ onOpenConversation(item.conversationId) }) else null,
+                                onMarkedUnread = opener::apply)
                         }
                         else if (item.kind == "event") CalendarEventCard(api, item)
                         else if (item.kind == "call") CallRow(item, conv?.network.orEmpty())

@@ -127,8 +127,9 @@ effect in `most` at once and is applied to Gmail over IMAP, queued until the con
 | Report spam | moves the message to Spam (the `\Junk` mailbox) | every message |
 
 - The labels offered are the account's own Gmail labels, listed from IMAP at each connect.
-- Marking a thread unread returns to the previous screen, so opening the thread does not mark it read
-  again.
+- Marking an email or a thread unread keeps the view open and shows the unread divider at the
+  marked message. The mark stays through refreshes and leaving the view. A later opening clears
+  the mark according to the read-receipt policy, as does an explicit **Mark read**.
 
 ### Report an email
 

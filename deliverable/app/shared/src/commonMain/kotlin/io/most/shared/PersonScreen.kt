@@ -155,6 +155,10 @@ fun PersonScreen(
     val reveal = rememberTimeReveal()
     val refresh = remember { Channel<Unit>(CONFLATED) }
     val opener = rememberUnreadOpener(personId, scope)
+    val reading = rememberReadOpening()
+    val active = LocalScreenActive.current
+    val activeNow by rememberUpdatedState(active)
+    LaunchedEffect(active) { if (active) refresh.trySend(Unit) }
 
     suspend fun reload() {
         val p = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
@@ -168,7 +172,9 @@ fun PersonScreen(
         val older = entries.filter { it.ts < oldest && it.type == "item" && latest.none { l -> l.item?.id == it.item?.id } }
         entries = older + latest
         // Open at the unread divider before marking read (views.md "Message bubbles").
-        opener.onLoaded(listState, p.channels.associate { it.id to it.unreadCount }, { entries.mapNotNull { it.item } },
+        val counts = p.channels.associate { it.id to it.unreadCount }
+        opener.onLoaded(listState, counts, { entries.mapNotNull { it.item } },
+            loadAnchors = { api.loadUnreadAnchors(counts) },
             loadOlder = {
                 val first = entries.firstOrNull() ?: return@onLoaded false
                 val asked = netsNow
@@ -180,7 +186,7 @@ fun PersonScreen(
                 merged != null
             },
             rowOf = { m -> rowKeys.indexOf(personRowKey(m.firstUnreadId)) })
-        for (c in p.channels) if (c.unreadCount > 0 && c.id !in timeline.keepUnread) api.markReadOnOpen(c.id)
+        if (activeNow) for (c in p.channels) if (c.unreadCount > 0) reading.read(api, c.id) { activeNow }
     }
 
     LaunchedEffect(personId, nets) {
@@ -367,7 +373,8 @@ fun PersonScreen(
                             // Reply and Reply all put the composer in email reply mode (views.md).
                             CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
                                 EmailBubble(api, item, reveal, channel?.title.orEmpty(), images = emailImages,
-                                    onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource)
+                                    onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource,
+                                    onMarkedUnread = opener::apply)
                             }
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
