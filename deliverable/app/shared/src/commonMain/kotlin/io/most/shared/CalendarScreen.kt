@@ -92,7 +92,7 @@ fun CalendarScreen(
         return
     }
     calendarState.SaveableStateProvider("calendar-browse") {
-        CalendarWorkspaceContent(api, settings, query, view, onView, onCalendarChange = { id, shown ->
+        CalendarWorkspaceContent(api, profileId, settings, query, view, onView, onCalendarChange = { id, shown ->
             configLock.withLock {
                 api.setCalendarWorkspaceCalendar(profileId, id, shown).also { workspace = it }
             }
@@ -105,6 +105,7 @@ private val CalendarSettingsEvents = setOf("calendar.workspace_changed", "profil
 @Composable
 internal fun CalendarWorkspaceContent(
     api: Api,
+    profileId: String?,
     settings: CalendarWorkspace,
     query: String?,
     view: CalendarView,
@@ -117,8 +118,9 @@ internal fun CalendarWorkspaceContent(
     var day by rememberSaveable { mutableLongStateOf(today) }
     var pickerMonth by remember { mutableStateOf<Long?>(null) }
     var showCalendars by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<CalendarOccurrence?>(null) }
+    var editing by remember(profileId) { mutableStateOf(false) }
+    var editOption by remember(profileId) { mutableStateOf<CalendarEditOption?>(null) }
+    var selected by remember(profileId) { mutableStateOf<CalendarOccurrence?>(null) }
     val changeVersion by CalendarHook.changed.collectAsState()
     var retry by remember { mutableIntStateOf(0) }
     val calendars = settings.calendars.associateBy { it.id }
@@ -211,9 +213,13 @@ internal fun CalendarWorkspaceContent(
         )
     }
     if (showCalendars) CalendarChooser(settings, onCalendarChange, onDismiss = { showCalendars = false })
-    if (editing) CalendarEditor(settings, day, today, zone, onDismiss = { editing = false })
+    if (editing) CalendarEditor(api, profileId, settings, day, today, zone, onDismiss = { editing = false })
+    editOption?.let { option ->
+        CalendarEditor(api, profileId, settings, day, today, zone, edit = option, onDismiss = { editOption = null })
+    }
     selected?.let { event ->
-        CalendarDetails(api, event, calendars[event.calendarId], zone, onDismiss = { selected = null })
+        CalendarDetails(api, event, calendars[event.calendarId], zone, changeVersion,
+            onEdit = { option -> selected = null; editOption = option }, onDismiss = { selected = null })
     }
 }
 

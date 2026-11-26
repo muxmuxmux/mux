@@ -68,7 +68,8 @@ object PhoneCalendar {
     fun start(context: Context) {
         app = context.applicationContext
         CalendarHook.resync = { syncNow(force = true) }
-        CalendarHook.openEvent = { id, begin, end -> openEvent(id, begin, end) }
+        CalendarHook.openEvent = { id, begin, end -> openEvent(Intent.ACTION_VIEW, id, begin, end) }
+        CalendarHook.editEvent = { id, begin, end -> openEvent(Intent.ACTION_EDIT, id, begin, end) }
         val on = granted(app)
         CalendarHook.access.value = if (on) CalendarAccess.On else CalendarAccess.NotGranted
         if (on) {
@@ -239,10 +240,10 @@ object PhoneCalendar {
     }
 
     /** Opens one instance in the phone's calendar app. */
-    private fun openEvent(id: String, begin: Long, end: Long) {
+    private fun openEvent(action: String, id: String, begin: Long, end: Long) {
         val eventId = id.toLongOrNull() ?: return
         try {
-            app.startActivity(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId))
+            app.startActivity(Intent(action, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId))
                 .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
                 .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -63,16 +63,26 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   profile without changing the inbox. A saved default is used while it remains visible and writable.
   Otherwise the first eligible writable calendar is offered.
 - Select an event to see its date, time, location, description, calendar, attendees, and reminders
-  when available. **Join** opens a meeting link. **Open in calendar** hands off to the device
-  calendar for actions such as editing series or answering invitations.
+  when available. **Join** opens a meeting link. **Edit** is available when the phone calendar
+  account and event permit it. It keeps the event in its original calendar.
+- For a recurring event the editor identifies whether it changes **This event** or the
+  **Entire series**. A separated occurrence keeps its original recurrence link. An entire series
+  edit changes details, guests or alerts without shifting the schedule. **Open in calendar** hands
+  off to the phone calendar for actions and scopes MOST cannot apply, such as changing the whole
+  schedule or this and following events.
 - The floating **New event** plus opens the editor when a writable calendar is visible. It uses
   the selected date and the profile's default writable calendar. The calendar picker groups the
   profile's visible writable calendars by account and uses the same colours as **Calendars**. The editor
-  can change the calendar, title, start and end, all-day state, location, description and alert.
-  Save is an explicit user action. The first Save asks for Android calendar write permission if
-  needed. Saving writes to the phone calendar provider so that the account's normal sync can pick
-  it up. All-day dates are stored as UTC dates with an exclusive end; timed events use the
-  device's time zone. No guest invitations are generated.
+  can change the calendar for a new event, title, start and end, all-day state, location, description
+  and an alert. When the calendar supports guests, **Add guests** searches local
+  contacts in the active profile. Choose a contact's email when they have several, or type an exact
+  email address. Each address appears once and can be removed before saving.
+  Save asks for Android calendar write permission if needed, then writes through the phone calendar
+  provider. The editor explains that the calendar service may notify guests when the event is saved.
+  Delivery depends on the provider and its sync. Edits keep existing guest responses, organizer,
+  recurrence, times and alerts unless the form changes the applicable field. If the event changes
+  elsewhere, permission is lost or the provider rejects the write, the editor shows an error and
+  keeps the draft.
 - Google Tasks has its own API and authorization, separate from Google Calendar and the Android
   calendar provider. The **Google Tasks** entry hands off to Google Tasks to access existing task
   lists. MOST leaves those tasks intact. Listing them in MOST requires explicit API authorization
