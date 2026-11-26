@@ -92,8 +92,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -183,6 +181,10 @@ val GeoCameraSaver: Saver<GeoCamera?, List<Double>> = Saver(
     restore = { l -> if (l.size == 3) GeoCamera(l[0], l[1], l[2]) else null },
 )
 
+private class PackedMapPeople(
+    val source: Map<String, GraphMapPerson>, val zoom: Double, val layout: MapPeopleLayout,
+)
+
 /** One marker per person, with a separate layer for photo stacks (graph.md "Map"). */
 @Composable
 internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onCamera: (GeoCamera) -> Unit, modifier: Modifier = Modifier,
@@ -193,7 +195,7 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
     matchingPeople: Set<Long>? = null, quietPhotos: Boolean = false,
     showProgress: Boolean = false, layersLoading: Boolean = false,
     onBlank: () -> Unit = {}, focusedPhotos: Boolean = false, selectedPhotoKeys: Set<String> = emptySet(),
-    placePins: List<PersonMapPlace> = emptyList(),
+    placePins: List<PersonMapPlace> = emptyList(), allowExactAddresses: Boolean = true,
 ) {
     val services = rememberDeviceServices()
     val faces = remember(api) { mutableStateMapOf<String, ImageBitmap?>() }
@@ -262,27 +264,35 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
                     .take(excess).forEach { tiles.remove(it) }
             }
         }
-        val requestedPacking = rememberUpdatedState(mapPackingZoom(camera.zoom))
-        val exact = exactHomes && requestedPacking.value >= ExactAddressZoom
-        fun pack(zoom: Double): MapPeopleLayout =
-            MapPeopleLayout(data.people.values, exact, zoom, tilePx.toDouble(), density.density)
-        val packing = remember(data.people, exact, tilePx, density.density) {
-            val zoom = requestedPacking.value
-            mutableStateOf(zoom to pack(zoom))
-        }
-        LaunchedEffect(packing) {
-            // Sample zoom changes while the camera is moving. Only the packing refresh is throttled.
-            snapshotFlow { requestedPacking.value }.collect { zoom ->
-                if (zoom != packing.value.first) {
-                    packing.value = zoom to withContext(Dispatchers.Default) { pack(zoom) }
-                    delay(75)
+        val zoom = mapPackingZoom(camera.zoom)
+        val exact = allowExactAddresses && exactHomes && zoom >= ExactAddressZoom
+        val requested = rememberUpdatedState(Triple(data.people, zoom, exact))
+        var coarsePacking by remember(api, tilePx, density.density) { mutableStateOf<PackedMapPeople?>(null) }
+        var exactPacking by remember(api, tilePx, density.density) { mutableStateOf<PackedMapPeople?>(null) }
+        LaunchedEffect(api, tilePx, density.density) {
+            snapshotFlow { requested.value }.collect { (source, level, useExact) ->
+                if (source.isEmpty()) return@collect
+                val previous = if (useExact) exactPacking else coarsePacking
+                if (previous?.source === source && previous.zoom == level) return@collect
+                suspend fun pack(exactPoints: Boolean): PackedMapPeople = withContext(Dispatchers.Default) {
+                    PackedMapPeople(source, level,
+                        MapPeopleLayout(source.values, exactPoints, level, tilePx.toDouble(), density.density))
                 }
+                // Keep a coarse layout available when leaving street zoom or framing a share.
+                if (useExact && coarsePacking == null) coarsePacking = pack(false)
+                val packed = pack(useExact)
+                if (useExact) exactPacking = packed else coarsePacking = packed
+                delay(50)
             }
         }
-        val peopleLayout = packing.value.second
+        val packing = if (exact) exactPacking ?: coarsePacking else coarsePacking
+        val packingPeople = remember(packing, data.people) { data.people.isNotEmpty() && packing?.source != data.people }
         val face = with(density) { mapPersonDp(camera.zoom).dp.toPx() }
         val margin = MapMarkerMarginDp * density.density
-        val people = remember(peopleLayout, camera, w, h, face) { peopleLayout.visible(proj, face, margin) }
+        val people = remember(packing, camera, w, h, face, data.people) {
+            val visible = packing?.layout?.visible(proj, face, margin).orEmpty()
+            if (packing?.source === data.people) visible else visible.filter { it.person.id.toString() in data.people }
+        }
         val thumb = with(density) { (photoThumbDp(camera.zoom) * if (focusedPhotos) 1.2f else 1f).dp.toPx() }
         val orderedPhotos = remember(photos) { photos.sortedBy { it.key } }
         val photoMarkers = remember(orderedPhotos, people, camera, w, h, density, focusedPhotos, placePins) {
@@ -424,7 +434,7 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
                 MapLayer.Live -> {}
             }
         }
-        if (showProgress && (layersLoading || loadingTiles > 0)) {
+        if (showProgress && (layersLoading || loadingTiles > 0 || packingPeople)) {
             LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp))
         }
         if (!cachedTilesOnly || tiles.isNotEmpty()) Text("© OpenStreetMap contributors", fontSize = 9.sp, color = Color.Black,
@@ -483,7 +493,8 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     var viewportStarted by remember { mutableStateOf(false) }
     var worldRevision by remember { mutableStateOf(0) }
     var queryResolved by remember { mutableStateOf(query == null) }
-    val refreshLock = remember { Mutex() }
+    var settingsReady by remember { mutableStateOf(false) }
+    var peopleError by remember { mutableStateOf(false) }
     var savedCamera by rememberSaveable(stateSaver = GeoCameraSaver) { mutableStateOf<GeoCamera?>(null) }
     // Keep a device-centred view out of the saved navigation state.
     var locationCamera by remember { mutableStateOf<GeoCamera?>(null) }
@@ -509,7 +520,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     var focusRevision by remember { mutableStateOf(0) }
     var photoRevision by remember { mutableStateOf(0) }
     val focus = focusData?.takeIf { it.personId == selectedPerson }
-    val exactAllowed = data?.geocode?.enabled != false
+    val exactAllowed = !settingsReady || data?.geocode?.enabled == true
     val focused = remember(focus, exactAllowed) {
         if (exactAllowed || focus == null) focus else focus.copy(places = focus.places.mapNotNull { place ->
             if (place.approximate) place
@@ -577,7 +588,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             mapPhotos = refreshed
             loadedPerson = q.personId
             photosError = null
-        } else if (fresh) {
+        } else {
             photosError = "Couldn't load photos"
         }
         photosLoading = false
@@ -766,18 +777,6 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         }
         if (mapSize.width > 0 && mapSize.height > 0) pendingFit = null
     }
-    suspend fun reload(showProgress: Boolean = true) = refreshLock.withLock {
-        refreshing = showProgress
-        try {
-            val updated = retryMapRequest { withContext(Dispatchers.Default) { api.graphMap() } }
-            if (updated != null) {
-                data = updated
-                if (updated.state != "on") clearPerson()
-            }
-        } finally {
-            refreshing = false
-        }
-    }
     LaunchedEffect(api, query, viewportStarted) {
         if (!viewportStarted || query == null) return@LaunchedEffect
         if (camera == null) {
@@ -786,8 +785,8 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         }
         queryResolved = true
     }
-    LaunchedEffect(data?.myCity, opening, queryResolved, pendingFit) {
-        if (!opening && queryResolved && pendingFit == null && camera == null) setCamera(fallbackCamera)
+    LaunchedEffect(data?.myCity, settingsReady, opening, queryResolved, pendingFit) {
+        if ((settingsReady || !opening) && queryResolved && pendingFit == null && camera == null) setCamera(fallbackCamera)
     }
     LaunchedEffect(api) {
         // Let the viewport and its tile effects start before requesting layers.
@@ -796,11 +795,51 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     }
     LaunchedEffect(api, viewportStarted, worldRevision) {
         if (!viewportStarted) return@LaunchedEffect
+        val settings = retryMapRequest { api.worldMapSettings() } ?: return@LaunchedEffect
+        data = settings.copy(people = if (settings.state == "on") data?.people.orEmpty() else emptyMap())
+        settingsReady = true
+        if (settings.state != "on") {
+            clearPerson()
+        } else if (settings.geocode.enabled) {
+            if (worldRevision == 0) ExactAddressesHook.kick?.invoke()
+        }
+    }
+    // The eligibility scan is needed only for the one-time offer. Let initial markers load first.
+    LaunchedEffect(api, opening, settingsReady, worldRevision, askedExact) {
+        val current = data
+        if (opening || !settingsReady || askedExact || current?.state != "on" ||
+            current.geocode.enabled || current.geocode.asked) return@LaunchedEffect
+        retryMapRequest { api.client.request<GeocodeStatus>("graph.geocode.status") }?.let { status ->
+            data = data?.copy(geocode = status)
+        }
+    }
+    LaunchedEffect(api, viewportStarted, worldRevision) {
+        if (!viewportStarted) return@LaunchedEffect
+        refreshing = true
+        peopleError = false
         try {
-            reload(showProgress = opening || worldRevision > 0)
-            if (data?.geocode?.enabled == true && worldRevision == 0) ExactAddressesHook.kick?.invoke()
+            // Settings and any profile preview can place the first viewport independently.
+            withFrameNanos { }
+            val size = mapSize
+            val viewport = if (size.width > 0 && size.height > 0) {
+                photoCellQuery(camera ?: visibleCamera, tilePx, size.width.toDouble(), size.height.toDouble(), 0)
+            } else null
+            val before = data?.people.orEmpty()
+            val loaded = readWorldMarkers(viewport, previous = before, fetch = { revision, offset, limit, bounds ->
+                retryMapRequest { api.worldMarkerPage(revision, offset, limit, bounds, guessesChoice ?: (data?.guessesOn == true)) }
+            }) { state, markers, _ ->
+                val current = data ?: GraphMapData(state = state)
+                if (state != "on") {
+                    data = current.copy(state = state, people = emptyMap())
+                    clearPerson()
+                } else {
+                    data = current.copy(state = state, people = markers)
+                }
+            }
+            peopleError = !loaded
         } finally {
             opening = false
+            refreshing = false
         }
     }
     // Keep the cached view while refreshing independently of the covering screen.
@@ -813,6 +852,10 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                     matchAvatarRevision++
                     photoRevision++
                     worldRevision++
+                }
+                "discovery.changed" -> {
+                    worldRevision++
+                    matchAvatarRevision++
                 }
                 "gphotos.changed" -> {
                     if (selection is MapCardSelection.Photos) dismissDetail()
@@ -866,6 +909,8 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             when {
                 loaded != null && loaded.state != "on" -> Text("Graph is off.", modifier = Modifier.padding(16.dp))
                 else -> {
+                    val showExact = loaded?.geocode?.enabled == true
+                    val exactShown = showExact && cam.zoom >= ExactAddressZoom
                     val d = remember(loaded, guessesOn, matches, selectedPerson, focused) {
                         val mapData = loaded ?: GraphMapData()
                         val visible = if (guessesOn) mapData else withoutGuesses(mapData)
@@ -887,7 +932,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                             modifier = Modifier.fillMaxSize().onSizeChanged { mapSize = it },
                             onGlide = { takeCameraControl(); moveTo(it) },
                             onPerson = { p ->
-                                selectPerson(p.id, if (p.id.toString() in loaded?.people.orEmpty()) homeMarkerCard(p, cam.zoom >= ExactAddressZoom)
+                                selectPerson(p.id, if (p.id.toString() in loaded?.people.orEmpty()) homeMarkerCard(p, exactShown)
                                     else MapPersonCard(p.id, p.name, p.avatar, "", MapsTarget()))
                             },
                             photos = if (!photosLayer || shareState.framing) emptyList()
@@ -900,7 +945,8 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                             onBlank = { dismissDetail() },
                             focusedPhotos = !shareState.framing && selectedPerson > 0,
                             selectedPhotoKeys = photoSelection?.keys.orEmpty(),
-                            placePins = if (shareState.framing) emptyList() else focused?.markerPlaces.orEmpty())
+                            placePins = if (shareState.framing) emptyList() else focused?.markerPlaces.orEmpty(),
+                            allowExactAddresses = showExact)
                     }
                     if (!shareState.framing) focused?.let { focus ->
                         PersonMapPins(focus.markerPlaces, cam, placeSelection?.id,
@@ -908,7 +954,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                             modifier = Modifier.matchParentSize())
                     }
                     val loading = opening || refreshing || focusLoading
-                    if (loaded == null && !loading) Text("Couldn't load the map", color = MaterialTheme.colorScheme.error,
+                    if (peopleError && !loading) Text("Couldn't load all people", color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)
                             .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).padding(8.dp))
                     // No place on the phone's photos yet: ask for where they were taken.
@@ -949,7 +995,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)).padding(8.dp))
                         }
                     }
-                    if (loaded != null && !loading && d.people.isEmpty() && focused == null && !searchOpen) {
+                    if (loaded != null && !loading && !peopleError && d.people.isEmpty() && focused == null && !searchOpen) {
                         Text("Nobody on the map yet: people appear here from their addresses, profiles, phone numbers and photos.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)
@@ -976,8 +1022,8 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                     val known = loaded?.people?.get(selectedPerson.toString())
                     val fallback = personCard?.takeIf { it.personId == selectedPerson }?.let { current ->
                         if (current.live) live.firstOrNull { it.personId == current.personId }?.let { livePersonCard(it, nowMillis()) }
-                        else known?.let { homeMarkerCard(it, cam.zoom >= ExactAddressZoom) } ?: current.copy(target = MapsTarget())
-                    } ?: known?.let { homeMarkerCard(it, cam.zoom >= ExactAddressZoom) }
+                        else known?.let { homeMarkerCard(it, exactShown) } ?: current.copy(target = MapsTarget())
+                    } ?: known?.let { homeMarkerCard(it, exactShown) }
                     val profile = focused?.takeIf { it.name.isNotBlank() }?.let {
                         MapPersonCard(it.personId, it.name, it.avatar, "", MapsTarget())
                     } ?: fallback
@@ -1045,7 +1091,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             scope.launch {
                 runCatching { api.graphGeocodeAnswer(on) }
                 if (on) ExactAddressesHook.kick?.invoke()
-                reload()
+                worldRevision++
             }
         }
         androidx.compose.material3.AlertDialog(onDismissRequest = { askedExact = true },

@@ -142,6 +142,12 @@ It also offers the actions the hub, person view and merge screens need:
   `blast.preview` with `example_only` checks which template fields are defined across the current
   routes and can render one sample. It returns no send-review ID. Full Preview still resolves and
   freezes every exact message and destination before the user can confirm sending.
+- World Map loading uses `graph.map.settings` for the current state, city, exact-address
+  preferences and layer choices. `graph.map.markers` returns bounded batches of display people
+  from the current local map projection. The first batch may prioritise a supplied viewport.
+  Continue with the returned revision and offset. If the projection changes, start a fresh read.
+  The response contains no address text or legacy bands. Exact coordinates still obey the existing
+  address opt-in. The address offer and its counts use `graph.geocode.status` separately.
 - person Map focus: `graph.map.person` takes `person_id` and an optional bounded
   `photo_limit`. It returns the person, their mapped places with the current home first, a
   bounded set of linked geotagged photo previews, and `photo_total` and `photo_bounds` for all

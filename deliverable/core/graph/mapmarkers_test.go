@@ -1,0 +1,50 @@
+package graph
+
+import "testing"
+
+func TestMapMarkerPagesPrioritizeViewportAndRestartOnGenerationChange(t *testing.T) {
+	f := newFixture(t)
+	first := f.person("Alice Example", "card", "androidcontacts/device/a")
+	second := f.person("Bob Example", "card", "androidcontacts/device/b")
+	f.on()
+	f.ingest(
+		ContactCard{NativeID: "device/a", Addresses: []CardAddress{{City: "Lisbon", Country: "Portugal"}}},
+		ContactCard{NativeID: "device/b", Addresses: []CardAddress{{City: "Ottawa", Country: "Canada"}}},
+	)
+	bounds := &MapMarkerBounds{South: 44, North: 46, West: -77, East: -74}
+	preview, err := f.g.MapMarkers(f.ctx, MapMarkerQuery{Bounds: bounds, Limit: 1})
+	if err != nil || len(preview.Markers) != 1 || preview.Markers[0].ID != second || preview.Next == nil || *preview.Next != 0 {
+		t.Fatalf("viewport preview: %+v, %v", preview, err)
+	}
+	one, err := f.g.MapMarkers(f.ctx, MapMarkerQuery{Revision: preview.Revision, Limit: 1})
+	if err != nil || len(one.Markers) != 1 || one.Markers[0].ID != first || one.Next == nil || *one.Next != 1 {
+		t.Fatalf("first traversal page: %+v, %v", one, err)
+	}
+	two, err := f.g.MapMarkers(f.ctx, MapMarkerQuery{Revision: preview.Revision, Offset: *one.Next, Limit: 1})
+	if err != nil || len(two.Markers) != 1 || two.Markers[0].ID != second || two.Next != nil {
+		t.Fatalf("last traversal page: %+v, %v", two, err)
+	}
+	if err = f.g.HidePerson(f.ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	stale, err := f.g.MapMarkers(f.ctx, MapMarkerQuery{Revision: preview.Revision, Limit: 1})
+	if err != nil || !stale.Restart || len(stale.Markers) != 0 {
+		t.Fatalf("obsolete page should restart without sending markers: %+v, %v", stale, err)
+	}
+	fresh, err := f.g.MapMarkers(f.ctx, MapMarkerQuery{Limit: 2})
+	if err != nil || len(fresh.Markers) != 1 || fresh.Markers[0].ID != first {
+		t.Fatalf("fresh page must omit the hidden person: %+v, %v", fresh, err)
+	}
+}
+
+func TestMapMarkerViewportWrapAndExactPoint(t *testing.T) {
+	bounds := MapMarkerBounds{South: -10, North: 10, West: 170, East: -170}
+	marker := MapMarker{Lat: 1, Lon: -175, Exact: true, ExactLat: 2, ExactLon: 1}
+	if !bounds.contains(marker) {
+		t.Fatal("coarse point should be inside the wrapped viewport")
+	}
+	bounds.Exact = true
+	if bounds.contains(marker) {
+		t.Fatal("prioritization at street zoom should use the eligible exact point")
+	}
+}

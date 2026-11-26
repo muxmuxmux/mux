@@ -72,6 +72,9 @@ type MapResult struct {
 	PhotosOn bool `json:"photos_on"`
 	// GuessesOn is the Guesses button's remembered state (graph.md "Map"); off until turned on.
 	GuessesOn bool `json:"guesses_on"`
+
+	markers  []MapMarker
+	revision int64
 }
 
 // MapPhotosOn reports whether the Map's Photos layer was last left on.
@@ -101,11 +104,31 @@ type mapCache struct {
 	at       time.Time
 	gen      int64
 	excluded map[int64]bool
+	full     bool
 	res      *MapResult
 }
 
-// Map builds (or returns the recent) map.
+// Map supplies the legacy full response, including bands and the unplaced list.
 func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
+	res, err := g.mapProjection(ctx, true)
+	if err != nil || res.State != StateOn {
+		return res, err
+	}
+	out := *res
+	out.MyCity, out.PhotosOn, out.GuessesOn = g.MyCity(ctx), g.MapPhotosOn(ctx), g.MapGuessesOn(ctx)
+	return &out, nil
+}
+
+// MapPeople shares the marker projection with the Map's explicit person search.
+func (g *Graph) MapPeople(ctx context.Context) (map[string]MapPerson, error) {
+	res, err := g.mapProjection(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	return res.People, nil
+}
+
+func (g *Graph) mapProjection(ctx context.Context, full bool) (*MapResult, error) {
 	res := &MapResult{State: g.State(), Bands: map[string][]MapCluster{}, People: map[string]MapPerson{}, Unplaced: []MapPerson{}}
 	if res.State != StateOn {
 		return res, nil
@@ -115,11 +138,9 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 	gen := g.gen.Load()
 	excluded := g.DiscoveryHidden(ctx)
 	if c := g.mapC; c != nil && c.gen == gen && maps.Equal(c.excluded, excluded) && g.now().Sub(c.at) < 10*time.Minute {
-		out := *c.res
-		out.MyCity = g.MyCity(ctx)
-		out.PhotosOn = g.MapPhotosOn(ctx)
-		out.GuessesOn = g.MapGuessesOn(ctx)
-		return &out, nil
+		if !full || c.full {
+			return c.res, nil
+		}
 	}
 	hidden, err := g.hiddenAnchors(ctx)
 	if err != nil {
@@ -170,6 +191,10 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 			mp.Exact, mp.ExactLat, mp.ExactLon = true, pl.ExactLat, pl.ExactLon
 		}
 		res.People[fmt.Sprint(pid)] = mp
+		res.markers = append(res.markers, markerFromPerson(mp))
+		if !full {
+			continue
+		}
 		country := geo.CountryName(pl.Country)
 		if country == "" {
 			country = pl.Country
@@ -190,64 +215,69 @@ func (g *Graph) Map(ctx context.Context) (*MapResult, error) {
 		add(BandCity, fmt.Sprintf("%s/%.3f/%.3f", pl.Country, pl.Lat, pl.Lon), pl.Label, pl.Lat, pl.Lon, pid)
 		add(BandPerson, fmt.Sprintf("%d@%s", pid, pl.Label), p.Name, pl.Lat, pl.Lon, pid)
 	}
-	for band, m := range bands {
-		list := make([]MapCluster, 0, len(m))
-		for key, a := range m {
-			// The ring shows the first people by name (graph.md "Clusters are pictures").
-			sort.SliceStable(a.people, func(i, j int) bool {
-				pi, pj := res.People[fmt.Sprint(a.people[i])], res.People[fmt.Sprint(a.people[j])]
-				if pi.Name != pj.Name {
-					return pi.Name < pj.Name
+	if full {
+		for band, m := range bands {
+			list := make([]MapCluster, 0, len(m))
+			for key, a := range m {
+				// The ring shows the first people by name (graph.md "Clusters are pictures").
+				sort.SliceStable(a.people, func(i, j int) bool {
+					pi, pj := res.People[fmt.Sprint(a.people[i])], res.People[fmt.Sprint(a.people[j])]
+					if pi.Name != pj.Name {
+						return pi.Name < pj.Name
+					}
+					return a.people[i] < a.people[j]
+				})
+				list = append(list, MapCluster{Key: band + ":" + key, Label: a.label, Lat: a.lat / float64(a.n), Lon: a.lon / float64(a.n),
+					Count: a.n, People: a.people})
+			}
+			sort.Slice(list, func(i, j int) bool {
+				if list[i].Count != list[j].Count {
+					return list[i].Count > list[j].Count
 				}
-				return a.people[i] < a.people[j]
+				return list[i].Key < list[j].Key
 			})
-			list = append(list, MapCluster{Key: band + ":" + key, Label: a.label, Lat: a.lat / float64(a.n), Lon: a.lon / float64(a.n),
-				Count: a.n, People: a.people})
+			res.Bands[band] = list
 		}
-		sort.Slice(list, func(i, j int) bool {
-			if list[i].Count != list[j].Count {
-				return list[i].Count > list[j].Count
+		// People whose city did not match: listed by country text from their card.
+		claims, err := g.activeClaims(ctx, []string{PredLivesAt}, nil)
+		if err == nil {
+			placed := map[int64]bool{}
+			for id := range locs {
+				placed[id] = true
 			}
-			return list[i].Key < list[j].Key
-		})
-		res.Bands[band] = list
-	}
-	// People whose city did not match: listed by country text from their card.
-	claims, err := g.activeClaims(ctx, []string{PredLivesAt}, nil)
-	if err == nil {
-		placed := map[int64]bool{}
-		for id := range locs {
-			placed[id] = true
-		}
-		ids := g.personsOfAnchors(ctx, func() []string {
-			var a []string
+			ids := g.personsOfAnchors(ctx, func() []string {
+				var a []string
+				for _, c := range claims {
+					a = append(a, c.subject)
+				}
+				return dedupe(a)
+			}())
+			ps, _ := g.loadPeople(ctx, ids, nil)
+			today := g.now().In(g.loc())
+			seen := map[int64]bool{}
 			for _, c := range claims {
-				a = append(a, c.subject)
+				if ps == nil {
+					break
+				}
+				p := ps.byAnchor[c.subject]
+				if p == nil || excluded[p.ID] || placed[p.ID] || seen[p.ID] || !p.shown(hidden) {
+					continue
+				}
+				seen[p.ID] = true
+				res.Unplaced = append(res.Unplaced, MapPerson{Person: *p, City: c.str("city"), Country: c.str("country"), Address: claimText(c, today)})
 			}
-			return dedupe(a)
-		}())
-		ps, _ := g.loadPeople(ctx, ids, nil)
-		today := g.now().In(g.loc())
-		seen := map[int64]bool{}
-		for _, c := range claims {
-			if ps == nil {
-				break
-			}
-			p := ps.byAnchor[c.subject]
-			if p == nil || excluded[p.ID] || placed[p.ID] || seen[p.ID] || !p.shown(hidden) {
-				continue
-			}
-			seen[p.ID] = true
-			res.Unplaced = append(res.Unplaced, MapPerson{Person: *p, City: c.str("city"), Country: c.str("country"), Address: claimText(c, today)})
 		}
+		res.Geocode = g.GeocodeState(ctx)
 	}
-	res.Geocode = g.GeocodeState(ctx)
-	g.mapC = &mapCache{at: g.now(), gen: gen, excluded: excluded, res: res}
-	out := *res
-	out.MyCity = g.MyCity(ctx)
-	out.PhotosOn = g.MapPhotosOn(ctx)
-	out.GuessesOn = g.MapGuessesOn(ctx)
-	return &out, nil
+	if g.gen.Load() != gen || g.State() != StateOn {
+		return nil, errMapProjectionChanged
+	}
+	res.revision = 1
+	if g.mapC != nil {
+		res.revision = g.mapC.res.revision + 1
+	}
+	g.mapC = &mapCache{at: g.now(), gen: gen, excluded: excluded, full: full, res: res}
+	return res, nil
 }
 
 // MapPlace is a search answer: where to centre the map.

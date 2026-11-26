@@ -533,9 +533,13 @@ A world map of where people live.
   for what is on screen, are cached, carry only the tile's coordinates, and show the attribution.
 - **Map loading.** The base map and controls open while the app loads the visible tiles and enabled
   layers. A thin progress line leaves the map usable. Opening from a profile uses the available
-  preview places and photos to start the view while the world people layer loads. Existing markers
-  stay visible while their data refreshes. Once you pan or zoom, background results leave the
-  camera where you put it. A failed read retries after 1, 2 and 4 seconds while the map is open.
+  preview places and photos to start the view while the world people layer loads. The Map reads
+  settings separately from people, tiles, photos and live positions. Once the core has resolved
+  eligible locations, the first people batch favours the opening viewport and further batches fill
+  in the rest. Marker packing runs in the background and completed layouts replace one another
+  without clearing the map. Refreshes keep the available layers until replacements arrive. Once
+  you pan or zoom, background results leave the camera where you put it. A failed read retries
+  after 1, 2 and 4 seconds while the map is open.
 - **Tiles fill in while loading.** While a tile of the current level loads, the nearest wider
   level's tile that is already loaded stands in, scaled up to cover it; when zooming out, the
   closer level's four tiles stand in, scaled down. A visible tile that fails retries after 1, 2

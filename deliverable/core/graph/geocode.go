@@ -260,8 +260,8 @@ func (g *Graph) geocodedPoints(ctx context.Context, keys ...string) map[string]*
 	return c
 }
 
-// GeocodeState reports the switch, whether the user answered, and progress.
-func (g *Graph) GeocodeState(ctx context.Context) GeocodeStatus {
+// mapGeocodePreferences reads the exact-address gate without scanning eligible addresses.
+func (g *Graph) mapGeocodePreferences(ctx context.Context) GeocodeStatus {
 	st := GeocodeStatus{}
 	db, err := g.conn(true)
 	if err != nil {
@@ -271,6 +271,16 @@ func (g *Graph) GeocodeState(ctx context.Context) GeocodeStatus {
 	v, _ := metaGet(ctx, db, "source/"+SourceGeocode)
 	asked, _ := metaGet(ctx, db, "geocode/asked")
 	st.Asked = v != "" || asked != ""
+	return st
+}
+
+// GeocodeState reports the switch, whether the user answered, and progress.
+func (g *Graph) GeocodeState(ctx context.Context) GeocodeStatus {
+	st := g.mapGeocodePreferences(ctx)
+	db, err := g.conn(true)
+	if err != nil {
+		return st
+	}
 	if !g.SourceOn(ctx, SourceContacts) {
 		return st
 	}

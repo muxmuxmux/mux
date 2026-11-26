@@ -68,13 +68,13 @@ func (c *Core) searchMapPeople(query string, limit int) ([]mapPersonMatch, error
 	if err != nil || len(eligible) == 0 {
 		return out, err
 	}
-	homes, err := c.graph.Map(c.ctx)
+	homes, err := c.graph.MapPeople(c.ctx)
 	if err != nil {
 		return nil, err
 	}
 	var needPhoto []int64
 	for id := range eligible {
-		if _, ok := homes.People[strconv.FormatInt(id, 10)]; !ok {
+		if _, ok := homes[strconv.FormatInt(id, 10)]; !ok {
 			needPhoto = append(needPhoto, id)
 		}
 	}
@@ -88,7 +88,7 @@ func (c *Core) searchMapPeople(query string, limit int) ([]mapPersonMatch, error
 			continue
 		}
 		hit := mapPersonMatch{PersonID: p.ID, Name: p.Name, Avatar: p.Avatar}
-		if home, ok := homes.People[strconv.FormatInt(p.ID, 10)]; ok {
+		if home, ok := homes[strconv.FormatInt(p.ID, 10)]; ok {
 			hit.Place, hit.Lat, hit.Lon = home.City, home.Lat, home.Lon
 		} else if point, ok := photoPoints[p.ID]; ok {
 			hit.Lat, hit.Lon, hit.Photo = point.Lat, point.Lon, true
