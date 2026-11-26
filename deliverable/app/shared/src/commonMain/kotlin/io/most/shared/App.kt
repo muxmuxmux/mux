@@ -244,11 +244,13 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
-                Screen.NewConversation -> NewConversationScreen(api, onBack = { pop() },
+                Screen.NewConversation, Screen.NewBroadcast -> NewConversationScreen(
+                    api, onBack = { pop() },
                     onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
                     onOpenPerson = { replace(Screen.Profile(it)) },
-                    onBrowsePeople = { replace(Screen.PeopleDirectory) },
-                    onNewBroadcast = { replace(Screen.NewBroadcast) })
+                    onOpenBlast = { replace(Screen.Blast(it)) },
+                    initialMode = if (s == Screen.NewBroadcast) NewChatMode.Blast else null,
+                )
                 is Screen.Merge -> MergeScreen(api, s.preselect, onBack = { pop() },
                     onDone = { openPerson(it, replaceTop = true) })
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
@@ -283,7 +285,6 @@ fun App(client: CoreClient, startScreen: Screen? = null) {
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
                 Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBroadcast) },
                     onOpen = { push(Screen.Broadcast(it)) }, onOpenBlast = { push(Screen.Blast(it)) })
-                Screen.NewBroadcast -> BlastAudienceScreen(api, blastId = null, onBack = { pop() }, onSaved = { replace(Screen.Blast(it)) })
                 is Screen.EditBlast -> BlastAudienceScreen(api, s.id, onBack = { pop() }, onSaved = { pop() })
                 is Screen.Blast -> BlastScreen(api, s.id, s.firstItemId, onBack = { pop() }, onEdit = { push(Screen.EditBlast(s.id)) },
                     onOpenSource = { id, title, reply -> push(Screen.Channel(id, title, blastReply = reply)) })

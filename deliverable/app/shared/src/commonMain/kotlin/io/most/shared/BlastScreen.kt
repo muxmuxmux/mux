@@ -69,8 +69,8 @@ fun BlastScreen(
     var loadingOlder by remember { mutableStateOf(false) }
     var draft by rememberSaveable(blastId, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var review by remember(blastId) { mutableStateOf<BlastPreview?>(null) }
-    var availableTokens by remember(blastId) { mutableStateOf(emptyList<String>()) }
-    var templates by remember { mutableStateOf(emptyList<BlastTemplate>()) }
+    var availableTokens by remember(blastId, group?.members) { mutableStateOf(emptyList<String>()) }
+    var example by remember(blastId, group?.members, draft.text) { mutableStateOf<BlastExample?>(null) }
     var previewing by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
     var reviewError by remember { mutableStateOf<String?>(null) }
@@ -118,21 +118,17 @@ fun BlastScreen(
             delay(250)
         }
     }
-    LaunchedEffect(api, blastId, group?.members) {
+    LaunchedEffect(api, blastId, group?.members, draft.text) {
         if (group == null) return@LaunchedEffect
+        val body = draft.text
+        if (body.isNotBlank()) delay(250)
         try {
-            val options = api.previewBlast(blastId, "")
-            availableTokens = options.availableTokens
+            val personalization = api.blastPersonalization(blastId, body)
+            availableTokens = personalization.availableTokens
+            example = personalization.example
         } catch (e: Exception) {
             e.rethrowCancellation()
             availableTokens = emptyList()
-        }
-    }
-    LaunchedEffect(api) {
-        try {
-            templates = api.blastTemplates()
-        } catch (e: Exception) {
-            e.rethrowCancellation()
         }
     }
 
@@ -260,7 +256,7 @@ fun BlastScreen(
             }
             if (group != null) {
                 BlastComposer(
-                    api, draft, { draft = it }, templates, { templates = it }, availableTokens,
+                    draft, { draft = it }, availableTokens, example,
                     previewing, onPreview = ::preview,
                 )
             }
