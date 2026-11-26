@@ -23,14 +23,15 @@ sections:
       - The source is `androidcalllog`, with one account, `androidcalllog:device`, named "Phone calls".
         Profiles can include or leave out that account like any other.
       - It reads `CallLog.Calls` with `READ_CALL_LOG`. The permission is asked only when the user taps
-        **Use phone call history** on Accounts; until then `most` never asks for it.
+        **Use phone call history** in the setup opened by **Accounts → Phone → + Add**, or when
+        restoring access for the existing Phone account.
       - Android may treat call-log access as a restricted setting for an app that was not installed
         from a store **[unverified on One UI]**. When the permission is refused without its dialog ever
-        appearing, the Accounts card shows the steps to allow it: Settings → Apps → most → ⋮ → **Allow
+        appearing, the Phone setup shows the steps to allow it: Settings → Apps → most → ⋮ → **Allow
         restricted settings**, then Permissions → **Call logs** → Allow.
       - When access is off, the account's badge says so and its card offers to turn it on again.
       - Everything stays on the phone. The call history is read locally and is never sent anywhere.
-    hash: 6c0e12fe9a4690a4
+    hash: f46eae508081038c
   /phone-call-history-android/calls-in-the-model:
     title: Calls in the model
     kind: heading
@@ -128,5 +129,8 @@ sections:
         `_ID`, kept by the core). Once a week, and after access is turned back on, the app sends every row
         so the core removes calls the user deleted from the phone's history.
       - Each row carries its number, type, date, duration, the dialer's cached name and the SIM (phone
-        account) it used.
-    hash: b573e0facd1fc67c
+        account) it used. For [unanswered callers in discovery](people.md#unanswered-callers-in-discovery),
+        the import also retains Android's original call type, number presentation and call duration.
+        A successful full sync annotates the call rows still on the phone. Older rows without clear
+        source evidence cannot qualify.
+    hash: fa12dc2e306739ff

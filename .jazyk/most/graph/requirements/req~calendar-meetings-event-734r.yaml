@@ -7,6 +7,4 @@ entities:
 sources:
 - doc: calendar-meetings.md
   section: /calendar-and-meetings/phone-calendar-on-android-p1/event-reminders
-  quote: |-
-    A reminder missed while the phone was off fires on the
-      next start if the event has not ended; nothing fires twice.
+  quote: A reminder missed while the phone was off fires on the next start if the event has not ended.

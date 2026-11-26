@@ -14,7 +14,7 @@ sections:
   /people/connect-codes:
     title: Connect codes
     kind: heading
-    order: 11
+    order: 12
     parent: /people
     raw: |
       ## Connect codes
@@ -42,7 +42,7 @@ sections:
   /people/contact-profile:
     title: Contact profile
     kind: heading
-    order: 6
+    order: 7
     parent: /people
     raw: |
       ## Contact profile
@@ -101,7 +101,7 @@ sections:
   /people/determinism:
     title: Determinism
     kind: heading
-    order: 5
+    order: 6
     parent: /people
     raw: |
       ## Determinism
@@ -109,10 +109,63 @@ sections:
       Auto-merges are a deterministic function of the identities and contact cards. Two devices that see
       the same contacts produce the same automatic grouping.
     hash: 2e2890e680ca3ef5
+  /people/email-signatures:
+    title: Email signatures
+    kind: heading
+    order: 3
+    parent: /people
+    raw: |
+      ## Email signatures
+
+      Contact details in people's email signatures (see [email.md](email.md#signatures)) feed the people
+      grouping, for every email provider. Settings → People & contacts → **Email signatures** turns it on
+      and off (on by default).
+
+      - **Whose.** A signature belongs to the sender of the email it closes: only the email's new text is
+        read, never its quoted or forwarded blocks, which are other people's. Details are kept per sender
+        address.
+      - **Suggestions.** Each field of a sender's signatures is a suggestion on the person who holds that
+        address, with its evidence: "From their email signature, seen in 7 emails". Its confidence is the
+        field's own (see [email.md](email.md#signature-fields)), weighed by the sender's signature
+        confidence (× (0.6 + 0.4 × signature confidence)) and raised by the number of the sender's emails
+        that ended with its line. Suggestions under 0.5 are not shown, the name is never shown (the person
+        has one), and the rest show in the contact profile's **From email signatures** (see
+        [views.md](views.md#sections)): title, company, phones, other emails, website, LinkedIn, X, GitHub
+        and location, one title, company, website and location per address, best first.
+      - **Strong identifiers become identities, conservatively.** A phone number or another email
+        address becomes a key only when all of these hold:
+        - it is a mobile number (labelled mobile, or a number libphonenumber knows as mobile; a North
+          American number, which libphonenumber cannot tell apart, needs the mobile label; never a fax)
+          or an email address that is not a role or machine address;
+        - it was in the signatures of at least 3 of the sender's emails;
+        - the sender's signature confidence is at least 0.8 and the field's at least 0.85;
+        - no other sender's signature holds it (a shared switchboard or office address never links);
+        - it is not a key of the user's own person;
+        - the user has written to the sender.
+
+        Such keys, and those the user links by hand, are kept on one identity per sender address on the
+        `emailsig` network (native ID: the address), whose keys are the address and those identifiers.
+        The grouping then links it by the usual rules: the address joins it to the sender's email
+        identities, and a phone to the WhatsApp, Signal or contact card with that number ("Linked
+        automatically (same phone number)"). An `emailsig` identity takes part in no conversation, never
+        makes a person "known" on its own (it counts as email), and shows on the profile as "Email
+        signature". Manual splits win over it as over any key.
+      - **Link and Not right.** A phone or email suggestion offers **Link**, which makes it a key at
+        once whatever the bar, and **Not right**, which removes it as a suggestion and as a key for good.
+        Other fields offer **Correct** and **Not right**. The decisions are user-curated state (see
+        [data-model.md](data-model.md#email-signatures)) and survive turning the setting off.
+      - **Location.** A sender's best place (a street address or a city) goes to Graph's location
+        framework (see [graph.md](graph.md#where-people-live)) as a `located_in` claim about their email
+        identity, from the **Email signatures** Graph source: certainty 0.45 for a city and 0.6 for a
+        street address in one email, each further email taking a third of the remaining doubt, at most
+        0.84, so a signature alone is never certain. Its evidence reads "In the signature of 5 of their
+        emails · 2 Dec". Forgetting that source in Graph removes the places; Not right on the location
+        removes it from Graph too.
+    hash: 3e1f624e8e0952c9
   /people/event-attendees:
     title: Event attendees
     kind: heading
-    order: 10
+    order: 11
     parent: /people
     raw: |
       ## Event attendees
@@ -127,7 +180,7 @@ sections:
   /people/group-merging:
     title: Group merging
     kind: heading
-    order: 8
+    order: 9
     parent: /people
     raw: |
       ## Group merging
@@ -223,7 +276,7 @@ sections:
   /people/merge-management:
     title: Merge management
     kind: heading
-    order: 7
+    order: 8
     parent: /people
     raw: |
       ## Merge management
@@ -239,14 +292,14 @@ sections:
       ### Editing a person
 
       From the contact profile, the [Edit screen](views.md#edit-screen) shows all of the person's
-      identities checked, and everything else by search. In one save the user can:
+      identities checked, and searches the same local people as Merge contacts. In one save the user can:
 
       - uncheck identities to split them off, which become a person of their own,
       - check identities or persons to merge them in.
 
       The save writes one `merge` op of everything checked, then one `split` op of the unchecked
       identities from the rest. The profile also renames the person.
-    hash: dc55f13229520f28
+    hash: 7b1d618e9e44c46f
   /people/merge-management/merge-contacts:
     title: Merge contacts
     kind: heading
@@ -260,13 +313,12 @@ sections:
       one, select them in the [People directory](views.md#people-directory) and tap **Merge**. Starting
       from a person, the [Edit screen](views.md#edit-screen) does both merging and splitting.
 
-      - A search field finds persons and identities across all networks by name, phone, email or handle,
-        including directory identities and live network results (see
-        [directory.md](directory.md#people-search)). A live result is stored as an identity before it is
-        merged.
+      - A search field finds existing local people by name, phone, email or handle, including identities
+        from synced directories and imported contacts (see [directory.md](directory.md#people-search)).
+        Cached search or lookup results alone do not qualify. Each person appears once.
       - The user selects several results and merges them into one person.
       - Opened from a person, the person is preselected, so the screen adds contacts to that person.
-    hash: cd9ac33748b9f1a0
+    hash: 099a5a1903da3b0d
   /people/merge-management/suggestions:
     title: Suggestions
     kind: heading
@@ -337,6 +389,10 @@ sections:
          never counts. A Google Photos name (network `gphotos`) never links this way: it is a name and
          nothing else, so it is only ever suggested. Neither does a GitHub identity known only from the
          GitHub people pass (see [github.md](github.md#matching)): GitHub names are free text.
+         LinkedIn connection exports and Facebook friends exports also stay out of contact-card
+         full-name matching. A current Facebook friend may link to a Messenger identity when the
+         exact full name occurs once among current imported Facebook friends and once among Messenger
+         identities. This name link respects splits and dismissed suggestions like other name links.
       4. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
          shared key but similar display names (Messenger "Nadia Nadja" and WhatsApp "Nadja"), `most`
          suggests merging them. Suggestions that share persons show as one card (see
@@ -348,12 +404,17 @@ sections:
       Auto-merge uses exact normalized keys and exact unique full names only, never fuzzy matching.
 
       The user's own identities (the identity of each logged-in account, and everything grouped with it)
-      form the **self** person. It never appears in the hub as a person thread and is never suggested.
-    hash: 1b044239bd15b214
+      belong to one or more **self** groups. When self identities belong to multiple groups, the earliest
+      self person is the primary profile, shared by **My profile**, the
+      [hub search](views.md#hub-search) result and the Graph You node. The hub's **Me** thread uses that
+      profile and gathers verified self-to-self chats across the user's accounts. Each chat keeps its
+      exact account and recipient. The user's self groups and saved identity links retain their own
+      records. Ordinary groups and chats with other people keep their own threads.
+    hash: f6c378034da55f0a
   /people/merge-rules/graph:
     title: Graph
     kind: heading
-    order: 3
+    order: 4
     parent: /people/merge-rules
     raw: |
       ### Graph
@@ -362,7 +423,13 @@ sections:
       `(network, native_id)`, so its facts follow a person through merges and splits the way their
       messages do, and nothing here depends on it: grouping, tiers, suggestions and the merge-op log are
       the same with Graph off.
-    hash: 0ecc889a603431cc
+
+      Where a person lives is Graph's too (see [graph.md](graph.md#where-people-live)): it reads the
+      person's keys (a phone number's country and area code), identities (a GitHub profile's location)
+      and cards, and keeps the user's choice of place by identity, so it follows the person through
+      merges and splits like a pin. Graph places the people with a conversation or a card, Google Photos
+      names, and GitHub co-contributors and teammates; other `directory` people are never placed.
+    hash: 2edc912101eed835
   /people/merge-rules/marking-yourself:
     title: Marking yourself
     kind: heading
@@ -383,11 +450,11 @@ sections:
         from accounts cannot be unmarked: when the person holds any, the menu shows "From your accounts:
         can't be undone" as an item that cannot be tapped, next to This isn't me when it has both.
       - **What a mark does.** A marked identity counts as the user's own, like an account's login: the
-        person holding it is a self person (`is_self`). So it is never in the hub as a person thread,
-        never in merge suggestions, never offered in the directory or a new conversation as someone to
-        message, not a node in [Graph](graph.md) (whose people are the non-self persons), and not counted
-        in people counts or statistics. Email from a marked address counts as sent by the user (see
-        [email.md](email.md)); email to it counts as to the user.
+        person holding it is a self person (`is_self`). Verified self-to-self chats are shown together
+        under **Me**. It is never in merge suggestions, never offered in the directory or a new
+        conversation as someone to message, and never counted in people counts or statistics. With Show
+        me on, [Graph](graph.md) represents all self groups as one You node. Email from a marked address
+        counts as sent by the user (see [email.md](email.md)); email to it counts as to the user.
       - **My addresses.** Settings → People & contacts → **My addresses** lists every identity of the
         self persons, each with its network and address. An account's own identity says "From your
         account" and cannot be removed. A marked one has **Remove**, which undoes the mark: the identity
@@ -403,12 +470,13 @@ sections:
         identity matches a mark by the same normalised key, whatever the case of its stored native ID.
       - **Graph follows at once.** Marking or unmarking drops Graph's cached network, in the core and in
         the app, and an open Graph page refetches it, so a marked person leaves the page without waiting
-        for a cache to expire. Graph has no node for the user.
-    hash: cabb3867aa8c0e86
+        for a cache to expire. Graph has no node for the user, except the one You node of Show me (see
+        [graph.md](graph.md#graph-page)).
+    hash: b96b12914cedc258
   /people/merge-rules/suggestions:
     title: Suggestions
     kind: heading
-    order: 1
+    order: 2
     parent: /people/merge-rules
     raw: |
       ### Suggestions
@@ -459,7 +527,7 @@ sections:
   /people/merge-rules/tiers-and-directory-identities:
     title: Tiers and directory identities
     kind: heading
-    order: 2
+    order: 3
     parent: /people/merge-rules
     raw: |
       ### Tiers and directory identities
@@ -493,10 +561,38 @@ sections:
       The suggestion cards (see [Suggestions](#suggestions-1)) are sorted by the highest rank of their
       pairs.
     hash: a4d76ac6f2824031
+  /people/merge-rules/unanswered-callers-in-discovery:
+    title: Unanswered callers in discovery
+    kind: heading
+    order: 1
+    parent: /people/merge-rules
+    raw: |
+      ### Unanswered callers in discovery
+
+      A person with an identifiable, normalized public phone number may be left out of automatic
+      discovery after a successful Phone history sync. Across the person's phone identities, the
+      recorded calls must all be missed, declined or blocked, except for at most one confirmed incoming
+      answer lasting 1–14 seconds. There must be at least one incoming call. A message alone is
+      insufficient. A callback, another answered call, an answer of 15 seconds or more, or any sent
+      direct message or email to the person across their linked identities keeps them visible.
+
+      A matching saved contact, a manual identity link, a star, or **Always show** in the profile menu
+      keeps the person visible. **Use automatic visibility** removes that override. The choice follows
+      the phone identity through regrouping. The filter uses synced data. Missing call access,
+      unavailable or unfinished relevant account history, ambiguous call type or number, or an
+      uncertain match leaves the person visible. A dialer's cached name is a display label and does
+      not prove that the person is a saved contact for this rule.
+
+      The rule applies to person merge suggestions, the main Graph and Connections, Map people markers,
+      counts and automatic live pins, and proactive Today and Keep in touch suggestions. Phone history,
+      Inbox, unread state, ordinary notifications, direct location messages, photo browsing, deliberate
+      search, the People directory and manual linking remain available. The rule is reevaluated as
+      calls, messages, contacts, account readiness or linked identities change.
+    hash: 0c5cd013a70ce7b5
   /people/person-name-and-picture:
     title: Person name and picture
     kind: heading
-    order: 3
+    order: 4
     parent: /people
     raw: |
       ## Person name and picture
@@ -531,7 +627,9 @@ sections:
         (see [data-model.md](data-model.md#chosen-photo)), so it survives merges and splits; after a
         merge, the most recently made choice of the merged persons wins.
       - The chosen photo is the person's picture everywhere: the hub, the person view, the contact
-        profile, search results and notifications.
+        profile, search results and notifications. Open Connections, Graph, Map and member
+        collages update when the person's picture changes. Their view, selection and scroll position
+        stay in place.
       - A photo of the user's own is kept on the device as a local media file. It is never uploaded to
         any network.
       - **Sender domains.** The people grouping also feeds the sender-logo domain heuristic: per
@@ -540,11 +638,11 @@ sections:
         a merge or split changes which domains are shared.
       - Groups work the same way: a group thread's picture can be chosen from the pictures of its
         conversations or a photo of the user's own, or left Automatic (the newest conversation's picture).
-    hash: 4b16a6dec1d80ace
+    hash: 0d5c847df0895e5b
   /people/profiles:
     title: Profiles
     kind: heading
-    order: 9
+    order: 10
     parent: /people
     raw: |
       ## Profiles
@@ -561,7 +659,7 @@ sections:
   /people/the-merge-op-log:
     title: The merge-op log
     kind: heading
-    order: 4
+    order: 5
     parent: /people
     raw: |
       ## The merge-op log

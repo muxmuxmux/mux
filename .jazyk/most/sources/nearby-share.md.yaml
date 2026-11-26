@@ -239,7 +239,7 @@ sections:
       ## What the user sees
 
       - **Accounts** has a **Quick Share** card, under the network's header with its icon, like Phone's
-        (see [phone.md](phone.md#in-the-hub)). While the source is off it holds the opt-in: "Files you
+        (see [phone.md](phone.md#in-the-hub)). While the source is off, **+ Add** opens the opt-in: "Files you
         receive by Quick Share (and AirDrop, where the phone supports it) show up in most, one thread per
         device." with **Use Quick Share arrivals**; once on, it lists the account.
       - That tap opens Android's folder picker at `Download/Quick Share`, the folder the phone's Quick
@@ -271,4 +271,4 @@ sections:
         (see [Device names](#device-names)) with **Turn on device names** or **Notification access
         settings**, and **Stop using Quick Share arrivals**, which releases the folder grant and removes
         the account and its conversations. The files stay where they are.
-    hash: 7893adc9e69c3b86
+    hash: b994badf024b8fd6

@@ -8,4 +8,4 @@ entities:
 sources:
 - doc: data-model.md
   section: /data-model/outbound-tables-p2
-  quote: '- `privacy_override(conversation_id, incognito)`: a NULL `conversation_id` holds the global setting.'
+  quote: 'A chat''s read receipt override is a `most_pref` row: scope `receipts`, key the chat''s stable thread key, value `always` or `never`.'

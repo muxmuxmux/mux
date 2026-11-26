@@ -5,4 +5,4 @@ rule: section-too-large
 severity: warning
 subjects:
 - graph.md#/graph/graph-page
-message: graph.md#/graph/graph-page is 11030 chars (cap 6000); split the section
+message: graph.md#/graph/graph-page is 14640 chars (cap 6000); split the section

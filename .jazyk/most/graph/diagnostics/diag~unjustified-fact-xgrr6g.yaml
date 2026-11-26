@@ -1,0 +1,8 @@
+# Jazyk diagnostic: a finding or question about your docs. Written by jazyk: edit the docs, not this file.
+# yaml-language-server: $schema=https://jazyk.org/schemas/diagnostic.json
+id: diag:unjustified-fact-xgrr6g
+rule: unjustified-fact
+severity: error
+subjects:
+- ent:agenda-strip
+message: 'ent:agenda-strip is unjustified: it has no mention and no provenance'

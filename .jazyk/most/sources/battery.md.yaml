@@ -226,6 +226,8 @@ sections:
          - GitHub, message requests and the contact directory (polls);
          - Sender logos (a poll at most hourly, looking up each due domain at most once a day, see
            [sender-logos.md](sender-logos.md#lookups-and-caching));
+         - Email signatures (a poll every 30 minutes, brought forward to about 30 seconds after new email;
+           older email only while charging or not in use, see [email.md](email.md#reading-signatures));
          - Tracking: reading new emails and texts (when they arrive), the one-time server lookback (a
            poll, never in Doze), live updates (polls at the cadence in
            [tracking.md](tracking.md#live-updates), shown only while a service is set), Android Live
@@ -248,7 +250,7 @@ sections:
       4. **System:** the background checks (see
          [login-and-health.md](login-and-health.md#background-checks-android)) with their state, passing
          ones included: the battery exemption, Samsung's Never sleeping apps and the rest.
-    hash: fa36cce8afba4918
+    hash: 795668cf285a0130
   /battery/stretched-checks-and-telegram:
     title: Stretched checks and Telegram
     kind: heading
@@ -397,10 +399,6 @@ coverage:
     state: covered
     note: 'Preference scope: req:battery-settings-g7vq; Wake-ups slider: pznq; Instant: ttrk; Balanced: vjz7; Battery saver: c61v; Longest interval: zvrw; Night: ya1z; Keep nearby features: 0af3 (its continuation line is only a cross-reference link).'
     claimedBy: g10
-  /battery/settings-battery-background:
-    state: covered
-    note: 'Layout and live refresh: -98ea, -z1q2. Right now: -8926, -e2fq, -b9gh, -z7qf, -w7xt, -j4e8, -j6ba. Background features: -ag08, -2jes, -9sr1, -011j, -bsb0, -5h4r, -jyev, -9hr0, -hf4w, -32qe, -jgxz, -3w8d, -ew1g, -2f5j, -dn99, -y15m. Wake history: -rg96, -tbkj, -82hh. System: -aa4f (all req:battery-settings-battery-*).'
-    claimedBy: g20
   /battery/stretched-checks-and-telegram:
     state: covered
     note: Lead-in trade-off (nd16), reconnect (jerw), catch-up (ahs0), dedup (0sb1), under-an-hour notify (8x3k), up to one interval late (9cgh), screen-on wake check (mv7x), reconnect cost (bc8g). The "see chat-networks.md" links are navigation.

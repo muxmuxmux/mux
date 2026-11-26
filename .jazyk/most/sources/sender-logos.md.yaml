@@ -164,6 +164,10 @@ sections:
     raw: |
       ## Picture priority
 
+      An email bubble uses the sender's locally cached person or identity picture when one is available.
+      Rendering the bubble only reads stored pictures. The existing authentication, logo settings and
+      picture choice govern the logos that become sender pictures.
+
       A person's picture is the first of:
 
       1. the **pinned choice** on the contact profile (see [views.md](views.md#choose-photo)): an
@@ -185,7 +189,7 @@ sections:
       it: a friend on a free mail provider, or one of several people at a company, must not get the
       provider's or the company's logo. The picker still offers the **Brand logo** of any person whose
       authenticated domain has a valid BIMI logo, shared or not, so the user can pin it by hand.
-    hash: cc3e0cb38a886056
+    hash: ba4d398aa3ab790e
   /sender-logos/settings:
     title: Settings
     kind: heading

@@ -53,11 +53,10 @@ sections:
       ## Accounts page
 
       The Accounts page (reached from Settings → Accounts, the hub's "…" menu and the channel rail's **+**)
-      is a short list that scans at a glance: one folding row per network that has accounts, with its
-      accounts under it.
+      shows one folding row per available network or phone source, with its accounts under it.
 
-      - **One row per network** with accounts, about 56 dp, with no card around it: the network's logo,
-        its name with the number of its accounts ("Gmail · 3"), and a chevron. While one of its accounts
+      - **One row per network**, about 56 dp, with no card around it: the network's logo,
+        its name with the number of its accounts ("Gmail · 3" or "Signal · 0"), and a chevron. While one of its accounts
         is red or amber it also shows a dot in the worst of those colours (red wins); a network whose
         accounts are all fine shows no dot. Networks follow the rail's group order (Phone, Chats, Social,
         Email, GitHub, Nearby, then Photos and Tracking), and by name within it.
@@ -73,17 +72,14 @@ sections:
         not gathered into a section of their own: each stays under its network. Tapping the row opens the
         account's settings, whose top bar links to the network's settings; Google Photos opens its own
         page (see [google-photos.md](google-photos.md#on-the-accounts-page)).
-      - **An open network ends with "+ Add another <network> account"**, which opens its sign-in methods,
-        for the networks one signs in to. Sources with one account at most (Bitchat, LocalSend, KDE
-        Connect, Google Photos, Tracking, the phone's own) have no such row.
-      - **Add an account** is a folded section at the bottom, also reached with the **+** in the top bar.
-        It lists only what has no account yet: the networks one signs in to, then Bitchat, LocalSend, KDE
-        Connect, Google Photos (Takeout exports) and Tracking, and the phone's own sources to opt in to
-        (call history, Quick Share arrivals, phone calendar). Tapping a network opens its sign-in methods;
-        Google Photos starts the guided export setup. A network without an account is never in the list
-        above.
-      - **Search**: once there are more than 8 accounts, a small field above the list filters them by
-        name, label or network, and opens every network with a match.
+      - **+ Add** appears in the regular text colour under a network that can add an account. It is
+        the only row shown when the network has zero accounts. It opens the sign-in methods, or the
+        source's setup, such as Google Photos, Phone, Quick Share or Calendar. Sources with one account
+        at most offer it only until the account is set up.
+      - **Network settings** opens settings for the whole network directly from an expanded row with
+        accounts. Network-specific settings for Google Photos and Tracking open their own pages.
+      - **Search**: once there are more than 8 accounts, a small field above the list filters by
+        account name, label or network, including networks with zero accounts, and opens the matches.
       - **Google Photos sign-in.** When a new export waits because Google wants a new sign-in (the stored
         session expired, or Google asks for the password again), the Google Photos account is in the usual
         red "needs sign-in" state with **Sign in again**, which opens the Takeout browser at Google's
@@ -99,7 +95,7 @@ sections:
           button that opens the setting that fixes it. Nothing shows while every check passes.
       - The page uses the theme's colours in light and dark, and fits a 360 dp wide phone without
         horizontal scrolling: long names end in an ellipsis.
-    hash: 88244e57bf97cc23
+    hash: acdb6262284b96ab
   /login-and-health/accounts-page/account-settings:
     title: Account settings
     kind: heading
@@ -116,8 +112,9 @@ sections:
         arrive), and a shortcut to the account's Android notification channel where it has one.
       - **Contacts sync**:
         - chat accounts: the account's directory sync, Off, On demand or Weekly, with its status, budget
-          use, **Remove synced contacts** and, for LinkedIn and Messenger, the file imports (see
-          [directory.md](directory.md#sync-modes) and [views.md](views.md#contact-settings));
+          use and **Remove synced contacts** (see [directory.md](directory.md#sync-modes) and
+          [views.md](views.md#contact-settings)). The LinkedIn and Messenger file imports have separate
+          entries under their networks in Accounts (see [Data exports](data-exports.md));
         - address-book accounts: Off, On demand or Weekly, once the core offers it; until then the row
           says it syncs automatically.
       - **Servers** (Discord accounts only): the account's guilds, by name, each with a switch that
@@ -156,7 +153,7 @@ sections:
           example under WhatsApp's Linked devices) until the user removes it there. The account's
           conversations and messages are deleted from this device. The user confirms twice, and the
           second confirmation says plainly what happens and what does not.
-    hash: 366b85c2c1ac451f
+    hash: 03bcc3767a5c0dde
   /login-and-health/accounts-page/network-settings:
     title: Network settings
     kind: heading
@@ -550,7 +547,9 @@ sections:
       - Each login is its own bridgev2 user login of the one bridge for that network, and its own
         `most_account` (`<network>:<login id>`). Its conversations, items and health badge belong to it.
       - The same chat seen from two accounts (a group both numbers are in) is two conversations, one per
-        account, because bridgev2 keys portals by the receiving login. A reply goes out through the
+        account, because bridgev2 keys portals by the receiving login. Google Chat's spaces are the
+        exception: its connector keys them without a login, so a shared space is one conversation (see
+        [chat-networks.md](chat-networks.md#google-chat-p1)). A reply goes out through the
         account the conversation is on. Notifications from a network with several accounts name the
         account, for example "WhatsApp · +421 900 000 000".
       - People grouping sees one identity per network user, whichever account saw it, so the same
@@ -565,4 +564,4 @@ sections:
         WhatsApp numbers can ring differently. A network with one account keeps its single channel.
       - Telegram's app keys (`api_id`, `api_hash`) are per device, not per account; every Telegram
         account on the device uses them.
-    hash: 58b002eaab90308f
+    hash: 4ddcb464c0cd3a1f

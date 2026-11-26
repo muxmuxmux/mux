@@ -87,11 +87,19 @@ sections:
         (`bimi`, `favicon` or `initials`) to pin one
       - links (see [links.md](links.md#core-api)): check a link before opening it (`link.check`, with
         its text and, for an email, its item) and set the link settings (`settings.set_links`)
+      - [Phone SMS](chat-networks.md#native-sms-fallback-android) uses `sms.access` to report Android's
+        permission and enable the local account from the user's opt-in, `sms.status` to read whether
+        import is active and its provider cursor, and `sms.sync` to apply one page. An inactive source
+        accepts no rows and advances no cursor. The channel offers an external compose link.
       - one-time codes (see [views.md](views.md#one-time-codes)): an incoming message's code rides on
         its `item.added` event as `otp`, with its score and why line; `otp.explain` gives an item's code,
         its why line, the text that was read and the rule choices for the source view; `otp.rules`,
         `otp.rule_add` and `otp.rule_delete` list, add and delete the **Not a code** rules; `otp.recent`
         lists the recent detections
+      - deleted messages (see [views.md](views.md#message-actions)): `settings.set_privacy` sets
+        `keep_deleted_messages`. Timeline tombstones can indicate that kept content is available.
+        An explicit `channel.reveal_deleted` with the source conversation ID and item ID can return
+        kept text and the path of available local media. It returns no content with the setting off.
       - drafts (see [views.md](views.md#drafts)): get and set the draft of a conversation or a thread.
         The core debounces writes; an empty draft deletes it
       - archive (see [views.md](views.md#archive)): archive and unarchive a thread, and the Archived list
@@ -99,6 +107,13 @@ sections:
         and the count; accept, decline or dismiss one; refresh the polled sources; get and set the
         notification switch. The core pushes `requests.changed` with the count when the set changes, and
         `request.new` for each new request, with whether it notifies
+      - notification categories: `notifications.categories` reads the seven master switches and
+        `notifications.category.set` updates one with `category` and `enabled`. The saved value for an
+        enabled category includes its most recent re-enable time. New events carry their category,
+        and held summary lines identify their own category so another category can still notify.
+        `system_allowed` is independent of the detailed profile delivery decision. Calendar
+        reminders are checked at their scheduled occurrence. Tracking notices use the saved tracking
+        kind. Neither operation changes read state, scheduling, sync or the source data.
       - snooze (see [views.md](views.md#reminders-and-snooze)): snooze a thread until a time and clear
         its snooze, and a tick that fires whatever is due. The core pushes the next due time as an event,
         so the platform can wake it with an alarm, and pushes each fired snooze, for the platform to show
@@ -118,10 +133,54 @@ sections:
         profile; get and set quiet hours; and the phone's time zone. Each incoming message's event says
         how it is delivered (loud, silent, held or not at all) and which profile owns it, and the core
         pushes each summary it announces
+      - Calendar view settings: `calendar.workspace` takes the active profile and returns its phone
+        calendars with account, visibility, and writability, and the saved default when valid.
+        `calendar.workspace_visibility` changes one calendar's visibility in this profile.
+        `calendar.workspace_default` chooses an eligible writable calendar for new events. The Android
+        view reads its date ranges, search results, and event details from the phone provider.
+        `calendar.pending_reminders` returns unhandled alert notices after Android registers its event
+        listener, and `calendar.reminder_ack` removes a handled notice.
       - the contact profile (see [views.md](views.md#contact-profile)): the person of an identity, the
-        person's shared groups, and the person's All activity timeline
+        person's shared groups, and the person's All activity timeline. The `person.avatars_changed`
+        event lists the canonical `person_ids` whose resolved pictures changed. Read their current
+        projections to refresh a visible view.
       - reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with
         whether it can be used and why not, and each identity's provenance
+      - conversation creation: `chat.group_options` takes `person_ids` and `group_ids` and returns the
+        deduplicated people, the unresolved roster count and one creation candidate per available
+        account, alongside unavailable options and their reasons. Existing groups contribute locally
+        recorded joined non-self members, including those of merged group chats. Missing membership or
+        unresolved people block creation. Each available candidate gives the exact identity IDs and
+        group name capabilities. The new chooser passes its people and groups, the selected account and
+        the reviewed identity IDs to `chat.create_group` for verification before contacting the
+        connector. If the selected account or roster changes, the chooser must review again.
+        `chat.start` uses its explicitly selected account when one is supplied.
+      - `group.get` includes an exact joined roster for a single WhatsApp room when saved membership
+        is available. The roster counts actual joined participants, including the authenticated owner,
+        and can give a contact profile for each resolved participant. The existing members list
+        remains the deduplicated set of known contacts used by a group's collage and merged-group
+        profile. Copying a roster with unresolved or ambiguous destinations requires a new selection.
+      - Blast setup: `blast.candidates` takes `thread_ids` and optional `channels` by thread. Each person
+        gets verified existing one-to-one routes, and each group gets its existing group-chat routes.
+        The chosen route is exact. Looking up the candidates does not create a Blast or enqueue a send.
+        `blast.preview` with `example_only` checks which template fields are defined across the current
+        routes and can render one sample. It returns no send-review ID. Full Preview still resolves and
+        freezes every exact message and destination before the user can confirm sending.
+      - person Map focus: `graph.map.person` takes `person_id` and an optional bounded
+        `photo_limit`. It returns the person, their mapped places with the current home first, a
+        bounded set of linked geotagged photo previews, and `photo_total` and `photo_bounds` for all
+        of that person's eligible photos. Each place has a stable opaque ID, its evidence, certainty
+        tier and actual precision. A street point is included only while it is supported by a
+        currently allowed exact address lookup. Exact places also include their coarser point. Photo
+        points retain the photo index's rounded precision, the original photo reference and source,
+        and any available date or local asset. An unmatched photo has no local asset URL. The viewer
+        checks whether the asset can be read. A photo bound
+        with west greater than east crosses the antimeridian. The focused interactive map uses the
+        existing viewport and photo viewer requests for the same person. `graph.map.search_people`
+        takes `query` and optional `limit`; it searches known Map people locally by name or linked
+        identity, and includes people with linked geotagged photos and no home. Each result includes
+        an approximate map point. A photo-only result uses one of its stored rounded photo points and
+        identifies that origin. These queries do not geocode, contact providers, or download media.
       - contact directories (see [directory.md](directory.md)): the People directory list (filtered by
         network, account, origin and tier, paged), each account's directory status and mode, setting the
         mode, a profile refresh, removing an account's synced contacts, and importing an export file
@@ -132,7 +191,8 @@ sections:
         picked or watched file, opened before the call returns), `gphotos.folder` (the watched folder's
         listing; answers which parts to read), `gphotos.network` (metered or not), `gphotos.cancel`, `gphotos.set_settings`, `gphotos.match_local` (MediaStore images to match),
         `gphotos.avatars` (a person's solo photos on the phone), and `gphotos.forget`; the event
-        `gphotos.changed` when progress or the index changes
+        `gphotos.changed` when progress or the index changes, with `matched: true` after matching
+        MediaStore photos so open previews can refresh
       - new conversations (see [views.md](views.md#new-conversation)): the start-chat and group-creation
         capabilities of each network, merged across its logged-in accounts and listed per account,
         starting a 1:1 with an identity through a chosen account, and creating a group from
@@ -209,18 +269,21 @@ sections:
       - Graph (see [graph.md](graph.md)): its state (off, on or paused) with whether it holds data, its
         source registry with each source's switch, turning it on, pausing it or turning it off with its
         data deleted, switching a source and forgetting what a source gave; a person's stories and
-        statuses (with their media), and marking one seen on its network; a person's facts with their
+        statuses (with their media), local viewed state, and explicit marking seen on the network;
+        the people with active stories, their source glyphs and latest unseen activity; a person's facts with their
         sources, life events, Keep in touch (star, cadence, rhythm, snooze, fine as it is), moments and
         connections with their evidence; acting on a signal (dismiss, snooze, fine as it is, confirm, not
         right); the hub's lifts, moment lines and story rings; the map's clusters per zoom band, with a
         cluster's people, each with their exact point when exact addresses found one; exact addresses
         (see [graph.md](graph.md#exact-addresses)): the next street addresses to look up, by key, the
-        results the app found, the switch, the answer to the Map's one question and progress; the user's city (set from a name or a point); the whole network for the Graph page (everyone with a link, each with their circle, networks, tier, star, city and profiles, the named circles, and the links; with `unlinked`, also the people with no link, in a "No links" circle); the circles with their bridges
+        results the app found, the switch, the answer to the Map's one question and progress; the user's city (set from a name or a point); the whole network for the Graph page (everyone with a link, each with their circle, networks, tier, star, city and profiles, the named circles, and the links; with `unlinked`, also the people with no link, in a "No links" circle; and the user, for Show me, with their links to those people); the circles with their bridges
         and Who do I know at… (which hub search also uses); the ICS feeds (add, remove, list); hiding a person from Graph and showing
         them again; and the notification switches, with a `graph.notify` event per birthday or visitor
         announced. The core pushes `graph.changed` when Graph's state or what it shows may have changed,
         and `graph.reread_contacts` when the platform should read the phone's contacts again. Every Graph
-        request answers "off" (or empty) while Graph is off
+        request answers "off" (or empty) while Graph is off. `graph.stories.changed` signals a
+        story-only refresh. `person.profile_about` reads the local, provider-supplied About for a
+        canonical person or exact 1:1 channel. `profile.about.changed` signals a local update
 
       - suggested replies (see [suggested-replies.md](suggested-replies.md#core-api)): get and set the
         settings; the reply bank's status and Rebuild progress; list the candidates or every tracked
@@ -280,7 +343,7 @@ sections:
       event.
 
       Every change these actions cause reaches the UI as events, like any other change.
-    hash: 51b9f4cfe51bc6b0
+    hash: f0583e41000b4ce5
   /core-api/the-ingest-api:
     title: The `ingest` API
     kind: heading
