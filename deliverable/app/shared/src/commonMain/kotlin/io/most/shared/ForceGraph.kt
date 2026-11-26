@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -36,6 +37,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -867,6 +870,8 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     onBackground: () -> Unit = {}, onReady: () -> Unit = {}, onTap: (ForceNode) -> Unit) {
     // The Advanced sliders apply their changes on top of the view's automatic sizes and forces.
     val onCurrentReady by androidx.compose.runtime.rememberUpdatedState(onReady)
+    val active = LocalScreenActive.current
+    val currentActive by rememberUpdatedState(active)
     val params = remember(auto, overrides) { overrides.applyTo(auto) }
     // A new set of people (a filter change) continues from the last picture.
     val last = remember { arrayOfNulls<ForceSim>(1) }
@@ -910,7 +915,8 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     LaunchedEffect(sim, params) { sim.applyParams(params) }
     // Spacing is read by every step; a change wakes the picture gently (graph.md "Filters apply live").
     LaunchedEffect(sim, spacing) { if (ready) sim.applySpacing(spacing) else sim.spacing = spacing }
-    LaunchedEffect(api, avatarUris) {
+    LaunchedEffect(api, avatarUris, active) {
+        if (!active) return@LaunchedEffect
         val wanted = avatarUris.toSet()
         pictures.keys.filter { it !in wanted }.forEach { pictures.remove(it) }
         for (uri in avatarUris) if (uri !in pictures) pictures[uri] = avatarBitmap(api, uri, 96)
@@ -922,15 +928,31 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         // The tangle is shown untangling (graph.md "Graph page"); the camera follows it so everyone
         // stays in view until the user moves it. With reduced motion it is laid out at once and
         // only moves when dragged. Once settled, nothing is drawn until something changes.
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { if (reducedMotion) sim.settle() else sim.warmUp() }
+        suspend fun waitUntilActive() {
+            if (!currentActive) snapshotFlow { currentActive }.first { it }
+        }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val ticks = if (reducedMotion) sim.params.settleTicks + 20 else ForceSim.warmUpTicks(sim.n)
+            val stop = if (reducedMotion) ForceSim.AlphaMin else ForceSim.WarmUpStop
+            repeat(ticks) {
+                ensureActive()
+                if (sim.alpha <= stop) return@withContext
+                waitUntilActive()
+                sim.tick()
+            }
+        }
         ready = true
+        waitUntilActive()
         withFrameNanos { }
+        waitUntilActive()
         // A fresh picture is fitted at once; a continued one is followed as it settles.
         if (sim.warm) controller.follow = true else controller.fitAll()
         onCurrentReady()
         frame++
         while (true) {
+            waitUntilActive()
             withFrameNanos { }
+            if (!currentActive) continue
             if (sim.active) {
                 // The first untangle runs slowly, a step every FramesPerTick frames, drawn in
                 // between; a grab or a later settle runs a step a frame.
@@ -949,7 +971,8 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
             }
         }
     }
-    Canvas(modifier.pointerInput(sim, circleHits) {
+    Canvas(modifier.pointerInput(sim, circleHits, active) {
+        if (!active) return@pointerInput
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val centre = Offset(size.width / 2f, size.height / 2f)
@@ -960,17 +983,20 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
             var moved = 0f
             if (hit >= 0) {
                 sim.held = hit; sim.heldX = sim.x[hit]; sim.heldY = sim.y[hit]; sim.reheat()
-                while (true) {
-                    val ev = awaitPointerEvent()
-                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!ch.pressed) break
-                    val d = ch.positionChange()
-                    moved += d.getDistance()
-                    val p = toWorld(ch.position)
-                    sim.heldX = p.x; sim.heldY = p.y
-                    ch.consume()
+                try {
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) break
+                        val d = ch.positionChange()
+                        moved += d.getDistance()
+                        val p = toWorld(ch.position)
+                        sim.heldX = p.x; sim.heldY = p.y
+                        ch.consume()
+                    }
+                } finally {
+                    sim.held = -1
                 }
-                sim.held = -1
                 if (moved < 12f) onCurrentTap(currentNodes[hit])
             } else {
                 var singlePointer = true

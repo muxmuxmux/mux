@@ -109,19 +109,23 @@ suspend fun Api.graphNetwork(limit: Int = 0, unlinked: Boolean = false): GraphNe
  */
 object GraphNetworkPrefetch {
     const val Pictures = 60
-    private var net: GraphNetwork? = null
-    private var at: kotlin.time.TimeMark? = null
+    private data class Entry(val api: Api, val profile: String, val net: GraphNetwork, val at: kotlin.time.TimeMark)
+    private var entry: Entry? = null
 
-    fun fresh(): GraphNetwork? = net?.takeIf { at?.elapsedNow()?.let { it < kotlin.time.Duration.parse("10m") } == true }
+    fun fresh(api: Api, profile: String): GraphNetwork? = entry?.takeIf {
+        it.api === api && it.profile == profile && it.at.elapsedNow() < kotlin.time.Duration.parse("10m")
+    }?.net
 
-    fun put(n: GraphNetwork) { net = n; at = kotlin.time.TimeSource.Monotonic.markNow() }
+    fun put(api: Api, profile: String, net: GraphNetwork) {
+        entry = Entry(api, profile, net, kotlin.time.TimeSource.Monotonic.markNow())
+    }
 
     /** Drops the held network, when who is a person changed (people.md "Marking yourself"). */
-    fun clear() { net = null; at = null }
+    fun clear() { entry = null }
 
     /** Fetches the network unless a fresh one is held, then decodes the first pictures. */
-    suspend fun warm(api: Api) {
-        val n = fresh() ?: api.graphNetwork().also { if (it.state == "on") put(it) }
+    suspend fun warm(api: Api, profile: String) {
+        val n = fresh(api, profile) ?: api.graphNetwork().also { if (it.state == "on") put(api, profile, it) }
         if (n.state != "on") return
         for (node in n.nodes.sortedByDescending { it.strength }.take(Pictures)) {
             if (node.person.avatar.isNotBlank()) avatarBitmap(api, node.person.avatar, 96)
@@ -174,8 +178,9 @@ val NetworkGlyph: ImageVector = ImageVector.Builder("graph_network", 24.dp, 24.d
 /** The Graph page: everyone linked, live; search, filters, share and fit all; tap a person to highlight them. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, focusPerson: Long = 0) {
-    var net by remember { mutableStateOf(GraphNetworkPrefetch.fresh()) }
+fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, focusPerson: Long = 0, profile: String = GlobalProfileId) {
+    val active = LocalScreenActive.current
+    var net by remember { mutableStateOf(GraphNetworkPrefetch.fresh(api, profile)) }
     val initialPerson = focusPerson.takeIf { it > 0 }
     var pickedId by rememberSaveable { mutableStateOf(initialPerson) }
     var pickedCircleId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -193,6 +198,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     // Fetch people with no links only when requested, once per network revision.
     var withUnlinked by remember { mutableStateOf<GraphNetwork?>(null) }
     var networkRevision by remember { mutableIntStateOf(0) }
+    var requestedRevision by remember { mutableIntStateOf(if (net == null) 1 else 0) }
     var unlinkedRevision by remember { mutableIntStateOf(-1) }
     var unlinkedFailed by remember { mutableStateOf(false) }
     // The Advanced sliders' changes, kept in the global prefs.
@@ -203,7 +209,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     suspend fun reload() {
         try {
             val fresh = api.graphNetwork()
-            if (fresh.state == "on") GraphNetworkPrefetch.put(fresh) else GraphNetworkPrefetch.clear()
+            if (fresh.state == "on") GraphNetworkPrefetch.put(api, profile, fresh) else GraphNetworkPrefetch.clear()
             net = fresh
             failed = false
         } catch (e: Exception) {
@@ -212,12 +218,20 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
         }
     }
     LaunchedEffect(api) {
-        if (net == null) reload()
         api.client.events.collect { evt ->
-            if (evt.type() == "people.changed" || evt.type() == "graph.changed") {
-                reload()
-                networkRevision++
+            when (evt.type()) {
+                "people.changed", "graph.changed", "discovery.changed", "profiles.changed", "person.avatars_changed" -> {
+                    GraphNetworkPrefetch.clear()
+                    requestedRevision++
+                }
             }
+        }
+    }
+    LaunchedEffect(api, active, requestedRevision) {
+        if (active && networkRevision != requestedRevision) {
+            val revision = requestedRevision
+            reload()
+            networkRevision = revision
         }
     }
     LaunchedEffect(Unit) {
@@ -233,8 +247,8 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     }
     val wantFocusFallback = initialPerson != null && pickedId == initialPerson && net?.nodes?.none { it.person.id == initialPerson } == true
     val wantUnlinked = filters.wantsUnlinked || wantFocusFallback
-    LaunchedEffect(api, wantUnlinked, networkRevision, net?.state) {
-        if (wantUnlinked && net?.state == "on" && unlinkedRevision != networkRevision) {
+    LaunchedEffect(api, active, wantUnlinked, networkRevision, net?.state) {
+        if (active && wantUnlinked && net?.state == "on" && unlinkedRevision != networkRevision) {
             val revision = networkRevision
             unlinkedFailed = false
             try {
@@ -246,8 +260,8 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
             }
         }
     }
-    PlatformBackHandler(enabled = panel.open && !searchOpen) { panel.close() }
-    PlatformBackHandler(enabled = searchOpen) { searchOpen = false; searchText = "" }
+    PlatformBackHandler(enabled = active && panel.open && !searchOpen) { panel.close() }
+    PlatformBackHandler(enabled = active && searchOpen) { searchOpen = false; searchText = "" }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Graph") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } })
