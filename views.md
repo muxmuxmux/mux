@@ -145,13 +145,14 @@ returns to it.
 
 The hub list is the first screen.
 
-- It shows one row per thread. Pinned chats come first, as the pin strip of avatars (see [Pinning](#pinning)); then every
-  unmuted row by the time of its last message, whether it has unread messages or not; then every
-  muted row, also by the time of its last message. The core sorts, so paging stays consistent.
+- It shows one row per thread. The pin strip comes first when shown (see [Pinning](#pinning)).
+  Unmuted rows follow by last activity, newest first, then muted rows in the same order. When the
+  sidebar filters to one or more networks, pinned chats appear in that ordinary order as rows
+  without a pin mark. The core sorts before paging.
 - **Muted rows** are dimmed (about 60% opacity on the picture and text) and show a small bell-off
   icon; their unread badge is grey instead of the accent colour. A row counts as muted when its
   chats are muted, when every account it is on is muted (account settings), or when it belongs to a
-  muted profile. A pinned chat stays in the pin strip even when muted.
+  muted profile. When the pin strip is shown, it also holds muted pins.
 - Until the first hub list arrives after the app starts, a slim progress bar sits at the top of
   the list, with no words.
 - An empty list says what is empty: "No drafts", "Nothing snoozed", "Nothing archived" or "No muted
@@ -826,8 +827,8 @@ The user pins the chats and groups they care about to the top of the hub.
   - Tapping a pin opens the chat as its row would. Long-pressing it opens the row's menu (Unpin,
     Move left and Move right, Edit…, Mute, Snooze…, Labels…, and the rest). During multi-select a
     tap selects it instead.
-  - The strip follows the active profile and rail filter as the rows do: it shows the pinned chats
-    among the hub's current rows, and is absent when none is pinned.
+  - The strip shows the active profile's pinned chats that match the current filters. A sidebar
+    network view shows those chats as ordinary rows and keeps their saved pins.
   - The strip fills the width beside the channel rail, like the rows below it: when the rail opens,
     closes or widens, the strip narrows or widens with the hub. Its first avatar lines up with the
     rows' avatars.
