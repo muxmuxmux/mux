@@ -109,6 +109,11 @@ It also offers the actions the hub, person view and merge screens need:
   the reviewed identity IDs to `chat.create_group` for verification before contacting the
   connector. If the selected account or roster changes, the chooser must review again.
   `chat.start` uses its explicitly selected account when one is supplied.
+- `group.get` includes an exact joined roster for a single WhatsApp room when saved membership
+  is available. The roster counts actual joined participants, including the authenticated owner,
+  and can give a contact profile for each resolved participant. The existing members list
+  remains the deduplicated set of known contacts used by a group's collage and merged-group
+  profile. Copying a roster with unresolved or ambiguous destinations requires a new selection.
 - Blast setup: `blast.candidates` takes `thread_ids` and optional `channels` by thread. Each person
   gets verified existing one-to-one routes, and each group gets its existing group-chat routes.
   The chosen route is exact. Looking up the candidates does not create a Blast or enqueue a send.

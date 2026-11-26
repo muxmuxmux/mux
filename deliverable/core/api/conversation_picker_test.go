@@ -19,7 +19,7 @@ func TestGroupPickerCopiesCurrentCanonicalMembers(t *testing.T) {
 	alice := broadcastPerson(t, c, "Alice Adams", "alice", false)
 	bob := broadcastPerson(t, c, "Bob Bailey", "bob", false)
 	charlie := broadcastPerson(t, c, "Charlie Chen", "charlie", false)
-	self := broadcastPerson(t, c, "Alex Smith", "alex", false)
+	self := broadcastPerson(t, c, "Alex Smith", "1", false)
 	if _, err := c.Store.DB.ExecContext(c.ctx, `UPDATE most_person SET is_self = 1 WHERE id = ?`, self); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestGroupPickerCopiesCurrentCanonicalMembers(t *testing.T) {
 		}
 	}
 	set(first, "alice", event.MembershipJoin)
-	set(first, "alex", event.MembershipJoin)
+	set(first, "1", event.MembershipJoin)
 	set(first, "charlie", event.MembershipLeave)
 	set(second, "alice", event.MembershipJoin)
 	set(second, "bob", event.MembershipJoin)
