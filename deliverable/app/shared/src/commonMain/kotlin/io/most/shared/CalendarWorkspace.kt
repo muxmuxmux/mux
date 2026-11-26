@@ -28,6 +28,15 @@ data class CalendarWorkspace(
     val writable get() = shown.filter { it.writable }
 }
 
+internal data class CalendarAccountGroup(val label: String, val calendars: List<WorkspaceCalendar>)
+
+internal fun calendarAccountGroups(calendars: List<WorkspaceCalendar>): List<CalendarAccountGroup> =
+    calendars.groupBy { calendar -> calendar.accountId to calendar.accountName.takeIf { calendar.accountId.isBlank() } }
+        .values.map { account ->
+            val label = account.firstNotNullOfOrNull { it.accountName.takeIf(String::isNotBlank) }
+            CalendarAccountGroup(label ?: "Phone calendar", account)
+        }
+
 suspend fun Api.calendarWorkspace(profileId: String?): CalendarWorkspace =
     client.request("calendar.workspace", buildJsonObject { profileId?.let { put("profile_id", it) } })
 

@@ -98,4 +98,21 @@ class CalendarWorkspaceTest {
         assertEquals(CalendarGridMaxScale, calendarGridScale(2f, 999f))
         assertEquals(CalendarGridMinScale, calendarGridScale(1f, .01f))
     }
+
+    @Test
+    fun eventPickerGroupsDistinctAccountsWithTheSameCalendarName() {
+        val office = WorkspaceCalendar("1", "work", "alice@example.com", "Calendar", 0xff396bd5,
+            shown = true, writable = true)
+        val personal = WorkspaceCalendar("2", "personal", "bob@example.com", "Calendar", 0xff16845b,
+            shown = true, writable = true)
+        val planning = office.copy(id = "3", name = "Planning")
+        val hidden = office.copy(id = "4", shown = false)
+        val readOnly = personal.copy(id = "5", writable = false)
+        val phone = WorkspaceCalendar("6", "local", "", "Calendar", shown = true, writable = true)
+        val settings = CalendarWorkspace(listOf(office, personal, planning, hidden, readOnly, phone), personal.id)
+
+        val groups = calendarAccountGroups(settings.writable)
+        assertEquals(listOf("alice@example.com", "bob@example.com", "Phone calendar"), groups.map { it.label })
+        assertEquals(listOf(listOf(office, planning), listOf(personal), listOf(phone)), groups.map { it.calendars })
+    }
 }
