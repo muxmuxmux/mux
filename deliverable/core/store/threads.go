@@ -32,6 +32,9 @@ type Thread struct {
 	Pinned           bool     `json:"pinned"`
 	PinPosition      int      `json:"pin_position,omitempty"`
 
+	// SearchAliases are the member chat titles used by unrestricted Hub search before ranking.
+	SearchAliases []string `json:"-"`
+
 	// RecentNetworks are Networks ordered by each network's latest activity, most recent first
 	// (views.md "Network branding", the avatar's network cluster).
 	RecentNetworks []string `json:"recent_networks,omitempty"`
@@ -90,6 +93,9 @@ type HubFilter struct {
 	// rail's Deliveries and Travel groups (views.md "Channel rail").
 	TrackingTypes []string `json:"tracking_types,omitempty"`
 	Limit         int      `json:"limit,omitempty"`
+
+	// SearchTitles includes member chat aliases of person threads for unrestricted Hub search.
+	SearchTitles bool `json:"-"`
 
 	// Mute beyond the chats' own flag (views.md "Hub list"), filled by the API: muted accounts
 	// (account settings) and the conversations and persons of muted profiles.
@@ -294,6 +300,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			order = append(order, t)
 		}
 		t.ConversationIDs = append(t.ConversationIDs, c.ID)
+		if f.SearchTitles && t.PersonID != nil && c.Kind == "dm" && c.Title != "" && c.Title != t.Title && !containsStr(t.SearchAliases, c.Title) {
+			t.SearchAliases = append(t.SearchAliases, c.Title)
+		}
 		t.UnreadCount += c.UnreadCount
 		// A thread is muted when every conversation of it is: by its own flag, its account or a profile.
 		convMuted := c.Muted || f.MutedAccounts[c.AccountID] || f.MutedConvs[c.ID] ||

@@ -22,8 +22,9 @@ type RankedResult struct {
 	// Type is a message's content type (message, media, file, audio, location, link, event, call).
 	Type string `json:"type,omitempty"`
 	// Reason says why a person matched ("Lives in Bratislava", "Works at Initech").
-	Reason  string        `json:"reason,omitempty"`
-	Person  *PeopleRow    `json:"person,omitempty"`
+	Reason string     `json:"reason,omitempty"`
+	Person *PeopleRow `json:"person,omitempty"`
+	// Chat is a chat hit or the full thread to open for a merged person hit.
 	Chat    *store.Thread `json:"chat,omitempty"`
 	Message *searchResult `json:"message,omitempty"`
 	// Tracking is a delivery, flight, booking or trip (tracking.md "In search").
@@ -101,6 +102,21 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		for _, p := range in.found {
 			offer(p.ID, handleHit(p, fq, in.query))
 		}
+		personThreads := map[int64]*store.Thread{}
+		if !in.scoped {
+			for _, t := range in.threads {
+				if t.PersonID == nil {
+					continue
+				}
+				id := *t.PersonID
+				personThreads[id] = t
+				if len(t.ConversationIDs) > 1 {
+					for _, title := range t.SearchAliases {
+						offer(id, personHit{match: nameMatch(people.Fold(title), fq), field: fieldHandle, reason: title})
+					}
+				}
+			}
+		}
 		if idx != nil {
 			for _, t := range idx.Terms {
 				m := nameMatch(people.Fold(t.Term), fq)
@@ -156,8 +172,12 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 			if reason == "" {
 				reason = r.Known
 			}
+			var chat *store.Thread
+			if t := personThreads[r.ID]; t != nil && (len(t.ConversationIDs) > 1 || len(r.Identities) > 1) {
+				chat = t
+			}
 			rs = append(rs, &ranked{
-				res:  &RankedResult{Kind: "person", Score: score("person", h.match, h.field, cl, 0), Reason: reason, Person: r},
+				res:  &RankedResult{Kind: "person", Score: score("person", h.match, h.field, cl, 0), Reason: reason, Person: r, Chat: chat},
 				ts:   r.LastActivityTS,
 				name: r.DisplayName,
 			})
