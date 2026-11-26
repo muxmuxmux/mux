@@ -781,7 +781,7 @@ CREATE TABLE IF NOT EXISTS most_signature_decision (
 `,
 	// v33: the user's discovery visibility override follows the phone identity.
 	`
-CREATE TABLE most_discovery_always_show (
+CREATE TABLE IF NOT EXISTS most_discovery_always_show (
 	number TEXT PRIMARY KEY NOT NULL
 );
 `,
