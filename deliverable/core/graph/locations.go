@@ -116,6 +116,37 @@ type LocationInput struct {
 	// Persons are the people Graph places (graph.md "Who is placed"), by ID.
 	Persons map[int64]*Person
 	people  *people
+	scope   []int64
+}
+
+// scopedPeople adds a person/identity restriction for a single focused location read.
+func (in *LocationInput) scopedPeople(column string, args []any) (string, []any) {
+	if in.scope == nil {
+		return "", args
+	}
+	for _, id := range in.scope {
+		args = append(args, id)
+	}
+	return " AND " + column + " IN (" + placeholders(len(in.scope)) + ")", args
+}
+
+func (in *LocationInput) claimAnchors() []string {
+	if in.scope == nil {
+		return nil
+	}
+	var out []string
+	for _, p := range in.Persons {
+		out = append(out, p.anchors...)
+	}
+	return out
+}
+
+func (in *LocationInput) scopedIdentitySQL() (string, []any) {
+	where, args := in.scopedPeople("pi.person_id", nil)
+	if where == "" {
+		return "", nil
+	}
+	return " AND id IN (SELECT pi.identity_id FROM most_person_identity pi WHERE 1=1" + where + ")", args
 }
 
 // PersonOf is the placed person an identity ("<network>/<native_id>") belongs to, nil for none.
@@ -293,15 +324,17 @@ func clamp01(f float64) float64 {
 
 // placeablePersons are the people Graph places (graph.md "Who is placed"): every person Graph
 // shows, plus GitHub co-contributors and teammates.
-func (g *Graph) placeablePersons(ctx context.Context, hidden map[string]bool) (*LocationInput, error) {
-	ps, err := g.loadPeople(ctx, nil, nil)
+func (g *Graph) placeablePersons(ctx context.Context, hidden map[string]bool, scope ...int64) (*LocationInput, error) {
+	ps, err := g.loadPeople(ctx, scope, nil)
 	if err != nil {
 		return nil, err
 	}
 	gh := map[int64]bool{}
+	in := &LocationInput{Persons: map[int64]*Person{}, people: ps, scope: scope}
+	where, args := in.scopedPeople("pi.person_id", nil)
 	rows, err := g.main.QueryContext(ctx, `SELECT DISTINCT pi.person_id FROM most_person_identity pi
 		JOIN most_identity i ON i.id = pi.identity_id JOIN most_identity_source src ON src.identity_id = i.id
-		WHERE i.network = 'github' AND src.origin = 'directory' AND src.relation IN ('collaborator', 'team')`)
+		WHERE i.network = 'github' AND src.origin = 'directory' AND src.relation IN ('collaborator', 'team')`+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +345,6 @@ func (g *Graph) placeablePersons(ctx context.Context, hidden map[string]bool) (*
 		}
 	}
 	rows.Close()
-	in := &LocationInput{Persons: map[int64]*Person{}, people: ps}
 	for id, p := range ps.byID {
 		if p.self || p.hidden(hidden) {
 			continue
@@ -327,6 +359,10 @@ func (g *Graph) placeablePersons(ctx context.Context, hidden map[string]bool) (*
 // locationCandidates gathers every source's candidates for the input's people, by person, best
 // first by certainty. A candidate of the same key from two reads keeps the higher certainty.
 func (g *Graph) locationCandidates(ctx context.Context, in *LocationInput) map[int64][]LocationCandidate {
+	return g.locationCandidatesWithAddresses(ctx, in, nil)
+}
+
+func (g *Graph) locationCandidatesWithAddresses(ctx context.Context, in *LocationInput, addresses *[]LocationCandidate) map[int64][]LocationCandidate {
 	out := map[int64][]LocationCandidate{}
 	seen := map[string]int{}
 	for _, s := range locationSources {
@@ -344,6 +380,9 @@ func (g *Graph) locationCandidates(ctx context.Context, in *LocationInput) map[i
 			c.Certainty = clamp01(c.Certainty)
 			if c.Key == "" {
 				c.Key = candidateKey(c.Kind, c.Precision, c.Place)
+			}
+			if addresses != nil && c.Kind == LocCard && c.Place.Address != "" {
+				*addresses = append(*addresses, c)
 			}
 			k := fmt.Sprint(c.PersonID) + "\x00" + c.Key
 			if i, ok := seen[k]; ok {
@@ -366,7 +405,7 @@ func (g *Graph) locationCandidates(ctx context.Context, in *LocationInput) map[i
 // The located_in claims of extractors, as candidates.
 func init() {
 	RegisterLocationSource(LocationSource{Kind: LocClaim, Candidates: func(ctx context.Context, g *Graph, in *LocationInput) ([]LocationCandidate, error) {
-		claims, err := g.activeClaims(ctx, []string{PredLocatedIn}, nil)
+		claims, err := g.activeClaims(ctx, []string{PredLocatedIn}, in.claimAnchors())
 		if err != nil {
 			return nil, err
 		}

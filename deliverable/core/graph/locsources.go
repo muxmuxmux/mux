@@ -90,12 +90,21 @@ func placeOfCardClaim(c *claim) (LocationPlace, string, bool) {
 
 // cardCandidates: contact card addresses, exact where the geocoder found them.
 func cardCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]LocationCandidate, error) {
-	claims, err := g.activeClaims(ctx, []string{PredLivesAt}, nil)
+	claims, err := g.activeClaims(ctx, []string{PredLivesAt}, in.claimAnchors())
 	if err != nil {
 		return nil, err
 	}
 	describeEvidence(claims, in.people)
-	exact := g.geocodedPoints(ctx)
+	var keys []string
+	if in.scope != nil {
+		keys = []string{}
+		for _, c := range claims {
+			if address := geocodeQuery(c); address != "" {
+				keys = append(keys, AddressKey(address))
+			}
+		}
+	}
+	exact := g.geocodedPoints(ctx, keys...)
 	today := g.now().In(g.loc())
 	var out []LocationCandidate
 	for _, c := range claims {
@@ -125,7 +134,7 @@ func cardCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locatio
 
 // textCandidates: moves people wrote about (lives_in), while the source that read them is on.
 func textCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]LocationCandidate, error) {
-	claims, err := g.activeClaims(ctx, []string{PredLivesIn}, nil)
+	claims, err := g.activeClaims(ctx, []string{PredLivesIn}, in.claimAnchors())
 	if err != nil {
 		return nil, err
 	}
@@ -216,8 +225,9 @@ func profileCandidate(p *Person, anchor, source, kind, text, evidence string) (L
 
 // githubCandidates: the location on GitHub profiles.
 func githubCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]LocationCandidate, error) {
+	where, args := in.scopedIdentitySQL()
 	rows, err := g.main.QueryContext(ctx, `SELECT native_id, json_extract(extra, '$.github.location') FROM most_identity
-		WHERE network = 'github' AND COALESCE(json_extract(extra, '$.github.location'), '') <> ''`)
+		WHERE network = 'github' AND COALESCE(json_extract(extra, '$.github.location'), '') <> ''`+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -240,8 +250,9 @@ func githubCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locat
 
 // profileCandidates: a location other identities carry (LinkedIn), when a connector or import keeps one.
 func profileCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]LocationCandidate, error) {
+	where, args := in.scopedIdentitySQL()
 	rows, err := g.main.QueryContext(ctx, `SELECT network, native_id, json_extract(extra, '$.location') FROM most_identity
-		WHERE network <> 'github' AND json_valid(extra) AND COALESCE(json_extract(extra, '$.location'), '') <> ''`)
+		WHERE network <> 'github' AND json_valid(extra) AND COALESCE(json_extract(extra, '$.location'), '') <> ''`+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -338,8 +349,9 @@ func PhonePlaces(number string) []LocationCandidate {
 
 // phoneCandidates: every placed person's phone numbers.
 func phoneCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]LocationCandidate, error) {
+	where, args := in.scopedPeople("pi.person_id", nil)
 	rows, err := g.main.QueryContext(ctx, `SELECT DISTINCT pi.person_id, k.value FROM most_identity_key k
-		JOIN most_person_identity pi ON pi.identity_id = k.identity_id WHERE k.type = 'phone'`)
+		JOIN most_person_identity pi ON pi.identity_id = k.identity_id WHERE k.type = 'phone'`+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -382,9 +394,10 @@ func geoURI(s string) (float64, float64, bool) {
 // sharedCandidates: live and static locations people sent, by city.
 func sharedCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]LocationCandidate, error) {
 	since := g.now().AddDate(-sharedYears, 0, 0).UnixMilli()
+	where, args := in.scopedPeople("pi.person_id", []any{since})
 	rows, err := g.main.QueryContext(ctx, `SELECT pi.person_id, it.ts, it.payload FROM most_item it
 		JOIN most_person_identity pi ON pi.identity_id = it.sender_identity_id
-		WHERE it.from_me = 0 AND it.ts >= ? AND it.relation_type = '' AND it.payload LIKE '%m.location%'`, since)
+		WHERE it.from_me = 0 AND it.ts >= ? AND it.relation_type = '' AND it.payload LIKE '%m.location%'`+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -444,10 +457,11 @@ func sharedCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]Locat
 
 // calendarCandidates: phone calendar events with a location the person attended with the user.
 func calendarCandidates(ctx context.Context, g *Graph, in *LocationInput) ([]LocationCandidate, error) {
+	where, args := in.scopedPeople("pi.person_id", nil)
 	rows, err := g.main.QueryContext(ctx, `SELECT DISTINCT it.id, it.payload, pi.person_id FROM most_item it
 		JOIN most_item_identity ii ON ii.item_id = it.id JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
 		WHERE it.kind = 'event' AND it.relation_type = '' AND ii.role IN ('host', 'attendee')
-			AND COALESCE(json_extract(it.payload, '$.location'), '') <> ''`)
+			AND COALESCE(json_extract(it.payload, '$.location'), '') <> ''`+where, args...)
 	if err != nil {
 		return nil, err
 	}
