@@ -287,7 +287,8 @@ fun GroupScreen(
                                 network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource)
                         } else if (item.kind == "email") {
                             EmailBubble(api, item, reveal, images = emailImages,
-                                onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource)
+                                onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource,
+                                onMarkedUnread = opener::apply)
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
                         } else if (item.kind == "call") {
