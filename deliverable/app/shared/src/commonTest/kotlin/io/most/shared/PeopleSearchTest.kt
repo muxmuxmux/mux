@@ -33,7 +33,7 @@ class PeopleSearchTest {
         assertEquals("file", r.results[1].type)
         assertEquals(12L, r.results[1].message?.ref)
         assertEquals("Nadja Bell", r.results[1].conversationTitle)
-        assertEquals(listOf("media", "file", "audio", "location", "link", "event", "call"), SearchContentTypes.map { it.first })
+        assertEquals(listOf("photo", "video", "file", "audio", "location", "link", "event", "call"), SearchContentTypes.map { it.first })
     }
 
     @Test
