@@ -11,6 +11,7 @@ import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebResourceRequest
 import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -82,6 +83,13 @@ class TakeoutBrowserActivity : ComponentActivity() {
     private var setupTask = 0
     private var setupTries = 0
     private var setupWaits = 0
+    private var setupSubmitted = false
+    private val browser = ExportBrowserPolicy(
+        setOf("accounts.google.com", "takeout.google.com", "takeout-download.usercontent.google.com", "usercontent.google.com"),
+        "takeout.google.com",
+        Regex("(?:/|/(?:u/\\d+/)?settings/takeout/?|/u/\\d+/?)"),
+        "Google Account:",
+    )
 
     private val poll = object : Runnable {
         override fun run() {
@@ -94,7 +102,7 @@ class TakeoutBrowserActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        links = intent.getStringArrayListExtra(EXTRA_LINKS).orEmpty().filter { Uri.parse(it).host == "takeout.google.com" }
+        links = intent.getStringArrayListExtra(EXTRA_LINKS).orEmpty().filter { browser.allows(it) && Uri.parse(it).host == "takeout.google.com" }
         exportId = intent.getStringExtra(EXTRA_EXPORT).orEmpty()
         if (links.isEmpty()) {
             finish()
@@ -110,6 +118,8 @@ class TakeoutBrowserActivity : ComponentActivity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) = onPage(view, url)
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                request.isForMainFrame && !browser.allows(request.url.toString())
         }
         web.setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength -> onDownload(url, userAgent, contentDisposition, mimeType, contentLength) }
 
@@ -156,6 +166,7 @@ class TakeoutBrowserActivity : ComponentActivity() {
     }
 
     private fun onPage(view: WebView, url: String) {
+        if (!browser.allows(url)) return
         val uri = Uri.parse(url)
         val host = uri.host.orEmpty()
         if (url.contains("disallowed_useragent")) {
@@ -221,10 +232,9 @@ class TakeoutBrowserActivity : ComponentActivity() {
     /** The account the page is signed in with, for the panel only (never logged). */
     private fun readAccount(view: WebView) {
         val user = authUser(view.url)
-        view.evaluateJavascript(
-            "(function(){try{var a=document.querySelector('[aria-label*=\"@\"]');return a?a.getAttribute('aria-label'):'';}catch(e){return '';}})()"
-        ) { raw ->
-            val label = raw?.trim('"')?.replace("\\n", " ")?.takeIf { it.isNotBlank() && it != "null" }
+        view.evaluateJavascript(ExportBrowser.accountScript(browser)) { raw ->
+            val label = runCatching { (kotlinx.serialization.json.Json.parseToJsonElement(raw) as? JsonPrimitive)?.content }
+                .getOrNull()?.takeIf { it.isNotBlank() && it != "null" }
             val shown = label ?: if (user != null) "Google account #${user + 1} signed in here" else ""
             state.update { it.copy(account = shown) }
             if (state.setup) state.setupInput = state.setupInput.copy(account = shown)
@@ -242,28 +252,13 @@ class TakeoutBrowserActivity : ComponentActivity() {
 
     // ---- Setup's automation (google-photos.md "Setup") ----
 
-    /** The page's accessible controls and text, for [planSetup]; the controls are kept for the click. */
-    private val SNAPSHOT_JS = """(function(){try{
-var sel='button,a[href],input[type=checkbox],input[type=radio],select,[role=button],[role=checkbox],[role=radio],[role=option],[role=combobox],[role=listbox],[role=menuitemradio],[role=link]';
-var els=Array.from(document.querySelectorAll(sel)).filter(function(e){var r=e.getBoundingClientRect();return r.width>0&&r.height>0;});
-window.__mostCtl=els;
-function name(e){var l=e.getAttribute('aria-label');if(l)return l;var by=e.getAttribute('aria-labelledby');
-if(by){var t=by.split(' ').map(function(id){var x=document.getElementById(id);return x?x.innerText:'';}).join(' ');if(t.trim())return t;}
-if(e.id){var lab=document.querySelector('label[for="'+e.id+'"]');if(lab)return lab.innerText;}
-var p=e.closest('label');if(p)return p.innerText;return e.innerText||e.value||'';}
-function role(e){var r=e.getAttribute('role');if(r)return r;var t=e.tagName.toLowerCase();if(t=='a')return 'link';if(t=='select')return 'select';if(t=='input')return e.type;return t;}
-function state(e){var a=e.getAttribute('aria-checked')||e.getAttribute('aria-selected');if(a==='true')return true;if(a==='false')return false;
-if(e.type=='checkbox'||e.type=='radio')return e.checked;return null;}
-return JSON.stringify({url:location.href,text:(document.body?document.body.innerText:'').slice(0,20000),controls:els.map(function(e,i){
-var n=(name(e)||'');if(role(e)=='combobox'&&e.innerText&&n.indexOf(e.innerText)<0)n=n+' '+e.innerText;
-return {i:i,role:role(e),label:n.replace(/\s+/g,' ').trim().slice(0,160),checked:state(e),disabled:e.disabled===true||e.getAttribute('aria-disabled')==='true'};})});
-}catch(x){return '{}';}})()"""
-
-    private fun clickJs(i: Int) =
-        "(function(){var e=(window.__mostCtl||[])[$i];if(!e)return false;e.scrollIntoView({block:'center'});e.click();return true;})()"
-
     /** Confirm account in Setup: most fills in the page from here. */
     private fun startSetup() {
+        if (emailOf(state.input.account).isBlank()) {
+            state.setupInput = state.setupInput.copy(phase = SetupPhase.Stuck, current = SetupTask.DeselectAll,
+                stuckReason = "The signed-in account couldn't be verified. Continue manually in Google Takeout.")
+            return
+        }
         state.setupInput = state.setupInput.copy(phase = SetupPhase.Automating, current = SetupTask.values()[0])
         setupTask = 0
         setupTries = 0
@@ -282,17 +277,34 @@ return {i:i,role:role(e),label:n.replace(/\s+/g,' ').trim().slice(0,160),checked
         if (isFinishing || isDestroyed || state.setupInput.phase != SetupPhase.Automating) return
         val tasks = SetupTask.values()
         val task = tasks[setupTask]
-        web.evaluateJavascript(SNAPSHOT_JS) { raw ->
+        web.evaluateJavascript(ExportBrowser.snapshotScript(browser)) { raw ->
             if (state.setupInput.phase != SetupPhase.Automating) return@evaluateJavascript
             val text = runCatching { (kotlinx.serialization.json.Json.parseToJsonElement(raw) as? JsonPrimitive)?.content }.getOrNull()
             val page = text?.let { runCatching { MostJson.decodeFromString(PageSnapshot.serializer(), it) }.getOrNull() } ?: PageSnapshot()
-            when (val move = planSetup(task, page, setupTries)) {
+            val account = emailOf(state.input.account)
+            val valid = browser.acceptsSetup(page.url) && account.isNotBlank() && account.equals(emailOf(page.account), ignoreCase = true)
+            val move = when {
+                !valid -> SetupMove.Stuck(task, "The signed-in Takeout page couldn't be verified")
+                task == SetupTask.Create && setupSubmitted && planSetup(task, page, setupTries) !is SetupMove.Done ->
+                    SetupMove.Stuck(task, "The export request hasn't been confirmed")
+                else -> planSetup(task, page, setupTries)
+            }
+            when (move) {
                 is SetupMove.Click -> {
                     setupTries++
                     setupWaits = 0
                     state.setupInput = state.setupInput.copy(current = task)
-                    web.evaluateJavascript(clickJs(move.control), null)
-                    main.postDelayed(::setupStep, 1500)
+                    val control = page.controls.singleOrNull { it.i == move.control }
+                    if (control == null) {
+                        state.setupInput = state.setupInput.copy(phase = SetupPhase.Stuck, stuckReason = "The control changed")
+                        return@evaluateJavascript
+                    }
+                    if (task == SetupTask.Create) setupSubmitted = true
+                    web.evaluateJavascript(ExportBrowser.clickScript(browser, page, control)) click@{ clicked ->
+                        if (state.setupInput.phase != SetupPhase.Automating) return@click
+                        if (clicked == "true") main.postDelayed(::setupStep, 1500)
+                        else state.setupInput = state.setupInput.copy(phase = SetupPhase.Stuck, stuckReason = "The control changed before it could be confirmed")
+                    }
                 }
                 is SetupMove.Done -> {
                     setupTries = 0
@@ -344,7 +356,7 @@ return {i:i,role:role(e),label:n.replace(/\s+/g,' ').trim().slice(0,160),checked
      * download waits; only then are the browser's cookies handed to the core.
      */
     private fun onDownload(url: String, userAgent: String, contentDisposition: String?, mimeType: String?, length: Long) {
-        if (state.setup) return
+        if (state.setup || !browser.allows(url) || Uri.parse(url).host == "accounts.google.com") return
         val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
         val index = current?.first ?: partIndex(url, name)
         if (index in state.input.handed) return

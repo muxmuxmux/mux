@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -111,7 +112,8 @@ func newParallelEnv(t *testing.T, parts int) (*Core, *parallelTakeout, string) {
 	}
 	srv := httptest.NewTLSServer(f)
 	t.Cleanup(srv.Close)
-	gphotosTestTransport = srv.Client().Transport
+	target, _ := url.Parse(srv.URL)
+	gphotosTestTransport = googleTransport{base: srv.Client().Transport, target: target}
 	t.Cleanup(func() { gphotosTestTransport = nil })
 	c, err := New(Config{DataDir: t.TempDir(), LogLevel: "warn", Networks: []string{"whatsapp"},
 		SecretsKey: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{5}, 32))})
@@ -120,7 +122,7 @@ func newParallelEnv(t *testing.T, parts int) (*Core, *parallelTakeout, string) {
 	}
 	t.Cleanup(c.Shutdown)
 	c.gphotos.backoff = []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}
-	return c, f, srv.URL
+	return c, f, fakeDownloadOrigin
 }
 
 // fakeZipOf is part i of an export: the same photos in every part, which the index reads once.

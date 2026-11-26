@@ -36,8 +36,32 @@ verify a step, the WebView switches to manual guidance. For Meta, the import can
 account session if accepted by the provider. An import keeps its encrypted sign-in until its
 schedule ends, with **Sign out** available. The default schedule is every three months.
 
-The shared guided flow is planned after the file import repair. Google Photos Takeout is its first
-integration, followed by Facebook, Instagram and LinkedIn. Those recipes may retain message counts
+Google Photos Takeout uses the shared guided flow first. Facebook, Instagram and LinkedIn
+continue to use their existing supported import entry points until their guided recipes are verified. Those recipes may retain message counts
 and first and last message dates without bodies, the user's employers and schools for shared
 history, and a count of followers they do not follow back. See the
 [network catalogue](plan/networks-catalogue.md) for export potential when adding a network.
+
+
+### Provider templates
+
+A provider supplies the visible form checks, its signed-in account and ready-email evidence, the
+HTTPS destinations for its archive and redirects, and the archive entries its parser needs.
+Setup clicks only an unambiguous control on the expected signed-in page. The browser rechecks the
+control immediately before acting, confirms the effect from the next page snapshot and submits
+the export request at most once. Missing or changed evidence leaves the web form open for manual
+completion.
+
+A ready email can start a background download only when the receiving mail provider authenticates
+the sender and the destination matches the account confirmed in the import browser. When the provider uses
+a numbered account selector, the selector must also agree. A legacy
+email with no authentication metadata can still be opened manually. Secrets and signed
+download URLs are kept in the existing encrypted secret store. Background requests use the
+provider's allowed HTTPS hosts, including when following redirects. A sign-in challenge waits
+for the user to sign in again.
+
+The ready email and provider archive ID correlate the work. Repeated lookups cannot duplicate the
+same part. The durable per-part queue and archive checkpoints let interrupted imports resume
+after restart. Limited retries cover transient request failures. Precision ZIP reading uses
+validated central-directory ranges for the entries the parser selects. Providers that permit
+streaming can fall back to it when a ZIP range response is unusable or the archive is a TGZ.

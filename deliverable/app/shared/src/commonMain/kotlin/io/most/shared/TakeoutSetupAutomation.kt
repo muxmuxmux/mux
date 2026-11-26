@@ -25,7 +25,7 @@ data class PageControl(
 
 /** What the snapshot script reports: the controls, and the page's visible text. */
 @Serializable
-data class PageSnapshot(val controls: List<PageControl> = emptyList(), val text: String = "", val url: String = "")
+data class PageSnapshot(val controls: List<PageControl> = emptyList(), val text: String = "", val url: String = "", val account: String = "")
 
 /** Setup's tasks on the page, in order. */
 enum class SetupTask(val title: String) {
@@ -53,7 +53,7 @@ sealed class SetupMove {
 private fun PageControl.named(vararg words: String): Boolean = words.all { label.contains(it, ignoreCase = true) }
 
 private fun PageSnapshot.find(role: Set<String>, vararg words: String): PageControl? =
-    controls.firstOrNull { it.role in role && !it.disabled && it.named(*words) }
+    controls.singleOrNull { it.role in role && !it.disabled && it.named(*words) }
 
 private val clickable = setOf("button", "link")
 private val choice = setOf("radio", "option", "checkbox", "menuitemradio")
@@ -76,7 +76,7 @@ fun planSetup(task: SetupTask, page: PageSnapshot, tries: Int = 0): SetupMove {
     val products = page.controls.filter { it.role in product && it.checked != null }
     return when (task) {
         SetupTask.DeselectAll -> {
-            val photos = products.firstOrNull { it.isPhotos() }
+            val photos = products.singleOrNull { it.isPhotos() }
             when {
                 products.size < 2 || photos == null -> SetupMove.Stuck(task, "The list of Google products wasn't found")
                 products.none { it.checked == true } -> SetupMove.Done(task)
@@ -84,7 +84,7 @@ fun planSetup(task: SetupTask, page: PageSnapshot, tries: Int = 0): SetupMove {
             }
         }
         SetupTask.SelectPhotos -> {
-            val photos = products.firstOrNull { it.isPhotos() }
+            val photos = products.singleOrNull { it.isPhotos() }
             when {
                 photos == null -> SetupMove.Stuck(task, "Google Photos wasn't found in the list")
                 products.any { it.checked == true && !it.isPhotos() } -> SetupMove.Stuck(task, "Other products are still selected")
@@ -97,10 +97,10 @@ fun planSetup(task: SetupTask, page: PageSnapshot, tries: Int = 0): SetupMove {
             if (page.find(clickable, "Create export") != null || page.find(choice + setOf("combobox"), "every") != null) SetupMove.Done(task)
             else stuckOr(page.find(clickable, "Next step"), "“Next step” wasn't found")
         SetupTask.Destination -> {
-            val email = page.controls.firstOrNull { it.named("Send download link via email") }
+            val email = page.controls.singleOrNull { !it.disabled && it.named("Send download link via email") }
             when {
                 email == null -> SetupMove.Stuck(task, "The destination “Send download link via email” wasn't found")
-                email.checked != false -> SetupMove.Done(task)
+                email.checked == true || email.role == "combobox" && email.checked == null -> SetupMove.Done(task)
                 else -> stuckOr(email, "")
             }
         }
@@ -126,10 +126,16 @@ fun planSetup(task: SetupTask, page: PageSnapshot, tries: Int = 0): SetupMove {
         SetupTask.FileType -> pickFromList(task, page, tries, field = "File type", value = ".zip")
         SetupTask.FileSize -> pickFromList(task, page, tries, field = "size", value = "50 GB")
         SetupTask.Create ->
-            if (page.find(clickable, "Create export") == null &&
+            if (tries > 0 && page.find(clickable, "Create export") == null &&
                 listOf("Export progress", "export is being created", "Cancel export", "We're creating").any { page.text.contains(it, ignoreCase = true) }
             ) SetupMove.Done(task)
-            else stuckOr(page.find(clickable, "Create export"), "“Create export” wasn't found")
+            else if (tries > 0) SetupMove.Stuck(task, "The export request hasn't been confirmed")
+            else {
+                val settings = listOf(SetupTask.Destination, SetupTask.Frequency, SetupTask.Incremental, SetupTask.FileType, SetupTask.FileSize)
+                val create = page.controls.singleOrNull { it.role == "button" && !it.disabled && it.label.equals("Create export", ignoreCase = true) }
+                if (settings.any { planSetup(it, page) !is SetupMove.Done }) SetupMove.Stuck(task, "The export settings changed before submission")
+                else stuckOr(create, "“Create export” wasn't found")
+            }
     }
 }
 

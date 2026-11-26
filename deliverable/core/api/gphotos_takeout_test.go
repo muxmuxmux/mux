@@ -10,6 +10,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -26,10 +27,11 @@ import (
 // needs a cookie and serves byte ranges, with the encrypted secret store. All data is fictional.
 
 const (
-	fakeCookie   = "SID=fake-session-cookie"
-	fakeExport   = "fake-export"
-	fakePartName = "takeout-20261124T000000Z-001.zip"
-	fakePhotos   = 700
+	fakeCookie         = "SID=fake-session-cookie"
+	fakeExport         = "fake-export"
+	fakePartName       = "takeout-20261124T000000Z-001.zip"
+	fakePhotos         = 700
+	fakeDownloadOrigin = "https://takeout-download.usercontent.google.com"
 )
 
 // fakeZip is a streamed Takeout zip of fakePhotos photos, each a media entry and its sidecar.
@@ -127,7 +129,8 @@ func newTakeoutEnv(t *testing.T) *takeoutEnv {
 	e.srv = httptest.NewTLSServer(e.fake)
 	t.Cleanup(e.srv.Close)
 	e.clock.Store(time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC).UnixMilli())
-	gphotosTestTransport = e.srv.Client().Transport
+	target, _ := url.Parse(e.srv.URL)
+	gphotosTestTransport = googleTransport{base: e.srv.Client().Transport, target: target}
 	t.Cleanup(func() { gphotosTestTransport = nil })
 	return e
 }
@@ -156,9 +159,9 @@ func (e *takeoutEnv) call(c *Core, req string) map[string]any {
 func (e *takeoutEnv) handOver(c *Core) {
 	e.t.Helper()
 	req, _ := json.Marshal(map[string]any{"method": "gphotos.download", "params": map[string]any{
-		"url": e.srv.URL + "/final/0", "source_url": e.srv.URL + "/takeout/download?j=" + fakeExport + "&i=0",
+		"url": fakeDownloadOrigin + "/final/0", "source_url": fakeDownloadOrigin + "/takeout/download?j=" + fakeExport + "&i=0",
 		"name": fakePartName, "size": len(e.fake.data), "export_id": fakeExport, "index": 0, "authuser": 1,
-		"user_agent": "Mozilla/5.0 (Linux; Android 16) fake", "cookies": map[string]string{e.srv.URL: fakeCookie}}})
+		"user_agent": "Mozilla/5.0 (Linux; Android 16) fake", "cookies": map[string]string{fakeDownloadOrigin: fakeCookie}}})
 	if res := e.call(c, string(req)); res["queued"] != true {
 		e.t.Fatalf("download: %v", res)
 	}
@@ -250,7 +253,7 @@ func assertNoSecretsInDB(t *testing.T, c *Core, host string) {
 // the cookies are only ever in the secret store and are deleted when the queue finishes.
 func TestTakeoutResumesAfterRestart(t *testing.T) {
 	e := newTakeoutEnv(t)
-	host := strings.TrimPrefix(e.srv.URL, "https://")
+	host := strings.TrimPrefix(fakeDownloadOrigin, "https://")
 	c1 := e.core()
 	e.handOver(c1)
 	if !hasSecret(c1) {

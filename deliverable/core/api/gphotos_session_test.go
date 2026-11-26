@@ -142,6 +142,7 @@ func (e *sessionEnv) addExportEmail(c *Core) {
 	conv, _ := res.LastInsertId()
 	payload, _ := json.Marshal(map[string]any{"message_id": "<fake@google.com>", "subject": "Your Google data is ready to download",
 		"from": map[string]string{"addr": "noreply@google.com", "name": "Google"},
+		"auth": map[string]string{"server": "mx.google.com", "dmarc": "pass", "domain": "google.com"},
 		"text": "You can download your files until December 1, 2026.\nManage Google Takeout request\n" +
 			"(https://accounts.google.com/AccountChooser?continue=https://takeout.google.com/manage/archive/" + fakeArchive + ")\n"})
 	if _, err = c.Store.DB.Exec(`INSERT INTO most_item (account_id, conversation_id, kind, native_id, ts, summary, payload)
@@ -271,7 +272,8 @@ func TestAutoStartResumesAfterSignIn(t *testing.T) {
 		e.call(c, "gphotos.download", map[string]any{
 			"url": fmt.Sprintf("https://takeout.google.com/takeout/download?j=fake-job&i=%d", i), "export_id": fakeArchive, "index": i,
 			"name": fmt.Sprintf("takeout-20261124T000000Z-%03d.zip", i+1), "authuser": 0, "account": "alice@example.com",
-			"user_agent": "Mozilla/5.0 (Linux; Android 16) fake", "cookies": map[string]string{"https://takeout.google.com": "SID=new"}})
+			"user_agent": "Mozilla/5.0 (Linux; Android 16) fake",
+			"cookies":    map[string]string{"https://takeout.google.com": "SID=new"}})
 	}
 	if s := c.gphotosSession(); s == nil || s.Cookies["https://takeout.google.com"] != "SID=new" {
 		t.Fatalf("the session was not replaced: %+v", s)

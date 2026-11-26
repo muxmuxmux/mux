@@ -2,12 +2,9 @@ package gphotos
 
 import (
 	"bytes"
-	"compress/flate"
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"hash/crc32"
 	"io"
 	"mime"
 	"net/http"
@@ -17,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"most/core/sources/exports"
 )
 
 // Reading only a .zip part's sidecars with HTTP Range requests (google-photos.md "Only the
@@ -26,39 +25,15 @@ import (
 // instead.
 
 const (
-	// rangeGap merges two sidecars into one request when less than this lies between them.
-	rangeGap = 64 << 10
-	// rangeGroupMax caps one merged request.
-	rangeGroupMax = 4 << 20
-	// rangeWorkers is how many requests run at once.
 	rangeWorkers = 3
-	// rangeWindow is how many merged requests may be fetched ahead of the reader.
-	rangeWindow = 8
-	// maxCentral caps the central directory read into memory.
-	maxCentral = 128 << 20
-	// localSlack covers a local header's extra field, which the central directory does not give.
-	localSlack      = 256
-	sigZip64Locator = 0x07064b50
+	rangeWindow  = 8
 )
 
-// errNoRanges is a part that cannot be read by ranges: it is streamed instead.
-var errNoRanges = errors.New("ranges unsupported")
+var errNoRanges = exports.ErrNoRanges
 
-// zipEntry is one central directory record.
-type zipEntry struct {
-	name   string
-	flags  uint16
-	method uint16
-	crc    uint32
-	csize  int64
-	usize  int64
-	off    int64
+func wantedSidecar(e exports.ZipEntry) bool {
+	return !e.Directory() && IsJSON(e.Name) && e.Size <= maxSidecar
 }
-
-func (e zipEntry) dir() bool { return strings.HasSuffix(e.name, "/") }
-
-// wanted is a sidecar to fetch: a JSON entry small enough to be one.
-func (e zipEntry) wanted() bool { return !e.dir() && IsJSON(e.name) && e.usize <= maxSidecar }
 
 // rangeClient fetches byte ranges of one part with the browser's cookies and user agent.
 type rangeClient struct {
@@ -86,13 +61,13 @@ func (rc *rangeClient) get(ctx context.Context, off, n int64) ([]byte, int64, er
 			attempt--
 			continue
 		}
-		if err == nil || ctx.Err() != nil || errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired) || errors.Is(err, errNoRanges) {
+		if err == nil || ctx.Err() != nil || errors.Is(err, ErrSignIn) || errors.Is(err, ErrExpired) || errors.Is(err, errNoRanges) || errors.Is(err, exports.ErrUntrustedURL) {
 			if ctx.Err() != nil {
 				err = ctx.Err()
 			}
 			return data, total, err
 		}
-		if attempt >= len(rc.backoff) || !sleep(ctx, rc.backoff[attempt]) {
+		if !exports.WaitRetry(ctx, rc.backoff, attempt) {
 			if ctx.Err() != nil {
 				err = ctx.Err()
 			}
@@ -155,7 +130,7 @@ func (rc *rangeClient) getOnce(ctx context.Context, off, n int64) ([]byte, int64
 		// A 200 would send the whole part: it is closed unread and the part is streamed instead.
 		return nil, 0, errNoRanges
 	}
-	first, last, total, ok := contentRange(resp.Header.Get("Content-Range"))
+	first, last, total, ok := exports.ContentRange(resp.Header.Get("Content-Range"))
 	if !ok || first != off || last != off+n-1 || total <= 0 {
 		return nil, 0, errNoRanges
 	}
@@ -192,216 +167,6 @@ func (rc *rangeClient) useSourceLink() bool {
 		rc.switched()
 	}
 	return true
-}
-
-// contentRange parses "bytes first-last/total".
-func contentRange(h string) (first, last, total int64, ok bool) {
-	rest, found := strings.CutPrefix(h, "bytes ")
-	if !found {
-		return 0, 0, 0, false
-	}
-	span, size, found := strings.Cut(rest, "/")
-	if !found {
-		return 0, 0, 0, false
-	}
-	a, b, found := strings.Cut(span, "-")
-	if !found {
-		return 0, 0, 0, false
-	}
-	var err1, err2, err3 error
-	first, err1 = strconv.ParseInt(a, 10, 64)
-	last, err2 = strconv.ParseInt(b, 10, 64)
-	total, err3 = strconv.ParseInt(size, 10, 64)
-	return first, last, total, err1 == nil && err2 == nil && err3 == nil
-}
-
-// readCentral reads a zip's central directory by ranges: the end record at the tail, the ZIP64
-// end record when the part needs one (parts over 4 GB do), then the directory itself.
-func readCentral(ctx context.Context, rc *rangeClient, size int64) ([]zipEntry, error) {
-	tailLen := min(size, 22+65535+20)
-	tail, _, err := rc.get(ctx, size-tailLen, tailLen)
-	if err != nil {
-		return nil, err
-	}
-	end := -1
-	for i := len(tail) - 22; i >= 0; i-- {
-		if binary.LittleEndian.Uint32(tail[i:]) == sigEnd && i+22+int(binary.LittleEndian.Uint16(tail[i+20:])) == len(tail) {
-			end = i
-			break
-		}
-	}
-	if end < 0 {
-		return nil, fmt.Errorf("%w: no end record", errNoRanges)
-	}
-	rec := tail[end:]
-	if binary.LittleEndian.Uint16(rec[4:]) != 0 || binary.LittleEndian.Uint16(rec[6:]) != 0 {
-		return nil, fmt.Errorf("%w: a multi-disk zip", errNoRanges)
-	}
-	count := int64(binary.LittleEndian.Uint16(rec[10:]))
-	cdSize := int64(binary.LittleEndian.Uint32(rec[12:]))
-	cdOff := int64(binary.LittleEndian.Uint32(rec[16:]))
-	if loc := end - 20; loc >= 0 && binary.LittleEndian.Uint32(tail[loc:]) == sigZip64Locator {
-		at := int64(binary.LittleEndian.Uint64(tail[loc+8:]))
-		if at < 0 || at+56 > size {
-			return nil, fmt.Errorf("%w: a bad ZIP64 locator", errNoRanges)
-		}
-		var r64 []byte
-		if base := size - tailLen; at >= base && at+56 <= size {
-			r64 = tail[at-base : at-base+56]
-		} else if r64, _, err = rc.get(ctx, at, 56); err != nil {
-			return nil, err
-		}
-		if binary.LittleEndian.Uint32(r64) != sigZip64End {
-			return nil, fmt.Errorf("%w: a bad ZIP64 end record", errNoRanges)
-		}
-		count = int64(binary.LittleEndian.Uint64(r64[32:]))
-		cdSize = int64(binary.LittleEndian.Uint64(r64[40:]))
-		cdOff = int64(binary.LittleEndian.Uint64(r64[48:]))
-	}
-	if cdOff < 0 || cdSize <= 0 || cdOff+cdSize > size || cdSize > maxCentral || count <= 0 || count > cdSize/46 {
-		return nil, fmt.Errorf("%w: an unexpected central directory", errNoRanges)
-	}
-	cd, _, err := rc.get(ctx, cdOff, cdSize)
-	if err != nil {
-		return nil, err
-	}
-	entries, err := parseCentral(cd, count)
-	if err != nil {
-		return nil, err
-	}
-	for _, e := range entries {
-		if e.off < 0 || e.off >= cdOff {
-			return nil, fmt.Errorf("%w: an entry outside the part", errNoRanges)
-		}
-	}
-	return entries, nil
-}
-
-// parseCentral reads count central directory records, with their ZIP64 sizes and offsets.
-func parseCentral(cd []byte, count int64) ([]zipEntry, error) {
-	out := make([]zipEntry, 0, count)
-	for i := int64(0); i < count; i++ {
-		if len(cd) < 46 || binary.LittleEndian.Uint32(cd) != sigCentral {
-			return nil, fmt.Errorf("%w: a bad central record", errNoRanges)
-		}
-		nameLen := int(binary.LittleEndian.Uint16(cd[28:]))
-		extraLen := int(binary.LittleEndian.Uint16(cd[30:]))
-		commentLen := int(binary.LittleEndian.Uint16(cd[32:]))
-		if len(cd) < 46+nameLen+extraLen+commentLen {
-			return nil, fmt.Errorf("%w: a short central record", errNoRanges)
-		}
-		e := zipEntry{
-			name:   string(cd[46 : 46+nameLen]),
-			flags:  binary.LittleEndian.Uint16(cd[8:]),
-			method: binary.LittleEndian.Uint16(cd[10:]),
-			crc:    binary.LittleEndian.Uint32(cd[16:]),
-			csize:  int64(binary.LittleEndian.Uint32(cd[20:])),
-			usize:  int64(binary.LittleEndian.Uint32(cd[24:])),
-			off:    int64(binary.LittleEndian.Uint32(cd[42:])),
-		}
-		if e.csize == 0xffffffff || e.usize == 0xffffffff || e.off == 0xffffffff {
-			if !zip64Central(cd[46+nameLen:46+nameLen+extraLen], &e) {
-				return nil, fmt.Errorf("%w: a missing ZIP64 field", errNoRanges)
-			}
-		}
-		out = append(out, e)
-		cd = cd[46+nameLen+extraLen+commentLen:]
-	}
-	return out, nil
-}
-
-// zip64Central fills a record's 0xffffffff fields from its ZIP64 extra field, in the order the
-// format gives them: uncompressed size, compressed size, offset.
-func zip64Central(extra []byte, e *zipEntry) bool {
-	for len(extra) >= 4 {
-		id := binary.LittleEndian.Uint16(extra)
-		n := int(binary.LittleEndian.Uint16(extra[2:]))
-		extra = extra[4:]
-		if n > len(extra) {
-			return false
-		}
-		if id != 0x0001 {
-			extra = extra[n:]
-			continue
-		}
-		f := extra[:n]
-		for _, v := range []*int64{&e.usize, &e.csize, &e.off} {
-			if *v != 0xffffffff {
-				continue
-			}
-			if len(f) < 8 {
-				return false
-			}
-			*v, f = int64(binary.LittleEndian.Uint64(f)), f[8:]
-		}
-		return true
-	}
-	return false
-}
-
-// rangeGroup is one request covering one or more nearby sidecars.
-type rangeGroup struct{ start, end int64 }
-
-// planRanges merges the sidecars' spans into requests: two sidecars less than rangeGap apart share
-// one, up to rangeGroupMax. entries are in offset order; each span ends at the next entry's start
-// or covers the header, a slack for its extra field and the data.
-func planRanges(entries []zipEntry, from, size int64) (groups []rangeGroup, groupOf map[int]int) {
-	groupOf = map[int]int{}
-	for i, e := range entries {
-		if !e.wanted() || e.off < from {
-			continue
-		}
-		end := e.off + 30 + int64(len(e.name)) + localSlack + e.csize
-		if i+1 < len(entries) && entries[i+1].off > e.off {
-			end = min(end, entries[i+1].off)
-		}
-		end = min(end, size)
-		if n := len(groups); n > 0 && e.off-groups[n-1].end < rangeGap && end-groups[n-1].start <= rangeGroupMax {
-			groups[n-1].end = max(groups[n-1].end, end)
-		} else {
-			groups = append(groups, rangeGroup{e.off, end})
-		}
-		groupOf[i] = len(groups) - 1
-	}
-	return groups, groupOf
-}
-
-// sidecarData reads one entry's bytes out of its group's, fetching the rest when its local extra
-// field was longer than planned, and inflates and checks them.
-func sidecarData(ctx context.Context, rc *rangeClient, e zipEntry, g rangeGroup, buf []byte) ([]byte, error) {
-	at := e.off - g.start
-	if at < 0 || at+30 > int64(len(buf)) || binary.LittleEndian.Uint32(buf[at:]) != sigLocal {
-		return nil, fmt.Errorf("%w: a bad local header", errNoRanges)
-	}
-	head := 30 + int64(binary.LittleEndian.Uint16(buf[at+26:])) + int64(binary.LittleEndian.Uint16(buf[at+28:]))
-	var raw []byte
-	if at+head+e.csize <= int64(len(buf)) {
-		raw = buf[at+head : at+head+e.csize]
-	} else {
-		var err error
-		if raw, _, err = rc.get(ctx, e.off+head, e.csize); err != nil {
-			return nil, err
-		}
-	}
-	var data []byte
-	switch e.method {
-	case 0:
-		data = raw
-	case 8:
-		fr := flate.NewReader(bytes.NewReader(raw))
-		var err error
-		data, err = io.ReadAll(io.LimitReader(fr, maxSidecar+1))
-		fr.Close()
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", errNoRanges, err)
-		}
-	default:
-		return nil, fmt.Errorf("%w: method %d", errNoRanges, e.method)
-	}
-	if crc32.ChecksumIEEE(data) != e.crc {
-		return nil, fmt.Errorf("%w: a sidecar's checksum differs", errNoRanges)
-	}
-	return data, nil
 }
 
 // readByRanges reads a zip part's sidecars by Range, from the entry at start on. handled is false
@@ -453,7 +218,7 @@ func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part,
 			p.Size = size
 		}
 	}
-	entries, err := readCentral(ctx, rc, size)
+	entries, err := exports.ReadZipDirectory(ctx, rc.get, size)
 	switch {
 	case ctx.Err() != nil:
 		return nil, true, ctx.Err()
@@ -465,17 +230,17 @@ func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part,
 		return nil, true, err
 	}
 	for _, e := range entries {
-		if e.wanted() && (e.flags&1 != 0 || (e.method != 0 && e.method != 8)) {
+		if wantedSidecar(e) && (e.Flags&1 != 0 || (e.Method != 0 && e.Method != 8)) {
 			return fallback("encrypted_or_method", nil)
 		}
 	}
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].off < entries[j].off })
-	groups, groupOf := planRanges(entries, start, size)
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Offset < entries[j].Offset })
+	groups, groupOf := exports.PlanZipRanges(entries, start, size, wantedSidecar)
 	wanted := len(groupOf)
 	// The part's progress in precision mode: its sidecars read of all it holds.
 	p.SidecarsTotal = 0
 	for _, e := range entries {
-		if e.wanted() {
+		if wantedSidecar(e) {
 			p.SidecarsTotal++
 		}
 	}
@@ -520,9 +285,9 @@ func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part,
 				}
 			}
 			sem <- struct{}{}
-			go func(i int, g rangeGroup) {
+			go func(i int, g exports.Span) {
 				defer func() { <-sem }()
-				data, _, err := rc.get(fctx, g.start, g.end-g.start)
+				data, _, err := rc.get(fctx, g.Start, g.End-g.Start)
 				results[i] <- result{data, err}
 			}(i, g)
 		}
@@ -542,14 +307,14 @@ func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part,
 		return r, true, err
 	}
 	for i, e := range entries {
-		if e.off < start || e.dir() {
+		if e.Offset < start || e.Directory() {
 			continue
 		}
-		boundary = e.off
-		p.Bytes = e.off
-		if !e.wanted() {
+		boundary = e.Offset
+		p.Bytes = e.Offset
+		if !wantedSidecar(e) {
 			if visitor.Media != nil {
-				visitor.Media(e.name, e.usize)
+				visitor.Media(e.Name, e.Size)
 			}
 			continue
 		}
@@ -578,15 +343,15 @@ func (d *Downloader) readByRanges(ctx context.Context, rc *rangeClient, p *Part,
 			}
 			cur, curData = gi, res.data
 		}
-		data, err := sidecarData(ctx, rc, e, groups[gi], curData)
+		data, err := exports.ReadZipEntry(ctx, rc.get, e, groups[gi], curData, maxSidecar)
 		if err != nil {
 			return fail(err)
 		}
 		// A batch written while this sidecar is read includes it: a restart starts at the next entry.
 		if i+1 < len(entries) {
-			boundary = entries[i+1].off
+			boundary = entries[i+1].Offset
 		}
-		if err = visit(visitor, e.name, e.usize, bytes.NewReader(data)); err != nil {
+		if err = visit(visitor, e.Name, e.Size, bytes.NewReader(data)); err != nil {
 			// An error of the index, not of the part's bytes: it ends the part.
 			cancel()
 			return r, true, err

@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"html"
-	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"most/core/sources/exports"
 	"most/core/sources/gmail"
 	"most/core/store"
 )
@@ -51,20 +51,21 @@ type Export struct {
 	Manage string `json:"manage,omitempty"`
 	// Parts are how many part links the email has, 0 when it links only the Manage page; Done how
 	// many parts of the export are read.
-	Parts int `json:"parts"`
-	Done  int `json:"done"`
+	Parts     int               `json:"parts"`
+	Done      int               `json:"done"`
+	ReadyMail exports.ReadyMail `json:"-"`
 }
 
 // TakeoutLink reads one link of a Takeout email: a Manage page (directly, or wrapped in Google's
 // account chooser as its continue address) or a part's download link (j and i parameters). kind is
 // "manage" or "download", id the export's ID (the archive ID, or j), index the part's index.
 func TakeoutLink(raw string) (link, kind, id string, index int, ok bool) {
-	u, err := url.Parse(html.UnescapeString(raw))
-	if err != nil {
+	u, secure := exports.HTTPS(html.UnescapeString(raw))
+	if !secure {
 		return "", "", "", 0, false
 	}
 	if strings.EqualFold(u.Host, "accounts.google.com") {
-		if c := u.Query().Get("continue"); c != "" {
+		if c := u.Query().Get("continue"); TakeoutEndpoints.Allows(c) {
 			return TakeoutLink(c)
 		}
 		return "", "", "", 0, false
@@ -148,7 +149,8 @@ func stripTags(s string) string { return html.UnescapeString(tagRe.ReplaceAllStr
 // Exports lists the export emails of the last 45 days, newest first, with how many of their parts
 // are read. blobs, when set, reads a stored message for its HTML.
 func Exports(ctx context.Context, st *store.Store, now time.Time, blobs func(ref string) ([]byte, error)) ([]Export, error) {
-	rows, err := st.DB.QueryContext(ctx, `SELECT id, conversation_id, ts, payload, blob_ref FROM most_item WHERE kind = 'email' AND ts >= ?
+	rows, err := st.DB.QueryContext(ctx, `SELECT id, conversation_id, ts, payload, blob_ref, account_id FROM most_item
+		WHERE kind = 'email' AND NOT from_me AND ts >= ?
 		AND (summary LIKE '%data is ready%' OR summary LIKE '%Takeout%' OR summary LIKE '%ready to download%') ORDER BY ts DESC LIMIT 50`,
 		now.Add(-exportWindow).UnixMilli())
 	if err != nil {
@@ -160,11 +162,12 @@ func Exports(ctx context.Context, st *store.Store, now time.Time, blobs func(ref
 		ts      int64
 		payload string
 		blob    string
+		mailbox string
 	}
 	var rs []row
 	for rows.Next() {
 		var r row
-		if err = rows.Scan(&r.id, &r.conv, &r.ts, &r.payload, &r.blob); err != nil {
+		if err = rows.Scan(&r.id, &r.conv, &r.ts, &r.payload, &r.blob, &r.mailbox); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -178,8 +181,10 @@ func Exports(ctx context.Context, st *store.Store, now time.Time, blobs func(ref
 		if err != nil {
 			continue
 		}
-		// Only an authenticated message from Google counts, so a lookalike email can't start a download.
-		if p.Auth != nil && !p.Auth.Authenticated("gmail", p.From.Addr) {
+		network, mailbox, _ := strings.Cut(r.mailbox, ":")
+		ready := exports.ReadyMail{MailboxNetwork: network, MailboxAddress: mailbox, From: p.From.Addr, To: p.To, Auth: p.Auth}
+		// Old mail without a verdict can be opened manually; a failed verdict is rejected.
+		if p.Auth != nil && !ready.Authenticated() {
 			continue
 		}
 		var htmlBody string
@@ -195,7 +200,7 @@ func Exports(ctx context.Context, st *store.Store, now time.Time, blobs func(ref
 			continue
 		}
 		seen[e.ID] = true
-		e.ItemID, e.ConversationID = r.id, r.conv
+		e.ItemID, e.ConversationID, e.ReadyMail = r.id, r.conv, ready
 		e.Expired = now.UnixMilli() > e.Expires
 		if err = st.DB.QueryRowContext(ctx, `SELECT COUNT(DISTINCT part_index) FROM most_gphotos_part WHERE export_id = ? AND state = ?`,
 			e.ID, StateDone).Scan(&e.Done); err != nil {

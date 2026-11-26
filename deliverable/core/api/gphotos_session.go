@@ -1,7 +1,7 @@
 package api
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"most/core/secrets"
+	"most/core/sources/exports"
 	"most/core/sources/gphotos"
 )
 
@@ -38,12 +39,8 @@ func (c *Core) gphotosSession() *gphotos.Session {
 	if c.secrets == nil {
 		return nil
 	}
-	raw, err := c.secrets.Get(gphotos.SessionKey)
-	if err != nil {
-		return nil
-	}
-	var s gphotos.Session
-	if json.Unmarshal([]byte(raw), &s) != nil || len(s.Cookies) == 0 {
+	s, err := exports.LoadSecret[gphotos.Session](c.secrets, gphotos.SessionKey)
+	if err != nil || len(s.Cookies) == 0 {
 		return nil
 	}
 	return &s
@@ -51,7 +48,7 @@ func (c *Core) gphotosSession() *gphotos.Session {
 
 // gphotosSaveSession stores the browser's session; setup starts a new year-long schedule.
 func (c *Core) gphotosSaveSession(cookies map[string]string, authuser *int, userAgent, account string, setup bool) error {
-	if c.secrets == nil || len(cookies) == 0 {
+	if c.secrets == nil || len(cookies) == 0 || strings.TrimSpace(account) == "" {
 		return nil
 	}
 	now := c.now()
@@ -60,17 +57,10 @@ func (c *Core) gphotosSaveSession(cookies map[string]string, authuser *int, user
 		EndsTS: gphotos.SessionEnds(old, now, setup)}
 	if authuser != nil {
 		s.AuthUser = *authuser
-	} else if old != nil {
+	} else if old != nil && strings.EqualFold(old.Account, account) {
 		s.AuthUser = old.AuthUser
 	}
-	if s.Account == "" && old != nil {
-		s.Account = old.Account
-	}
-	data, err := json.Marshal(s)
-	if err != nil {
-		return err
-	}
-	if err = c.secrets.Put(gphotos.SessionKey, string(data)); err != nil {
+	if err := exports.SaveSecret(c.secrets, gphotos.SessionKey, s); err != nil {
 		return err
 	}
 	if setup {
@@ -160,7 +150,7 @@ func (c *Core) gphotosAutoStart() int {
 	c.gphotosSessionSweep()
 	s := c.gphotosSession()
 	now := c.now()
-	exports, err := gphotos.Exports(c.ctx, c.Store, now.In(c.location()), c.gphotosBlobs)
+	notices, err := gphotos.Exports(c.ctx, c.Store, now.In(c.location()), c.gphotosBlobs)
 	if err != nil {
 		return 0
 	}
@@ -181,66 +171,42 @@ func (c *Core) gphotosAutoStart() int {
 		since = s.EndsTS - gphotos.ScheduleLength.Milliseconds() - 24*time.Hour.Milliseconds()
 	}
 	queued := 0
-	for _, e := range exports {
+	for _, e := range notices {
 		if e.Expired || started[e.ID] || prefs[gphotosAutoPrefix+e.ID] != "" || e.TS < since {
 			continue
 		}
-		// One line per export email seen: its ID, how many parts it lists, and whether a stored
-		// sign-in can start it. Never a URL or an address.
-		c.log.Info().Str("export", e.ID).Int("parts", e.Parts).Bool("manage_page", e.Manage != "").Bool("session", s != nil).
-			Msg("Google Photos export email detected")
-		if s == nil {
-			// No stored sign-in (signed out, or from before it was kept): the account asks for one.
-			_ = c.Store.SetPref(c.ctx, gphotosScope, gphotosAutoPrefix+e.ID, "sign_in")
-			c.log.Info().Str("export", e.ID).Str("state", "sign_in").Msg("Google Photos export waits for a sign-in")
-			continue
+		ready := exports.Ready{ID: e.ID, Mail: e.ReadyMail, Expired: e.Expired, Time: e.TS}
+		account := ""
+		if s != nil && s.AuthUser >= 0 {
+			account = s.Account
 		}
-		links := map[int]string{}
-		if e.Manage == "" {
-			for i, l := range e.Links {
-				if _, kind, _, index, ok := gphotos.TakeoutLink(l); ok && kind == "download" {
-					if index < 0 {
-						index = i
+		state, n := exports.StartReady(c.ctx, ready, account, since, exports.ReadyState(prefs[gphotosAutoPrefix+e.ID]), s != nil,
+			exports.ReadyProvider[gphotos.Request]{
+				Resolve: func(ctx context.Context) ([]gphotos.Request, error) {
+					return c.gphotosResolveParts(ctx, s, e)
+				},
+				Stage: func(_ context.Context, reqs []gphotos.Request) error {
+					return c.gphotosStoreHandOvers(reqs)
+				},
+				Start: func(reqs []gphotos.Request) int {
+					n := 0
+					for _, req := range reqs {
+						if c.gphotosQueueDownload(req) {
+							n++
+						}
 					}
-					links[index] = l
-				}
-			}
-		}
-		if len(links) == 0 && e.Manage != "" {
-			links, err = gphotos.ManageParts(c.ctx, gphotos.SessionClient(s, c.gphotosTransport()), withAuthUser(e.Manage, s.AuthUser), s.UserAgent)
-		}
-		state := "started"
-		switch {
-		case errors.Is(err, gphotos.ErrSignIn):
-			state = "sign_in"
-		case errors.Is(err, gphotos.ErrNoPartLinks) || errors.Is(err, gphotos.ErrExpired) || (err == nil && len(links) == 0):
-			state = "browser"
-		case err != nil:
-			// The network: tried again at the next email, start or hourly sweep.
+					return n
+				},
+			})
+		if state == "" {
 			continue
 		}
-		_ = c.Store.SetPref(c.ctx, gphotosScope, gphotosAutoPrefix+e.ID, state)
-		for index, link := range links {
-			if state != "started" {
-				break
-			}
-			link = withAuthUser(link, s.AuthUser)
-			req := gphotos.Request{URL: link, SourceURL: link, ExportID: e.ID, Index: index, Cookies: s.Cookies, UserAgent: s.UserAgent}
-			if s.AuthUser >= 0 {
-				a := s.AuthUser
-				req.AuthUser = &a
-			}
-			if err := c.gphotosStoreHandOver(req); err != nil {
-				c.log.Warn().Str("error", "hand_over").Msg("Couldn't keep a Takeout part for a restart")
-			}
-			if c.gphotosQueueDownload(req) {
-				queued++
-			}
-		}
-		c.log.Info().Str("state", state).Int("parts", len(links)).Msg("Google Photos export started by itself")
+		_ = c.Store.SetPref(c.ctx, gphotosScope, gphotosAutoPrefix+e.ID, string(state))
+		queued += n
+		c.log.Info().Str("state", string(state)).Int("parts", n).Msg("Google Photos export email handled")
 	}
 	// An export whose links expired while it waited for a sign-in no longer needs one.
-	for _, e := range exports {
+	for _, e := range notices {
 		if e.Expired {
 			_ = gphotos.ExpireSignIn(c.ctx, c.Store, e.ID, now.UnixMilli())
 		}
@@ -250,6 +216,48 @@ func (c *Core) gphotosAutoStart() int {
 		c.publish(map[string]any{"type": "gphotos.changed"})
 	}
 	return queued
+}
+
+func (c *Core) gphotosResolveParts(ctx context.Context, s *gphotos.Session, e gphotos.Export) ([]gphotos.Request, error) {
+	links := map[int]string{}
+	if e.Manage == "" {
+		for i, link := range e.Links {
+			if _, kind, _, index, ok := gphotos.TakeoutLink(link); ok && kind == "download" {
+				if index < 0 {
+					index = i
+				}
+				links[index] = link
+			}
+		}
+	} else {
+		manage := withAuthUser(e.Manage, s.AuthUser)
+		if manage == "" {
+			return nil, exports.ErrManual
+		}
+		got, err := gphotos.ManageParts(ctx, gphotos.SessionClient(s, c.gphotosTransport()), manage, s.UserAgent)
+		switch {
+		case errors.Is(err, gphotos.ErrSignIn):
+			return nil, exports.ErrSignIn
+		case errors.Is(err, gphotos.ErrNoPartLinks), errors.Is(err, gphotos.ErrExpired), errors.Is(err, exports.ErrUntrustedURL):
+			return nil, exports.ErrManual
+		case err != nil:
+			return nil, err
+		}
+		links = got
+	}
+	reqs := make([]gphotos.Request, 0, len(links))
+	for index, link := range links {
+		link = withAuthUser(link, s.AuthUser)
+		if link == "" {
+			return nil, exports.ErrManual
+		}
+		req := gphotos.Request{URL: link, SourceURL: link, ExportID: e.ID, Index: index, Cookies: s.Cookies, UserAgent: s.UserAgent}
+		if s.AuthUser >= 0 {
+			req.AuthUser = &s.AuthUser
+		}
+		reqs = append(reqs, req)
+	}
+	return reqs, nil
 }
 
 // gphotosRefreshAccount updates the Accounts entry: its numbers, and "needs sign-in" while an
@@ -275,17 +283,29 @@ func (c *Core) gphotosTransport() http.RoundTripper {
 	return gphotosTestTransport
 }
 
-// withAuthUser adds the account's index to a Takeout link that has none.
+// withAuthUser applies the confirmed selector. A conflicting selector is insufficient evidence
+// for a background hand-over and keeps the export as a manual browser action.
 func withAuthUser(link string, authuser int) string {
-	if authuser < 0 {
-		return link
-	}
 	u, err := url.Parse(link)
-	if err != nil || u.Query().Get("authuser") != "" || strings.Contains(u.Path, "/u/") {
+	if err != nil || authuser < 0 {
+		return ""
+	}
+	selected := strconv.Itoa(authuser)
+	q := u.Query()
+	if values := q["authuser"]; len(values) != 0 {
+		if len(values) != 1 || values[0] != selected {
+			return ""
+		}
 		return link
 	}
-	q := u.Query()
-	q.Set("authuser", strconv.Itoa(authuser))
+	if _, rest, found := strings.Cut(u.Path, "/u/"); found {
+		index, _, _ := strings.Cut(rest, "/")
+		if index != selected {
+			return ""
+		}
+		return link
+	}
+	q.Set("authuser", selected)
 	u.RawQuery = q.Encode()
 	return u.String()
 }

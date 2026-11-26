@@ -417,7 +417,7 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 		if err != nil {
 			return nil, ok, err
 		}
-		if !strings.HasPrefix(p.URL, "https://") {
+		if !gphotos.TakeoutEndpoints.Allows(p.URL) || (p.SourceURL != "" && !gphotos.TakeoutEndpoints.Allows(p.SourceURL)) {
 			return nil, ok, errors.New("not a download link")
 		}
 		// A part stopped half-way (Stop, a refused sign-in) carries on from its stored offset.

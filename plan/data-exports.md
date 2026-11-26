@@ -659,3 +659,25 @@ each only after Matus says he uses it.
    counts?
 10. **Cadence defaults.** Is every 3 months right for Facebook, Instagram and LinkedIn, or monthly
     as for Google Photos?
+
+
+## Provider recheck (2026-11-26)
+
+- LinkedIn documents a desktop Settings & Privacy → Data Privacy request, with a ready email and
+  a 72-hour download window. Its connection-specific instructions put Connections in the larger
+  archive, so a connections-only form option is unverified. The landed Connections.csv importer
+  can read that file inside the archive. Sender details, archive URL paths and WebView controls
+  need verification. LinkedIn restricts unauthorized automation, and its consent-based Member
+  Portability API is limited to members in the EU, EEA and Switzerland.
+  [Download your data](https://www.linkedin.com/help/linkedin/answer/a1339364),
+  [Export connections](https://www.linkedin.com/help/linkedin/answer/a566336),
+  [Member Portability APIs](https://www.linkedin.com/help/linkedin/answer/a6214075),
+  [Prohibited automation](https://www.linkedin.com/help/linkedin/answer/a1341387).
+- Meta documents a shared Accounts Center and separate or combined Facebook and Instagram
+  requests. Meta's workshop materials show **Export your information** under **Your information
+  and permissions**. The live Facebook Help article required sign-in in the public browser
+  used for this research. Ready-email sender, link and expiry, per-account session reuse, and
+  current archive layout still need verification. The landed Facebook friends importer can
+  read its supported friends JSON member from a ZIP.
+  [Meta Accounts Center announcement](https://about.fb.com/news/2023/10/manage-your-information-across-apps/),
+  [Meta portability workshop](https://digital-markets-act.ec.europa.eu/document/download/5b4104fe-5c59-4ecd-8e8e-939104dd0295_en?filename=Meta+Compliance+workshop+-+3+July+2025_slides.pdf).
