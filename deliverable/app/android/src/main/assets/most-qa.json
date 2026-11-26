@@ -1,12 +1,48 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261126T190822Z-slack-status",
+  "buildId": "android-20261126T193437Z-graph-map-calendar",
   "items": [
     {
-      "id": "slack-direct-chat-status",
-      "description": "Check the Slack status action in a direct chat.",
-      "destination": "inbox",
-      "instructions": "Open an already-read Slack direct chat and check below the name for Load or Refresh Slack status."
+      "id": "graph-circle-selection",
+      "description": "Tap a Graph circle label at overview zoom.",
+      "destination": "graph",
+      "instructions": "Check that the circle’s people and links stand out. Tap empty space to clear it."
+    },
+    {
+      "id": "map-contacts-before-photos",
+      "description": "Check that contact markers appear before optional photos.",
+      "destination": "map",
+      "instructions": "With Photos already enabled, reopen Map and watch the first contact markers appear."
+    },
+    {
+      "id": "map-far-zoom-packing",
+      "description": "Check that contacts stay compact at far zoom.",
+      "destination": "map",
+      "instructions": "Zoom out on a group of nearby contacts and check that their markers stay close together."
+    },
+    {
+      "id": "map-contact-card-controls",
+      "description": "Switch between two contacts on the Map.",
+      "destination": "map",
+      "instructions": "Tap a second contact while the first card is open. Check that both floating controls stay above the card."
+    },
+    {
+      "id": "calendar-view-mode-retention",
+      "description": "Check that Calendar remembers your view.",
+      "destination": "calendar",
+      "instructions": "Choose a different view, then reopen Calendar. Check that the same view opens after an app restart."
+    },
+    {
+      "id": "calendar-direct-year-jump",
+      "description": "Jump to another year from the Calendar date picker.",
+      "destination": "calendar",
+      "instructions": "Tap the date heading, tap the year, then choose a year and day. Check the displayed date."
+    },
+    {
+      "id": "calendar-vertical-pinch",
+      "description": "Resize the timed Calendar grid with a vertical pinch.",
+      "destination": "calendar",
+      "instructions": "Open Day view and pinch vertically over the hours. Check that the height of the hour rows changes."
     }
   ]
 }
