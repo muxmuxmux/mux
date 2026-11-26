@@ -582,7 +582,7 @@ scrolling page.
   conversations, person results only persons with a conversation in it, and live network results
   only the profile's accounts (see [Search](#search)). Search always covers the active profile,
   as the hub does; there is no choice of scope in search. To search everything, the user switches
-  to the Everything profile.
+  to **All**.
 - **Search mode.** Focusing the field, typing, or choosing a type chip enters search mode. In
   search mode:
   - The field is a rounded, filled bar in the theme's surface colours, with a **back arrow** at its
@@ -963,7 +963,7 @@ Profiles split the hub into slices such as "Work" and "Personal". The user adds 
 work Gmail account, the LinkedIn account) or single people (a colleague who texts by SMS) to a
 profile, and switches between profiles from the channel rail or with a swipe.
 
-### Global, custom profiles and Everything
+### Global, custom profiles and All
 
 - Every profile has a name, an icon from a fixed set, a colour from the labels' palette of eight,
   and notification settings (see [Profile notifications](#profile-notifications)).
@@ -975,9 +975,8 @@ profile, and switches between profiles from the channel rail or with a swipe.
 - A **custom profile** also has a place in the user's order, after Global. Its members are
   **accounts**, **persons** and **GitHub organizations or repositories** (every repository of one
   owner, such as all of `initech/*`, or a single repository).
-- **Everything** is a view, not a profile: it shows every thread as if there were no profiles. It is a
-  secondary entry in the switcher, has no members and no notification settings, and the swipe never
-  lands on it.
+- **All** shows every thread across profiles. It is a secondary entry in the switcher, with no
+  members or notification settings. The profile swipe skips it.
 - With no custom profile, Global holds everything and the app looks as it did before profiles.
 
 ### Which profile a conversation is in
@@ -1035,16 +1034,16 @@ Membership is decided per conversation:
 ### Switching profile
 
 - At the bottom of the expanded [channel rail](#channel-rail), the **profile switcher** shows
-  **Everything** at the left, followed by Global and the saved profiles in their order. The tiles
-  wrap into left-aligned rows, up to four per row at a comfortable size. Each has its name, icon
-  and unread count. The selected tile is highlighted. Touch and hold a profile to open its editor,
-  or hold **Everything** to edit and reorder profiles.
+  **All** at the left, followed by Global and the saved profiles in their order. The tiles wrap
+  into left-aligned rows of up to four. Each tile shows its name and icon. The selected tile is
+  highlighted. Touch and hold a profile to open its editor, or hold **All** to edit and reorder
+  profiles.
 - The compact rail shows the active profile's icon and name. Tapping it opens the existing list
-  with unread counts and **Edit profiles…**. Tapping a profile or Everything makes it active and
+  with unread counts and **Edit profiles…**. Tapping a profile or **All** makes it active and
   clears the rail's channel selection.
 - **Swiping left** on the hub while the rail is closed (or on a wide window) switches to the next
   profile, as described under [Channel rail](#channel-rail). The cycle is Global, then the custom
-  profiles in order, then back to Global. From Everything, the next profile is Global. Without a
+  profiles in order, then back to Global. From **All**, the next profile is Global. Without a
   custom profile the swipe does nothing.
 - The active profile is remembered across restarts and per device (see
   [data-model.md](data-model.md#preferences)). If it was deleted, Global is active.
@@ -1056,7 +1055,7 @@ Membership is decided per conversation:
 | Hub list, Inbox and the rail's channels, labels and badges | Only the profile's conversations |
 | Archived and Snoozed filters | The profile's archived or snoozed threads |
 | Requests filter and its badge | The profile's requests (see [requests.md](requests.md#in-the-hub-and-the-rail)) |
-| Search | The profile; Everything searches everything (see [Search and filters](#search-and-filters)) |
+| Search | The profile. **All** searches across profiles (see [Search and filters](#search-and-filters)) |
 | Pins, labels, archive, reminders, drafts, mute | Global state. A pinned thread shows pinned in every profile it is in |
 | New conversation, Broadcasts | Not scoped |
 | Notifications | Each profile's own settings (see [Profile notifications](#profile-notifications)), never the active profile |
@@ -1065,7 +1064,7 @@ Membership is decided per conversation:
 
 **Edit profiles…** opens the list of profiles: Global first, then the custom profiles, which can be
 reordered by **Move up** and **Move down**, and **New profile**. Long-pressing the switcher opens the
-active profile's editor directly (the list under Everything). A custom profile's editor holds:
+active profile's editor directly (the list under **All**). A custom profile's editor holds:
 
 - its name, icon and colour;
 - **Accounts:** every account, each with a switch that makes it a member;
@@ -2212,7 +2211,7 @@ before a weak message match.
   [Ranking](#ranking). A network still searching, one whose budget is spent (**Search <network> for
   "<query>"**) and one backing off each have a one-line note under the list.
 - Results stay scoped to the active profile as described in
-  [Search and filters](#search-and-filters); the Everything profile searches everything.
+  [Search and filters](#search-and-filters); **All** searches across profiles.
 - A typical query answers in under 100 ms on a device with about 15,000 items and 1,600 people.
 
 #### Ranking
@@ -2281,7 +2280,7 @@ New conversation shows its results in groups (see
    with a small spinner per pending network. Each offers **Message** and **Add to…** (which opens the
    Edit screen of a chosen person with the result checked). While a custom profile is active, only
    that profile's member accounts are asked; while Global is active, only the accounts no custom
-   profile claims; Everything asks every account (see
+   profile claims. **All** asks every account (see
    [Search and filters](#search-and-filters)). When the network's budget is spent the
    section shows **Search <network> for "<query>"**, and a network that is backing off says so in
    one line.

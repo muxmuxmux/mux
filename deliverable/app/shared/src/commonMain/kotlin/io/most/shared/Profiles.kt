@@ -186,13 +186,13 @@ class ProfileState(private val api: Api, private val scope: CoroutineScope) {
     val custom: List<Profile> get() = profiles.filter { !it.builtin }
     val global: Profile get() = profiles.firstOrNull { it.builtin } ?: Profile(GlobalProfileId, "Global", "global")
 
-    /** The profile the hub is scoped to, or null for no scope (Everything, or no custom profile). */
+    /** The profile the hub is scoped to, or null for no scope (All, or no custom profile). */
     val scopeId: String? get() = if (custom.isEmpty() || active == EverythingProfileId) null else active
 
     fun profile(id: String): Profile? = profiles.firstOrNull { it.id == id }
 
     val everything: Profile
-        get() = Profile(EverythingProfileId, "Everything", EverythingProfileId, unreadThreads = everythingUnread)
+        get() = Profile(EverythingProfileId, "All", EverythingProfileId, unreadThreads = everythingUnread)
 
     /** What the compact switcher shows. */
     val activeProfile: Profile
@@ -220,7 +220,7 @@ class ProfileState(private val api: Api, private val scope: CoroutineScope) {
         }
     }
 
-    /** The swipe cycle: Global, then the custom profiles in order, wrapping; Everything goes to Global. */
+    /** The swipe cycle: Global, then the custom profiles in order, wrapping; All goes to Global. */
     fun cycle(direction: Int) {
         val order = listOf(GlobalProfileId) + custom.map { it.id }
         if (order.size < 2) return

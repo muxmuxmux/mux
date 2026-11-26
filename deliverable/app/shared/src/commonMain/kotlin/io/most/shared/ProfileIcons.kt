@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-// The fixed icon set of profiles (views.md "Global, custom profiles and Everything"): simple line
+// The fixed icon set of profiles (views.md "Global, custom profiles and All"): simple line
 // glyphs in the app's glyph style, on a 24×24 viewport, tinted by the caller.
 
 private fun profileGlyph(name: String, block: PathBuilder.() -> Unit): ImageVector =

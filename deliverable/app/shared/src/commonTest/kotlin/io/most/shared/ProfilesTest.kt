@@ -1,5 +1,6 @@
 package io.most.shared
 
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -9,6 +10,16 @@ class ProfilesTest {
     private val whatsapp = RailChannel("net:whatsapp", "WhatsApp", "whatsapp")
     private val work = RailChannel("acct:gmail:work", "work@x", "gmail", accountId = "gmail:work")
     private val nadja = Thread(id = "p:42", kind = "person", personId = 42, networks = listOf("gmail"), accountIds = listOf("gmail:work"))
+
+    @Test
+    fun allUsesTheExistingEverythingProfileKey() = runTest {
+        val state = ProfileState(Api(FakeCore()), this)
+        assertEquals("everything", state.everything.id)
+        assertEquals("All", state.everything.name)
+        state.select(state.everything.id)
+        assertEquals("All", state.activeProfile.name)
+        assertNull(state.scopeId)
+    }
 
     @Test
     fun railListsOnlyTheProfilesChannels() {
