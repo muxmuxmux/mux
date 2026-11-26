@@ -35,7 +35,11 @@ func TestWhatsAppGroupRosterSeparatesExactSeatsFromContactLinks(t *testing.T) {
 			`CREATE TABLE whatsmeow_lid_map (lid TEXT PRIMARY KEY, pn TEXT UNIQUE NOT NULL)`,
 			`INSERT INTO whatsmeow_lid_map VALUES ('9001','16135550101'), ('9002','16135550102'), ('9003','16135550103')`,
 			`CREATE TABLE whatsmeow_device (jid TEXT, lid TEXT)`,
-			`INSERT INTO whatsmeow_device VALUES ('1:1@s.whatsapp.net','9099:1@lid')`,
+			`INSERT INTO whatsmeow_device VALUES
+				('2:1@s.whatsapp.net', NULL),
+				('1:1@s.whatsapp.net', '9099:1@lid'),
+				('3:1@s.whatsapp.net', NULL),
+				(NULL, '9100:1@lid')`,
 		} {
 			if _, err := c.Store.DB.ExecContext(c.ctx, stmt); err != nil {
 				t.Fatal(err)
