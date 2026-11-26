@@ -4,50 +4,35 @@ import androidx.compose.ui.geometry.Offset
 import kotlin.math.floor
 import kotlin.math.sqrt
 
-/** Projected positions of the people and photo cells, before any screen-space grouping. */
-internal data class MapMarkerItem(
-    val key: String,
-    val anchor: Offset,
-    val people: GraphMapCluster? = null,
-    val photo: GPhotosMapCell? = null,
-)
+/** Projected photo cells, independent of the faces drawn above them. */
+internal data class MapPhotoItem(val anchor: Offset, val photo: GPhotosMapCell)
 
-internal class MapMarkerGroup(val members: List<MapMarkerItem>) {
-    private val peopleItems = members.filter { it.people != null }
-    val key = (peopleItems.firstOrNull() ?: members.first()).key
-    val photos = members.mapNotNull { it.photo }.sortedByDescending { it.taken }
-    val photoCount = photos.sumOf { it.count.coerceAtLeast(1) }
-    val anchor: Offset = (peopleItems.ifEmpty { members }).let { items ->
-        Offset(items.map { it.anchor.x }.average().toFloat(), items.map { it.anchor.y }.average().toFloat())
-    }
-    val people: GraphMapCluster? = peopleItems.firstOrNull()?.people?.let { first ->
-        if (peopleItems.size == 1) first else {
-            val ids = peopleItems.flatMap { it.people!!.people }.distinct()
-            val label = peopleItems.mapNotNull { it.people?.takeUnless { c -> c.isPin() }?.label }
-                .filter { it.isNotBlank() }.distinct().singleOrNull().orEmpty()
-            GraphMapCluster(key, label, first.lat, first.lon, ids.size, ids)
-        }
-    }
+internal class MapPhotoGroup(val members: List<MapPhotoItem>) {
+    val key = "photo:${members.first().photo.key}"
+    val photos = members.map { it.photo }.sortedByDescending { it.taken }
+    val count = photos.sumOf { it.count.coerceAtLeast(1) }
+    val anchor = Offset(members.map { it.anchor.x }.average().toFloat(), members.map { it.anchor.y }.average().toFloat())
 }
 
-private const val MaxMapMarkers = 144
+internal const val MaxAnimatedMarkers = 144
+private const val MaxPhotoStacks = 144
 private const val GroupDistanceDp = 8f
 internal const val MapMarkerMarginDp = 112f
 
 private fun markerCell(x: Int, y: Int): Long = (x.toLong() shl 32) or (y.toLong() and 0xffffffff)
 
 /** Keeps nearby distinct anchors separate and consolidates exceptionally dense viewports. */
-internal fun groupMapMarkers(items: List<MapMarkerItem>, width: Float, height: Float, density: Float,
-    worldLeft: Double = 0.0, worldTop: Double = 0.0): List<MapMarkerGroup> {
+internal fun groupMapPhotos(items: List<MapPhotoItem>, width: Float, height: Float, density: Float,
+    worldLeft: Double = 0.0, worldTop: Double = 0.0): List<MapPhotoGroup> {
     val distance = GroupDistanceDp * density
     val margin = MapMarkerMarginDp * density
-    val seeds = mutableMapOf<Long, MutableList<MutableList<MapMarkerItem>>>()
+    val seeds = mutableMapOf<Long, MutableList<MutableList<MapPhotoItem>>>()
     for (item in items) {
         val (x, y) = item.anchor
         if (x !in -margin..width + margin || y !in -margin..height + margin) continue
         val bx = floor((x + worldLeft) / distance).toInt()
         val by = floor((y + worldTop) / distance).toInt()
-        var nearest: MutableList<MapMarkerItem>? = null
+        var nearest: MutableList<MapPhotoItem>? = null
         var best = distance * distance
         for (dx in -1..1) for (dy in -1..1) {
             for (group in seeds[markerCell(bx + dx, by + dy)].orEmpty()) {
@@ -59,21 +44,44 @@ internal fun groupMapMarkers(items: List<MapMarkerItem>, width: Float, height: F
         else seeds.getOrPut(markerCell(bx, by)) { mutableListOf() }.add(mutableListOf(item))
     }
     val groups = seeds.values.flatten()
-    if (groups.size <= MaxMapMarkers) return groups.map(::MapMarkerGroup)
+    if (groups.size <= MaxPhotoStacks) return groups.map(::MapPhotoGroup)
 
     // A world-aligned screen grid keeps groups from changing merely because the map was dragged.
-    var bin = maxOf(2f * distance, sqrt((width + margin * 2f) * (height + margin * 2f) / MaxMapMarkers))
+    var bin = maxOf(2f * distance, sqrt((width + margin * 2f) * (height + margin * 2f) / MaxPhotoStacks))
     while (true) {
         val bins = groups.groupBy { group ->
             val (x, y) = group.first().anchor
             markerCell(floor((x + worldLeft) / bin).toInt(), floor((y + worldTop) / bin).toInt())
         }
-        if (bins.size <= MaxMapMarkers) return bins.values.map { MapMarkerGroup(it.flatten()) }
+        if (bins.size <= MaxPhotoStacks) return bins.values.map { MapPhotoGroup(it.flatten()) }
         bin *= 2f
     }
 }
 
-internal data class MapMarkerBody(val key: String, val rest: Offset, val radius: Float, val weight: Float = 1f)
+/** Keeps a photo stack reachable beside a nearby face without placing it in a people marker. */
+internal fun photoSlots(groups: List<MapPhotoGroup>, people: List<PlacedMapPerson>, face: Float, thumb: Float): List<Offset> {
+    val gap = face / 2f + thumb * 0.68f
+    val occupied = people.groupBy { markerCell(floor(it.slot.x / gap).toInt(), floor(it.slot.y / gap).toInt()) }
+    fun free(at: Offset): Boolean {
+        val bx = floor(at.x / gap).toInt()
+        val by = floor(at.y / gap).toInt()
+        for (dx in -1..1) for (dy in -1..1) {
+            if (occupied[markerCell(bx + dx, by + dy)].orEmpty().any { (it.slot - at).getDistance() < gap }) return false
+        }
+        return true
+    }
+    val rays = listOf(Offset(1f, 0f), Offset(0f, 1f), Offset(-1f, 0f), Offset(0f, -1f),
+        Offset(0.71f, 0.71f), Offset(-0.71f, 0.71f), Offset(0.71f, -0.71f), Offset(-0.71f, -0.71f))
+    return groups.map { group ->
+        val anchor = group.anchor
+        if (free(anchor)) anchor
+        else (1..4).asSequence().flatMap { ring -> rays.asSequence().map { anchor + it * (gap * ring) } }
+            .firstOrNull(::free) ?: anchor
+    }
+}
+
+internal data class MapMarkerBody(val key: String, val rest: Offset, val radius: Float, val weight: Float = 1f,
+    val anchor: Offset = rest)
 
 /** Nearby marker bodies nudge apart around geographic anchors, independently of Graph settings. */
 internal class MapMarkerMotion(val bodies: List<MapMarkerBody>, previous: Map<String, Offset>, density: Float) {
@@ -91,7 +99,7 @@ internal class MapMarkerMotion(val bodies: List<MapMarkerBody>, previous: Map<St
 
     fun saveOffsets(into: MutableMap<String, Offset>) {
         // A short memory of recently visible positions also avoids jumps at viewport edges.
-        if (into.size > MaxMapMarkers * 3) into.clear()
+        if (into.size > MaxAnimatedMarkers * 3) into.clear()
         for ((i, b) in bodies.withIndex()) into[b.key] = positions[i] - b.rest
     }
 
@@ -104,7 +112,7 @@ internal class MapMarkerMotion(val bodies: List<MapMarkerBody>, previous: Map<St
         for (i in positions.indices) {
             val p = positions[i]
             grid.getOrPut(markerCell(bin(p.x), bin(p.y))) { ArrayList(3) }.add(i)
-            pushes[i] = (bodies[i].rest - p) * 0.08f
+            pushes[i] = (bodies[i].rest - p) * 0.12f + (bodies[i].anchor - p).limited(maxOffset) * 0.025f
         }
         for (i in positions.indices) {
             val p = positions[i]

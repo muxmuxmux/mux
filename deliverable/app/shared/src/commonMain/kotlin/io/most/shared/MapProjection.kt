@@ -39,12 +39,17 @@ class MapProjection(camera: GeoCamera, val tilePx: Double, val width: Double, va
     private val cameraLng = camera.lng
 
     /** A point's screen position, in the copy of the world nearest the centre. */
-    fun point(lat: Double, lng: Double): Pair<Double, Double> {
-        var x = worldX(lng) * world - left
+    fun point(lat: Double, lng: Double): Pair<Double, Double> = screenPoint(worldX(lng), worldY(lat))
+
+    internal fun projectWorld(x: Double, y: Double): androidx.compose.ui.geometry.Offset =
+        screenPoint(x, y).let { (sx, sy) -> androidx.compose.ui.geometry.Offset(sx.toFloat(), sy.toFloat()) }
+
+    private fun screenPoint(worldX: Double, worldY: Double): Pair<Double, Double> {
+        var x = worldX * world - left
         val cx = width / 2
         while (x - cx > world / 2) x -= world
         while (cx - x > world / 2) x += world
-        return x to (worldY(lat) * world - top)
+        return x to (worldY * world - top)
     }
 
     /** A tile's top-left screen position, by its unwrapped column and row at [tileZoom]. */
@@ -100,53 +105,6 @@ fun GeoCamera.capped(minZoom: Int = WorldMinZoom): GeoCamera = copy(zoom = zoom.
 /** Center on the device fix at neighbourhood scale, keeping any closer map zoom. */
 internal fun currentLocationCamera(lat: Double, lng: Double, zoom: Double): GeoCamera =
     GeoCamera(lat, lng, maxOf(16.0, zoom)).capped()
-
-/** What tapping a cluster does (graph.md "Tapping a cluster zooms into it"). */
-sealed interface ClusterTap {
-    /** Move the map to [camera], at least one level closer. */
-    data class Zoom(val camera: GeoCamera) : ClusterTap
-    /** A single person: open their profile. */
-    data class Person(val personId: Long) : ClusterTap
-    /** The members belong in a list at the current place. */
-    data object Sheet : ClusterTap
-}
-
-/** The zoom from which each person anchors to their city or address. */
-const val PersonZoom = 11
-
-/** Zooms into distinct places only when the map can fit them and show their separation. */
-fun clusterTap(personIds: List<Long>, points: List<Pair<Double, Double>>, camera: GeoCamera, tilePx: Double, width: Double,
-    height: Double): ClusterTap {
-    if (personIds.size == 1) return ClusterTap.Person(personIds[0])
-    val target = markerZoom(points, camera, tilePx, width, height)
-    return if (target != null) ClusterTap.Zoom(target) else ClusterTap.Sheet
-}
-
-/** The closest fitting view for distinct anchors, including a group across the antimeridian. */
-internal fun markerZoom(points: List<Pair<Double, Double>>, camera: GeoCamera, tilePx: Double, width: Double,
-    height: Double): GeoCamera? {
-    if (points.size < 2 || camera.zoom >= MaxZoom || width <= 0 || height <= 0) return null
-    val xs = points.map { MapProjection.worldX(it.second).mod(1.0) }.sorted()
-    val ys = points.map { MapProjection.worldY(it.first) }
-    // Cut the world at the largest gap so -180° and 180° stay neighbours.
-    var left = xs.first()
-    var largestGap = xs.first() + 1.0 - xs.last()
-    for (i in 1 until xs.size) {
-        val gap = xs[i] - xs[i - 1]
-        if (gap > largestGap) { largestGap = gap; left = xs[i] }
-    }
-    val spanX = (1.0 - largestGap).coerceAtLeast(0.0)
-    val spanY = ys.max() - ys.min()
-    val target = (MaxZoom downTo zoomStep(camera.zoom, 1).toInt()).firstOrNull { level ->
-        val world = (1 shl level) * tilePx
-        spanX * world <= width * 0.8 && spanY * world <= height * 0.8
-    } ?: return null
-    val world = (1 shl target) * tilePx
-    val minSeparation = tilePx * 22.0 / 256.0
-    if (kotlin.math.hypot(spanX * world, spanY * world) < minSeparation) return null
-    val cx = (left + spanX / 2).mod(1.0)
-    return GeoCamera(MapProjection.latOf((ys.max() + ys.min()) / 2), MapProjection.lngOf(cx), target)
-}
 
 /**
  * The zoom one step in ([dir] > 0) or out from [zoom]: the next whole level that way, within the

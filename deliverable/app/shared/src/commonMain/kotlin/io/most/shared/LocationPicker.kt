@@ -76,20 +76,8 @@ fun faceStyle(tier: String?): FaceStyle = when (tier) {
     else -> FaceStyle(1f, dashed = false, halo = false)
 }
 
-/** The Map without the people whose place is a guess: emptied clusters go, the rest re-centre. */
-fun withoutGuesses(d: GraphMapData): GraphMapData {
-    val guesses = d.people.values.filter { it.tier == "guess" }.map { it.id }.toSet()
-    if (guesses.isEmpty()) return d
-    return d.copy(people = d.people.filterValues { it.id !in guesses }, bands = d.bands.mapValues { (_, cs) ->
-        cs.mapNotNull { c ->
-            if (c.people.none { it in guesses }) return@mapNotNull c
-            val kept = c.people.filter { it !in guesses }
-            val pts = kept.mapNotNull { d.people[it.toString()] }
-            if (kept.isEmpty() || pts.isEmpty()) null
-            else c.copy(people = kept, count = kept.size, lat = pts.sumOf { it.lat } / pts.size, lon = pts.sumOf { it.lon } / pts.size)
-        }
-    })
-}
+/** The Map with low-confidence places left out. */
+fun withoutGuesses(d: GraphMapData): GraphMapData = d.copy(people = d.people.filterValues { it.tier != "guess" })
 
 /** "City · likely", "Region · guess", "Exact address · certain". */
 fun locationLine(precision: String, tier: String): String =

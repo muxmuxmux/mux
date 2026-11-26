@@ -531,27 +531,16 @@ A world map of where people live.
   closer level's four tiles stand in, scaled down. A visible tile that fails retries after 1, 2
   and 4 seconds. Moving away cancels its pending retry. Returning to the tile starts a fresh
   request if it is still missing.
-- **Clusters by zoom.** People are grouped by country at zoom 1–3, region at 4–6, and city at
-  7–10. From zoom 11, each person anchors to their city or their exact address when one is
-  known and shown. The core builds the four groupings once per change. At wider zooms the
-  group positions use towns and cities even when a contact has an exact address.
-- **Marker layout.** The visible people and photos use the same screen-space grouping. Anchors
-  within 8 dp form a group. Nearby groups with distinct anchors can remain separate: they
-  push against each other and spring gently toward their own places, with slight overlap and
-  a short line back to a place when its marker is displaced. Offsets stay steady during pan
-  and zoom. When the view changes, markers quickly settle, then stop. With reduced motion they
-  move directly to their settled positions. In dense views, nearby groups share a marker to
-  keep the work bounded. All members remain available in the group sheet.
-- **Faces.** People have round pictures or initials, with a thin ring showing certainty. A small
-  group at one location fans its faces slightly. Wide views can preview more people, with a
-  count on groups. When few groups are visible, their place names appear underneath. Only the
-  faces previewed on screen load pictures.
-- **Tapping markers.** A single person or a face at close zoom opens the person's card
-  (see [Directions](#directions)). A group with distinct places zooms to fit only when the
-  places can separate. At one place, or when the closest fitting zoom still leaves the places
-  together, tapping the group opens a list with the members' names, cities, location sources
-  and **Directions**. Tapping a person in the list opens their profile. Groups with photos
-  open their sheet (see [Layers](#layers)).
+- **People markers.** Each eligible person with a located place has a face or initials at every
+  zoom. It anchors to their recorded city, region, or country, and at zoom 11 or closer uses the
+  exact address when available. Tapping a face opens that person's card (see [Directions](#directions)).
+  Faces shrink gently at wider zooms, down to a legible minimum.
+- **Marker layout.** People who share or nearly share a place keep independent faces with
+  separate tap targets. Their screen positions make room for one another while each keeps a
+  link to its actual geographic point. Markers spring gently toward their positions and
+  settle after movement. Dense views use stable screen-space positions and keep every person.
+  Pan to reach faces that extend outside the viewport. The Map draws and loads images for the
+  viewport, and with reduced motion it snaps to each settled position.
 - **Layer controls.** Two icon toggles float at the lower left. **Photos** shows the photos
   (see [Layers](#layers)). **Guesses** includes people whose place is a guess (see
   [Where people live](#where-people-live)). Each shows its selected state and has a tooltip.
@@ -577,7 +566,7 @@ A world map of where people live.
   off the map without a notice.
 - **On the map**, from a profile's city row, opens the map centred on that city at city zoom.
 - **Returning keeps your place.** Opening a profile from the map and coming back restores the map
-  centre, zoom, the search field and its text, and an open people sheet. A view centred on the
+  centre, zoom, and the search field and its text. A view centred on the
   device position stays in memory while the Map is open. Its camera is left out of saved
   navigation state. Closing the Map forgets its view.
 
@@ -684,16 +673,9 @@ context, so the layers merge instead of piling up.
   with Alice ✕** at the top left shows that filter while Photos is on. Tapping it shows photos
   for everyone.
 - **Drawing order**, bottom to top: tiles, photos, people, live rings, then the controls.
-- **Combined groups.** A people marker with photos at the same or nearly the same place has a
-  small photo stack at its lower right. Tapping the stack or the group opens one sheet with
-  **People here** and **Photos here**. The title shows the place and both counts. When their
-  distinct positions can separate, the sheet offers **Zoom in**. At close zoom a face still opens
-  the person's card.
-- **Photos on their own** show up to three available thumbnails in a small overlapping stack and
-  a count. These groups use the same grouping and movement as people. Tapping a group opens its
-  photos, each with its existing viewer action.
-- **Smooth transitions.** When zooming changes the geographic grouping, the new markers fade in
-  over about a fifth of a second (no fade with reduced motion). Photos enlarge gently with zoom.
+- **Photo stacks.** Photos stay in their own layer, including at a place shared with people.
+  Each stack shows up to three available thumbnails and a count. Tapping it opens the photos,
+  each with its existing viewer action. Thumbnails enlarge gently with zoom.
 - **Styles**, in light and dark themes alike, with soft edges and no hard outlines:
   - **people**: round face pictures with a thin white ring and a subtle shadow;
   - **an exact home**: a pin: the face in its ring with a short pointer below it, whose tip is the
@@ -754,8 +736,7 @@ intent and sends nothing anywhere itself.
 
 - **A person's card.** Tapping a face on the Map, or a live ring, opens a small card: the picture,
   the name, the address (or the place and its tier, "Vienna · likely", or "Live · updated 2 min ago"), and
-  **Directions**, **Open in maps** and **Profile**. The people sheets of a cluster and of a
-  combined cluster have **Directions** on each row.
+  **Directions**, **Open in maps** and **Profile**.
 - **The profile.** The address row (and a city row), the Lives in row and each Places row in About
   have **Directions** beside **On the map**.
 - **Where to.** The card's address as written when there is one (the exact address when it was

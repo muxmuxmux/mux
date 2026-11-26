@@ -20,15 +20,9 @@ class LocationPickerTest {
         val alice = GraphMapPerson(1, "Alice", lat = 48.0, lon = 16.0, city = "Vienna", tier = "certain")
         val bob = GraphMapPerson(2, "Bob", lat = 50.0, lon = 18.0, city = "Vienna", tier = "guess")
         val dave = GraphMapPerson(3, "Dave", lat = 45.0, lon = -76.0, city = "Ontario", tier = "guess", precision = "region")
-        val d = GraphMapData(state = "on", people = mapOf("1" to alice, "2" to bob, "3" to dave), bands = mapOf(
-            "city" to listOf(GraphMapCluster("a", "Vienna", 49.0, 17.0, 2, listOf(1, 2)), GraphMapCluster("b", "Ontario", 45.0, -76.0, 1, listOf(3)))))
+        val d = GraphMapData(state = "on", people = mapOf("1" to alice, "2" to bob, "3" to dave))
         val out = withoutGuesses(d)
-        assertEquals(setOf("1"), out.people.keys)
-        val city = out.bands["city"]!!
-        assertEquals(1, city.size)
-        assertEquals(listOf(1L), city[0].people)
-        assertEquals(1, city[0].count)
-        assertEquals(48.0, city[0].lat)
+        assertEquals(mapOf("1" to alice), out.people)
     }
 
     @Test
