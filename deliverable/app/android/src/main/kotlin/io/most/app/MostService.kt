@@ -16,10 +16,18 @@ import io.most.shared.Api
 import io.most.shared.NetworkLogos
 import io.most.shared.type
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * The foreground service that runs the Go core and holds every network socket (apps.md).
@@ -29,6 +37,8 @@ class MostService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var collecting = false
     private var watcher: DeviceWatcher? = null
+    private val calendarNoticeLock = Mutex()
+    private val handledCalendarNotices = LinkedHashSet<String>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -60,7 +70,7 @@ class MostService : Service() {
         KdeConnectLock.init(this)
         if (!collecting) {
             collecting = true
-            scope.launch {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 AndroidCore.events.collect { evt ->
                     when (evt.type()) {
                         "item.added" -> if (!Calls.onCallItem(this@MostService, evt)) Notifications.onItemAdded(this@MostService, evt)
@@ -96,7 +106,7 @@ class MostService : Service() {
                         // Live Updates follow Tracking's changes and its live ticks (tracking.md "How it updates").
                         "tracking.live" -> launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
                         "reminder.fired" -> Notifications.onReminder(this@MostService, evt)
-                        "event.reminder" -> Notifications.onEventReminder(this@MostService, evt)
+                        "event.reminder" -> handleCalendarNotice(evt)
                         "graph.notify" -> Notifications.onGraphBirthday(this@MostService, evt)
                         "request.new" -> Notifications.onRequest(this@MostService, evt)
                         "timers.next" -> Alarms.onNextEvent(this@MostService, evt)
@@ -124,7 +134,10 @@ class MostService : Service() {
             // Notifications posted before the app is ever opened (after a boot) follow the network
             // icon setting too (apps.md "Android notifications", Avatars).
             scope.launch(Dispatchers.IO) { NetworkLogos.load(Api(AndroidCore)) }
-            scope.launch { Alarms.refresh(this@MostService) }
+            scope.launch {
+                Alarms.refresh(this@MostService)
+                replayCalendarNotices()
+            }
             scope.launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
             scope.launch(Dispatchers.IO) { LocalSendAndroid.sync(this@MostService) }
             // The call history syncs on change, at start and every six hours (phone.md).
@@ -159,6 +172,37 @@ class MostService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    private suspend fun replayCalendarNotices() {
+        try {
+            val result = AndroidCore.call("calendar.pending_reminders") as? JsonArray ?: return
+            for (notice in result.filterIsInstance<JsonObject>()) handleCalendarNotice(notice)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("most", "Calendar alerts could not be recovered", e)
+        }
+    }
+
+    private suspend fun handleCalendarNotice(event: JsonObject) = calendarNoticeLock.withLock {
+        val key = (event["notice_key"] as? JsonPrimitive)?.content
+        if (key == null || key !in handledCalendarNotices) {
+            if (PhoneCalendar.granted(this)) Notifications.onEventReminder(this, event)
+            if (key != null) {
+                handledCalendarNotices.add(key)
+                if (handledCalendarNotices.size > 256) handledCalendarNotices.remove(handledCalendarNotices.first())
+            }
+        }
+        if (key != null) {
+            try {
+                AndroidCore.call("calendar.reminder_ack", buildJsonObject { put("key", key) })
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("most", "Calendar alert could not be acknowledged", e)
+            }
+        }
     }
 
     private fun ongoing(): Notification {

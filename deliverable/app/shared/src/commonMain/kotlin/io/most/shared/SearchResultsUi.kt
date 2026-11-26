@@ -62,12 +62,15 @@ import kotlinx.coroutines.launch
 
 /** The rounded, filled search bar: a search glyph (or a back arrow in search mode) and an ✕. */
 @Composable
-fun HubSearchBar(session: SearchSession, focus: FocusRequester, onExit: () -> Unit, modifier: Modifier = Modifier) {
+fun HubSearchBar(
+    session: SearchSession, focus: FocusRequester, onExit: () -> Unit, modifier: Modifier = Modifier,
+    hint: String = "Search people, chats and messages",
+) {
     TextField(
         value = session.query,
         onValueChange = { session.edit(it) },
         singleLine = true,
-        placeholder = { Text("Search people, chats and messages", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = {
             if (session.searching) IconButton(onClick = onExit) {
                 Icon(Glyphs.Back, contentDescription = "Exit search", modifier = Modifier.size(22.dp))

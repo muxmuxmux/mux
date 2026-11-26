@@ -1,0 +1,180 @@
+package io.most.shared
+
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.coroutines.resume
+
+@Serializable
+data class WorkspaceCalendar(
+    val id: String,
+    val accountId: String,
+    val accountName: String,
+    val name: String,
+    val color: Long = 0,
+    val shown: Boolean = false,
+    val writable: Boolean = false,
+) {
+    val label get() = name.ifBlank { accountName }
+}
+
+@Serializable
+data class CalendarWorkspace(
+    val calendars: List<WorkspaceCalendar> = emptyList(),
+    val defaultId: String = "",
+) {
+    val shown get() = calendars.filter { it.shown }
+    val writable get() = shown.filter { it.writable }
+}
+
+suspend fun Api.calendarWorkspace(profileId: String?): CalendarWorkspace =
+    client.request("calendar.workspace", buildJsonObject { profileId?.let { put("profile_id", it) } })
+
+suspend fun Api.setCalendarWorkspaceCalendar(profileId: String?, id: String, shown: Boolean?): CalendarWorkspace =
+    client.request(
+        if (shown == null) "calendar.workspace_default" else "calendar.workspace_visibility",
+        buildJsonObject {
+            profileId?.let { put("profile_id", it) }
+            put("id", id)
+            shown?.let { put("on", it) }
+        },
+    )
+
+data class CalendarOccurrence(
+    val eventId: String,
+    val calendarId: String,
+    val start: Long,
+    val end: Long,
+    val allDay: Boolean,
+    val title: String,
+    val location: String = "",
+    val description: String = "",
+    val organizer: String = "",
+    val zone: String = "",
+    val cancelled: Boolean = false,
+) {
+    val key get() = "$eventId/$start"
+    val label get() = title.ifBlank { "Untitled event" }
+    val effectiveEnd get() = maxOf(end, start + 1)
+}
+
+data class CalendarOccurrenceDetails(
+    val attendees: List<EventPerson> = emptyList(),
+    val reminders: List<Int> = emptyList(),
+)
+
+data class CalendarDraft(
+    val calendarId: String,
+    val title: String,
+    val start: Long,
+    val end: Long,
+    val zone: String,
+    val allDay: Boolean,
+    val location: String,
+    val description: String,
+    val reminder: Int?,
+)
+
+suspend fun CalendarHook.allowWriting(): Boolean =
+    suspendCancellableCoroutine { result ->
+        val ask = requestWrite
+        if (ask == null) result.resume(false)
+        else ask { if (result.isActive) result.resume(it) }
+    }
+
+enum class CalendarView(val label: String) {
+    Schedule("Schedule"), Day("Day"), ThreeDays("3 days"), Week("Week"), Month("Month"),
+}
+
+internal const val CalendarDayMs = 86_400_000L
+internal val CalendarWeekdays = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+internal val CalendarMonths = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+
+internal fun calendarDateParts(day: Long) = zoneParts(day * CalendarDayMs, "UTC")
+internal fun calendarDay(at: Long, zone: String) = zoneParts(at, zone).epochDay
+internal fun calendarWeekStart(day: Long): Long = day - calendarDateParts(day).weekday + 1
+internal fun calendarMonthStart(day: Long): Long = day - calendarDateParts(day).day + 1
+
+internal fun calendarShiftMonth(day: Long, direction: Int): Long =
+    if (direction < 0) calendarMonthStart(calendarMonthStart(day) - 1)
+    else calendarMonthStart(calendarMonthStart(day) + 32)
+
+internal fun calendarViewDates(view: CalendarView, day: Long): LongRange = when (view) {
+    CalendarView.Schedule -> day until day + 28
+    CalendarView.Day -> day..day
+    CalendarView.ThreeDays -> day until day + 3
+    CalendarView.Week -> calendarWeekStart(day).let { it until it + 7 }
+    CalendarView.Month -> calendarWeekStart(calendarMonthStart(day)).let { it until it + 42 }
+}
+
+internal fun calendarMonthHeading(day: Long): String =
+    calendarDateParts(day).let { "${CalendarMonths[it.month - 1]} ${it.year}" }
+
+internal fun calendarDayHeading(day: Long): String =
+    calendarDateParts(day).let { "${CalendarWeekdays[it.weekday - 1]}, ${CalendarMonths[it.month - 1]} ${it.day}" }
+
+internal fun calendarTimeLabel(at: Long, zone: String): String =
+    zoneParts(at, zone).let { "${it.hour}:${it.minute.toString().padStart(2, '0')}" }
+
+internal fun calendarOnDay(event: CalendarOccurrence, day: Long, zone: String): Boolean =
+    event.start < zoneMillis(day + 1, 0, 0, zone) && event.effectiveEnd > zoneMillis(day, 0, 0, zone)
+
+internal fun calendarSpansDays(event: CalendarOccurrence, zone: String): Boolean =
+    calendarDay(event.start, zone) != calendarDay(event.effectiveEnd - 1, zone)
+
+internal fun calendarMatch(event: CalendarOccurrence, query: String): Boolean =
+    query.split(Whitespace).filter(String::isNotBlank).all { word ->
+        listOf(event.title, event.location, event.description).any { it.contains(word, ignoreCase = true) }
+    }
+
+private val Whitespace = Regex("\\s+")
+
+internal data class CalendarBar(val event: CalendarOccurrence, val first: Int, val length: Int, val lane: Int)
+
+internal fun calendarBars(events: List<CalendarOccurrence>, days: LongRange, zone: String): List<CalendarBar> {
+    val result = mutableListOf<CalendarBar>()
+    val laneEnds = mutableListOf<Int>()
+    val firstDay = days.first
+    val lastDay = days.last
+    for (event in events.sortedWith(compareBy({ it.start }, { -it.effectiveEnd }, { it.eventId }))) {
+        val start = maxOf(calendarDay(event.start, zone), firstDay)
+        val end = minOf(calendarDay(event.effectiveEnd - 1, zone), lastDay)
+        if (start > end) continue
+        val first = (start - firstDay).toInt()
+        val after = (end - firstDay).toInt() + 1
+        val lane = laneEnds.indexOfFirst { it <= first }.let { if (it == -1) laneEnds.size else it }
+        if (lane == laneEnds.size) laneEnds += after else laneEnds[lane] = after
+        result += CalendarBar(event, first, after - first, lane)
+    }
+    return result
+}
+
+internal data class TimedCalendarBlock(
+    val event: CalendarOccurrence, val start: Int, val end: Int, val column: Int, val columns: Int,
+)
+
+internal fun calendarTimed(events: List<CalendarOccurrence>, zone: String): List<TimedCalendarBlock> {
+    val result = mutableListOf<TimedCalendarBlock>()
+    val group = mutableListOf<TimedCalendarBlock>()
+    val endOfColumns = mutableListOf<Int>()
+    var groupEnd = 0
+    fun finishGroup() {
+        result += group.map { it.copy(columns = endOfColumns.size) }
+        group.clear()
+        endOfColumns.clear()
+    }
+    for (event in events.sortedWith(compareBy({ it.start }, { it.effectiveEnd }))) {
+        val beginParts = zoneParts(event.start, zone)
+        val endParts = zoneParts(event.effectiveEnd, zone)
+        val begin = beginParts.hour * 60 + beginParts.minute
+        val end = maxOf(begin + 15, if (endParts.epochDay != beginParts.epochDay) 1440 else endParts.hour * 60 + endParts.minute)
+        if (begin >= groupEnd) finishGroup()
+        val column = endOfColumns.indexOfFirst { it <= begin }.let { if (it == -1) endOfColumns.size else it }
+        if (column == endOfColumns.size) endOfColumns += end else endOfColumns[column] = end
+        group += TimedCalendarBlock(event, begin, minOf(end, 1440), column, 1)
+        groupEnd = maxOf(groupEnd, end)
+    }
+    finishGroup()
+    return result
+}

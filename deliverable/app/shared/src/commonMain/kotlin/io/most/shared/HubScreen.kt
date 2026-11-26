@@ -152,6 +152,7 @@ fun HubScreen(
     val showPins = effectiveFilter.networks.isEmpty()
     val blastGroups = rememberBlastGroups(api)
     val photos = channel?.photos == true
+    val calendar = channel?.calendar == true
     val photoHubState = rememberSaveableStateHolder()
     // The active profile scopes the hub, the rail and search (views.md "Profiles").
     val profiles = LocalProfiles.current
@@ -192,7 +193,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(railFilterChannels + PhotosChannel + railRestorable(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
+                if (chrome.resolvePending(railFilterChannels + PhotosChannel + listOfNotNull(CalendarChannel.takeIf { CalendarHook.workspaceAvailable }) + railRestorable(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -294,7 +295,8 @@ fun HubScreen(
     fun hideKeyboard() { keyboard?.hide(); focusManager.clearFocus() }
     // The tracking chips the user has items for, read when search opens (views.md "Search and filters").
     var trackingChips by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(session.searching) {
+    LaunchedEffect(session.searching, calendar) {
+        if (calendar) return@LaunchedEffect
         trackingChips = try { api.searchTypes() } catch (e: Exception) { e.rethrowCancellation(); trackingChips }
     }
     // Leaving search restores the hub as it was.
@@ -320,7 +322,7 @@ fun HubScreen(
     // A wide window shows the rail permanently (views.md "Channel rail").
     val wide = maxWidth >= 600.dp
     // Back leaves search first (the keyboard, then search mode), then closes the rail (views.md).
-    val searchClosable = session.searching || (!photos && search.open && !searchPinned)
+    val searchClosable = session.searching || (!photos && !calendar && search.open && !searchPinned)
     // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
     // Inbox (views.md "Drafts").
     val emailDrafts by rememberEmailDrafts(api) // new-email drafts with no thread (email.md, Drafts)
@@ -346,7 +348,7 @@ fun HubScreen(
     val railViewState = RailViewState(drafts = draftCount, graphOn = graphOn, live = liveCount,
         scheduled = railCounts.scheduled, snoozed = railCounts.snoozed,
         requests = railCounts.requestsShown, requestCount = railCounts.requests,
-        photos = (photoStats?.people ?: 0) > 0)
+        photos = (photoStats?.people ?: 0) > 0, calendar = CalendarHook.workspaceAvailable)
     val railShown = railSections(railViews(railViewState), railMembers, railLabels, chrome.railLayout)
     // A selected group follows its members as they change (an account added, another profile).
     LaunchedEffect(railShown) { chrome.refreshSelected(railShown.groups.map { it.entry }) }
@@ -379,7 +381,8 @@ fun HubScreen(
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { picked ->
-                if (picked?.photos == true) leaveSearchFor { chrome.pick(picked) } else chrome.pick(picked)
+                if (picked?.photos == true || calendar || picked?.calendar == true) leaveSearchFor { chrome.pick(picked) }
+                else chrome.pick(picked)
             },
             onAddAccount = { leaveSearchFor(onAccounts) },
             labels = railLabels,
@@ -435,6 +438,15 @@ fun HubScreen(
                     BulkAction.Unsubscribe -> bulkDialog = BulkDialog(BulkDialog.Kind.Unsubscribe, rows)
                 }
             })
+        else if (calendar) TopAppBar(title = {
+            Box(Modifier.clickable(enabled = !wide) {
+                if (rail.open) chrome.closeRail(scope, wide) else rail.animateTo(scope, true)
+            }) { RailTitle(CalendarChannel) }
+        }, actions = {
+            IconButton(onClick = { openSearch() }) {
+                Icon(Glyphs.Search, contentDescription = "Search calendar events")
+            }
+        })
         else TopAppBar(title = {
             val c = channel?.let { withSpaceName(it, allThreads) }
             val toggleRail = Modifier.clickable(enabled = !wide) { if (rail.open) chrome.closeRail(scope, wide) else rail.animateTo(scope, true) }
@@ -487,14 +499,19 @@ fun HubScreen(
             }
         })
     }, floatingActionButton = {
-        if (!selection.active && !photos) FloatingActionButton(onClick = onNewConversation) {
+        if (!selection.active && !photos && !calendar) FloatingActionButton(onClick = onNewConversation) {
             Icon(Glyphs.Compose, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
         }
     }) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             BackgroundHealthCard()
-            if (photos && !session.searching) photoHubState.SaveableStateProvider(PhotosChannel.key) {
+            if (calendar) photoHubState.SaveableStateProvider(CalendarChannel.key) {
+                if (session.searching) {
+                    HubSearchBar(session, focus, onExit = { exitSearch() }, hint = "Search calendar events")
+                }
+                CalendarScreen(api, profiles?.activeProfile?.id, query.takeIf { session.searching })
+            } else if (photos && !session.searching) photoHubState.SaveableStateProvider(PhotosChannel.key) {
                 PhotosHubContent(api, photoStats, onOpenProfile, onOpenPhotos)
             } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {

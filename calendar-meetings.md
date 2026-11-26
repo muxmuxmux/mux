@@ -1,8 +1,7 @@
 # Calendar and meetings
 
-**`most` is not a calendar app.** Calendar events only supplement conversations: an event appears in
-the conversation with the people in it, and enters the inbox shortly before it starts. `most` has no
-agenda, upcoming list, day grid or RSVP screens; the phone's calendar app does that.
+**Calendar** in the sidebar opens a calendar in the main app area. The same event can appear in
+the conversation with its attendees and enter the inbox shortly before it starts.
 
 Calendar events and Zoom meetings become items that deduplicate into activities (see
 [dedup.md](dedup.md)). The phone's calendar is P1, pulled forward at the user's request. The Google
@@ -35,6 +34,40 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   and every 30 minutes while the service runs. A read identical to the last one is not sent to the
   core again.
 
+### Calendar view
+
+- Choose **Schedule**, **Day**, **3 days**, **Week** or **Month**. Tap the date heading to jump to a
+  date or **Today** to return to the current date. The month picker marks dates with events.
+  Previous and next move by the current view's period. In Schedule, dates group event times and
+  locations. The day and week grids keep all-day and spanning events above the timed columns,
+  show overlapping appointments side by side, and mark the current time. Month shows event colours,
+  spanning events and an overflow count when a date has more events than fit.
+- The Calendar view reads the phone provider for the dates on screen, including recurring
+  instances. It can browse dates outside the separate inbox synchronization window. Search uses the
+  app's search surface and matches event titles, locations, and descriptions across the selected
+  calendars, grouping results by date. Calendar search covers one year on either side of today.
+  It includes upcoming events before they would surface in the inbox.
+- **Calendars** lists the calendars under their provider accounts with a colour and visibility
+  control. Visibility and the default calendar for new events belong to the selected profile.
+  Global starts with calendars from accounts unclaimed by another profile. A custom profile uses
+  the accounts included in it. All uses every phone calendar account. The phone calendar account's
+  Show setting supplies the initial visibility, and Calendar can override it in the current
+  profile without changing the inbox. A saved default is used while it remains visible and writable.
+  Otherwise the first eligible writable calendar is offered.
+- Select an event to see its date, time, location, description, calendar, attendees, and reminders
+  when available. **Join** opens a meeting link. **Open in calendar** hands off to the device
+  calendar for actions such as editing series or answering invitations.
+- **New event** uses the selected date and the profile's default writable calendar. The editor
+  can change the calendar, title, start and end, all-day state, location, description and alert.
+  Save is an explicit user action. The first Save asks for Android calendar write permission if
+  needed. Saving writes to the phone calendar provider so that the account's normal sync can pick
+  it up. All-day dates are stored as UTC dates with an exclusive end; timed events use the
+  device's time zone. No guest invitations are generated.
+- Google Tasks has its own API and authorization, separate from Google Calendar and the Android
+  calendar provider. The **Google Tasks** entry hands off to Google Tasks to access existing task
+  lists. MOST leaves those tasks intact. Listing them in MOST requires explicit API authorization
+  with the Tasks scope.
+
 ### Events in threads
 
 - Each event **series** is one conversation of kind `event`: a single event, or a recurring event
@@ -63,7 +96,7 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 - An event instance **surfaces** (enters the inbox) one hour before it starts. An instance of a
   daily series, and an all-day event, surfaces at the midnight its day starts, in the phone's time
   zone. Other recurring series surface like single events, one hour before each instance.
-- Before it surfaces, an instance is invisible: it is not in the hub and not in any timeline.
+- Before it surfaces, an instance is absent from the hub and messaging timelines. It remains visible in Calendar.
 - An event conversation's hub time is the surface time of its latest surfaced instance, so the
   thread rises to the top of the inbox when the event surfaces. The core's shared timer wakes at the
   next surface time and re-sorts the hub.
@@ -121,8 +154,13 @@ the channel view:
   conversation.
 - Reminders use the core's timer and the platform's exact alarm, like chat reminders (see
   [views.md](views.md#reminders-and-snooze)). A reminder missed while the phone was off fires on the
-  next start if the event has not ended; nothing fires twice.
-- Cancelled events and events the user declined do not remind.
+  next start if the event has not ended. A due reminder remains in the core until the Android
+  notification service handles it, including when the app starts from an alarm. Retries use the same
+  notification ID.
+- Cancelled events and events the user declined do not remind. The Calendar master
+  notification switch starts on and takes precedence over the detailed calendar reminder settings.
+  Event alerts honor the owning profile's notification schedule and quiet hours. Silent delivery
+  shows a silent system notification. Alerts suppressed by quiet hours are skipped.
 
 ## Phone calendar on macOS (P2)
 

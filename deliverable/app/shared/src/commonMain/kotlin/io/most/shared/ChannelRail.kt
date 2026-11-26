@@ -100,10 +100,11 @@ data class RailChannel(val key: String, val label: String, val network: String, 
 
     /** The Photos browser takes the hub's content area while the rail remains available. */
     val photos: Boolean get() = key == PhotosChannel.key
+    val calendar: Boolean get() = key == CalendarChannel.key
 
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
-        if (photos) f
+        if (photos || calendar) f
         else if (filter != null) filter.apply(f)
         else if (trackingTypes.isNotEmpty()) f.copy(trackingTypes = trackingTypes, networks = emptyList(), accountIds = emptyList())
         else if (kind != null && group != null) f.copy(kinds = listOf(kind), networks = emptyList(), accountIds = emptyList())
@@ -201,7 +202,7 @@ fun hasPhoneCalls(t: Thread): Boolean = PhoneNetwork in t.networks
 enum class RailView(val label: String, val filter: RailFilter? = null) {
     Inbox("Inbox"), Drafts("Drafts", RailFilter.Drafts), Map("Map"), Network("Graph"),
     /** The photo browser (google-photos.md "Photos with a person"), while there are people. */
-    Photos("Photos"), SendLater("Send later"),
+    Photos("Photos"), Calendar("Calendar"), SendLater("Send later"),
     Snoozed("Snoozed", RailFilter.Snoozed), Archived("Archived", RailFilter.Archived), Muted("Muted", RailFilter.Muted),
     /** Requests (requests.md): shown while there is something in it. */
     Requests("Requests", RailFilter.Requests),
@@ -221,6 +222,7 @@ data class RailViewState(
     val requestCount: Int = 0,
     /** Whether any Google Photos person exists. */
     val photos: Boolean = false,
+    val calendar: Boolean = false,
     /** How many people share a live location with the user now: the Map entry's live dot. */
     val live: Int = 0,
 )
@@ -235,6 +237,7 @@ fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
         RailView.Drafts -> s.drafts > 0
         RailView.Map, RailView.Network -> s.graphOn
         RailView.Photos -> s.photos
+        RailView.Calendar -> s.calendar
         RailView.SendLater -> s.scheduled > 0
         RailView.Snoozed -> s.snoozed > 0
         RailView.Requests -> s.requests
@@ -242,9 +245,14 @@ fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
 }
 
 val PhotosChannel = RailChannel(RailView.Photos.layoutKey, RailView.Photos.label, network = "")
+val CalendarChannel = RailChannel(RailView.Calendar.layoutKey, RailView.Calendar.label, network = "")
 
 /** The hub selection for a top entry, where it switches the content in place. */
-fun RailView.channel(): RailChannel? = if (this == RailView.Photos) PhotosChannel else filter?.channel
+fun RailView.channel(): RailChannel? = when (this) {
+    RailView.Photos -> PhotosChannel
+    RailView.Calendar -> CalendarChannel
+    else -> filter?.channel
+}
 
 /** A snooze that has not come due yet (views.md "Reminders and snooze"). */
 fun snoozePending(t: Thread): Boolean = t.reminder?.let { it.dueTs > 0 && it.firedTs == 0L } == true
@@ -605,6 +613,7 @@ fun railViewIcon(v: RailView): ImageVector = when (v) {
     RailView.Map -> MapGlyph
     RailView.Network -> NetworkGlyph
     RailView.Photos -> Glyphs.Gallery
+    RailView.Calendar -> Glyphs.Event
     RailView.SendLater -> Glyphs.Clock
     RailView.Snoozed -> Glyphs.Snooze
     RailView.Archived -> Glyphs.Archive
@@ -738,7 +747,11 @@ fun railCountText(count: Int): String = if (count > 99) "99+" else "$count"
 @Composable
 fun RailTitle(channel: RailChannel) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        val view = if (channel.photos) RailView.Photos else channel.filter?.let { f -> RailView.entries.firstOrNull { it.filter == f } }
+        val view = when {
+            channel.photos -> RailView.Photos
+            channel.calendar -> RailView.Calendar
+            else -> channel.filter?.let { f -> RailView.entries.firstOrNull { it.filter == f } }
+        }
         if (view != null) Icon(railViewIcon(view), contentDescription = null, modifier = Modifier.size(22.dp))
         else if (channel.color != null) LabelDot(channel.color, 14)
         else NetworkIcon(channel.network, 22)
