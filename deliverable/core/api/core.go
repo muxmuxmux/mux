@@ -546,6 +546,7 @@ func (c *Core) startBridge(networkID string) error {
 	c.mu.Unlock()
 	settings.MatrixPickleKey = c.matrixPickleKey
 	settings.Secrets = c.secrets
+	settings.ProfileAbout = c.onProfileAbout
 
 	if need := h.net.NeedsConfig(&settings); need != "" {
 		c.setStartErr(h, "")
@@ -567,6 +568,7 @@ func (c *Core) startBridge(networkID string) error {
 	mx.StartMuted = h.net.StartMuted
 	mx.RequestChanged = c.requestChanged
 	mx.InvitesAsRequests = h.net.InvitesAsRequests
+	mx.StoriesChanged = c.storiesChanged
 	bcfg := networks.BridgeConfig("!" + networkID)
 	if h.net.AdjustBridge != nil {
 		h.net.AdjustBridge(bcfg)

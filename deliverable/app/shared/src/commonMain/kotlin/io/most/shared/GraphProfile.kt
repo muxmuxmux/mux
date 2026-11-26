@@ -6,10 +6,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +27,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -77,7 +83,25 @@ data class GraphStory(
     val blobRef: String = "",
     val mime: String = "",
     val canMarkSeen: Boolean = false,
+    val viewed: Boolean = false,
 )
+
+@Serializable
+data class GraphStoryPerson(val person: GraphPerson = GraphPerson(), val networks: List<String> = emptyList(), val unseenTs: Long = 0)
+
+@Serializable
+data class GraphStoryPeople(val people: List<GraphStoryPerson> = emptyList())
+
+suspend fun Api.graphStoryPeople(): GraphStoryPeople = client.request("graph.story_rings")
+suspend fun Api.graphStoryViewed(personId: Long, key: String) {
+    client.call("graph.story.viewed", buildJsonObject { put("person_id", personId); put("key", key) })
+}
+
+internal fun firstNewStory(stories: List<GraphStory>): Int = stories.indexOfFirst { !it.viewed }.coerceAtLeast(0)
+
+internal fun storyStripPeople(
+    people: List<GraphStoryPerson>, unfiltered: Boolean, searching: Boolean, selecting: Boolean,
+): List<GraphStoryPerson> = if (unfiltered && !searching && !selecting) people.filter { it.unseenTs > 0 } else emptyList()
 
 suspend fun Api.graphStories(personId: Long): List<GraphStory> =
     client.request("graph.stories", buildJsonObject { put("person_id", personId) })
@@ -89,28 +113,44 @@ suspend fun Api.graphAllConnections(personId: Long, limit: Int): List<GraphConne
 
 /** A person's current stories, refreshed on graph.changed; empty while Graph is off. */
 @Composable
-fun rememberPersonStories(api: Api, personId: Long): List<GraphStory> {
+fun rememberPersonStories(api: Api, personId: Long): List<GraphStory> = rememberPersonStoryFeed(api, personId).orEmpty()
+
+@Composable
+private fun rememberPersonStoryFeed(api: Api, personId: Long): List<GraphStory>? {
     val on = LocalGraph.current?.state == "on"
-    var stories by remember(personId) { mutableStateOf<List<GraphStory>>(emptyList()) }
-    LaunchedEffect(personId, on) {
+    var stories by remember(personId) { mutableStateOf<List<GraphStory>?>(null) }
+    LaunchedEffect(api, personId, on) {
         if (!on) { stories = emptyList(); return@LaunchedEffect }
-        stories = runCatching { api.graphStories(personId) }.getOrDefault(emptyList())
-        api.client.events.collect {
-            if (it.type() == "graph.changed") stories = runCatching { api.graphStories(personId) }.getOrDefault(stories)
+        val refreshes = Channel<Unit>(Channel.CONFLATED).apply { trySend(Unit) }
+        launch {
+            api.client.events.collect {
+                if (it.type() == "graph.changed" || it.type() == "graph.stories.changed") refreshes.trySend(Unit)
+            }
+        }
+        for (ignored in refreshes) {
+            try { stories = api.graphStories(personId) } catch (e: Exception) {
+                e.rethrowCancellation()
+                if (stories == null) stories = emptyList()
+            }
+            delay(500)
         }
     }
-    return stories
+    val now = MinuteClock.now
+    return if (on) stories?.filter { it.expire == 0L || it.expire > now } else emptyList()
 }
 
 /** The ring around a picture of someone with a new status or story (graph.md "Stories and statuses"). */
-fun Modifier.storyRing(on: Boolean): Modifier = if (!on) this else this.border(2.5.dp,
-    Brush.sweepGradient(listOf(Color(0xFF25D366), Color(0xFF2AABEE), Color(0xFFD62976), Color(0xFF25D366))), CircleShape).padding(3.dp)
+fun Modifier.storyRing(on: Boolean, unseen: Boolean = true): Modifier {
+    if (!on) return this
+    val colors = listOf(Color(0xFF25D366), Color(0xFF2AABEE), Color(0xFFD62976), Color(0xFF25D366))
+    return border(2.5.dp, Brush.sweepGradient(colors.map { it.copy(alpha = if (unseen) 1f else 0.45f) }), CircleShape).padding(3.dp)
+}
 
 /** Whether a person has a status or story now, for the rings on hub rows and headers. */
 @Composable
 fun hasStory(personId: Long?): Boolean {
     val g = LocalGraph.current ?: return false
-    return g.state == "on" && personId != null && personId in g.storyPeople
+    return g.state == "on" && g.storyPeople.any { it.person.id == personId && it.unseenTs > 0 }
 }
 
 /** The profile's stories strip: one thumbnail per status or story, oldest first. */
@@ -139,7 +179,7 @@ private fun storyColor(s: GraphStory): Color = if (s.network == "telegram") Colo
 @Composable
 private fun StoryThumb(api: Api, s: GraphStory) {
     if (s.kind == "text" || s.blobRef.isBlank()) {
-        Text(s.text.take(60), color = Color.White, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 5,
+        Text(s.text.ifBlank { if (s.kind == "text") "" else "Media unavailable" }.take(60), color = Color.White, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 5,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(6.dp))
         return
     }
@@ -152,46 +192,79 @@ private fun StoryThumb(api: Api, s: GraphStory) {
     if (s.kind == "video") Text("▶", color = Color.White, fontSize = 20.sp)
 }
 
-/** most's story viewer: photo, video or text, next and previous by edge taps, Mark seen on request. */
+/** Open stories from a chat ring or a pin-strip tile, without opening a chat. */
+@Composable
+fun PersonStoryViewer(api: Api, personId: Long, name: String, onDismiss: () -> Unit) {
+    val stories = rememberPersonStoryFeed(api, personId)
+    val available = stories.orEmpty()
+    var startKey by remember(personId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(available) {
+        if (startKey == null && available.isNotEmpty()) startKey = available[firstNewStory(available)].key
+    }
+    when {
+        stories == null || startKey == null && available.isEmpty() ->
+            AlertDialog(onDismissRequest = onDismiss, title = { Text(name.ifBlank { "Stories" }) },
+                text = { Text(if (stories == null) "Opening stories…" else "No stories available") },
+                confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })
+        startKey != null -> StoryViewer(api, name, available, available.indexOfFirst { it.key == startKey }.coerceAtLeast(0), onDismiss)
+    }
+}
+
+/** A ring opens stories. Without a story the photo opens the profile as usual. */
+@Composable
+fun ChatStoryAvatar(api: Api, personId: Long, name: String, uri: String, network: String = "", onProfile: () -> Unit) {
+    val graph = LocalGraph.current
+    val story = if (graph?.state == "on") graph.storyPeople.firstOrNull { it.person.id == personId } else null
+    var open by remember(personId) { mutableStateOf(false) }
+    Box(Modifier.storyRing(story != null, story?.unseenTs?.let { it > 0 } == true)
+        .clickable(onClickLabel = if (story != null) "View stories" else "View profile") {
+            if (story != null) open = true else onProfile()
+        }) {
+        Avatar(name, network, uri, api, size = 34)
+    }
+    if (open) PersonStoryViewer(api, personId, name, onDismiss = { open = false })
+}
+
 @Composable
 fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, onDismiss: () -> Unit) {
-    var index by remember { mutableIntStateOf(start.coerceIn(0, stories.lastIndex)) }
-    var note by remember { mutableStateOf<String?>(null) }
+    if (stories.isEmpty()) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
+    val pager = rememberPagerState(initialPage = start.coerceIn(0, stories.lastIndex)) { stories.size }
     val scope = rememberCoroutineScope()
-    val s = stories.getOrNull(index) ?: return
+    val settled = stories.getOrNull(pager.settledPage)
+    var note by remember(settled?.key) { mutableStateOf<String?>(null) }
+    val dismissDistance = with(LocalDensity.current) { 80.dp.toPx() }
+    LaunchedEffect(settled?.key) {
+        if (settled != null && !settled.viewed) {
+            try { api.graphStoryViewed(settled.personId, settled.key) } catch (e: Exception) { e.rethrowCancellation() }
+        }
+    }
+    fun go(next: Boolean) {
+        val target = pager.currentPage + if (next) 1 else -1
+        if (target in stories.indices) scope.launch { pager.animateScrollToPage(target) }
+        else if (next) onDismiss()
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-            val w = constraints.maxWidth
-            Box(Modifier.fillMaxSize().background(if (s.kind == "text") storyColor(s) else Color.Black)
-                .pointerInput(index, w) {
-                    detectTapGestures { at ->
-                        if (at.x < w * 0.3f) { if (index > 0) index-- } else { if (index < stories.lastIndex) index++ else onDismiss() }
-                        note = null
-                    }
-                }, contentAlignment = Alignment.Center) {
-                when {
-                    s.kind == "text" || s.blobRef.isBlank() -> Text(s.text, color = Color.White, fontSize = 26.sp, textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(32.dp))
-                    else -> {
-                        val path by produceState<String?>(null, s.blobRef) {
-                            value = runCatching { api.mediaPath("mxc://most.local/${s.blobRef}") }.getOrNull()
-                        }
-                        val p = path
-                        if (p == null) Text("Loading…", color = Color.White)
-                        else if (s.kind == "video") VideoPlayer(p, Modifier.fillMaxSize())
-                        else {
-                            val img by produceState<ImageBitmap?>(null, p) { value = loadImageFile(p, 2048) }
-                            img?.let { Image(it, contentDescription = s.text, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
-                        }
-                    }
+        Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(dismissDistance) {
+            var dy = 0f
+            detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy > dismissDistance) onDismiss() }) { _, delta -> dy += delta }
+        }) {
+            HorizontalPager(pager, Modifier.fillMaxSize(), key = { stories[it].key }) { page ->
+                val story = stories[page]
+                Box(Modifier.fillMaxSize().background(if (story.kind == "text") storyColor(story) else Color.Black)
+                    .pointerInput(page, stories.size) { detectTapGestures { at -> go(at.x >= size.width * 0.3f) } },
+                    contentAlignment = Alignment.Center) {
+                    StoryBody(api, story)
                 }
             }
-            // Progress, who and when, and the actions.
-            Column(Modifier.fillMaxWidth().align(Alignment.TopStart).background(Color.Black.copy(alpha = 0.35f)).padding(12.dp)) {
+            val s = stories.getOrNull(pager.currentPage) ?: return@Box
+            Column(Modifier.fillMaxWidth().align(Alignment.TopStart).background(Color.Black.copy(alpha = 0.45f)).padding(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
                     stories.indices.forEach { i ->
                         Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp))
-                            .background(if (i <= index) Color.White else Color.White.copy(alpha = 0.35f)))
+                            .background(if (i <= pager.currentPage) Color.White else Color.White.copy(alpha = 0.35f)))
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
@@ -200,18 +273,53 @@ fun StoryViewer(api: Api, name: String, stories: List<GraphStory>, start: Int, o
                     CloseIconButton(onDismiss, tint = Color.White)
                 }
             }
-            Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Color.Black.copy(alpha = 0.35f)).padding(12.dp),
+            Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Color.Black.copy(alpha = 0.45f)).padding(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 if (s.kind != "text" && s.text.isNotBlank()) Text(s.text, color = Color.White, textAlign = TextAlign.Center)
-                Text("Viewing here does not tell ${networkLabel(s.network)}.", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { go(false) }, enabled = pager.currentPage > 0) {
+                        Icon(MenuGlyphs.ArrowLeft, "Previous story", tint = Color.White.copy(alpha = if (pager.currentPage > 0) 1f else 0.35f))
+                    }
+                    Text("Viewed privately", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall)
+                    IconButton(onClick = { go(true) }, enabled = pager.currentPage < stories.lastIndex) {
+                        Icon(MenuGlyphs.ArrowRight, "Next story", tint = Color.White.copy(alpha = if (pager.currentPage < stories.lastIndex) 1f else 0.35f))
+                    }
+                }
                 if (s.canMarkSeen) TextButton(onClick = {
                     scope.launch {
-                        note = try { api.graphStorySeen(s.key); "Marked seen on ${networkLabel(s.network)}" } catch (e: Exception) { e.message }
+                        note = try { api.graphStorySeen(s.key); "Marked seen on " + networkLabel(s.network) } catch (e: Exception) {
+                            e.rethrowCancellation()
+                            "Couldn’t mark this story seen"
+                        }
                     }
-                }) { Text("Mark seen on ${networkLabel(s.network)}", color = Color.White) }
+                }) { Text("Mark seen on " + networkLabel(s.network), color = Color.White) }
                 note?.let { Text(it, color = Color.White, fontSize = 12.sp) }
             }
         }
+    }
+}
+
+@Composable
+private fun StoryBody(api: Api, story: GraphStory) {
+    if (story.kind == "text") {
+        Text(story.text, color = Color.White, fontSize = 26.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(32.dp))
+        return
+    }
+    val media by produceState<Pair<String?, ImageBitmap?>?>(null, api, story.blobRef) {
+        val path = story.blobRef.takeIf { it.isNotBlank() }?.let { blob ->
+            try { api.mediaPath("mxc://most.local/$blob") } catch (e: Exception) { e.rethrowCancellation(); null }
+        }
+        value = path to if (story.kind == "image" && path != null) loadImageFile(path, 2048) else null
+    }
+    val resolved = media
+    val path = resolved?.first
+    val image = resolved?.second
+    when {
+        resolved == null -> Text("Loading…", color = Color.White)
+        story.kind == "video" && path != null -> VideoPlayer(path, Modifier.fillMaxSize())
+        image != null -> Image(image, contentDescription = story.text, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        else -> Text("Media unavailable", color = Color.White)
     }
 }
 

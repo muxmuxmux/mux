@@ -432,13 +432,9 @@ type CallPreview struct {
 
 // EnsureConversation returns the conversation for a native (room) ID, creating it if needed.
 func (s *Store) EnsureConversation(ctx context.Context, nativeID, accountID, kind string) (int64, bool, error) {
-	threadKind := "group"
-	if kind == "dm" {
-		threadKind = "person"
-	}
 	res, err := s.DB.ExecContext(ctx, `
 		INSERT INTO most_conversation (account_id, native_id, kind, thread_kind) VALUES (?, ?, ?, ?)
-		ON CONFLICT (native_id) DO NOTHING`, accountID, nativeID, kind, threadKind)
+		ON CONFLICT (native_id) DO NOTHING`, accountID, nativeID, kind, conversationThreadKind(kind))
 	if err != nil {
 		return 0, false, err
 	}
@@ -468,12 +464,20 @@ func (s *Store) SetConversationAvatar(ctx context.Context, id int64, avatar stri
 	return err
 }
 
-func (s *Store) SetConversationKind(ctx context.Context, id int64, kind string) error {
-	threadKind := "group"
-	if kind == "dm" {
-		threadKind = "person"
+func conversationThreadKind(kind string) string {
+	switch kind {
+	case "dm":
+		return "person"
+	case KindStoryFeed:
+		return KindStoryFeed
+	default:
+		return "group"
 	}
-	res, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET kind = ?, thread_kind = ? WHERE id = ? AND kind <> ?`, kind, threadKind, id, kind)
+}
+
+func (s *Store) SetConversationKind(ctx context.Context, id int64, kind string) error {
+	res, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET kind = ?, thread_kind = ? WHERE id = ? AND kind <> ?`,
+		kind, conversationThreadKind(kind), id, kind)
 	if err != nil {
 		return err
 	}
@@ -653,7 +657,7 @@ func (s *Store) ListHub(ctx context.Context, limit int, includeArchived bool) ([
 	if limit <= 0 {
 		limit = 200
 	}
-	where := ` WHERE c.last_activity_ts > 0 AND NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)
+	where := ` WHERE c.last_activity_ts > 0 AND c.kind <> 'story_feed' AND NOT EXISTS (SELECT 1 FROM most_request_chat rc WHERE rc.conversation_id = c.id)
 		AND NOT EXISTS (SELECT 1 FROM most_tracking_trip tt WHERE tt.conversation_id = c.id)
 		AND NOT EXISTS (SELECT 1 FROM most_tracking_folded tf WHERE tf.conversation_id = c.id)`
 	if !includeArchived {
@@ -817,7 +821,7 @@ func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool
 			return false, err
 		}
 	}
-	if it.RelationType == "" && it.Kind != KindPending {
+	if it.RelationType == "" && it.Kind != KindPending && it.Kind != KindStory {
 		if err = bumpConversation(ctx, tx, it.ConversationID, it.TS, it.FromMe, bumpUnread); err != nil {
 			return false, err
 		}
@@ -825,7 +829,7 @@ func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool
 	if err = tx.Commit(); err != nil {
 		return false, err
 	}
-	if it.Kind != "message" && it.Kind != "call" && it.Kind != KindPending {
+	if it.Kind != "message" && it.Kind != "call" && it.Kind != KindPending && it.Kind != KindStory {
 		// Email, event and meeting participants decide their thread (views.md).
 		s.conversationChanged(it.ConversationID)
 	}
@@ -873,8 +877,10 @@ func (s *Store) ResolvePending(ctx context.Context, nativeID, kind, eventType, s
 	} else if err != nil {
 		return nil, err
 	}
-	if err = bumpConversation(ctx, tx, convID, ts, fromMe, bumpUnread); err != nil {
-		return nil, err
+	if kind != KindStory {
+		if err = bumpConversation(ctx, tx, convID, ts, fromMe, bumpUnread); err != nil {
+			return nil, err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
@@ -1068,6 +1074,7 @@ func (s *Store) ListItems(ctx context.Context, convID int64, beforeTS int64, lim
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+`
 		WHERE it.conversation_id = ? AND it.relation_type = '' AND it.ts < ? AND `+EventSurfacedSQL+`
+		AND NOT EXISTS (SELECT 1 FROM most_conversation c WHERE c.id = it.conversation_id AND c.kind = 'story_feed')
 		ORDER BY it.ts DESC, it.id DESC LIMIT ?`, convID, beforeTS, now(), limit)
 	if err != nil {
 		return nil, err

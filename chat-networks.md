@@ -321,6 +321,16 @@ people. `most` never creates Slack channels. Reddit starts no chats or groups in
 groups (see [Discord](#discord-p1)). LINE groups need a name of 1 to 50 characters and at least one
 other person (see [LINE](#line-p1)).
 
+## WhatsApp status and About
+
+The exact WhatsApp `status@broadcast` portal supplies [stories](graph.md#stories-and-statuses)
+for the accounts that already receive them. It is kept out of chats and notifications. A status
+quoted or shared in an ordinary chat stays in that chat.
+
+When the connected account receives a WhatsApp About update for a known identity, the chat
+header can show that About under the person's name. A newer update replaces it and a cleared
+value hides it. It is separate from temporary status posts. Opening a chat makes no About lookup.
+
 ## WhatsApp LIDs
 
 WhatsApp names some users by a LID (`lid-<n>` ghosts) instead of their phone JID, so one WhatsApp

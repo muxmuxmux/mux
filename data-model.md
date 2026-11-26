@@ -130,7 +130,15 @@ chat the network removed); the user's archive in `most` is stored separately (se
 [Archive, reminders and labels](#archive-reminders-and-labels)).
 
 For a bridge network, a conversation maps 1:1 to a bridgev2 portal. `localmx` creates it when the
-connector calls `CreateRoom`.
+connector calls `CreateRoom`. A verified story feed is a private container of kind `story_feed`.
+The exact portal and source event IDs preserve deduplication and optional explicit receipts.
+Story feeds are outside chat lists, search, activity, normal unread state and notifications.
+A person's story follows the current canonical membership of the sender identity. Local views
+are keyed by the story's source key and expire with the story.
+
+`profile_about` holds the latest provider-supplied About for a known identity and receiving
+account, including the timestamp of a cleared value. It is separate from story content and
+follows the matching identity when people are merged or split.
 
 `request_chat(conversation_id)` lists the chat conversations that are pending message requests
 (see [requests.md](requests.md)). `localmx` keeps it equal to the message-request flag of each

@@ -76,9 +76,6 @@ data class GraphKeep(val starred: Boolean = false, val cadenceDays: Int = 0, val
 suspend fun Api.graphMoments(personId: Long): List<GraphMoment> =
     client.request("graph.moments", buildJsonObject { put("person_id", personId) })
 suspend fun Api.graphDecorate(): List<GraphDecoration> = client.request("graph.decorate")
-suspend fun Api.graphStoryRings(): Set<Long> =
-    (client.call("graph.story_rings") as? kotlinx.serialization.json.JsonObject)?.get("person_ids")
-        ?.let { MostJson.decodeFromJsonElement<List<Long>>(it) }?.toSet() ?: emptySet()
 suspend fun Api.graphKeep(personId: Long): GraphKeep = client.request("graph.keep", buildJsonObject { put("person_id", personId) })
 suspend fun Api.graphStar(personId: Long, on: Boolean): GraphKeep =
     client.request("graph.star", buildJsonObject { put("person_id", personId); put("on", on) })

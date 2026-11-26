@@ -282,10 +282,14 @@ through a connection it holds, and the profile plays them.
 
 ### WhatsApp statuses
 
-- WhatsApp's own connection already receives statuses into its status chat (the connector's
-  `status@broadcast` room). **WhatsApp statuses** reads the statuses of the last 24 hours from it:
-  the text, the photo or the video, and who posted it and when.
-- They show on the poster's profile (see [Stories and statuses](#stories-and-statuses)).
+- Only the exact WhatsApp `status@broadcast` portal supplies these stories. Already received text,
+  photos and videos belong to the person of the verified poster identity for 24 hours. A status
+  feed has no chat row, search result, unread badge or message notification. Other broadcast and
+  group chats keep their regular chat behavior.
+- WhatsApp's separate About profile field can show in the chat header (see
+  [WhatsApp status and About](chat-networks.md#whatsapp-status-and-about)).
+- The connected Facebook, Messenger and Instagram sources supply no verified contact story feed.
+  A story shared in a message remains part of its chat and a network email stays a pointer.
 
 ### Telegram stories and birthdays
 
@@ -345,18 +349,17 @@ sections are hidden.
 
 ### Stories and statuses
 
-- When the person has a WhatsApp status or a Telegram story from the last 24 hours, their picture
-  in the profile header has a **ring**, and a **strip** under the header shows one thumbnail per
-  status or story, oldest first (a text status as its first words on its colour), each with its
-  network's glyph and time.
-- Tapping the ring or a thumbnail opens **most's viewer** on that one: a photo, a video (played),
-  or a text status in large type, with the caption under it. Swiping (or tapping the right edge)
-  moves to the next, the left edge to the previous; swiping down closes it.
-- **No seen receipt.** Viewing in `most` never tells WhatsApp or Telegram, whatever the Incognito
-  setting. The viewer has **Mark seen on WhatsApp** (or **on Telegram**): only that tap sends the
-  network's read receipt for that status (or `stories.readStories` up to that story).
-- The hub row's picture and the person view's header picture carry the same ring while the person
-  has a new status or story, as a visual cue only: tapping them does what it always did.
+- A person's unexpired stories span the enabled sources while Graph is on. The profile shows a
+  ring and one thumbnail per story, oldest first, with its source glyph and time. New stories get
+  a bright ring and viewed stories stay available on the profile until they expire.
+- The unfiltered hub pin strip appends one separate tile per person with a new story, newest
+  activity first, after the user's pins. Its source glyphs name the available stories. A tile or
+  the ring in a chat opens the person's viewer at the first new story. A thumbnail opens its
+  story. Swiping or using the navigation controls moves through that person's stories.
+- The viewer plays cached photos and videos or shows text and captions. When a media file is
+  unavailable it says so. Opening a story updates its local viewed state and sends no receipt.
+  The existing **Mark seen on WhatsApp** or **Mark seen on Telegram** action remains explicit.
+  Source expiry and deletions apply to the viewer and to rings and tiles.
 
 ### About
 

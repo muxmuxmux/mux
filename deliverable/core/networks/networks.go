@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -45,6 +46,9 @@ type Settings struct {
 	// Secrets is the core's secret store, for connectors that keep their logins' secrets there
 	// (data-model.md "Secrets"). The core sets it; it is never saved with the settings.
 	Secrets secrets.Store `json:"-"`
+	// ProfileAbout passes a profile update the already connected account received. It never
+	// persists in settings or requests additional profile information.
+	ProfileAbout func(ProfileAboutEvent) `json:"-"`
 	// The receipt policy (chat-networks.md "Incognito"). Incognito is the hub's quick toggle: on, it
 	// applies ReceiptMode ("never", the default, or "manual"); off is Normal.
 	Incognito           bool              `json:"incognito,omitempty"`
@@ -66,6 +70,15 @@ type Settings struct {
 	LinkOpenBrowser bool `json:"link_open_browser,omitempty"`
 	LinkUnwrapOff   bool `json:"link_unwrap_off,omitempty"`
 	SafeBrowsing    bool `json:"safe_browsing,omitempty"`
+}
+
+// ProfileAboutEvent is the provider's own About field tied to its verified identity keys.
+type ProfileAboutEvent struct {
+	Network   string
+	Login     *bridgev2.UserLogin
+	NativeIDs []string
+	Text      string
+	Updated   time.Time
 }
 
 // Network is one linked chat network.

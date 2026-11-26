@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"most/core/store"
+
 	"most/core/graph/geo"
 )
 
@@ -169,11 +171,14 @@ func (g *Graph) scanSource(ctx context.Context, src string) (int, error) {
 	cur, _ := metaGet(ctx, db, "scan/"+src)
 	var cursor int64
 	_, _ = fmt.Sscan(cur, &cursor)
-	kind := "message"
-	if src != SourceTextMessages && src != SourceStatus {
-		kind = "email"
-	}
+	kind := "email"
 	since := g.now().AddDate(-historyYears, 0, 0).UnixMilli()
+	switch src {
+	case SourceTextMessages:
+		kind = "message"
+	case SourceStatus:
+		kind, since = store.KindStory, g.now().Add(-storyWindow).UnixMilli()
+	}
 	rows, err := g.main.QueryContext(ctx, `SELECT it.id, it.native_id, it.kind, it.ts, it.from_me, it.payload, it.summary,
 			c.id, c.kind, c.native_id, (SELECT COUNT(*) FROM most_conversation_identity ci WHERE ci.conversation_id = c.id),
 			COALESCE(si.network, ''), COALESCE(si.native_id, '')
@@ -309,7 +314,7 @@ var (
 // textFindings reads one message or email. Statements count only from the other person; the
 // user's own messages are read only for birthday wishes.
 func textFindings(it *scanItem, wishes map[string][]int64) []finding {
-	if it.kind == "message" && (it.members > maxSmallGroup+1 || strings.Contains(it.convNat, "status@broadcast")) {
+	if it.kind == "message" && (it.members > maxSmallGroup+1 || it.convKind == store.KindStoryFeed) {
 		return nil
 	}
 	subject, text, _, _ := it.body()
@@ -572,7 +577,7 @@ func networkMailFindings(it *scanItem, names *nameIndex) []finding {
 // ---- WhatsApp statuses ----
 
 func statusFindings(it *scanItem) []finding {
-	if it.fromMe || !strings.Contains(it.convNat, "status@broadcast") || it.senderAnchor() == "" {
+	if it.fromMe || it.convKind != store.KindStoryFeed || it.network != "whatsapp" || it.senderAnchor() == "" {
 		return nil
 	}
 	return []finding{{subject: it.senderAnchor(), pointer: "whatsapp://", claim: newClaim{Predicate: PredPosted,

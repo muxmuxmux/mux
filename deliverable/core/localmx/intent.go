@@ -92,7 +92,7 @@ func (i *Intent) SendState(ctx context.Context, roomID id.RoomID, evtType event.
 // MarkRead from the owner means the chat was read on another device. From a ghost, it is that
 // person's read receipt: the user's own messages up to it are read (chat-networks.md).
 func (i *Intent) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.EventID, ts time.Time) error {
-	if i.kind == intentBot {
+	if i.kind == intentBot || i.c.isStoryRoom(roomID) {
 		return nil
 	}
 	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
@@ -122,6 +122,9 @@ func (i *Intent) MarkRead(ctx context.Context, roomID id.RoomID, eventID id.Even
 }
 
 func (i *Intent) MarkUnread(ctx context.Context, roomID id.RoomID, unread bool) error {
+	if i.c.isStoryRoom(roomID) {
+		return nil
+	}
 	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
 	if err != nil || convID == 0 {
 		return err
@@ -135,7 +138,7 @@ func (i *Intent) MarkUnread(ctx context.Context, roomID id.RoomID, unread bool) 
 
 // MarkTyping is not stored; typing lasts seconds. A ghost's typing goes to the UI as an event.
 func (i *Intent) MarkTyping(ctx context.Context, roomID id.RoomID, typingType bridgev2.TypingType, timeout time.Duration) error {
-	if i.kind != intentGhost {
+	if i.kind != intentGhost || i.c.isStoryRoom(roomID) {
 		return nil
 	}
 	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
@@ -323,9 +326,12 @@ func (i *Intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id
 		roomID = id.RoomID("!" + hashID(string(RandomEventID())) + ":" + ServerName)
 	}
 	isSpace := req.CreationContent != nil && req.CreationContent["type"] == string(event.RoomTypeSpace)
+	storyRoom := i.c.isStoryRoom(roomID)
 	if !isSpace {
 		kind := "group"
-		if req.IsDirect {
+		if storyRoom {
+			kind = store.KindStoryFeed
+		} else if req.IsDirect {
 			kind = "dm"
 		}
 		convID, _, err := i.c.conversationFor(ctx, roomID, kind)
@@ -377,17 +383,19 @@ func (i *Intent) CreateRoom(ctx context.Context, req *mautrix.ReqCreateRoom) (id
 			return "", err
 		}
 	}
-	if !isSpace && i.c.InvitesAsRequests && !slices.Contains(members, OwnerMXID) {
+	if !isSpace && !storyRoom && i.c.InvitesAsRequests && !slices.Contains(members, OwnerMXID) {
 		// The user is only invited (bridgev2 leaves invites out of the initial members): the room
 		// is a pending invitation until the user accepts it (requests.md).
 		if err := i.c.markInvited(ctx, roomID); err != nil {
 			return "", err
 		}
 	}
-	if convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID)); err == nil && convID != 0 {
-		i.c.Sink.ConversationChanged(ctx, convID)
+	if !storyRoom {
+		if convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID)); err == nil && convID != 0 {
+			i.c.Sink.ConversationChanged(ctx, convID)
+		}
+		i.c.Log.Debug().Stringer("room_id", roomID).Str("name", req.Name).Int("members", len(members)).Msg("Created room")
 	}
-	i.c.Log.Debug().Stringer("room_id", roomID).Str("name", req.Name).Int("members", len(members)).Msg("Created room")
 	return roomID, nil
 }
 
@@ -419,7 +427,7 @@ func (i *Intent) join(ctx context.Context, roomID id.RoomID, userID id.UserID) e
 
 // DeleteRoom archives the conversation; its history stays on the device.
 func (i *Intent) DeleteRoom(ctx context.Context, roomID id.RoomID, puppetsOnly bool) error {
-	if puppetsOnly {
+	if puppetsOnly || i.c.isStoryRoom(roomID) {
 		return nil
 	}
 	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
@@ -443,7 +451,7 @@ func (i *Intent) EnsureInvited(ctx context.Context, roomID id.RoomID, userID id.
 }
 
 func (i *Intent) TagRoom(ctx context.Context, roomID id.RoomID, tag event.RoomTag, isTagged bool) error {
-	if tag != event.RoomTagFavourite {
+	if tag != event.RoomTagFavourite || i.c.isStoryRoom(roomID) {
 		return nil
 	}
 	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
@@ -458,6 +466,9 @@ func (i *Intent) TagRoom(ctx context.Context, roomID id.RoomID, tag event.RoomTa
 }
 
 func (i *Intent) MuteRoom(ctx context.Context, roomID id.RoomID, until time.Time) error {
+	if i.c.isStoryRoom(roomID) {
+		return nil
+	}
 	convID, _, err := i.c.Store.ConversationIDByNativeID(ctx, string(roomID))
 	if err != nil || convID == 0 {
 		return err

@@ -44,13 +44,18 @@ func newWhatsApp(s *Settings) (bridgev2.NetworkConnector, error) {
 	if err = cfg.PostProcess(); err != nil {
 		return nil, err
 	}
-	return &waConnector{connector}, nil
+	wa := &waConnector{WhatsAppConnector: connector}
+	if s != nil {
+		wa.profileAbout = s.ProfileAbout
+	}
+	return wa, nil
 }
 
 // waConnector adds most's own whatsmeow event handler to each login, for the call signals the
 // connector ignores (CallAccept, CallReject, CallTerminate). Every other method is the connector's.
 type waConnector struct {
 	*whatsapp.WhatsAppConnector
+	profileAbout func(ProfileAboutEvent)
 }
 
 func (wa *waConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLogin) error {
@@ -68,6 +73,18 @@ func (wa *waConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLo
 			}
 			e := CallEvent{Network: "whatsapp", Login: login}
 			switch v := evt.(type) {
+			case *events.UserAbout:
+				if about, ok := whatsAppProfileAbout(v); ok && wa.profileAbout != nil {
+					about.Login = login
+					// Read the linked device's existing LID mapping if it has the other key.
+					if alt, err := wc.GetStore().GetAltJID(context.Background(), v.JID.ToNonAD()); err == nil && !alt.IsEmpty() {
+						if id := waid.MakeUserID(alt); id != "" && string(id) != about.NativeIDs[0] {
+							about.NativeIDs = append(about.NativeIDs, string(id))
+						}
+					}
+					wa.profileAbout(about)
+				}
+				return
 			case *events.CallAccept:
 				e.Kind, e.CallID, e.TS = "accept", v.CallID, v.Timestamp
 			case *events.CallReject:
@@ -81,6 +98,15 @@ func (wa *waConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLo
 		})
 	}
 	return nil
+}
+
+func whatsAppProfileAbout(v *events.UserAbout) (ProfileAboutEvent, bool) {
+	if v == nil || v.JID.User == "" || v.Timestamp.IsZero() ||
+		(v.JID.Server != types.DefaultUserServer && v.JID.Server != types.HiddenUserServer) {
+		return ProfileAboutEvent{}, false
+	}
+	return ProfileAboutEvent{Network: "whatsapp", NativeIDs: []string{string(waid.MakeUserID(v.JID.ToNonAD()))},
+		Text: v.Status, Updated: v.Timestamp}, true
 }
 
 // whatsAppLiveUpdate reads a live location update (location-sharing.md "WhatsApp"). The start of a
@@ -143,5 +169,8 @@ func whatsAppMarkStatusSeen(ctx context.Context, login *bridgev2.UserLogin, msgI
 	if err != nil {
 		return err
 	}
-	return wc.Client.MarkRead(ctx, []types.MessageID{parsed.ID}, time.Now(), types.StatusBroadcastJID, parsed.Sender)
+	if parsed.Chat != types.StatusBroadcastJID || parsed.Sender.IsEmpty() {
+		return errors.New("this message is not a WhatsApp status")
+	}
+	return wc.Client.MarkRead(ctx, []types.MessageID{parsed.ID}, time.Now(), parsed.Chat, parsed.Sender)
 }

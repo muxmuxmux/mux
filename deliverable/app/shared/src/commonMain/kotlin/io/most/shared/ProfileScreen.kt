@@ -284,8 +284,9 @@ fun ProfileScreen(
         }
         // Graph's stories and statuses (graph.md "Stories and statuses"): a ring on the picture and a strip.
         val stories = rememberPersonStories(api, p.id)
-        var storyAt by remember { mutableStateOf<Int?>(null) }
-        storyAt?.let { i -> StoryViewer(api, p.displayName, stories, i, onDismiss = { storyAt = null }) }
+        var storyAt by remember(p.id) { mutableStateOf<String?>(null) }
+        storyAt?.let { key -> StoryViewer(api, p.displayName, stories,
+            stories.indexOfFirst { it.key == key }.coerceAtLeast(0), onDismiss = { storyAt = null }) }
         val content = ProfileContent(
             isSelf = p.isSelf, recent = recent.size, identityRows = rows.size,
             reachable = p.newChats.count { it.available }, graphOn = graphOn,
@@ -301,11 +302,11 @@ fun ProfileScreen(
             item(key = "header") {
                 Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
                     ProfileHeader(
-                        api, p, emails, summary, stories, onStory = { storyAt = it }, onReload = { scope.launch { load() } },
+                        api, p, emails, summary, stories, onStory = { storyAt = stories.getOrNull(it)?.key }, onReload = { scope.launch { load() } },
                         onMessage = { onMessage(p.id) }, starred = keep?.starred, starEnabled = !changingKeep,
                         onStar = { on -> changeKeep { api.graphStar(p.id, on) } },
                     )
-                    if (ProfileSection.Connections !in sections) GraphStoriesStrip(api, stories) { storyAt = it }
+                    if (ProfileSection.Connections !in sections) GraphStoriesStrip(api, stories) { storyAt = stories.getOrNull(it)?.key }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
                     Spacer(Modifier.height(8.dp))
                 }
@@ -353,7 +354,7 @@ fun ProfileScreen(
                                 ProfileCard(section) {
                                     mapPreview?.let { ProfileMapPreview(api, it) { onOpenPersonMap(p.id) } }
                                 }
-                                GraphStoriesStrip(api, stories) { storyAt = it }
+                                GraphStoriesStrip(api, stories) { storyAt = stories.getOrNull(it)?.key }
                             }
                             ProfileSection.Connections -> Column {
                                 ProfileCard(section) {
@@ -440,15 +441,14 @@ private fun ProfileHeader(
 ) {
     var choosingPhoto by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        // Tapping the picture opens Choose photo (views.md "Choose photo"); the story ring plays the stories.
-        Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Choose photo") { choosingPhoto = true }) {
-            Box(Modifier.storyRing(stories.isNotEmpty()).then(
-                if (stories.isNotEmpty()) Modifier.clickable { onStory(0) } else Modifier)) {
-                Box(contentAlignment = Alignment.BottomEnd) {
-                    Avatar(p.displayName, "", p.avatar, api, size = 88)
-                    // A logo from a Verified Mark Certificate (sender-logos.md "BIMI").
-                    if (p.logoVerified) VerifiedBadge(24)
-                }
+        Box(Modifier.then(if (stories.isNotEmpty())
+            Modifier.clickable(onClickLabel = "View stories") { onStory(firstNewStory(stories)) }
+                .storyRing(true, stories.any { !it.viewed })
+            else Modifier)) {
+            Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Choose photo") { choosingPhoto = true },
+                contentAlignment = Alignment.BottomEnd) {
+                Avatar(p.displayName, "", p.avatar, api, size = 88)
+                if (p.logoVerified) VerifiedBadge(24)
             }
         }
         if (choosingPhoto) ProfileChoosePhoto(api, p, onReload, onDismiss = { choosingPhoto = false })

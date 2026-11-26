@@ -2,6 +2,7 @@ package graph
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,11 +15,11 @@ func TestStoriesAndStatuses(t *testing.T) {
 	f := newFixture(t)
 	ana := f.person("Ana", "engaged", "whatsapp/ana", "telegram/42")
 	_ = f.st.UpsertAccount(f.ctx, &store.Account{ID: "whatsapp:1", Kind: "chat", Network: "whatsapp"})
-	cid, _, _ := f.st.EnsureConversation(f.ctx, "!status@broadcast:wa", "whatsapp:1", "group")
+	cid, _, _ := f.st.EnsureConversation(f.ctx, "whatsapp-story-feed", "whatsapp:1", store.KindStoryFeed)
 	sender, _, _ := f.st.EnsureIdentity(f.ctx, "whatsapp", "ana", "")
 	add := func(native, msgtype, body, blob string, ts time.Time, mine bool) {
 		b, _ := json.Marshal(map[string]any{"msgtype": msgtype, "body": body, "info": map[string]string{"mimetype": "image/jpeg"}})
-		it := &store.Item{AccountID: "whatsapp:1", ConversationID: cid, Kind: "message", NativeID: native, TS: ts.UnixMilli(),
+		it := &store.Item{AccountID: "whatsapp:1", ConversationID: cid, Kind: store.KindStory, NativeID: native, TS: ts.UnixMilli(),
 			Summary: body, Payload: b, BlobRef: blob, FromMe: mine}
 		if !mine {
 			it.SenderIdentityID = &sender
@@ -48,8 +49,27 @@ func TestStoriesAndStatuses(t *testing.T) {
 		t.Fatalf("stories %+v", st)
 	}
 	rings, _ := f.g.StoryPeople(f.ctx)
-	if rings[ana] == 0 {
+	if len(rings) != 1 || rings[0].Person.ID != ana || rings[0].UnseenTS != st[2].TS ||
+		strings.Join(rings[0].Networks, ",") != "telegram,whatsapp" {
 		t.Fatalf("rings %+v", rings)
+	}
+	if changed, err := f.g.ViewStory(f.ctx, ana+99, st[2].Key); err != nil || changed {
+		t.Fatal("a different person could mark the story viewed")
+	}
+	lastKey := st[2].Key
+	for _, s := range st {
+		if changed, err := f.g.ViewStory(f.ctx, ana, s.Key); err != nil || !changed {
+			t.Fatalf("could not record a local view: %v", err)
+		}
+	}
+	if changed, err := f.g.ViewStory(f.ctx, ana, lastKey); err != nil || changed {
+		t.Fatal("a duplicate view changed its state")
+	}
+	if rows, err := f.g.StoryPeople(f.ctx); err != nil || len(rows) != 1 || rows[0].UnseenTS != 0 || len(rows[0].Networks) != 2 {
+		t.Fatalf("viewed stories did not keep their available sources: %+v %v", rows, err)
+	}
+	if viewed, err := f.g.PersonStories(f.ctx, ana); err != nil || len(viewed) != 3 || !viewed[0].Viewed || !viewed[2].Viewed {
+		t.Fatalf("local view state missing: %+v %v", viewed, err)
 	}
 	tg, err := f.g.SeenTargetOf(f.ctx, st[2].Key)
 	if err != nil || tg.UserID != 42 || tg.AccessHash != 7 || tg.StoryID != 5 || tg.AccountID != "telegram:1" {
@@ -62,6 +82,23 @@ func TestStoriesAndStatuses(t *testing.T) {
 	_, _ = f.g.IngestTelegramStories(f.ctx, "telegram:1", nil)
 	if st, _ = f.g.PersonStories(f.ctx, ana); len(st) != 2 {
 		t.Fatalf("after poll %+v", st)
+	}
+	if _, err := f.g.SeenTargetOf(f.ctx, "wa:$s0"); err == nil {
+		t.Fatal("an expired status could send a seen receipt")
+	}
+	if err := f.st.UpsertAccount(f.ctx, &store.Account{ID: "whatsapp:2", Network: "whatsapp", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	preview, _, err := f.st.EnsureConversation(f.ctx, "story-preview-dm", "whatsapp:2", "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.st.InsertItem(f.ctx, &store.Item{AccountID: "whatsapp:2", ConversationID: preview, Kind: "message",
+		NativeID: "$fake-status", TS: f.now.UnixMilli(), Payload: json.RawMessage(`{"msgtype":"m.text","body":"Example"}`), SenderIdentityID: &sender}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.g.SeenTargetOf(f.ctx, "wa:$fake-status"); err == nil {
+		t.Fatal("an ordinary chat item could send a story receipt")
 	}
 	_ = f.g.SetSourceOn(f.ctx, SourceStatus, false)
 	if st, _ = f.g.PersonStories(f.ctx, ana); len(st) != 0 {

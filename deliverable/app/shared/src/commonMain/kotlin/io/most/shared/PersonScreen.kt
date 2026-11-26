@@ -266,16 +266,15 @@ fun PersonScreen(
     Scaffold(topBar = {
         TopAppBar(
             title = {
-                Row(Modifier.clickable { if (p != null) onOpenProfile(p.id) }, verticalAlignment = Alignment.CenterVertically) {
-                    // No network badge and no network list: the networks are in the "…" menu's Open in,
-                    // the Send dropdown and the swipe-left reveal (views.md "Header").
-                    if (p != null) Avatar(p.displayName, "", p.avatar, api, size = 34)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (p != null) ChatStoryAvatar(api, p.id, p.displayName, p.avatar) { onOpenProfile(p.id) }
                     Spacer(Modifier.width(8.dp))
-                    Column {
+                    Column(if (p != null) Modifier.clickable { onOpenProfile(p.id) } else Modifier) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(if (p?.isSelf == true) "Me" else p?.displayName?.ifBlank { null } ?: "Person", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             TimelineFilterMark(nets)
                         }
+                        if (p != null && !p.isSelf) ProfileAboutLine(api, personId = p.id)
                     }
                 }
             },

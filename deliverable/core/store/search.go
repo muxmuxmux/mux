@@ -77,7 +77,7 @@ func (s *Store) SearchItems(ctx context.Context, q ItemSearch) ([]*ItemHit, erro
 	if match == "" && len(q.Types) == 0 {
 		return []*ItemHit{}, nil
 	}
-	where := []string{EventSurfacedSQL}
+	where := []string{EventSurfacedSQL, `c.kind <> 'story_feed'`}
 	args := []any{now()}
 	if len(q.Types) > 0 {
 		where = append(where, ContentTypeSQL+` IN (`+placeholders(len(q.Types))+`)`)

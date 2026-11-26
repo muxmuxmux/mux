@@ -415,10 +415,26 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 			return nil, ok, err
 		}
 		ids := make([]int64, 0, len(rings))
-		for id := range rings {
-			ids = append(ids, id)
+		for _, person := range rings {
+			if person.UnseenTS > 0 {
+				ids = append(ids, person.Person.ID)
+			}
 		}
-		return map[string]any{"person_ids": ids}, ok, nil
+		return map[string]any{"person_ids": ids, "people": rings}, ok, nil
+
+	case "graph.story.viewed":
+		p, err := parse[struct {
+			PersonID int64  `json:"person_id"`
+			Key      string `json:"key"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		changed, err := c.graph.ViewStory(ctx, p.PersonID, p.Key)
+		if changed {
+			c.storiesChanged()
+		}
+		return nil, ok, err
 
 	case "graph.story.seen":
 		// The only Graph request that tells a network anything, and only on the user's tap.

@@ -178,7 +178,23 @@ func TestNetworkEmailsAndStatuses(t *testing.T) {
 	f.mail("notifications-noreply@linkedin.com", "Congratulate Dave Smith on starting a new position as CTO at Acme", "", day)
 	f.mail("no-reply@mail.instagram.com", "Eva Green added to their story", "", day)
 	f.mail("no-reply@mail.instagram.com", "Nobody Known posted", "", day)
-	f.msg("status@broadcast", []string{"whatsapp/dave"}, "whatsapp/dave", "my holiday photo", day)
+	if err := f.st.UpsertAccount(f.ctx, &store.Account{ID: "whatsapp:1", Kind: "chat", Network: "whatsapp"}); err != nil {
+		t.Fatal(err)
+	}
+	feed, _, err := f.st.EnsureConversation(f.ctx, "fixture-story-feed", "whatsapp:1", store.KindStoryFeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender, _, err := f.st.EnsureIdentity(f.ctx, "whatsapp", "dave", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.st.InsertItem(f.ctx, &store.Item{AccountID: "whatsapp:1", ConversationID: feed, Kind: store.KindStory,
+		NativeID: "fixture-status", SenderIdentityID: &sender, TS: f.now.Add(-time.Hour).UnixMilli(),
+		Payload: json.RawMessage(`{"msgtype":"m.text","body":"My holiday photo"}`)}, false); err != nil {
+		t.Fatal(err)
+	}
+	f.msg("ordinary-status@broadcast", []string{"whatsapp/dave"}, "whatsapp/dave", "Ordinary chat", day)
 	f.on()
 	_ = f.g.SetSourceOn(f.ctx, SourceNetworkMail, true)
 	_ = f.g.SetSourceOn(f.ctx, SourceStatus, true)
