@@ -905,9 +905,8 @@ picture, for fun and for seeing one's circles at a glance.
     **Minimum link strength** slider hides the user's weaker links as it does other links, and the
     **Connection strength** slider shapes them too, by their rank among the user's links only (so
     the links between people keep their own ranks). They are drawn fainter than other links;
-  - the node is **sticky to the centre**, as the person is on a profile's graph (see
-    [Connections](#connections) on the profile): it sits pinned at the centre, can be dragged, and
-    springs back to the centre when let go; a filter change leaves it there;
+  - the node moves with the graph's forces and can be dragged like any other node. It keeps its
+    position when the filters change, then settles with the rest of the graph;
   - since it is linked to almost everyone, its links pull with 0.3 of a link's usual stiffness,
     so the circles around it stay apart instead of collapsing onto it. Tapping it selects it like a
     person; its card opens the user's own profile.

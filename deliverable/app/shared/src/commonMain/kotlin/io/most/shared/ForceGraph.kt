@@ -46,8 +46,8 @@ import kotlin.math.sqrt
 
 /**
  * One person on a force graph. [group] picks their colour (their circle); [weight] their size. [me]
- * marks the user's You node (graph.md "Show me"): larger, pinned to the centre like a profile's person, its links
- * pulling with [MeAttraction] of the usual stiffness.
+ * marks the user's larger You node (graph.md "Show me"), with links pulling at [MeAttraction]
+ * of the usual stiffness.
  */
 data class ForceNode(val id: Long, val name: String, val avatar: String = "", val group: Long = 0, val weight: Float = 1f,
     val me: Boolean = false)
@@ -211,8 +211,6 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
             }
         }
         pinnedId?.let { id -> index[id]?.let { x[it] = 0f; y[it] = 0f } }
-        // The You node is at the centre, like a profile's person.
-        if (meIndex >= 0) { x[meIndex] = 0f; y[meIndex] = 0f }
         x.copyInto(px); y.copyInto(py)
     }
 
@@ -238,10 +236,10 @@ class ForceSim(val nodes: List<ForceNode>, links: List<ForceLink>, val pinnedId:
     fun indexOf(id: Long): Int = index[id] ?: -1
 
     /**
-     * Whether a person is held at the centre: [pinnedId] (a profile's person) and the You node
-     * (graph.md "Show me"). Dragged, they follow the finger; let go, they spring back to the centre.
+     * A profile's person is held at the centre. It follows the finger while dragged and returns
+     * to the centre on release.
      */
-    fun pinned(i: Int): Boolean = i == meIndex || (pinnedId != null && nodes[i].id == pinnedId)
+    fun pinned(i: Int): Boolean = pinnedId != null && nodes[i].id == pinnedId
 
     /** A person's face radius in world units (not selected); the You node's is [MeScale] times the base. */
     fun radiusOf(i: Int): Float = nodeRadius(nodes[i], false, params.radius)
