@@ -368,13 +368,15 @@ class GraphPageTest {
     fun circleHighlightsOnlyShownMembersAndInternalLinksAndKeepsPersonHits() {
         val nodes = listOf(ForceNode(1, "Alice", group = 10), ForceNode(2, "Bob", group = 10),
             ForceNode(3, "Carol", group = 20), ForceNode(4, "You", group = 10, me = true))
-        val members = shownCircleMembers(nodes, 10)
+        val people = shownCirclePeople(nodes, 10)
+        assertEquals(listOf(nodes[0], nodes[1]), people)
+        val members = people.map { it.id }.toSet()
         assertEquals(setOf(1L, 2L), members)
         assertTrue(circleLinkHighlighted(members, 1, 2))
         assertFalse(circleLinkHighlighted(members, 2, 3))
         assertFalse(circleLinkHighlighted(members, 3, 4))
-        assertEquals(setOf(2L), shownCircleMembers(nodes.drop(1), 10))
-        assertTrue(shownCircleMembers(nodes, null).isEmpty())
+        assertEquals(listOf(nodes[1]), shownCirclePeople(nodes.drop(1), 10))
+        assertTrue(shownCirclePeople(nodes, null).isEmpty())
 
         val sim = ForceSim(nodes, emptyList())
         sim.x.indices.forEach { i -> sim.x[i] = i * 200f; sim.y[i] = 0f }

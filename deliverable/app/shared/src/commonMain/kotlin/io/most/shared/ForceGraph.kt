@@ -827,8 +827,8 @@ internal class CircleLabelHits {
     }
 }
 
-internal fun shownCircleMembers(nodes: List<ForceNode>, circleId: Long?): Set<Long> =
-    if (circleId == null) emptySet() else nodes.filter { !it.me && it.group == circleId }.mapTo(HashSet()) { it.id }
+internal fun shownCirclePeople(nodes: List<ForceNode>, circleId: Long?): List<ForceNode> =
+    if (circleId == null) emptyList() else nodes.filter { !it.me && it.group == circleId }
 
 internal fun circleLinkHighlighted(members: Set<Long>, a: Long, b: Long): Boolean = a in members && b in members
 

@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
@@ -40,6 +42,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +58,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -287,10 +293,11 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     val picked = nodes.firstOrNull { it.id == pickedId }
                     val circleId = pickedCircleId
                     val circleName = circleId?.let(circleNames::get)
-                    val circleMembers = remember(nodes, circleId, circleName) {
-                        shownCircleMembers(nodes, circleId.takeIf { circleName != null })
+                    val circlePeople = remember(nodes, circleId, circleName) {
+                        shownCirclePeople(nodes, circleId.takeIf { circleName != null })
                     }
-                    val circleSelected = circleMembers.isNotEmpty()
+                    val circleMembers = remember(circlePeople) { circlePeople.mapTo(HashSet()) { it.id } }
+                    val circleSelected = circlePeople.isNotEmpty()
                     if (circleId != null && !circleSelected) LaunchedEffect(circleId) {
                         if (pickedCircleId == circleId) pickedCircleId = null
                     }
@@ -389,31 +396,35 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                             val linked = remember(picked, links) {
                                 picked?.let { person -> links.count { it.a == person.id || it.b == person.id } } ?: 0
                             }
-                            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 72.dp)
-                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)).padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                if (picked != null) Avatar(picked.name, "", picked.avatar, api, size = 40)
-                                else Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                                    Box(Modifier.size(20.dp).background(forceGroupColour(requireNotNull(circleId)), CircleShape))
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    val title = when {
-                                        picked == null -> circleName.orEmpty()
-                                        picked.me -> "You"
-                                        else -> picked.name
+                            Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 72.dp)
+                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)).padding(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (picked != null) Avatar(picked.name, "", picked.avatar, api, size = 40)
+                                    else Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                                        Box(Modifier.size(20.dp).background(forceGroupColour(requireNotNull(circleId)), CircleShape))
                                     }
-                                    val detail = when {
-                                        picked != null -> if (linked == 1) "1 connection here" else "$linked connections here"
-                                        circleMembers.size == 1 -> "1 person shown"
-                                        else -> "${circleMembers.size} people shown"
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        val title = when {
+                                            picked == null -> circleName.orEmpty()
+                                            picked.me -> "You"
+                                            else -> picked.name
+                                        }
+                                        val detail = when {
+                                            picked != null -> if (linked == 1) "1 connection here" else "$linked connections here"
+                                            circleMembers.size == 1 -> "1 person shown"
+                                            else -> "${circleMembers.size} people shown"
+                                        }
+                                        Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (picked != null) TextButton(onClick = { onOpenProfile(picked.id) }) { Text("Open profile") }
+                                    IconButton(onClick = { pickedId = null; pickedCircleId = null }) {
+                                        Icon(Glyphs.Close, contentDescription = "Close selection", modifier = Modifier.size(20.dp))
+                                    }
                                 }
-                                if (picked != null) TextButton(onClick = { onOpenProfile(picked.id) }) { Text("Open profile") }
-                                IconButton(onClick = { pickedId = null; pickedCircleId = null }) {
-                                    Icon(Glyphs.Close, contentDescription = "Close selection", modifier = Modifier.size(20.dp))
+                                if (circleSelected) key(circleId) {
+                                    CirclePeopleRow(api, circlePeople, onOpenProfile)
                                 }
                             }
                         }
@@ -434,6 +445,25 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
 
 /** The Graph's inline cap warning. Its buttons leave the graph interactive around the card. */
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CirclePeopleRow(api: Api, people: List<ForceNode>, onOpenProfile: (Long) -> Unit) {
+    Text("Circles group people by the strength and pattern of their connections.",
+        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(people, key = { it.id }) { person ->
+            Column(Modifier.width(64.dp).clickable(role = Role.Button, onClickLabel = "Open profile") {
+                onOpenProfile(person.id)
+            }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.clearAndSetSemantics {}) {
+                    Avatar(person.name, "", person.avatar, api, size = 40)
+                }
+                Text(nodeLabel(person), modifier = Modifier.clearAndSetSemantics { contentDescription = person.name }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
 @Composable
 private fun GraphLimitWarning(shown: Int, eligible: Int, modifier: Modifier, onDismiss: () -> Unit, onShowAll: () -> Unit) {
     val colors = MaterialTheme.colorScheme
