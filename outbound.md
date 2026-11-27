@@ -18,6 +18,10 @@ Phone history and native SMS handoff are outside this flow. No route is substitu
 provider acknowledgement. An uncertain attempt is never retried automatically or manually. A
 definite failure may be explicitly retried on the original route.
 
+Android posts a [failure notification](apps.md#android-notifications) while an exact route remains
+available for retry. **Retry** queues only the failed attempt shown in that notification, with
+its original account, destination and content.
+
 ### Saved Blast groups
 
 - **New broadcast** uses the [unified picker](views.md#new-conversation) for people and existing
