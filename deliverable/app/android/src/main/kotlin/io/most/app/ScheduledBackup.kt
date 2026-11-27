@@ -32,7 +32,8 @@ internal object ScheduledBackup {
     private val jobMutex = Mutex()
     private val control = Mutex()
     @Volatile private var writingSchedule: String? = null
-    private class UncertainDestination : IllegalStateException()
+    private class UncertainDestination(val reason: FolderListingFailure = FolderListingFailure.Unconfirmed) :
+        IllegalStateException()
     private class LedgerFull : IllegalStateException()
     private class DestinationCollision : IllegalStateException()
 
@@ -237,6 +238,18 @@ internal object ScheduledBackup {
             status = "The last write was interrupted. Check the destination, then review backup tracking.").finishFirstRun())
     }
 
+    private data class BackupTarget(
+        val uri: Uri,
+        val candidate: BackupDocumentId,
+        val folder: BackupDocumentId,
+        val beforeCreate: Set<BackupDocumentId>,
+        val known: Set<BackupDocumentId>,
+        val name: String,
+    )
+
+    private suspend fun <T> awaitFolderListing(query: suspend () -> T): T =
+        retryFolderLoading({ (it as? UncertainDestination)?.reason == FolderListingFailure.Loading }, query)
+
     private suspend fun perform(context: Context, saved: Schedule) {
         val task = currentCoroutineContext()
         var wroteDocument = false
@@ -246,7 +259,7 @@ internal object ScheduledBackup {
             val tree = Uri.parse(saved.tree)
             val folder = folder(context, tree)
             val code = saved.wrappedCode.takeIf(String::isNotEmpty)?.let(SecretKey::unwrapBackupRecoveryCode)
-            val initialListing = children(context, tree) ?: throw UncertainDestination()
+            val initialListing = awaitFolderListing { queryChildren(context, tree) }
             val tracked = reconcileMissingCopies(saved.copies, initialListing,
                 identity = { item -> identity(Uri.parse(item.document), tree) },
                 presence = { item -> documentPresence(context, tree, item) })
@@ -265,28 +278,40 @@ internal object ScheduledBackup {
             draft = file
             val receipt = DataArchive.writeVerified(context, file, encrypted = code != null, code = code)
             val (bytes, digest) = receipt.fingerprint
-            val (created, descriptor) = control.withLock {
-                task.ensureActive()
-                val current = checkNotNull(get(context))
-                check(current.id == saved.id && writingSchedule == saved.id)
-                val beforeCreate = children(context, tree) ?: throw UncertainDestination()
-                val known = (current.copies + saved.copies).map { item ->
-                    identity(Uri.parse(item.document), tree) ?: throw UncertainDestination()
-                }.toSet()
-                save(context, current.copy(pendingWrite = true, status = "Writing and verifying backup…"))
-                wroteDocument = true
-                val name = "most-data-" + Instant.now().toString().replace(':', '-') + "-" +
-                    UUID.randomUUID().toString() + (if (code == null) ".most" else ".age")
-                val uri = checkNotNull(DocumentsContract.createDocument(context.contentResolver, folder, PortableBackup.Mime, name))
-                val candidate = identity(uri, tree) ?: throw DestinationCollision()
-                val target = checkNotNull(identity(folder, tree))
-                if (!isNewBackupDestination(candidate, target, beforeCreate, known, name, documentName(context, uri, candidate))) {
-                    throw DestinationCollision()
+            val destination = awaitFolderListing {
+                control.withLock {
+                    task.ensureActive()
+                    val current = checkNotNull(get(context))
+                    check(current.id == saved.id && writingSchedule == saved.id)
+                    val beforeCreate = queryChildren(context, tree)
+                    val known = (current.copies + saved.copies).map { item ->
+                        identity(Uri.parse(item.document), tree) ?: throw UncertainDestination()
+                    }.toSet()
+                    save(context, current.copy(pendingWrite = true, status = "Writing and verifying backup…"))
+                    wroteDocument = true
+                    val name = "most-data-" + Instant.now().toString().replace(':', '-') + "-" +
+                        UUID.randomUUID().toString() + (if (code == null) ".most" else ".age")
+                    val uri = checkNotNull(DocumentsContract.createDocument(context.contentResolver, folder, PortableBackup.Mime, name))
+                    val candidate = identity(uri, tree) ?: throw DestinationCollision()
+                    val target = checkNotNull(identity(folder, tree))
+                    BackupTarget(uri, candidate, target, beforeCreate, known, name)
                 }
-                if (children(context, tree)?.contains(candidate) != true) throw DestinationCollision()
-                checkChild(context, tree, folder, uri)
-                task.ensureActive()
-                uri to checkNotNull(context.contentResolver.openOutputStream(uri, "w"))
+            }
+            val created = destination.uri
+            val descriptor = awaitFolderListing {
+                control.withLock {
+                    task.ensureActive()
+                    val current = checkNotNull(get(context))
+                    check(current.id == saved.id && writingSchedule == saved.id && current.pendingWrite)
+                    if (destination.candidate !in queryChildren(context, tree) || !isNewBackupDestination(
+                            destination.candidate, destination.folder, destination.beforeCreate, destination.known,
+                            destination.name, documentName(context, created, destination.candidate),
+                        )
+                    ) throw DestinationCollision()
+                    checkChild(context, tree, folder, created)
+                    task.ensureActive()
+                    checkNotNull(context.contentResolver.openOutputStream(created, "w"))
+                }
             }
             val copy = VerifiedBackup(created.toString(), digest, bytes)
             descriptor.use { output ->
@@ -337,7 +362,15 @@ internal object ScheduledBackup {
                             recorded -> "Latest backup verified. Older copies were kept."
                             failure is DestinationCollision -> "The provider returned an existing or unconfirmed document. No existing backups were opened for writing. Check the folder, then review backup tracking."
                             failure is LedgerFull -> "The folder still has too many tracked copies. Review backup tracking to free stale entries, or choose another folder."
-                            failure is UncertainDestination -> "The provider could not confirm the folder contents. Try again when it is available, or choose another folder."
+                            failure is UncertainDestination -> {
+                                val detail = when (failure.reason) {
+                                    FolderListingFailure.Loading -> "The provider was still loading the folder contents."
+                                    FolderListingFailure.Denied -> "The provider denied access to the folder contents."
+                                    FolderListingFailure.Unconfirmed -> "The provider could not confirm the folder contents."
+                                }
+                                if (wroteDocument) "$detail Review backup tracking before the next write."
+                                else "$detail Try again when it is available, or choose another folder."
+                            }
                             wroteDocument -> "The backup could not be verified. Check the destination, then review backup tracking."
                             else -> "Backup was not written. Check folder access, recovery code and available space."
                         }
@@ -378,12 +411,18 @@ internal object ScheduledBackup {
     private fun Cursor.complete(): Boolean =
         !extras.getBoolean(DocumentsContract.EXTRA_LOADING, false) && !extras.containsKey(DocumentsContract.EXTRA_ERROR)
 
-    private fun children(context: Context, tree: Uri): Set<BackupDocumentId>? = runCatching {
+    private fun children(context: Context, tree: Uri): Set<BackupDocumentId>? =
+        runCatching { queryChildren(context, tree) }.getOrNull()
+
+    private fun queryChildren(context: Context, tree: Uri): Set<BackupDocumentId> = try {
         val treeId = DocumentsContract.getTreeDocumentId(tree)
         val authority = checkNotNull(tree.authority)
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId)
         checkNotNull(context.contentResolver.query(children, arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)).use { rows ->
-            check(rows.complete())
+            if (rows.extras.containsKey(DocumentsContract.EXTRA_ERROR)) throw UncertainDestination()
+            if (rows.extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)) {
+                throw UncertainDestination(FolderListingFailure.Loading)
+            }
             val ids = mutableSetOf<BackupDocumentId>()
             while (rows.moveToNext()) {
                 check(ids.size < 20_000)
@@ -391,7 +430,15 @@ internal object ScheduledBackup {
             }
             ids
         }
-    }.getOrNull()
+    } catch (failure: UncertainDestination) {
+        throw failure
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: SecurityException) {
+        throw UncertainDestination(FolderListingFailure.Denied)
+    } catch (_: Exception) {
+        throw UncertainDestination()
+    }
 
     private fun documentPresence(context: Context, tree: Uri, item: VerifiedBackup): BackupDocumentPresence = runCatching {
         val uri = Uri.parse(item.document)

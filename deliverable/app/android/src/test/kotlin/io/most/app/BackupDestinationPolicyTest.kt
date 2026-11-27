@@ -1,8 +1,11 @@
 package io.most.app
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class BackupDestinationPolicyTest {
@@ -10,6 +13,47 @@ class BackupDestinationPolicyTest {
     private val fresh = folder.copy(document = "fresh-id")
     private val older = folder.copy(document = "existing-id")
     private val name = "backup-random.age"
+
+    @Test
+    fun waitsOnlyForExplicitLoadingThenUsesTheCompleteListing() = runBlocking {
+        val loading = IllegalStateException()
+        val waits = mutableListOf<Long>()
+        var queries = 0
+        val listing = retryFolderLoading({ it === loading }, query = {
+            if (++queries <= 2) throw loading
+            setOf(fresh)
+        }, wait = { waits.add(it) })
+        assertEquals(setOf(fresh), listing)
+        assertEquals(listOf(250L, 500L), waits)
+    }
+
+    @Test
+    fun stopsAfterTheLoadingBudgetAndDoesNotRetryDenial() = runBlocking {
+        val loading = IllegalStateException()
+        val denied = SecurityException()
+        for ((failure, attempts) in listOf(loading to 5, denied to 1)) {
+            var queries = 0
+            val result = runCatching {
+                retryFolderLoading({ it === loading }, query = { queries++
+                    throw failure }, wait = {})
+            }
+            assertSame(failure, result.exceptionOrNull())
+            assertEquals(attempts, queries)
+        }
+    }
+
+    @Test
+    fun cancellationDuringLoadingDoesNotRequery() = runBlocking {
+        val loading = IllegalStateException()
+        var queries = 0
+        val cancelled = CancellationException()
+        val result = runCatching {
+            retryFolderLoading({ it === loading }, query = { queries++
+                throw loading }, wait = { throw cancelled })
+        }
+        assertSame(cancelled, result.exceptionOrNull())
+        assertEquals(1, queries)
+    }
 
     @Test
     fun rejectsTrackedOrPreviouslyListedIdEvenWhenProviderReturnsRequestedName() {

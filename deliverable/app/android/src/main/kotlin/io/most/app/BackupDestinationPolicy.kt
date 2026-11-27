@@ -41,3 +41,21 @@ internal fun forgettableBackupCopies(
         id != null && id !in completeListing && !verify(copy)
     }
 }
+
+internal enum class FolderListingFailure { Loading, Denied, Unconfirmed }
+
+internal suspend fun <T> retryFolderLoading(
+    isLoading: (Exception) -> Boolean,
+    query: suspend () -> T,
+    wait: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+): T {
+    for (delayMs in listOf(250L, 500L, 1000L, 2000L)) {
+        try {
+            return query()
+        } catch (failure: Exception) {
+            if (!isLoading(failure)) throw failure
+        }
+        wait(delayMs)
+    }
+    return query()
+}

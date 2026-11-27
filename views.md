@@ -2562,6 +2562,9 @@ gallery files remain with their providers.
 A folder must grant persistent read and write access and support creating and reopening documents.
 Drive works only when its Android document provider supplies these capabilities. Verification
 checks the provider's reopened bytes. It cannot establish when a provider finishes remote sync.
+If the provider explicitly reports that a folder listing is still loading, the job makes a
+bounded requery before writing. A loading timeout, permission denial, or unconfirmed listing
+stops the attempt. If a document was already created, review tracking before another write.
 Before opening a write descriptor, the app compares the returned document ID with its tracked
 files and the folder's complete prior listing. An unknown or reused target pauses the schedule.
 A record is considered missing only when both the folder listing and an exact document query
