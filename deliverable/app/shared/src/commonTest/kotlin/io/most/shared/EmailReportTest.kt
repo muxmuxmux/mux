@@ -18,7 +18,7 @@ class EmailReportTest {
     fun choicesFollowVerifiedCapabilitiesAndExplainTheirScope() {
         val mutedThreadOnly = emailReportChoices(EmailReportOptions(mute = true))
         assertEquals(listOf("mute"), mutedThreadOnly.map { it.id })
-        assertEquals("Mute this thread in most", mutedThreadOnly.single().title)
+        assertEquals("Mute this thread in mux", mutedThreadOnly.single().title)
 
         val gmail = EmailReportOptions(
             mute = true, archive = true, spam = true,
