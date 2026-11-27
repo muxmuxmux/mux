@@ -125,7 +125,8 @@ It also offers the actions the hub, person view and merge screens need:
 - Calendar direct notices: `calendar.direct_notice_record_save` records the exact saved event
   read back by the trusted device Calendar bridge. `calendar.direct_notice_preview` resolves
   selected people to exact one-to-one destinations and returns the reviewed text and routes.
-  `calendar.direct_notice_confirm` queues the reviewed notice once for that event.
+  `calendar.direct_notice_confirm` requires the same active profile ID as the review and queues
+  the reviewed notice once for that event.
   `calendar.direct_notice_get` reads delivery state, and `calendar.direct_notice_retry`
   queues explicitly selected definite failures on their original routes.
 - Email invitations: `calendar.email_invites` returns the action and delivery state for each

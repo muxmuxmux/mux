@@ -365,6 +365,9 @@ func calendarNoticeRoute(roster *calendarGroupInviteCandidates, selection calend
 }
 
 func (c *Core) confirmCalendarNotice(p calendarNoticeAction) (*store.Broadcast, error) {
+	if p.ProfileID == "" || p.ReviewID == "" {
+		return nil, errCalendarNoticeUnavailable
+	}
 	cache := &c.calendarNoticeReviews
 	cache.Lock()
 	defer cache.Unlock()
@@ -373,17 +376,20 @@ func (c *Core) confirmCalendarNotice(p calendarNoticeAction) (*store.Broadcast, 
 		return nil, err
 	}
 	if n != nil {
+		if n.ProfileID != p.ProfileID {
+			return nil, errCalendarNoticeUnavailable
+		}
 		return c.calendarNoticeStatus(n)
 	}
 	review, ok := cache.reviews[p.ReviewID]
-	if !ok || time.Now().After(review.expires) {
-		return nil, errors.New("review the Calendar notice again before sending")
+	if !ok || review.owner.ProfileID != p.ProfileID || time.Now().After(review.expires) {
+		return nil, errCalendarNoticeUnavailable
 	}
 	n, err = c.Store.CalendarNoticeByKey(c.ctx, review.owner.EventKey)
 	if err != nil {
 		return nil, err
 	}
-	if n == nil {
+	if n == nil || n.ProfileID != p.ProfileID {
 		return nil, errCalendarNoticeUnavailable
 	}
 	if n.DispatchID != 0 {
