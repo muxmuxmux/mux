@@ -38,7 +38,7 @@ Use these stack outputs as GitHub repository variables.
 Set `MUX_SITE_DEPLOY_ENABLED` to `true` after the other values are in place.
 Run **Deploy mux website** on `main`. After that, site changes to `main`
 deploy automatically. The workflow waits for invalidation and compares the
-public home, download and demo pages byte for byte with the source tree.
+public home and download pages byte for byte with the source tree.
 
 ## Verify a release
 

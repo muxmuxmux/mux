@@ -43,7 +43,7 @@ jobs:
               exit 1
             fi
           done
-          for file in site/index.html site/download/index.html site/demo/index.html; do
+          for file in site/index.html site/download/index.html; do
             test -s "$file"
           done
 
@@ -77,8 +77,11 @@ jobs:
           set -euo pipefail
           downloaded=$(mktemp)
           trap 'rm -f "$downloaded"' EXIT
-          for page in / /download /download/ /demo /demo/; do
-            source="site${page%/}/index.html"
+          for page in / /download /download/; do
+            source=site/index.html
+            if [[ "$page" != / ]]; then
+              source=site/download/index.html
+            fi
             curl --fail --silent --show-error --compressed --retry 3 --retry-all-errors \
               --max-time 15 --output "$downloaded" "https://getmux.app$page"
             cmp "$source" "$downloaded"
