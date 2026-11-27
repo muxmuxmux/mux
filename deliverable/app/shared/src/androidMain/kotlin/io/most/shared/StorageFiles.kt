@@ -59,12 +59,20 @@ internal fun walkStorage(root: Path, checkpoint: () -> Unit = {}, visit: (Storag
 
 internal const val MiB = 1024L * 1024
 internal const val CacheStepMiB = 32
-internal const val MaxCacheMiB = 2048
-internal const val DefaultCacheMiB = 1024
+internal const val MinCacheMiB = 1024
+internal const val MaxCacheMiB = 30 * 1024
+internal const val DefaultCacheMiB = 5 * 1024
 
-internal fun initialCacheLimit(legacy: List<Int>): Int =
-    if (legacy.isEmpty() || legacy.any { it !in 1..1024 }) DefaultCacheMiB
-    else ((legacy.sum() + CacheStepMiB - 1) / CacheStepMiB * CacheStepMiB).coerceIn(CacheStepMiB, MaxCacheMiB)
+internal fun initialCacheLimit(saved: Int, legacy: List<Int>): Int {
+    if (saved > 0 && saved % CacheStepMiB == 0) {
+        return saved.coerceIn(MinCacheMiB, MaxCacheMiB)
+    }
+    if (legacy.size != 3 || legacy.any { it !in 1..1024 }) return DefaultCacheMiB
+
+    // Preserve the effective budget inherited from the old per-cache limits.
+    val rounded = (legacy.sum() + CacheStepMiB - 1) / CacheStepMiB * CacheStepMiB
+    return rounded.coerceIn(MinCacheMiB, 2048)
+}
 
 internal class CacheBucket(val root: Path, private val owns: Regex, private val temporary: Boolean = true) {
     fun isOwned(file: Path): Boolean {
@@ -148,7 +156,7 @@ internal class CacheBudget(
     }
 
     @Synchronized fun update(value: Int): Boolean {
-        if (value !in CacheStepMiB..MaxCacheMiB || value % CacheStepMiB != 0) return false
+        if (value !in MinCacheMiB..MaxCacheMiB || value % CacheStepMiB != 0) return false
         if (!scan() || !trim(value * MiB) || !save(value)) return false
         limit = value
         return true

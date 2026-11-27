@@ -109,10 +109,10 @@ internal actual fun StorageSettings(onGraph: () -> Unit, onModels: () -> Unit) {
                 value = slider, onValueChange = { slider = it }, enabled = !busy,
                 onValueChangeFinished = {
                     val target = slider.roundToInt() * CacheStepMiB
+                    slider = (target / CacheStepMiB).toFloat()
                     if (target != limit && !busy) run(target)
                 },
-                valueRange = 1f..(MaxCacheMiB / CacheStepMiB).toFloat(),
-                steps = MaxCacheMiB / CacheStepMiB - 2,
+                valueRange = (MinCacheMiB / CacheStepMiB).toFloat()..(MaxCacheMiB / CacheStepMiB).toFloat(),
                 modifier = Modifier.fillMaxWidth(),
             )
             TextButton(enabled = !busy, onClick = { confirmClear = true }) { Text("Clear cache") }

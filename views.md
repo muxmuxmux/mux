@@ -2485,9 +2485,10 @@ File categories sort by descending measured size with a stable order for ties. T
 links to Voice and translation settings.
 
 Map tiles, link-preview text and images, and closed diagnostic logs share one persisted cache
-budget. Caching stays enabled. The slider runs from 32 MiB to 2 GiB in 32 MiB steps, with a 1 GiB
-default. If all three prior limits were finite, their sum is rounded up to the next step within
-the new range. Files remain until the budget needs space. The cache evicts the least recently
+budget. Caching stays enabled. The slider runs from 1 GiB to 30 GiB and saves in 32 MiB
+increments, with a 5 GiB default. Saved unified choices within the range carry forward, and
+smaller choices rise to 1 GiB. If there is no unified choice and all three older per-cache
+limits were finite, their previous combined limit carries forward within the new range. Files remain until the budget needs space. The cache evicts the least recently
 used eligible file across all buckets, using the file's last write time when no recent use was
 recorded in the app process. The same policy trims after a new closed log segment appears.
 

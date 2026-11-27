@@ -44,20 +44,20 @@ class StorageFilesTest {
         val previews = CacheBucket(Files.createDirectory(root.resolve("previews")), Regex("entry"))
         val logs = CacheBucket(Files.createDirectory(root.resolve("logs")), Regex("most\\.log\\.1"), temporary = false)
         val tile = Files.write(maps.root.resolve("entry"), byteArrayOf(1))
-        java.io.RandomAccessFile(previews.root.resolve("entry").toFile(), "rw").use { it.setLength(16 * MiB) }
-        java.io.RandomAccessFile(logs.root.resolve("most.log.1").toFile(), "rw").use { it.setLength(16 * MiB) }
+        java.io.RandomAccessFile(previews.root.resolve("entry").toFile(), "rw").use { it.setLength(512 * MiB) }
+        java.io.RandomAccessFile(logs.root.resolve("most.log.1").toFile(), "rw").use { it.setLength(512 * MiB) }
         Files.setLastModifiedTime(tile, FileTime.fromMillis(1))
         Files.setLastModifiedTime(previews.root.resolve("entry"), FileTime.fromMillis(2))
         Files.setLastModifiedTime(logs.root.resolve("most.log.1"), FileTime.fromMillis(3))
-        var settings = 64
+        var settings = 2048
         fun open() = CacheBudget(listOf(maps, previews, logs), { settings }, { settings = it; true }, { 10 })
         val budget = open()
         assertNotNull(budget.read(maps, "entry").data)
-        assertTrue(budget.update(32))
+        assertTrue(budget.update(1024))
         assertTrue(Files.exists(tile))
         assertFalse(Files.exists(previews.root.resolve("entry")))
         assertTrue(Files.exists(logs.root.resolve("most.log.1")))
-        assertEquals(32, open().limitMiB())
+        assertEquals(1024, open().limitMiB())
     }
 
     @Test
@@ -66,7 +66,7 @@ class StorageFilesTest {
         val logDir = Files.createDirectory(root.resolve("logs"))
         val bucket = CacheBucket(owned, Regex("entry[0-9]"))
         val logs = CacheBucket(logDir, Regex("most\\.log\\.(1|closed-[0-9]+)"), temporary = false)
-        val budget = CacheBudget(listOf(bucket, logs), { 32 }, { true })
+        val budget = CacheBudget(listOf(bucket, logs), { MinCacheMiB }, { true })
         val payload = byteArrayOf(1)
         val original = Files.write(root.resolve("original"), "keep".toByteArray())
         val borrowed = Files.write(owned.resolve("unrecognized"), "keep".toByteArray())
@@ -96,12 +96,12 @@ class StorageFilesTest {
         val logDir = Files.createDirectory(root.resolve("logs"))
         val bucket = CacheBucket(owned, Regex("entry"))
         val logs = CacheBucket(logDir, Regex("most\\.log\\.closed-[0-9]+"), temporary = false)
-        val budget = CacheBudget(listOf(bucket, logs), { 32 }, { true })
+        val budget = CacheBudget(listOf(bucket, logs), { MinCacheMiB }, { true })
         val cache = Files.write(owned.resolve("entry"), byteArrayOf(1))
         Files.setLastModifiedTime(cache, FileTime.fromMillis(1))
         assertTrue(budget.refresh())
         val active = Files.write(logDir.resolve("most.log"), byteArrayOf(2))
-        java.io.RandomAccessFile(logDir.resolve("most.log.closed-42").toFile(), "rw").use { it.setLength(32 * MiB) }
+        java.io.RandomAccessFile(logDir.resolve("most.log.closed-42").toFile(), "rw").use { it.setLength(MinCacheMiB * MiB) }
         assertTrue(budget.refresh())
         assertFalse(Files.exists(cache))
         assertTrue(Files.exists(active))
@@ -109,9 +109,30 @@ class StorageFilesTest {
     }
 
     @Test
-    fun legacyLimitsMergeWithoutTreatingAnUnsetLimitAsZeroBudget() {
-        assertEquals(96, initialCacheLimit(listOf(32, 32, 32)))
-        assertEquals(2048, initialCacheLimit(listOf(1024, 1024, 1024)))
-        assertEquals(1024, initialCacheLimit(listOf(32, 32, 0)))
+    fun initialLimitPreservesSavedChoicesAndMigratesLegacyBudgets() {
+        assertEquals(5120, initialCacheLimit(0, emptyList()))
+        assertEquals(5120, initialCacheLimit(0, listOf(32, 32, 0)))
+        assertEquals(1024, initialCacheLimit(32, emptyList()))
+        assertEquals(1024, initialCacheLimit(1024, emptyList()))
+        assertEquals(1056, initialCacheLimit(1056, listOf(1024, 1024, 1024)))
+        assertEquals(30720, initialCacheLimit(30720, emptyList()))
+        assertEquals(1024, initialCacheLimit(0, listOf(32, 32, 32)))
+        assertEquals(1536, initialCacheLimit(0, listOf(512, 512, 512)))
+        assertEquals(2048, initialCacheLimit(0, listOf(1024, 1024, 1024)))
+    }
+
+    @Test
+    fun budgetAcceptsBinaryEndpointsAndRejectsInvalidLimits() {
+        var saved = DefaultCacheMiB
+        val budget = CacheBudget(emptyList(), { saved }, { saved = it; true })
+        assertEquals(5L shl 30, budget.limitMiB() * MiB)
+        assertFalse(budget.update(992))
+        assertFalse(budget.update(1025))
+        assertFalse(budget.update(30752))
+        assertEquals(DefaultCacheMiB, saved)
+        assertTrue(budget.update(1024))
+        assertEquals(1L shl 30, saved * MiB)
+        assertTrue(budget.update(30720))
+        assertEquals(30L shl 30, saved * MiB)
     }
 }
