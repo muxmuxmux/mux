@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-github-team-mute",
+  "buildId": "android-20261127-mux-rebrand",
   "items": [
     {
-      "id": "github-team-only-mute",
-      "description": "Team-only GitHub activity stays visible and muted until you’re personally involved.",
-      "destination": "accounts"
+      "id": "mux-brand",
+      "description": "The app is now mux, with a new logo.",
+      "destination": "checklist"
     }
   ]
 }
