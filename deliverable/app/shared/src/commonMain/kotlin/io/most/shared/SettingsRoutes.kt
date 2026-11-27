@@ -22,6 +22,7 @@ enum class SettingsSection(
     Contacts("people", "People & contacts", "Merge suggestions, Search everyone, phone contacts and each account's directory"),
     Profiles("profiles", "Profiles", "Work, Personal and other slices of the hub, and what each notifies", Screen.Profiles),
     Graph("graph", "Graph", "What Graph may read, your city and calendar feeds", Screen.GraphSettings),
+    Storage("storage", "Storage", "Local usage, map tiles and link-preview cache"),
     Tracking("tracking", "Tracking", "Deliveries and flights found in your mail and texts, and their services"),
     Privacy("privacy", "Privacy & security", "Incognito, links, remote images and sender logos"),
     Battery("battery", "Battery & background", "How often most wakes the phone, background features and system checks"),
@@ -58,6 +59,7 @@ val SettingsGroups: List<SettingsSection> = listOf(
     SettingsSection.Contacts,
     SettingsSection.Profiles,
     SettingsSection.Graph,
+    SettingsSection.Storage,
     SettingsSection.Tracking,
     SettingsSection.Privacy,
     SettingsSection.Battery,
@@ -253,7 +255,8 @@ private val groupKeywords: Map<SettingsSection, List<String>>
         SettingsSection.Privacy to listOf("security"),
         SettingsSection.Battery to listOf("background", "power", "wake"),
         SettingsSection.Appearance to listOf("look", "theme"),
-        SettingsSection.Logs to listOf("diagnostics", "storage", "debug"),
+        SettingsSection.Storage to listOf("disk", "cache", "purge", "space", "size", "quota", "tiles", "previews"),
+        SettingsSection.Logs to listOf("diagnostics", "debug"),
         SettingsSection.About to listOf("version", "licences"),
     )
 
@@ -271,7 +274,6 @@ val SettingsRoutes: Map<String, SettingsTarget> = buildMap {
     // Aliases: earlier section names and the words other features link by.
     put("contacts", SettingsSection.Contacts.target)
     put("language", SettingsTarget.Open(Screen.VoiceSettings))
-    put("storage", SettingsSection.Logs.target)
     put("diagnostics", SettingsSection.Logs.target)
     put("one-time-codes", SettingsTarget.Page(SettingsSection.Codes))
     put("suggested-replies", SettingsTarget.Page(SettingsSection.Replies))

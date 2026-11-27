@@ -85,6 +85,7 @@ data class BroadcastRecipient(
     val sentTs: Long = 0,
     val itemStatus: String = "",
     val itemError: String = "",
+    val itemNativeId: String = "",
 )
 
 @Serializable

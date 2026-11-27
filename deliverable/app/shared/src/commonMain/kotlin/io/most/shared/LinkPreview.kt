@@ -127,8 +127,9 @@ fun LinkPreviewCard(api: Api, item: Item, features: ChatFeatures) {
             return@produceState
         }
         val key = "og-" + link.hashCode().toUInt().toString(16)
-        val cached = services.cacheRead(key, Week)?.let { decodeCard(it) }
-        value = cached ?: services.fetchPage(link)?.let { parseOpenGraph(it, link) }?.also { services.cacheWrite(key, encodeCard(it)) }
+        value = services.cachedPreviewText(key, Week, valid = { decodeCard(it) != null }) {
+            services.fetchPage(link)?.let { parseOpenGraph(it, link) }?.let(::encodeCard)
+        }?.let { decodeCard(it) }
             ?: yt?.let { LinkCard(link, "YouTube video", site = "YouTube", youtubeId = it) }
     }
     val c = card ?: return
@@ -136,8 +137,8 @@ fun LinkPreviewCard(api: Api, item: Item, features: ChatFeatures) {
         value = when {
             c.imageMxc.isNotBlank() -> api.mediaPath(c.imageMxc)?.let { loadImageFile(it, 720) }
             !fetch -> null
-            c.youtubeId != null -> services.downloadCached("https://i.ytimg.com/vi/${c.youtubeId}/hqdefault.jpg", Week)?.let { loadImageFile(it, 720) }
-            c.imageUrl.isNotBlank() -> services.downloadCached(c.imageUrl, Week)?.let { loadImageFile(it, 720) }
+            c.youtubeId != null -> services.linkPreviewImage("https://i.ytimg.com/vi/${c.youtubeId}/hqdefault.jpg", Week, 720)
+            c.imageUrl.isNotBlank() -> services.linkPreviewImage(c.imageUrl, Week, 720)
             else -> null
         }
     }

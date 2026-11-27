@@ -151,6 +151,7 @@ fun settingsIcon(s: SettingsSection): ImageVector = when (s) {
     SettingsSection.Contacts -> Glyphs.Group
     SettingsSection.Profiles -> Glyphs.Layers
     SettingsSection.Graph -> SettingsGlyphs.Graph
+    SettingsSection.Storage -> Glyphs.Layers
     SettingsSection.Tracking -> Glyphs.Parcel
     SettingsSection.Privacy -> SettingsGlyphs.Shield
     SettingsSection.Battery -> SettingsGlyphs.Battery

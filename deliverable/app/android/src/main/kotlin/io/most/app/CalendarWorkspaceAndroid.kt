@@ -11,8 +11,12 @@ import io.most.shared.CalendarHook
 import io.most.shared.CalendarOccurrence
 import io.most.shared.CalendarOccurrenceDetails
 import io.most.shared.EventPerson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -32,10 +36,28 @@ object CalendarWorkspaceAndroid {
         CalendarHook.editOptions = { event, calendar, zone ->
             withContext(Dispatchers.IO) { CalendarProviderWrites.editOptions(app, event, calendar, zone) }
         }
+        CalendarHook.verifyNoticeProof = { proof ->
+            withContext(Dispatchers.IO) { CalendarProviderWrites.verifyNoticeProof(app, proof) }
+        }
         CalendarHook.write = { draft ->
-            withContext(Dispatchers.IO) { CalendarProviderWrites.save(app, draft) }
+            val saved = withContext(Dispatchers.IO) {
+                val result = CalendarProviderWrites.save(app, draft)
+                val proof = result.noticeProof
+                if (proof == null) result else {
+                    val accepted = try {
+                        val response = AndroidCore.callBlocking("calendar.direct_notice_record_save", proof.recordParams())
+                        ((response as? JsonObject)?.get("recorded") as? JsonPrimitive)?.booleanOrNull == true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (accepted) result else result.copy(noticeProof = null)
+                }
+            }
             CalendarHook.changed.value++
             CalendarHook.resync?.invoke()
+            saved
         }
     }
 

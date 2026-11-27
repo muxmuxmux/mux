@@ -175,6 +175,9 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 	}
 	ok = true
 	if c.graph == nil {
+		if method == "graph.storage.counts" {
+			return map[string]int64{}, ok, nil
+		}
 		if method == "graph.status" {
 			return &graphStatus{State: graph.StateOff, Sources: []graph.Source{}, Hidden: []graph.HiddenPerson{}}, ok, nil
 		}
@@ -182,6 +185,12 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 	}
 	ctx := c.ctx
 	switch method {
+	case "graph.storage.counts":
+		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		counts, err := c.graph.StorageCounts(ctx)
+		return counts, ok, err
+
 	case "graph.status":
 		st, err := c.graphStatus()
 		return st, ok, err

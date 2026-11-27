@@ -134,7 +134,8 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 			later(now) // the next recipient on this network can go now
 			continue
 		}
-		if rc.BlastGroupID != 0 && (conv.AccountID != rc.FrozenAccountID || conv.NativeID != rc.FrozenConversationNativeID) {
+		frozen := rc.Reviewed()
+		if frozen && (conv.AccountID != rc.FrozenAccountID || conv.NativeID != rc.FrozenConversationNativeID) {
 			if err = r.Store.FailRecipient(ctx, rc.ID, "the reviewed chat is no longer available"); err != nil {
 				return next, err
 			}
@@ -143,7 +144,7 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 		}
 		reviewed, supportsReview := r.Sender.(ReviewedSender)
 		switch {
-		case rc.BlastGroupID == 0:
+		case !frozen:
 			err = r.Sender.Ready(ctx, conv)
 		case supportsReview:
 			err = reviewed.ReadyReviewed(ctx, conv, rc)
@@ -151,7 +152,7 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 			err = errors.New("the reviewed route is unavailable")
 		}
 		if err != nil {
-			if rc.BlastGroupID != 0 {
+			if frozen {
 				if errors.Is(err, ErrOffline) {
 					err = r.Store.MarkSavedRecipientWaiting(ctx, rc.ID)
 				} else {
@@ -171,7 +172,7 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 			later(now)
 			continue
 		}
-		if rc.BlastGroupID != 0 {
+		if frozen {
 			sendErr := reviewed.SendReviewed(ctx, conv, rc)
 			err = r.Store.FinishSavedRecipient(ctx, rc.ID, sendErr)
 		} else {

@@ -401,6 +401,35 @@ func TestForget(t *testing.T) {
 	}
 }
 
+func TestStorageCounts(t *testing.T) {
+	f := newFixture(t)
+	f.person("Alice", "card", "androidcontacts/device/a")
+	f.on()
+	f.ingest(birthdayCard("a", "1988-11-25"))
+
+	counts, err := f.g.StorageCounts(f.ctx)
+	if err != nil || counts[SourceContacts] != 1 {
+		t.Fatalf("after ingest: %v, %v", counts, err)
+	}
+	if _, exists := counts[SourceGitHub]; exists {
+		t.Fatal("main database source reported as Graph rows")
+	}
+	if err := f.g.SetSourceOn(f.ctx, SourceContacts, false); err != nil {
+		t.Fatal(err)
+	}
+	counts, err = f.g.StorageCounts(f.ctx)
+	if err != nil || counts[SourceContacts] != 1 {
+		t.Fatalf("disabled source should retain its rows: %v, %v", counts, err)
+	}
+	if err := f.g.Forget(f.ctx, SourceContacts); err != nil {
+		t.Fatal(err)
+	}
+	counts, err = f.g.StorageCounts(f.ctx)
+	if err != nil || counts[SourceContacts] != 0 {
+		t.Fatalf("after forget: %v, %v", counts, err)
+	}
+}
+
 func TestParseCardDate(t *testing.T) {
 	for in, want := range map[string][3]int{
 		"1988-03-14": {1988, 3, 14}, "--03-14": {0, 3, 14}, "--0314": {0, 3, 14}, "19880314": {1988, 3, 14},
