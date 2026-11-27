@@ -131,6 +131,9 @@ It also offers the actions the hub, person view and merge screens need:
   profile; get and set quiet hours; and the phone's time zone. Each incoming message's event says
   how it is delivered (loud, silent, held or not at all) and which profile owns it, and the core
   pushes each summary it announces
+- `person.get` returns the exact default send route available to the current profile and
+  its eligible choices. `person.set_default_channel` stores the chosen existing conversation,
+  sending account and verified peer, or an exact email address and sending account.
 - Person multi-send: `person.multi_send_routes` returns exact profile-scoped choices, with
   route IDs, Email/address and attachment capability metadata. `person.multi_send_send`
   validates the exact route IDs, shared text, optional Email subject and optional shared

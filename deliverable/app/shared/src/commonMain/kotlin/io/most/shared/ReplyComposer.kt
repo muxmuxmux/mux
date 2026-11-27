@@ -129,8 +129,8 @@ fun resolveReply(p: PersonDetail, current: ReplyTarget?, emails: List<EmailAddre
 fun defaultTarget(p: PersonDetail, emails: List<EmailAddressOption>): ReplyTarget? {
     val d = p.defaultChannel ?: return null
     if (d.address.isNotBlank()) return emails.firstOrNull { it.address.equals(d.address, ignoreCase = true) }
-        ?.let { if (d.accountId.isBlank()) it else it.forAccount(d.accountId) }?.let { ReplyTarget.Email(it) }
-    return p.channels.firstOrNull { it.id == d.conversationId && it.inAppReplyChannel() }?.let { ReplyTarget.Existing(it) }
+        ?.let { it.forAccount(d.accountId) }?.let { ReplyTarget.Email(it) }
+    return p.channels.firstOrNull { it.inAppReplyChannel() && isDefault(d, ReplyTarget.Existing(it)) }?.let { ReplyTarget.Existing(it) }
 }
 
 private fun NewChatOption.sameRoute(other: NewChatOption): Boolean =
@@ -180,8 +180,9 @@ class SubjectDraft(private val stored: androidx.compose.runtime.MutableState<Str
 /** Whether a target is the contact's default send channel. */
 fun isDefault(default: DefaultChannel?, t: ReplyTarget): Boolean = when {
     default == null -> false
-    t is ReplyTarget.Existing -> default.conversationId != 0L && default.conversationId == t.channel.id
-    t is ReplyTarget.Email -> default.address.isNotBlank() && default.address.equals(t.option.address, ignoreCase = true)
+    t is ReplyTarget.Existing -> default.conversationId != 0L && default.conversationId == t.channel.id &&
+        (default.accountId.isBlank() || default.accountId == t.channel.accountId)
+    t is ReplyTarget.Email -> default.address.isNotBlank() && default.address.equals(t.option.address, ignoreCase = true) && default.accountId == t.option.defaultAccountId
     else -> false
 }
 
@@ -223,7 +224,7 @@ internal fun ReplyComposer(
     multiHasContent: Boolean = false,
 ) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, extraEntries, leading,
     emails, subject, onSubject, emailReply, onCancelEmailReply, p.defaultChannel, contextBar,
-    onSchedule, translate, onSentInMode, api, pending, multi, multiHasContent)
+    onSchedule, translate, onSentInMode, api, pending, multi, multiHasContent, p.defaultRoutes)
 
 /**
  * The composer (views.md "Composer"): a context bar, a slim toolbar of extra buttons, an optional
@@ -267,8 +268,9 @@ internal fun ReplyComposer(
     pending: PendingSends? = null,
     multi: PersonMultiMenu? = null,
     multiHasContent: Boolean = false,
+    defaultRoutes: List<PersonDefaultRoute> = emptyList(),
 ) {
-    val p = PersonDetail(id = 0, channels = channels, newChats = newChats, defaultChannel = defaultChannel)
+    val p = PersonDetail(id = 0, channels = channels, newChats = newChats, defaultChannel = defaultChannel, defaultRoutes = defaultRoutes)
     val scope = rememberCoroutineScope()
     var modeError by remember { mutableStateOf<String?>(null) }
     var modeBusy by remember { mutableStateOf(false) }
@@ -641,7 +643,9 @@ private fun replyLabel(p: PersonDetail, t: ReplyTarget): String {
             val c = p.channels.firstOrNull { it.id == t.channel.id } ?: t.channel
             // With several accounts on a network, the account names the channel (views.md).
             val several = p.channels.count { it.network == c.network && it.accountId == c.accountId } > 1
-            networkWithAccount(accounts, c.network, c.accountId) + if (several && c.title.isNotBlank()) " · ${c.title}" else ""
+            val recipient = p.defaultRoutes.firstOrNull { it.conversationId == c.id }?.recipient.orEmpty()
+            networkWithAccount(accounts, c.network, c.accountId) +
+                if (recipient.isNotBlank()) " · $recipient" else if (several && c.title.isNotBlank()) " · ${c.title}" else ""
         }
     }
 }

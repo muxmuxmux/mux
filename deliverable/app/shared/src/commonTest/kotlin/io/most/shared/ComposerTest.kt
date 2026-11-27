@@ -24,9 +24,20 @@ class ComposerTest {
         val gone = p.copy(defaultChannel = DefaultChannel(conversationId = 99))
         assertEquals(ReplyTarget.Existing(fb), resolveReply(gone, null, listOf(mail)))
         // An email default.
-        val byMail = p.copy(defaultChannel = DefaultChannel(address = "Nadja@example.com"))
+        val byMail = p.copy(defaultChannel = DefaultChannel(address = "Nadja@example.com", accountId = mail.defaultAccountId))
         assertEquals(ReplyTarget.Email(mail), resolveReply(byMail, null, listOf(mail)))
         assertTrue(isDefault(byMail.defaultChannel, ReplyTarget.Email(mail)))
+    }
+
+    @Test
+    fun sameNetworkDefaultsKeepTheSelectedDestinationAndAccount() {
+        val first = wa.copy(accountId = "whatsapp:first", title = "Alice")
+        val second = wa.copy(id = 3, accountId = "whatsapp:second", title = "Alice")
+        val person = PersonDetail(id = 42, channels = listOf(first, second),
+            defaultChannel = DefaultChannel(conversationId = second.id, accountId = second.accountId))
+        assertEquals(ReplyTarget.Existing(second), defaultTarget(person, emptyList()))
+        val stale = person.copy(defaultChannel = DefaultChannel(conversationId = second.id, accountId = first.accountId))
+        assertEquals(null, defaultTarget(stale, emptyList()))
     }
 
     @Test

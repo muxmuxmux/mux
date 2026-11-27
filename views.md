@@ -1380,12 +1380,11 @@ eligible in-app account such as paired Google Messages.
   2. otherwise the contact's **default send channel**, if the user set one;
   3. otherwise the 1:1 channel the user last sent on, and when the user never sent to the person,
      the most recently active 1:1 channel.
-- **Default send channel.** It is set only on the [contact profile](#contact-profile), which shows
-  it and offers **Change** (a menu of the person's 1:1 channels and email addresses) and **Clear
-  default**. It can be a specific 1:1 (network and account) or an email address. The Send dropdown
-  only lists the channels, with no default controls or markers; the default just preselects its
-  channel. If the default channel no longer exists, the composer silently falls back to the next
-  rule and shows that channel. Group merges get the same later; for now it is per person.
+- In **Channels and identities**, an eligible exact destination's ⋮ offers **Make default**.
+  The selected recipient and sending account show **Default** and offer **Clear default** in
+  that row's menu. A saved choice applies only while the exact route is eligible in the current
+  profile. The composer otherwise uses its normal route rules. A network name alone never
+  resolves an ambiguous default.
 - Sending on a "new chat" channel first starts the 1:1 through the connector (see
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier. The same holds for a photo,
@@ -1562,9 +1561,9 @@ while the app runs. A section with nothing to show is not there at all.
      card itself shows "In your contacts";
    - each row's ⋮ has **Copy** (its handles) and **This address is mine** (see
      [people.md](people.md#marking-yourself));
-   - **Default send channel**: the person's default send channel (or "last used") with **Change**,
-     a menu of the person's 1:1 channels and email addresses, and **Clear default**. This is the
-     only place it is set (see [Reply channel](#reply-channel));
+   - exact send destinations offer **Make default** or **Clear default** in their ⋮;
+   - an identity that can be detached offers **Remove from profile**. Confirming separates
+     the identity into its own contact and preserves its original chats and accounts;
    - the networks where the person is known but has no conversation yet, each with **Message** (see
      [directory.md](directory.md));
    - **From email signatures**: the person's signature suggestions (see

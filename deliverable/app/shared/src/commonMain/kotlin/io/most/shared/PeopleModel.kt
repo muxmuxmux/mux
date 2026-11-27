@@ -162,6 +162,7 @@ data class PersonDetail(
     /** A self person's identities the user marked as their own; the others come from accounts. */
     val selfMarked: List<Long> = emptyList(),
     val defaultChannel: DefaultChannel? = null,
+    val defaultRoutes: List<PersonDefaultRoute> = emptyList(),
     /** The chosen photo; null for Automatic (views.md "Choose photo"). */
     val photo: PhotoChoice? = null,
     /** The picture is a BIMI logo from a Verified Mark Certificate (views.md "Contact profile"). */
@@ -206,16 +207,30 @@ suspend fun Api.setGroupPhoto(conversationId: Long, conversation: String = "", p
 
 /** A person's default send channel (views.md "Reply channel"): a 1:1, or an email address. */
 @Serializable
-data class DefaultChannel(val conversationId: Long = 0, val address: String = "", val accountId: String = "")
+data class DefaultChannel(val conversationId: Long = 0, val address: String = "", val accountId: String = "", val peer: String = "")
 
-/** Sets a person's default send channel to [target], or clears it when null. */
-suspend fun Api.setDefaultChannel(personId: Long, target: ReplyTarget?) {
+@Serializable
+data class PersonDefaultRoute(
+    val conversationId: Long = 0,
+    val address: String = "",
+    val accountId: String = "",
+    val network: String = "",
+    val recipient: String = "",
+    val identityIds: List<Long> = emptyList(),
+    val peer: String = "",
+) {
+    val channel get() = DefaultChannel(conversationId, address, accountId, peer)
+}
+
+suspend fun Api.setDefaultChannel(personId: Long, profileId: String, target: DefaultChannel?) {
     client.call("person.set_default_channel", buildJsonObject {
         put("person_id", personId)
-        when (target) {
-            is ReplyTarget.Existing -> put("conversation_id", target.channel.id)
-            is ReplyTarget.Email -> { put("address", target.option.address); put("account_id", target.option.defaultAccountId) }
-            else -> {}
+        put("profile_id", profileId)
+        if (target != null) {
+            put("account_id", target.accountId)
+            if (target.peer.isNotBlank()) put("peer", target.peer)
+            if (target.conversationId != 0L) put("conversation_id", target.conversationId)
+            else put("address", target.address)
         }
     })
 }
