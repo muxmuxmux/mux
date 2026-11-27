@@ -1,18 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127T003917Z-person-multi-send",
+  "buildId": "android-20261127T004949Z-manual-photo-backup",
   "items": [
     {
-      "id": "person-multi-send-review",
-      "description": "Review sending to two networks from one contact chat.",
-      "destination": "inbox",
-      "instructions": "In an already-read merged contact chat, use Select multiple to choose two existing chats. Enter fixture text, inspect the exact routes in Review, then go back and clear the draft."
-    },
-    {
-      "id": "chat-incoming-source-alignment",
-      "description": "Check the source icon under an incoming chat bubble.",
-      "destination": "inbox",
-      "instructions": "In an already-read merged chat, check that an incoming network icon sits under the bubble’s right edge."
+      "id": "portable-google-photos-backup-entry",
+      "description": "Check the manual Google Photos backup entry and its scope.",
+      "destination": "settings",
+      "instructions": "In Storage, tap Export Google Photos backup. Review what the backup includes, then close the dialog before selecting a file."
     }
   ]
 }
