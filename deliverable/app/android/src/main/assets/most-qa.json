@@ -1,30 +1,48 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127T022803Z-new-chat-smtp",
+  "buildId": "android-20261127T025612Z-storage-photos-multi-calendar",
   "items": [
     {
-      "id": "new-chat-picker-selection-direct",
-      "description": "Check New Chat selection and opening an existing conversation.",
-      "destination": "new-conversation",
-      "instructions": "Select one person you already chat with, check the selected row and Conversation mode, then open their existing chat and go back."
+      "id": "storage-byte-breakdown-cache",
+      "description": "Check Storage sizes and unified cache.",
+      "destination": "settings",
+      "instructions": "In Storage, review the byte totals and the unified cache size. Close without clearing cache."
     },
     {
-      "id": "new-chat-google-chat-group-availability",
-      "description": "Check Google Chat group availability.",
-      "destination": "new-conversation",
-      "instructions": "Select two eligible Google Chat contacts and check the suggested Group route. Back out before creating the group."
+      "id": "portable-data-export-preview",
+      "description": "Review the unified data backup preview.",
+      "destination": "settings",
+      "instructions": "In Storage, open Export data and review the archive options and estimate. Close before choosing a destination or importing an archive."
     },
     {
-      "id": "new-chat-phone-blast-preview",
-      "description": "Check a phone-backed Blast preview.",
-      "destination": "new-conversation",
-      "instructions": "Choose Blast for a contact with a phone route, open the send review, then go back without sending."
+      "id": "email-contact-headers-and-report-icon",
+      "description": "Check contact avatars and the Report icon in an expanded email.",
+      "destination": "inbox",
+      "instructions": "Open an already-read email, expand it and check the sender and recipient avatars. Inspect the Report icon without filing a report."
     },
     {
-      "id": "generic-mail-optional-smtp-settings",
-      "description": "Check optional SMTP settings for IMAP or POP3.",
-      "destination": "accounts",
-      "instructions": "Open Outgoing mail for an IMAP or POP3 account. Review server, port and TLS fields, then close without entering credentials."
+      "id": "photos-people-global-search",
+      "description": "Check imported Photos people in Hub search.",
+      "destination": "inbox",
+      "instructions": "Search the Hub for a person imported from Google Photos and check the matching result."
+    },
+    {
+      "id": "photos-video-thumbnail-and-swipe",
+      "description": "Check video thumbnails and audio when swiping in Photos.",
+      "destination": "inbox",
+      "instructions": "Open a linked video from Photos, start it and swipe to another item. Check that the previous audio stops and the next item shows its preview."
+    },
+    {
+      "id": "person-multi-send-route-preview",
+      "description": "Review the network picker in a merged contact chat.",
+      "destination": "inbox",
+      "instructions": "In a merged contact chat, choose Select multiple and review the selected networks and composer. Back out before sending."
+    },
+    {
+      "id": "calendar-add-people-preview",
+      "description": "Check Add people in the Calendar event editor.",
+      "destination": "calendar",
+      "instructions": "Open a new Calendar event, try Add people and review the selected audience. Close the draft without saving or sending."
     }
   ]
 }
