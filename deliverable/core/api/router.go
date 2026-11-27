@@ -610,6 +610,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 				return result, err
 			}
 		}
+		if strings.HasPrefix(method, "account_history.") {
+			return c.handleAccountHistory(method, params)
+		}
 		if strings.HasPrefix(method, "replies.") {
 			if result, ok, err := c.handleReplies(method, params); ok {
 				return result, err

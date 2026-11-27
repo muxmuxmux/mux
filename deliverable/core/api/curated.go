@@ -389,6 +389,7 @@ func (c *Core) timerDues() ([]timerDue, error) {
 		// Polls: directory steps (directory.md "Scheduler"), GitHub's inbox (github.md "Sync") and
 		// message requests (requests.md).
 		{"directory", c.nextDirectoryDue(), false},
+		{"account_history", c.nextAccountHistoryDue(), false},
 		{"github", c.nextGitHubDue(), false},
 		{"requests", c.nextRequestsDue(), false},
 		// Sender-logo lookups (sender-logos.md "Lookups and caching").
@@ -548,6 +549,7 @@ func (c *Core) runDue(reason string) []string {
 			c.markPollPass()
 		}
 		c.runDirectory(reason)
+		c.runAccountHistory()
 		c.runGitHub(reason)
 		c.pollRequests()
 		c.runLogos()

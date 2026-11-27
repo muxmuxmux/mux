@@ -846,6 +846,15 @@ const KindPending = "pending"
 // move the conversation's last activity forward; bumpUnread also counts it as unread. A pending
 // placeholder does neither.
 func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool, error) {
+	return s.insertItem(ctx, it, bumpUnread, true)
+}
+
+// InsertHistoricalItem stores a backward page without changing unread or activity state.
+func (s *Store) InsertHistoricalItem(ctx context.Context, it *Item) (bool, error) {
+	return s.insertItem(ctx, it, false, false)
+}
+
+func (s *Store) insertItem(ctx context.Context, it *Item, bumpUnread, updateActivity bool) (bool, error) {
 	if len(it.Payload) == 0 {
 		it.Payload = json.RawMessage("{}")
 	}
@@ -901,7 +910,7 @@ func (s *Store) InsertItem(ctx context.Context, it *Item, bumpUnread bool) (bool
 			return false, err
 		}
 	}
-	if it.RelationType == "" && it.Kind != KindPending && it.Kind != KindStory && !it.Redacted {
+	if updateActivity && it.RelationType == "" && it.Kind != KindPending && it.Kind != KindStory && !it.Redacted {
 		if err = bumpConversation(ctx, tx, it.ConversationID, it.TS, it.FromMe, bumpUnread); err != nil {
 			return false, err
 		}

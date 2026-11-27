@@ -270,6 +270,26 @@ func TestConnectorFlow(t *testing.T) {
 		t.Fatalf("backfill order wrong: %+v", items)
 	}
 
+	// A requested history page is silent even if timestamps tie or the page
+	// contains an outgoing message that would ordinarily clear the unread count.
+	if _, err = c.Store.DB.ExecContext(ctx, "UPDATE most_conversation SET unread_count=3 WHERE id=?", convID); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Now().UnixMilli()
+	_, err = c.BatchSend(WithOlderHistory(ctx), room, &mautrix.ReqBeeperBatchSend{Events: []*event.Event{
+		{Sender: aliceIntent.GetMXID(), Type: event.EventMessage, Timestamp: stamp,
+			Content: event.Content{Parsed: &event.MessageEventContent{MsgType: event.MsgText, Body: "Quiet incoming"}}},
+		{Sender: owner.GetMXID(), Type: event.EventMessage, Timestamp: stamp,
+			Content: event.Content{Parsed: &event.MessageEventContent{MsgType: event.MsgText, Body: "Quiet outgoing"}}},
+	}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv, _ = c.Store.GetConversation(ctx, convID)
+	if conv.UnreadCount != 3 || sink.notified[len(sink.notified)-2] || sink.notified[len(sink.notified)-1] {
+		t.Fatalf("history changed unread or notifications: %+v", conv)
+	}
+
 	// Message status from bridgev2 updates the item the user sent from most.
 	_, _ = c.Store.InsertItem(ctx, &store.Item{AccountID: accountID, ConversationID: convID, Kind: "message", NativeID: "$mine", TS: time.Now().UnixMilli(), FromMe: true, SendStatus: "pending"}, false)
 	c.SendMessageStatus(ctx, &bridgev2.MessageStatus{Status: event.MessageStatusSuccess}, &bridgev2.MessageStatusEventInfo{RoomID: room, SourceEventID: "$mine"})
