@@ -167,6 +167,9 @@ accounts; for Global, the accounts no custom profile claims; every account for E
   of twice the budget.
 - Every result is stored as an identity with `search` provenance, so the next search finds it
   locally; a tapped result becomes `lookup`.
+- Live and cached network results can show an on-device avatar for the exact identity when the
+  searching account already knows it from a chat or its directory. Search requests no avatar
+  downloads.
 - Live search runs only in search fields, only for networks the user is logged in to, and never for
   message-text search. **Search networks while typing** (on by default) turns it off everywhere.
 
