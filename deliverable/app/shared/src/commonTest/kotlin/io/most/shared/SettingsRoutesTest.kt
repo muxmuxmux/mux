@@ -9,10 +9,21 @@ import kotlin.test.assertTrue
 class SettingsRoutesTest {
     @Test
     fun settingsHasAboutTenGroupsEachWithItsOwnIcon() {
-        assertTrue(SettingsGroups.size in 8..13, "${SettingsGroups.size} groups")
+        assertTrue(SettingsGroups.size in 8..14, "${SettingsGroups.size} groups")
         assertEquals(SettingsGroups.size, SettingsGroups.map { it.title }.toSet().size, "group titles are unique")
         // Every page that is not a group sits under one.
         for (s in SettingsSection.entries) assertTrue(s in SettingsGroups || s.parentSection in SettingsGroups, s.key)
+    }
+
+    @Test
+    fun importIsImmediatelyBelowAccountsAndOwnsImportRoutes() {
+        assertEquals(SettingsSection.Accounts, SettingsGroups[0])
+        assertEquals(SettingsSection.Import, SettingsGroups[1])
+        assertEquals(SettingsSection.Import, SettingsSection.GooglePhotos.parentSection)
+        assertEquals(Screen.SettingsPage(SettingsSection.GooglePhotos), settingsRouteScreen("gphotos"))
+        for (key in listOf("import", "linkedin-import", "messenger-import", "mux-import")) {
+            assertEquals(Screen.SettingsPage(SettingsSection.Import), settingsRouteScreen(key))
+        }
     }
 
     @Test

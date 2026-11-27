@@ -85,19 +85,19 @@ name's extension; a cut name pairs with the one media entry in its folder that s
 Google Photos has a row on the Accounts page. Its stored Google sign-in is used to read Takeout
 exports.
 
-- With zero accounts, **+ Add** under **Google Photos** starts [Setup](#setup) and creates the
+- In **Settings → Import → Google Photos**, **Set up** starts [Setup](#setup) and creates the
   account `gphotos:takeout` ("Google Photos").
 - While an export waits for a new Google sign-in, the account is in the "needs sign-in" state
   (`BAD_CREDENTIALS`, "Sign in to download the new Google Photos export"), and
   its fix is **Sign in again** (see [The stored Google session](#the-stored-google-session)).
 - The account's card shows its status: "934 photos · 11 people · 32 places · last import 25 Nov",
-  and while parts are read, "Reading part 3 of 12". Tapping it opens Settings → People & contacts →
+  and while parts are read, "Reading part 3 of 12". Tapping it opens Settings → Import →
   Google Photos, where **Forget Google Photos data** also removes the account.
 - The account also appears on its own once an export has been read in any other way.
 
 ## Setup
 
-**Set up** on the Google Photos page and **+ Add** under **Google Photos** on Accounts start one
+**Set up** in **Settings → Import → Google Photos** starts one
 guided flow: two short screens in the app, then the
 [Takeout browser](#the-takeout-browser), where the user only signs in and mux asks Takeout for the
 export.
@@ -267,7 +267,7 @@ arrives.
    as older exports did, is read the same way, with one link per part. The "scheduled" and "has
    started" emails are not exports ready to download. Only English is read for now. A message that
    failed DMARC is ignored, and only links on `takeout.google.com` are ever opened.
-2. **The card.** Settings → People & contacts → **Google Photos** then shows a card: "Google Photos
+2. **The card.** Settings → Import → **Google Photos** then shows a card: "Google Photos
    export ready · links expire 2 Dec" (with "· 6 parts" when the email lists them, and "· 2 parts
    read" once some are read), with **Download in mux**. An export whose links have expired says so
    ("Links expired on 2 Dec; ask Takeout for a new export") and offers nothing. Exports whose listed
@@ -381,8 +381,8 @@ no sound, no vibration, alerting once.
   ("Part 3 couldn't be read: …"), which opens the import's place. When a download pauses because
   Google wants a new sign-in, the notification ends quietly: the account's "needs sign-in" state
   says so instead (see [The stored Google session](#the-stored-google-session)).
-- **Tap** opens the export email's conversation, with its import bar, or Settings → People &
-  contacts → Google Photos when the part has no export email. **Stop** stops every part, as **Stop
+- **Tap** opens the export email's conversation, with its import bar, or Settings → Import →
+  Google Photos when the part has no export email. **Stop** stops every part, as **Stop
   all** does.
 - **On finish**, it becomes an ordinary dismissible notification: "Imported · 8,412 photos · 96
   people · 41 places", from the whole photo index.
@@ -961,10 +961,11 @@ Designed in, not built yet:
 
 ## Settings
 
-Settings → People & contacts → **Google Photos** is a simple status page.
+Settings → Import → **Google Photos** is a simple status page.
 
-**Before Setup** (no stored sign-in, no index, no export email and no part yet) it shows only the
-"What this does" explanation and one large **Set up** button, which starts [Setup](#setup).
+**Before Setup** (no stored sign-in, no index, no export email and no part yet) it shows the
+"What this does" explanation, **Set up** for the guided flow, and **Import an export file…**
+for an existing Takeout archive.
 
 **After Setup** it shows only:
 

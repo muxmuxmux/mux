@@ -2413,7 +2413,7 @@ New conversation shows its results in groups (see
 ## Settings
 
 **Settings**, from the hub's overflow menu, is the one home for everything that is not a quick
-action. It is a list of thirteen groups, each with an icon, under a search field.
+action. It is a list of fourteen groups, each with an icon, under a search field.
 
 - On a phone, Settings is the search field and the list of groups. Tapping a group opens its page;
   a group that is a single screen (Accounts, Profiles, Graph, Logs) opens that screen directly.
@@ -2430,6 +2430,8 @@ The groups, in order, and what each page holds:
   with its accounts under it (a network with a problem open, with the fix on the account's row), any
   inline issues, **+ Add** inside the network's row, and direct access to account and network
   settings.
+- **Import:** Google Photos Takeout, supported account export files and mux archives. See
+  [Data exports](data-exports.md).
 - **Notifications:** the [notification settings](#notification-settings) page: everything that
   decides what notifies, on one page.
 - **Messaging:**

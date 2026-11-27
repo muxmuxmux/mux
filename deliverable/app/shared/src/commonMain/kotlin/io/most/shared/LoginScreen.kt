@@ -223,11 +223,12 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                     Text("Logged in.", style = MaterialTheme.typography.titleMedium)
                     Text("Your chats will appear in the hub as they sync. The first sync can take a few minutes.")
                     Spacer(Modifier.height(12.dp))
-                    val importNetwork = fileImportNetwork(network)
-                    if (importNetwork != null && resp.accountId.isNotBlank()) {
-                        FileImportPanel(api, resp.accountId, importNetwork, firstRun = true, onDone = onDone)
-                    } else {
-                        Button(onClick = onDone) { Text("Done") }
+                    Button(onClick = onDone) { Text("Done") }
+                    if (fileImportNetwork(network) != null && resp.accountId.isNotBlank()) {
+                        TextButton(onClick = {
+                            onDone()
+                            AppNavigation.request(NavRequest.Settings(SettingsSection.Import.key))
+                        }) { Text("Open Import settings") }
                     }
                 }
                 step == null -> {}

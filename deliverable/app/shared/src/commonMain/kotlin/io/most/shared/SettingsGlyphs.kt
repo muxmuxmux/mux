@@ -146,6 +146,7 @@ object SettingsGlyphs {
 /** The icon of a Settings page: its own, or its group's. */
 fun settingsIcon(s: SettingsSection): ImageVector = when (s) {
     SettingsSection.Accounts -> SettingsGlyphs.Accounts
+    SettingsSection.Import -> Glyphs.Layers
     SettingsSection.Notifications -> SettingsGlyphs.Bell
     SettingsSection.Messaging -> SettingsGlyphs.Chat
     SettingsSection.Contacts -> Glyphs.Group
