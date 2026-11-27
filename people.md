@@ -428,7 +428,18 @@ always manual: a card only proposes.
 group membership. It preserves manual decisions and makes no provider request. The device-wide
 settings govern suggestions only. **Standard** compares folded name words, including shorter
 names, ranks stronger name and contact evidence first, and can match a saved GitHub social
-handle. **Stricter** keeps eligible pairs with the same full name of at least two words after
+handle. Standard can also suggest **Similar profile pictures** for two known people with
+different chat or email networks. This compares only their saved identity avatars in the app's
+local media store. Blank, transparent, tiny, and low-detail pictures are skipped. A matching
+picture family shared by three or more people is skipped, including resized or recompressed
+copies. Several identities already linked to one person count once. Picture matches rank below
+name and handle evidence, preserve earlier dismissals and splits, and never link identities on
+their own. This is picture comparison, without face identification. The bounded image index
+builds in the background and **Force recalculate** can advance it. The index accepts 48–768 px
+JPEG, PNG, and WebP pictures up to 1 MiB, and checks at most 4,096 eligible picture references.
+A cohort that exceeds the comparison budget contributes no picture suggestion.
+
+**Stricter** keeps eligible pairs with the same full name of at least two words after
 normalization, or an exact GitHub social-handle match. **Include possible group matches** is on
 by default. Turning it off leaves verified joined-roster suggestions in the active profile.
 

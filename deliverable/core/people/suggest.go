@@ -177,6 +177,18 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 
 	seen := map[[2]int]bool{}
 	var out []*Suggestion
+	add := func(pair [2]int, reason string, score int) {
+		first, second := cands[pair[0]].plan, cands[pair[1]].plan
+		s := &Suggestion{PersonIDs: [2]int64{first.id, second.id}, Reason: reason, Score: score}
+		for _, i := range first.members {
+			s.refsA = append(s.refsA, snap.idents[i].Ref)
+		}
+		for _, i := range second.members {
+			s.refsB = append(s.refsB, snap.idents[i].Ref)
+		}
+		s.ID = suggestionID(s.refsA, s.refsB)
+		out = append(out, s)
+	}
 	for ai, a := range cands {
 		// Strangers (search results, lookups, workspace members, people seen only in big groups)
 		// are never suggested, nor pulled into a cluster (people.md "Suggestions").
@@ -233,20 +245,11 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 				if g.keptApart(a.plan.members, b.plan.members) || g.wasDismissed(a.plan.members, b.plan.members) {
 					continue
 				}
-				first, second := cands[pk[0]].plan, cands[pk[1]].plan
-				s := &Suggestion{PersonIDs: [2]int64{first.id, second.id}, Reason: "Similar names"}
+				reason := "Similar names"
 				if a.cardNames[strings.Join(words, " ")] || cardHas(b.cardNames, words) {
-					s.Reason = "Name in your contacts"
+					reason = "Name in your contacts"
 				}
-				s.Score = suggestionScore(a.names, b.names, words, a.hasCard || b.hasCard, max(a.relation, b.relation))
-				for _, i := range first.members {
-					s.refsA = append(s.refsA, snap.idents[i].Ref)
-				}
-				for _, i := range second.members {
-					s.refsB = append(s.refsB, snap.idents[i].Ref)
-				}
-				s.ID = suggestionID(s.refsA, s.refsB)
-				out = append(out, s)
+				add(pk, reason, suggestionScore(a.names, b.names, words, a.hasCard || b.hasCard, max(a.relation, b.relation)))
 			}
 		}
 	}
@@ -280,18 +283,46 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 						continue
 					}
 					network, _, _ := strings.Cut(key, ":")
-					first, second := cands[pk[0]].plan, cands[pk[1]].plan
-					s := &Suggestion{PersonIDs: [2]int64{first.id, second.id}, Reason: "Same " + socialLabels[network] + " account on GitHub",
-						Score: 12 + 2*max(a.relation, b.relation)}
-					for _, m := range first.members {
-						s.refsA = append(s.refsA, snap.idents[m].Ref)
-					}
-					for _, m := range second.members {
-						s.refsB = append(s.refsB, snap.idents[m].Ref)
-					}
-					s.ID = suggestionID(s.refsA, s.refsB)
-					out = append(out, s)
+					add(pk, "Same "+socialLabels[network]+" account on GitHub", 12+2*max(a.relation, b.relation))
 				}
+			}
+		}
+	}
+	if avatars := e.AvatarIndex; avatars != nil {
+		var owners []avatarOwner
+		byPerson := map[int64]int{}
+		if !strict {
+			for ci, c := range cands {
+				if !c.known || !c.hasChat || c.plan.self {
+					continue
+				}
+				for _, index := range c.plan.members {
+					ident := snap.idents[index]
+					if !ident.known || ident.dirOnly || !avatarIdentityNetwork(ident.Ref.Network) {
+						continue
+					}
+					if hash := avatarBlobHash(ident.Avatar); hash != "" {
+						owners = append(owners, avatarOwner{hash: hash, person: c.plan.id})
+						byPerson[c.plan.id] = ci
+					}
+				}
+				if len(owners) > maxAvatarReferences {
+					owners = nil
+					break
+				}
+			}
+		}
+		for _, pair := range avatars.observe(sortedAvatarOwners(owners)) {
+			ai, aOK := byPerson[pair[0]]
+			bi, bOK := byPerson[pair[1]]
+			if !aOK || !bOK {
+				continue
+			}
+			pk := [2]int{min(ai, bi), max(ai, bi)}
+			a, b := cands[ai], cands[bi]
+			if !seen[pk] && disjoint(a.networks, b.networks) && disjoint(a.keys, b.keys) &&
+				!g.keptApart(a.plan.members, b.plan.members) && !g.wasDismissed(a.plan.members, b.plan.members) {
+				add(pk, "Similar profile pictures", -1)
 			}
 		}
 	}
