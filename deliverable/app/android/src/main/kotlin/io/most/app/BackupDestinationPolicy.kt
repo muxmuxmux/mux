@@ -27,3 +27,17 @@ internal fun reconcileMissingCopies(
         id != null && id !in completeListing && presence(copy) == BackupDocumentPresence.ConfirmedMissing
     }
 }
+
+/** Explicit local recovery can forget only absent direct children that still fail verification. */
+internal fun forgettableBackupCopies(
+    tracked: List<VerifiedBackup>,
+    completeListing: Set<BackupDocumentId>?,
+    identity: (VerifiedBackup) -> BackupDocumentId?,
+    verify: (VerifiedBackup) -> Boolean,
+): Set<VerifiedBackup> {
+    if (completeListing == null) return emptySet()
+    return tracked.filterTo(mutableSetOf()) { copy ->
+        val id = identity(copy)
+        id != null && id !in completeListing && !verify(copy)
+    }
+}

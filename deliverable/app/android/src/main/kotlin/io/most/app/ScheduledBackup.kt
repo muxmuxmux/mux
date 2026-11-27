@@ -124,6 +124,55 @@ internal object ScheduledBackup {
         }
     }
 
+    data class TrackingReview internal constructor(
+        val scheduleId: String,
+        val candidates: Set<VerifiedBackup>,
+        val resume: Boolean,
+    )
+
+    suspend fun reviewTracking(context: Context): TrackingReview = withContext(Dispatchers.IO) {
+        check(jobMutex.tryLock())
+        try {
+            control.withLock {
+                val saved = checkNotNull(get(context))
+                TrackingReview(saved.id, recoveryCandidates(context, saved), saved.needsAttention || saved.pendingWrite)
+            }
+        } finally {
+            jobMutex.unlock()
+        }
+    }
+
+    suspend fun recoverTracking(context: Context, review: TrackingReview): Int = withContext(Dispatchers.IO) {
+        check(jobMutex.tryLock())
+        try {
+            control.withLock {
+                val saved = checkNotNull(get(context))
+                check(saved.id == review.scheduleId)
+                val forgotten = recoveryCandidates(context, saved).intersect(review.candidates)
+                val resume = review.resume && (saved.needsAttention || saved.pendingWrite)
+                if (forgotten.isNotEmpty() || resume) {
+                    save(context, saved.copy(
+                        copies = saved.copies.filterNot { it in forgotten },
+                        needsAttention = saved.needsAttention && !resume,
+                        pendingWrite = saved.pendingWrite && !resume,
+                        status = "Tracking updated locally. Existing backup files were kept.",
+                    ))
+                }
+                forgotten.size
+            }
+        } finally {
+            jobMutex.unlock()
+        }
+    }
+
+    private fun recoveryCandidates(context: Context, saved: Schedule): Set<VerifiedBackup> {
+        val tree = Uri.parse(saved.tree)
+        val folder = folder(context, tree)
+        return forgettableBackupCopies(saved.copies, children(context, tree),
+            identity = { item -> identity(Uri.parse(item.document), tree) },
+            verify = { item -> verify(context, tree, folder, item) })
+    }
+
     suspend fun updateKeep(context: Context, keep: Int) = withContext(Dispatchers.IO) {
         require(keep in 1..10)
         control.withLock {
@@ -168,7 +217,7 @@ internal object ScheduledBackup {
 
     private fun markInterrupted(context: Context, saved: Schedule) {
         save(context, saved.copy(needsAttention = true, pendingWrite = false,
-            status = "The last write was interrupted. Check the destination before enabling again."))
+            status = "The last write was interrupted. Check the destination, then review backup tracking."))
     }
 
     private suspend fun perform(context: Context, saved: Schedule) {
@@ -270,10 +319,10 @@ internal object ScheduledBackup {
                     if (current?.id == saved.id) {
                         val status = when {
                             recorded -> "Latest backup verified. Older copies were kept."
-                            failure is DestinationCollision -> "The provider returned an existing or unconfirmed document. No existing backups were opened for writing. Check the folder before enabling again."
-                            failure is LedgerFull -> "The folder still has too many tracked copies. Remove unneeded old files and wait for the next run, or pick another folder."
+                            failure is DestinationCollision -> "The provider returned an existing or unconfirmed document. No existing backups were opened for writing. Check the folder, then review backup tracking."
+                            failure is LedgerFull -> "The folder still has too many tracked copies. Review backup tracking to free stale entries, or choose another folder."
                             failure is UncertainDestination -> "The provider could not confirm the folder contents. Try again when it is available, or choose another folder."
-                            wroteDocument -> "The backup could not be verified. Check the destination before enabling again."
+                            wroteDocument -> "The backup could not be verified. Check the destination, then review backup tracking."
                             else -> "Backup was not written. Check folder access, recovery code and available space."
                         }
                         save(context, current.copy(status = status, needsAttention = wroteDocument && !recorded, pendingWrite = false))
@@ -375,6 +424,8 @@ internal object ScheduledBackup {
             currentCoroutineContext().ensureActive()
             runCatching {
                 checkChild(context, tree, folder, uri)
+                val document = checkNotNull(identity(uri, tree))
+                check(children(context, tree)?.contains(document) == true)
                 check(flags(context, uri) and Document.FLAG_SUPPORTS_DELETE != 0)
                 check(DocumentsContract.deleteDocument(context.contentResolver, uri))
                 save(context, current.copy(copies = current.copies - item))

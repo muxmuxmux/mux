@@ -53,6 +53,31 @@ internal object BackupSchedulePanel {
     var notice by mutableStateOf("")
     var askDisable by mutableStateOf(false)
 
+    var trackingReview by mutableStateOf<ScheduledBackup.TrackingReview?>(null)
+        private set
+
+    fun reviewTracking(context: Context) = run("Tracking could not be checked. Try again when the folder and schedule are available.") {
+        val review = ScheduledBackup.reviewTracking(context)
+        if (review.candidates.isNotEmpty() || review.resume) trackingReview = review
+        else notice = "No records are eligible to forget."
+    }
+
+    fun cancelTrackingReview() {
+        if (!busy) trackingReview = null
+    }
+
+    fun confirmTrackingRecovery(context: Context) = run("Tracking could not be updated. Try again from the schedule.") {
+        val review = checkNotNull(trackingReview)
+        val number = ScheduledBackup.recoverTracking(context, review)
+        state = withContext(Dispatchers.IO) { ScheduledBackup.get(context) }
+        trackingReview = null
+        notice = when {
+            number > 0 -> "Forgot $number tracking records. Backup files stay in the folder."
+            review.resume -> "The daily schedule was resumed. Existing backup files were kept."
+            else -> "No records were forgotten."
+        }
+    }
+
     fun ensureRegistration(context: Context) {
         scope.launch { runCatching { ScheduledBackup.reconcileJob(context) } }
     }
@@ -73,6 +98,7 @@ internal object BackupSchedulePanel {
         confirmedCode = false
         notice = ""
         askDisable = false
+        trackingReview = null
     }
 
     fun select(uri: Uri?, flags: Int) {
@@ -141,11 +167,32 @@ internal fun BackupScheduleDialog(context: Context, onChooseFolder: () -> Unit) 
     val panel = BackupSchedulePanel
     val state = panel.state
     val keep = panel.keep.toIntOrNull()?.takeIf { it in 1..10 }
+    val review = panel.trackingReview
+    if (review != null) {
+        AlertDialog(
+            onDismissRequest = panel::cancelTrackingReview,
+            title = { Text("Update backup tracking?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (review.candidates.isNotEmpty()) {
+                        Text("Forget up to ${review.candidates.size} records for files the app can no longer verify. Any files that still exist stay in the folder and will no longer be eligible for automatic cleanup.")
+                    }
+                    if (review.resume) Text("Resume the daily schedule after an interrupted or unverified attempt.")
+                    if (panel.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (panel.notice.isNotEmpty()) Text(panel.notice)
+                }
+            },
+            confirmButton = { TextButton(enabled = !panel.busy, onClick = { panel.confirmTrackingRecovery(context) }) { Text("Confirm") } },
+            dismissButton = { TextButton(enabled = !panel.busy, onClick = panel::cancelTrackingReview) { Text("Cancel") } },
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        )
+        return
+    }
     if (panel.askDisable) {
         AlertDialog(
             onDismissRequest = { if (!panel.busy) panel.askDisable = false },
             title = { Text("Turn scheduled backups off?") },
-            text = { Text("Existing files stay in the folder. Keep the recovery code you saved to open them later.") },
+            text = { Text("Existing files stay in the folder. Android’s folder access is kept because other features may use it. Keep the recovery code you saved to open the files later.") },
             confirmButton = { TextButton(enabled = !panel.busy, onClick = { panel.disable(context) }) { Text("Turn off") } },
             dismissButton = { TextButton(enabled = !panel.busy, onClick = { panel.askDisable = false }) { Text("Cancel") } },
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -169,6 +216,11 @@ internal fun BackupScheduleDialog(context: Context, onChooseFolder: () -> Unit) 
                     if (state.lastSuccess > 0) Text("Last verified · " + DateFormat.getDateTimeInstance().format(Date(state.lastSuccess)))
                     Text("${state.copies.size} tracked copies")
                     if (state.status.isNotEmpty()) Text(state.status)
+                    if (state.needsAttention || state.pendingWrite || state.copies.isNotEmpty()) {
+                        TextButton(onClick = { panel.reviewTracking(context) }, enabled = !panel.busy) {
+                            Text("Review backup tracking")
+                        }
+                    }
                     Row {
                         TextButton(onClick = { panel.refresh(context) }, enabled = !panel.busy) { Text("Refresh") }
                         if (panel.recovery.isEmpty()) {

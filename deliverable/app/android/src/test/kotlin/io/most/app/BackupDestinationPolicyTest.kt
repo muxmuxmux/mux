@@ -48,4 +48,23 @@ class BackupDestinationPolicyTest {
         }
         assertEquals(listOf(copies.last()), remaining)
     }
+    @Test
+    fun explicitRecoveryPreservesCopiesThatStillVerifyOutsideTheListing() {
+        val missing = VerifiedBackup("synthetic-missing", "digest-a", 100)
+        val moved = VerifiedBackup("synthetic-moved", "digest-b", 100)
+        val listed = VerifiedBackup("synthetic-listed", "digest-c", 100)
+        val tracked = listOf(missing, moved, listed)
+        fun identity(copy: VerifiedBackup) = folder.copy(document = copy.document)
+        val listing = setOf(identity(listed))
+
+        assertEquals(emptySet<VerifiedBackup>(), forgettableBackupCopies(tracked, null, ::identity) {
+            error("Incomplete listings must not trigger recovery")
+        })
+        val preview = forgettableBackupCopies(tracked, listing, ::identity) { it == moved }
+        assertEquals(setOf(missing), preview)
+
+        val rechecked = forgettableBackupCopies(tracked, listing, ::identity) { it == missing }
+        assertEquals(emptySet<VerifiedBackup>(), rechecked.intersect(preview))
+    }
+
 }
