@@ -135,7 +135,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     "item.added", "item.changed" -> if (evt.long("conversation_id") == conversationId) dirty.trySend(Unit)
                     "conversation.changed" ->
                         if ((evt["conversation"] as? kotlinx.serialization.json.JsonObject)?.long("id") == conversationId) dirty.trySend(Unit)
-                    "person.avatars_changed", "people.changed" -> if (conv?.kind == "email_thread") dirty.trySend(Unit)
+                    "person.avatars_changed", "people.changed" ->
+                        if (conv?.let { it.kind == "email_thread" || it.isGitHubThread() } == true) dirty.trySend(Unit)
                     "account.changed", "core.ready" -> accountRevision++
                 }
             }
@@ -208,13 +209,17 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 val groupName = group?.takeIf { g -> g.conversations.count { it.kind == "group" } == 1 }
                     ?.customName?.ifBlank { null }
                 val chatTitle = market?.listing ?: groupName ?: channel?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }
-                val sourceOnAvatar = channel?.let { it.kind == "email_thread" || channelUsesChatHeader(it) } == true
+                val sourceOnAvatar = channel?.let {
+                    it.kind == "email_thread" || it.isGitHubThread() || channelUsesChatHeader(it)
+                } == true
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (channel != null && sourceOnAvatar) {
                         when {
                             channel.kind == "email_thread" -> {
                                 EmailThreadPicture(chatTitle, channel.avatarMembers, api, size = 34, networks = listOf(channel.network))
                             }
+                            channel.isGitHubThread() -> GitHubThreadPicture(chatTitle, channel.avatar, channel.avatarMembers, api,
+                                size = 34, networks = listOf(channel.network))
                             channel.kind == "group" -> {
                                 val members = remember(group?.members) { group?.members.orEmpty().map { it.avatarMember() } }
                                 GroupPicture(chatTitle, group?.avatar ?: channel.avatar, members, api,
@@ -508,6 +513,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         EmailReportDialog(api, target, onDismiss = { emailReport = null }, onApplied = { unsubscribe?.reload() })
     }
 }
+
+private fun Conversation.isGitHubThread(): Boolean = kind == "thread" && network == "github"
 
 internal fun channelUsesChatHeader(c: Conversation): Boolean =
     (c.kind == "dm" || c.kind == "group") && c.threadKind != "marketplace" && c.network != TrackingNetwork

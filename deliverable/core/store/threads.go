@@ -260,7 +260,7 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	}
 
 	byID := map[string]*Thread{}
-	groupConvs := map[string][]*Conversation{}
+	photoConvs := map[string][]*Conversation{}
 	var order []*Thread
 	for _, c := range convs {
 		tid := ThreadIDOf(c)
@@ -324,14 +324,14 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 		if t.Avatar == "" && c.Avatar != "" {
 			t.Avatar = c.Avatar
 		}
-		if t.Kind == "group" {
-			groupConvs[tid] = append(groupConvs[tid], c)
+		if t.Kind == "group" || (c.Kind == "thread" && c.Network == GitHubNetwork) {
+			photoConvs[tid] = append(photoConvs[tid], c)
 		}
 	}
-	if err = s.applyGroupPhotos(ctx, byID, groupConvs); err != nil {
+	if err = s.applyThreadPhotos(ctx, byID, photoConvs); err != nil {
 		return nil, err
 	}
-	if len(groupConvs) > 0 {
+	if len(photoConvs) > 0 {
 		if err = s.applyGroupNames(ctx, byID, f.SearchTitles); err != nil {
 			return nil, err
 		}
@@ -393,18 +393,19 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	if err = s.applyGroupAvatarMembers(ctx, out); err != nil {
 		return nil, err
 	}
-	var emailIDs []int64
+	var participantThreadIDs []int64
 	for _, thread := range out {
-		if thread.PersonID == nil && thread.ConversationKind == "email_thread" {
-			emailIDs = append(emailIDs, thread.ConversationID)
+		if thread.PersonID == nil && (thread.ConversationKind == "email_thread" ||
+			thread.ConversationKind == "thread" && containsStr(thread.Networks, GitHubNetwork)) {
+			participantThreadIDs = append(participantThreadIDs, thread.ConversationID)
 		}
 	}
-	emailMembers, err := s.EmailAvatarMembers(ctx, emailIDs, f.ProfileID)
+	threadMembers, err := s.ThreadAvatarMembers(ctx, participantThreadIDs, f.ProfileID)
 	if err != nil {
 		return nil, err
 	}
 	for _, thread := range out {
-		if members := emailMembers[thread.ConversationID]; len(members) > 0 {
+		if members := threadMembers[thread.ConversationID]; len(members) > 0 {
 			thread.AvatarMembers = members
 		}
 	}
@@ -664,8 +665,8 @@ func (s *Store) accountNetworks(ctx context.Context) (map[string]string, error) 
 	return out, rows.Err()
 }
 
-// applyGroupPhotos sets each group thread's chosen photo (data-model.md "Chosen photo").
-func (s *Store) applyGroupPhotos(ctx context.Context, threads map[string]*Thread, convs map[string][]*Conversation) error {
+// applyThreadPhotos sets each eligible thread's chosen photo (data-model.md "Chosen photo").
+func (s *Store) applyThreadPhotos(ctx context.Context, threads map[string]*Thread, convs map[string][]*Conversation) error {
 	if len(convs) == 0 {
 		return nil
 	}
