@@ -58,9 +58,9 @@
     },
     {
       "id": "group-profile-local-name-preview",
-      "description": "Review the local group rename dialog.",
+      "description": "Check the separate Edit and Merge actions for a group.",
       "destination": "inbox",
-      "instructions": "Open an existing group profile and tap Rename group. Check that the dialog explains that the name is local to most. If this group has a custom name, check that Use network name is offered. Tap Cancel without saving, resetting, or changing links."
+      "instructions": "On a group profile, open Edit group name via Edit and cancel. Open Merge to review its linking screen, then go back before changing links. In Inbox, long-press a group row and check for Merge…; dismiss the menu."
     },
     {
       "id": "new-chat-exact-group-reuse-and-name",
