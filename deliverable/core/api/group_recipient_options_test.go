@@ -23,7 +23,8 @@ func TestExistingWhatsAppGroupShowsActualJoinedAddress(t *testing.T) {
 	}
 	const account = "whatsapp:1"
 	const portal = "example@g.us"
-	room := localmx.RoomIDFor("whatsapp", networkid.PortalKey{ID: portal, Receiver: "1"}).String()
+	key := networkid.PortalKey{ID: portal, Receiver: "1"}
+	room := localmx.RoomIDFor("whatsapp", key).String()
 	conv := groupConversation(t, c, room, "Example group")
 	if _, err := c.Store.DB.ExecContext(ctx, `INSERT INTO portal VALUES ('whatsapp', ?, '1', ?, '', '', 0, 0, '{"last_sync":1}')`,
 		portal, room); err != nil {
@@ -41,10 +42,15 @@ func TestExistingWhatsAppGroupShowsActualJoinedAddress(t *testing.T) {
 	}
 	put(localmx.OwnerMXID.String(), "")
 	want := map[int64]bool{}
-	for _, native := range []string{"16135550111", "16135550121"} {
+	joinedPeers := []string{"16135550111", "16135550121"}
+	for _, native := range joinedPeers {
 		person := broadcastPerson(t, c, "Example contact", native, false)
 		want[person] = true
 		put(localmx.GhostMXID("whatsapp", networkid.UserID(native)).String(), "Example contact")
+	}
+	local := &localmx.Connector{Store: c.Store}
+	if err := local.SetGroupRosterProof(ctx, "whatsapp", key, joinedPeers); err != nil {
+		t.Fatal(err)
 	}
 	match, err := c.exactGroupMatch(store.EverythingProfile, newChatScope{all: true}, conv, want)
 	if err != nil || match == nil || match.AccountID != account || len(match.Recipients) != 2 {
