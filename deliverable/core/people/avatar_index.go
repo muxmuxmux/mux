@@ -35,8 +35,9 @@ type AvatarIndex struct {
 }
 
 type avatarOwner struct {
-	hash   string
-	person int64
+	hash    string
+	person  int64
+	network string
 }
 
 type avatarResult struct {
@@ -210,29 +211,74 @@ func (i *AvatarIndex) Work(ctx context.Context, maxFiles int, budget time.Durati
 	}
 }
 
-type avatarFamily struct {
-	people [2]int64
+type avatarIdentitySource struct {
+	person           int64
+	network          string
+	multipleNetworks bool
+}
+
+type avatarSources struct {
+	owners [2]avatarIdentitySource
 	shared bool
 }
 
-// avatarPairs joins near-hash families across all their distinct current owners before
-// accepting a pair. A family shared by three or more people supplies no photo evidence.
-func avatarPairs(ctx context.Context, deadline time.Time, owners []avatarOwner, cache map[string]avatarResult) ([][2]int64, bool) {
-	var fingerprints []avatarFingerprint
-	var hashes []string
-	ownerLists := map[string][]int64{}
-	for _, owner := range owners {
-		if result := cache[owner.hash]; result.valid {
-			if _, ok := ownerLists[owner.hash]; !ok {
-				hashes = append(hashes, owner.hash)
-				fingerprints = append(fingerprints, result.fingerprint)
-			}
-			ownerLists[owner.hash] = append(ownerLists[owner.hash], owner.person)
+func (s *avatarSources) add(person int64, network string) {
+	for i := range s.owners {
+		owner := &s.owners[i]
+		if owner.person == 0 {
+			*owner = avatarIdentitySource{person: person, network: network}
+			return
+		}
+		if owner.person == person {
+			owner.multipleNetworks = owner.multipleNetworks || owner.network != network
+			return
 		}
 	}
-	parent := make([]int, len(hashes))
+	s.shared = true
+}
+
+func (s avatarSources) crossesNetwork(t avatarSources) bool {
+	if s.shared || t.shared {
+		return false
+	}
+	for _, a := range s.owners {
+		for _, b := range t.owners {
+			if a.person != 0 && b.person != 0 && a.person != b.person &&
+				(a.network != b.network || a.multipleNetworks || b.multipleNetworks) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type avatarFamily struct {
+	people    avatarSources
+	supported bool
+}
+
+// avatarPairs joins near-hash families across all distinct current owners. An exact hash or
+// direct near-hash edge must supply cross-network evidence, and a family shared by three or
+// more people supplies no evidence.
+func avatarPairs(ctx context.Context, deadline time.Time, owners []avatarOwner, cache map[string]avatarResult) ([][2]int64, bool) {
+	var fingerprints []avatarFingerprint
+	var sources []avatarSources
+	lastHash := ""
+	for _, owner := range owners {
+		if result := cache[owner.hash]; result.valid {
+			if owner.hash != lastHash {
+				lastHash = owner.hash
+				fingerprints = append(fingerprints, result.fingerprint)
+				sources = append(sources, avatarSources{})
+			}
+			sources[len(sources)-1].add(owner.person, owner.network)
+		}
+	}
+	parent := make([]int, len(fingerprints))
+	supported := make([]bool, len(fingerprints))
 	for j := range parent {
 		parent[j] = j
+		supported[j] = sources[j].crossesNetwork(sources[j])
 	}
 	find := func(j int) int {
 		for parent[j] != j {
@@ -263,34 +309,32 @@ func avatarPairs(ctx context.Context, deadline time.Time, owners []avatarOwner, 
 				seen[pair] = true
 				if closeAvatar(fp, fingerprints[k]) {
 					parent[find(j)] = find(k)
+					supported[j] = supported[j] || sources[j].crossesNetwork(sources[k])
 				}
 			}
 			bands[key] = append(bands[key], j)
 		}
 	}
 	families := map[int]*avatarFamily{}
-	for j, hash := range hashes {
+	for j, evidence := range sources {
 		root := find(j)
 		family := families[root]
 		if family == nil {
 			family = &avatarFamily{}
 			families[root] = family
 		}
-		for _, p := range ownerLists[hash] {
-			switch {
-			case family.people[0] == p || family.people[1] == p:
-			case family.people[0] == 0:
-				family.people[0] = p
-			case family.people[1] == 0:
-				family.people[1] = p
-			default:
-				family.shared = true
+		family.supported = family.supported || supported[j]
+		family.people.shared = family.people.shared || evidence.shared
+		for _, source := range evidence.owners {
+			if source.person != 0 {
+				family.people.add(source.person, source.network)
 			}
 		}
 	}
 	var pairs [][2]int64
 	for _, family := range families {
-		if a, b := family.people[0], family.people[1]; b != 0 && !family.shared {
+		a, b := family.people.owners[0].person, family.people.owners[1].person
+		if b != 0 && !family.people.shared && family.supported {
 			pairs = append(pairs, [2]int64{min(a, b), max(a, b)})
 		}
 	}
@@ -319,7 +363,10 @@ func sortedAvatarOwners(in []avatarOwner) []avatarOwner {
 		if c := cmp.Compare(a.hash, b.hash); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.person, b.person)
+		if c := cmp.Compare(a.person, b.person); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.network, b.network)
 	})
 	return slices.Compact(in)
 }
