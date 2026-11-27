@@ -2500,6 +2500,14 @@ and account-specific sending choices stay in the recovery bundle until the app s
 matching and deduplication. An existing inbox can review a backup. Applying it requires a fresh
 store. Legacy Google Photos restore and Portable History viewing remain available through Import data.
 
+The decoded archive is a USTAR stream containing `manifest.json`, `storage.sqlite`, optional
+`settings.json`, and verified files under `blobs/`. Plaintext documents prefix the stream with
+`MOST-PORTABLE-PLAIN/1` followed by a newline. Encrypted documents wrap the stream in age.
+The manifest names each file with its size and SHA-256 hash. The SQLite schema uses ordinary
+typed tables. Its source record IDs and provider identifiers are scoped to the archive. Partial
+selections retain reference values even if a referenced record belongs to an unselected section.
+Version 1 supports up to 1 GiB of decoded file contents.
+
 The older Google Photos restore shows the verified file count and size before confirmation.
 It checks archives from SQLite schema 38 onward against their historical schema and migrates
 the staged database offline. Backups from a newer app version require an update. Grant photo
