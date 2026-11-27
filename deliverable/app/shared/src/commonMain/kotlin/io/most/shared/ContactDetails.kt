@@ -236,8 +236,7 @@ private fun EditContactFieldDialog(
     var draft by remember(initial) { mutableStateOf(initial) }
     var typeMenu by remember { mutableStateOf(false) }
     var targetMenu by remember { mutableStateOf(false) }
-    var manualTarget by remember { mutableStateOf(false) }
-    var target by remember { mutableStateOf<PhoneContactTarget?>(null) }
+    var selectedStorage by remember { mutableStateOf<String?>(null) }
     var targets by remember { mutableStateOf<List<PhoneContactTarget>>(emptyList()) }
     val writeAccess by PhoneContactsHook.writeAccess.collectAsState()
     val phoneSupported = PhoneContactsHook.addDetail != null && phoneCards.isNotEmpty() && initial.local == null && draft.kind != "custom"
@@ -252,10 +251,16 @@ private fun EditContactFieldDialog(
                 try { list?.invoke(card.key).orEmpty() } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
             }.distinctBy { it.id }
         } else emptyList()
-        target = if (manualTarget) targets.firstOrNull { it.id == target?.id } else targets.singleOrNull()
         checkingTargets = false
     }
-    val needsDestination = phoneOnly || (!manualTarget && targets.size > 1)
+    val target = if (phoneSupported) {
+        selectedStorage?.let { id -> targets.firstOrNull { it.id == id } } ?: targets.singleOrNull().takeIf { selectedStorage == null }
+    } else null
+    val needsDestination = phoneOnly || (phoneSupported && when (selectedStorage) {
+        null -> targets.size > 1
+        "most" -> false
+        else -> true
+    })
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(if (initial.local == null && !phoneOnly) "Save detail" else "Edit detail") },
@@ -266,7 +271,7 @@ private fun EditContactFieldDialog(
                     DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
                         for ((kind, label) in detailKinds) DropdownMenuItem(text = { Text(label) }, onClick = {
                             draft = draft.copy(kind = kind)
-                            if (kind == "custom") target = null
+                            if (kind == "custom") selectedStorage = null
                             typeMenu = false
                         })
                     }
@@ -286,7 +291,7 @@ private fun EditContactFieldDialog(
                 }
                 DropdownMenu(expanded = targetMenu, onDismissRequest = { targetMenu = false }) {
                     if (!phoneOnly) DropdownMenuItem(text = { Text("Most") }, onClick = {
-                        manualTarget = true; target = null; targetMenu = false
+                        selectedStorage = "most"; targetMenu = false
                     })
                     if (phoneSupported) {
                         if (!writeAccess) DropdownMenuItem(text = { Text("Allow editing phone contacts") }, onClick = {
@@ -294,7 +299,7 @@ private fun EditContactFieldDialog(
                             PhoneContactsHook.requestWrite?.invoke()
                         })
                         for (destination in targets) DropdownMenuItem(text = { Text("Phone contacts · ${destination.label}") }, onClick = {
-                            manualTarget = true; target = destination; targetMenu = false
+                            selectedStorage = destination.id; targetMenu = false
                         })
                     }
                 }
