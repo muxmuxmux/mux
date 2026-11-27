@@ -6,6 +6,7 @@ import (
 
 	"most/core/directory"
 	"most/core/people"
+	"most/core/sources/gphotos"
 	"most/core/store"
 )
 
@@ -99,6 +100,24 @@ func (c *Core) railScopeOf(rail store.HubFilter, profileID string) (*railScope, 
 		sc.accounts = nil
 	}
 	return sc, nil
+}
+
+// hubPhotoNames returns the local Photos identities allowed by the active profile and rail.
+func (c *Core) hubPhotoNames(profileID string, rail *store.HubFilter) ([]gphotos.SearchName, error) {
+	if railActive(rail) {
+		remaining := *rail
+		remaining.Networks, remaining.AccountIDs = nil, nil
+		if railActive(&remaining) ||
+			(len(rail.Networks) > 0 && !containsStr(rail.Networks, gphotos.Network)) ||
+			(len(rail.AccountIDs) > 0 && !containsStr(rail.AccountIDs, gphotos.AccountID)) {
+			return nil, nil
+		}
+	}
+	accounts, all, err := c.reads.ProfileAccounts(c.ctx, profileID)
+	if err != nil || (!all && !accounts[gphotos.AccountID]) {
+		return nil, err
+	}
+	return gphotos.SearchNames(c.ctx, c.reads)
 }
 
 func (c *Core) collectPersons(into map[int64]bool, q string, args ...any) error {

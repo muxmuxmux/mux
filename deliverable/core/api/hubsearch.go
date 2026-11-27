@@ -7,6 +7,7 @@ import (
 
 	"most/core/graph"
 	"most/core/people"
+	"most/core/sources/gphotos"
 	"most/core/store"
 )
 
@@ -42,9 +43,10 @@ type hubSearchIn struct {
 	// inConvs and inPersons are the profile's scope while scoped.
 	inConvs, inPersons map[int64]bool
 	// threads are the hub's threads in scope; found are the persons the people search matched.
-	threads []*store.Thread
-	found   []*people.PersonSummary
-	now     int64
+	threads    []*store.Thread
+	found      []*people.PersonSummary
+	photoNames []gphotos.SearchName
+	now        int64
 }
 
 // personHit is the best way a person matched.
@@ -102,6 +104,15 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		for _, p := range in.found {
 			offer(p.ID, handleHit(p, fq, in.query))
 		}
+		photoPeople := map[int64]bool{}
+		photoWithoutChat := map[int64]bool{}
+		for _, n := range in.photoNames {
+			photoPeople[n.PersonID] = true
+			if !n.HasChat {
+				photoWithoutChat[n.PersonID] = true
+			}
+			offer(n.PersonID, personHit{match: nameMatch(people.Fold(n.Name), fq), field: fieldHandle, reason: photoSearchReason})
+		}
 		personThreads := map[int64]*store.Thread{}
 		if !in.scoped {
 			for _, t := range in.threads {
@@ -130,7 +141,7 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		}
 		ids := make([]int64, 0, len(hits))
 		for id := range hits {
-			if !in.scoped || in.inPersons[id] {
+			if !in.scoped || in.inPersons[id] || photoWithoutChat[id] {
 				ids = append(ids, id)
 			}
 		}
@@ -152,7 +163,9 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 		var list []*people.PersonSummary
 		for _, id := range ids {
 			if s := sums[id]; s != nil && !s.IsSelf && len(s.Identities) > 0 {
-				list = append(list, s)
+				if !photoOnly(s) || photoPeople[id] {
+					list = append(list, s)
+				}
 			}
 		}
 		rows, err := c.peopleRows(list)
@@ -171,6 +184,9 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 			reason := h.reason
 			if reason == "" {
 				reason = r.Known
+				if photoOnly(r.PersonSummary) {
+					reason = photoSearchReason
+				}
 			}
 			var chat *store.Thread
 			if t := personThreads[r.ID]; t != nil && (len(t.ConversationIDs) > 1 || len(r.Identities) > 1) {
@@ -374,6 +390,17 @@ func (c *Core) hubSelfResult(query string) (*ranked, error) {
 
 // handleHit rates a person the people search found by something other than their name: another
 // identity's name, a username, an email address or a phone number.
+const photoSearchReason = "Named in your Google Photos"
+
+func photoOnly(p *people.PersonSummary) bool {
+	for _, id := range p.Identities {
+		if id.Network != gphotos.Network {
+			return false
+		}
+	}
+	return len(p.Identities) > 0
+}
+
 func handleHit(p *people.PersonSummary, fq, raw string) personHit {
 	best := personHit{}
 	try := func(m float64, reason string) {
@@ -383,7 +410,14 @@ func handleHit(p *people.PersonSummary, fq, raw string) personHit {
 		}
 	}
 	digits := digitsOnly(raw)
+	hasPhotos := false
+	nativeMatch := false
 	for _, ii := range p.Identities {
+		if ii.Network == gphotos.Network {
+			hasPhotos = true
+			continue
+		}
+		nativeMatch = nativeMatch || strings.Contains(strings.ToLower(ii.NativeID), fq)
 		net := networkDisplayName(ii.Network)
 		if ii.DisplayName != "" && ii.DisplayName != p.DisplayName {
 			try(nameMatch(people.Fold(ii.DisplayName), fq), ii.DisplayName+" on "+net)
@@ -414,7 +448,7 @@ func handleHit(p *people.PersonSummary, fq, raw string) personHit {
 			}
 		}
 	}
-	if best.match == 0 {
+	if best.match == 0 && (!hasPhotos || nativeMatch) {
 		// Found by its native ID or the index in a way no field above shows.
 		best = personHit{match: matchSubstring, field: fieldHandle}
 	}
