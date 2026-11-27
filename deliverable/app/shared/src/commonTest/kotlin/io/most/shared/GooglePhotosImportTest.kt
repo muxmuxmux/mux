@@ -52,7 +52,7 @@ class GooglePhotosImportTest {
         val signed = takeoutPanel(TakeoutPanelInput(signedIn = true, account = "alice@example.com", total = 6))
         assertEquals(listOf(StepState.Done, StepState.Active, StepState.Todo, StepState.Todo), signed.steps.map { it.state })
         assertEquals(PanelPrimary.ConfirmAccount, signed.primary)
-        assertEquals("alice@example.com\nmost will download all 6 parts with this account", signed.steps[1].detail)
+        assertEquals("alice@example.com\nmux will download all 6 parts with this account", signed.steps[1].detail)
         assertEquals("mux will download this export's parts with this account",
             takeoutPanel(TakeoutPanelInput(signedIn = true)).steps[1].detail.substringAfter("\n"))
 
