@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-search-and-scheduled",
+  "buildId": "android-20261127-mux-search-scheduled-history",
   "items": [
     {
       "id": "mux-brand",
@@ -70,6 +70,11 @@
     {
       "id": "scheduled-conversation-jump",
       "description": "Send later uses Inbox rows and opens the exact scheduled or sent message in its conversation.",
+      "destination": "qa"
+    },
+    {
+      "id": "matrix-reddit-history-settings",
+      "description": "Matrix and Reddit can fetch older chat history on demand or weekly, with a shared default and per-account overrides.",
       "destination": "qa"
     }
   ]
