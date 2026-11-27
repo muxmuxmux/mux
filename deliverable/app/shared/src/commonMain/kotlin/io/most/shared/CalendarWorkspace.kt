@@ -3,6 +3,8 @@ package io.most.shared
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.coroutines.resume
 
@@ -83,7 +85,9 @@ data class CalendarOccurrenceDetails(
 @Serializable
 data class CalendarGuest(val email: String, val name: String = "")
 
-data class CalendarGuestAccess(val allowed: Boolean, val owner: String = "", val directNotices: Boolean = false)
+data class CalendarGuestAccess(
+    val allowed: Boolean, val owner: String = "", val directNotices: Boolean = false, val canInvite: Boolean = false,
+)
 
 @Serializable
 enum class CalendarEditScope(val label: String) {
@@ -120,7 +124,9 @@ data class CalendarEditRequest(
 
 class CalendarWriteProblem(message: String, val outcomeUnknown: Boolean = false) : IllegalStateException(message)
 
-data class CalendarNoticeSaveRequest(val profileId: String, val operationId: String)
+data class CalendarNoticeSaveRequest(
+    val profileId: String, val operationId: String, val attendeeEmails: List<String>? = null,
+)
 
 data class CalendarSavedNoticeProof(
     val request: CalendarNoticeSaveRequest,
@@ -135,6 +141,7 @@ data class CalendarSavedNoticeProof(
     val allDay: Boolean,
     val tz: String,
     val title: String,
+    val verifiedAttendees: List<String>? = null,
 ) {
     fun recordParams() = buildJsonObject {
         put("profile_id", request.profileId)
@@ -148,6 +155,10 @@ data class CalendarSavedNoticeProof(
         put("end", end)
         put("all_day", allDay)
         put("tz", tz)
+        verifiedAttendees?.let {
+            put("snapshot_id", request.operationId)
+            put("attendee_emails", JsonArray(it.map(::JsonPrimitive)))
+        }
     }
 }
 
@@ -170,6 +181,7 @@ data class CalendarDraft(
     val edit: CalendarEditRequest? = null,
     val calendarAccountId: String = "",
     val notice: CalendarNoticeSaveRequest? = null,
+    val requireInvitationSupport: Boolean = false,
 )
 
 suspend fun CalendarHook.allowWriting(): Boolean =

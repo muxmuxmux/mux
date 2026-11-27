@@ -18,7 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -26,6 +25,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -50,11 +50,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 
 @Composable
 internal fun CalendarChooser(
@@ -230,13 +229,13 @@ private fun CalendarAccountHeading(account: String, modifier: Modifier) {
 }
 
 @Composable
-@OptIn(ExperimentalUuidApi::class)
 internal fun CalendarEditor(
     api: Api, profileId: String?, settings: CalendarWorkspace, date: Long, today: Long, zone: String,
     edit: CalendarEditOption? = null, onDismiss: () -> Unit, calendarError: String? = null,
 ) {
     val writable = settings.writable
     val scope = rememberCoroutineScope()
+    val profiles = LocalProfiles.current
     val initialCalendarId = rememberSaveable { edit?.calendar?.id ?: settings.defaultId }
     var calendarId by rememberSaveable { mutableStateOf(initialCalendarId) }
     val calendar = writable.firstOrNull {
@@ -245,12 +244,11 @@ internal fun CalendarEditor(
     var guests by rememberSaveable(stateSaver = jsonSaver(ListSerializer(CalendarGuest.serializer()))) {
         mutableStateOf(edit?.guests.orEmpty())
     }
-    var groups by rememberSaveable(stateSaver = jsonSaver(ListSerializer(CalendarGroupAudience.serializer()))) {
-        mutableStateOf(emptyList())
+    var choice by rememberSaveable(stateSaver = jsonSaver(CalendarAudienceChoice.serializer())) {
+        mutableStateOf(CalendarAudienceChoice())
     }
-    var addingGuests by remember { mutableStateOf(false) }
-    var addingGroup by remember { mutableStateOf(false) }
-    var reviewingGroup by remember { mutableStateOf<Long?>(null) }
+    var selectingPeople by rememberSaveable { mutableStateOf(false) }
+    var editingAddress by remember { mutableStateOf<String?>(null) }
     val guestAccess by produceState<CalendarGuestAccess?>(edit?.guestAccess, calendar, edit) {
         value = edit?.guestAccess
         if (calendar != null && edit == null) value = try {
@@ -260,18 +258,11 @@ internal fun CalendarEditor(
             CalendarGuestAccess(false)
         }
     }
-    val canAddGuests = calendar != null && guestAccess?.allowed == true
+    val canInvite = calendar != null && guestAccess?.canInvite == true
     val canSendNotices = edit == null && calendar != null && guestAccess?.directNotices == true && profileId != null
     val organizer = guestAccess?.owner.orEmpty().lowercase()
-    val guestsForSave = calendarGuestListWithGroups(guests, groups)
-    val needsDestination = groups.any { group -> group.seats.any { it.needsDestination(organizer) } }
-    val directedGroups = groups.filter { group -> group.seats.any { it.included && it.directConversationId > 0 } }
-    val noticeAudience = remember(directedGroups) { calendarNoticeAudience(directedGroups) }
-    val overlappingNotice = calendarNoticeEmailOverlap(directedGroups, guestsForSave)
-    val validNotice = directedGroups.isEmpty() || (canSendNotices && noticeAudience != null && !overlappingNotice)
-    val validGuests = !needsDestination && (guestsForSave == edit?.guests || guestsForSave.isEmpty() ||
-        (canAddGuests && guestsForSave.none { it.email.lowercase() == organizer }))
-    val noticeOperationId = rememberSaveable { Uuid.random().toString() }
+    val request = if (calendar == null || profileId == null || choice.selection.isEmpty) null
+    else CalendarAudienceRequest(profileId, calendar, choice, guests, canInvite, edit != null)
     var summary by rememberSaveable { mutableStateOf(edit?.title.orEmpty()) }
     var location by rememberSaveable { mutableStateOf(edit?.location.orEmpty()) }
     var description by rememberSaveable { mutableStateOf(edit?.description.orEmpty()) }
@@ -300,36 +291,70 @@ internal fun CalendarEditor(
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var saveOutcomeUnknown by rememberSaveable { mutableStateOf(false) }
-    var noticeAfterSave by remember { mutableStateOf<CalendarNoticeAfterSave?>(null) }
+    var eventSaved by rememberSaveable { mutableStateOf(false) }
+    var dispatchId by rememberSaveable { mutableStateOf(0L) }
+    var dispatch by remember { mutableStateOf<Broadcast?>(null) }
+    var noticeProof by remember { mutableStateOf<CalendarSavedNoticeProof?>(null) }
     var confirmDiscard by rememberSaveable { mutableStateOf(false) }
+    var retryAudience by remember { mutableIntStateOf(0) }
+    var reviewedInline by remember { mutableStateOf<Pair<CalendarAudienceTime?, CalendarAudienceDisplay>?>(null) }
     val startChanged = edit == null || allDay != edit.allDay || dayStart != initialDayStart || (!allDay && timeStart != initialStart)
     val endChanged = edit == null || allDay != edit.allDay || dayEnd != initialDayEnd || (!allDay && timeEnd != initialEnd)
     val titleValid = summary.isNotBlank() || (edit != null && summary == edit.title)
+    val start = if (!startChanged) edit!!.start else calendarDraftTime(dayStart, if (allDay) 0 else timeStart, startZone, allDay)
+    val finish = if (!endChanged) edit!!.end else calendarDraftTime(if (allDay) dayEnd + 1 else dayEnd,
+        if (allDay) 0 else timeEnd, endZone, allDay)
+    val audienceTime = if (start == null || finish == null || finish <= start || summary.isBlank()) null
+    else if (allDay) CalendarAudienceTime(summary.trim(), zoneMillis(dayStart, 0, 0, zone),
+        zoneMillis(dayEnd + 1, 0, 0, zone), true, zone)
+    else CalendarAudienceTime(summary.trim(), start, finish, false, startZone)
+    val lookupTime = audienceTime.takeIf { canSendNotices }
+    val resolved by produceState<CalendarAudienceDisplay?>(null, api, request, lookupTime, retryAudience) {
+        if (request == null) {
+            value = null
+            return@produceState
+        }
+        try {
+            delay(180)
+            value = CalendarAudienceDisplay(request, lookupTime, api.reviewCalendarAudience(request, lookupTime, resolveOnly = true))
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            value = CalendarAudienceDisplay(request, lookupTime, null, error = true)
+        }
+    }
+    val explicitReview = reviewedInline?.takeIf { (time, shown) -> time == audienceTime && shown.request == request }?.second
+    val display = explicitReview ?: resolved?.takeIf { it.request == request && it.time == lookupTime }
+    val visibleAudience = display?.result
+    val validAudience = request == null || (visibleAudience != null && visibleAudience.rows.none { it.unresolved } &&
+        (visibleAudience.attendeeEmails.isEmpty() || canInvite) && (!visibleAudience.hasChat || canSendNotices))
     val dirty = summary != edit?.title.orEmpty() || location != edit?.location.orEmpty() ||
         description != edit?.description.orEmpty() || allDay != (edit?.allDay ?: false) ||
         dayStart != initialDayStart || dayEnd != initialDayEnd || timeStart != initialStart || timeEnd != initialEnd ||
-        alerts != edit?.alerts.orEmpty() || guests != edit?.guests.orEmpty() || groups.isNotEmpty() ||
+        alerts != edit?.alerts.orEmpty() || guests != edit?.guests.orEmpty() || !choice.selection.isEmpty ||
         calendarId != initialCalendarId
     fun close() {
         if (saving) return
         if (dirty && !saveOutcomeUnknown) confirmDiscard = true else onDismiss()
     }
 
-    val reviewingNotice = noticeAfterSave
-    if (reviewingNotice != null) {
-        CalendarEditorFrame("Event saved", onBack = onDismiss) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding))
-            CalendarDirectNoticeDialog(api, reviewingNotice, onDismiss)
-        }
+    if (eventSaved) {
+        CalendarAudienceDeliveryPage(api, profileId, dispatchId, dispatch, noticeProof, saving, message, onDismiss)
         return
     }
     PlatformBackHandler(enabled = LocalScreenActive.current && (dirty || saving)) { close() }
+    if (selectingPeople && profileId != null) {
+        CalendarPeoplePicker(api, profileId, choice.selection, canInvite, organizer,
+            onBack = { selectingPeople = false }, onAdd = { next ->
+                choice = choice.selecting(next)
+                reviewedInline = null
+                message = ""
+                selectingPeople = false
+            })
+        return
+    }
 
     fun save() {
-        if (saving || saveOutcomeUnknown || calendar == null || !validGuests || !validNotice) return
-        val start = if (!startChanged) edit!!.start else calendarDraftTime(dayStart, if (allDay) 0 else timeStart, startZone, allDay)
-        val finish = if (!endChanged) edit!!.end else calendarDraftTime(if (allDay) dayEnd + 1 else dayEnd,
-            if (allDay) 0 else timeEnd, endZone, allDay)
+        if (saving || saveOutcomeUnknown || calendar == null || !validAudience) return
         if (start == null || finish == null) {
             message = "Choose a time that exists on this date"
             return
@@ -341,26 +366,83 @@ internal fun CalendarEditor(
         val write = CalendarHook.write ?: return
         val draft = CalendarDraft(
             calendar.id, summary, start, finish, startZone, endZone, allDay, location, description, alerts,
-            calendar.accountName, calendar.accountType, guestsForSave, edit?.let { CalendarEditRequest(it, startChanged, endChanged) },
+            calendar.accountName, calendar.accountType, guests, edit?.let { CalendarEditRequest(it, startChanged, endChanged) },
             calendarAccountId = calendar.accountId,
-            notice = if (noticeAudience != null && profileId != null) CalendarNoticeSaveRequest(profileId, noticeOperationId) else null,
         )
         saving = true
         message = ""
         scope.launch {
             try {
+                val review = if (request == null || audienceTime == null) null else api.reviewCalendarAudience(request, audienceTime)
+                if (request != null) {
+                    if (review == null || review.snapshotId.isBlank() || visibleAudience == null) {
+                        message = "Enter a title and time to review invitations."
+                        return@launch
+                    }
+                    if (!review.matchesDestinations(visibleAudience) || (review.hasChat && review.noticeText != visibleAudience.noticeText)) {
+                        reviewedInline = audienceTime to CalendarAudienceDisplay(request, lookupTime, review)
+                        message = "The invitation review changed. Check the guest list and save again."
+                        return@launch
+                    }
+                    if (review.rows.any { it.unresolved } || (review.hasChat && (!canSendNotices || review.noticeText == null)) ||
+                        (review.attendeeEmails.isNotEmpty() && !canInvite)) {
+                        message = "Choose the final destinations before saving."
+                        return@launch
+                    }
+                }
                 if (!CalendarHook.allowWriting()) {
                     message = "Allow calendar editing in Android to save this event"
-                } else {
-                    val saved = write(draft)
-                    if (noticeAudience == null) onDismiss()
-                    else noticeAfterSave = CalendarNoticeAfterSave(saved.noticeProof, noticeAudience)
+                    return@launch
                 }
+                val checked = if (review == null || profileId == null) null else api.validateCalendarAudience(profileId, review.snapshotId)
+                if (profiles != null && profiles.activeProfile.id != profileId) {
+                    message = "Return to the profile that opened this event."
+                    return@launch
+                }
+                if (review != null && (checked == null || !checked.matchesReview(review))) {
+                    reviewedInline = null
+                    retryAudience++
+                    message = "The invitation review changed. Check the guest list and save again."
+                    return@launch
+                }
+                val direct = checked?.hasChat == true
+                val native = if (checked == null) draft else draft.copy(
+                    guests = checked.guests(guests),
+                    notice = if (direct && profileId != null) CalendarNoticeSaveRequest(profileId, checked.snapshotId, checked.attendeeEmails) else null,
+                    requireInvitationSupport = checked.attendeeEmails.isNotEmpty(),
+                )
+                val result = write(native)
+                if (!direct) {
+                    onDismiss()
+                    return@launch
+                }
+                eventSaved = true
+                noticeProof = result.noticeProof
+                val delivery = finishCalendarAudienceSave(requireNotNull(profileId), requireNotNull(checked), result,
+                    verify = { CalendarHook.verifyNoticeProof?.invoke(it) == true &&
+                        (profiles == null || profiles.activeProfile.id == profileId) },
+                    confirm = { profile, snapshot -> api.confirmCalendarAudience(profile, snapshot) })
+                if (!delivery.verified) {
+                    message = "The event was saved. Direct notices were paused because the saved event could not be verified."
+                    return@launch
+                }
+                val receipt = delivery.dispatch
+                dispatch = receipt
+                dispatchId = receipt?.id ?: 0L
+                if (receipt == null) message = "The event was saved. Direct notice delivery is unconfirmed."
             } catch (e: Exception) {
                 e.rethrowCancellation()
                 if ((e as? CalendarWriteProblem)?.outcomeUnknown == true) saveOutcomeUnknown = true
-                message = (e as? CalendarWriteProblem)?.message
-                    ?: "Could not save the event. Check that the calendar still allows editing and alerts."
+                if (eventSaved) message = "The event was saved. Direct notice delivery is unconfirmed."
+                else {
+                    if (request != null && e !is CalendarWriteProblem) {
+                        reviewedInline = null
+                        retryAudience++
+                    }
+                    message = (e as? CalendarWriteProblem)?.message
+                        ?: if (request != null) "The invitation review could not finish. Check the guest list and try again."
+                        else "Could not save the event. Check that the calendar still allows editing and alerts."
+                }
             } finally {
                 saving = false
             }
@@ -369,8 +451,8 @@ internal fun CalendarEditor(
     CalendarEditorFrame(
         if (edit == null) "New event" else "Edit event", onBack = ::close,
         action = {
-            TextButton(onClick = ::save, enabled = !saving && !saveOutcomeUnknown && titleValid && calendar != null && validGuests && validNotice) {
-                Text(if (saving) "Saving…" else "Save")
+            TextButton(onClick = ::save, enabled = !saving && !saveOutcomeUnknown && titleValid && calendar != null && validAudience) {
+                Text(if (saving) "Saving…" else if (visibleAudience?.rows?.isNotEmpty() == true || visibleAudience?.attendeeEmails?.isNotEmpty() == true) "Save and invite" else "Save")
             }
         },
     ) { padding ->
@@ -416,37 +498,46 @@ internal fun CalendarEditor(
                 CalendarOption("Alerts", "", listOf(0, 5, 10, 15, 30, 60, 1440).filterNot { it in alerts }.map {
                     it.toString() to calendarReminderLabel(it)
                 }, enabled = !saving, placeholder = "Add alert", onChange = { alerts = (alerts + it.toInt()).sortedDescending() })
-                CalendarGuestList(
-                    guests, onAdd = if (canAddGuests && !saving) ({ addingGuests = true }) else null,
-                    onRemove = if (!saving && (edit == null || canAddGuests)) ({ guest -> guests = guests - guest }) else null,
-                    unavailable = when {
-                        needsDestination -> "Choose a destination or leave out each unresolved group member."
-                        !validNotice && !canSendNotices -> "Choose a calendar you own for direct notices or change those destinations."
-                        !validNotice && directedGroups.size > 1 -> "Choose direct notices from one group room."
-                        overlappingNotice -> "Choose email or a direct notice for anyone included both ways."
-                        !validNotice -> "Choose one eligible direct chat per person."
-                        !validGuests && canAddGuests -> "Remove the calendar organizer from the guest list to save."
-                        calendar != null && guestAccess?.allowed == false -> "Email guest changes are unavailable for this event."
-                        else -> null
-                    },
-                )
-                for (group in groups) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(group.room.title.ifBlank { "Group guests" }, style = MaterialTheme.typography.bodyMedium)
-                            Text("${group.seats.count { it.included }} members included", style = MaterialTheme.typography.bodySmall)
-                        }
-                        TextButton(enabled = !saving, onClick = { reviewingGroup = group.room.id }) { Text("Review") }
-                        TextButton(enabled = !saving, onClick = { groups = groups - group }) { Text("Remove") }
-                    }
+                Text("People", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val resolvedRows = visibleAudience?.rows.orEmpty()
+                val known = resolvedRows.mapNotNullTo(mutableSetOf()) { it.email?.lowercase() }
+                val nativeGuests = CalendarAudienceResult(attendeeEmails = visibleAudience?.attendeeEmails.orEmpty()).guests(guests)
+                val manualRows = (if (visibleAudience == null) guests else nativeGuests).filterNot { it.email.lowercase() in known }
+                for (guest in manualRows) {
+                    CalendarAudienceLine(api, CalendarAudienceRow("existing/${guest.email}", name = guest.name, address = guest.email),
+                        onRemove = if (!saving && (edit == null || guestAccess?.allowed == true)) ({
+                            guests = guests.filterNot { it.email.equals(guest.email, ignoreCase = true) }
+                            choice = choice.copy(selection = choice.selection.copy(
+                                manualEmails = choice.selection.manualEmails.filterNot { it.equals(guest.email, ignoreCase = true) },
+                            ))
+                            reviewedInline = null
+                        }) else null, onEmail = null)
                 }
-                if (profileId != null && (canAddGuests || canSendNotices)) {
-                    TextButton(enabled = !saving, onClick = { addingGroup = true }) { Text("Add group") }
+                for (row in resolvedRows) {
+                    CalendarAudienceLine(api, row, onRemove = if (!saving) ({
+                        guests = guests.filterNot { it.email.equals(row.address, ignoreCase = true) }
+                        choice = choice.excluding(row)
+                        reviewedInline = null
+                        message = ""
+                    }) else null, onEmail = if (!saving && canInvite && (row.unresolved || row.chat != null)) ({
+                        editingAddress = row.key
+                    }) else null)
                 }
-                if ((guestsForSave.isNotEmpty() || edit?.mayNotifyGuests == true) && validGuests) Text("Your calendar service may notify guests when you save.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (directedGroups.isNotEmpty() && validNotice) Text("Review direct notices after the event is saved.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (request != null && visibleAudience == null && display?.error != true) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (display?.error == true) TextButton(onClick = { retryAudience++ }, enabled = !saving) { Text("Retry guest lookup") }
+                if ((visibleAudience?.hiddenCount ?: 0) > 0 || visibleAudience?.incomplete == true) {
+                    Text(calendarIncompleteAudience(visibleAudience), style = MaterialTheme.typography.bodySmall)
+                }
+                if (profileId != null && (canInvite || canSendNotices)) {
+                    TextButton(enabled = !saving, onClick = { selectingPeople = true }) { Text("Add people") }
+                }
+                if (visibleAudience?.attendeeEmails?.isNotEmpty() == true || edit?.mayNotifyGuests == true) {
+                    Text("Your calendar service may notify email guests when the event is saved.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                visibleAudience?.takeIf { it.hasChat }?.noticeText?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (message.isNotBlank()) CalendarFormError(message)
             }
         }
@@ -456,17 +547,13 @@ internal fun CalendarEditor(
         confirmButton = { TextButton(onClick = onDismiss) { Text("Discard") } },
         dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } },
     )
-    if (addingGuests) CalendarGuestPicker(api, profileId, guestsForSave.mapTo(mutableSetOf(organizer)) { it.email.lowercase() },
-        onAdd = { guests = guests + it }, onDismiss = { addingGuests = false })
-    if (addingGroup && profileId != null) CalendarGroupPicker(api, profileId, organizer, groups.mapTo(mutableSetOf()) { it.room.id }, canAddGuests,
-        onAdd = { group -> groups = groups + group; addingGroup = false; reviewingGroup = group.room.id },
-        onDismiss = { addingGroup = false })
-    groups.firstOrNull { it.room.id == reviewingGroup }?.let { group ->
-        CalendarGroupMembers(group, organizer,
-            allowEmail = canAddGuests,
-            allowDirect = canSendNotices && directedGroups.none { it.room.id != group.room.id },
-            onChange = { revised -> groups = groups.map { if (it.room.id == revised.room.id) revised else it } },
-            onDismiss = { reviewingGroup = null })
+    visibleAudience?.rows?.firstOrNull { it.key == editingAddress }?.let { row ->
+        CalendarAudienceEmail(row, organizer, onAddress = { address ->
+            choice = choice.copy(overrides = choice.overrides + (row.key to address))
+            reviewedInline = null
+            message = ""
+            editingAddress = null
+        }, onDismiss = { editingAddress = null })
     }
     when (input) {
         CalendarInput.StartDate -> CalendarEditorDate(dayStart, onDismiss = { input = null }) { next ->
