@@ -188,3 +188,83 @@ func (g *Graph) SetManualConnection(ctx context.Context, profileID string, perso
 	}
 	return tx.Commit()
 }
+
+// WithManualConnections projects user links onto a copy of the computed network. The inferred
+// weights and inferred circles stay intact, including on a pair already connected by evidence.
+func (g *Graph) WithManualConnections(ctx context.Context, base *NetworkResult, edges []ManualEdge, limit int) (*NetworkResult, error) {
+	if len(edges) == 0 {
+		return base, nil
+	}
+	out := *base
+	out.Nodes = slices.Clone(base.Nodes)
+	out.Links = slices.Clone(base.Links)
+	out.Circles = slices.Clone(base.Circles)
+	nodes := map[int64]int{}
+	links := map[pair]int{}
+	linked := map[int64]bool{}
+	for i, n := range out.Nodes {
+		nodes[n.Person.ID] = i
+		linked[n.Person.ID] = n.Circle != UnlinkedCircle
+	}
+	for i, l := range out.Links {
+		links[pairOf(l.A, l.B)] = i
+	}
+	keeps, err := g.keeps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	lonePromoted := 0
+	for _, e := range edges {
+		_, aShown := nodes[e.A.ID]
+		_, bShown := nodes[e.B.ID]
+		if limit > 0 {
+			want := len(out.Nodes)
+			if !aShown {
+				want++
+			}
+			if !bShown {
+				want++
+			}
+			if want > limit && (!aShown || !bShown) {
+				continue
+			}
+		}
+		for _, endpoint := range []*Person{e.A, e.B} {
+			id := endpoint.ID
+			if i, ok := nodes[id]; ok {
+				if out.Nodes[i].Circle == UnlinkedCircle {
+					out.Nodes[i].Circle = 0
+					out.Nodes[i].Strength = 1
+					lonePromoted++
+				}
+			} else {
+				node := networkNodeOf(endpoint, 0, 1)
+				keep := keepOf(endpoint, keeps)
+				node.Starred, node.CadenceDays = keep.Starred, keep.CadenceDays
+				nodes[id] = len(out.Nodes)
+				out.Nodes = append(out.Nodes, node)
+			}
+			if !linked[id] {
+				out.Total++
+				linked[id] = true
+			}
+		}
+		p := pairOf(e.A.ID, e.B.ID)
+		if i, exists := links[p]; exists {
+			out.Links[i].Manual = true
+		} else {
+			links[p] = len(out.Links)
+			out.Links = append(out.Links, NetworkLink{A: p.a, B: p.b, Weight: 1, Manual: true})
+		}
+	}
+	if lonePromoted != 0 {
+		i := slices.IndexFunc(out.Circles, func(c NetworkCircle) bool { return c.ID == UnlinkedCircle })
+		if i != -1 {
+			out.Circles[i].Count -= lonePromoted
+			if out.Circles[i].Count <= 0 {
+				out.Circles = slices.Delete(out.Circles, i, i+1)
+			}
+		}
+	}
+	return &out, nil
+}

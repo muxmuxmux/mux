@@ -851,6 +851,10 @@ picture, for fun and for seeing one's circles at a glance.
   yield when space is tight. As the user zooms in, names show under people, the most connected
   first (from a zoom of 0.45) and everyone's by a zoom of 0.8. A soft halo keeps names legible
   over links.
+- The main Graph also draws manual connections saved in the active profile. A person can appear
+  through a manual connection alone. These links use the normal display filters and leave inferred
+  circle membership and weights intact. A selected person with a visible manual link shows an
+  **Added by you** badge. Open their profile to read, edit or remove its stated relationship.
 - **The colours are circles**, not networks: each colour is one circle, a group of people found
   from how they are linked (see [Circles](#circles)). The filter panel says so and lists every
   circle's colour, name and size, each a filter; nothing over the picture labels the colours.

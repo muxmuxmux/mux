@@ -520,7 +520,7 @@ fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String
 }
 
 @Composable
-private fun ConnectionSourceBadge(source: String) {
+internal fun ConnectionSourceBadge(source: String) {
     Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
         Text(source, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.labelSmall)

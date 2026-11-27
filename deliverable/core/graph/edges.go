@@ -777,6 +777,7 @@ type NetworkLink struct {
 	A      int64   `json:"a"`
 	B      int64   `json:"b"`
 	Weight float64 `json:"weight"`
+	Manual bool    `json:"manual,omitempty"`
 }
 
 // CircleNameSource identifies the source selected by the naming algorithm.
@@ -934,18 +935,7 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 	byCircle := map[int64][]int64{}
 	for _, id := range ids {
 		p := n.persons[id]
-		node := NetworkNode{Person: *p, Circle: label[id], Strength: math.Round(strength[id]*10) / 10, Tier: p.tier,
-			Networks: []string{}, Profiles: []string{}}
-		seen := map[string]bool{}
-		for _, a := range p.anchors {
-			net, _, _ := strings.Cut(a, "/")
-			if addressBooks[net] || seen[net] {
-				continue
-			}
-			seen[net] = true
-			node.Networks = append(node.Networks, net)
-		}
-		sort.Strings(node.Networks)
+		node := networkNodeOf(p, label[id], math.Round(strength[id]*10)/10)
 		k := keepOf(p, keeps)
 		node.Starred, node.CadenceDays = k.Starred, k.CadenceDays
 		if h, ok := home[id]; ok {
@@ -986,6 +976,22 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 	}
 	g.netU[key] = &networkCache{gen: gen, limit: limit, unlinked: unlinked, at: g.now(), excluded: excluded, res: res}
 	return res, nil
+}
+
+func networkNodeOf(p *Person, circle int64, strength float64) NetworkNode {
+	node := NetworkNode{Person: *p, Circle: circle, Strength: strength, Tier: p.tier,
+		Networks: []string{}, Profiles: []string{}}
+	seen := map[string]bool{}
+	for _, anchor := range p.anchors {
+		network, _, _ := strings.Cut(anchor, "/")
+		if addressBooks[network] || seen[network] {
+			continue
+		}
+		seen[network] = true
+		node.Networks = append(node.Networks, network)
+	}
+	sort.Strings(node.Networks)
+	return node
 }
 
 // circleName names a circle after the group chat that links the most of its members, else their

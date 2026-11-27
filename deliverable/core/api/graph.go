@@ -397,14 +397,24 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		p, err := parse[struct {
 			Limit int `json:"limit"` // 0 for everyone with a link, else the most connected
 			// Also the people with no link, when the page asks to show them.
-			Unlinked bool `json:"unlinked"`
+			Unlinked  bool   `json:"unlinked"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
 		r, err := c.graph.NetworkWith(ctx, p.Limit, p.Unlinked)
-		if err != nil || r == nil || len(r.Nodes) == 0 {
+		if err != nil || r == nil || r.State != graph.StateOn {
 			return r, ok, err
+		}
+		if p.ProfileID != "" {
+			r, err = c.graphNetworkManual(r, p.ProfileID, p.Limit)
+			if err != nil {
+				return nil, ok, err
+			}
+		}
+		if len(r.Nodes) == 0 {
+			return r, ok, nil
 		}
 		// Each person's profiles, for the page's profile filter; on a copy, the result is cached.
 		out := *r
@@ -416,6 +426,17 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 				if _, persons, err := c.Store.ProfileScope(ctx, pr.ID); err == nil {
 					for id := range persons {
 						in[id] = append(in[id], pr.ID)
+					}
+				}
+			}
+			if p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
+				for _, link := range r.Links {
+					if link.Manual {
+						for _, id := range []int64{link.A, link.B} {
+							if !slices.Contains(in[id], p.ProfileID) {
+								in[id] = append(in[id], p.ProfileID)
+							}
+						}
 					}
 				}
 			}

@@ -153,3 +153,33 @@ func (c *Core) graphProfileConnections(profileID string, personID int64, limit i
 	}
 	return out, nil
 }
+
+// graphNetworkManual joins only this profile's verified relationships to the display graph.
+func (c *Core) graphNetworkManual(base *graph.NetworkResult, profileID string, limit int) (*graph.NetworkResult, error) {
+	edges, err := c.graph.ManualConnections(c.ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+	if len(edges) == 0 {
+		return base, nil
+	}
+	scope, err := c.graphConnectionScope(profileID)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, edge := range edges {
+		ids = append(ids, edge.A.ID, edge.B.ID)
+	}
+	inScope, err := c.graphConnectionVisible(scope, ids)
+	if err != nil {
+		return nil, err
+	}
+	allowed := edges[:0]
+	for _, edge := range edges {
+		if inScope(edge.A.ID) && inScope(edge.B.ID) {
+			allowed = append(allowed, edge)
+		}
+	}
+	return c.graph.WithManualConnections(c.ctx, base, allowed, limit)
+}

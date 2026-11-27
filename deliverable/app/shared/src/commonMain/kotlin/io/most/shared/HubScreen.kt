@@ -285,10 +285,11 @@ fun HubScreen(
     // While the rail offers Graph, its page's data and first pictures are fetched in the
     // background, a while after the hub shows, so the first open is quick (graph.md "Graph page").
     val graphOn = LocalGraph.current?.state == "on"
-    LaunchedEffect(api, graphOn, profiles?.active) {
+    val graphProfileId = profiles?.scopeId ?: EverythingProfileId
+    LaunchedEffect(api, graphOn, graphProfileId) {
         if (!graphOn) return@LaunchedEffect
         kotlinx.coroutines.delay(25_000)
-        try { GraphNetworkPrefetch.warm(api, profiles?.active ?: GlobalProfileId) } catch (e: Exception) { e.rethrowCancellation() }
+        try { GraphNetworkPrefetch.warm(api, graphProfileId) } catch (e: Exception) { e.rethrowCancellation() }
     }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current

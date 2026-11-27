@@ -90,7 +90,7 @@ data class GraphNetworkNode(
 )
 
 @Serializable
-data class GraphNetworkLink(val a: Long = 0, val b: Long = 0, val weight: Double = 0.0)
+data class GraphNetworkLink(val a: Long = 0, val b: Long = 0, val weight: Double = 0.0, val manual: Boolean = false)
 
 @Serializable
 data class GraphNetworkCircle(
@@ -140,8 +140,12 @@ data class GraphNetwork(val state: String = "off", val nodes: List<GraphNetworkN
     val links: List<GraphNetworkLink> = emptyList(), val total: Int = 0, val circles: List<GraphNetworkCircle> = emptyList(),
     val me: GraphMe? = null)
 
-suspend fun Api.graphNetwork(limit: Int = 0, unlinked: Boolean = false): GraphNetwork =
-    client.request("graph.network", buildJsonObject { put("limit", limit); if (unlinked) put("unlinked", true) })
+suspend fun Api.graphNetwork(limit: Int = 0, unlinked: Boolean = false, profileId: String? = null): GraphNetwork =
+    client.request("graph.network", buildJsonObject {
+        put("limit", limit)
+        if (unlinked) put("unlinked", true)
+        profileId?.let { put("profile_id", it) }
+    })
 
 /**
  * The Graph page's data fetched ahead (graph.md "Graph page"): while the rail shows Graph, the
@@ -166,7 +170,7 @@ object GraphNetworkPrefetch {
 
     /** Fetches the network unless a fresh one is held, then decodes the first pictures. */
     suspend fun warm(api: Api, profile: String) {
-        val n = fresh(api, profile) ?: api.graphNetwork().also { if (it.state == "on") put(api, profile, it) }
+        val n = fresh(api, profile) ?: api.graphNetwork(profileId = profile).also { if (it.state == "on") put(api, profile, it) }
         if (n.state != "on") return
         for (node in n.nodes.sortedByDescending { it.strength }.take(Pictures)) {
             if (node.person.avatar.isNotBlank()) avatarBitmap(api, node.person.avatar, 96)
@@ -220,11 +224,11 @@ val NetworkGlyph: ImageVector = ImageVector.Builder("graph_network", 24.dp, 24.d
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit,
-    onOpenNameGroup: (Long, String, Boolean) -> Unit, focusPerson: Long = 0, profile: String = GlobalProfileId,
-    profileScope: String? = null) {
+    onOpenNameGroup: (Long, String, Boolean) -> Unit, focusPerson: Long = 0, profileScope: String? = null) {
     val active = LocalScreenActive.current
     val currentActive by rememberUpdatedState(active)
-    var net by remember { mutableStateOf(GraphNetworkPrefetch.fresh(api, profile)) }
+    val networkScope = profileScope ?: EverythingProfileId
+    var net by remember(api, networkScope) { mutableStateOf(GraphNetworkPrefetch.fresh(api, networkScope)) }
     val initialPerson = focusPerson.takeIf { it > 0 }
     var pickedId by rememberSaveable { mutableStateOf(initialPerson) }
     var pickedCircleId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -240,11 +244,11 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     val shareState = remember { ShareState() }
     val shareLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
     // Fetch people with no links only when requested, once per network revision.
-    var withUnlinked by remember { mutableStateOf<GraphNetwork?>(null) }
-    var networkRevision by remember { mutableIntStateOf(0) }
-    var requestedRevision by remember { mutableIntStateOf(if (net == null) 1 else 0) }
-    var unlinkedRevision by remember { mutableIntStateOf(-1) }
-    var unlinkedFailed by remember { mutableStateOf(false) }
+    var withUnlinked by remember(api, networkScope) { mutableStateOf<GraphNetwork?>(null) }
+    var networkRevision by remember(api, networkScope) { mutableIntStateOf(0) }
+    var requestedRevision by remember(api, networkScope) { mutableIntStateOf(if (net == null) 1 else 0) }
+    var unlinkedRevision by remember(api, networkScope) { mutableIntStateOf(-1) }
+    var unlinkedFailed by remember(api, networkScope) { mutableStateOf(false) }
     // The Advanced sliders' changes, kept in the global prefs.
     var overrides by remember { mutableStateOf(ForceOverrides()) }
     var overridesLoaded by remember { mutableStateOf(false) }
@@ -252,8 +256,8 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     var showMe by remember { mutableStateOf(false) }
     suspend fun reload() {
         try {
-            val fresh = api.graphNetwork()
-            if (fresh.state == "on") GraphNetworkPrefetch.put(api, profile, fresh) else GraphNetworkPrefetch.clear()
+            val fresh = api.graphNetwork(profileId = networkScope)
+            if (fresh.state == "on") GraphNetworkPrefetch.put(api, networkScope, fresh) else GraphNetworkPrefetch.clear()
             net = fresh
             failed = false
         } catch (e: Exception) {
@@ -261,7 +265,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
             failed = true
         }
     }
-    LaunchedEffect(api) {
+    LaunchedEffect(api, networkScope) {
         api.client.events.collect { evt ->
             when (evt.type()) {
                 "people.changed", "graph.changed", "discovery.changed", "profiles.changed", "person.avatars_changed" -> {
@@ -271,7 +275,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
             }
         }
     }
-    LaunchedEffect(api, active, requestedRevision) {
+    LaunchedEffect(api, active, networkScope, requestedRevision) {
         if (active && networkRevision != requestedRevision) {
             val revision = requestedRevision
             reload()
@@ -291,12 +295,12 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     }
     val wantFocusFallback = initialPerson != null && pickedId == initialPerson && net?.nodes?.none { it.person.id == initialPerson } == true
     val wantUnlinked = filters.wantsUnlinked || wantFocusFallback
-    LaunchedEffect(api, active, wantUnlinked, networkRevision, net?.state) {
+    LaunchedEffect(api, active, networkScope, wantUnlinked, networkRevision, net?.state) {
         if (active && wantUnlinked && net?.state == "on" && unlinkedRevision != networkRevision) {
             val revision = networkRevision
             unlinkedFailed = false
             try {
-                withUnlinked = api.graphNetwork(unlinked = true)
+                withUnlinked = api.graphNetwork(unlinked = true, profileId = networkScope)
                 unlinkedRevision = revision
             } catch (e: Exception) {
                 e.rethrowCancellation()
@@ -455,6 +459,9 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                                         }
                                         Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (picked != null && shown.links.any { it.manual && (it.a == picked.id || it.b == picked.id) }) {
+                                            ConnectionSourceBadge("Added by you")
+                                        }
                                     }
                                     if (picked != null) TextButton(onClick = { onOpenProfile(picked.id) }) { Text("Open profile") }
                                     IconButton(onClick = { pickedId = null; pickedCircleId = null }) {

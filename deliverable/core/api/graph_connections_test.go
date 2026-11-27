@@ -38,12 +38,28 @@ func TestGraphProfileManualConnectionScope(t *testing.T) {
 		t.Fatal("manual source on the reverse profile graph is missing")
 	}
 	id := rows[0].Manual[0].ID
+	networkFor := func(profile string) graph.NetworkResult {
+		t.Helper()
+		var result graph.NetworkResult
+		if err := json.Unmarshal(call(t, c, "graph.network", map[string]any{"profile_id": profile}), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	network := networkFor(work.ID)
+	if len(network.Links) != 1 || len(network.Nodes) != 2 || !network.Links[0].Manual ||
+		network.Links[0].A != alice || network.Links[0].B != bob {
+		t.Fatal("manual connection did not appear in its main Graph")
+	}
+	if len(networkFor(store.EverythingProfile).Links) != 0 {
+		t.Fatal("main Graph leaked a manual connection into another profile")
+	}
 	if len(rowsFor(alice, store.EverythingProfile)) != 0 {
 		t.Fatal("profile-specific relationship was shown in Everything")
 	}
 	remove := map[string]any{"profile_id": work.ID, "person_id": bob, "other_id": alice, "id": id}
 	call(t, c, "graph.connection.remove", remove)
-	if len(rowsFor(alice, work.ID)) != 0 {
+	if len(rowsFor(alice, work.ID)) != 0 || len(networkFor(work.ID).Links) != 0 {
 		t.Fatal("removed relationship was still visible")
 	}
 }

@@ -101,3 +101,46 @@ func TestManualConnectionRefusesHiddenAndSelfEndpoints(t *testing.T) {
 		}
 	}
 }
+
+func TestGraphManualOverlayPreservesInferredGraph(t *testing.T) {
+	f := newFixture(t)
+	alice := &Person{ID: 1, Name: "Alice", tier: "card", anchors: []string{"androidcontacts/device/alice"}}
+	bob := &Person{ID: 2, Name: "Bob", tier: "engaged", anchors: []string{"telegram/bob"}}
+	charlie := &Person{ID: 3, Name: "Charlie", tier: "card", anchors: []string{"androidcontacts/device/charlie"}}
+	dana := &Person{ID: 4, Name: "Dana", tier: "card", anchors: []string{"androidcontacts/device/dana"}}
+	base := &NetworkResult{
+		Nodes: []NetworkNode{
+			networkNodeOf(alice, 1, 2.5),
+			networkNodeOf(bob, 1, 2.5),
+			networkNodeOf(charlie, UnlinkedCircle, 0),
+		},
+		Links: []NetworkLink{{A: 1, B: 2, Weight: 2.5}},
+		Circles: []NetworkCircle{
+			{ID: 1, Name: "Climbing", Count: 2},
+			{ID: UnlinkedCircle, Name: "No links", Count: 1},
+		},
+		Total: 2,
+	}
+	edges := []ManualEdge{
+		{A: alice, B: bob},
+		{A: bob, B: charlie},
+		{A: dana, B: charlie},
+	}
+	got, err := f.g.WithManualConnections(f.ctx, base, edges, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Total != 4 || len(got.Nodes) != 4 || len(got.Links) != 3 || len(got.Circles) != 1 {
+		t.Fatal("manual endpoints were not projected or kept mislabelled as unlinked")
+	}
+	if got.Links[0].Weight != 2.5 || !got.Links[0].Manual ||
+		got.Circles[0].ID != 1 || got.Circles[0].Count != 2 || got.Nodes[0].Strength != 2.5 {
+		t.Fatal("manual overlay affected an inferred link, node or circle")
+	}
+	if got.Nodes[2].Circle != 0 || got.Nodes[3].Person.ID != dana.ID {
+		t.Fatal("manual edges did not add standalone people")
+	}
+	if len(base.Nodes) != 3 || len(base.Links) != 1 || base.Links[0].Manual || base.Circles[1].Count != 1 {
+		t.Fatal("request mutated the cached unscoped graph")
+	}
+}
