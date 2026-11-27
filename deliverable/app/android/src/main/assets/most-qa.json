@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-map-startup-sender-avatars",
+  "buildId": "android-20261127-mux-thread-profiles",
   "items": [
     {
       "id": "mux-brand",
@@ -35,6 +35,16 @@
     {
       "id": "scoped-email-sender-logo",
       "description": "Email sender logos show in scoped inboxes when the sender is verified.",
+      "destination": "qa"
+    },
+    {
+      "id": "thread-profiles",
+      "description": "Email, GitHub and calendar chat headers open participant profiles or event details. Email and GitHub messages use the standard sender avatar.",
+      "destination": "qa"
+    },
+    {
+      "id": "mux-network-labels",
+      "description": "Network labels and send error messages now consistently use mux.",
       "destination": "qa"
     }
   ]
