@@ -26,6 +26,10 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		res, err := c.handleCalendarDirectNotice(method, params)
 		return res, true, err
 
+	case "calendar.audience_review", "calendar.audience_validate", "calendar.audience_confirm":
+		res, err := c.handleCalendarAudience(method, params)
+		return res, true, err
+
 	case "calendar.group_invite_candidates":
 		req, err := parse[calendarGroupInviteParams](params)
 		if err != nil {

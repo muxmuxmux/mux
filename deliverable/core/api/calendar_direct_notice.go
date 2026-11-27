@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"most/core/people"
 	"most/core/sources/devicecalendar"
 	"most/core/store"
 )
@@ -32,11 +33,14 @@ func (e calendarNoticeEvent) key() string {
 
 type calendarNoticeProof struct {
 	calendarNoticeEvent
-	Title  string `json:"title"`
-	Start  int64  `json:"start"`
-	End    int64  `json:"end"`
-	AllDay bool   `json:"all_day"`
-	TZ     string `json:"tz"`
+	Title          string                    `json:"title"`
+	Start          int64                     `json:"start"`
+	End            int64                     `json:"end"`
+	AllDay         bool                      `json:"all_day"`
+	TZ             string                    `json:"tz"`
+	SnapshotID     string                    `json:"snapshot_id,omitempty"`
+	AttendeeEmails []string                  `json:"attendee_emails,omitempty"`
+	Audience       *recordedCalendarAudience `json:"audience,omitempty"`
 }
 
 type calendarNoticeSyncWindow struct {
@@ -162,6 +166,17 @@ func (c *Core) recordCalendarNoticeSave(proof calendarNoticeProof) error {
 	if err := c.calendarNoticeCalendarVisible(proof.calendarNoticeEvent); err != nil {
 		return err
 	}
+	proof.Audience = nil
+	if proof.SnapshotID != "" {
+		cache := &c.calendarAudienceReviews
+		cache.Lock()
+		defer cache.Unlock()
+		if err := c.recordCalendarAudienceSave(&proof); err != nil {
+			return err
+		}
+	} else {
+		proof.AttendeeEmails = nil
+	}
 	raw, err := json.Marshal(proof)
 	if err != nil {
 		return err
@@ -172,28 +187,33 @@ func (c *Core) recordCalendarNoticeSave(proof calendarNoticeProof) error {
 }
 
 func (c *Core) calendarNoticeCalendarVisible(e calendarNoticeEvent) error {
+	_, err := c.calendarNoticeCalendar(e)
+	return err
+}
+
+func (c *Core) calendarNoticeCalendar(e calendarNoticeEvent) (workspaceCalendar, error) {
 	if e.ProfileID == "" || e.CalendarID == "" || e.CalendarAccountID == "" {
-		return errCalendarNoticeUnavailable
+		return workspaceCalendar{}, errCalendarNoticeUnavailable
 	}
 	if e.ProfileID != store.EverythingProfile {
 		profile, err := c.Store.GetProfile(c.ctx, e.ProfileID)
 		if err != nil {
-			return err
+			return workspaceCalendar{}, err
 		}
 		if profile == nil {
-			return errCalendarNoticeUnavailable
+			return workspaceCalendar{}, errCalendarNoticeUnavailable
 		}
 	}
 	workspace, err := c.calendarWorkspace(e.ProfileID)
 	if err != nil {
-		return err
+		return workspaceCalendar{}, err
 	}
 	for _, cal := range workspace.Calendars {
 		if cal.ID == e.CalendarID && cal.AccountID == e.CalendarAccountID && cal.Shown && cal.Writable {
-			return nil
+			return cal, nil
 		}
 	}
-	return errCalendarNoticeUnavailable
+	return workspaceCalendar{}, errCalendarNoticeUnavailable
 }
 
 func (c *Core) calendarNoticeProof(n *store.CalendarNotice) (calendarNoticeProof, error) {
@@ -243,6 +263,16 @@ func (c *Core) validateCalendarNoticeEvent(n *store.CalendarNotice, proof calend
 		proof.Start != current.Start || proof.End != current.End || proof.AllDay != current.AllDay {
 		return errors.New("the reviewed Calendar event has changed")
 	}
+	if proof.Audience != nil {
+		addresses := make([]string, 0, len(current.Attendees))
+		for _, attendee := range current.Attendees {
+			addresses = append(addresses, people.NormalizeEmail(attendee.Email))
+		}
+		slices.Sort(addresses)
+		if !slices.Equal(addresses, proof.AttendeeEmails) {
+			return errors.New("the reviewed Calendar attendees have changed")
+		}
+	}
 	return rows.Err()
 }
 
@@ -279,7 +309,7 @@ func (c *Core) previewCalendarNotice(p calendarNoticePreviewParams) (*calendarNo
 	if err != nil {
 		return nil, err
 	}
-	if proof.calendarNoticeEvent != p.calendarNoticeEvent {
+	if proof.Audience != nil || proof.calendarNoticeEvent != p.calendarNoticeEvent {
 		return nil, errCalendarNoticeUnavailable
 	}
 	out := &calendarNoticePreview{Recipients: []calendarNoticePreviewRoute{}}
@@ -430,6 +460,9 @@ func (c *Core) validateCalendarNoticeLane(n *store.CalendarNotice, lane *store.B
 	if err := c.validateCalendarNoticeEvent(n, proof); err != nil {
 		return err
 	}
+	if proof.Audience != nil {
+		return c.validateCalendarAudienceLane(proof, lane)
+	}
 	roster, err := c.calendarGroupInviteCandidates(calendarGroupInviteParams{
 		GroupID: n.GroupID, ConversationID: n.RoomID, ProfileID: n.ProfileID,
 	})
@@ -452,7 +485,8 @@ func (c *Core) validateCalendarNoticeLane(n *store.CalendarNotice, lane *store.B
 }
 
 func (c *Core) calendarNoticeStatus(n *store.CalendarNotice) (*store.Broadcast, error) {
-	if _, err := c.calendarNoticeProof(n); err != nil {
+	proof, err := c.calendarNoticeProof(n)
+	if err != nil {
 		return nil, err
 	}
 	b, err := c.Store.GetBroadcast(c.ctx, n.DispatchID)
@@ -471,7 +505,7 @@ func (c *Core) calendarNoticeStatus(n *store.CalendarNotice) (*store.Broadcast, 
 	if err != nil {
 		return nil, err
 	}
-	if room == nil || !chats[n.RoomID] || (!all && !accounts[room.AccountID]) || slices.ContainsFunc(b.Recipients, func(r *store.BroadcastRecipient) bool {
+	if (proof.Audience == nil && (room == nil || !chats[n.RoomID] || (!all && !accounts[room.AccountID]))) || slices.ContainsFunc(b.Recipients, func(r *store.BroadcastRecipient) bool {
 		return !chats[r.ConversationID] || (!all && !accounts[r.FrozenAccountID])
 	}) {
 		return nil, errCalendarNoticeUnavailable
