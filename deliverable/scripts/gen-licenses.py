@@ -113,9 +113,11 @@ def run(cmd, cwd=None, env=None):
 
 # ---- Go ----
 
-def go_modules():
+def go_modules(fdroid):
     env = dict(os.environ, GOOS="android", GOARCH="arm64", CGO_ENABLED="1")
-    out = run(["go", "list", "-deps", "-json=ImportPath,Standard,Module", "-tags", "goolm,sqlite_fts5", "./libmost"],
+    tags = "goolm,sqlite_fts5,no_line" if fdroid else "goolm,sqlite_fts5"
+    flags = ["-mod=readonly"] if fdroid else []
+    out = run(["go", "list", *flags, "-deps", "-json=ImportPath,Standard,Module", "-tags", tags, "./libmost"],
               cwd=os.path.join(ROOT, "core"), env=env)
     dec = json.JSONDecoder()
     pos, mods = 0, {}
@@ -329,11 +331,12 @@ def main():
     ap.add_argument("--android", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--notice", help="NOTICE file whose component list to keep current")
+    ap.add_argument("--fdroid", action="store_true", help="Use the F-Droid native graph and shipped assets")
     args = ap.parse_args()
 
     texts = Texts()
     extra = json.load(open(os.path.join(ROOT, "licenses", "extra.json"), encoding="utf-8"))
-    mods, goroot, goversion = go_modules()
+    mods, goroot, goversion = go_modules(args.fdroid)
     sources = Sources(mods)
     repos = deps_lock_repos()
     overrides = extra.get("go_overrides", {})
@@ -380,6 +383,8 @@ def main():
     comps.extend(rust_crates(texts, sources))
     comps.extend(android_libs(args.android, texts, sources))
     for e in extra["components"]:
+        if args.fdroid and e.get("standard_only"):
+            continue
         tis = []
         for s in e.get("texts", []):
             t = sources.read(s)

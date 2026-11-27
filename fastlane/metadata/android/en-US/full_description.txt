@@ -1,0 +1,5 @@
+mux brings conversations and email into one Android inbox, grouped by person. Connect the accounts you use and find conversations alongside contact and calendar information. The inbox is stored on your device, and mux connects directly to the services you configure.
+
+Use QR scanning and manual photo cropping. Voice transcription runs on your device with a downloadable Whisper model. Translate between English and Mongolian on your device with downloadable OPUS-MT models.
+
+Some connectors use proprietary online services. Which ones you connect is up to you. This edition excludes LINE, automatic face suggestions and Google ML Kit.

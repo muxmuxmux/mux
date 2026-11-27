@@ -11,7 +11,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -36,10 +35,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.EncodeHintType
 import com.google.zxing.WriterException
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
@@ -57,7 +52,6 @@ actual fun encodeQr(text: String): QrMatrix? = try {
     null
 }
 
-@androidx.annotation.OptIn(ExperimentalGetImage::class)
 @Composable
 actual fun QrScanner(
     modifier: Modifier,
@@ -118,8 +112,8 @@ actual fun QrScanner(
     val view = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
     DisposableEffect(owner) {
         val executor = Executors.newSingleThreadExecutor()
-        // The bundled on-device model: no Play services download, no network (safety.md).
-        val scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
+        val scanner = AndroidQrDecoder()
+        val mainExecutor = ContextCompat.getMainExecutor(context)
         val future = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
         var disposed = false
@@ -131,24 +125,20 @@ actual fun QrScanner(
                 val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
                 val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
                 analysis.setAnalyzer(executor) { proxy ->
-                    val image = proxy.image
-                    if (image == null || pausedFlag.get()) {
+                    if (pausedFlag.get()) {
                         proxy.close()
-                        return@setAnalyzer
-                    }
-                    scanner.process(InputImage.fromMediaImage(image, proxy.imageInfo.rotationDegrees))
-                        .addOnSuccessListener { codes ->
-                            // Success listeners run on the main thread.
-                            codes.firstNotNullOfOrNull { it.rawValue }?.let { if (!pausedFlag.get()) code(it) }
+                    } else {
+                        scanner.decode(proxy) { value ->
+                            mainExecutor.execute { if (!disposed && !pausedFlag.get()) code(value) }
                         }
-                        .addOnCompleteListener { proxy.close() }
+                    }
                 }
                 p.unbindAll()
                 p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
             } catch (e: Exception) {
                 unavailable("The camera isn't available right now.", false)
             }
-        }, ContextCompat.getMainExecutor(context))
+        }, mainExecutor)
         onDispose {
             disposed = true
             provider?.unbindAll()

@@ -74,6 +74,15 @@ disclaimer.
   persisted Storage Access Framework grant, and optionally Quick Share's own notifications through
   a `NotificationListenerService` that ignores every other app's notifications.
 
+### F-Droid Android build
+
+The F-Droid edition of **mux** uses the same on-device inbox and Android application ID.
+It uses ZXing for camera QR scanning and the app's own Bonjour glyph. Photo cropping remains
+manual, with no automatic face suggestions. Speech transcription uses Whisper, and on-device
+translation is limited to the included OPUS-MT language pairs. The LINE connector is omitted.
+
+The build recipe and publication gates are tracked in [F-Droid readiness](plan/fdroid-readiness.md).
+
 ### What's new on Android
 
 **What's new** appears in **More** on the hub and Calendar while there are new updates. More
