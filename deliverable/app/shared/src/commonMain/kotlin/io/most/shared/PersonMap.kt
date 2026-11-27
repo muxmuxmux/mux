@@ -418,7 +418,7 @@ internal fun PersonMapCard(
 @Composable
 private fun MapPhotoThumbnail(api: Api, photo: GPhotosPersonPhoto, size: Dp, modifier: Modifier = Modifier) {
     val thumbnail by androidx.compose.runtime.key(api, photo.uri) {
-        produceState<ImageBitmap?>(null) { value = avatarBitmap(api, "mxc://most.local/${photo.uri}", 144) }
+        produceState<ImageBitmap?>(null, photo.uri) { value = photoTileBitmap(api, photo.uri, 144) }
     }
     Box(modifier.size(size).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center) {

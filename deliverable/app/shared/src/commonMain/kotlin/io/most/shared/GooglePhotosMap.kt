@@ -71,7 +71,7 @@ fun PhotoGrid(api: Api, photos: List<GPhotosPersonPhoto>, modifier: Modifier = M
         verticalArrangement = Arrangement.spacedBy(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         itemsIndexed(photos, key = { index, p -> "${p.source}:${p.id}:$index" }) { _, p ->
             if (p.uri.isNotBlank()) {
-                val img by produceState<ImageBitmap?>(null, p.uri) { value = avatarBitmap(api, "mxc://most.local/" + p.uri, 288) }
+                val img by produceState<ImageBitmap?>(null, p.uri) { value = photoTileBitmap(api, p.uri, 288) }
                 Box(Modifier.size(96.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { MediaViewerState.openList(viewable, viewable.indexOfFirst { it.key == "gp:" + p.uri }) }) {
                     img?.let { Image(it, contentDescription = photoCaption(p), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }

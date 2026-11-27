@@ -785,7 +785,9 @@ them and crop avatars from them.
   **Photos with <name>**, a grid of the photos they are tagged in, newest first (at most 60, with
   **Show all** for the rest).
   Every tile opens in [the media viewer](views.md#media-viewer), including a card with no
-  thumbnail. A matched local photo or video opens its media when readable. A Takeout entry
+  thumbnail. Linked MediaStore videos use a video frame for photo tiles. If the phone's thumbnail
+  provider cannot supply one, Most tries the video frame extractor. A failed preview can be retried
+  when the tile loads again. A matched local photo or video opens its media when readable. A Takeout entry
   without a local match opens its details and says that no matching file was found on the phone.
   An unreadable match says the local file could not be opened. Swiping moves through the strip's
   entries, including those that only have details.
