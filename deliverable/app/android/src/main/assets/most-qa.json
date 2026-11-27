@@ -1,24 +1,36 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127T134752Z-pictures-calendar-multi-send",
+  "buildId": "android-20261127T145416Z-contacts-search-discard",
   "items": [
     {
-      "id": "profile-picture-suggestions-preview",
-      "description": "Review how similar local profile pictures inform suggestions",
-      "destination": "inbox",
-      "instructions": "Open Merge Suggestions, then More → How it works. Review the explanation or an existing suggestion. Leave suggestions unchanged."
+      "id": "contact-search-sections",
+      "description": "Search shows saved contacts and conversations separately from live network results.",
+      "destination": "inbox"
     },
     {
-      "id": "calendar-working-location-preview",
-      "description": "Review Android working locations in Calendar",
-      "destination": "calendar",
-      "instructions": "If an Android working location is visible for a day, check its label alongside ordinary events. Leave the day unchanged."
+      "id": "network-search-saved-avatars",
+      "description": "Network results show a saved profile picture when the matching identity and picture are already on this device.",
+      "destination": "inbox"
     },
     {
-      "id": "multi-send-failure-notification-preview",
-      "description": "Review a contact multi-send failure notification",
-      "destination": "inbox",
-      "instructions": "If a Send failures notification already exists, check that it opens the original person in the correct profile. Leave Retry untouched."
+      "id": "picture-merge-evidence",
+      "description": "Matching pictures from different networks can strengthen an existing merge suggestion or suggest a new one.",
+      "destination": "inbox"
+    },
+    {
+      "id": "contact-picture-fullscreen",
+      "description": "Tapping a saved contact picture opens it in the full-screen photo viewer.",
+      "destination": "inbox"
+    },
+    {
+      "id": "confirmed-failed-send-discard",
+      "description": "Confirmed failed messages and individual failed multi-send or Blast destinations can be discarded locally.",
+      "destination": "inbox"
+    },
+    {
+      "id": "multi-send-consistent-lane-status",
+      "description": "Multi-send shows a consistent route count, and Google Chat can prepare the reviewed conversation before sending.",
+      "destination": "inbox"
     }
   ]
 }
