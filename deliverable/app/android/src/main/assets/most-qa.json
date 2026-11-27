@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127T010406Z-scheduled-photo-backup",
+  "buildId": "android-20261127T011555Z-portable-history",
   "items": [
     {
-      "id": "scheduled-google-photos-backup-controls",
-      "description": "Check the scheduled Google Photos backup settings.",
+      "id": "portable-history-separate-viewer-entry",
+      "description": "Check the separate Portable history screen.",
       "destination": "settings",
-      "instructions": "In Storage, open Scheduled backups. Review the daily schedule and how many copies to keep, then close it before choosing a folder."
+      "instructions": "In Storage, open Portable history. Review what an encrypted archive includes and close the screen before selecting a file."
     }
   ]
 }
