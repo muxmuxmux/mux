@@ -6,11 +6,11 @@ import (
 	"slices"
 )
 
-const emailAvatarLimit = 4
+const participantAvatarLimit = 4
 
-// EmailAvatarMembers projects the visible From, To and Cc identities already stored for the
-// supplied email conversations. Its callers select the exact conversations in the active profile.
-func (s *Store) EmailAvatarMembers(ctx context.Context, conversationIDs []int64, profileID string) (map[int64][]AvatarMember, error) {
+// ThreadAvatarMembers projects visible email header participants and GitHub contributors.
+// Callers select the exact conversations in the active profile.
+func (s *Store) ThreadAvatarMembers(ctx context.Context, conversationIDs []int64, profileID string) (map[int64][]AvatarMember, error) {
 	out := map[int64][]AvatarMember{}
 	if len(conversationIDs) == 0 {
 		return out, nil
@@ -42,19 +42,25 @@ func (s *Store) EmailAvatarMembers(ctx context.Context, conversationIDs []int64,
 					 ORDER BY card.network NOT IN ('androidcontacts', 'maccontacts', 'qrcontacts'), card.id LIMIT 1), '')
 			FROM most_conversation c
 			JOIN most_item it ON it.conversation_id = c.id AND it.account_id = c.account_id
-			JOIN most_item_identity ii ON ii.item_id = it.id AND ii.role IN ('from', 'to', 'cc')
-			JOIN most_identity i ON i.id = ii.identity_id
+			LEFT JOIN most_item_identity ii ON it.kind = 'email' AND ii.item_id = it.id AND ii.role IN ('from', 'to', 'cc')
+			JOIN most_identity i ON i.id = CASE it.kind WHEN 'email' THEN ii.identity_id ELSE it.sender_identity_id END
 			JOIN most_account a ON a.id = c.account_id
 			LEFT JOIN most_person_identity pi ON pi.identity_id = i.id
 			LEFT JOIN most_person p ON p.id = pi.person_id
-			WHERE c.kind = 'email_thread' AND c.id IN (`+placeholders(len(batch))+`)
-				AND it.kind = 'email' AND `+searchableItemSQL+`
-				AND NOT (it.from_me = 1 AND ii.role = 'from')
+			WHERE c.id IN (`+placeholders(len(batch))+`) AND `+searchableItemSQL+`
+				AND ((c.kind = 'email_thread' AND it.kind = 'email' AND NOT (it.from_me = 1 AND ii.role = 'from'))
+					OR (c.kind = 'thread' AND a.network = 'github' AND it.kind = 'github' AND it.from_me = 0
+						AND i.network = 'github' AND i.native_id <> 'ghost' AND i.native_id NOT LIKE '%[bot]'
+						AND CASE WHEN json_valid(it.payload) THEN
+							json_extract(it.payload, '$.type') IN ('opening', 'comment', 'review', 'review_comment')
+							AND COALESCE(json_extract(it.payload, '$.review_state'), '') NOT IN ('PENDING', 'DISMISSED')
+						END))
 				AND COALESCE(p.is_self, 0) = 0 AND LOWER(i.native_id) <> LOWER(TRIM(a.remote_name))
 				AND NOT EXISTS (SELECT 1 FROM most_self_identity self
 					WHERE self.network = i.network AND self.native_id = i.native_id AND self.state = 'mine')
 			GROUP BY c.id, i.id
-			ORDER BY c.id, MAX(it.ts) DESC, i.id`, args...)
+			ORDER BY c.id, MAX(CASE WHEN it.kind = 'github' AND json_extract(it.payload, '$.type') = 'opening'
+				THEN 1 ELSE 0 END) DESC, MAX(it.ts) DESC, i.id`, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -65,7 +71,7 @@ func (s *Store) EmailAvatarMembers(ctx context.Context, conversationIDs []int64,
 					if roster[i].Avatar == "" && candidate.Avatar != "" {
 						roster[i].Avatar = candidate.Avatar
 					}
-				} else if len(roster) < emailAvatarLimit {
+				} else if len(roster) < participantAvatarLimit {
 					roster = append(roster, candidate)
 				}
 			}

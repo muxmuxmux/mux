@@ -253,7 +253,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		if conv.Kind == store.KindStoryFeed {
 			return nil, nil
 		}
-		if conv.Kind == "email_thread" {
+		if conv.Kind == "email_thread" || (conv.Kind == "thread" && conv.Network == store.GitHubNetwork) {
 			if p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
 				membership, err := c.reads.LoadMembership(ctx)
 				if err != nil {
@@ -263,7 +263,7 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 					return conv, nil
 				}
 			}
-			members, err := c.reads.EmailAvatarMembers(ctx, []int64{conv.ID}, p.ProfileID)
+			members, err := c.reads.ThreadAvatarMembers(ctx, []int64{conv.ID}, p.ProfileID)
 			if err != nil {
 				return nil, err
 			}

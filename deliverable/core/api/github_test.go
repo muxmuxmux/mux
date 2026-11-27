@@ -120,6 +120,20 @@ func TestGitHubLoginSyncAndActions(t *testing.T) {
 	var prof store.Profile
 	_ = json.Unmarshal(call(t, core, "profiles.create", map[string]any{"name": "Work", "icon": "briefcase", "color": "blue"}), &prof)
 	call(t, core, "profiles.set_repo_member", map[string]any{"profile_id": prof.ID, "account_id": "github:matus", "repo": "initech/*", "member": true})
+	for _, profileID := range []string{prof.ID, store.GlobalProfile} {
+		var conversation store.Conversation
+		_ = json.Unmarshal(call(t, core, "conversation.get", map[string]any{
+			"conversation_id": convID, "profile_id": profileID,
+		}), &conversation)
+		if profileID == prof.ID {
+			if members := conversation.AvatarMembers; len(members) != 1 || !strings.EqualFold(members[0].Name, "nadja") {
+				t.Fatalf("GitHub header members in the repository profile: %+v", members)
+			}
+		} else if len(conversation.AvatarMembers) != 0 {
+			t.Fatal("GitHub header exposed contributors outside the active profile")
+		}
+	}
+
 	var repos []store.RepoInfo
 	_ = json.Unmarshal(call(t, core, "github.repos", map[string]any{"profile_id": prof.ID}), &repos)
 	if len(repos) != 1 || repos[0].Repo != "initech/api" {
