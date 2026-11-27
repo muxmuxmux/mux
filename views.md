@@ -213,10 +213,9 @@ The hub list is the first screen.
   participant collage in the Hub, pins, thread search and chat header. Up to four other people
   come from locally stored, visible contributions on that exact thread and account. The opening
   author is selected first, followed by commenters and submitted reviewers in order of recent
-  activity.
-  The active profile limits which linked identity pictures are used. Each person appears once
+  activity. The active profile limits which linked identity pictures are used. Each person appears once
   and uses a local photo or their initials. A saved chat picture takes precedence. With no
-  eligible participants, the thread uses its usual avatar fallback.
+  eligible participants or saved picture, the avatar uses the GitHub mark.
 - An avatar without a picture is a **letter avatar**: the title's first letter or digit, upper-cased,
   in bold. When the title is a phone number (only digits, spaces, `+`, `-`, `(`, `)` and `.`, with at
   least 7 digits, such as "+1 613-555-0123"), it shows the number's **last 3 digits** ("123")

@@ -218,7 +218,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             channel.kind == "email_thread" -> {
                                 EmailThreadPicture(chatTitle, channel.avatarMembers, api, size = 34, networks = listOf(channel.network))
                             }
-                            channel.isGitHubThread() -> GroupPicture(chatTitle, channel.avatar, channel.avatarMembers, api,
+                            channel.isGitHubThread() -> GitHubThreadPicture(chatTitle, channel.avatar, channel.avatarMembers, api,
                                 size = 34, networks = listOf(channel.network))
                             channel.kind == "group" -> {
                                 val members = remember(group?.members) { group?.members.orEmpty().map { it.avatarMember() } }

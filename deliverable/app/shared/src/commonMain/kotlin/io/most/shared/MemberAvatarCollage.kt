@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -158,6 +159,8 @@ internal fun ThreadPicture(thread: Thread, title: String, api: Api, size: Int = 
             EmailThreadPicture(title, thread.avatarMembers, api, size, networks)
         thread.kind == "standalone" && thread.conversationKind == "event" ->
             CalendarEventPicture(thread.avatarMembers, api, size, networks)
+        thread.kind != "person" && thread.conversationKind == "thread" && "github" in thread.networks ->
+            GitHubThreadPicture(title, thread.avatar, thread.avatarMembers, api, size, networks)
         else -> GroupPicture(title, thread.avatar, thread.avatarMembers, api, size, networks)
     }
 }
@@ -167,13 +170,27 @@ internal fun EmailThreadPicture(title: String, members: List<AvatarMember>, api:
     if (members.isNotEmpty()) {
         GroupPicture(title, "", members, api, size, networks)
     } else {
-        Box {
-            Box(Modifier.size(size.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
-                contentAlignment = Alignment.Center) {
-                Icon(Glyphs.Mail, contentDescription = null, modifier = Modifier.size((size * 0.48f).dp),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            }
-            AvatarBadges(networks, size)
+        ThreadPicturePlaceholder(Glyphs.Mail, size, networks)
+    }
+}
+
+@Composable
+internal fun GitHubThreadPicture(title: String, uri: String, members: List<AvatarMember>, api: Api, size: Int, networks: List<String>) {
+    if (uri.isNotBlank() || members.isNotEmpty()) {
+        GroupPicture(title, uri, members, api, size, networks)
+    } else {
+        ThreadPicturePlaceholder(BrandMarks.GitHub, size, networks)
+    }
+}
+
+@Composable
+private fun ThreadPicturePlaceholder(mark: ImageVector, size: Int, networks: List<String>) {
+    Box {
+        Box(Modifier.size(size.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(mark, contentDescription = null, modifier = Modifier.size((size * 0.48f).dp),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer)
         }
+        AvatarBadges(networks, size)
     }
 }
