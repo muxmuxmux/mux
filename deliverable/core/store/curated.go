@@ -47,7 +47,7 @@ func (r *keyResolver) resolve(ctx context.Context, key string) (string, error) {
 		// A member of a merged group belongs to the group's thread, named by its anchor.
 		_, id, _ := ParseThreadID(tid)
 		var group sql.NullInt64
-		if err = r.s.DB.QueryRowContext(ctx, `SELECT thread_group_id FROM most_conversation WHERE id = ? AND thread_kind = 'group'`, id).Scan(&group); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if err = r.s.queryer().QueryRowContext(ctx, `SELECT thread_group_id FROM most_conversation WHERE id = ? AND thread_kind = 'group'`, id).Scan(&group); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return "", err
 		}
 		if group.Valid {
