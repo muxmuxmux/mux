@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -240,11 +241,15 @@ func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
 		locate(p.ProfileID, late.ID, nil, []string{"whatsapp:1"}) != nil {
 		t.Fatal("locate exposed a hidden or filtered source")
 	}
-	redaction := &store.Item{Kind: "message", NativeID: "$redact-retry", ConversationID: tg, AccountID: "telegram:1",
-		EventType: "m.room.redaction", RelationType: "redaction", RelatesTo: late.NativeID, TS: late.TS + 1}
-	if _, err := c.Store.InsertItem(ctx, redaction, false); err != nil {
-		t.Fatal(err)
+	redact := func(conv int64, account, target string, ts int64) {
+		t.Helper()
+		redaction := &store.Item{Kind: "message", NativeID: "$redact-" + target, ConversationID: conv, AccountID: account,
+			EventType: "m.room.redaction", RelationType: "redaction", RelatesTo: target, TS: ts}
+		if _, err := c.Store.InsertItem(ctx, redaction, false); err != nil {
+			t.Fatal(err)
+		}
 	}
+	redact(tg, "telegram:1", late.NativeID, late.TS+1)
 	if locate(p.ProfileID, late.ID, nil, nil) != nil {
 		t.Fatal("locate returned a redacted source")
 	}
@@ -261,4 +266,73 @@ func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
 			t.Fatalf("split did not restore the source route: %+v", rows)
 		}
 	}
+	if err := c.Store.SetConversationThreadPerson(ctx, tg, person); err != nil {
+		t.Fatal(err)
+	}
+	redact(tg, "telegram:1", "$multi-telegram", late.TS+2)
+	replayRoute := func(params personMultiSendParams) store.PersonMultiSend {
+		t.Helper()
+		var current store.PersonMultiSend
+		if err := json.Unmarshal(call(t, c, "person.multi_send_confirm", params), &current); err != nil {
+			t.Fatal(err)
+		}
+		return current
+	}
+	mixed := replayRoute(p)
+	if len(mixed.Routes) != 1 || mixed.Routes[0].ConversationID != wa ||
+		len(mixed.Routes[0].SourceItemIDs) != 1 || mixed.Text != p.Text {
+		t.Fatalf("replay retained a redacted route or lost the live route: %+v", mixed)
+	}
+	assertNoBody := func(q store.TimelineQuery) {
+		t.Helper()
+		rows := timeline(person, p.ProfileID, q)
+		seenTombstone := false
+		for _, row := range rows {
+			if row.MultiSend != nil || (row.Item != nil && strings.Contains(row.Item.Summary, p.Text)) {
+				t.Fatalf("timeline retained the body of a deleted message: %+v", row)
+			}
+			seenTombstone = seenTombstone || (row.Item != nil && row.Item.Redacted)
+		}
+		if !seenTombstone {
+			t.Fatal("timeline dropped the native deletion marker")
+		}
+	}
+	assertNoBody(store.TimelineQuery{Networks: []string{"telegram"}})
+	if err := callErr(c, "person.multi_send_retry", p); err != errPersonMultiSendUnavailable.Error() {
+		t.Fatalf("redacted route remained actionable: %q", err)
+	}
+	redact(wa, "whatsapp:1", "$multi-whatsapp", late.TS+3)
+	assertNoBody(store.TimelineQuery{})
+	if err := callErr(c, "person.multi_send_confirm", p); err != errPersonMultiSendUnavailable.Error() {
+		t.Fatalf("stale confirmation retained deleted text: %q", err)
+	}
+
+	// Deleting an already submitted route must not hide the genuinely queued other route.
+	next := p
+	next.Text = "Message for a fresh dispatch"
+	var nextPreview personMultiSendPreview
+	if err := json.Unmarshal(call(t, c, "person.multi_send_preview", next), &nextPreview); err != nil {
+		t.Fatal(err)
+	}
+	next.ReviewID = nextPreview.ReviewID
+	nextDispatch := replayRoute(next)
+	ok, err = c.Store.MarkRecipientSending(ctx, nextDispatch.Routes[0].ID)
+	if err != nil || !ok {
+		t.Fatalf("claim new fixture route: %t, %v", ok, err)
+	}
+	nextItem := &store.Item{Kind: "message", NativeID: "$next-fixture", ConversationID: wa, AccountID: "whatsapp:1",
+		Summary: next.Text, FromMe: true, SendStatus: "pending", TS: nextDispatch.TS + 10}
+	if _, err := c.Store.InsertItem(store.WithBlastRecipient(ctx, nextDispatch.Routes[0].ID), nextItem, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.FinishSavedRecipient(ctx, nextDispatch.Routes[0].ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	redact(wa, "whatsapp:1", nextItem.NativeID, nextItem.TS+1)
+	pending := replayRoute(next)
+	if len(pending.Routes) != 1 || pending.Routes[0].ConversationID != tg || len(pending.Routes[0].SourceItemIDs) != 0 ||
+		(pending.Routes[0].Status != "queued" && pending.Routes[0].Status != "waiting") || pending.Text != next.Text {
+		t.Fatalf("genuinely unsubmitted route was lost: %+v", pending)
+	}
+
 }
