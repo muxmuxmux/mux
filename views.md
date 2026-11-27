@@ -2474,13 +2474,19 @@ for confirmation. An older supported database is migrated offline. After confirm
 activates the staged store before starting Core. Restore is unavailable when the destination
 already has a store. Cancelling before confirmation leaves the destination untouched.
 
-After manual backup and restore are supported, the user can optionally schedule encrypted backups
-to a supported folder picked through Android's document picker. This requires a persisted write
-grant and provider support for creating, reopening and verifying documents. A Drive folder is
-eligible if its document provider supports those operations. The user chooses how many recent
-verified backups to keep. Pruning is restricted to this schedule's tracked backups and runs
-after a new document has been reopened and verified. The newest recoverable backup is retained.
-If the provider loses access, report the failure and offer manual export.
+**Scheduled Google Photos backups** in Storage uses the same limited backup format. The user
+picks a folder, saves a recovery code separately, chooses to keep 1–10 recent verified backups,
+and explicitly turns on the daily job. Android decides when the job can run. The recovery code
+is wrapped by Android Keystore on the current phone. Turning the schedule off keeps the documents
+already written. Changing folders starts a new schedule and leaves the previous folder's files.
+
+A folder must grant persistent read and write access and support creating and reopening documents.
+Drive works only when its Android document provider supplies these capabilities. Verification
+checks the provider's reopened bytes. It cannot establish when a provider finishes remote sync.
+After a new document verifies and is recorded locally, pruning considers only older records from
+the same schedule. It checks each document's identity and bytes before deleting it and always
+keeps the latest verified backup. If access or verification fails, Storage reports the outcome
+and manual export remains available.
 
 ### Rows and search
 
