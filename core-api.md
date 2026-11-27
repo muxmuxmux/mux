@@ -163,23 +163,27 @@ It also offers the actions the hub, person view and merge screens need:
   an eligible direct conversation, or an Android SMS composer URI. An explicit Open may prepare
   a provider DM and never sends a message. `chat.start_address` rechecks the person, exact
   destination, account and profile before opening an address-backed in-app chat.
-- conversation creation: `chat.group_options` takes `person_ids` and `group_ids` and returns the
-  deduplicated people, the unresolved roster count and one creation candidate per available
-  account, alongside unavailable options and their reasons. Existing groups contribute locally
-  recorded joined non-self members, including those of merged group chats. Missing membership or
-  unresolved people block creation. Each available candidate gives the exact identity IDs and
-  group name capabilities. The new chooser passes its people and groups, the selected account and
-  the reviewed identity IDs to `chat.create_group` for verification before contacting the
-  connector. If the selected account or roster changes, the chooser must review again.
+- `chat.add_phone_recipient` takes a phone number and `profile_id` after an explicit Add. It returns
+  a Most-local person summary with a scoped address. It makes no phone book or provider changes.
+- `chat.group_options` takes `profile_id`, `person_ids`, and `group_ids`. It returns deduplicated
+  people, the unresolved roster count, and candidates for the profile's accounts. Existing
+  groups contribute locally recorded joined non-self members of visible rooms. Each available
+  candidate carries its provider's group type, its name rules, and exact `identity_ids` or
+  Google Messages `participants` phone numbers. The chooser sends the same selection, account,
+  and reviewed recipients to `chat.create_group`. If the account or roster changes, the
+  chooser must review again.
   `chat.start` uses its explicitly selected account when one is supplied.
 - `group.get` includes an exact joined roster for a single WhatsApp room when saved membership
   is available. The roster counts actual joined participants, including the authenticated owner,
   and can give a contact profile for each resolved participant. The existing members list
   remains the deduplicated set of known contacts used by a group's collage and merged-group
   profile. Copying a roster with unresolved or ambiguous destinations requires a new selection.
-- Blast setup: `blast.candidates` takes `thread_ids` and optional `channels` by thread. Each person
-  gets verified existing one-to-one routes, and each group gets its existing group-chat routes.
-  The chosen route is exact. Looking up the candidates does not create a Blast or enqueue a send.
+- Blast setup: `blast.candidates` takes `thread_ids`, `profile_id`, and optional `channels` or
+  `route_ids` by thread. A person gets exact eligible one-to-one or deferred address routes.
+  A group gets exact group-chat routes. Each channel carries the actual network and sending
+  account. `blast.save` records the audience's profile and preferred `conversation_id` or
+  `route_id` for each member. A lookup, local save, or preview creates no provider conversation
+  and queues no send.
   `blast.preview` with `example_only` checks which template fields are defined across the current
   routes and can render one sample. It returns no send-review ID. Full Preview still resolves and
   freezes every exact message and destination before the user can confirm sending.
