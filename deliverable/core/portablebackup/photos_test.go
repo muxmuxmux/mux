@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -66,6 +67,14 @@ func TestPhotoSnapshotReadsWALAndDropsDeviceLocalState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := validatePhotoStage(t.Context(), dir, m); err != nil {
+		t.Fatalf("validate photo stage: %v", err)
+	}
+	badVersion := m
+	badVersion.Schema++
+	if err := validatePhotoStage(t.Context(), dir, badVersion); !errors.Is(err, errInvalid) {
+		t.Fatalf("accepted wrong database version: %v", err)
+	}
 	if len(m.Files) != 2 {
 		t.Fatalf("want database plus referenced crop, got %d entries", len(m.Files))
 	}
@@ -94,5 +103,36 @@ func TestPhotoSnapshotReadsWALAndDropsDeviceLocalState(t *testing.T) {
 	crop, err := os.ReadFile(filepath.Join(dir, "blobs", digest[:2], digest))
 	if err != nil || !bytes.Equal(crop, blob) {
 		t.Fatalf("crop missing or invalid: %v", err)
+	}
+}
+
+func TestPhotoValidationRejectsExtraTablesAndQueueRows(t *testing.T) {
+	ctx := t.Context()
+	for _, mutation := range []string{
+		"CREATE TABLE connector_session (secret TEXT)",
+		"INSERT INTO most_gphotos_takeout (export_id, handed_ts, expires_ts) VALUES ('pending', 1, 2)",
+	} {
+		dir := t.TempDir()
+		db, err := sql.Open("sqlite3", filepath.Join(dir, "most.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = store.New(db).Upgrade(ctx); err != nil {
+			db.Close()
+			t.Fatal(err)
+		}
+		var m manifest
+		if err = db.QueryRow("SELECT version FROM most_version").Scan(&m.Schema); err != nil {
+			db.Close()
+			t.Fatal(err)
+		}
+		_, err = db.Exec(mutation)
+		db.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := validatePhotoStage(ctx, dir, m); !errors.Is(err, errInvalid) {
+			t.Fatalf("accepted data outside photo scope: %v", err)
+		}
 	}
 }
