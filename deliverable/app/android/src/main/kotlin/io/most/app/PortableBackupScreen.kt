@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -17,6 +18,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
@@ -51,6 +53,7 @@ internal fun BackupFirstLaunch(
                     Text("Chat history, mail, other attachments and account sessions stay on the old phone.")
                     OutlinedTextField(PortableBackup.code, { PortableBackup.code = it.take(64) },
                         enabled = !PortableBackup.working, singleLine = true, label = { Text("Recovery code") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         visualTransformation = PasswordVisualTransformation())
                     Button(onClick = onRestore, enabled = !PortableBackup.working && PortableBackup.code.isNotBlank()) {
                         Text("Choose encrypted backup")
