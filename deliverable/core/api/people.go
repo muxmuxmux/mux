@@ -625,7 +625,8 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 			Contacts bool `json:"contacts"`
 			// ForMerge considers only local identities with evidence beyond a cached search or lookup.
 			ForMerge bool `json:"for_merge"`
-			// ProfileID keeps the persons with a conversation in the profile (views.md).
+			// NewChat also offers local contacts and saved directory identities in the profile.
+			NewChat   bool   `json:"new_chat"`
 			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
@@ -639,9 +640,25 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err == nil && p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
 			var persons map[int64]bool
 			if _, persons, err = c.Store.ProfileScope(ctx, p.ProfileID); err == nil {
+				var accounts map[string]bool
+				if p.NewChat {
+					accounts, _, err = c.reads.ProfileAccounts(ctx, p.ProfileID)
+					if err != nil {
+						return nil, ok, err
+					}
+					if p.ProfileID != store.GlobalProfile {
+						profile, err := c.reads.GetProfile(ctx, p.ProfileID)
+						if err != nil {
+							return nil, ok, err
+						}
+						if profile == nil {
+							return []*people.PersonSummary{}, ok, nil
+						}
+					}
+				}
 				kept := res[:0]
 				for _, ps := range res {
-					if persons[ps.ID] {
+					if persons[ps.ID] || p.NewChat && visibleDirectPerson(ps, persons, accounts) {
 						kept = append(kept, ps)
 					}
 				}

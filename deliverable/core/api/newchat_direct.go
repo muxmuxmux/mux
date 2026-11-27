@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"most/core/people"
@@ -77,6 +78,36 @@ func (c *Core) openDirectChat(ctx context.Context, p directChatRequest) (*direct
 	if number == "" {
 		return nil, errors.New("enter a valid phone number with the country code")
 	}
+	var knownID int64
+	var knownCount int
+	err := c.reads.DB.QueryRowContext(ctx, `
+		SELECT COALESCE(MIN(pi.person_id), 0), COUNT(DISTINCT pi.person_id)
+		FROM most_identity_key k JOIN most_person_identity pi ON pi.identity_id = k.identity_id
+		JOIN most_person person ON person.id = pi.person_id AND person.is_self = 0
+		WHERE k.type = 'phone' AND k.value = ?`, number).Scan(&knownID, &knownCount)
+	if err != nil {
+		return nil, err
+	}
+	if knownCount == 1 {
+		person, err := c.people.Person(ctx, knownID)
+		if err != nil {
+			return nil, err
+		}
+		allowed, all, err := c.reads.ProfileAccounts(ctx, p.ProfileID)
+		if err != nil {
+			return nil, err
+		}
+		addresses, err := c.directPersonAddresses(ctx, person, p.ProfileID, allowed, all)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(addresses, func(a directAddress) bool { return a.kind == directPhone && a.value == number }) {
+			target, err := c.openDirectPerson(ctx, p.ProfileID, knownID)
+			if !errors.Is(err, directUnavailable) {
+				return target, err
+			}
+		}
+	}
 	routes, err := c.directAddressRoutes(p.ProfileID, 0, number, "")
 	if err != nil {
 		return nil, err
@@ -114,8 +145,14 @@ func (c *Core) openDirectPerson(ctx context.Context, profileID string, personID 
 	if err != nil {
 		return nil, err
 	}
-	if profileID != "" && profileID != store.EverythingProfile && !persons[personID] {
-		return nil, directUnavailable
+	if profileID != "" && profileID != store.EverythingProfile {
+		allowed, _, err := c.reads.ProfileAccounts(ctx, profileID)
+		if err != nil {
+			return nil, err
+		}
+		if !visibleDirectPerson(person.PersonSummary, persons, allowed) {
+			return nil, directUnavailable
+		}
 	}
 	for _, channel := range person.Channels {
 		if convs[channel.ID] && !channel.Request {

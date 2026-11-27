@@ -524,11 +524,12 @@ suspend fun Api.createGroup(network: String, identityIds: List<Long>, name: Stri
     })
 
 suspend fun Api.searchPeople(query: String, limit: Int = 60, contacts: Boolean = false, profileId: String? = null,
-    forMerge: Boolean = false): List<PersonSummary> =
+    forMerge: Boolean = false, newChat: Boolean = false): List<PersonSummary> =
     client.request("people.search", buildJsonObject {
         put("query", query); put("limit", limit); if (contacts) put("contacts", true)
         profileId?.let { put("profile_id", it) }
         if (forMerge) put("for_merge", true)
+        if (newChat) put("new_chat", true)
     })
 
 @Serializable

@@ -72,9 +72,12 @@ func (c *Core) directAddressRoutes(profileID string, personID int64, phone, emai
 }
 
 func (c *Core) directPersonAddresses(ctx context.Context, person *people.PersonDetail, profileID string, allowed map[string]bool, all bool) ([]directAddress, error) {
+	if person == nil {
+		return nil, nil
+	}
 	if !all {
 		_, persons, err := c.reads.ProfileScope(ctx, profileID)
-		if err != nil || !persons[person.ID] {
+		if err != nil || !visibleDirectPerson(person.PersonSummary, persons, allowed) {
 			return nil, err
 		}
 	}
@@ -106,6 +109,12 @@ func (c *Core) directPersonAddresses(ctx context.Context, person *people.PersonD
 	return out, nil
 }
 
+func visibleDirectPerson(person *people.PersonSummary, persons map[int64]bool, allowed map[string]bool) bool {
+	return persons[person.ID] || slices.ContainsFunc(person.Identities, func(i *people.IdentityInfo) bool {
+		return identityAddressInAccounts(i, allowed)
+	})
+}
+
 func identityAddressInAccounts(identity *people.IdentityInfo, accounts map[string]bool) bool {
 	// Device contacts are local address-book entries. Other networks must be known to an
 	// account in this profile before providing addresses.
@@ -113,7 +122,7 @@ func identityAddressInAccounts(identity *people.IdentityInfo, accounts map[strin
 		return true
 	}
 	return slices.ContainsFunc(identity.Sources, func(source *store.IdentitySource) bool {
-		return accounts[source.AccountID]
+		return accounts[source.AccountID] && source.Origin != store.OriginSearch && source.Origin != store.OriginLookup
 	})
 }
 
@@ -139,7 +148,17 @@ func (c *Core) addressRoutesFor(profileID string, allowed map[string]bool, all b
 	}
 	if havePhone {
 		bridgeAccounts("gmessages", directPhone)
-		if runtime.GOOS == "android" && (all || profileID == store.GlobalProfile || allowed[androidsms.AccountID]) {
+		nativeProfile := all || profileID == store.GlobalProfile
+		if runtime.GOOS == "android" && !nativeProfile {
+			// This is an explicit handoff to the device composer. It has no most account and
+			// can be used from a real custom profile without granting SMS history permission.
+			p, err := c.reads.GetProfile(c.ctx, profileID)
+			if err != nil {
+				return nil, err
+			}
+			nativeProfile = p != nil
+		}
+		if runtime.GOOS == "android" && nativeProfile {
 			for _, address := range addresses {
 				if address.kind == directPhone {
 					add(address, androidsms.Network, androidsms.AccountID, directHandoff)
@@ -216,8 +235,16 @@ func (c *Core) scopedNewChatOptions(ctx context.Context, person *people.PersonDe
 	for _, address := range addresses {
 		byKind[address.kind]++
 	}
+	scoped := *person
+	if !all {
+		summary := *scoped.PersonSummary
+		summary.Identities = slices.DeleteFunc(slices.Clone(summary.Identities), func(i *people.IdentityInfo) bool {
+			return !identityAddressInAccounts(i, allowed)
+		})
+		scoped.PersonSummary = &summary
+	}
 	out := []*NewChatOption{}
-	for _, option := range c.newChatOptions(person) {
+	for _, option := range c.newChatOptions(&scoped) {
 		if !all && (option.AccountID == "" || !allowed[option.AccountID]) {
 			continue
 		}

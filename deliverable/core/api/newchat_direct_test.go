@@ -70,3 +70,47 @@ func TestDirectAddressUsesIdentityDataIndependentlyOfTransport(t *testing.T) {
 		t.Fatal("Android SMS handoff became a direct dispatch route")
 	}
 }
+
+func TestNewChatSearchIncludesScopedAddressBookWithoutHistory(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	profile, err := c.Store.CreateProfile(ctx, "Work", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, _, err := c.Store.EnsureIdentity(ctx, "androidcontacts", "contact-example", "Alice Example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Store.AddIdentityKey(ctx, identity, "phone", "+16135550102"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.people.Recompute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	options := func(newChat bool) []*people.PersonSummary {
+		t.Helper()
+		var out []*people.PersonSummary
+		if err := json.Unmarshal(call(t, c, "people.search", map[string]any{
+			"new_chat": newChat, "query": "Alice Example", "profile_id": profile.ID, "limit": 20,
+		}), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if out := options(false); len(out) != 0 {
+		t.Fatalf("legacy profile search changed: %+v", out)
+	}
+	out := options(true)
+	if len(out) != 1 {
+		t.Fatalf("saved contact with no history disappeared from New chat: %+v", out)
+	}
+	p, err := c.people.Person(ctx, out[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addresses, err := c.directPersonAddresses(ctx, p, profile.ID, nil, false)
+	if err != nil || len(addresses) != 1 || addresses[0].value != "+16135550102" {
+		t.Fatalf("address book destination: %+v, %v", addresses, err)
+	}
+}
