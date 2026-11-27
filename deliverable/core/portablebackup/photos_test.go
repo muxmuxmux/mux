@@ -1,0 +1,98 @@
+package portablebackup
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"net/url"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"most/core/store"
+)
+
+func TestPhotoSnapshotReadsWALAndDropsDeviceLocalState(t *testing.T) {
+	live := t.TempDir()
+	dbName := filepath.Join(live, "most.db")
+	db, err := sql.Open("sqlite3", sqliteURI(dbName, url.Values{
+		"_journal_mode": {"WAL"}, "_foreign_keys": {"1"},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = store.New(db).Upgrade(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	blob := []byte("synthetic face crop")
+	sum := sha256.Sum256(blob)
+	digest := hex.EncodeToString(sum[:])
+	blobs := filepath.Join(live, "blobs")
+	if err = os.MkdirAll(filepath.Join(blobs, digest[:2]), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(blobs, digest[:2], digest), blob, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = db.ExecContext(t.Context(), `
+		INSERT INTO most_gphotos_photo (id, photo_key, title, taken_ts, local_id, local_uri, updated_ts)
+			VALUES (1, 'sample', 'photo.jpg', 10, 'old-device-id', 'content://media/old', 10);
+		INSERT INTO most_gphotos_tag (photo_id, name_key) VALUES (1, 'alice');
+		INSERT INTO most_gphotos_part (id, name, origin, state, error, updated_ts)
+			VALUES (1, 'finished.zip', 'file', 'done', '', 10),
+			       (2, 'pending.zip', 'download', 'queued', 'private', 11);
+		INSERT INTO most_gphotos_takeout (export_id, handed_ts, expires_ts) VALUES ('old-download', 10, 20);
+		INSERT INTO most_gphotos_resume (part_id, resume_offset) VALUES (2, 500);
+		INSERT INTO most_device_photo (media_id, uri, taken_ts, scanned_ts) VALUES ('old', 'content://media/old', 10, 10);
+		INSERT INTO most_identity (id, network, native_id, display_name, avatar, extra)
+			VALUES (10, 'gphotos', 'alice', 'Alice', ?, '{"face_photo":1,"other":"omit"}');
+		INSERT INTO most_person (id, display_name) VALUES (20, 'Alice');
+		INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (20, 10, 'user');
+		CREATE TABLE connector_session (secret TEXT);
+		INSERT INTO connector_session (secret) VALUES ('synthetic-secret');
+	`, localBlobPrefix+digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(dbName + "-wal"); err != nil || info.Size() == 0 {
+		t.Fatalf("fixture didn't produce a WAL: %v", err)
+	}
+
+	dir, m, err := stagePhotoSnapshot(t.Context(), dbName, blobs, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Files) != 2 {
+		t.Fatalf("want database plus referenced crop, got %d entries", len(m.Files))
+	}
+	staged, err := sql.Open("sqlite3", sqliteURI(filepath.Join(dir, "most.db"), url.Values{"mode": {"ro"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer staged.Close()
+	check := func(query string, want int) {
+		t.Helper()
+		var got int
+		if err := staged.QueryRowContext(t.Context(), query).Scan(&got); err != nil || got != want {
+			t.Fatalf("projection check: got %d, want %d, err %v", got, want, err)
+		}
+	}
+	check(`SELECT count(*) FROM most_gphotos_photo WHERE local_id = '' AND local_uri = ''`, 1)
+	check(`SELECT count(*) FROM most_gphotos_tag`, 1)
+	check(`SELECT count(*) FROM most_gphotos_part WHERE state = 'done'`, 1)
+	check(`SELECT count(*) FROM most_gphotos_part WHERE state <> 'done'`, 0)
+	check(`SELECT count(*) FROM most_gphotos_takeout`, 0)
+	check(`SELECT count(*) FROM most_gphotos_resume`, 0)
+	check(`SELECT count(*) FROM most_device_photo`, 0)
+	check(`SELECT count(*) FROM most_person_identity`, 1)
+	check(`SELECT count(*) FROM most_identity WHERE extra = '{"face_photo":1}'`, 1)
+	check(`SELECT count(*) FROM sqlite_schema WHERE name = 'connector_session'`, 0)
+	crop, err := os.ReadFile(filepath.Join(dir, "blobs", digest[:2], digest))
+	if err != nil || !bytes.Equal(crop, blob) {
+		t.Fatalf("crop missing or invalid: %v", err)
+	}
+}
