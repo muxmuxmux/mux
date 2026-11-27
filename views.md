@@ -1497,8 +1497,9 @@ and a short, fixed list of titled sections.
 ### Header
 
 - **Picture.** The person's picture, with a story ring while they have a status or story (see
-  [graph.md](graph.md#stories-and-statuses)). Tapping the picture opens [Choose photo](#choose-photo);
-  tapping the ring plays the stories. A sender logo from a Verified Mark Certificate carries a small
+  [graph.md](graph.md#stories-and-statuses)). Tapping a saved picture opens the fullscreen media
+  viewer. Tapping the ring plays the stories. For an initials avatar, tapping opens
+  [Choose photo](#choose-photo). A sender logo from a Verified Mark Certificate carries a small
   "verified" tick at the picture's foot (see [sender-logos.md](sender-logos.md#bimi)).
 - **Name**, at most two lines.
 - **Summary**: one line of what is known, joined with " · ": when the user has known them ("Known
@@ -1523,7 +1524,7 @@ Everything secondary is in the header's ⋮ menu, in groups separated by divider
 icon (see [Buttons](#buttons)); a group with no item shows nothing.
 
 1. **Pin** or **Unpin** (see [Pinning](#pinning)); **All activity** (see [All activity](#all-activity)).
-2. **Rename…** and **Merge with…**. **Merge with…** opens the [Edit screen](#edit-screen), where
+2. **Rename…**, **Choose photo**, and **Merge with…**. **Merge with…** opens the [Edit screen](#edit-screen), where
    identities can be linked or unlinked. On the user's own profile, it appears when there is more
    than one identity row.
 3. **Mute** or **Unmute**, for every chat conversation of the person (none for a person reached only
@@ -1599,8 +1600,8 @@ while the app runs. A section with nothing to show is not there at all.
 ### Choose photo
 
 **Choose photo** picks the person's picture (see
-[people.md](people.md#person-name-and-picture)). It opens from the picture on the contact profile,
-and from the picture on a group's profile for that group.
+[people.md](people.md#person-name-and-picture)). It opens from **Choose photo** in the contact
+profile's menu, from its initials avatar, or from the picture on a group's profile for that group.
 
 A group uses its existing group picture in **Automatic**, falling back to a circular
 collage of known current members. Its picker also offers **Members**, even when the group has a
