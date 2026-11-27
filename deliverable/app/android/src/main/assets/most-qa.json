@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-account-sync",
+  "buildId": "android-20261127-mux-graph-restart-layout",
   "items": [
     {
       "id": "mux-brand",
@@ -80,6 +80,11 @@
     {
       "id": "github-inbox-sync-cadence",
       "description": "Set when the GitHub inbox checks for updates, or use Sync now from the account settings.",
+      "destination": "qa"
+    },
+    {
+      "id": "graph-layout-across-restarts",
+      "description": "Graph restores its settled layout after you restart the app.",
       "destination": "qa"
     }
   ]
