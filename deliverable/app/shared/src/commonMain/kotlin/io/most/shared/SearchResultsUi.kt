@@ -215,13 +215,14 @@ private fun LocalRow(api: Api, r: RankedResult, onOpenThread: (Thread) -> Unit, 
         tracking != null -> TrackingResult(tracking, onOpen = { openItem(Item(id = 0, conversationId = tracking.conversationId)) })
         person != null -> {
             val merged = r.mergedPersonChat
+            val photosOnly = person.identities.isNotEmpty() && person.identities.all { it.network == GPhotosNetwork }
             val open = when {
-                person.isSelf -> onOpenProfile
+                person.isSelf || photosOnly -> onOpenProfile
                 merged != null -> { _: Long -> onOpenThread(merged) }
                 else -> onOpenPerson
             }
             PeopleResultRow(api, person.copy(known = r.reason.ifBlank { person.known }), open, onOpenChannel,
-                openDirectly = person.isSelf || merged != null)
+                openDirectly = person.isSelf || photosOnly || merged != null)
         }
         chat != null -> Row(Modifier.fillMaxWidth().clickable { onOpenThread(chat) }.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {

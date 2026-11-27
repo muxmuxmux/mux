@@ -226,8 +226,12 @@ func (c *Core) searchQuery(p searchQueryParams) (res *SearchResponse, err error)
 		}
 	}
 	if hub {
+		photoNames, err := c.hubPhotoNames(p.ProfileID, p.Rail)
+		if err != nil {
+			return nil, err
+		}
 		if res.Results, err = c.hubSearch(hubSearchIn{query: q, scoped: scoped, inConvs: inConvs, inPersons: inPersons,
-			threads: threads, found: persons, includeSelf: rail == nil}); err != nil {
+			threads: threads, found: persons, photoNames: photoNames, includeSelf: rail == nil}); err != nil {
 			return nil, err
 		}
 	}

@@ -53,3 +53,35 @@ func PhotoPeople(ctx context.Context, st *store.Store, sortBy string) ([]PhotoPe
 	}
 	return out, rows.Err()
 }
+
+// SearchName is the recorded name of a Photos identity and the person it actually belongs to.
+type SearchName struct {
+	PersonID int64
+	Name     string
+	HasChat  bool
+}
+
+// SearchNames reads imported identities, including older rows without provenance.
+func SearchNames(ctx context.Context, st *store.Store) ([]SearchName, error) {
+	rows, err := st.DB.QueryContext(ctx, `SELECT p.id, i.display_name, EXISTS (
+			SELECT 1 FROM most_conversation c WHERE c.thread_kind = 'person' AND c.thread_person_id = p.id)
+		FROM most_identity i
+		JOIN most_person_identity pi ON pi.identity_id = i.id
+		JOIN most_person p ON p.id = pi.person_id
+		WHERE i.network = ? AND p.is_self = 0 AND i.display_name <> ''
+		AND EXISTS (SELECT 1 FROM most_account a WHERE a.id = ? AND a.network = i.network AND a.state <> 'LOGGED_OUT')
+		ORDER BY i.id`, Network, AccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SearchName
+	for rows.Next() {
+		var n SearchName
+		if err := rows.Scan(&n.PersonID, &n.Name, &n.HasChat); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
