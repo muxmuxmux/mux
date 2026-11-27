@@ -405,14 +405,14 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Uni
     if (askOff) {
         AlertDialog(onDismissRequest = { askOff = false },
             title = { Text("Turn Graph off?") },
-            text = { Text("Keep Graph's data to turn it back on later where it stopped, or delete everything Graph learned.") },
+            text = { Text("Keep Graph's data to turn it back on later where it stopped, or delete its data, including connections you added.") },
             confirmButton = { TextButton(onClick = { askOff = false; run { api.graphSetState("paused") } }) { Text("Keep Graph's data") } },
             dismissButton = { TextButton(onClick = { askOff = false; run { api.graphSetState("off") } }) { Text("Delete Graph's data") } })
     }
     if (askDelete) {
         AlertDialog(onDismissRequest = { askDelete = false },
             title = { Text("Delete Graph's data?") },
-            text = { Text("Everything Graph learned is deleted and Graph turns off. Your chats, contacts and merges are not touched.") },
+            text = { Text("Graph turns off and deletes its data, including connections you added. Your chats, contacts and merges stay on this device.") },
             confirmButton = { TextButton(onClick = { askDelete = false; run { api.graphSetState("off") } }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { askDelete = false }) { Text("Cancel") } })
     }

@@ -28,7 +28,7 @@ import kotlinx.serialization.json.put
 
 @Serializable
 data class GraphConnection(val person: GraphPerson = GraphPerson(), val weight: Double = 0.0, val line: String = "",
-    val why: List<GraphEvidence> = emptyList())
+    val why: List<GraphEvidence> = emptyList(), val manual: List<GraphManualRelationship> = emptyList())
 
 suspend fun Api.graphConnections(personId: Long): List<GraphConnection> =
     client.request("graph.connections", buildJsonObject { put("person_id", personId) })

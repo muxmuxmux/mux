@@ -386,11 +386,12 @@ func (g *Graph) scanMembers(ctx context.Context, q string, args []any, f func(so
 
 // Connection is one of a person's links, for the profile.
 type Connection struct {
-	Person Person     `json:"person"`
-	Weight float64    `json:"weight"`
-	Line   string     `json:"line"`
-	Kinds  []EdgeKind `json:"kinds"`
-	Why    []Evidence `json:"why"`
+	Person Person               `json:"person"`
+	Weight float64              `json:"weight"`
+	Line   string               `json:"line"`
+	Kinds  []EdgeKind           `json:"kinds"`
+	Why    []Evidence           `json:"why"`
+	Manual []ManualRelationship `json:"manual,omitempty"`
 }
 
 var kindOrderEdge = []string{EdgeIntroduced, EdgeGroup, EdgeMeeting, EdgePhoto, EdgeOrg, EdgeGHReview, EdgeGHRepo, EdgeGHTeam, EdgeGHOrg, EdgeThread, EdgeGHThread}

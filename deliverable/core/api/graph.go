@@ -369,14 +369,29 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 
 	case "graph.connections":
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
-			Limit    int   `json:"limit"` // 0 for 12, -1 for all
+			PersonID  int64  `json:"person_id"`
+			ProfileID string `json:"profile_id"`
+			Limit     int    `json:"limit"` // 0 for 12, -1 for all
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
+		if p.ProfileID != "" {
+			cs, err := c.graphProfileConnections(p.ProfileID, p.PersonID, p.Limit)
+			return cs, ok, err
+		}
 		cs, err := c.graph.Connections(ctx, p.PersonID, p.Limit)
 		return cs, ok, err
+
+	case "graph.connection.save", "graph.connection.remove":
+		p, err := parse[manualConnectionParams](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.setGraphConnection(p, method == "graph.connection.remove"); err != nil {
+			return nil, ok, err
+		}
+		return struct{}{}, ok, nil
 
 	case "graph.network":
 		p, err := parse[struct {
