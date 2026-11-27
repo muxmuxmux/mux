@@ -2,6 +2,9 @@
 
 Address books link identities on different networks into one person (see [people.md](people.md)).
 
+The [contact field inventory](contact-fields.md) maps each source to the fields mux reads or writes
+and where those fields are used.
+
 ## Contact details
 
 A profile's **Details** section combines the supported fields from its visible identities, the
