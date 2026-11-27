@@ -101,6 +101,8 @@ type bridgeHandle struct {
 
 // Core is one running instance of the most core.
 type Core struct {
+	historyMu      sync.Mutex
+	historyRunning bool
 	// watch is when each account's state was first seen, for the attention rule (attention.go).
 	watch stateWatch
 	// live holds the user's running live location shares (location-sharing.md).
@@ -596,6 +598,10 @@ func (c *Core) startBridge(networkID string) error {
 	if h.net.AdjustBridge != nil {
 		h.net.AdjustBridge(bcfg)
 	}
+	if supportsOlderHistory(networkID) {
+		bcfg.Backfill.Queue.BatchSize = 25
+		bcfg.Backfill.Queue.MaxBatches = -1
+	}
 	br := bridgev2.NewBridge(networkid.BridgeID(networkID), c.db, log, bcfg, mx, connector, commands.NewProcessor)
 	if !bcfg.SplitPortals {
 		// A network whose connector keys shared rooms without a receiver runs without split portals
@@ -684,6 +690,9 @@ func (c *Core) bridge(networkID string) (*bridgeHandle, error) {
 // Shutdown stops every bridge and closes the database.
 func (c *Core) Shutdown() {
 	c.cancel()
+	// Close admission to history workers before waiting for them below.
+	c.historyMu.Lock()
+	c.historyMu.Unlock()
 	c.keeper.stopAll()
 	c.startWG.Wait()
 	c.mu.Lock()

@@ -149,6 +149,7 @@ fun AccountSettingsScreen(
                 return@Column
             }
             val health = accountHealth(acc)
+            AccountHistoryControls(api, acc)
 
             Section("Label")
             val label = labelDraft ?: acc.prefs.label

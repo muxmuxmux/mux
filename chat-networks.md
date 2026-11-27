@@ -22,6 +22,26 @@ bridgev2 has two seams: the per-network `NetworkConnector` / `NetworkAPI`, and t
 
 whyyor/tuimessenger's `matrixconn` is public prior art for this seam.
 
+## Account history sync
+
+Live delivery, reconnect catch-up and the connector's initial sync run independently of optional
+older history. Shared chat connector limits are 50 messages on creation and 500 on forward
+catch-up per conversation, subject to what the provider gives that login. Discord and Google
+Chat use 20 and 100. These are count limits. They do not promise any particular date range.
+
+Accounts has a default for extra older-history fetches. Supported accounts inherit it and
+can override it. **On demand** is the default and only fetches when the user chooses a chat.
+**Weekly** also attempts one page from one known conversation per week, rotating among eligible
+chats. The job uses the ordinary wake policy. **Off** pauses extra history fetches and leaves
+existing history and live sync available. Settings changes preserve the connector's initial
+and forward sync policy.
+
+Extra history is currently available for Matrix and Reddit chats whose exact login is connected
+and already has a history anchor. The provider controls retention, visibility and decryption.
+Each request is for one page, up to 25 messages. A provider cursor is kept for the next page.
+Older pages do not create unread counts or arrival notifications. Other providers keep their
+existing behavior.
+
 ## Message features
 
 The user's actions on a message become the Matrix events bridgev2 expects, and the connector turns

@@ -294,7 +294,8 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 	if convID, _, err := c.Store.ConversationIDByNativeID(ctx, string(roomID)); err == nil && convID != 0 {
 		oldestTS, _ = c.Store.OldestItemTS(ctx, convID)
 	}
-	unread := req.MarkReadBy == ""
+	quietHistory, _ := ctx.Value(olderHistoryKey{}).(bool)
+	unread := req.MarkReadBy == "" && !quietHistory
 	for i, evt := range req.Events {
 		if evt.ID == "" {
 			evt.ID = RandomEventID()
@@ -312,7 +313,7 @@ func (c *Connector) BatchSend(ctx context.Context, roomID id.RoomID, req *mautri
 			return nil, err
 		}
 	}
-	if !c.isStoryRoom(roomID) && req.MarkReadBy != "" {
+	if !quietHistory && !c.isStoryRoom(roomID) && req.MarkReadBy != "" {
 		if convID, _, err := c.Store.ConversationIDByNativeID(ctx, string(roomID)); err == nil && convID != 0 {
 			_ = c.Store.MarkConversationRead(ctx, convID)
 			c.Sink.ConversationChanged(ctx, convID)
@@ -470,7 +471,12 @@ func (c *Connector) saveEvent(ctx context.Context, evt *event.Event, notify, bum
 	if hash := blobHash(mapped.MediaURL); hash != "" {
 		it.BlobRef = hash
 	}
-	inserted, err := c.Store.InsertItem(ctx, it, bumpUnread && mapped.RelationType == "")
+	var inserted bool
+	if quietHistory, _ := ctx.Value(olderHistoryKey{}).(bool); quietHistory {
+		inserted, err = c.Store.InsertHistoricalItem(ctx, it)
+	} else {
+		inserted, err = c.Store.InsertItem(ctx, it, bumpUnread && mapped.RelationType == "")
+	}
 	if err != nil || !inserted {
 		return false, err
 	}
