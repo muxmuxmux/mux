@@ -5,7 +5,7 @@ Address books link identities on different networks into one person (see [people
 ## Contact details
 
 A profile's **Details** section combines the supported fields from its visible identities, the
-phone address book, and values added in Most. Equal values of the same type appear once with a
+phone address book, and values added in mux. Equal values of the same type appear once with a
 storage badge for each source. The badges describe where the value is stored or observed, and
 opening them shows the exact sources and available destinations. For example, a number from
 WhatsApp can be copied to a linked writable phone card with confirmation and then shows both badges.
@@ -16,8 +16,8 @@ in their source and can be copied to a writable destination.
 **Add detail** offers phone and email, postal address, organization, job title, birthday,
 nickname, website, note, and a custom label. It starts with Phone contacts for a supported field
 when there is one writable linked card. The user can choose among verified phone cards when there
-are several. **Most** stores a value locally when the field is custom, there is no writable card,
-or the user chooses it. The same storage is available on a photo-only profile. A Most detail can be
+are several. **mux** stores a value locally when the field is custom, there is no writable card,
+or the user chooses it. The same storage is available on a photo-only profile. A mux detail can be
 edited or removed and follows the identity it was
 saved with during merges and splits. Manually recorded details do not change identity merge keys
 or send destinations. A stored website can supply an avatar through **Use website icon as photo** in the
@@ -25,8 +25,8 @@ field’s storage menu. The request uses the site's public HTTPS host and keeps 
 
 ## Google contacts
 
-`most` has no Google Contacts source. Google contacts reach it through the phone's own address book:
-Android syncs every Google account's contacts to the phone, and `most` reads them as phone contacts
+`mux` has no Google Contacts source. Google contacts reach it through the phone's own address book:
+Android syncs every Google account's contacts to the phone, and `mux` reads them as phone contacts
 (below). A direct People API source would need the user's own Google Cloud project and OAuth client,
 which is not worth its setup for a personal app when the phone already holds the same contacts.
 
@@ -36,7 +36,7 @@ The phone's own address book is the easiest way to link SMS/RCS, WhatsApp and Te
 phone number, and it needs no sign-in. It is also how Google contacts arrive: keep contact sync on
 for the Google account in the phone's settings.
 
-- **Opt-in.** `most` asks for `READ_CONTACTS` only after the user taps **Use phone contacts**, in
+- **Opt-in.** `mux` asks for `READ_CONTACTS` only after the user taps **Use phone contacts**, in
   Settings → People & contacts or on the Suggestions screen. Until then it never reads the address book.
 - **Reading.** Kotlin code reads `ContactsContract`: each contact's display name, phone numbers,
   email addresses and thumbnail photo.
@@ -98,8 +98,8 @@ keeps up to 64 detail values per contact, with up to 2,048 UTF-8 bytes per value
 label. The legacy address and Graph reads retain their own scope.
 
 Adding a detail to a linked Android contact requires a direct user action and Android write
-permission. Most lists the writable address-book entries that make up that contact, so the user can
-choose exactly where to save it. Android may sync the updated entry to its owning account. Most checks
+permission. mux lists the writable address-book entries that make up that contact, so the user can
+choose exactly where to save it. Android may sync the updated entry to its owning account. mux checks
 the chosen entry again, avoids adding a duplicate on it, and verifies the saved field. An edit can
 update a single writable field when its original value and label identify exactly one Android row.
 Edits to structured postal components or a label shared by a company and title belong in Android
@@ -125,7 +125,7 @@ with provenance from the import, and leaves the user's address book alone. See [
 ## Email signatures
 
 People's email signatures (see [email.md](email.md#signatures)) are a contact source of their own,
-read on the device from the email `most` already holds, with no permission and no network. They give
+read on the device from the email `mux` already holds, with no permission and no network. They give
 suggestions on the sender's person and, for a phone or email seen in many of their signatures, an
 `emailsig` identity that links like a contact card's keys (see
 [people.md](people.md#email-signatures)). Settings → People & contacts → **Email signatures** turns

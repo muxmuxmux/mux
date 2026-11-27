@@ -257,7 +257,7 @@ func (c *IRCClient) pauseNow() {
 	}
 	c.paused.Store(true)
 	c.runMu.Unlock()
-	c.log.Info().Msg("Closing IRC while most is not open")
+	c.log.Info().Msg("Closing IRC while mux is not open")
 	c.stopLinks()
 	c.reportState()
 }
@@ -293,7 +293,7 @@ func (c *IRCClient) reportState() {
 	if st.StateEvent == "" {
 		switch {
 		case c.paused.Load() && connected == 0 && connecting == 0:
-			st = status.BridgeState{StateEvent: StatePaused, Error: "irc-paused", Message: "Paused while most is closed"}
+			st = status.BridgeState{StateEvent: StatePaused, Error: "irc-paused", Message: "Paused while mux is closed"}
 		case stopped == len(c.links):
 			return
 		case connected == len(c.links):

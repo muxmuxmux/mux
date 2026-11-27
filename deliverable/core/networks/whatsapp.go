@@ -201,7 +201,7 @@ func deviceName(s *Settings) string {
 	if s != nil && s.DeviceName != "" {
 		return s.DeviceName
 	}
-	return "most"
+	return "mux"
 }
 
 func resetWhatsApp(login *bridgev2.UserLogin) bool {

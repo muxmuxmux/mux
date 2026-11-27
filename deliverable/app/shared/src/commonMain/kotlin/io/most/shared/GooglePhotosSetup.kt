@@ -26,7 +26,7 @@ val TakeoutSetupSteps = listOf(
 )
 
 /** The setup panel's first line: what is read, and which account to pick. */
-const val TakeoutSetupIntro = "most reads only your photos' details (names, places, dates), never the photo files. " +
+const val TakeoutSetupIntro = "mux reads only your photos' details (names, places, dates), never the photo files. " +
     "Pick the account that holds your photos, then on Google's page:"
 
 suspend fun Api.gphotosAdd() { client.call("gphotos.add") }

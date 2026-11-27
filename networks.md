@@ -1,6 +1,6 @@
 # Networks
 
-`most` reaches people on many networks: bridge networks run through mautrix bridgev2 connectors
+`mux` reaches people on many networks: bridge networks run through mautrix bridgev2 connectors
 (see [chat-networks.md](chat-networks.md)), and sources the core runs itself (email, GitHub, the
 phone's call history, the nearby exchanges). Every network appears on many surfaces, and each
 surface either supports it or says why not. This document lists those surfaces, the one place each
@@ -13,7 +13,7 @@ quietly lack a feature the others have.
   per network with its ID, name, kind, accent colour, channel rail group, and every optional UI
   feature as `Feature.Yes(how)` or `Feature.No(reason)`: the Connect code, reading its scanned
   links, the Call option, the Incognito page's note, and what a live location card says where
-  most cannot follow one (`liveCard`). Every field is required, so a new row
+  mux cannot follow one (`liveCard`). Every field is required, so a new row
   decides each one. The name (`networkLabel`), colour (`networkColor`), the Incognito note and the
   order of a person's identities on their profile are read from it. `NetworkSpecsTest` checks
   every row against the tables that stay in their own files: the glyph, the icon colours, the rail
@@ -128,7 +128,7 @@ come from the core with the conversation (see [requests.md](requests.md#open-in-
 Found by the audit and not yet fixed:
 
 - **No network documents a link that starts a call.** Every app Call option opens the chat, whose
-  header calls in one tap; Google Chat and LINE have no chat link `most` can build, and LinkedIn,
+  header calls in one tap; Google Chat and LINE have no chat link `mux` can build, and LinkedIn,
   Reddit, IRC, XMPP and Bonjour have no calls (see [views.md](views.md#call)).
 - **A new group** is created through the first account that can create groups; only 1:1 chats let
   the user pick the account.

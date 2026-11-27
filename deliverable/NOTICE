@@ -1,6 +1,6 @@
-most — third-party notices
+mux — third-party notices
 
-most is free software under the GNU Affero General Public License, version 3 (LICENSE). Its source
+mux is free software under the GNU Affero General Public License, version 3 (LICENSE). Its source
 code is at https://github.com/smotanacom/most, and the app offers it in Settings → About.
 
 The app shows every component below, with its full licence text, in Settings → About → Open-source
@@ -18,13 +18,13 @@ licences. Both lists come from the same generator, deliverable/scripts/gen-licen
 Licences of note
 ----------------
 - The mautrix bridges (WhatsApp, Telegram, Meta, Google Messages, LinkedIn, Slack, Signal, Discord,
-  X) and Signal's libsignal (libsignal-ffi) are AGPL-3.0; this is why most is AGPL-3.0. The bridges' LICENSE.exceptions grant extra rights to Beeper and Element only.
+  X) and Signal's libsignal (libsignal-ffi) are AGPL-3.0; this is why mux is AGPL-3.0. The bridges' LICENSE.exceptions grant extra rights to Beeper and Element only.
 - The Google Chat connector (github.com/Deniel9204/mautrix-googlechat), a community bridgev2 port of
   mautrix-googlechat, is AGPL-3.0. It is not a mautrix or Beeper project, and its licence carries no
   exceptions.
 - go.mau.fi/libsignal is GPL-3.0, which the AGPL-3.0 (section 13) allows to be combined with it.
 - mautrix-go, whatsmeow and go.mau.fi/util are MPL-2.0.
-- ergochat/irc-go, the IRC client of most's own IRC connector, is ISC; its ircevent package, which
+- ergochat/irc-go, the IRC client of mux's own IRC connector, is ISC; its ircevent package, which
   descends from thoj/go-ircevent, is BSD-3-Clause.
 - github.com/beeper/poly1305 ships no licence file. It is a fork of golang.org/x/crypto's
   chacha20poly1305 whose sources carry the Go Authors' BSD-style header, so golang.org/x/crypto's

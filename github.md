@@ -9,30 +9,30 @@ account (see [views.md](views.md#which-profile-a-conversation-is-in)).
 ## Why a native source
 
 No maintained bridgev2 GitHub connector exists. matrix-hookshot, the only Matrix GitHub bridge, is
-TypeScript and receives webhooks, which need a public server. `most` has no server, so the
+TypeScript and receives webhooks, which need a public server. `mux` has no server, so the
 `sources/github` package polls GitHub's REST API from the device, as Gmail syncs over IMAP. It is
 never converted into Matrix events.
 
 ## Accounts and login
 
-`most` supports several GitHub accounts at once (personal and work), each its own account
+`mux` supports several GitHub accounts at once (personal and work), each its own account
 `github:<login>` of kind `code`. The account's own login is the user's identity, so it belongs to the
 self person.
 
 GitHub's notifications API accepts only a **classic personal access token** or an OAuth App's token.
-Fine-grained personal access tokens are refused by every notifications endpoint, so `most` does not
+Fine-grained personal access tokens are refused by every notifications endpoint, so `mux` does not
 offer them. Two sign-in methods, both through the generic login UI (see
 [login-and-health.md](login-and-health.md)):
 
 - **Personal access token** (recommended): one user input step. Its instructions:
   1. On GitHub, open Settings → Developer settings → Personal access tokens → **Tokens (classic)**,
      or go to `github.com/settings/tokens/new`.
-  2. Name it "most", choose an expiration, and tick the scopes **notifications**, **repo** (or
-     only **public_repo** if `most` should see public repositories only), **read:org** and
+  2. Name it "mux", choose an expiration, and tick the scopes **notifications**, **repo** (or
+     only **public_repo** if `mux` should see public repositories only), **read:org** and
      **read:user**. `repo` covers reading and commenting on issues, pull requests and discussions,
-     and reacting; `read:org` lets `most` read the user's organizations, their members and teams;
+     and reacting; `read:org` lets `mux` read the user's organizations, their members and teams;
      `read:user` adds the user's private contributions (see [People from GitHub](#people-from-github)).
-     All four are read-only except `repo`'s commenting, which `most` uses only on the user's tap.
+     All four are read-only except `repo`'s commenting, which `mux` uses only on the user's tap.
   3. Choose **Generate token**, copy the token (it starts with `ghp_`) and paste it into the field.
   4. For an organisation that uses SAML single sign-on, choose **Configure SSO** next to the token
      and authorise it for that organisation.
@@ -57,9 +57,9 @@ offer them. Two sign-in methods, both through the generic login UI (see
   Each check is logged at INFO with the token's kind and length, the HTTP status, the scopes header
   and the outcome, never the token itself.
 - **Sign in with GitHub (device flow)**, offered only after the user has created an OAuth App of
-  their own. `most` never creates one. Its first step shows how:
+  their own. `mux` never creates one. Its first step shows how:
   1. Open `github.com/settings/developers` → **OAuth Apps** → **New OAuth App**.
-  2. Any name ("most"), homepage `https://github.com`, callback URL `https://github.com` (unused).
+  2. Any name ("mux"), homepage `https://github.com`, callback URL `https://github.com` (unused).
   3. After **Register application**, tick **Enable Device Flow** and save.
   4. Copy the **Client ID** into the field. No client secret is needed.
 
@@ -79,7 +79,7 @@ again"), and polling stops until the user signs in again. An expired classic tok
 
 ### New permissions
 
-An account signed in before `most` asked for `read:org` and `read:user` keeps a token without them.
+An account signed in before `mux` asked for `read:org` and `read:user` keeps a token without them.
 GitHub names a token's scopes in `X-OAuth-Scopes` on every answer, and the account reads it from
 each inbox poll:
 
@@ -110,7 +110,7 @@ each inbox poll:
   fetches that thread at once.
 - **Across restarts:** the time of the last poll and `X-Poll-Interval` are kept with the inbox
   cursor, so the cadence continues from the last poll. A start polls at once only when a poll came
-  due while `most` was off; otherwise it waits as above.
+  due while `mux` was off; otherwise it waits as above.
 - **App on screen:** the Android app tells the core when its activity resumes and pauses; until it
   says so, the core assumes the background cadence.
 - **Threads:** every notification whose subject is an Issue, PullRequest or Discussion is one
@@ -151,10 +151,10 @@ each inbox poll:
   shows as a small chip on the thread's hub row (see [views.md](views.md#hub-list)) and in its
   header.
 - **Read state** syncs both ways: a notification GitHub reports read clears the conversation's
-  unread count at the next poll, and opening a thread in `most` marks its notification read on
+  unread count at the next poll, and opening a thread in `mux` marks its notification read on
   GitHub (`PATCH /notifications/threads/{id}`). A thread's unread count is 1 while its notification
   is unread.
-- **Done** syncs both ways: **Done** in `most` marks the notification done on GitHub
+- **Done** syncs both ways: **Done** in `mux` marks the notification done on GitHub
   (`DELETE /notifications/threads/{id}`) and archives the conversation like a Gmail thread out of
   the Inbox (the network's archive flag, see [data-model.md](data-model.md#conversation)). A thread
   marked done elsewhere disappears from GitHub's inbox; at each full reconciliation (every 15
@@ -185,7 +185,7 @@ items arrive silently.
 
 - **Listing the teams.** The user's teams come from `GET /user/teams` (up to 5 pages of 100), read
   when the account's settings open and at most once an hour, and kept on the device. A classic token
-  needs the `user`, `repo` or `read:org` scope for it; `most` already asks for `repo`, so no new
+  needs the `user`, `repo` or `read:org` scope for it; `mux` already asks for `repo`, so no new
   scope or sign-in is needed. Teams of an organisation that uses SAML single sign-on are listed only
   once the token is authorised for it **[unverified]**. When GitHub refuses the list (for example a
   token with only `public_repo`), the settings say so and offer the per-organisation switch alone,
@@ -195,7 +195,7 @@ items arrive silently.
 
 ## Actions
 
-Each action runs only on the user's tap. `most` never comments, reacts, closes, merges, approves or
+Each action runs only on the user's tap. `mux` never comments, reacts, closes, merges, approves or
 marks anything on its own.
 
 | Action | Where | On GitHub |
@@ -236,7 +236,7 @@ marks anything on its own.
 ## Rate limits
 
 GitHub allows 5,000 REST requests an hour per user, a GraphQL point budget, and secondary limits on
-bursts and content creation. `most` stays far below them:
+bursts and content creation. `mux` stays far below them:
 
 - Every read is conditional: `If-Modified-Since` for the inbox and `If-None-Match` (ETag) for
   threads, so unchanged answers are `304` and free.
@@ -283,7 +283,7 @@ repository (`api@noreply.github.com`, named "example-org/api") with reason addre
   thread (see [views.md](views.md#threads)), titled by its subject.
 - A contact card never gets a system address as a key.
 - The GitHub source's bots and apps are the same (see [Sync](#sync), "Apps are not authors").
-- **Upgrade.** Once, at the first start of this version, `most` removes what earlier versions stored:
+- **Upgrade.** Once, at the first start of this version, `mux` removes what earlier versions stored:
   every identity whose address is a system address, on any email network, and every `github`
   identity of a bot. Their items stay with their text and headers and lose only the link to the
   identity (sender and participant rows); a contact card's system-address key is removed; merge

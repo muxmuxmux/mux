@@ -85,7 +85,7 @@ internal fun DataArchiveDialog(
                         Text("Android can save to locations offered by your document providers, including Drive if available.")
                     }
                     export && panel.code.isNotBlank() -> {
-                        Text("Save the recovery code separately. Most keeps it on this screen until you close it.")
+                        Text("Save the recovery code separately. mux keeps it on this screen until you close it.")
                         TextButton(onClick = { panel.showCode = !panel.showCode }) {
                             Text(if (panel.showCode) "Hide recovery code" else "Show recovery code")
                         }

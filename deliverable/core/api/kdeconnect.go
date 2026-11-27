@@ -76,7 +76,7 @@ func (c *Core) kdeconnectLoadLocked() {
 		k.cfg.Mode = kdeconnectModeOpen
 	}
 	if k.cfg.Name == "" {
-		k.cfg.Name = "most"
+		k.cfg.Name = "mux"
 	}
 }
 

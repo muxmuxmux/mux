@@ -140,7 +140,7 @@ func (c *Core) handleEmailReport(method string, params json.RawMessage) (any, er
 	if selected[reportMute] {
 		result := emailReportResult{Action: reportMute, Status: "done"}
 		if err := c.Store.SetConversationMuted(c.ctx, p.ConversationID, true); err != nil {
-			result.Status, result.Detail = "failed", "could not mute this thread in most"
+			result.Status, result.Detail = "failed", "could not mute this thread in mux"
 		} else {
 			(*sink)(c).ConversationChanged(c.ctx, p.ConversationID)
 		}

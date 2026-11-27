@@ -289,7 +289,7 @@ internal object ScheduledBackup {
                     }.toSet()
                     save(context, current.copy(pendingWrite = true, status = "Writing and verifying backup…"))
                     wroteDocument = true
-                    val name = "most-data-" + Instant.now().toString().replace(':', '-') + "-" +
+                    val name = "mux-data-" + Instant.now().toString().replace(':', '-') + "-" +
                         UUID.randomUUID().toString() + (if (code == null) ".most" else ".age")
                     val uri = checkNotNull(DocumentsContract.createDocument(context.contentResolver, folder, PortableBackup.Mime, name))
                     val candidate = identity(uri, tree) ?: throw DestinationCollision()

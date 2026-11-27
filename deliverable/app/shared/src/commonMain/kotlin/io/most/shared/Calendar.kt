@@ -359,7 +359,7 @@ fun CalendarAccountSection(api: Api, accountId: String) {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Event reminders")
-            Text("Off by default: your calendar app already reminds. When on, most reminds at each event's alert time, " +
+            Text("Off by default: your calendar app already reminds. When on, mux reminds at each event's alert time, " +
                 "with Join. A calendar's Remind switch overrides this.", style = MaterialTheme.typography.bodySmall)
         }
         Switch(checked = s.reminders, onCheckedChange = { on -> act { api.setEventReminders(on) } })

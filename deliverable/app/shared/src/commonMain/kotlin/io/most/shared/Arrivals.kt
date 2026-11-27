@@ -85,8 +85,8 @@ fun ArrivalsPrompt(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Column {
             Text(
-                "Files you receive by Quick Share (and AirDrop, where the phone supports it) show up in most, one thread per " +
-                    "device. most reads only the folder you pick, and copies nothing.",
+                "Files you receive by Quick Share (and AirDrop, where the phone supports it) show up in mux, one thread per " +
+                    "device. mux reads only the folder you pick, and copies nothing.",
                 style = MaterialTheme.typography.bodySmall,
             )
             if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
@@ -129,10 +129,10 @@ fun ArrivalsSettingsSection(api: Api, accountId: String, onRemoved: () -> Unit) 
             title = { Text("Turn on device names?") },
             text = {
                 Text(
-                    "most reads the name of the sending device from Quick Share's \"received\" notification. That needs notification " +
-                        "access: turn on most in the list that opens.\n\n" +
-                        "most reads only Quick Share's notifications, drops every other one unread, and never logs or acts on any.\n\n" +
-                        "If the switch is greyed out, Android blocked it because most was not installed from a store: open the app " +
+                    "mux reads the name of the sending device from Quick Share's \"received\" notification. That needs notification " +
+                        "access: turn on mux in the list that opens.\n\n" +
+                        "mux reads only Quick Share's notifications, drops every other one unread, and never logs or acts on any.\n\n" +
+                        "If the switch is greyed out, Android blocked it because mux was not installed from a store: open the app " +
                         "settings, tap ⋮ at the top right, then Allow restricted settings, and try again.",
                 )
             },
@@ -149,7 +149,7 @@ fun ArrivalsSettingsSection(api: Api, accountId: String, onRemoved: () -> Unit) 
         AlertDialog(
             onDismissRequest = { askStop = false },
             title = { Text("Stop using Quick Share arrivals?") },
-            text = { Text("most lets go of the folder and removes these threads from this phone. The files stay where they are.") },
+            text = { Text("mux lets go of the folder and removes these threads from this phone. The files stay where they are.") },
             confirmButton = {
                 TextButton(onClick = {
                     askStop = false

@@ -106,6 +106,6 @@ class ShareFrameTest {
             assertTrue(b.mark.left > w / 2 && b.mark.top > h / 2, "in the bottom right quarter")
             assertTrue(b.textTop >= b.mark.top && b.textTop + textH <= b.mark.bottom + 0.01f, "wordmark centred on the mark")
         }
-        assertEquals("most", ShareBrand.Wordmark)
+        assertEquals("mux", ShareBrand.Wordmark)
     }
 }

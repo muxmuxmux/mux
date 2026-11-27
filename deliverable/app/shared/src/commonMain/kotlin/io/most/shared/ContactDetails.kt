@@ -84,7 +84,7 @@ private suspend fun Api.changeContactField(
 })
 
 private fun detailNetworkName(network: String): String = when (network) {
-    "most" -> "Most"
+    "most" -> "mux"
     "androidcontacts" -> "Phone contacts"
     else -> networkLabel(network)
 }
@@ -148,7 +148,7 @@ internal fun ContactDetailsContent(api: Api, personId: Long, profileId: String, 
                         if (source.value != field.value) Text(source.value, style = MaterialTheme.typography.bodySmall)
                         if (source.detailId.isNotBlank()) Row {
                             val current = ContactFieldDraft(field.kind, source.value, source.label, source)
-                            TextButton(onClick = { storage = null; editor = current }) { Text("Edit in Most") }
+                            TextButton(onClick = { storage = null; editor = current }) { Text("Edit in mux") }
                             TextButton(onClick = { storage = null; removing = current }) { Text("Remove") }
                         }
                         if (source.network == "androidcontacts" && PhoneContactsHook.editDetail != null) {
@@ -209,7 +209,7 @@ internal fun ContactDetailsContent(api: Api, personId: Long, profileId: String, 
     }
     removing?.let { draft ->
         AlertDialog(
-            onDismissRequest = { if (!busy) removing = null }, title = { Text("Remove detail from Most?") },
+            onDismissRequest = { if (!busy) removing = null }, title = { Text("Remove detail from mux?") },
             text = { Text(draft.value) },
             confirmButton = { TextButton(enabled = !busy, onClick = {
                 busy = true
@@ -286,11 +286,11 @@ private fun EditContactFieldDialog(
                         checkingTargets -> "Checking phone contacts…"
                         phoneOnly -> "Choose phone card"
                         needsDestination -> "Choose storage"
-                        else -> "Save in Most"
+                        else -> "Save in mux"
                     })
                 }
                 DropdownMenu(expanded = targetMenu, onDismissRequest = { targetMenu = false }) {
-                    if (!phoneOnly) DropdownMenuItem(text = { Text("Most") }, onClick = {
+                    if (!phoneOnly) DropdownMenuItem(text = { Text("mux") }, onClick = {
                         selectedStorage = "most"; targetMenu = false
                     })
                     if (phoneSupported) {

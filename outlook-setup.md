@@ -1,7 +1,7 @@
 # Outlook setup
 
 Outlook signs in with OAuth 2.0 (see [email.md](email.md#outlook-p1-at-the-users-request)), which
-needs a Microsoft Entra app registration with a client ID. `most` never creates cloud resources (see
+needs a Microsoft Entra app registration with a client ID. `mux` never creates cloud resources (see
 [safety.md](safety.md)), so the user registers it once, by hand, and enters its client ID in the
 Outlook login. One registration serves every Outlook account and every device.
 
@@ -27,9 +27,9 @@ tenant is simplest.
 
 1. Sign in at `entra.microsoft.com` with the account that owns the directory.
 2. Go to **Identity** → **Applications** → **App registrations** → **New registration**.
-3. **Name:** `most` (shown on Microsoft's consent screen).
+3. **Name:** `mux` (shown on Microsoft's consent screen).
 4. **Supported account types:** **Accounts in any organizational directory (Any Microsoft Entra ID
-   tenant - Multitenant) and personal Microsoft accounts (e.g. Skype, Xbox)**. `most` signs in
+   tenant - Multitenant) and personal Microsoft accounts (e.g. Skype, Xbox)**. `mux` signs in
    through the `common` endpoint, which needs this choice; with "Personal Microsoft accounts only"
    the sign-in fails.
 5. **Redirect URI:** platform **Public client/native (mobile & desktop)**, URI
@@ -53,7 +53,7 @@ tenant is simplest.
 3. Choose **Add permissions**. Admin consent is not needed for personal accounts; each user consents
    on the sign-in page.
 
-`most` requests these as `https://outlook.office.com/IMAP.AccessAsUser.All` and
+`mux` requests these as `https://outlook.office.com/IMAP.AccessAsUser.All` and
 `https://outlook.office.com/SMTP.Send`, the Exchange Online names of the same permissions
 **[unverified: that consent works without listing them under Office 365 Exchange Online too]**.
 
@@ -61,8 +61,8 @@ tenant is simplest.
 
 1. Open **Overview** and copy **Application (client) ID**, a GUID such as
    `00000000-0000-0000-0000-000000000000`.
-2. In `most`: **Accounts** → **Add account** → **Outlook**, enter the Outlook address and paste the
-   client ID. The client ID is not a secret; `most` keeps it for later sign-ins.
+2. In `mux`: **Accounts** → **Add account** → **Outlook**, enter the Outlook address and paste the
+   client ID. The client ID is not a secret; `mux` keeps it for later sign-ins.
 3. Sign in on Microsoft's page and accept the consent screen.
 
 ## Work and school accounts
@@ -70,7 +70,7 @@ tenant is simplest.
 A Microsoft 365 account signs in the same way, if its tenant allows it:
 
 - the tenant lets users consent to apps from other publishers, or an admin of that tenant grants
-  consent to the `most` registration (Microsoft shows "Need admin approval" otherwise);
+  consent to the `mux` registration (Microsoft shows "Need admin approval" otherwise);
 - IMAP is on for the mailbox, and authenticated SMTP (SMTP AUTH) is on for the mailbox or tenant.
 
 Whether a given work tenant allows this is **[unverified]** until tried; a work account may forbid
@@ -78,7 +78,7 @@ it by policy.
 
 ## Undoing it
 
-- Removing an Outlook account in `most` deletes its tokens on the device. It does not revoke the
+- Removing an Outlook account in `mux` deletes its tokens on the device. It does not revoke the
   consent; the user revokes it at `account.live.com/consent/Manage` (personal) or `myapps.microsoft.com`
   (work).
-- Deleting the app registration stops every `most` sign-in that uses its client ID.
+- Deleting the app registration stops every `mux` sign-in that uses its client ID.

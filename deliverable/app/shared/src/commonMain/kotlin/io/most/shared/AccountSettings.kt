@@ -317,7 +317,7 @@ fun AccountSettingsScreen(
             AlertDialog(
                 onDismissRequest = { removeStep = 0 },
                 title = { Text("Remove $name?") },
-                text = { Text("Its chats and messages are deleted from this phone. most does not log out of $network.") },
+                text = { Text("Its chats and messages are deleted from this phone. mux does not log out of $network.") },
                 confirmButton = { TextButton(onClick = { removeStep = 2 }) { Text("Continue") } },
                 dismissButton = { TextButton(onClick = { removeStep = 0 }) { Text("Cancel") } },
             )
@@ -327,11 +327,11 @@ fun AccountSettingsScreen(
                 title = { Text("Remove from this device only") },
                 text = {
                     Text(
-                        "most stops using $name on this phone and deletes its chats here.\n\n" +
+                        "mux stops using $name on this phone and deletes its chats here.\n\n" +
                             "It does NOT log out or unlink: $network keeps this phone in its list of devices or sessions " +
                             "(for example WhatsApp's Linked devices) until you remove it there yourself. " +
                             "Your messages stay on $network and your other devices.\n\n" +
-                            "To use it in most again, add the account again.",
+                            "To use it in mux again, add the account again.",
                     )
                 },
                 confirmButton = {
@@ -365,7 +365,7 @@ private fun NetworkSettingsSection(api: Api, networkId: String, onTelegramSetup:
     Section("Network settings")
     Text("Applies to all ${networkLabel(networkId)} accounts.", style = MaterialTheme.typography.bodySmall)
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    if (saved) Text("Saved. It takes effect the next time most starts.", color = MaterialTheme.colorScheme.primary)
+    if (saved) Text("Saved. It takes effect the next time mux starts.", color = MaterialTheme.colorScheme.primary)
 
     Section("Notifications")
     TextButton(onClick = { openNotificationChannel(MessageChannelPrefix + networkId) }) { Text("Sound and importance…") }
@@ -429,7 +429,7 @@ private fun NetworkSettingsSection(api: Api, networkId: String, onTelegramSetup:
             )
             Section("Sync")
             Text(
-                "To keep traffic close to a person's, most loads the 10 most recent chats at sign-in and up to " +
+                "To keep traffic close to a person's, mux loads the 10 most recent chats at sign-in and up to " +
                     "20 messages of history in each, never sends anything by itself, and never includes Google " +
                     "Chat in broadcasts.",
                 style = MaterialTheme.typography.bodySmall,
@@ -438,7 +438,7 @@ private fun NetworkSettingsSection(api: Api, networkId: String, onTelegramSetup:
         "telegram" -> {
             Section("Connection")
             Text(
-                "most keeps Telegram connected with a small ping about once a minute, waking the phone briefly while " +
+                "mux keeps Telegram connected with a small ping about once a minute, waking the phone briefly while " +
                     "the screen is off, because Telegram closes a connection after about two minutes of silence.",
                 style = MaterialTheme.typography.bodySmall,
             )

@@ -40,7 +40,7 @@ class IrcTest {
     fun pausedIsNotAnError() {
         val h = healthOf("PAUSED")
         assertEquals(HealthLevel.Unknown, h.level)
-        assertEquals("Paused while most is closed", h.label)
+        assertEquals("Paused while mux is closed", h.label)
         assertFalse(h.relogin)
     }
 

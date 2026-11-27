@@ -1,5 +1,15 @@
 # Apps
 
+## App identity
+
+The displayed name is **mux**, always lowercase. The [mark](deliverable/brand/mux-mark.svg) is a
+rounded lowercase m with a short connection on its left. The [wordmark](deliverable/brand/mux-wordmark.svg)
+uses that same m.
+
+Android keeps application ID `io.most.app` and the existing signing identity. Upgrades keep app data,
+linked sessions and settings. Existing storage paths, notification routes and backup formats remain
+compatible.
+
 ## Shared UI
 
 The UI is **Kotlin Compose Multiplatform**: one codebase for Android and for Compose Desktop on
@@ -34,9 +44,9 @@ official file mirrored on Wikimedia Commons: Gmail (2020), Slack (2019), Google 
 Messenger (2020), Telegram and LinkedIn. Instagram's and Telegram's official gradients are taken
 from the same files. A brand that asked Simple Icons to remove its mark (LinkedIn, Slack) keeps the
 app's own glyph in the one-colour icons. Outlook's owner's marks are not in Simple Icons and its
-official logo is not bundled, so Outlook keeps the app's own glyph in both styles. The trademarks belong to their owners; `most` is not
+official logo is not bundled, so Outlook keeps the app's own glyph in both styles. The trademarks belong to their owners; `mux` is not
 affiliated with or endorsed by them, and uses the marks only to identify the networks. The app
-icon is `most`'s own bridge logo. `deliverable/NOTICE` records the sources, licences and this
+icon is mux's own mark. `deliverable/NOTICE` records the sources, licences and this
 disclaimer.
 
 ## Android app
@@ -51,17 +61,13 @@ disclaimer.
   [login-and-health.md](login-and-health.md#background-checks-android)).
 - Notifications use MessagingStyle, one notification per conversation (see Android notifications
   below).
-- The app is sideloaded for personal use; Play Store policy does not apply.
+- Signed Android APKs can be installed directly. All release channels use the same displayed name
+  and launcher mark.
 - The C++ runtime is linked statically into `libmost.so`, so the APK ships no `libc++_shared.so`
   (see [chat-networks.md](chat-networks.md#building-connectors)).
-- The launcher icon is `most`'s existing logo in `plan/logo/` ("most" is Slovak for "bridge"): a
-  bridge deck over two arches above water, white on a teal-to-blue background. It shows no
-  third-party brand.
-  - The adaptive icon's foreground is `most-mark.svg` as a VectorDrawable, its background is the
-    teal-to-blue gradient of `most-icon.svg`, and its monochrome layer is the mark alone, for themed
-    icons.
-  - Legacy and round launcher PNGs come from the `most-icon` PNGs, for launchers without adaptive
-    icons.
+- The launcher icon shows the mux mark in white on a deep teal background.
+  - The adaptive icon has a vector foreground and a monochrome layer for themed icons.
+  - Legacy and round launcher assets and the notification icon use the same mark.
 - Google Messages pairs on the phone only when gmessages runs there (see
   [chat-networks.md](chat-networks.md)).
 - Quick Share arrivals (see [nearby-share.md](nearby-share.md)) read one folder through a
@@ -163,7 +169,7 @@ no updates.
       receipt" (Manual) or "Reply · marks read on WhatsApp" (Incognito, on WhatsApp, Signal and
       Instagram).
   - **Mark read** marks the conversation read on its network and dismisses the notification.
-- A notification is dismissed when the conversation is read, in `most` or on another device.
+- A notification is dismissed when the conversation is read, in `mux` or on another device.
 - **Multi-send failures** post one notification for each definite, retryable
   attempt, following the Chat or Email notification switch. A new failure after a retry can post
   again. The lock screen shows a generic failure without the person, account or message.
@@ -171,7 +177,7 @@ no updates.
   device and puts only that exact attempt back in the queue. When it queues or becomes unavailable,
   its notification goes away. No action is taken after a stale tap or an uncertain delivery.
 - **Tapping** a message, reminder or call notification opens its conversation on top of whatever
-  `most` shows, whether `most` was open, in the background or not running; tapping it again does
+  `mux` shows, whether `mux` was open, in the background or not running; tapping it again does
   not open a second copy. A summary opens the hub in the summary's profile. The conversation's
   launcher shortcut opens it the same way.
 - **Pictures:** an incoming photo, sticker or GIF shows inline in its message. A GIF or a video
@@ -233,17 +239,17 @@ no updates.
     issuer and source, the subtext says when it expires, and `setTimeoutAfter` withdraws it at
     expiry.
   - Its actions are **Copy 123 456**, **Why?** and **Not a code**. **Why?** and **Not a code**
-    open `most` at the code's source view; **Not a code** opens it with the rule choices shown.
+    open `mux` at the code's source view; **Not a code** opens it with the rule choices shown.
   - **Copy** starts `CopyCodeActivity`, a translucent
     activity with no UI. It copies the code with `ClipDescription.EXTRA_IS_SENSITIVE`, withdraws
     the notification and finishes. Starting an activity collapses the shade, so the user is back
     in the app they were signing in to; a broadcast would leave the shade open. **[unverified on
     One UI]** that the shade collapses.
-  - Android 13 and later confirm the copy themselves, so `most` adds no toast there. Android 10–12
+  - Android 13 and later confirm the copy themselves, so `mux` adds no toast there. Android 10–12
     get a short "Code copied" toast.
   - On a secure lock screen the public version reads "Verification code" and the issuer, with no
     code. Copy from the lock screen asks to unlock first.
-  - While `most` is in the foreground, no code notification is posted; the in-app banner shows the
+  - While `mux` is in the foreground, no code notification is posted; the in-app banner shows the
     code.
   - With **Copy codes automatically** on, the service copies a high-confidence code as it arrives
     if the keyguard is not locked. The core leaves out codes below the threshold and those a
@@ -295,9 +301,9 @@ no updates.
   - **Not installed:** a CallStyle incoming-call notification rings on the "Calls" channel, with
     the caller's name and picture. It opens full screen over the lock screen, on a screen that says
     the call cannot be answered here, with **Dismiss** and **Open chat** (the conversation in
-    `most`). The notification's own buttons are Android's fixed CallStyle **Decline**, which only
-    stops `most`'s ring, and **Answer**, which opens the chat.
-  - **Installed:** that app rings itself, because it is the network's real client. `most` posts a
+    `mux`). The notification's own buttons are Android's fixed CallStyle **Decline**, which only
+    stops `mux`'s ring, and **Answer**, which opens the chat.
+  - **Installed:** that app rings itself, because it is the network's real client. `mux` posts a
     silent heads-up notification instead, so two apps do not ring at once, with **Open in WhatsApp**
     (or Telegram, Messenger) and **Dismiss**. Answering happens in that app.
 - The notification is withdrawn after 60 seconds, or when a missed-call or ended item arrives in
@@ -365,7 +371,7 @@ can do it is used:
 
 1. **Gemini Nano** through ML Kit GenAI's Prompt API (`com.google.mlkit:genai-prompt`), only when
    the phone reports the on-device model as available. It runs in Android's AICore on the device;
-   `most` never calls a cloud model. ML Kit GenAI lists Samsung phones from the Galaxy S25, so on
+   `mux` never calls a cloud model. ML Kit GenAI lists Samsung phones from the Galaxy S25, so on
    the Galaxy S23 it is expected to be unavailable and is skipped. The app checks it at run time.
 2. **ML Kit on-device Translation** (`com.google.mlkit:translate`), when it covers both languages.
 3. **OPUS-MT** (Helsinki-NLP, Apache-2.0) for Mongolian, which ML Kit lacks: `opus-mt-mul-en` for
@@ -396,7 +402,7 @@ receivers that send data.
   send the input or its output to Google. Language ID's model ships inside the app; each translation
   model, about 30 MB, is downloaded from Google on the user's tap.
 - ML Kit otherwise sends usage metrics (language pair, input size, errors) to Google through the
-  Google data-transport library. `most` removes that library's upload service from the app's
+  Google data-transport library. `mux` removes that library's upload service from the app's
   manifest, so these metrics are not sent.
 
 #### OPUS-MT
@@ -409,14 +415,14 @@ receivers that send data.
 - They run on **ONNX Runtime** for Android (`com.microsoft.onnxruntime:onnxruntime-android`) with
   greedy decoding, one sentence at a time. The SentencePiece tokenization is done in Kotlin.
 - ONNX Runtime's Android library starts its own HTTP telemetry client at launch, through an
-  androidx-style content provider (`ai.onnxruntime.TelemetryInitializer`). `most` removes that
+  androidx-style content provider (`ai.onnxruntime.TelemetryInitializer`). `mux` removes that
   provider from the app's manifest and also turns telemetry off on the ONNX Runtime environment
   before any model is loaded, so ONNX Runtime sends nothing.
 - Why these models: per direction, the best Apache-2.0 or CC-BY model by Tatoeba BLEU that exists in
   a format a phone can run. For Mongolian → English, `opus-mt-mul-en` scores 13.5 against 4.2 for the
   dedicated `mon-eng` model. For English → Mongolian, the dedicated `eng-mon` model scores 10.2
   against 8.5, but it exists only in Marian's own format; converting and hosting it would need a
-  server, which `most` does not have. CTranslate2 conversions exist only for `mul-en` (and the
+  server, which `mux` does not have. CTranslate2 conversions exist only for `mul-en` (and the
   published `en-mul` one has no weights), so ONNX Runtime is the one runtime that serves both
   directions.
 - Mongolian written in Latin letters is transliterated to Cyrillic first by a rule-based

@@ -167,11 +167,11 @@ func (c *Core) emailCalendarCard(i store.CalendarInvite) (emailCalendarCard, err
 		return card, nil
 	}
 	if !i.Authoritative {
-		card.Reason = "MOST couldn’t verify the organizer and invited account. Respond in your calendar app."
+		card.Reason = "mux couldn’t verify the organizer and invited account. Respond in your calendar app."
 		return card, nil
 	}
 	if e.Unsupported {
-		card.Reason = "This invitation uses timing or recurrence details MOST can’t verify. Respond in your calendar app."
+		card.Reason = "This invitation uses timing or recurrence details mux can’t verify. Respond in your calendar app."
 		return card, nil
 	}
 	if err := c.indexRelatedCalendarInvites(e.UID, i.AccountID); err != nil {

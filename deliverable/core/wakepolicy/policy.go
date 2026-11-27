@@ -280,7 +280,7 @@ func Decide(s Settings, in Inputs) Decision {
 	if dndOn {
 		dndLabel = "Do Not Disturb on"
 		if in.DNDBypass {
-			dndEffect = "no stretch (most's messages may bypass it)"
+			dndEffect = "no stretch (mux's messages may bypass it)"
 		}
 	}
 	add("dnd", dndActive, dndLabel, dndEffect, 2)

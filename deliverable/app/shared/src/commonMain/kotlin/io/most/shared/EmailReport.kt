@@ -108,7 +108,7 @@ internal fun emailReportChoices(options: EmailReportOptions): List<EmailReportCh
     options.unsubscribe?.takeIf { it.offered }?.let {
         add(EmailReportChoice("unsubscribe", "Unsubscribe", unsubscribeConfirmText(it)))
     }
-    if (options.mute) add(EmailReportChoice("mute", "Mute this thread in most", "New mail still arrives. This thread stops notifying on this device."))
+    if (options.mute) add(EmailReportChoice("mute", "Mute this thread in mux", "New mail still arrives. This thread stops notifying on this device."))
     if (options.archive) add(EmailReportChoice("archive", "Archive this email", "Removes this email from the account’s Inbox."))
     if (options.spam) add(EmailReportChoice("spam", "Report spam", "Moves this email to Gmail Spam."))
 }

@@ -499,7 +499,7 @@ fun GraphFeedsSection(api: Api, enabled: Boolean) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(enabled) { if (enabled) feeds = runCatching { api.graphFeeds() }.getOrDefault(emptyList()) }
     Text("Calendar feeds", style = MaterialTheme.typography.titleMedium)
-    Text("Paste an ICS link (a Luma calendar, a Meetup group). most fetches it hourly from that site only, and shows " +
+    Text("Paste an ICS link (a Luma calendar, a Meetup group). mux fetches it hourly from that site only, and shows " +
         "its events with the people you know who attend.", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     for (f in feeds) {

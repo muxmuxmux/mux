@@ -1,7 +1,7 @@
 # Bitchat (nearby mesh)
 
-`most` is a native peer on the [Bitchat](https://github.com/permissionlesstech/bitchat) Bluetooth
-Low Energy mesh. Phones nearby that run Bitchat (iOS or Android) or `most` exchange public and
+`mux` is a native peer on the [Bitchat](https://github.com/permissionlesstech/bitchat) Bluetooth
+Low Energy mesh. Phones nearby that run Bitchat (iOS or Android) or `mux` exchange public and
 private messages without internet, accounts or servers. The user asked for it, so it is **P1**,
 built beside the MVP (see [roadmap.md](roadmap.md#pulled-forward)).
 
@@ -20,7 +20,7 @@ Accounts.
   nickname, how many peers are in range, the peer ID and **Forget identity**, with the same privacy
   and battery notes. They can be changed there at any time.
 - **Modes:**
-  - **Only while the app is open** (the default): the radio runs while `most` is on screen, and for
+  - **Only while the app is open** (the default): the radio runs while `mux` is on screen, and for
     the grace period after it leaves the screen (3 minutes by default; see [battery.md](battery.md#nearby-features-after-leaving-the-app)).
   - **Always**: the radio runs in the foreground service, with duty-cycled scanning.
 - Once on, Bitchat is one account (network `bitchat`) named after the user's nickname.
@@ -50,7 +50,7 @@ Accounts.
 
 ## Protocol
 
-`most` follows the Bitchat protocol whitepaper v2.0 and is written from the whitepaper and the
+`mux` follows the Bitchat protocol whitepaper v2.0 and is written from the whitepaper and the
 public-domain (Unlicense) iOS code. Nothing is copied from the GPL-3.0 Android app; its published
 test vectors are only used as data.
 
@@ -77,7 +77,7 @@ test vectors are only used as data.
   each with an 8-byte fragment ID, index, total and the original type. Each node reassembles them
   (at most 128 assemblies, 30 seconds each, 1 MiB), and fragments relay on their own.
 - **Presence:** a signed announcement carries the nickname, the Noise and signing public keys and
-  the direct neighbours. `most` announces when a link comes up and every 15–30 seconds while it has
+  the direct neighbours. `mux` announces when a link comes up and every 15–30 seconds while it has
   links, and sends a signed leave when Bitchat is turned off. A peer stays in range for 60 seconds
   after its last announcement. An announcement whose sender ID is not derived from its Noise key,
   or whose signature fails, is ignored; a signing key, once seen for a fingerprint, is pinned.
@@ -126,7 +126,7 @@ The setup step and the account's settings state these before Bitchat is turned o
 ## Phase 2 (not built)
 
 - Couriers (store-and-forward carriers). Their sealed envelopes use Noise X, which has **no forward
-  secrecy**: a compromised recipient key exposes undelivered mail. `most` relays courier packets
+  secrecy**: a compromised recipient key exposes undelivered mail. `mux` relays courier packets
   but neither deposits nor carries them.
 - The Nostr fallback for mutual favourites, which needs Bitchat's own envelope format.
 - Gossip sync of public history, source routing, favourites, verification by QR code.
@@ -137,5 +137,5 @@ The setup step and the account's settings state these before Bitchat is turned o
 
 - Go unit tests check the codec against the published golden vectors: the courier envelope, its
   recipient tag, the signing pre-image and an Ed25519 signature over it.
-- An in-memory mesh of `most` nodes, with no Bluetooth, checks the Noise handshake, a private message
+- An in-memory mesh of `mux` nodes, with no Bluetooth, checks the Noise handshake, a private message
   with its receipts, relay through a third node, and deduplication.

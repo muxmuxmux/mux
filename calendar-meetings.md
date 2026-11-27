@@ -13,17 +13,17 @@ The `androidcalendar` source reads the phone's own calendar provider (`CalendarC
 event instances, attendees and reminders). It covers every account the phone syncs (Google,
 Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 
-- **Access.** `most` reads the calendar only once `READ_CALENDAR` is granted. The permission is
+- **Access.** `mux` reads the calendar only once `READ_CALENDAR` is granted. The permission is
   asked for after the user taps **Use phone calendar** in setup under **Accounts → Calendar → + Add**
   or restores access for an existing Calendar account. It may already be granted for the
   attachment event picker. When access is turned off, the
   calendar accounts say "Calendar access off" and nothing is read.
-- **Accounts.** Each phone account that has calendars `most` reads is one `most` account of kind
+- **Accounts.** Each phone account that has calendars `mux` reads is one `mux` account of kind
   `calendar` and network `androidcalendar`, named after the phone account (`me@gmail.com`,
   "My calendar"). Its health line says "Synced N events". Profiles take calendar accounts as
   members like any other account (see [views.md](views.md#profiles)), so a work Google account's
   events can belong to Work.
-- **Which calendars.** By default `most` reads every visible calendar the user owns or can edit.
+- **Which calendars.** By default `mux` reads every visible calendar the user owns or can edit.
   Read-only calendars the user subscribed to (holidays, a colleague's shared calendar, birthdays)
   are off by default. A calendar account's settings (Accounts, then the account) list its calendars,
   each with a **Show** switch; a change syncs at once.
@@ -84,7 +84,7 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 - For a recurring event the editor identifies whether it changes **This event** or the
   **Entire series**. A separated occurrence keeps its original recurrence link. An entire series
   edit changes details, guests or alerts without shifting the schedule. **Open in calendar** hands
-  off to the phone calendar for actions and scopes MOST cannot apply, such as changing the whole
+  off to the phone calendar for actions and scopes mux cannot apply, such as changing the whole
   schedule or this and following events.
 - Long-press an editable event and drag it in **Day**, **3 days** or **Week** to preview a move
   to a visible day and time. Timed starts snap to 15-minute slots. The all-day row and **Month**
@@ -128,7 +128,7 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   and retried one recipient at a time.
 - Google Tasks has its own API and authorization, separate from Google Calendar and the Android
   calendar provider. The **Google Tasks** entry hands off to Google Tasks to access existing task
-  lists. MOST leaves those tasks intact. Listing them in MOST requires explicit API authorization
+  lists. mux leaves those tasks intact. Listing them in mux requires explicit API authorization
   with the Tasks scope.
 
 ### Calendars by link
@@ -136,7 +136,7 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 Add a read-only iCalendar subscription under **Calendars** from an HTTPS or webcal link. A
 webcal link uses HTTPS. The full link stays in device secret storage. Calendar shows its origin
 and last refresh status. The active profile controls visibility in Calendar, and the subscription
-supports renaming, color, refresh and removal. While MOST is running, subscriptions refresh about
+supports renaming, color, refresh and removal. While mux is running, subscriptions refresh about
 hourly. A valid refresh replaces the saved event snapshot, including retractions. A failed refresh
 keeps the last successful snapshot. Subscribed events appear in Calendar, search and the inbox
 through the normal event projection. Recurrences are saved from one year back to two years ahead.
@@ -165,14 +165,14 @@ Calendar shows the reply state for a synced event when its owner, organizer, UID
 identify the corresponding invitation. Calendar delegates provider-specific actions to the calendar
 app when the event cannot be bound to one invitation. If there is no matching phone calendar event,
 the email card still shows the response. The mail reply does not add an event to the phone calendar.
-MOST sends one iCalendar reply to the organizer using the mailing account.
+mux sends one iCalendar reply to the organizer using the mailing account.
 
 Only the current request revision can be answered. Updated requests and cancellations supersede
 earlier copies even when email arrives out of order or a newer email is removed. A cancellation
 removes the reply actions.
-MOST shows the current successful response, a confirmed submission failure, or unknown delivery.
+mux shows the current successful response, a confirmed submission failure, or unknown delivery.
 A confirmed failure can be retried after confirmation. An unknown delivery cannot be retried
-automatically. When the sent mailbox supplies the same message ID, MOST reconciles it as sent.
+automatically. When the sent mailbox supplies the same message ID, mux reconciles it as sent.
 
 ### Events in threads
 
@@ -214,7 +214,7 @@ automatically. When the sent mailbox supplies the same message ID, MOST reconcil
 
 ### Meeting links and Join
 
-- `most` finds a meeting link in the event's location and description: Zoom (`zoom.us/j/…`,
+- `mux` finds a meeting link in the event's location and description: Zoom (`zoom.us/j/…`,
   `zoom.us/w/…`, `zoommtg://…`), Google Meet (`meet.google.com/abc-defg-hij`) and Microsoft Teams
   (`teams.microsoft.com/l/meetup-join/…`, `teams.live.com/meet/…`). The first one found is the
   event's join link.
@@ -262,7 +262,7 @@ the channel view:
 - **Event reminders** are off by default, because the phone's calendar app already reminds. They
   are set on a calendar account's settings: a global **Event reminders** switch, and a **Remind**
   switch per calendar that overrides it.
-- When a calendar reminds, `most` posts a reminder at each of the event's alert times ("Team sync ·
+- When a calendar reminds, `mux` posts a reminder at each of the event's alert times ("Team sync ·
   In 10 min"), with **Join** when the event has a link; tapping the notification opens the event's
   conversation.
 - Reminders use the core's timer and the platform's exact alarm, like chat reminders (see
@@ -287,12 +287,12 @@ The `gcal` source is deferred indefinitely: Gmail has no Google OAuth grant to r
 need the user's own Google Cloud project and OAuth client, which is not worth its setup. The phone's calendar provider already holds every Google account the
 phone syncs, without a new OAuth scope, a change to the user's consent screen, or polling over the
 network. `gcal` is worth building only for a Google account that is on neither the phone nor the Mac,
-or for RSVP from `most`. When it is built:
+or for RSVP from `mux`. When it is built:
 
-- `most` supports several Google Calendar accounts.
+- `mux` supports several Google Calendar accounts.
 - The `gcal` source needs its own Google Cloud project and OAuth client.
 - It uses the `calendar.readonly` scope, and later `calendar.events` for RSVP. Both are sensitive,
-  not restricted, scopes. The user adds them to their own consent screen; `most` shows the steps.
+  not restricted, scopes. The user adds them to their own consent screen; `mux` shows the steps.
 - It syncs with `events.list` plus a `syncToken`, polling every few minutes. It does not use
   `events.watch`, which needs a public HTTPS webhook.
 - It expands recurring events within the window from 30 days ago to 90 days ahead.
@@ -300,13 +300,13 @@ or for RSVP from `most`. When it is built:
 
 ## Zoom (P2)
 
-`most` supports several Zoom accounts. [plan/zoom.md](plan/zoom.md) holds the plan and its open
+`mux` supports several Zoom accounts. [plan/zoom.md](plan/zoom.md) holds the plan and its open
 questions.
 
 - Each Zoom account authorizes through its own unpublished General (user-managed) OAuth app, because
   Zoom only lets an unpublished app be authorized inside the developer's own account. For an account
   the user owns or administers, a Server-to-Server OAuth app works instead.
-- `most` is not published to the Zoom Marketplace.
+- `mux` is not published to the Zoom Marketplace.
 - The `zoom` source polls `GET /users/me/meetings?type=upcoming` every few minutes, plus meeting
   details for occurrences and `join_url`.
 - Past meetings and participant lists may need a paid Zoom plan **[unverified]**.

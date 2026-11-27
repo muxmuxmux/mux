@@ -197,7 +197,7 @@ fun gphotosStatusBar(e: GPhotosExport, s: GPhotosStatus, actions: GPhotosBarActi
             primary = if (canOpen) StatusAction(if (bar.signIn) "Sign in again" else if (stoppedOnly(e, s.parts)) "Resume (fast)" else "Retry", actions.open) else null)
         ExportBarKind.Imported -> base.copy(done = true, dismissKey = "gphotos-done:${e.id}", tone = StatusTone.Success, rows = emptyList(), actions = emptyList())
         ExportBarKind.Expired -> base.copy(done = true, dismissKey = "gphotos-expired:${e.id}", tone = StatusTone.Warning, rows = emptyList(), actions = emptyList())
-        ExportBarKind.Ready -> base.copy(primary = if (canOpen) StatusAction("Download in most", actions.open) else null)
+        ExportBarKind.Ready -> base.copy(primary = if (canOpen) StatusAction("Download in mux", actions.open) else null)
     }
 }
 

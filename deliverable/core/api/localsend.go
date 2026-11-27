@@ -236,7 +236,7 @@ func (c *Core) localsendRunLocked() error {
 	}
 	fp := id.Fingerprint()
 	if l.cfg.Alias == "" {
-		l.cfg.Alias = "most " + fp[:4]
+		l.cfg.Alias = "mux " + fp[:4]
 		_ = c.localsendSaveConfig()
 	}
 	accountID := localsend.AccountID(fp)
@@ -384,7 +384,7 @@ func (c *Core) localsendEnsureAccount() {
 	}
 	fp := id.Fingerprint()
 	if l.cfg.Alias == "" {
-		l.cfg.Alias = "most " + fp[:4]
+		l.cfg.Alias = "mux " + fp[:4]
 		_ = c.localsendSaveConfig()
 	}
 	accountID := localsend.AccountID(fp)

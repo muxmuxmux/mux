@@ -485,7 +485,7 @@ type connectMessageParams struct {
 // "Message on <network>", and is the only Connect call that reaches a network.
 func (c *Core) connectMessage(p connectMessageParams) (*store.Conversation, error) {
 	if !isChatNetwork(p.Network) {
-		return nil, fmt.Errorf("%s can't start chats from most", networkDisplayName(p.Network))
+		return nil, fmt.Errorf("%s can't start chats from mux", networkDisplayName(p.Network))
 	}
 	accountID := p.AccountID
 	if accountID == "" {

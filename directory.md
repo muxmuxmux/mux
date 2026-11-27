@@ -3,7 +3,7 @@
 Chats and contacts are separate. A chat network's conversations come from its chat sync (see
 [chat-networks.md](chat-networks.md)); its **directory** is the people the account knows: the
 address book WhatsApp synced, Telegram contacts, Messenger friends, LinkedIn connections, Slack
-workspace members, the phone's contacts, and the people the user emails. `most` imports directories
+workspace members, the phone's contacts, and the people the user emails. `mux` imports directories
 as identities without creating any conversation, so everyone can be searched, merged into persons and
 messaged, chat or no chat. Nothing is started or sent until the user taps.
 
@@ -12,7 +12,7 @@ state are stored is in [data-model.md](data-model.md); the screens are in [views
 
 ## Provenance
 
-Every identity records, per account, how `most` knows it (`identity_source`, see
+Every identity records, per account, how `mux` knows it (`identity_source`, see
 [data-model.md](data-model.md#identity-sources)):
 
 | Origin | Meaning | Shown as |
@@ -84,7 +84,7 @@ Each chat account has **Sync contacts**: **Off**, **On demand** or **Weekly**.
 ## Rate limits
 
 Slow is fine. Directory steps trickle in, stop at the first sign of trouble, and never compete with
-chat sync. These are `most`'s own limits, below anything the networks are known to enforce.
+chat sync. These are `mux`'s own limits, below anything the networks are known to enforce.
 
 | Network | Pass page | Pause between pages | Directory requests per day | Triggered step: minimum interval | Live search: min characters, debounce | Live search per minute, per day | Lookups per day |
 |---|---|---|---|---|---|---|---|
@@ -147,7 +147,7 @@ identities. Identities known only through a cached search or lookup do not quali
 
 ### Live search
 
-While the user types in Hub search, New conversation or the People directory, `most` also asks the
+While the user types in Hub search, New conversation or the People directory, `mux` also asks the
 networks, for every logged-in account
 whose network can search and that is in the search's profile scope (a custom profile's member
 accounts; for Global, the accounts no custom profile claims; every account for Everything, see
@@ -176,7 +176,7 @@ accounts; for Global, the accounts no custom profile claims; every account for E
 ### Signal contact discovery
 
 Signal finds out whether a phone number has a Signal account through its contact discovery service
-(CDSI). `most` asks it for one number at a time, only when the user asks: a tapped **Message on
+(CDSI). `mux` asks it for one number at a time, only when the user asks: a tapped **Message on
 Signal** for a scanned number (see [views.md](views.md#connect)), or a complete phone number typed
 in a search field. It never sends the address book, a directory pass or any batch of numbers.
 
@@ -185,13 +185,13 @@ in a search field. It never sends the address book, a directory pass or any batc
   mautrix-signal) open a websocket to `cdsi.signal.org` and send the number, encrypted, to a
   service running in a secure enclave whose code the client checks by its attestation before
   sending. Signal states that this design keeps the numbers queried hidden from Signal's own
-  servers; `most` relies on that claim and has not verified it. The answer is the account's IDs
+  servers; `mux` relies on that claim and has not verified it. The answer is the account's IDs
   (ACI and PNI) or nothing.
 - **Privacy.** A lookup reveals to Signal's service that this account asked about the number (the
   request is authenticated with the account's credentials), and a found number's account is saved
   as a Signal contact on the device. A number not on Signal leaves nothing behind.
 - **Rate limits.** Signal meters lookups per account and answers an over-limit request by closing
-  the connection with code 4008 and a wait. `most` adds its own limits on top: at most 10 lookups a
+  the connection with code 4008 and a wait. `mux` adds its own limits on top: at most 10 lookups a
   day per Signal account, at least 30 seconds apart. A rate-limit answer puts the account into the
   usual backoff (see [Rate limits](#rate-limits)), and **Message on Signal** says so.
 - **Result.** A registered number starts the 1:1 and opens it. Otherwise the card says **Not on

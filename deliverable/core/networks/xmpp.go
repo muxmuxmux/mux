@@ -18,7 +18,7 @@ const (
 	// MAM catch-up after a reconnect cover what a dead connection missed, so a phone pings rarely.
 	XMPPPingInterval = 4 * time.Minute
 	// XMPPLoginHint is added to the connector's login step (xmpp.md "Login").
-	XMPPLoginHint = "most connects as one more client of your account, over TLS. Messages are not end-to-end encrypted in most: OMEMO chats show a notice to read them in your XMPP app."
+	XMPPLoginHint = "mux connects as one more client of your account, over TLS. Messages are not end-to-end encrypted in mux: OMEMO chats show a notice to read them in your XMPP app."
 )
 
 func init() {

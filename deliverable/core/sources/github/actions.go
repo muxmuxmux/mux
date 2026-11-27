@@ -243,7 +243,7 @@ func (a *Account) React(ctx context.Context, it *store.Item, content string, on 
 		} else {
 			id := p.MyReactions[content]
 			if id == "" {
-				return errors.New("remove this reaction on GitHub; most did not add it")
+				return errors.New("remove this reaction on GitHub; mux did not add it")
 			}
 			if _, err = a.client.Do(ctx, Request{Method: http.MethodDelete, Path: path + "/" + id}); err != nil {
 				return err

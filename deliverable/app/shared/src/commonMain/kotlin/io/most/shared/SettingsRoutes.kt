@@ -25,7 +25,7 @@ enum class SettingsSection(
     Storage("storage", "Storage", "Local usage, map tiles and link-preview cache"),
     Tracking("tracking", "Tracking", "Deliveries and flights found in your mail and texts, and their services"),
     Privacy("privacy", "Privacy & security", "Incognito, links, remote images and sender logos"),
-    Battery("battery", "Battery & background", "How often most wakes the phone, background features and system checks"),
+    Battery("battery", "Battery & background", "How often mux wakes the phone, background features and system checks"),
     Appearance("appearance", "Appearance", "Colour or one-colour network icons"),
     Logs("logs", "Logs", "What the app and each network did, and the debug level", Screen.Logs),
     About("about", "About", "Version, licence, source code and open-source licences"),

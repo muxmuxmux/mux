@@ -90,7 +90,7 @@ fun nearbyLabel(n: Int): String = if (n == 0) "No one nearby" else "$n nearby"
 private fun BitchatNotes() {
     Text(
         "Chat with people nearby over Bluetooth, without internet, through the Bitchat mesh. Public messages " +
-            "go to everyone in range; private messages are end-to-end encrypted. No account: most creates a " +
+            "go to everyone in range; private messages are end-to-end encrypted. No account: mux creates a " +
             "new identity just for Bitchat.",
         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
     )

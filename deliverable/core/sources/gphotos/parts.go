@@ -30,7 +30,7 @@ const (
 )
 
 // RestartHandoverError is recorded when a part loses its links or sign-in during a restart.
-const RestartHandoverError = "Stopped when the app closed; open the export in most again to continue"
+const RestartHandoverError = "Stopped when the app closed; open the export in mux again to continue"
 
 // Part origins.
 const (

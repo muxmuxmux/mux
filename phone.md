@@ -1,7 +1,7 @@
 # Phone call history (Android)
 
-`most` shows the phone's own call history (cellular calls made and received in the phone's dialer)
-in each person's timeline, beside their chats. It is P1, at the user's request. `most` never places
+`mux` shows the phone's own call history (cellular calls made and received in the phone's dialer)
+in each person's timeline, beside their chats. It is P1, at the user's request. `mux` never places
 a call; it only reads the history and offers to open the dialer.
 
 ## Access
@@ -13,7 +13,7 @@ a call; it only reads the history and offers to open the dialer.
   restoring access for the existing Phone account.
 - Android may treat call-log access as a restricted setting for an app that was not installed
   from a store **[unverified on One UI]**. When the permission is refused without its dialog ever
-  appearing, the Phone setup shows the steps to allow it: Settings → Apps → most → ⋮ → **Allow
+  appearing, the Phone setup shows the steps to allow it: Settings → Apps → mux → ⋮ → **Allow
   restricted settings**, then Permissions → **Call logs** → Allow.
 - When access is off, the account's badge says so and its card offers to turn it on again.
 - Everything stays on the phone. The call history is read locally and is never sent anywhere.

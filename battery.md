@@ -1,6 +1,6 @@
 # Battery
 
-Every wake-up of a sleeping phone costs battery. `most` keeps its wake-ups in one place, the **wake
+Every wake-up of a sleeping phone costs battery. `mux` keeps its wake-ups in one place, the **wake
 policy**, a pure function in the core (`deliverable/core/wakepolicy`). It reads what the phone and
 the user are doing and decides how often each kind of background work may wake the phone, with a
 reason for each decision. Settings → Battery & background shows the policy, its inputs, every background feature
@@ -41,7 +41,7 @@ adds what it knows itself.
 | App open | `app.visible` | `app.visible` |
 | Screen on, and since when it is off | `ACTION_SCREEN_ON` / `OFF`, `PowerManager.isInteractive` | Display sleep notifications |
 | Last unlock | `ACTION_USER_PRESENT` (reported with reason `unlock`) | Session unlock notification |
-| Do Not Disturb | `NotificationManager.getCurrentInterruptionFilter`, and whether a message channel of `most` may bypass it | Focus state, when readable |
+| Do Not Disturb | `NotificationManager.getCurrentInterruptionFilter`, and whether a message channel of `mux` may bypass it | Focus state, when readable |
 | Battery Saver | `PowerManager.isPowerSaveMode` | Low Power Mode |
 | Charging, battery level | `BatteryManager.isCharging`, `BATTERY_PROPERTY_CAPACITY` | IOKit power source |
 | Doze | `PowerManager.isDeviceIdleMode` | Not applicable |
@@ -91,7 +91,7 @@ of rules, applied in this order.
 | 9 | Last use over 2 h ago | ×4 | Screen off for 3 h → ×4 |
 | 10 | Night | ×2 | Night (23:00–07:00) → ×2 |
 | 11 | Quiet hours | ×2 | Quiet hours → ×2 |
-| 12 | Do Not Disturb on, and no message channel of `most` may bypass it | ×2 | Do Not Disturb on → ×2 |
+| 12 | Do Not Disturb on, and no message channel of `mux` may bypass it | ×2 | Do Not Disturb on → ×2 |
 | 13 | Battery Saver on | ×4 | Battery Saver on → ×4 |
 | 14 | Battery at 15 % or less | ×2 | Battery 12 % → ×2 |
 | 15 | Doze | ×2 | Doze → ×2 |
@@ -121,7 +121,7 @@ of rules, applied in this order.
 
 A poll pass runs every poll that is due. GitHub's own timer waits for the next allowed pass the same
 way. A poll that waits runs on the next allowed pass; nothing is skipped. The time of the last poll
-pass is kept, so a restart of `most` does not start a pass before the 30 minutes are up.
+pass is kept, so a restart of `mux` does not start a pass before the 30 minutes are up.
 
 ### Exact schedules
 
@@ -228,7 +228,7 @@ reads `battery.status` every 3 seconds, so it updates live.
    - Bitchat (Bluetooth, its run mode);
    - LocalSend, KDE Connect and Bonjour (the Wi-Fi multicast lock, run mode);
    - Quick Share arrivals (the folder observer and its 15-minute scan);
-   - IRC direct connections (open while `most` is open, or Always);
+   - IRC direct connections (open while `mux` is open, or Always);
    - Matrix sync (the 30-second long-poll);
    - Email (IMAP IDLE);
    - Graph's Telegram stories (every 45 min) and birthdays (every 7 h);

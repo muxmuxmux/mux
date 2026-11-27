@@ -48,7 +48,7 @@ const (
 func init() {
 	Sources = append(Sources,
 		Source{ID: SourcePhonePlaces, Name: "Places from phone numbers", Group: "Location",
-			Reads: "The phone numbers most already holds for your people: their country code and, for North American numbers, the area code and prefix, looked up in libphonenumber's offline data on this device.",
+			Reads: "The phone numbers mux already holds for your people: their country code and, for North American numbers, the area code and prefix, looked up in libphonenumber's offline data on this device.",
 			Gives: "Guesses of the country, region or city people live in, on the Map and their profile.",
 			Class: "green", Handling: "ingest", Hosts: []string{}, Needs: "Nothing", DefaultOn: true},
 		Source{ID: SourceSharedPlaces, Name: "Shared locations", Group: "Location",

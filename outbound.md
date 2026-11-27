@@ -219,7 +219,7 @@ Send later schedules one message in one conversation for a time the user picks.
 - A message that cannot be sent (for example while its network is still connecting) is tried again
   every minute for an hour after its time, then marked **failed** with the error. A failed message
   is sent again only when the user taps **Send now**.
-- A message that was being sent when `most` stopped is marked failed, not sent again, because it may
+- A message that was being sent when `mux` stopped is marked failed, not sent again, because it may
   already have gone out; the user checks the conversation and decides.
 - In a conversation, **Send later…** is in the Send menu of the person and merged-group composers,
   and is a **Later** button beside Send in the channel view.
@@ -232,6 +232,6 @@ Send later schedules one message in one conversation for a time the user picks.
 
 ### Network-native scheduling (P2)
 
-Where the network supports scheduling natively, `most` will use it, so the send happens even when
+Where the network supports scheduling natively, `mux` will use it, so the send happens even when
 the device is off. Telegram schedules messages server-side; whether bridgev2 exposes it is
 **[unverified]** and is checked per connector.

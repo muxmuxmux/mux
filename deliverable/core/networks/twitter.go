@@ -21,7 +21,7 @@ const XSignedInPattern = `^https://(x|twitter)\.com/(home|messages|i/chat)([/?#]
 
 // XCookieInstructions replaces the connector's own text, which is written for copying cookies out of
 // a desktop browser's developer tools.
-const XCookieInstructions = "Sign in to X below. most reads only the ct0 and auth_token cookies, once your timeline or messages open."
+const XCookieInstructions = "Sign in to X below. mux reads only the ct0 and auth_token cookies, once your timeline or messages open."
 
 // XPINHint is added once to the X Chat passcode step (chat-networks.md "X").
 const XPINHint = "X allows only a few wrong passcodes before X Chat locks."

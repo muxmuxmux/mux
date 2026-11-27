@@ -61,7 +61,7 @@ data class KdeDevice(
 data class KdeConnectStatus(
     val enabled: Boolean = false,
     val mode: String = "open",
-    val name: String = "most",
+    val name: String = "mux",
     val device_id: String = "",
     val account_id: String = "",
     val running: Boolean = false,
@@ -132,7 +132,7 @@ fun kdeActionLabel(action: String): String = when (action) {
 fun kdePairPrompt(d: KdeDevice): Pair<String, String> =
     "Pair with ${d.name}?" to
         "Check that ${d.name} shows the same key: ${d.verification_key}. Once paired, it can send files, links, " +
-        "text and its notifications to this phone, and most can send it yours."
+        "text and its notifications to this phone, and mux can send it yours."
 
 /** The first device waiting for the user to answer its pair request, skipping the ones dismissed. */
 fun pendingPairRequest(st: KdeConnectStatus?, dismissed: Set<String>): KdeDevice? =
@@ -148,7 +148,7 @@ private fun KdeConnectNotes() {
         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
     )
     Text(
-        "most is its own KDE Connect device. If the KDE Connect app is installed too, your computer lists this " +
+        "mux is its own KDE Connect device. If the KDE Connect app is installed too, your computer lists this " +
             "phone twice; pairing either or both is fine.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 6.dp),
@@ -177,13 +177,13 @@ private fun KdeModeChoice(mode: String, enabled: Boolean, onMode: (String) -> Un
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KdeConnectSetupSheet(api: Api, onDismiss: () -> Unit, onAdded: () -> Unit) {
-    var name by remember { mutableStateOf("most") }
+    var name by remember { mutableStateOf("mux") }
     var mode by remember { mutableStateOf("open") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(api) {
-        runCatching { api.kdeconnectStatus() }.getOrNull()?.let { name = it.name.ifBlank { "most" }; mode = it.mode.ifBlank { "open" } }
+        runCatching { api.kdeconnectStatus() }.getOrNull()?.let { name = it.name.ifBlank { "mux" }; mode = it.mode.ifBlank { "open" } }
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
@@ -298,7 +298,7 @@ fun KdeConnectSettingsSection(api: Api) {
             }
         }
         Text("Add by IP address", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-        Text("For networks that block discovery: most also announces itself to these addresses.",
+        Text("For networks that block discovery: mux also announces itself to these addresses.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (a in s.addresses) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(a, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)

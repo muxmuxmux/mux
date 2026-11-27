@@ -25,7 +25,7 @@ These are hard rules for every part of Graph:
    this?**), and forgetting a source removes everything learned from it.
 4. **Suggest, never act.** Graph never sends, reacts, views, follows or marks anything seen on any
    network. Its actions open the composer or the network's own app; the user does the rest.
-5. **No scraping.** Graph reads only what already reaches `most` through a connection or a device
+5. **No scraping.** Graph reads only what already reaches `mux` through a connection or a device
    source the user turned on. For a network where bringing content in is risky (Instagram,
    Facebook, LinkedIn, X), a later source may record only *that* something exists, who it is
    about, when, where it learned it, and a link that opens the network's own app (a **pointer**).
@@ -177,7 +177,7 @@ only while exact addresses are on, the phone's geocoder.
 | Source | Group | Reads | Gives | Needs | Default |
 |---|---|---|---|---|---|
 | **Phone contacts** (`androidcontacts`) | Contacts and calendar | The birthday, anniversary and other dates, postal addresses, company and job title on each phone contact card | `born_on`, `anniversary_on`, `lives_at`, `works_at` claims | Phone contacts on (see [contacts.md](contacts.md)) | On |
-| **Phone calendar** (`calendar`) | Contacts and calendar | The events `most` already holds from the phone calendar, and their attendees | Upcoming events with people | Phone calendar on (see [calendar-meetings.md](calendar-meetings.md)) | On |
+| **Phone calendar** (`calendar`) | Contacts and calendar | The events `mux` already holds from the phone calendar, and their attendees | Upcoming events with people | Phone calendar on (see [calendar-meetings.md](calendar-meetings.md)) | On |
 | **Find exact addresses on the map** (`geocode`) | Location | The street addresses on phone contact cards (the address text only), each sent once to the phone's geocoder (see [Exact addresses](#exact-addresses)) | People at their own address on the Map's closer zooms | **Android's Geocoder** (Google, through Google Play services) | Off, asked once |
 | **Your city** (`nearby`) | Location | The city you set (Settings → Graph), typed or from one on-demand coarse location read | In town, trips | Nothing, or location once when you tap Use my location | On |
 | **Account data exports** (`file_exports`) | Contacts and calendar | LinkedIn connection dates and work details, and Facebook friendship dates from file imports | Sourced profile About facts | Nothing | On |
@@ -191,7 +191,7 @@ only while exact addresses are on, the phone's geocoder.
 | **Calendar feeds** (`ics`) | Event feeds | The ICS feeds you subscribe to by pasting their link (a Luma calendar, a Meetup group) | Events with the people who attend them | **The feed's host**, hourly, only for feeds you added | On |
 | **Google Photos** (`gphotos`) | Photos | The photo index of the Google Photos exports you imported: when each photo was taken, its city and the names you gave the people in it (see [google-photos.md](google-photos.md)) | Photo links, places together, known since, last seen together | A Google Photos export imported | On |
 | **GitHub people** (`github.people`) | Contacts and calendar | Through each GitHub account's token: the user's non-fork repositories and who commits, opens pull requests and reviews in them, the user's organizations, their members and teams, and those people's public profiles and avatars (see [github.md](github.md#people-from-github)), paced at a tenth of GitHub's limits | Co-contributors, teammates and their profiles; `gh_*` links | **GitHub**, through a signed-in account | On |
-| **Places from phone numbers** (`location.phones`) | Location | The phone numbers `most` already holds for people: their country code and, for North American numbers, the area code and prefix, looked up in libphonenumber's offline data | Guesses of the country, region or city people live in (see [Where people live](#where-people-live)) | Nothing | On |
+| **Places from phone numbers** (`location.phones`) | Location | The phone numbers `mux` already holds for people: their country code and, for North American numbers, the area code and prefix, looked up in libphonenumber's offline data | Guesses of the country, region or city people live in (see [Where people live](#where-people-live)) | Nothing | On |
 | **Shared locations** (`location.shared`) | Location | The live and static locations people sent the user in chats in the last 2 years | Cities people are often in | Nothing | On |
 | **Places on profiles** (`location.profiles`) | Location | The location a LinkedIn identity carries, when a connector or import holds one (GitHub's location belongs to GitHub people) | Cities people live in | Nothing | On |
 | **Email signatures** (`mail.signatures`) | Your messages and mail | The city or street address in the signatures of emails people send you, as read on the device by Email signatures (see [email.md](email.md#signatures)) | Where people live or work (see [Where people live](#where-people-live)) | Email signatures on | On |
@@ -260,7 +260,7 @@ and Slovak pattern tables in the core.
 
 Network emails and event emails are **pointers**: Graph records that something happened, about
 whom, when and where it learned it, and a link that opens the network's own app; it never fetches
-the post or page. WhatsApp statuses and Telegram stories are **content**: they already reach `most`
+the post or page. WhatsApp statuses and Telegram stories are **content**: they already reach `mux`
 through a connection it holds, and the profile plays them.
 
 ### Network emails
@@ -281,7 +281,7 @@ through a connection it holds, and the profile plays them.
   says), a work anniversary, a birthday today (`born_on`, stated by the network, trusted below the
   phone card), a post or a story (`posted`), or going to an event (`attends`). Its life event's
   **Open in LinkedIn** (or Facebook, Instagram) opens the network's notifications in its app or
-  site, and **Open email** opens the email in `most`.
+  site, and **Open email** opens the email in `mux`.
 
 ### WhatsApp statuses
 
@@ -310,7 +310,7 @@ through a connection it holds, and the profile plays them.
   most every 7 hours, as Telegram recommends; each gives a `born_on` claim (with the year when
   shared), trusted below the phone card.
 - Listing stories does not mark them seen: that is a separate call (`stories.readStories`) that
-  `most` makes only when the user taps **Mark seen**.
+  `mux` makes only when the user taps **Mark seen**.
 - **Spacing that survives restarts.** When each fetch may next run is kept in `graph.db` per
   account, and recorded before the call is made, so starting the app, a crash or a restart never
   causes a fetch: one runs only once its spacing (45 minutes, 7 hours) has passed since the last
@@ -460,7 +460,7 @@ A small interactive graph of the person's links (see [Connections](#connections-
   groups, emails together, meetings, the employer, an introduction), and **Open profile**, which
   opens that person's profile with their own graph, so the user can walk from person to person.
 - **Add connection** lets the user find another person visible in the active profile and enter a
-  relationship label. It saves one link between those people in most. The link can be opened from
+  relationship label. It saves one link between those people in mux. The link can be opened from
   either profile and the **Added by you** source in **How they're connected** offers **Edit** and
   **Remove**. Removing it leaves independent evidence in place. This never contacts a provider or
   merges identities. The saved link is specific to the profile selected when it was added.
@@ -752,7 +752,7 @@ is off until the user turns it on.
 - **Asked once.** The first time the Map shows people from contact addresses with a street part,
   while the setting is off and was never answered, a dialog asks: "Find exact addresses on the
   map?", with the text "Right now people are placed at their city. To place them at their street
-  address, most sends each contact's address, once, to your phone's geocoding service (Google,
+  address, mux sends each contact's address, once, to your phone's geocoding service (Google,
   through Google Play services). Only the address text is sent, never names. The points found stay
   on this phone." and the buttons **Find exact addresses** and **Not now**. Either answer is kept,
   and the dialog never shows again. The setting is the **Find exact addresses on the map** source
@@ -780,7 +780,7 @@ is off until the user turns it on.
 
 ### Directions
 
-Places open in the device's maps app, which the user chooses; `most` hands over the place as an
+Places open in the device's maps app, which the user chooses; `mux` hands over the place as an
 intent and sends nothing anywhere itself.
 
 - **The map card** sits at the bottom while the map stays interactive. A selected person's picture,
@@ -824,7 +824,7 @@ intent and sends nothing anywhere itself.
 
 - **Your city** is set in Settings → Graph: typed and matched to the gazetteer, or **Use my
   location**, which asks the phone once for its location (coarse is enough), matches it to the
-  nearest gazetteer city and keeps only that city. Coordinates are never stored. `most` never asks
+  nearest gazetteer city and keeps only that city. Coordinates are never stored. `mux` never asks
   for location in the background and never shares it.
 - A person is **in town** when a phone calendar event in the coming 7 days (or now) has them as an
   attendee or organizer and a location in your city, while their home is elsewhere. It is a life
@@ -1003,7 +1003,7 @@ picture, for fun and for seeing one's circles at a glance.
     none by the filters. The lowest step, **Show people with no links**, keeps people without a
     qualifying link as well, subject to the other filters and the people cap.
   - **Reset** returns every filter to its default.
-- The simulation is most's own code (no library): no maintained Compose Multiplatform force-graph
+- The simulation is mux's own code (no library): no maintained Compose Multiplatform force-graph
   library exists.
 - **Opening quickly.** The first computation after the app starts is the slow one (on a copy of a
   real phone's data, about 0.8 s on a Mac, most of it loading the gazetteer for people's cities;
@@ -1039,18 +1039,18 @@ The Graph page and the Map each have **Share**. It opens a **framing mode** over
   (at most 2,048 pixels on its longer side, never below the screen's own), adds the branding and opens the phone's share sheet. The image is written to one cache file, overwritten
   on each share, and handed to the receiving app the way Connect's codes are (a `content://` link
   with read permission only).
-- **Branding**, only in the shared image (never while framing): the `most` logo mark and the
-  wordmark "most" in the bottom right corner, sized to the picture (the mark about a fifteenth of
+- **Branding**, only in the shared image (never while framing): the `mux` logo mark and the
+  wordmark "mux" in the bottom right corner, sized to the picture (the mark about a fifteenth of
   its shorter side, between 32 and 160 pixels), with no box behind them; a soft shadow keeps them
   readable on any picture. There is no other footer. A shared Map picture also carries the small
   "© OpenStreetMap contributors" attribution at its bottom left, as the tile licence asks. While
   framing the Map, people are drawn at their city and photos, live rings and exact homes are hidden
   (see [Layers](#layers)).
-- Nothing is uploaded by `most`; what the user shares it with is up to them.
+- Nothing is uploaded by `mux`; what the user shares it with is up to them.
 
 ## Connections
 
-Graph links the user's people to each other from what `most` already holds. A link is an **edge**
+Graph links the user's people to each other from what `mux` already holds. A link is an **edge**
 between two persons, with its kinds, a weight and the evidence behind it. Edges are computed from
 the main store and Graph's claims when asked for and kept in memory for an hour; nothing about them
 is sent anywhere.
@@ -1069,7 +1069,7 @@ is sent anywhere.
 | `gh_repo` | Both are co-contributors (a commit or a pull request each) in the same non-fork GitHub repository of n contributors, n ≤ 100 | 2 ÷ log₂(n + 1) per repository, at most 1.5 each (n = 3 gives 1, n = 15 gives 0.5, n = 100 gives 0.3), at most 3 summed |
 | `gh_team` | Both are in the same GitHub team of n members, 2 ≤ n ≤ 50 | 2 ÷ log₂(max(n, 4)) per team (1 up to 4 people, 0.5 at 16, 0.35 at 50), at most 1.5 summed |
 | `gh_org` | Both are members of the same GitHub organization of n members, n ≤ 1,000 | 3 ÷ log₂(max(n, 8)) per organization (1 up to 8 people, 0.75 at 16, 0.53 at 50, 0.3 at 1,000), at most 1 summed |
-| `gh_thread` | Both wrote in the same GitHub issue or pull request thread `most` holds (at most 10 writers) | 0.25 per thread, at most 1.5 |
+| `gh_thread` | Both wrote in the same GitHub issue or pull request thread `mux` holds (at most 10 writers) | 0.25 per thread, at most 1.5 |
 
 - Only persons in the `engaged` or `card` tier count, every person with a Google Photos name
   (see [google-photos.md](google-photos.md#every-google-photos-name-is-a-person)), and every person

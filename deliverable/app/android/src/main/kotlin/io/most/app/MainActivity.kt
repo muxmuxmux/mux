@@ -294,7 +294,7 @@ class MainActivity : ComponentActivity() {
         val qaChecklist = if (startError == null) loadQaChecklist(this) else null
         setContent {
             if (startError != null) {
-                Text("most could not start: $startError")
+                Text("mux could not start: $startError")
             } else {
                 App(AndroidCore, qaChecklist = qaChecklist)
                 BackupRestoredDialog()
@@ -328,7 +328,7 @@ class MainActivity : ComponentActivity() {
             applicationContext,
             fresh,
             onExport = {
-                val filename = if (DataArchivePanel.encrypted) "most-data.age" else "most-data.most"
+                val filename = if (DataArchivePanel.encrypted) "mux-data.age" else "mux-data.most"
                 runCatching { dataExport.launch(filename) }.onFailure {
                     DataArchivePanel.message = "Android could not open a document picker."
                 }
@@ -352,7 +352,7 @@ class MainActivity : ComponentActivity() {
             onOpen = { runCatching { historyImport.launch(arrayOf("*/*")) }.onFailure { BackupHistory.pickerFailed() } },
             onSaveAttachment = { digest ->
                 BackupHistory.attachmentToSave = digest
-                runCatching { historyAttachment.launch("most-attachment-${digest.take(8)}.bin") }.onFailure {
+                runCatching { historyAttachment.launch("mux-attachment-${digest.take(8)}.bin") }.onFailure {
                     BackupHistory.attachmentToSave = null
                     BackupHistory.pickerFailed()
                 }

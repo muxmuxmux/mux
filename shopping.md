@@ -95,7 +95,7 @@ Fixtures for every store are fictional.
   member messages and Etsy shop messages join the order they name, as their email bubbles.
 - **Kijiji and Craigslist:** each relayed reply email belongs to one `listing` chat per ad and
   person (`listing:<site>:<ad>:<person>`), a Marketplace thread, never merged into People.
-- **Read-only:** `most` never answers on its own. A message with a reply address offers **Reply by
+- **Read-only:** `mux` never answers on its own. A message with a reply address offers **Reply by
   email** (it opens the email thread, where the user writes), and a site link offers **Reply in
   <site>**. Nothing is sent automatically.
 

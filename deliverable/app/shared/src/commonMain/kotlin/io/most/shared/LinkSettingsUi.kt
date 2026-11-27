@@ -64,7 +64,7 @@ fun LinkSettingsSection(api: Api) {
         Text("Open links in", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 6.dp))
         for ((value, label, note) in listOf(
             Triple("custom_tab", "In-app browser", "Chrome Custom Tabs, with Chrome's own Safe Browsing protection and your browser's sign-ins"),
-            Triple("browser", "Browser app", "Your default browser, outside most"),
+            Triple("browser", "Browser app", "Your default browser, outside mux"),
         )) {
             Row(Modifier.fillMaxWidth().clickable(enabled = ready) { set(openIn = value) }.padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically) {

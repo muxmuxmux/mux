@@ -1106,7 +1106,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                 }
                             })
                     }
-                    ShareFraming(shareState, shareLayer, "most map", attribution = ShareBrand.MapAttribution, onError = { error = it })
+                    ShareFraming(shareState, shareLayer, "mux map", attribution = ShareBrand.MapAttribution, onError = { error = it })
                 }
             }
         }

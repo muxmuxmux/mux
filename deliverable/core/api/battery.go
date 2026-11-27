@@ -504,7 +504,7 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 		case b.Mode == bitchatModeAlways:
 			f.State, f.Cadence = "Always: Bluetooth runs in the background", "Scans 5 s of every 15 s"
 		default:
-			f.State, f.Cadence = "While most is open", "Bluetooth only while the app is on screen"+c.graceText()
+			f.State, f.Cadence = "While mux is open", "Bluetooth only while the app is on screen"+c.graceText()
 		}
 		if b.Running {
 			f.State += " · running"
@@ -534,7 +534,7 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 		case lan.Always:
 			f.State, f.Cadence = "Held for "+strings.Join(displayNames(lan.Networks), ", "), "Always, also in the background"
 		default:
-			f.State, f.Cadence = "Held for "+strings.Join(displayNames(lan.Networks), ", "), "While most is open"+c.graceText()
+			f.State, f.Cadence = "Held for "+strings.Join(displayNames(lan.Networks), ", "), "While mux is open"+c.graceText()
 		}
 		out = append(out, f)
 	}
@@ -566,7 +566,7 @@ func (c *Core) batteryFeatures(d wakepolicy.Decision) []BatteryFeature {
 		case kept > 0:
 			f.State, f.Cadence = strconv.Itoa(kept)+" connection(s) open", "PING at each connection check"
 		default:
-			f.State, f.Cadence = "Closed while most is not open", "Opens when the app does; direct connections close"+c.graceText()
+			f.State, f.Cadence = "Closed while mux is not open", "Opens when the app does; direct connections close"+c.graceText()
 		}
 		out = append(out, f)
 	}
@@ -705,7 +705,7 @@ func modeText(enabled bool, mode string, running bool, grace string) (state, cad
 	if !enabled {
 		return "Off", "Never"
 	}
-	state = "While most is open"
+	state = "While mux is open"
 	cadence = "Multicast lock only while the app is on screen" + grace
 	if mode == "always" {
 		state = "Always"
