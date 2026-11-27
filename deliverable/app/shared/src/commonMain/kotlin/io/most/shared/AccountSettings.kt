@@ -162,6 +162,11 @@ fun AccountSettingsScreen(
                 Button(onClick = { act("Label saved") { api.setAccountLabel(acc.id, label); labelDraft = null } }) { Text("Save label") }
             }
 
+            if (acc.network in ReceiveOnlyEmailNetworks) {
+                Section("Outgoing mail")
+                OutgoingMailSettings(api, acc.id)
+            }
+
             // A phone calendar account: its calendars and event reminders (calendar-meetings.md).
             if (acc.kind == "calendar") CalendarAccountSection(api, acc.id)
             // Quick Share arrivals never notify: Quick Share posts its own (nearby-share.md).

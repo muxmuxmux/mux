@@ -10,13 +10,13 @@ mandatory; no feature overrides them.
 
 ### One person on multiple networks
 
-The person's composer reviews one plain-text message for at least two distinct networks, one
-eligible existing direct chat per network. The review freezes the person, profile, exact routes,
-and text. Confirmation creates one durable dispatch and repeating it returns that dispatch.
-An unavailable reviewed route never substitutes another chat. Provider acknowledgement is
-required for Sent; a network receipt is required for Delivered or Seen. A definite failure can
-be explicitly retried on its original route. An uncertain attempt can reconcile from a later
-acknowledgement and is never retried automatically.
+One explicit Send validates and freezes the exact person, profile, routes, and shared content in
+a durable dispatch. A repeated request returns that dispatch. Email carries the optional subject.
+A chat may carry the shared text as an attachment caption only when that route accepts it. A
+deferred address route opens the exact destination using the chosen account after Send. Calendar,
+Phone history and native SMS handoff are outside this flow. No route is substituted. Sent requires
+provider acknowledgement. An uncertain attempt is never retried automatically or manually. A
+definite failure may be explicitly retried on the original route.
 
 ### Saved Blast groups
 

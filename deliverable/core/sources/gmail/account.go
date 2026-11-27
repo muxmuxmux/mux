@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/emersion/go-imap"
@@ -63,18 +64,20 @@ type Options struct {
 
 	// IMAPAddr and SMTPAddr default to Gmail's servers. Plain turns TLS off, for tests against
 	// local fake servers only.
-	IMAPAddr  string
-	SMTPAddr  string
-	Plain     bool
-	POP3Addr  string
-	TLSConfig *tls.Config
+	IMAPAddr     string
+	SMTPAddr     string
+	OutgoingSMTP *SMTPSettings
+	Plain        bool
+	POP3Addr     string
+	TLSConfig    *tls.Config
 }
 
 // Account syncs one Gmail account and sends its replies.
 type Account struct {
-	opts Options
-	log  zerolog.Logger
-	kick chan struct{}
+	opts         Options
+	log          zerolog.Logger
+	kick         chan struct{}
+	outgoingSMTP atomic.Pointer[SMTPSettings]
 
 	itemMu      sync.Mutex // serializes local item flags and recounts with remote flag refreshes
 	mu          sync.Mutex
@@ -101,22 +104,26 @@ func New(opts Options) *Account {
 	if opts.Provider.Network == "" {
 		opts.Provider = GmailProvider
 	}
-	if opts.IMAPAddr == "" && !IsReceiveOnlyNetwork(opts.Provider.Network) {
+	if opts.IMAPAddr == "" && !IsGenericMailNetwork(opts.Provider.Network) {
 		opts.IMAPAddr = DefaultIMAPAddr
 	}
-	if opts.SMTPAddr == "" && !IsReceiveOnlyNetwork(opts.Provider.Network) {
+	if opts.SMTPAddr == "" && !IsGenericMailNetwork(opts.Provider.Network) {
 		opts.SMTPAddr = DefaultSMTPAddr
 	}
 	opts.Address = people.NormalizeEmail(opts.Address)
 	if opts.AccountID == "" {
 		opts.AccountID = AccountID(opts.Address)
 	}
-	return &Account{
+	outgoing := opts.OutgoingSMTP
+	opts.OutgoingSMTP = nil
+	a := &Account{
 		opts:   opts,
 		log:    opts.Log.With().Str("source", opts.Provider.Network).Str("account", opts.AccountID).Logger(),
 		kick:   make(chan struct{}, 1),
 		wakeCh: make(chan wakeReq, 1),
 	}
+	a.SetOutgoingSMTP(outgoing)
+	return a
 }
 
 // wakeReq asks the session to prove its connection is alive; reset reports whether it had to be
@@ -223,7 +230,7 @@ func VerifyContext(ctx context.Context, opts Options) error {
 		}
 		return err
 	}
-	if opts.IMAPAddr == "" && !IsReceiveOnlyNetwork(opts.Provider.Network) {
+	if opts.IMAPAddr == "" && !IsGenericMailNetwork(opts.Provider.Network) {
 		opts.IMAPAddr = DefaultIMAPAddr
 	}
 	if opts.Provider.Network == "" {

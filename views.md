@@ -1334,8 +1334,9 @@ button carries a network dropdown listing existing conversations, accounts that 
 and verified email addresses. Network and account labels identify the actual sending route.
 
 - **Select multiple** at the top of **Send on** changes the available network rows to checkboxes.
-  Choose one exact account and chat or address for each network. The round Send button shows
-  the selected network marks. One tap on Send queues the draft on the selected routes. The
+  Choose one exact account and chat or address for each network. Eligible routes include direct
+  chats, configured email, paired Google Messages, and exact Google Chat email addresses. The
+  round Send button shows the selected network marks. One tap on Send queues the draft on the selected routes. The
   checkboxes keep their selections after a successful send and reset when the person or profile
   changes.
 - The composer offers attachments and actions available on every selected route. The optional
@@ -1346,8 +1347,8 @@ and verified email addresses. Network and account labels identify the actual sen
   and safe retries. Each source chat keeps its own message and replies. If a contact split
   separates the routes, their source messages appear in their respective timelines. Editing,
   deleting, reacting, and quoting use the individual source message. A route whose recorded copies
-  have all been deleted drops out of the combined bubble. When all copies are gone, the source
-  chats retain their normal deletion markers.
+  have all been deleted drops out of the combined bubble. The subject appears when an email route
+  remains visible. When all copies are gone, the source chats retain their normal deletion markers.
 - The channel chosen when the view opens, in order:
   1. when opened from a network-filtered hub, that network's 1:1 (filtered to
      Email means email);

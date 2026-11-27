@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/emersion/go-message/mail"
+	"github.com/emersion/go-sasl"
 	"github.com/emersion/go-smtp"
 
 	"most/core/people"
@@ -22,12 +24,14 @@ import (
 
 // Outgoing is a reply ready for SMTP.
 type Outgoing struct {
-	MessageID  string
-	Subject    string
-	To, Cc     []Address
-	InReplyTo  string
-	References []string
-	Raw        []byte
+	MessageID   string
+	Subject     string
+	To, Cc      []Address
+	InReplyTo   string
+	References  []string
+	Raw         []byte
+	Attachments []Attachment
+	personMulti bool
 }
 
 // replyRecipients picks a reply-all's recipients from the message replied to (email.md, Sending):
@@ -111,6 +115,11 @@ func (a *Account) buildThreadReply(orig *Payload, to, cc []Address, text string,
 
 // buildMessage writes a plain-text message from the account.
 func (a *Account) buildMessage(to, cc []Address, subject, inReplyTo string, refs []string, text string, now time.Time) (*Outgoing, error) {
+	return a.buildMessageWithAttachment(to, cc, subject, inReplyTo, refs, text, now, nil, nil)
+}
+
+func (a *Account) buildMessageWithAttachment(to, cc []Address, subject, inReplyTo string, refs []string, text string,
+	now time.Time, attachment *store.PersonMultiSendAttachment, data []byte) (*Outgoing, error) {
 	out := &Outgoing{MessageID: newMessageID(a.opts.Address), To: to, Cc: cc, Subject: subject, InReplyTo: inReplyTo, References: refs}
 	var h mail.Header
 	h.SetDate(now)
@@ -124,6 +133,20 @@ func (a *Account) buildMessage(to, cc []Address, subject, inReplyTo string, refs
 	if inReplyTo != "" {
 		h.SetMsgIDList("In-Reply-To", []string{inReplyTo})
 		h.SetMsgIDList("References", refs)
+	}
+	if attachment != nil {
+		if len(data) == 0 || int64(len(data)) != attachment.Size {
+			return nil, errors.New("the saved attachment is unavailable")
+		}
+		raw, err := buildAttachedMessage(h, text, attachment, data)
+		if err != nil {
+			return nil, err
+		}
+		out.Raw = raw
+		for _, p := range ListAttachments(raw, "") {
+			out.Attachments = append(out.Attachments, Attachment{Name: p.Name, Type: p.Type, Size: p.Size, Part: p.Part, ContentID: p.ContentID})
+		}
+		return out, nil
 	}
 	h.SetContentType("text/plain", map[string]string{"charset": "utf-8"})
 	h.Set("Content-Transfer-Encoding", "quoted-printable")
@@ -140,6 +163,52 @@ func (a *Account) buildMessage(to, cc []Address, subject, inReplyTo string, refs
 	}
 	out.Raw = buf.Bytes()
 	return out, nil
+}
+
+func buildAttachedMessage(header mail.Header, text string, attachment *store.PersonMultiSendAttachment, data []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	writer, err := mail.CreateWriter(&buf, header)
+	if err != nil {
+		return nil, err
+	}
+	var body mail.InlineHeader
+	body.Set("Content-Type", "text/plain; charset=utf-8")
+	body.Set("Content-Transfer-Encoding", "quoted-printable")
+	inline, err := writer.CreateInline()
+	if err != nil {
+		return nil, err
+	}
+	part, err := inline.CreatePart(body)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := part.Write([]byte(strings.ReplaceAll(text, "\n", "\r\n"))); err != nil {
+		return nil, err
+	}
+	if err := part.Close(); err != nil {
+		return nil, err
+	}
+	if err := inline.Close(); err != nil {
+		return nil, err
+	}
+	var file mail.AttachmentHeader
+	file.Set("Content-Type", attachment.Mime)
+	file.Set("Content-Transfer-Encoding", "base64")
+	file.SetFilename(attachment.Name)
+	part, err = writer.CreateAttachment(file)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := part.Write(data); err != nil {
+		return nil, err
+	}
+	if err := part.Close(); err != nil {
+		return nil, err
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 func mailAddrs(list []Address) []*mail.Address {
@@ -256,11 +325,25 @@ func (a *Account) SendBlastReply(ctx context.Context, itemID int64, address, tex
 // SendNew sends a new email, starting a new thread (email.md, New email). Its conversation is
 // provisional until Gmail's copy moves the item into the Gmail thread.
 func (a *Account) SendNew(ctx context.Context, to, cc []Address, subject, text string) (*store.Item, error) {
+	return a.sendNew(ctx, to, cc, subject, text, 0, nil, nil)
+}
+
+// SendPersonMulti submits one address through a frozen person multi-send route.
+func (a *Account) SendPersonMulti(ctx context.Context, personID int64, address, subject, text string,
+	attachment *store.PersonMultiSendAttachment, data []byte) (*store.Item, error) {
+	if personID <= 0 || store.BlastRecipientInContext(ctx) == 0 {
+		return nil, errors.New("a prepared person send is required")
+	}
+	return a.sendNew(ctx, []Address{{Addr: address}}, nil, subject, text, personID, attachment, data)
+}
+
+func (a *Account) sendNew(ctx context.Context, to, cc []Address, subject, text string, personID int64,
+	attachment *store.PersonMultiSendAttachment, data []byte) (*store.Item, error) {
 	if !a.CanSend() {
 		return nil, ErrUnsupported
 	}
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" && attachment == nil {
 		return nil, errors.New("empty message")
 	}
 	if len(to) == 0 {
@@ -272,10 +355,11 @@ func (a *Account) SendNew(ctx context.Context, to, cc []Address, subject, text s
 		}
 	}
 	now := time.Now()
-	out, err := a.buildMessage(to, cc, strings.TrimSpace(subject), "", nil, text, now)
+	out, err := a.buildMessageWithAttachment(to, cc, strings.TrimSpace(subject), "", nil, text, now, attachment, data)
 	if err != nil {
 		return nil, err
 	}
+	out.personMulti = personID != 0
 	st := a.opts.Store
 	convID, _, err := st.EnsureConversation(ctx, a.opts.AccountID+"/out/"+out.MessageID, a.opts.AccountID, "email_thread")
 	if err != nil {
@@ -287,6 +371,11 @@ func (a *Account) SendNew(ctx context.Context, to, cc []Address, subject, text s
 	}
 	if err = st.SetConversationTitle(ctx, convID, title); err != nil {
 		return nil, err
+	}
+	if personID != 0 {
+		if err := st.BindPersonMultiSendConversation(ctx, convID, personID, a.opts.AccountID, "email_thread"); err != nil {
+			return nil, err
+		}
 	}
 	return a.storeOutgoing(ctx, convID, "", out, text, now)
 }
@@ -300,7 +389,7 @@ func (a *Account) storeOutgoing(ctx context.Context, convID int64, thrid string,
 	p := &Payload{
 		MessageID: out.MessageID, GmThrID: thrid, Subject: out.Subject,
 		From: Address{Addr: a.opts.Address}, To: out.To, Cc: out.Cc,
-		InReplyTo: out.InReplyTo, References: out.References, Text: text, Seen: true,
+		InReplyTo: out.InReplyTo, References: out.References, Text: text, Seen: true, Attachments: out.Attachments,
 	}
 	payload, err := json.Marshal(p)
 	if err != nil {
@@ -315,6 +404,11 @@ func (a *Account) storeOutgoing(ctx context.Context, convID int64, thrid string,
 		AccountID: a.opts.AccountID, ConversationID: convID, Kind: "email",
 		NativeID: a.itemNativeID(out.MessageID, ""), FromMe: true, TS: now.UnixMilli(),
 		Summary: EmailSummary(out.Subject, text), Payload: payload, SendStatus: "pending",
+	}
+	if len(out.Attachments) > 0 && a.opts.Blobs != nil {
+		if it.BlobRef, err = a.opts.Blobs.Put(out.Raw); err != nil {
+			return nil, err
+		}
 	}
 	if self != 0 {
 		it.SenderIdentityID = &self
@@ -349,7 +443,8 @@ func (a *Account) deliver(ctx context.Context, it *store.Item, out *Outgoing) {
 	if err != nil {
 		status, msg = "failed", err.Error()
 		var rejection *smtp.SMTPError
-		if reviewed && !errors.As(err, &rejection) {
+		var before *beforeSMTPMessage
+		if reviewed && !errors.As(err, &rejection) && !(out.personMulti && errors.As(err, &before)) {
 			status = "uncertain"
 		}
 		a.log.Warn().Err(err).Msg("Failed to send an email")
@@ -370,51 +465,109 @@ func (a *Account) deliver(ctx context.Context, it *store.Item, out *Outgoing) {
 	a.Kick() // pick the sent copy up from All Mail soon
 }
 
-func (a *Account) sendSMTP(out *Outgoing, reviewed bool) error {
+// SMTPSettings holds the explicit submission endpoint and credentials for a generic mail account.
+type SMTPSettings struct {
+	Addr     string
+	StartTLS bool
+	Auth     AppPassword
+}
+
+func (a *Account) SetOutgoingSMTP(settings *SMTPSettings) {
+	a.outgoingSMTP.Store(settings)
+}
+
+// VerifySMTP authenticates over verified TLS without starting a mail transaction.
+func VerifySMTP(settings *SMTPSettings) error {
+	c, err := openSMTP(settings.Addr, settings.StartTLS, false, settings.Auth, nil)
+	if err != nil {
+		return errors.New("Could not verify SMTP over TLS. Check the hostname, port, security mode and SMTP credentials.")
+	}
+	defer c.Close()
+	return nil
+}
+
+func openSMTP(addr string, startTLS, plain bool, credentials Auth, roots *x509.CertPool) (*smtp.Client, error) {
 	d := &net.Dialer{Timeout: 30 * time.Second}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, RootCAs: roots}
 	var conn net.Conn
-	var err error
-	host, _, _ := net.SplitHostPort(a.opts.SMTPAddr)
-	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
-	if a.opts.Plain || a.opts.Provider.SMTPStartTLS {
-		conn, err = d.Dial("tcp", a.opts.SMTPAddr)
+	if plain || startTLS {
+		conn, err = d.Dial("tcp", addr)
 	} else {
-		conn, err = tls.DialWithDialer(d, "tcp", a.opts.SMTPAddr, tlsConfig)
+		conn, err = tls.DialWithDialer(d, "tcp", addr, tlsConfig)
 	}
 	if err != nil {
-		return &beforeSMTPMessage{fmt.Errorf("could not reach %s SMTP: %w", a.opts.Provider.Name, err)}
+		return nil, fmt.Errorf("SMTP connection: %w", err)
 	}
 	var c *smtp.Client
-	if a.opts.Provider.SMTPStartTLS && !a.opts.Plain {
-		// Port 587 starts in the clear and must upgrade before AUTH (email.md, Outlook).
+	if startTLS && !plain {
+		if err = conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+			conn.Close()
+			return nil, err
+		}
 		if c, err = smtp.NewClientStartTLS(conn, tlsConfig); err != nil {
-			_ = conn.Close()
-			return &beforeSMTPMessage{fmt.Errorf("%s SMTP STARTTLS: %w", a.opts.Provider.Name, err)}
+			conn.Close()
+			return nil, fmt.Errorf("SMTP STARTTLS: %w", err)
+		}
+		if err = conn.SetDeadline(time.Time{}); err != nil {
+			c.Close()
+			return nil, err
 		}
 	} else {
 		c = smtp.NewClient(conn)
 	}
 	c.CommandTimeout = time.Minute
 	c.SubmissionTimeout = 2 * time.Minute
-	defer c.Close()
-	if err = c.Hello("localhost"); err != nil {
-		return &beforeSMTPMessage{err}
+	if err = c.Hello("localhost"); err == nil {
+		var auth sasl.Client
+		if auth, err = credentials.SMTP(); err == nil {
+			err = c.Auth(auth)
+		}
 	}
-	auth, err := a.opts.Auth.SMTP()
 	if err != nil {
+		c.Close()
+		return nil, fmt.Errorf("SMTP login: %w", err)
+	}
+	return c, nil
+}
+
+func (a *Account) sendSMTP(out *Outgoing, reviewed bool) error {
+	addr, startTLS, plain, auth := a.opts.SMTPAddr, a.opts.Provider.SMTPStartTLS, a.opts.Plain, a.opts.Auth
+	generic := IsGenericMailNetwork(a.opts.Provider.Network)
+	if generic {
+		settings := a.outgoingSMTP.Load()
+		if settings == nil {
+			return &beforeSMTPMessage{ErrUnsupported}
+		}
+		addr, startTLS, plain, auth = settings.Addr, settings.StartTLS, false, settings.Auth
+	}
+	c, err := openSMTP(addr, startTLS, plain, auth, nil)
+	if err != nil {
+		if generic {
+			err = errors.New("Could not connect and authenticate to the outgoing SMTP server.")
+		}
 		return &beforeSMTPMessage{err}
 	}
-	if err = c.Auth(auth); err != nil {
-		return &beforeSMTPMessage{fmt.Errorf("smtp login: %w", err)}
-	}
+	defer c.Close()
 	rcpts := make([]string, 0, len(out.To)+len(out.Cc))
 	for _, x := range append(append([]Address(nil), out.To...), out.Cc...) {
 		rcpts = append(rcpts, x.Addr)
 	}
 	if err = c.SendMail(a.opts.Address, rcpts, bytes.NewReader(out.Raw)); err != nil {
+		if generic {
+			// The server controls response text and could echo credentials.
+			var rejection *smtp.SMTPError
+			if errors.As(err, &rejection) {
+				return &smtp.SMTPError{Code: rejection.Code, Message: "The outgoing SMTP server rejected the message."}
+			}
+			return errors.New("The outgoing SMTP submission did not complete.")
+		}
 		return err
 	}
-	if reviewed {
+	if reviewed || generic {
 		// DATA succeeded. A later QUIT error cannot make the submission safe to retry.
 		_ = c.Quit()
 		return nil

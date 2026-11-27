@@ -17,6 +17,7 @@ import (
 	"most/core/sources/androidsms"
 	"most/core/sources/arrivals"
 	"most/core/sources/bitchat"
+	"most/core/sources/gmail"
 	"most/core/sources/kdeconnect"
 	"most/core/sources/localsend"
 	"most/core/store"
@@ -43,6 +44,7 @@ type AccountView struct {
 	// CanRemove and CanReconnect say which actions this account offers.
 	CanRemove    bool `json:"can_remove"`
 	CanReconnect bool `json:"can_reconnect"`
+	OutgoingSMTP bool `json:"outgoing_smtp,omitempty"`
 	// Attention is set while the account needs the user (login-and-health.md "Needs attention").
 	Attention *Attention `json:"attention,omitempty"`
 }
@@ -68,13 +70,17 @@ func (c *Core) accountMuted(ctx context.Context, id string) bool {
 }
 
 func (c *Core) accountView(ctx context.Context, a *store.Account) *AccountView {
-	v := accountViewIn(ctx, c.Store, a)
+	v := c.accountViewIn(ctx, c.Store, a)
 	c.attend(ctx, c.Store, []*AccountView{v}, false)
 	return v
 }
 
-func accountViewIn(ctx context.Context, from *store.Store, a *store.Account) *AccountView {
+func (c *Core) accountViewIn(ctx context.Context, from *store.Store, a *store.Account) *AccountView {
 	v := &AccountView{Account: a, Prefs: accountPrefsIn(ctx, from, a.ID)}
+	if gmail.IsGenericMailNetwork(a.Network) {
+		running := c.gmailByID(a.ID)
+		v.OutgoingSMTP = running != nil && running.CanSend()
+	}
 	if a.Kind == "chat" {
 		if st, err := directory.LoadState(ctx, from, a.ID, a.Network); err == nil {
 			v.Prefs.ContactsSync = st.Mode
@@ -97,7 +103,7 @@ func (c *Core) listAccountViews(ctx context.Context) ([]*AccountView, error) {
 	}
 	out := make([]*AccountView, 0, len(accounts))
 	for _, a := range accounts {
-		out = append(out, accountViewIn(ctx, c.reads, a))
+		out = append(out, c.accountViewIn(ctx, c.reads, a))
 	}
 	c.attend(ctx, c.reads, out, true)
 	return out, nil
@@ -177,6 +183,8 @@ func (c *Core) reconnectAccount(id string) error {
 // without logging out remotely, so the network still lists this device until the user removes it
 // there; a native source is stopped. The account's conversations and messages are deleted here.
 func (c *Core) removeAccount(id string) error {
+	c.genericMailMu.Lock()
+	defer c.genericMailMu.Unlock()
 	acc, err := c.Store.GetAccount(c.ctx, id)
 	if err != nil {
 		return err
@@ -199,6 +207,9 @@ func (c *Core) removeAccount(id string) error {
 		delete(c.gmail, id)
 		c.mu.Unlock()
 		if h != nil {
+			if gmail.IsGenericMailNetwork(acc.Network) {
+				h.acc.SetOutgoingSMTP(nil)
+			}
 			h.cancel()
 			<-h.done
 		}

@@ -37,7 +37,9 @@ import kotlinx.serialization.json.put
 
 /** An email account a message can be sent from. */
 @Serializable
-data class EmailAccountOption(val id: String, val address: String = "")
+data class EmailAccountOption(val id: String, val address: String = "") {
+    internal fun senderLabel() = "$address · ${networkLabel(emailNetworkOf(id))}"
+}
 
 /** One email address of a person, with the account a new email to it goes from by default. */
 @Serializable
@@ -162,13 +164,13 @@ fun EmailComposeDialog(
                 } else {
                     if (accounts.size > 1) {
                         TextButton(onClick = { accountMenu = true }) {
-                            Text("From " + (accounts.firstOrNull { it.id == accountId }?.address ?: accounts.first().address))
+                            Text("From " + (accounts.firstOrNull { it.id == accountId }?.senderLabel() ?: accounts.first().senderLabel()))
                         }
                         DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
-                            for (a in accounts) DropdownMenuItem(leadingIcon = menuCheck(a.id == accountId), text = { Text(a.address) }, onClick = { accountId = a.id; accountMenu = false })
+                            for (a in accounts) DropdownMenuItem(leadingIcon = menuCheck(a.id == accountId), text = { Text(a.senderLabel()) }, onClick = { accountId = a.id; accountMenu = false })
                         }
                     } else if (profileId != null && accounts.size == 1) {
-                        Text("From ${accounts.single().address}", style = MaterialTheme.typography.bodySmall)
+                        Text("From ${accounts.single().senderLabel()}", style = MaterialTheme.typography.bodySmall)
                     }
                     if (profileId != null && draftAccountId.isNotBlank() && draftAccountId != accountId) {
                         accounts.firstOrNull { it.id == draftAccountId }?.let {

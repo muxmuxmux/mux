@@ -113,7 +113,7 @@ deliberately not supported with the reason in `NetworkSpecs`, `Capabilities` or 
 | LocalSend, KDE Connect | Y | N | N | – | N | N | – | – |
 | Quick Share | Y | N | N | – | N | – | – | – |
 | Gmail, Outlook | Y | N (email chip) | N (mailto) | – | – | Y | Y | Y (correspondents) |
-| IMAP, POP3 | Y | N (email chip) | N (mailto) | N (email only) | N | N (receive only) | Y | Y (correspondents) |
+| IMAP, POP3 | Y | N (email chip) | N (mailto) | N (email only) | N | N (individual email only) | Y | Y (correspondents) |
 | GitHub | Y | Y | Y | Y | – | – | – | Y (people pass) |
 | Phone (call history) | Y | N (phone chip) | N (tel) | – | N (dialer) | – | – | – |
 | Phone SMS | Y | N (phone chip) | N (sms number) | N | N | N | N (device provider) | N |

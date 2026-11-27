@@ -1,0 +1,398 @@
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"maunium.net/go/mautrix/id"
+
+	"most/core/localmx"
+	"most/core/outbound"
+	"most/core/people"
+	"most/core/store"
+)
+
+const personMultiAttachmentLimit = 18 << 20
+
+var personMultiFileKinds = []string{"image", "video", "gif", "audio", "file"}
+
+func personMultiEmailMedia() *MediaFeatures {
+	out := &MediaFeatures{Kinds: map[string]*MediaKind{}}
+	for _, kind := range personMultiFileKinds {
+		out.Kinds[kind] = &MediaKind{MimeTypes: map[string]int{"*/*": 2}, Caption: true, MaxSize: personMultiAttachmentLimit}
+	}
+	return out
+}
+
+func personMultiChatMedia(media *MediaFeatures) *MediaFeatures {
+	if media == nil {
+		return nil
+	}
+	out := &MediaFeatures{Kinds: map[string]*MediaKind{}}
+	for _, kind := range personMultiFileKinds {
+		if advertised := media.Kinds[kind]; advertised != nil {
+			cap := *advertised
+			cap.RejectedMimeTypes = make([]string, 0, len(cap.rejected))
+			for mime := range cap.rejected {
+				cap.RejectedMimeTypes = append(cap.RejectedMimeTypes, mime)
+			}
+			slices.Sort(cap.RejectedMimeTypes)
+			if cap.MaxSize <= 0 || cap.MaxSize > personMultiAttachmentLimit {
+				cap.MaxSize = personMultiAttachmentLimit
+			}
+			out.Kinds[kind] = &cap
+		}
+	}
+	return out
+}
+
+func personMultiAddressAllowed(a DirectAddressRoute) bool {
+	return blastAddressAllowed(a) || a.Action == "" && a.Network == "googlechat" && a.Kind == directEmail &&
+		a.Address != "" && composeAddress(a.Address) == a.Address
+}
+
+func parsePersonMultiAddress(key string) (DirectAddressRoute, bool) {
+	route, ok := decodeBlastAddressID(key)
+	return route, ok && personMultiAddressAllowed(route)
+}
+
+func (c *Core) personMultiPayloadRoutes(p personMultiSendParams) (map[string]*store.BroadcastRecipient, []store.PersonMultiSendRoute, error) {
+	person, err := c.people.Person(c.ctx, p.PersonID)
+	if err != nil || person == nil || person.IsSelf {
+		return nil, []store.PersonMultiSendRoute{}, err
+	}
+	if p.ProfileID != store.EverythingProfile {
+		profile, err := c.Store.GetProfile(c.ctx, p.ProfileID)
+		if err != nil || profile == nil {
+			return nil, []store.PersonMultiSendRoute{}, err
+		}
+	}
+	scope, err := c.Store.PersonMultiSendScope(c.ctx, p.PersonID, p.ProfileID)
+	if err != nil {
+		return nil, nil, err
+	}
+	convs, _, err := c.Store.PersonConversations(c.ctx, p.PersonID)
+	if err != nil {
+		return nil, nil, err
+	}
+	lanes := map[string]*store.BroadcastRecipient{}
+	routes := []store.PersonMultiSendRoute{}
+	for _, conv := range convs {
+		if !scope[conv.ID] {
+			continue
+		}
+		lane, route, err := c.personMultiSendLane(c.ctx, p.PersonID, conv)
+		if err != nil {
+			return nil, nil, err
+		}
+		if lane == nil {
+			continue
+		}
+		route.RouteID = store.PersonMultiSendRouteID(lane)
+		features, err := c.features(conv.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if media := personMultiChatMedia(features.Media); media != nil {
+			route.Media = media
+		}
+		lanes[route.RouteID] = lane
+		routes = append(routes, route)
+	}
+	addresses, err := c.directAddressRoutes(p.ProfileID, p.PersonID, "", "")
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, address := range addresses {
+		if !personMultiAddressAllowed(address) {
+			continue
+		}
+		account, err := c.Store.GetAccount(c.ctx, address.AccountID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if account == nil || account.Network != address.Network {
+			continue
+		}
+		route := store.PersonMultiSendRoute{
+			RouteID: blastAddressID(address), Network: address.Network, AccountID: account.ID,
+			Address: address.Address, Label: address.Address, AccountLabel: personMultiSendAccountLabel(account),
+			Email: isEmailNetwork(address.Network),
+		}
+		if route.Email {
+			email := c.gmailByID(account.ID)
+			if email == nil || !email.CanSend() || people.MatchEmail(email.Address()) == people.MatchEmail(address.Address) {
+				continue
+			}
+			route.Media = personMultiEmailMedia()
+		} else if h, login, err := c.chatLogin(address.Network, account.ID); err == nil {
+			if media := personMultiChatMedia(c.dmMediaOf(h, login)); media != nil {
+				route.Media = media
+			}
+		}
+		lane := &store.BroadcastRecipient{PersonID: &p.PersonID, ProfileID: p.ProfileID, PersonMultiSend: true,
+			Network: route.Network, FrozenAccountID: account.ID, Name: route.Label, ThreadKey: address.Kind, AddressRoute: route.RouteID}
+		if route.Email {
+			lane.EmailAddress = route.Address
+		}
+		lanes[route.RouteID] = lane
+		routes = append(routes, route)
+	}
+	return lanes, routes, nil
+}
+
+func (c *Core) sendPersonMultiPayload(p personMultiSendParams) (*store.PersonMultiSend, error) {
+	request, err := uuid.Parse(p.RequestID)
+	if err != nil || request.String() != p.RequestID {
+		return nil, errors.New("a stable send request ID is required")
+	}
+	p.Text, p.Subject = strings.TrimSpace(p.Text), strings.TrimSpace(p.Subject)
+	if strings.ContainsAny(p.Subject, "\r\n") || len(p.Subject) > 998 {
+		return nil, errors.New("enter a single-line email subject")
+	}
+	frozen, err := json.Marshal(struct {
+		Routes        []string
+		Text, Subject string
+		Attachment    *mediaParams
+	}{p.RouteIDs, p.Text, p.Subject, p.Attachment})
+	if err != nil {
+		return nil, err
+	}
+	fingerprint := fmt.Sprintf("%x", sha256.Sum256(frozen))
+	key := "send:" + p.RequestID
+	cache := &c.personMultiSendReviews
+	cache.Lock()
+	defer cache.Unlock()
+	owner, err := c.Store.PersonMultiSendByReview(c.ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if owner != nil {
+		return c.replayPersonMultiPayload(p, owner, fingerprint)
+	}
+	if len(p.RouteIDs) < 2 || (p.Text == "" && p.Attachment == nil) {
+		return nil, errors.New("choose at least two networks and enter a message or attachment")
+	}
+	lanes, options, err := c.personMultiPayloadRoutes(p)
+	if err != nil {
+		return nil, err
+	}
+	routes := map[string]store.PersonMultiSendRoute{}
+	for _, option := range options {
+		routes[option.RouteID] = option
+	}
+	payload := &store.PersonMultiSendPayload{RequestHash: fingerprint, Subject: p.Subject}
+	if p.Attachment != nil {
+		payload.Attachment, payload.Bytes, err = personMultiReadAttachment(p.Attachment)
+		if err != nil {
+			return nil, err
+		}
+	}
+	owner = &store.PersonMultiSendOwner{PersonID: p.PersonID, ProfileID: p.ProfileID, Payload: payload}
+	chosen := make([]*store.BroadcastRecipient, 0, len(p.RouteIDs))
+	seen := map[string]bool{}
+	for _, selected := range p.RouteIDs {
+		lane, route := lanes[selected], routes[selected]
+		network := route.Network
+		if route.Email {
+			network = "email"
+		}
+		if lane == nil || seen[network] {
+			return nil, errors.New("choose one exact destination per network")
+		}
+		if !route.Email && strings.HasPrefix(p.Text, "!"+lane.Network) {
+			return nil, errors.New("a multi-send cannot send a bridge command")
+		}
+		if payload.Attachment != nil {
+			media, _ := route.Media.(*MediaFeatures)
+			if err := personMultiCheckAttachment(media, payload.Attachment, p.Text); err != nil {
+				return nil, err
+			}
+		}
+		if err := c.validatePersonMultiSendLane(c.ctx, owner, lane); err != nil {
+			return nil, err
+		}
+		seen[network] = true
+		lane.Text = p.Text
+		chosen = append(chosen, lane)
+	}
+	if p.Subject != "" && !seen["email"] {
+		return nil, errors.New("choose an email route before adding a subject")
+	}
+	owner.ID, err = c.Store.CreatePersonMultiSend(c.ctx, *owner, key, p.Text, chosen)
+	if err != nil {
+		if existing, lookupErr := c.Store.PersonMultiSendByReview(c.ctx, key); lookupErr == nil && existing != nil {
+			return c.replayPersonMultiPayload(p, existing, fingerprint)
+		}
+		return nil, err
+	}
+	c.wakeBroadcasts()
+	c.publish(map[string]any{"type": "broadcasts.changed"})
+	return c.personMultiSendResult(p, owner)
+}
+
+func (c *Core) replayPersonMultiPayload(p personMultiSendParams, owner *store.PersonMultiSendOwner, fingerprint string) (*store.PersonMultiSend, error) {
+	if p.PersonID != owner.PersonID || p.ProfileID != owner.ProfileID {
+		return nil, errPersonMultiSendUnavailable
+	}
+	payload, err := c.Store.PersonMultiSendPayload(c.ctx, owner.ID, false)
+	if err != nil {
+		return nil, err
+	}
+	if payload == nil || payload.RequestHash != fingerprint {
+		return nil, errors.New("this send request ID was already used")
+	}
+	return c.personMultiSendResult(p, owner)
+}
+
+func personMultiReadAttachment(p *mediaParams) (*store.PersonMultiSendAttachment, []byte, error) {
+	if !slices.Contains(personMultiFileKinds, p.Kind) || p.Width < 0 || p.Height < 0 || p.DurationMS < 0 {
+		return nil, nil, errors.New("unsupported shared attachment")
+	}
+	mediaType, _, err := mime.ParseMediaType(p.Mime)
+	if err != nil || !strings.Contains(mediaType, "/") || strings.Contains(mediaType, "*") {
+		return nil, nil, errors.New("choose a file with a known media type")
+	}
+	f, err := os.Open(p.Path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > personMultiAttachmentLimit {
+		return nil, nil, errors.New("choose a file up to 18 MiB")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, personMultiAttachmentLimit+1))
+	if err != nil {
+		return nil, nil, err
+	}
+	after, err := f.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if int64(len(data)) != info.Size() || !after.ModTime().Equal(info.ModTime()) {
+		return nil, nil, errors.New("the attachment changed while preparing the send")
+	}
+	detected, _, _ := mime.ParseMediaType(http.DetectContentType(data))
+	expectedFamily, _, _ := strings.Cut(mediaType, "/")
+	actualFamily, _, _ := strings.Cut(detected, "/")
+	if p.Kind != "file" && detected != "application/octet-stream" && expectedFamily != actualFamily &&
+		!(expectedFamily == "audio" && detected == "application/ogg") {
+		return nil, nil, errors.New("the attachment data does not match its media type")
+	}
+	name := filepath.Base(strings.TrimSpace(p.Name))
+	if name == "" || name == "." || strings.ContainsAny(name, "\r\n\\") {
+		return nil, nil, errors.New("enter a valid attachment name")
+	}
+	return &store.PersonMultiSendAttachment{Kind: p.Kind, Mime: mediaType, Name: name, Size: int64(len(data)),
+		Width: p.Width, Height: p.Height, DurationMS: p.DurationMS}, data, nil
+}
+
+func personMultiCheckAttachment(media *MediaFeatures, attachment *store.PersonMultiSendAttachment, body string) error {
+	if media == nil || media.Kinds[attachment.Kind] == nil {
+		return errors.New("a selected route does not support this attachment kind")
+	}
+	kind := media.Kinds[attachment.Kind]
+	family, _, _ := strings.Cut(attachment.Mime, "/")
+	_, exact := kind.MimeTypes[attachment.Mime]
+	_, wildcard := kind.MimeTypes[family+"/*"]
+	_, anyType := kind.MimeTypes["*/*"]
+	if (!exact && !wildcard && !anyType) || kind.rejects(attachment.Mime) {
+		return errors.New("a selected route does not support this attachment MIME type")
+	}
+	if kind.MaxDurationS > 0 && attachment.DurationMS <= 0 {
+		return errors.New("this attachment needs a known duration")
+	}
+	if kind.MaxCaptionLength > 0 && utf8.RuneCountInString(body) > kind.MaxCaptionLength {
+		return errors.New("the shared caption exceeds a selected route's length limit")
+	}
+	return checkMedia(&Features{Media: media}, &mediaParams{Kind: attachment.Kind, Mime: attachment.Mime,
+		DurationMS: attachment.DurationMS}, attachment.Size, body != "")
+}
+
+func (s *broadcastSender) sendPersonMultiContent(ctx context.Context, conv *store.Conversation, lane *store.BroadcastRecipient) error {
+	c := (*Core)(s)
+	payload, err := c.Store.PersonMultiSendPayload(ctx, lane.BroadcastID, true)
+	if err != nil {
+		return err
+	}
+	if payload == nil {
+		return s.sendBlastChat(ctx, conv, lane.Text)
+	}
+	if lane.AddressRoute != "" {
+		route, ok := parsePersonMultiAddress(lane.AddressRoute)
+		if !ok {
+			return errPersonMultiSendUnavailable
+		}
+		if isEmailNetwork(route.Network) {
+			account := c.gmailByID(route.AccountID)
+			if account == nil {
+				return outbound.ErrOffline
+			}
+			if people.MatchEmail(account.Address()) == people.MatchEmail(route.Address) || lane.PersonID == nil {
+				return errPersonMultiSendUnavailable
+			}
+			_, err := account.SendPersonMulti(ctx, *lane.PersonID, route.Address, payload.Subject, lane.Text, payload.Attachment, payload.Bytes)
+			return err
+		}
+		conv, err = c.openAddressRoute(ctx, route)
+		if err != nil {
+			return err
+		}
+		if conv == nil || conv.Network != route.Network || conv.AccountID != route.AccountID || conv.Kind != "dm" ||
+			conv.Request || lane.PersonID == nil || (lane.ConversationID != 0 && lane.ConversationID != conv.ID) ||
+			(conv.ThreadPersonID != nil && *conv.ThreadPersonID != *lane.PersonID) {
+			return errPersonMultiSendUnavailable
+		}
+		if err := c.validateQueuedPersonMultiSend(ctx, lane); err != nil {
+			return err
+		}
+		if err := c.Store.BindPersonMultiSendConversation(ctx, conv.ID, *lane.PersonID, route.AccountID, "dm"); err != nil {
+			return err
+		}
+	}
+	if payload.Attachment == nil {
+		return s.sendBlastChat(ctx, conv, lane.Text)
+	}
+	a := payload.Attachment
+	if int64(len(payload.Bytes)) != a.Size {
+		return errors.New("the saved attachment is no longer available")
+	}
+	features, err := c.features(conv.ID)
+	if err != nil {
+		return err
+	}
+	if features.UnavailableReason != "" {
+		return errors.New(features.UnavailableReason)
+	}
+	if err := personMultiCheckAttachment(personMultiChatMedia(features.Media), a, lane.Text); err != nil {
+		return err
+	}
+	params := &mediaParams{Kind: a.Kind, Mime: a.Mime, Name: a.Name, Caption: lane.Text, Width: a.Width, Height: a.Height, DurationMS: a.DurationMS}
+	content, sticker, err := mediaContent(params, a.Size)
+	if err != nil {
+		return err
+	}
+	hash, err := c.blobs.Put(payload.Bytes)
+	if err != nil {
+		return err
+	}
+	content.URL = c.blobs.URI(hash)
+	_, err = c.sendChatEventContext(ctx, conv, localmx.MessageEvent(id.RoomID(conv.NativeID), content, sticker))
+	return err
+}

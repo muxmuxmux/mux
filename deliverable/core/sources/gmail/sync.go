@@ -775,7 +775,7 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 	if !gm {
 		thrid = threadKey(parsed.References, parsed.InReplyTo, parsed.MessageID)
 	}
-	if IsReceiveOnlyNetwork(a.opts.Provider.Network) && len(parsed.References) == 0 && parsed.InReplyTo == "" {
+	if IsGenericMailNetwork(a.opts.Provider.Network) && len(parsed.References) == 0 && parsed.InReplyTo == "" {
 		if fallback := subjectThreadKey(parsed); fallback != "" {
 			thrid = fallback
 		}

@@ -24,6 +24,11 @@ func blastAddressID(route DirectAddressRoute) string {
 }
 
 func parseBlastAddress(key string) (DirectAddressRoute, bool) {
+	route, ok := decodeBlastAddressID(key)
+	return route, ok && blastAddressAllowed(route)
+}
+
+func decodeBlastAddressID(key string) (DirectAddressRoute, bool) {
 	packed, ok := strings.CutPrefix(key, blastAddressPrefix)
 	if !ok || len(packed) > 2048 {
 		return DirectAddressRoute{}, false
@@ -37,7 +42,7 @@ func parseBlastAddress(key string) (DirectAddressRoute, bool) {
 		return DirectAddressRoute{}, false
 	}
 	route := DirectAddressRoute{Network: fields[0], AccountID: fields[1], Kind: fields[2], Address: fields[3]}
-	return route, key == blastAddressID(route) && route.AccountID != "" && blastAddressAllowed(route)
+	return route, key == blastAddressID(route) && route.AccountID != ""
 }
 
 func blastAddressAllowed(route DirectAddressRoute) bool {
@@ -52,8 +57,13 @@ func blastAddressAllowed(route DirectAddressRoute) bool {
 }
 
 func (c *Core) validateBlastAddress(ctx context.Context, lane *store.BroadcastRecipient, thread string) (DirectAddressRoute, error) {
-	bad := errors.New("the reviewed address is no longer available")
 	route, ok := parseBlastAddress(lane.AddressRoute)
+	return c.validateExactBlastAddress(ctx, lane, thread, route, ok)
+}
+
+func (c *Core) validateExactBlastAddress(ctx context.Context, lane *store.BroadcastRecipient, thread string,
+	route DirectAddressRoute, ok bool) (DirectAddressRoute, error) {
+	bad := errors.New("the reviewed address is no longer available")
 	kind, memberID, err := store.ParseThreadID(thread)
 	if !ok || err != nil || kind != 'p' || lane.PersonID == nil || memberID != *lane.PersonID ||
 		route.Network != lane.Network || route.AccountID != lane.FrozenAccountID {
