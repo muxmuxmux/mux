@@ -751,6 +751,16 @@ object Notifications {
             .putExtra(EXTRA_TAP, newTap())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
+    fun personConversationIntent(context: Context, personId: Long, profileId: String, noticeId: Long): Intent =
+        Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData(android.net.Uri.parse("most://multi-send-failure/$noticeId"))
+            .putExtra(EXTRA_SCREEN, "multi_send_failure")
+            .putExtra(EXTRA_PERSON, personId)
+            .putExtra(EXTRA_PROFILE, profileId)
+            .putExtra(EXTRA_TAP, newTap())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
     private fun blastIntent(context: Context, blast: BlastNotice): Intent =
         Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
@@ -763,8 +773,11 @@ object Notifications {
     private fun newTap() = java.util.UUID.randomUUID().toString()
 
     /** Where a tapped intent goes, or null when it is not a notification's. */
-    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = if (intent.getStringExtra(EXTRA_SCREEN) == "person" && intent.getLongExtra(EXTRA_PERSON, 0) != 0L)
-        io.most.shared.NavRequest.Person(intent.getLongExtra(EXTRA_PERSON, 0))
+    fun navRequestOf(intent: Intent): io.most.shared.NavRequest? = if (intent.getStringExtra(EXTRA_SCREEN) == "multi_send_failure" &&
+        intent.getLongExtra(EXTRA_PERSON, 0) > 0 && !intent.getStringExtra(EXTRA_PROFILE).isNullOrBlank())
+        io.most.shared.NavRequest.Person(intent.getLongExtra(EXTRA_PERSON, 0), intent.getStringExtra(EXTRA_PROFILE))
+        else if (intent.getStringExtra(EXTRA_SCREEN) == "person" && intent.getLongExtra(EXTRA_PERSON, 0) != 0L)
+            io.most.shared.NavRequest.Person(intent.getLongExtra(EXTRA_PERSON, 0))
         else if (intent.getLongExtra(EXTRA_BLAST, 0) > 0L)
             io.most.shared.NavRequest.Blast(intent.getLongExtra(EXTRA_BLAST, 0), intent.getLongExtra(EXTRA_BLAST_ITEM, 0))
         else if (intent.getStringExtra(EXTRA_SCREEN) == "requests") io.most.shared.NavRequest.Requests

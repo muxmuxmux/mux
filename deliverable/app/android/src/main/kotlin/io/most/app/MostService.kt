@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,6 +41,7 @@ class MostService : Service() {
     private var watcher: DeviceWatcher? = null
     private val calendarNoticeLock = Mutex()
     private val handledCalendarNotices = LinkedHashSet<String>()
+    private val multiSendFailureRefresh = Channel<Unit>(Channel.CONFLATED)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -76,6 +78,18 @@ class MostService : Service() {
         if (!collecting) {
             collecting = true
             scope.launch(Dispatchers.IO) {
+                for (refresh in multiSendFailureRefresh) {
+                    try {
+                        MultiSendFailureNotifications.refresh(this@MostService)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        Log.w("most", "Could not refresh multi-send failure notices")
+                    }
+                }
+            }
+            multiSendFailureRefresh.trySend(Unit)
+            scope.launch(Dispatchers.IO) {
                 // Clear notifications posted by older versions for the private story feed.
                 runCatching { AndroidCore.request<List<Long>>("story.feed_ids") }.getOrNull()
                     ?.forEach { Notifications.dismiss(this@MostService, it) }
@@ -86,9 +100,12 @@ class MostService : Service() {
                         "item.added" -> if (!Calls.onCallItem(this@MostService, evt)) Notifications.onItemAdded(this@MostService, evt)
                         "conversation.changed" -> Notifications.onConversationChanged(this@MostService, evt)
                         "blast.changed" -> Notifications.onBlastChanged(this@MostService, evt)
+                        "broadcasts.changed", "person.multi_send_failures.changed", "people.changed" ->
+                            multiSendFailureRefresh.trySend(Unit)
                         "account.changed" -> {
                             Notifications.onAccountsChanged()
                             LocalNetwork.refresh()
+                            multiSendFailureRefresh.trySend(Unit)
                             val account = evt["account"] as? kotlinx.serialization.json.JsonObject
                             if ((account?.get("network") as? kotlinx.serialization.json.JsonPrimitive)?.content == "gmessages") {
                                 PhoneSms.refresh(this@MostService)
@@ -97,6 +114,7 @@ class MostService : Service() {
                         "core.ready", "account.removed" -> {
                             LocalNetwork.refresh()
                             PhoneSms.refresh(this@MostService)
+                            multiSendFailureRefresh.trySend(Unit)
                             if (evt.type() == "core.ready") {
                                 // A resumed import shows its notification again after a restart.
                                 ImportNotification.onChanged(this@MostService)
@@ -117,6 +135,7 @@ class MostService : Service() {
                         "tracking.live" -> launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
                         "notifications.categories.changed" -> NotificationCategoryPolicy.update(evt)?.let { next ->
                             Notifications.onCategorySettings(this@MostService, next)
+                            multiSendFailureRefresh.trySend(Unit)
                             launch(Dispatchers.IO) { LiveUpdates.refresh(this@MostService) }
                         }
                         "reminder.fired" -> Notifications.onReminder(this@MostService, evt)
@@ -132,7 +151,10 @@ class MostService : Service() {
                             LocalNetwork.setAppVisible(this@MostService, visible)
                         }
                         "profiles.summary" -> Notifications.onProfileSummary(this@MostService, evt)
-                        "profiles.changed" -> launch(Dispatchers.IO) { Notifications.onProfilesChanged(this@MostService) }
+                        "profiles.changed" -> {
+                            multiSendFailureRefresh.trySend(Unit)
+                            launch(Dispatchers.IO) { Notifications.onProfilesChanged(this@MostService) }
+                        }
                         "bitchat.tx" -> BitchatRadio.onTx(evt)
                         "bitchat.state" -> BitchatRadio.onState(this@MostService, evt)
                         // The Google Photos import's progress notification (google-photos.md "The import notification").
@@ -239,6 +261,7 @@ class MostService : Service() {
         watcher?.stop()
         PhoneSms.stop(this)
         watcher = null
+        multiSendFailureRefresh.close()
         scope.cancel()
         super.onDestroy()
     }

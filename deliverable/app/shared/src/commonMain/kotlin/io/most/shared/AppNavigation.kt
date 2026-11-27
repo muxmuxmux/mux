@@ -21,8 +21,8 @@ sealed interface NavRequest {
     /** The Map's Photos layer centred on a place (the photo viewer's Show on map, google-photos.md). */
     data class PhotoMap(val city: String) : NavRequest
 
-    /** Open a person's view (a birthday notification's tap, graph.md "Notifications"). */
-    data class Person(val personId: Long) : NavRequest
+    /** Open a person's conversation, optionally in the profile that owns a send notice. */
+    data class Person(val personId: Long, val profileId: String? = null) : NavRequest
 
     /** Open a person's contact profile (a person chip in the photo viewer, google-photos.md). */
     data class Profile(val personId: Long) : NavRequest

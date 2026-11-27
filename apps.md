@@ -168,6 +168,12 @@ The checklist shows only feature checks. An empty, absent or unreadable manifest
       Instagram).
   - **Mark read** marks the conversation read on its network and dismisses the notification.
 - A notification is dismissed when the conversation is read, in `most` or on another device.
+- **Multi-send failures** post one notification for each definite, retryable
+  attempt, following the Chat or Email notification switch. A new failure after a retry can post
+  again. The lock screen shows a generic failure without the person, account or message.
+  Tapping opens the person's conversation in the original profile. **Retry** requires an unlocked
+  device and puts only that exact attempt back in the queue. When it queues or becomes unavailable,
+  its notification goes away. No action is taken after a stale tap or an uncertain delivery.
 - **Tapping** a message, reminder or call notification opens its conversation on top of whatever
   `most` shows, whether `most` was open, in the background or not running; tapping it again does
   not open a second copy. A summary opens the hub in the summary's profile. The conversation's

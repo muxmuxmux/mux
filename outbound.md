@@ -24,6 +24,10 @@ currently retryable route, including when its connector confirms a failure after
 The notification action applies to the exact reviewed failure and expires when that route's
 failure changes.
 
+Android posts a [failure notification](apps.md#android-notifications) while an exact route remains
+available for retry. **Retry** queues only the failed attempt shown in that notification, with
+its original account, destination and content.
+
 ### Saved Blast groups
 
 - **New broadcast** uses the [unified picker](views.md#new-conversation) for people and existing
