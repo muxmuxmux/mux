@@ -1691,8 +1691,7 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   archive or move to Inbox, delete, mark read or unread, star or unstar, label, move to label and
   report spam. Long-press an email bubble for these actions on its individual message. A starred
   message displays a star.
-- The email bubble’s **Report email** icon and the full-screen reader’s **Report** action open
-  the same popup. When Gmail Spam also removes the email from Inbox, the checked Archive row
+- The **Report email** icon on the email bubble and full-screen reader opens the same popup. When Gmail Spam also removes the email from Inbox, the checked Archive row
   explains that the move covers it. **Apply** confirms the selection for that email
   (see [email.md](email.md#report-an-email)).
 - When the latest email from the thread's sender offers it and passed the authentication gate (see

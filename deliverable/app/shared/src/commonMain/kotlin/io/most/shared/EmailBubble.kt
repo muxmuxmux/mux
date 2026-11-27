@@ -273,7 +273,7 @@ private fun EmailReader(
                     CloseIconButton(onClose)
                     Text(subject, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f))
-                    EmailReportButton(onReport)
+                    EmailReportIconButton(onReport)
                 }
                 Column(Modifier.fillMaxWidth().heightIn(max = inlineEmailHeight() / 2).verticalScroll(rememberScrollState())) {
                     EmailMetadataHeader(api, item, email, display, onReport = null, showSubject = false) { personId ->
