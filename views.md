@@ -832,8 +832,9 @@ at the top when its results arrive. Returning from **Select network** keeps the 
   and opens that exact room, including when it belongs to a linked group. Creating a fresh group is
   a separate choice, with compatible network accounts before faded unavailable
   accounts. If a WhatsApp sender can reach a person through several identities, choose the
-  recipient identity under that sender. Changing the sender clears the recipient choices. A
-  blank **Group name** uses the short suggestion, which starts with the user's
+  recipient identity under that sender. A verified phone and linked ID for the same WhatsApp
+  account share one choice. Changing the sender clears the recipient choices. A blank **Group
+  name** uses the short suggestion, which starts with the user's
   verified name when available. The field becomes unavailable when the network sets the name.
 - **Blast** takes multiple recipients or one eligible existing group. A single person, email
   address or phone number uses Conversation. When each recipient has one exact route and all

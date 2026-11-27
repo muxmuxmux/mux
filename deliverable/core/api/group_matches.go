@@ -18,14 +18,15 @@ import (
 )
 
 type existingGroupMatch struct {
-	ConversationID int64  `json:"conversation_id"`
-	Network        string `json:"network"`
-	DisplayName    string `json:"display_name"`
-	AccountID      string `json:"account_id"`
-	AccountLabel   string `json:"account_label,omitempty"`
-	Title          string `json:"title"`
-	Avatar         string `json:"avatar,omitempty"`
-	MatchKey       string `json:"match_key"`
+	ConversationID int64                  `json:"conversation_id"`
+	Network        string                 `json:"network"`
+	DisplayName    string                 `json:"display_name"`
+	AccountID      string                 `json:"account_id"`
+	AccountLabel   string                 `json:"account_label,omitempty"`
+	Title          string                 `json:"title"`
+	Avatar         string                 `json:"avatar,omitempty"`
+	MatchKey       string                 `json:"match_key"`
+	Recipients     []groupJoinedRecipient `json:"recipients,omitempty"`
 }
 
 type openGroupMatchRequest struct {
@@ -134,6 +135,7 @@ func (c *Core) exactGroupMatch(profileID string, scope newChatScope, convID int6
 	}
 	seen := make(map[int64]bool, len(want))
 	seats := make([]string, 0, len(want))
+	var recipients []groupJoinedRecipient
 	for _, member := range roster.Members {
 		if member.Self {
 			continue
@@ -143,6 +145,12 @@ func (c *Core) exactGroupMatch(profileID string, scope newChatScope, convID int6
 		}
 		seen[member.Person] = true
 		seats = append(seats, fmt.Sprintf("%d:%s", member.Person, member.native))
+		if conv.Network == "whatsapp" {
+			address, label := whatsappSeatLabel(member.native)
+			if label != "" {
+				recipients = append(recipients, groupJoinedRecipient{PersonID: member.Person, Name: member.Name, Address: address, Label: label})
+			}
+		}
 	}
 	if len(seen) != len(want) {
 		return nil, nil
@@ -155,7 +163,7 @@ func (c *Core) exactGroupMatch(profileID string, scope newChatScope, convID int6
 	return &existingGroupMatch{
 		ConversationID: convID, Network: conv.Network, DisplayName: networkDisplayName(conv.Network),
 		AccountID: conv.AccountID, AccountLabel: personMultiSendAccountLabel(account),
-		Title: conv.Title, Avatar: conv.Avatar, MatchKey: fmt.Sprintf("%x", sha256.Sum256(fingerprint)),
+		Title: conv.Title, Avatar: conv.Avatar, MatchKey: fmt.Sprintf("%x", sha256.Sum256(fingerprint)), Recipients: recipients,
 	}, nil
 }
 

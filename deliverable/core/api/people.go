@@ -618,18 +618,19 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 
 	case "chat.create_group":
 		p, err := parse[struct {
-			Network      string   `json:"network"`
-			AccountID    string   `json:"account_id"`
-			Name         string   `json:"name"`
-			IdentityIDs  []int64  `json:"identity_ids"`
-			Participants []string `json:"participants"`
+			Network          string           `json:"network"`
+			AccountID        string           `json:"account_id"`
+			Name             string           `json:"name"`
+			IdentityIDs      []int64          `json:"identity_ids"`
+			Participants     []string         `json:"participants"`
+			RecipientChoices map[int64]string `json:"recipient_choices"`
 			groupSelection
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		if p.PersonIDs != nil || p.GroupIDs != nil || len(p.Participants) != 0 {
-			p.Name, err = c.reviewGroupCreation(p.groupSelection, p.Network, p.AccountID, p.Name, p.IdentityIDs, p.Participants)
+		if p.PersonIDs != nil || p.GroupIDs != nil || len(p.Participants) != 0 || len(p.RecipientChoices) != 0 {
+			p.Name, p.IdentityIDs, err = c.reviewGroupCreation(p.groupSelection, p.Network, p.AccountID, p.Name, p.IdentityIDs, p.Participants, p.RecipientChoices)
 			if err != nil {
 				return nil, ok, err
 			}
