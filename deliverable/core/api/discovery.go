@@ -21,9 +21,13 @@ func (c *Core) markDiscoveryDirty() {
 }
 
 func (c *Core) publishPeopleSuggestions(excluded map[int64]bool) {
+	count := len(c.people.Suggestions(excluded))
+	if groups, err := c.groupSuggestionSnapshot("", excluded); err == nil {
+		count += len(groups.views)
+	}
 	c.publish(map[string]any{
 		"type":        "people.changed",
-		"suggestions": len(c.people.Suggestions(excluded)) + len(c.people.GroupSuggestions()),
+		"suggestions": count,
 	})
 }
 

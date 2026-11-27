@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -359,7 +360,8 @@ func (e *Engine) groupNatives(ctx context.Context, convIDs []int64) ([]string, e
 		}
 		add(native)
 		if group.Valid {
-			rows, err := e.s.DB.QueryContext(ctx, `SELECT native_id FROM most_conversation WHERE thread_group_id = ? ORDER BY id`, group.Int64)
+			rows, err := e.s.DB.QueryContext(ctx, `SELECT native_id FROM most_conversation
+				WHERE thread_group_id = ? AND kind = 'group' AND thread_kind = 'group' ORDER BY id`, group.Int64)
 			if err != nil {
 				return nil, err
 			}
@@ -375,6 +377,89 @@ func (e *Engine) groupNatives(ctx context.Context, convIDs []int64) ([]string, e
 		}
 	}
 	return out, nil
+}
+
+// GroupPairExclusions carries durable split and dismissal intent across suggestion algorithms.
+type GroupPairExclusions map[[2]string]bool
+
+func (d GroupPairExclusions) Contains(a, b string) bool { return d[convPair(a, b)] }
+
+func (e *Engine) GroupPairExclusions(ctx context.Context) (GroupPairExclusions, error) {
+	ops, err := loadOps(ctx, e.s.DB)
+	if err != nil {
+		return nil, err
+	}
+	_, apart, dismissed := mergedGroups(ops)
+	for pair := range dismissed {
+		apart[pair] = true
+	}
+	return apart, nil
+}
+
+// ApplyGroupSuggestionReview applies one reviewed link and its dismissals atomically. Every
+// anchor must still represent precisely the native group rooms shown during review.
+func (e *Engine) ApplyGroupSuggestionReview(ctx context.Context, expected map[int64][]string, chosen []int64,
+	dismiss [][2]string,
+) (int64, *Change, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for id, natives := range expected {
+		current, err := e.groupNatives(ctx, []int64{id})
+		if err != nil {
+			return 0, nil, err
+		}
+		slices.Sort(current)
+		if !slices.Equal(current, natives) {
+			return 0, nil, errors.New("the linked group rooms changed; review the suggestions again")
+		}
+	}
+	var natives []string
+	if len(chosen) > 0 {
+		excluded, err := e.GroupPairExclusions(ctx)
+		if err != nil {
+			return 0, nil, err
+		}
+		for i, a := range chosen {
+			for _, b := range chosen[i+1:] {
+				for _, ar := range expected[a] {
+					for _, br := range expected[b] {
+						if excluded.Contains(ar, br) {
+							return 0, nil, errors.New("these rooms are kept apart")
+						}
+					}
+				}
+			}
+		}
+		natives, err = e.groupNatives(ctx, chosen)
+		if err != nil {
+			return 0, nil, err
+		}
+	}
+	tx, err := e.s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if len(natives) != 0 {
+		if err = appendOpOn(ctx, tx, OpGroupMerge, OpArgs{Conversations: natives}); err != nil {
+			return 0, nil, err
+		}
+	}
+	for _, pair := range dismiss {
+		if err = appendOpOn(ctx, tx, OpGroupDismiss, OpArgs{Conversations: pair[:]}); err != nil {
+			return 0, nil, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, nil, err
+	}
+	change, err := e.recomputeLocked(ctx)
+	if err != nil || len(chosen) == 0 {
+		return 0, change, err
+	}
+	var anchor int64
+	err = e.s.DB.QueryRowContext(ctx, `SELECT COALESCE(thread_group_id, id) FROM most_conversation WHERE id = ?`, chosen[0]).Scan(&anchor)
+	return anchor, change, err
 }
 
 // MergeGroups merges group conversations (and the merged groups they belong to) into one merged

@@ -38,6 +38,9 @@ func (c *MatrixClient) handleSync(ctx context.Context, resp *mautrix.RespSync, s
 	if mach := c.machine(); mach != nil {
 		mach.ProcessSyncResponse(ctx, resp, since)
 	}
+	for roomID := range resp.Rooms.Leave {
+		c.saveGroupRosterProof(ctx, roomID, nil)
+	}
 	for roomID, room := range resp.Rooms.Join {
 		if room == nil {
 			continue

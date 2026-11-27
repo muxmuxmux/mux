@@ -3,6 +3,7 @@ package people
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -25,9 +26,18 @@ func newOpID() string {
 
 // appendOp writes one op with a timestamp later than every op before it.
 func (e *Engine) appendOp(ctx context.Context, kind string, args OpArgs) error {
+	return appendOpOn(ctx, e.s.DB, kind, args)
+}
+
+type groupOpWriter interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func appendOpOn(ctx context.Context, db groupOpWriter, kind string, args OpArgs) error {
 	ts := time.Now().UnixMilli()
 	var last int64
-	if err := e.s.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(ts), 0) FROM most_merge_op`).Scan(&last); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(ts), 0) FROM most_merge_op`).Scan(&last); err != nil {
 		return err
 	}
 	if ts <= last {
@@ -37,7 +47,7 @@ func (e *Engine) appendOp(ctx context.Context, kind string, args OpArgs) error {
 	if err != nil {
 		return err
 	}
-	_, err = e.s.DB.ExecContext(ctx, `INSERT INTO most_merge_op (op_id, ts, kind, args) VALUES (?, ?, ?, ?)`, newOpID(), ts, kind, string(raw))
+	_, err = db.ExecContext(ctx, `INSERT INTO most_merge_op (op_id, ts, kind, args) VALUES (?, ?, ?, ?)`, newOpID(), ts, kind, string(raw))
 	return err
 }
 

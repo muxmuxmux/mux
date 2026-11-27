@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"most/core/localmx"
+
 	"github.com/rs/zerolog"
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/bridgev2"
@@ -392,7 +394,57 @@ func (c *MatrixClient) GetChatInfo(ctx context.Context, portal *bridgev2.Portal)
 	c.membersMu.Lock()
 	c.members[roomID] = true
 	c.membersMu.Unlock()
-	return c.chatInfo(roomID, state, portal.MXID == ""), nil
+	info := c.chatInfo(roomID, state, portal.MXID == "")
+	if info.Type != nil && *info.Type == database.RoomTypeDefault {
+		c.saveGroupRosterProof(ctx, roomID, completeMatrixPeers(state[event.StateMember], c.ownID()))
+	}
+	return info, nil
+}
+
+func (c *MatrixClient) saveGroupRosterProof(ctx context.Context, roomID id.RoomID, peers []string) {
+	local, ok := c.login.Bridge.Matrix.(*localmx.Connector)
+	if ok {
+		if err := local.SetGroupRosterProof(ctx, "matrix", c.portalKey(roomID), peers); err != nil {
+			c.log.Err(err).Msg("Could not store Matrix group roster evidence")
+		}
+	}
+}
+
+func completeMatrixPeers(members map[string]*event.Event, owner id.UserID) []string {
+	if owner == "" || len(members) > localmx.GroupRosterProofLimit+1 {
+		return nil
+	}
+	var peers []string
+	joined := false
+	for key, evt := range members {
+		if evt == nil {
+			return nil
+		}
+		parse(evt)
+		member, ok := evt.Content.Parsed.(*event.MemberEventContent)
+		if !ok || member == nil {
+			return nil
+		}
+		userID := id.UserID(key)
+		if _, _, err := userID.Parse(); err != nil {
+			return nil
+		}
+		switch member.Membership {
+		case event.MembershipJoin:
+			if userID == owner {
+				joined = true
+			} else {
+				peers = append(peers, string(userID))
+			}
+		case event.MembershipInvite, event.MembershipLeave, event.MembershipBan, event.MembershipKnock:
+		default:
+			return nil
+		}
+	}
+	if !joined {
+		return nil
+	}
+	return peers
 }
 
 // chatInfo builds a portal's info from the room's full state; isNew marks a portal being created,

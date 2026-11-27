@@ -25,9 +25,9 @@ func TestGroupMatchesUseExactJoinedRoomAndScopedAccount(t *testing.T) {
 	)`); err != nil {
 		t.Fatal(err)
 	}
-	const workAccount, hiddenAccount = "googlechat:111", "googlechat:222"
+	const workAccount, hiddenAccount = "matrix:@alex:example.com", "matrix:@owner:example.com"
 	for _, account := range []string{workAccount, hiddenAccount} {
-		if err := c.Store.UpsertAccount(ctx, &store.Account{ID: account, Network: "googlechat", Kind: "chat"}); err != nil {
+		if err := c.Store.UpsertAccount(ctx, &store.Account{ID: account, Network: "matrix", Kind: "chat"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -40,8 +40,8 @@ func TestGroupMatchesUseExactJoinedRoomAndScopedAccount(t *testing.T) {
 	}
 	addIdentity := func(native string, person int64) id.UserID {
 		t.Helper()
-		mxid := localmx.GhostMXID("googlechat", networkid.UserID(native))
-		identity, _, err := c.Store.EnsureIdentity(ctx, "googlechat", native, mxid.String())
+		mxid := localmx.GhostMXID("matrix", networkid.UserID(native))
+		identity, _, err := c.Store.EnsureIdentity(ctx, "matrix", native, mxid.String())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,11 +69,11 @@ func TestGroupMatchesUseExactJoinedRoomAndScopedAccount(t *testing.T) {
 		}
 		return person, addIdentity(native, person)
 	}
-	_, _ = addPerson("222", "Other Example", true)
-	_, _ = addPerson("111", "Alex Example", true)
-	alice, aliceSeat := addPerson("10001", "Alice Example", false)
-	bob, bobSeat := addPerson("10002", "Bob Example", false)
-	_, charlieSeat := addPerson("10003", "Charlie Example", false)
+	_, _ = addPerson("@owner:example.com", "Other Example", true)
+	_, _ = addPerson("@alex:example.com", "Alex Example", true)
+	alice, aliceSeat := addPerson("@alice:example.com", "Alice Example", false)
+	bob, bobSeat := addPerson("@bob:example.com", "Bob Example", false)
+	_, charlieSeat := addPerson("@charlie:example.com", "Charlie Example", false)
 	put := func(room string, seat id.UserID, membership event.Membership) {
 		t.Helper()
 		raw, err := json.Marshal(event.MemberEventContent{Membership: membership})
@@ -88,13 +88,15 @@ func TestGroupMatchesUseExactJoinedRoomAndScopedAccount(t *testing.T) {
 	}
 	makeRoom := func(portal, account string, blocked, request bool, owner event.Membership, seats ...id.UserID) (int64, string) {
 		t.Helper()
-		native := localmx.RoomIDFor("googlechat", networkid.PortalKey{ID: networkid.PortalID(portal)}).String()
+		portal = "!" + strings.TrimPrefix(portal, "space:") + ":example.com"
+		key := networkid.PortalKey{ID: networkid.PortalID(portal), Receiver: networkid.UserLoginID(strings.TrimPrefix(account, "matrix:"))}
+		native := localmx.RoomIDFor("matrix", key).String()
 		conv, _, err := c.Store.EnsureConversation(ctx, native, account, "group")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = c.Store.DB.ExecContext(ctx, `INSERT INTO portal VALUES ('googlechat', ?, '', ?, '', '', ?, ?, '{}')`,
-			portal, native, blocked, request); err != nil {
+		if _, err = c.Store.DB.ExecContext(ctx, `INSERT INTO portal VALUES ('matrix', ?, ?, ?, '', '', ?, ?, '{}')`,
+			portal, key.Receiver, native, blocked, request); err != nil {
 			t.Fatal(err)
 		}
 		if err = c.Store.SetConversationTitle(ctx, conv, "Same label"); err != nil {
@@ -103,8 +105,15 @@ func TestGroupMatchesUseExactJoinedRoomAndScopedAccount(t *testing.T) {
 		if owner != "" {
 			put(native, localmx.OwnerMXID, owner)
 		}
+		var peers []string
 		for _, seat := range seats {
 			put(native, seat, event.MembershipJoin)
+			peer, _ := localmx.ParseGhostMXID("matrix", seat)
+			peers = append(peers, string(peer))
+		}
+		local := &localmx.Connector{Store: c.Store}
+		if err := local.SetGroupRosterProof(ctx, "matrix", key, peers); err != nil {
+			t.Fatal(err)
 		}
 		return conv, native
 	}
@@ -122,7 +131,7 @@ func TestGroupMatchesUseExactJoinedRoomAndScopedAccount(t *testing.T) {
 	_, _ = makeRoom("space:partial", workAccount, false, false, "", aliceSeat, bobSeat)
 	_, _ = makeRoom("space:unknown", workAccount, false, false, event.MembershipJoin, aliceSeat, bobSeat, "@ghost:most.local")
 	_, _ = makeRoom("space:extra", workAccount, false, false, event.MembershipJoin, aliceSeat, bobSeat, charlieSeat)
-	otherBob := addIdentity("10022", bob)
+	otherBob := addIdentity("@bob-alt:example.com", bob)
 	_, _ = makeRoom("space:ambiguous", workAccount, false, false, event.MembershipJoin, aliceSeat, bobSeat, otherBob)
 	input := groupSelection{PersonIDs: []int64{bob, alice}, ProfileID: work.ID}
 	var got groupCreationOptions

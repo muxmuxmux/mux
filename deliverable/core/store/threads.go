@@ -584,6 +584,31 @@ func (s *Store) GroupConversations(ctx context.Context, id int64) ([]*Conversati
 	return convs, lastSent, rows.Err()
 }
 
+// GroupSuggestionRooms returns every native group room, including hidden leaves of linked groups.
+// Callers can require the entire linked group to be visible before proposing a merge.
+func (s *Store) GroupSuggestionRooms(ctx context.Context) ([]*Conversation, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT c.id, c.account_id, COALESCE(a.network, ''), c.native_id, c.title, c.avatar,
+			c.last_activity_ts, c.archived, c.thread_group_id,
+			EXISTS(SELECT 1 FROM most_request_chat r WHERE r.conversation_id = c.id)
+		FROM most_conversation c LEFT JOIN most_account a ON a.id = c.account_id
+		WHERE c.kind = 'group' AND c.thread_kind = 'group' ORDER BY c.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Conversation
+	for rows.Next() {
+		c := &Conversation{Kind: "group", ThreadKind: "group"}
+		if err := rows.Scan(&c.ID, &c.AccountID, &c.Network, &c.NativeID, &c.Title, &c.Avatar,
+			&c.LastActivityTS, &c.Archived, &c.ThreadGroupID, &c.Request); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // GroupTimeline returns a page of a group thread's timeline, oldest first, narrowed by q: the items
 // of all its member conversations, interleaved by time (views.md).
 func (s *Store) GroupTimeline(ctx context.Context, id int64, q TimelineQuery) ([]*TimelineEntry, error) {

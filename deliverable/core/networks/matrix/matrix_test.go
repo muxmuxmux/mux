@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -545,5 +546,29 @@ func TestSSOLogin(t *testing.T) {
 	// No secure backup on this account: the login completes at once.
 	if done.Type != bridgev2.LoginStepTypeComplete || done.CompleteParams.UserLogin.ID != LoginID(me) {
 		t.Fatalf("last step = %+v", done)
+	}
+}
+
+func TestMatrixFullRoomStateProofUsesOnlyJoinedPeers(t *testing.T) {
+	const owner, bob, charlie = "@owner:example.com", "@bob:example.com", "@charlie:example.com"
+	makeMember := func(membership event.Membership) *event.Event {
+		return &event.Event{Type: event.StateMember, Content: event.Content{Parsed: &event.MemberEventContent{
+			Membership: membership,
+		}}}
+	}
+	state := map[string]*event.Event{
+		owner: makeMember(event.MembershipJoin), bob: makeMember(event.MembershipJoin), charlie: makeMember(event.MembershipInvite),
+	}
+	if got := completeMatrixPeers(state, owner); !slices.Equal(got, []string{bob}) {
+		t.Fatalf("non-joined or self seat counted: %v", got)
+	}
+	state[owner] = makeMember(event.MembershipLeave)
+	if got := completeMatrixPeers(state, owner); len(got) != 0 {
+		t.Fatal("accepted proof without a joined owner")
+	}
+	state[owner] = makeMember(event.MembershipJoin)
+	state[charlie] = makeMember("unrecognized")
+	if got := completeMatrixPeers(state, owner); len(got) != 0 {
+		t.Fatal("accepted unreadable membership")
 	}
 }

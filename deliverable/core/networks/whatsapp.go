@@ -7,6 +7,8 @@ import (
 	"errors"
 	"time"
 
+	"most/core/localmx"
+
 	whatsapp "go.mau.fi/mautrix-whatsapp/pkg/connector"
 	"go.mau.fi/mautrix-whatsapp/pkg/waid"
 	"go.mau.fi/whatsmeow/types"
@@ -73,6 +75,15 @@ func (wa *waConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLo
 			}
 			e := CallEvent{Network: "whatsapp", Login: login}
 			switch v := evt.(type) {
+			case *events.JoinedGroup:
+				saveWhatsAppRoster(login, v.JID, whatsAppJoinedPeers(wc, &v.GroupInfo))
+				return
+			case *events.GroupInfo:
+				if v.Delete != nil || v.Link != nil || v.Unlink != nil || v.Suspended ||
+					v.ParticipantVersionID != "" || len(v.Join) != 0 || len(v.Leave) != 0 {
+					saveWhatsAppRoster(login, v.JID, nil)
+				}
+				return
 			case *events.UserAbout:
 				if about, ok := whatsAppProfileAbout(v); ok && wa.profileAbout != nil {
 					about.Login = login
@@ -98,6 +109,58 @@ func (wa *waConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserLo
 		})
 	}
 	return nil
+}
+
+func saveWhatsAppRoster(login *bridgev2.UserLogin, jid types.JID, peers []string) {
+	local, ok := login.Bridge.Matrix.(*localmx.Connector)
+	if !ok || !login.Bridge.Config.SplitPortals || jid.Server != types.GroupServer || jid.User == "" {
+		return
+	}
+	key := networkid.PortalKey{ID: waid.MakePortalID(jid), Receiver: login.ID}
+	if err := local.SetGroupRosterProof(context.Background(), "whatsapp", key, peers); err != nil {
+		login.Log.Err(err).Msg("Could not store WhatsApp group roster evidence")
+	}
+}
+
+func whatsAppJoinedPeers(wc *whatsapp.WhatsAppClient, info *types.GroupInfo) []string {
+	return whatsAppSnapshotPeers(info, wc.IsOwnJID, func(lid types.JID) types.JID {
+		pn, _ := wc.GetStore().LIDs.GetPNForLID(context.Background(), lid)
+		return pn
+	})
+}
+
+func whatsAppSnapshotPeers(info *types.GroupInfo, own func(types.JID) bool, alt func(types.JID) types.JID) []string {
+	if info.IsParent || info.IsIncognito || !info.LinkedParentJID.IsEmpty() || info.IsDefaultSubGroup || info.Suspended ||
+		info.ParticipantCount != len(info.Participants) || len(info.Participants) < 3 ||
+		len(info.Participants) > localmx.GroupRosterProofLimit+1 {
+		return nil
+	}
+	var peers []string
+	var self int
+	for _, seat := range info.Participants {
+		jid := seat.JID.ToNonAD()
+		if own(jid) {
+			self++
+			continue
+		}
+		if jid.User == "" || jid.Server != types.DefaultUserServer && jid.Server != types.HiddenUserServer {
+			return nil
+		}
+		if jid.Server == types.HiddenUserServer {
+			addr := seat.PhoneNumber.ToNonAD()
+			if addr.IsEmpty() {
+				addr = alt(jid).ToNonAD()
+			}
+			if addr.User != "" && addr.Server == types.DefaultUserServer {
+				jid = addr
+			}
+		}
+		peers = append(peers, string(waid.MakeUserID(jid)))
+	}
+	if self != 1 {
+		return nil
+	}
+	return peers
 }
 
 func whatsAppProfileAbout(v *events.UserAbout) (ProfileAboutEvent, bool) {

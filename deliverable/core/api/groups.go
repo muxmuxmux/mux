@@ -41,6 +41,8 @@ type GroupSuggestionView struct {
 	ID            string                `json:"id"`
 	Reason        string                `json:"reason"`
 	Conversations []*store.Conversation `json:"conversations"`
+	ExactRoster   bool                  `json:"exact_roster,omitempty"`
+	MemberCount   int                   `json:"member_count,omitempty"`
 }
 
 func (c *Core) groupDetail(convID int64) (*GroupDetail, error) {
@@ -150,38 +152,14 @@ func (c *Core) groupDetail(convID int64) (*GroupDetail, error) {
 	return d, nil
 }
 
-func (c *Core) groupSuggestionViews() ([]*GroupSuggestionView, error) {
-	out := []*GroupSuggestionView{}
-	for _, s := range c.people.GroupSuggestions() {
-		a, err := c.Store.GetConversation(c.ctx, s.ConversationIDs[0])
-		if err != nil {
-			return nil, err
-		}
-		b, err := c.Store.GetConversation(c.ctx, s.ConversationIDs[1])
-		if err != nil {
-			return nil, err
-		}
-		if a == nil || b == nil {
-			continue
-		}
-		out = append(out, &GroupSuggestionView{ID: s.ID, Reason: s.Reason, Conversations: []*store.Conversation{a, b}})
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		li := max(out[i].Conversations[0].LastActivityTS, out[i].Conversations[1].LastActivityTS)
-		lj := max(out[j].Conversations[0].LastActivityTS, out[j].Conversations[1].LastActivityTS)
-		return li > lj
-	})
-	return out, nil
-}
-
 // handleGroups answers the merged-group methods; ok is false for any other.
 func (c *Core) handleGroups(method string, params json.RawMessage) (result any, ok bool, err error) {
 	ok = true
 	type groupParams struct {
-		ConversationID  int64   `json:"conversation_id"`
-		ConversationIDs []int64 `json:"conversation_ids"`
-		SuggestionID    string  `json:"suggestion_id"`
-		Name            *string `json:"name"`
+		ConversationID int64 `json:"conversation_id"`
+		groupSuggestionReview
+		SuggestionID string  `json:"suggestion_id"`
+		Name         *string `json:"name"`
 		// group.set_photo: a conversation's picture by native ID, or the app's cropped image file.
 		Conversation string `json:"conversation"`
 		Path         string `json:"path"`
@@ -235,33 +213,46 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 		entries, err := c.Store.GroupTimeline(c.ctx, p.ConversationID, p.TimelineQuery)
 		return entries, ok, err
 	case "groups.suggestions":
-		res, err := c.groupSuggestionViews()
-		return res, ok, err
-	case "groups.merge", "groups.accept":
-		var anchor int64
-		var change *people.Change
-		if method == "groups.accept" {
-			anchor, change, err = c.people.AcceptGroupSuggestion(c.ctx, p.SuggestionID)
-		} else {
-			anchor, change, err = c.people.MergeGroups(c.ctx, p.ConversationIDs)
+		snapshot, err := c.groupSuggestionSnapshot(p.ProfileID, c.discoveryHidden(c.ctx))
+		if err != nil {
+			return nil, ok, err
 		}
+		return snapshot.views, ok, nil
+	case "groups.merge":
+		anchor, change, err := c.people.MergeGroups(c.ctx, p.ConversationIDs)
 		if err != nil {
 			return nil, ok, err
 		}
 		c.publishPeopleChange(change)
 		return map[string]any{"conversation_id": anchor}, ok, nil
-	case "groups.split", "groups.dismiss":
-		var change *people.Change
-		if method == "groups.split" {
-			change, err = c.people.SplitGroup(c.ctx, p.ConversationID)
-		} else {
-			change, err = c.people.DismissGroupSuggestion(c.ctx, p.SuggestionID)
+	case "groups.merge_suggestions", "groups.accept":
+		review := p.groupSuggestionReview
+		single := ""
+		if method == "groups.accept" {
+			if p.SuggestionID == "" {
+				return nil, ok, errGroupSuggestionChanged
+			}
+			single = p.SuggestionID
+			review = groupSuggestionReview{ProfileID: p.ProfileID}
 		}
+		anchor, err := c.reviewGroupSuggestions(review, single, false)
+		if err != nil {
+			return nil, ok, err
+		}
+		return map[string]any{"conversation_id": anchor}, ok, nil
+	case "groups.split":
+		change, err := c.people.SplitGroup(c.ctx, p.ConversationID)
 		if err != nil {
 			return nil, ok, err
 		}
 		c.publishPeopleChange(change)
 		return nil, ok, nil
+	case "groups.dismiss":
+		if p.SuggestionID == "" {
+			return nil, ok, errGroupSuggestionChanged
+		}
+		_, err := c.reviewGroupSuggestions(groupSuggestionReview{ProfileID: p.ProfileID}, p.SuggestionID, true)
+		return nil, ok, err
 	}
 	return nil, false, nil
 }
