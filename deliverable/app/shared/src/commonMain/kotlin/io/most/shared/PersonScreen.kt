@@ -545,7 +545,14 @@ fun PersonScreen(
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
                 ReplyComposer(p, target, sending, onPick = { next ->
                     val url = (next as? ReplyTarget.New)?.option?.openUrl.orEmpty()
-                    if (url.isNotBlank()) openSms(url) else reply = next
+                    if (url.isNotBlank()) openSms(url) else {
+                        val nextEmail = (next as? ReplyTarget.Email)?.option
+                        if (newEmailTo?.address != nextEmail?.address || newEmailTo?.defaultAccountId != nextEmail?.defaultAccountId) {
+                            standaloneReady = false
+                            standaloneId = ""
+                        }
+                        reply = next
+                    }
                 }, draft = draft, onDraft = { draft = it },
                     extraEntries = if (target is ReplyTarget.Existing && target.network !in EmailNetworks &&
                         multiAvailable && !sending && emailReply == null && timeline.replyingTo == null &&

@@ -208,7 +208,14 @@ func (c *Core) openAddressRoute(ctx context.Context, route DirectAddressRoute) (
 	for _, login := range logins {
 		if localmx.AccountID(route.Network, login.ID) == route.AccountID {
 			if _, ok := login.Client.(bridgev2.IdentifierResolvingNetworkAPI); ok && h.br.Network.GetCapabilities().Provisioning.ResolveIdentifier.CreateDM {
-				return c.openDMContext(ctx, route.Network, login, route.Address)
+				conv, err := c.openDMContext(ctx, route.Network, login, route.Address)
+				if err != nil {
+					return nil, err
+				}
+				if conv == nil || conv.Network != route.Network || conv.AccountID != route.AccountID || conv.Kind != "dm" || conv.Request {
+					return nil, errors.New("the network did not return a chat on the selected account")
+				}
+				return conv, nil
 			}
 			break
 		}
