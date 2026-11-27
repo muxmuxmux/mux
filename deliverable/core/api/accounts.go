@@ -191,6 +191,11 @@ func (c *Core) removeAccount(id string) error {
 	} else if acc == nil {
 		return errors.New("no such account")
 	}
+	if acc.Network == store.CalendarFeedNetwork {
+		c.calendarSubscriptionMu.Lock()
+		defer c.calendarSubscriptionMu.Unlock()
+		return c.removeCalendarSubscription(id)
+	}
 	log := c.log.With().Str("network", acc.Network).Str("account", id).Logger()
 	switch {
 	case acc.BridgeID != "":

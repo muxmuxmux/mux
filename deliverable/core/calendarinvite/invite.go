@@ -181,8 +181,8 @@ func cutUnquoted(s string, delimiter rune) (string, string, bool) {
 
 var unescape = strings.NewReplacer(`\n`, "\n", `\N`, "\n", `\,`, ",", `\;`, ";", `\\`, `\`)
 
-func Parse(raw []byte) []Event {
-	if len(raw) > 1<<20 || !utf8.Valid(raw) || strings.ContainsRune(string(raw), 0) {
+func unfold(raw []byte, max int) []string {
+	if len(raw) > max || !utf8.Valid(raw) || strings.ContainsRune(string(raw), 0) {
 		return nil
 	}
 	lines := []string{}
@@ -196,6 +196,11 @@ func Parse(raw []byte) []Event {
 			lines = append(lines, line)
 		}
 	}
+	return lines
+}
+
+func Parse(raw []byte) []Event {
+	lines := unfold(raw, 1<<20)
 	var out []Event
 	var stack []string
 	var e *Event

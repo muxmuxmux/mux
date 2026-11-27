@@ -213,6 +213,15 @@ func (s *Store) DeleteAccountData(ctx context.Context, accountID string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if strings.HasPrefix(accountID, CalendarFeedNetwork+":") {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM most_profile_member WHERE member_key = ?`, "acct:"+accountID); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `DELETE FROM most_pref
+			WHERE scope LIKE 'calendar.workspace/%' AND key = ?`, "show/"+accountID); err != nil {
+			return err
+		}
+	}
 	for _, q := range []string{
 		`DELETE FROM most_pref WHERE scope = 'unread_from' AND key IN
 			(SELECT CAST(id AS TEXT) FROM most_conversation WHERE account_id = ?)`,
