@@ -1,9 +1,11 @@
 package io.most.shared
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -48,7 +50,8 @@ data class Album(val items: List<Item>, val notice: Item? = null) {
     val first: Item get() = items.first()
     val hasVideo: Boolean get() = items.any { it.isVideo() }
     /** The caption of the album: its first or last item's. */
-    val caption: String get() = first.caption().ifBlank { items.last().caption() }
+    val caption: String get() = captionItem.caption()
+    internal val captionItem: Item get() = if (first.caption().isNotBlank()) first else items.last()
 }
 
 /** Which messages belong to an album. Only the album's first item is drawn; the others are hidden. */
@@ -116,11 +119,18 @@ object AlbumState {
 }
 
 /** The album's bubble content: a stack of up to three turned pictures with "+N" and a video mark. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun AlbumStack(api: Api, album: Album) {
+fun AlbumStack(api: Api, album: Album, onLongClick: () -> Unit) {
     val shown = album.items.take(3)
     val turns = listOf(-6f, 5f, 0f).takeLast(shown.size)
-    Box(Modifier.fillMaxWidth().height(230.dp).padding(14.dp).clickable { AlbumState.open = album }, contentAlignment = Alignment.Center) {
+    Box(
+        Modifier.fillMaxWidth().height(230.dp).padding(14.dp).combinedClickable(
+            onClickLabel = "Open album", onClick = { AlbumState.open = album },
+            onLongClickLabel = "Message actions", onLongClick = onLongClick,
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
         shown.reversed().forEachIndexed { i, item ->
             val thumb by produceState<ImageBitmap?>(null, item.blobRef) {
                 value = api.mediaPath("mxc://most.local/${item.blobRef}")?.let { if (item.isVideo()) loadVideoFrame(it, 480) else loadImageFile(it, 480) }

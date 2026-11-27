@@ -76,6 +76,8 @@ data class CalendarOccurrence(
 data class CalendarOccurrenceDetails(
     val attendees: List<EventPerson> = emptyList(),
     val reminders: List<Int> = emptyList(),
+    val organizer: EventPerson? = null,
+    val selfStatus: String? = null,
 )
 
 @Serializable

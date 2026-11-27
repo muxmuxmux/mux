@@ -195,10 +195,10 @@ func (g *Graph) linkGitHub(ctx context.Context, n *network, link func(x, y int64
 		}
 	}
 	// Threads the user holds: everyone who wrote in the same issue or pull request.
-	return g.scanMembers(ctx, `SELECT it.conversation_id, c.title, pi.person_id FROM most_item it
+	return g.scanMembers(ctx, `SELECT it.conversation_id, c.title, pi.person_id, c.id FROM most_item it
 		JOIN most_conversation c ON c.id = it.conversation_id
 		JOIN most_item_identity ii ON ii.item_id = it.id JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
-		WHERE it.kind = 'github' AND ii.role = 'from' ORDER BY 1`, nil, func(title string, members []int64) {
+		WHERE it.kind = 'github' AND ii.role = 'from' ORDER BY 1`, nil, func(_ int64, title string, members []int64) {
 		if len(members) < 2 || len(members) > maxGHWriters {
 			return
 		}

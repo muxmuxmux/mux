@@ -129,8 +129,9 @@ func (n *network) splitSelf(members []int64) (bool, []int64) {
 }
 
 type groupInfo struct {
-	title   string
-	members []int64
+	conversationID int64
+	title          string
+	members        []int64
 }
 
 var (
@@ -205,11 +206,11 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 		e.add(kind, w, max, ev)
 	}
 	// Group chats the user has not archived, at most 50 members; a merged group counts once.
-	if err = g.scanMembers(ctx, `SELECT COALESCE(c.thread_group_id, c.id), c.title, pi.person_id
+	if err = g.scanMembers(ctx, `SELECT COALESCE(c.thread_group_id, c.id), c.title, pi.person_id, c.id
 		FROM most_conversation c JOIN most_conversation_identity ci ON ci.conversation_id = c.id
 		JOIN most_person_identity pi ON pi.identity_id = ci.identity_id
 		WHERE c.kind = 'group' AND NOT EXISTS (SELECT 1 FROM most_archive a WHERE a.thread_key = 'conv:' || c.native_id AND a.archived = 1)
-		ORDER BY 1`, nil, func(title string, members []int64) {
+		ORDER BY 1, c.id, pi.person_id`, nil, func(conversationID int64, title string, members []int64) {
 		if len(members)+1 > maxGroupSize {
 			return
 		}
@@ -222,7 +223,7 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 		if len(members) < 2 {
 			return
 		}
-		n.groups = append(n.groups, groupInfo{title: title, members: members})
+		n.groups = append(n.groups, groupInfo{conversationID: conversationID, title: title, members: members})
 		for i := range members {
 			for j := i + 1; j < len(members); j++ {
 				link(members[i], members[j], EdgeGroup, w, 99, title)
@@ -233,10 +234,10 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 	}
 	since := now.AddDate(-historyYears, 0, 0).UnixMilli()
 	// Emails addressed to people together, and introductions.
-	if err = g.scanMembers(ctx, `SELECT it.id, it.summary, pi.person_id FROM most_item it
+	if err = g.scanMembers(ctx, `SELECT it.id, it.summary, pi.person_id, it.id FROM most_item it
 		JOIN most_item_identity ii ON ii.item_id = it.id JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
 		WHERE it.kind = 'email' AND it.relation_type = '' AND ii.role IN ('from', 'to', 'cc') AND it.ts >= ?
-		ORDER BY 1`, []any{since}, func(subject string, members []int64) {
+		ORDER BY 1`, []any{since}, func(_ int64, subject string, members []int64) {
 		if len(members) < 2 || len(members) > maxEmailPeople {
 			return
 		}
@@ -259,10 +260,10 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 		return nil, err
 	}
 	// Meetings: the same phone calendar event.
-	if err = g.scanMembers(ctx, `SELECT it.id, it.summary, pi.person_id FROM most_item it
+	if err = g.scanMembers(ctx, `SELECT it.id, it.summary, pi.person_id, it.id FROM most_item it
 		JOIN most_item_identity ii ON ii.item_id = it.id JOIN most_person_identity pi ON pi.identity_id = ii.identity_id
 		WHERE it.kind = 'event' AND it.relation_type = '' AND ii.role IN ('host', 'attendee') AND it.ts >= ?
-		ORDER BY 1`, []any{since}, func(title string, members []int64) {
+		ORDER BY 1`, []any{since}, func(_ int64, title string, members []int64) {
 		if len(members) > maxEmailPeople {
 			return
 		}
@@ -344,32 +345,32 @@ func (g *Graph) networkOf(ctx context.Context) (*network, error) {
 	return n, nil
 }
 
-// scanMembers reads (key, title, person) rows ordered by key and calls f once per key with the
-// distinct persons.
-func (g *Graph) scanMembers(ctx context.Context, q string, args []any, f func(title string, members []int64)) error {
+// scanMembers reads (key, title, person, source ID) rows ordered by key and calls f once per key
+// with the first row's title and source ID, and the distinct persons.
+func (g *Graph) scanMembers(ctx context.Context, q string, args []any, f func(sourceID int64, title string, members []int64)) error {
 	rows, err := g.main.QueryContext(ctx, q, args...)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	var cur int64 = -1
+	var cur, sourceID int64 = -1, 0
 	var title string
 	var members []int64
 	seen := map[int64]bool{}
 	flush := func() {
 		if cur >= 0 {
-			f(title, members)
+			f(sourceID, title, members)
 		}
 	}
 	for rows.Next() {
-		var key, pid int64
+		var key, pid, source int64
 		var t string
-		if err = rows.Scan(&key, &t, &pid); err != nil {
+		if err = rows.Scan(&key, &t, &pid, &source); err != nil {
 			return err
 		}
 		if key != cur {
 			flush()
-			cur, title, members, seen = key, t, nil, map[int64]bool{}
+			cur, sourceID, title, members, seen = key, source, t, nil, map[int64]bool{}
 		}
 		if !seen[pid] {
 			seen[pid] = true
@@ -575,7 +576,7 @@ func (g *Graph) Circles(ctx context.Context) (*CirclesResult, error) {
 		for _, m := range members {
 			in[m] = true
 		}
-		name := circleName(n, members, hs)
+		name, _ := circleName(n, members, hs)
 		names[l] = name
 		c := Circle{Key: fmt.Sprintf("circle:%s", n.persons[l].anchor()), Name: name}
 		for _, m := range members {
@@ -777,11 +778,26 @@ type NetworkLink struct {
 	Weight float64 `json:"weight"`
 }
 
+// CircleNameSource identifies the source selected by the naming algorithm.
+type CircleNameSource struct {
+	Kind           string `json:"kind"`
+	ConversationID int64  `json:"conversation_id,omitempty"`
+	PersonID       int64  `json:"person_id,omitempty"`
+}
+
+// CircleGroupRoute is the live destination and its eligible profiles, added by the API.
+type CircleGroupRoute struct {
+	Merged   bool     `json:"merged"`
+	Profiles []string `json:"profiles"`
+}
+
 // NetworkCircle is one circle on the page, for its legend and filter.
 type NetworkCircle struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	Count int    `json:"count"`
+	ID         int64             `json:"id"`
+	Name       string            `json:"name"`
+	Count      int               `json:"count"`
+	NameSource *CircleNameSource `json:"name_source,omitempty"`
+	GroupRoute *CircleGroupRoute `json:"group_route,omitempty"`
 }
 
 // NetworkResult is everyone with at least one link, their circle, and the links between them.
@@ -938,11 +954,11 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 		byCircle[label[id]] = append(byCircle[label[id]], id)
 	}
 	for l, members := range byCircle {
-		name := "No links"
+		circle := NetworkCircle{ID: l, Name: "No links", Count: len(members)}
 		if l != UnlinkedCircle {
-			name = circleName(n, members, hs)
+			circle.Name, circle.NameSource = circleName(n, members, hs)
 		}
-		res.Circles = append(res.Circles, NetworkCircle{ID: l, Name: name, Count: len(members)})
+		res.Circles = append(res.Circles, circle)
 	}
 	sort.Slice(res.Circles, func(i, j int) bool {
 		if res.Circles[i].Count != res.Circles[j].Count {
@@ -973,12 +989,13 @@ func (g *Graph) NetworkWith(ctx context.Context, limit int, unlinked bool) (*Net
 
 // circleName names a circle after the group chat that links the most of its members, else their
 // most common employer, else their most common city, else its first member (graph.md "Circles").
-func circleName(n *network, members []int64, hs []home) string {
+func circleName(n *network, members []int64, hs []home) (string, *CircleNameSource) {
 	in := map[int64]bool{}
 	for _, m := range members {
 		in[m] = true
 	}
 	name := ""
+	var source *CircleNameSource
 	bestN := 1
 	for _, gr := range n.groups {
 		c := 0
@@ -989,6 +1006,7 @@ func circleName(n *network, members []int64, hs []home) string {
 		}
 		if c > bestN && gr.title != "" {
 			name, bestN = gr.title, c
+			source = &CircleNameSource{Kind: "group", ConversationID: gr.conversationID}
 		}
 	}
 	if name == "" {
@@ -1002,6 +1020,7 @@ func circleName(n *network, members []int64, hs []home) string {
 			}
 			if c > bestN || (c == bestN && c > 1 && org < name) {
 				name, bestN = org, c
+				source = &CircleNameSource{Kind: "employer"}
 			}
 		}
 	}
@@ -1016,11 +1035,13 @@ func circleName(n *network, members []int64, hs []home) string {
 		for city, c := range count {
 			if c > bestN || (c == bestN && c > 1 && city < name) {
 				name, bestN = city, c
+				source = &CircleNameSource{Kind: "city"}
 			}
 		}
 	}
 	if name == "" && len(members) > 0 && n.persons[members[0]] != nil {
 		name = firstName(n.persons[members[0]].Name) + "'s circle"
+		source = &CircleNameSource{Kind: "person", PersonID: members[0]}
 	}
-	return name
+	return name, source
 }

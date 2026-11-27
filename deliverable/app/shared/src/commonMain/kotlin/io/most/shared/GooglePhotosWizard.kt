@@ -75,6 +75,7 @@ fun GPhotosWizard(api: Api, onDismiss: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val media by GPhotosHook.mediaAccess.collectAsState()
+    val library by GPhotosHook.libraryAccess.collectAsState()
     val location by GPhotosHook.locationAccess.collectAsState()
     val notifications by GPhotosHook.notificationsAccess.collectAsState()
     var asked by remember { mutableStateOf(false) }
@@ -97,6 +98,9 @@ fun GPhotosWizard(api: Api, onDismiss: () -> Unit) {
                         Text(p.why, style = MaterialTheme.typography.bodyMedium)
                         if (asked && !p.granted) Text(p.skipped, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (media && library.videos != MediaScope.Full && GPhotosHook.requestVideoAccess != null) {
+                        TextButton(onClick = { GPhotosHook.requestVideoAccess?.invoke() }) { Text("Allow full video access") }
                     }
                     Text("Skipping any of them is fine.", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))

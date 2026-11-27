@@ -171,7 +171,10 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
             AppNavigation.consumed(r)
         }
     }
-    MostTheme { androidx.compose.runtime.CompositionLocalProvider(LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph) {
+    MostTheme { androidx.compose.runtime.CompositionLocalProvider(
+        LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph,
+        LocalCalendarOpenProfile provides { id -> push(Screen.Profile(id)) },
+    ) {
         Surface {
             LinkSheetHost(api) // every link's tap and long-press (links.md)
             // Each stack entry gets its own state, so two person views in a row never share a filter.
@@ -319,7 +322,9 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onMerged = { openPerson(it) })
                 is Screen.GraphNetwork -> androidx.compose.runtime.key(api, profiles.active) {
                     GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) },
-                        focusPerson = s.focusPerson, profile = profiles.active)
+                        onOpenNameGroup = { id, title, merged ->
+                            push(if (merged) Screen.Group(id) else Screen.Channel(id, title))
+                        }, focusPerson = s.focusPerson, profile = profiles.active, profileScope = profiles.scopeId)
                 }
                 is Screen.GPhotosTimeline -> GPhotosTimelineScreen(api, s.personId, s.name, onBack = { pop() },
                     onOpenProfile = { push(Screen.Profile(it)) })

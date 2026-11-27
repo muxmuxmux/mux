@@ -47,12 +47,12 @@ class MainActivity : ComponentActivity() {
     private val gphotosFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> GooglePhotos.onFolderPicked(this, uri) }
     private val gphotosFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> GooglePhotos.onFilePicked(this, uri) }
     private val gphotosMedia = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (GooglePhotos.mediaGranted(this)) {
-            // Access just granted: watch for new photos, index the phone's photos, match Google Photos.
-            GooglePhotos.watchMedia(this)
-            GooglePhotos.indexNow(this)
-            GooglePhotos.matchPhotos(this)
-        } else io.most.shared.CallHistoryHook.openAppSettings?.invoke()
+        GooglePhotos.refreshMediaAccess(this, rescan = true)
+        if (!GooglePhotos.mediaGranted(this)) io.most.shared.CallHistoryHook.openAppSettings?.invoke()
+    }
+    private var askedForVideoAccess = false
+    private val gphotosVideos = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        GooglePhotos.refreshMediaAccess(this, rescan = true)
     }
     // Where photos were taken (google-photos.md "The phone's own photos"), asked only after a tap.
     private val photoLocation = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -75,14 +75,9 @@ class MainActivity : ComponentActivity() {
         askSetupNotifications()
     }
     private val setupMedia = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        GooglePhotos.refreshMediaAccess(this, rescan = true)
         val granted = GooglePhotos.mediaGranted(this)
-        io.most.shared.GPhotosHook.mediaAccess.value = granted
         io.most.shared.GPhotosHook.locationAccess.value = GooglePhotos.locationGranted(this)
-        if (granted) {
-            GooglePhotos.watchMedia(this)
-            GooglePhotos.indexNow(this)
-            GooglePhotos.matchPhotos(this)
-        }
         if (granted && !GooglePhotos.locationGranted(this)) setupLocation.launch(android.Manifest.permission.ACCESS_MEDIA_LOCATION)
         else askSetupNotifications()
     }
@@ -156,6 +151,15 @@ class MainActivity : ComponentActivity() {
             io.most.shared.GPhotosHook.matchPhotos = {
                 if (GooglePhotos.mediaGranted(this)) GooglePhotos.matchPhotos(this)
                 else gphotosMedia.launch(GooglePhotos.mediaPermissions())
+            }
+            io.most.shared.GPhotosHook.requestVideoAccess = {
+                val permissions = GooglePhotos.videoPermissions()
+                if (askedForVideoAccess && !shouldShowRequestPermissionRationale(permissions.first())) {
+                    io.most.shared.CallHistoryHook.openAppSettings?.invoke()
+                } else {
+                    askedForVideoAccess = true
+                    gphotosVideos.launch(permissions)
+                }
             }
             io.most.shared.GPhotosHook.openPhoto = { uri -> GooglePhotos.openPhoto(this, uri) }
             io.most.shared.GPhotosHook.notificationsAccess.value = notificationsGranted()

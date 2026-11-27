@@ -91,7 +91,7 @@ object CalendarHook {
 }
 
 @Serializable
-data class EventPerson(val name: String = "", val email: String = "", val status: String = "")
+data class EventPerson(val name: String = "", val email: String = "", val status: String = "", val role: String = "")
 
 /** What an event item stores (the core's devicecalendar.Payload). */
 @Serializable
@@ -115,6 +115,8 @@ data class EventPayload(
     val recurring: Boolean = false,
     val joinUrl: String = "",
     val joinKind: String = "",
+    val uid: String = "",
+    val tz: String = "",
 )
 
 /** Another item of an event's activity: its invitation email, or the same event elsewhere. */
@@ -178,7 +180,7 @@ fun parseHexColor(hex: String): Color? {
     return Color(0xFF000000 or v)
 }
 
-private fun rsvpLabel(status: String): String = when (status) {
+internal fun rsvpLabel(status: String): String = when (status) {
     "accepted" -> "Going"
     "tentative" -> "Maybe"
     "declined" -> "Declined"
@@ -199,11 +201,14 @@ fun CalendarEventCard(api: Api, item: Item, onOpenConversation: ((Long, String) 
         return
     }
     val open = rememberUrlOpener {}
+    val profile = LocalProfiles.current?.activeProfile?.id
+    var details by remember(item.id, profile) { mutableStateOf(false) }
     val sources by produceState(emptyList<ActivitySource>(), item.id) {
         value = try { api.activitySources(item.id) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
     val accent = parseHexColor(p.color) ?: MaterialTheme.colorScheme.primary
     Row(Modifier.sizeIn(maxWidth = 340.dp).clip(RoundedCornerShape(14.dp))
+        .clickable(onClickLabel = "Open event details") { details = true }
         .background(MaterialTheme.colorScheme.surfaceVariant)) {
         Box(Modifier.width(4.dp).height(64.dp).background(accent))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
@@ -241,6 +246,9 @@ fun CalendarEventCard(api: Api, item: Item, onOpenConversation: ((Long, String) 
             }
         }
     }
+    if (details) InboxCalendarDetails(api, item, p,
+        response = if (!p.organizedByMe && !p.cancelled) rsvpLabel(p.selfStatus) else null,
+        onDismiss = { details = false })
 }
 
 private fun sourceLabel(s: ActivitySource): String = when (s.kind) {
