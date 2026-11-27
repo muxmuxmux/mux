@@ -432,9 +432,10 @@ handle. Standard can also suggest **Similar profile pictures** for two known peo
 different chat or email networks. This compares only their saved identity avatars in the app's
 local media store. Blank, transparent, tiny, and low-detail pictures are skipped. A matching
 picture family shared by three or more people is skipped, including resized or recompressed
-copies. Several identities already linked to one person count once. Picture matches rank below
-name and handle evidence, preserve earlier dismissals and splits, and never link identities on
-their own. This is picture comparison, without face identification. The bounded image index
+copies. Several identities already linked to one person count once. An existing name or handle
+suggestion shows matching picture evidence as an additional reason and keeps its rank. Picture-only
+matches rank lower, preserve earlier dismissals and splits, and never link identities on their own.
+This is picture comparison, without face identification. The bounded image index
 builds in the background and **Force recalculate** can advance it. The index accepts 48–768 px
 JPEG, PNG, and WebP pictures up to 1 MiB, and checks at most 4,096 eligible picture references.
 A cohort that exceeds the comparison budget contributes no picture suggestion.
