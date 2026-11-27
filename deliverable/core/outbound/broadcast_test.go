@@ -421,13 +421,13 @@ func TestPersonMultiSendUsesReviewedQueueAndRetriesOnlyDefiniteFailure(t *testin
 	if _, err := f.st.SetItemSendStatus(ctx, r.ItemNativeID, "uncertain", "no acknowledgement"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.RetryPersonMultiSendRecipient(ctx, dispatch, r.ID); err == nil || load().Status != "uncertain" {
+	if err := f.st.RetryPersonMultiSendRecipient(ctx, dispatch, r.ID, 0); err == nil || load().Status != "uncertain" {
 		t.Fatal("an uncertain notice became retryable")
 	}
 	if _, err := f.st.SetItemSendStatus(ctx, r.ItemNativeID, "failed", "provider rejected the message"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.RetryPersonMultiSendRecipient(ctx, dispatch, r.ID); err != nil {
+	if err := f.st.RetryPersonMultiSendRecipient(ctx, dispatch, r.ID, 0); err != nil {
 		t.Fatal(err)
 	}
 	f.now = f.now.Add(time.Minute)

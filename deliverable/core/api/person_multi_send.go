@@ -27,6 +27,7 @@ type personMultiSendParams struct {
 	ReviewID        string       `json:"review_id"`
 	ID              int64        `json:"id"`
 	RecipientID     int64        `json:"recipient_id"`
+	Attempt         int64        `json:"attempt"`
 	SourceItemID    int64        `json:"source_item_id"`
 	Networks        []string     `json:"networks"`
 	AccountIDs      []string     `json:"account_ids"`
@@ -292,7 +293,7 @@ func (c *Core) retryPersonMultiSend(p personMultiSendParams) (*store.PersonMulti
 		if err := c.validatePersonMultiSendLane(c.ctx, owner, lane); err != nil {
 			return nil, err
 		}
-		if err := c.Store.RetryPersonMultiSendRecipient(c.ctx, owner.ID, lane.ID); err != nil {
+		if err := c.Store.RetryPersonMultiSendRecipient(c.ctx, owner.ID, lane.ID, p.Attempt); err != nil {
 			return nil, err
 		}
 		c.wakeBroadcasts()

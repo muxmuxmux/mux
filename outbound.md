@@ -19,7 +19,10 @@ individually, so a changed conversation on one network does not block another st
 route. If the chosen account disconnects before the first submission and there is no recorded
 send attempt, that route waits for the same account. Sent requires provider acknowledgement.
 An uncertain attempt is never retried automatically or manually. A definite failure may be
-explicitly retried on the original route.
+explicitly retried on the original route. Device notifications can offer Retry for a specific
+currently retryable route, including when its connector confirms a failure after submission.
+The notification action applies to the exact reviewed failure and expires when that route's
+failure changes.
 
 ### Saved Blast groups
 

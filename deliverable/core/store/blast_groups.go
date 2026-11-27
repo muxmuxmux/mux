@@ -236,7 +236,7 @@ func bindBlastAttempt(ctx context.Context, tx *sql.Tx, recipientID int64, item *
 		return errors.New("the Blast attempt needs an outgoing pending item")
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE most_blast_recipient
-		SET item_native_id = ?, sent_ts = ?, updated_ts = ?, conversation_id = ?
+		SET item_native_id = ?, sent_ts = ?, updated_ts = MAX(updated_ts + 1, ?), conversation_id = ?
 		WHERE id = ? AND status = 'sending' AND item_native_id = ''
 		AND EXISTS (SELECT 1 FROM most_blast_route r JOIN most_conversation c
 			ON c.id = ? AND c.account_id = r.account_id
@@ -261,7 +261,7 @@ func (s *Store) FinishSavedRecipient(ctx context.Context, recipientID int64, sen
 	}
 	_, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET
 		status = CASE WHEN item_native_id <> '' THEN 'accepted' WHEN ? = 'accepted' THEN 'uncertain' ELSE ? END,
-		error = ?, updated_ts = ? WHERE id = ? AND status = 'sending'`, status, status, msg, now(), recipientID)
+		error = ?, updated_ts = MAX(updated_ts + 1, ?) WHERE id = ? AND status = 'sending'`, status, status, msg, now(), recipientID)
 	return err
 }
 
@@ -285,7 +285,7 @@ func (s *Store) BlastHasMessages(ctx context.Context, conversationID int64) (boo
 }
 
 func (s *Store) MarkSavedRecipientWaiting(ctx context.Context, recipientID int64) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'waiting', updated_ts = ?
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'waiting', updated_ts = MAX(updated_ts + 1, ?)
 		WHERE id = ? AND status = 'queued'`, now(), recipientID)
 	return err
 }

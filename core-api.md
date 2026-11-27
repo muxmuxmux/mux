@@ -139,7 +139,13 @@ It also offers the actions the hub, person view and merge screens need:
   validates the exact route IDs, shared text, optional Email subject and optional shared
   attachment, and queues the request once. An identical request ID replays its dispatch.
   Existing review/confirm callers remain compatible. `person.multi_send_retry` retries an
-  explicitly selected definite failure. The scoped timeline and source locator project only
+  explicitly selected definite failure. Its optional `attempt` revision pins a retry to the
+  specific failure last shown. `person.multi_send_failures` checks the latest 256 definite
+  failures from the previous 24 hours and returns the currently retryable routes. The result holds
+  dispatch `id`, `person_id`, `profile_id`, `recipient_id`, `network`, and failure revision
+  `attempt`. A later definitive provider failure uses the time it is recorded. The app reloads
+  the list on queue changes or `person.multi_send_failures.changed`
+  from a linked item's updated status. The scoped timeline and source locator project only
   currently visible routes. Aggregate attachment metadata omits any local draft file path.
 - Calendar view settings: `calendar.workspace` takes the active profile and returns its phone
   calendars with account, visibility, and writability, and the saved default when valid.

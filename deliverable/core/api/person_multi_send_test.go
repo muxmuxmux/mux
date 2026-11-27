@@ -2,11 +2,12 @@ package api
 
 import (
 	"encoding/json"
-	"github.com/google/uuid"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/localmx"
@@ -14,7 +15,7 @@ import (
 )
 
 func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
-	c, _ := newBareCore(t)
+	c, events := newBareCore(t)
 	ctx := c.ctx
 	person := broadcastPerson(t, c, "Alice Fixture", "alice-fixture", true)
 	chats, _, err := c.Store.PersonConversations(ctx, person)
@@ -141,6 +142,9 @@ func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
 	if err := callErr(c, "person.multi_send_retry", p); err == "" {
 		t.Fatal("retried an uncertain route")
 	}
+	if failures := sendFailureFixtures(t, c); len(failures) != 0 {
+		t.Fatalf("an uncertain or acknowledged route generated a failure notification: %v", failures)
+	}
 	timeline := func(personID int64, profileID string, q store.TimelineQuery) []*store.TimelineEntry {
 		t.Helper()
 		var got []*store.TimelineEntry
@@ -208,10 +212,37 @@ func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
 		t.Fatalf("timestamp-only paging skipped a tied row: %+v", timestampOnly)
 	}
 
+	old := time.Now().Add(-48 * time.Hour).UnixMilli()
+	if _, err := c.Store.DB.ExecContext(ctx, "UPDATE most_blast_recipient SET updated_ts = ? WHERE id = ?", old, p.RecipientID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := c.Store.SetItemSendStatus(ctx, "$multi-telegram", "failed", "Provider rejected it"); err != nil {
 		t.Fatal(err)
 	}
+	(*sink)(c).ItemChanged(ctx, tg, "$multi-telegram")
+	if !slices.ContainsFunc(events(), func(event map[string]any) bool {
+		return event["type"] == "person.multi_send_failures.changed"
+	}) {
+		t.Fatal("late definitive connector failure did not invalidate the notification snapshot")
+	}
+	failures := sendFailureFixtures(t, c)
+	if len(failures) != 1 || failures[0].ID != first.ID || failures[0].RecipientID != p.RecipientID ||
+		failures[0].PersonID != p.PersonID || failures[0].ProfileID != p.ProfileID ||
+		failures[0].Network != "telegram" || failures[0].Attempt <= 0 {
+		t.Fatalf("exact retryable failure is missing: %v", failures)
+	}
+	p.Attempt = failures[0].Attempt
+	if _, err := c.Store.SetItemSendStatus(ctx, "$multi-telegram", "failed", "Repeated connector callback"); err != nil {
+		t.Fatal(err)
+	}
+	if same := sendFailureFixtures(t, c); len(same) != 1 || same[0].Attempt != p.Attempt {
+		t.Fatalf("duplicate failure invalidated the current revision: %v", same)
+	}
 	call(t, c, "person.multi_send_retry", p)
+	if failures = sendFailureFixtures(t, c); len(failures) != 0 {
+		t.Fatalf("queued retry still appeared as a failure: %v", failures)
+	}
+	p.Attempt = 0
 	ok, err := c.Store.MarkRecipientSending(ctx, p.RecipientID)
 	if err != nil || !ok {
 		t.Fatalf("claim delayed retry: %t, %v", ok, err)
@@ -445,6 +476,48 @@ func TestPersonMultiSendKeepsUnaffectedLaneWhenAnotherRouteChanges(t *testing.T)
 	if err := c.validateQueuedPersonMultiSend(ctx, dispatch.Recipients[1]); err != nil {
 		t.Fatalf("the original exact route did not recover with its original peer: %v", err)
 	}
+	lane := dispatch.Recipients[0]
+	if err := c.Store.FailRecipient(ctx, lane.ID, "Initial fixture failure"); err != nil {
+		t.Fatal(err)
+	}
+	first := sendFailureFixtures(t, c)
+	if len(first) != 1 || first[0].RecipientID != lane.ID || first[0].Attempt <= 0 {
+		t.Fatalf("pre-submission failure is missing: %v", first)
+	}
+	if err := c.Store.RetryPersonMultiSendRecipient(ctx, dispatch.ID, lane.ID, first[0].Attempt); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.FailRecipient(ctx, lane.ID, "Repeated fixture failure"); err != nil {
+		t.Fatal(err)
+	}
+	second := sendFailureFixtures(t, c)
+	if len(second) != 1 || second[0].RecipientID != lane.ID || second[0].Attempt <= first[0].Attempt {
+		t.Fatalf("repeated failure did not get a new durable revision: %v", second)
+	}
+	params := personMultiSendParams{PersonID: person, ProfileID: owner.ProfileID, ID: dispatch.ID,
+		RecipientID: lane.ID, Attempt: first[0].Attempt}
+	if err := callErr(c, "person.multi_send_retry", params); err != "this send failure is no longer current" {
+		t.Fatalf("stale failure action was accepted: %q", err)
+	}
+	if got := sendFailureFixtures(t, c); len(got) != 1 || got[0] != second[0] {
+		t.Fatalf("stale retry modified the current failure: %v", got)
+	}
+	if _, err := c.Store.DB.ExecContext(ctx, "UPDATE most_blast_recipient SET updated_ts = ? WHERE id = ?",
+		time.Now().Add(-48*time.Hour).UnixMilli(), lane.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := sendFailureFixtures(t, c); len(got) != 0 {
+		t.Fatalf("old failure was replayed as a notification: %v", got)
+	}
+}
+
+func sendFailureFixtures(t *testing.T, c *Core) []store.PersonMultiSendFailure {
+	t.Helper()
+	var out []store.PersonMultiSendFailure
+	if err := json.Unmarshal(call(t, c, "person.multi_send_failures", nil), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func TestPersonMultiSendRejectsReassignedBoundAddressRoom(t *testing.T) {

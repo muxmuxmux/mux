@@ -11,6 +11,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 )
 
 type PersonMultiSendOwner struct {
@@ -101,20 +102,24 @@ func (s *Store) personMultiSend(ctx context.Context, where string, value any) (*
 	return &owner, err
 }
 
-func (s *Store) RetryPersonMultiSendRecipient(ctx context.Context, dispatchID, recipientID int64) error {
+const personMultiSendRetryableLane = `((r.status = 'failed' AND r.item_native_id = '') OR (r.status = 'accepted' AND
+	EXISTS (SELECT 1 FROM most_item it WHERE it.native_id = r.item_native_id AND it.send_status = 'failed'
+		AND ` + searchableItemSQL + `)))`
+
+func (s *Store) RetryPersonMultiSendRecipient(ctx context.Context, dispatchID, recipientID, revision int64) error {
 	res, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient AS r
-		SET status = 'queued', error = '', item_native_id = '', sent_ts = NULL, updated_ts = ?
-		WHERE r.blast_id = ? AND r.id = ?
+		SET status = 'queued', error = '', item_native_id = '', sent_ts = NULL, updated_ts = MAX(updated_ts + 1, ?)
+		WHERE r.blast_id = ? AND r.id = ? AND (? = 0 OR r.updated_ts = ?)
 		AND EXISTS (SELECT 1 FROM most_person_multi_send WHERE blast_id = r.blast_id)
-		AND `+personMultiSendDisplayableLane+`
-		AND ((r.status = 'failed' AND r.item_native_id = '') OR (r.status = 'accepted' AND
-			EXISTS (SELECT 1 FROM most_item it WHERE it.native_id = r.item_native_id AND it.send_status = 'failed'
-				AND `+searchableItemSQL+`)))`,
-		now(), dispatchID, recipientID)
+		AND `+personMultiSendDisplayableLane+` AND `+personMultiSendRetryableLane,
+		now(), dispatchID, recipientID, revision, revision)
 	if err != nil {
 		return err
 	}
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		if revision != 0 {
+			return errors.New("this send failure is no longer current")
+		}
 		return errors.New("only a definite delivery failure can be retried")
 	}
 	return nil
@@ -124,7 +129,7 @@ func (s *Store) RetryPersonMultiSendRecipient(ctx context.Context, dispatchID, r
 // first native attempt. It cannot requeue a route with any recorded submission.
 func (s *Store) WaitPersonMultiSendBeforeSubmission(ctx context.Context, recipientID int64) (bool, error) {
 	res, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient AS r
-		SET status = 'waiting', attempts = attempts - 1, updated_ts = ?
+		SET status = 'waiting', attempts = attempts - 1, updated_ts = MAX(updated_ts + 1, ?)
 		WHERE r.id = ? AND r.status = 'sending' AND r.item_native_id = '' AND r.attempts > 0
 		AND EXISTS (SELECT 1 FROM most_person_multi_send WHERE blast_id = r.blast_id)
 		AND NOT EXISTS (SELECT 1 FROM most_blast_attempt WHERE recipient_id = r.id)`, now(), recipientID)
@@ -133,6 +138,48 @@ func (s *Store) WaitPersonMultiSendBeforeSubmission(ctx context.Context, recipie
 	}
 	rows, err := res.RowsAffected()
 	return rows == 1, err
+}
+
+// PersonMultiSendFailure identifies one currently retryable route without its content or address.
+type PersonMultiSendFailure struct {
+	ID          int64  `json:"id"`
+	PersonID    int64  `json:"person_id"`
+	ProfileID   string `json:"profile_id"`
+	RecipientID int64  `json:"recipient_id"`
+	Network     string `json:"network"`
+	Attempt     int64  `json:"attempt"`
+}
+
+// PersonMultiSendFailureCandidates finds durable confirmed failures. The API checks scope and the
+// route's current destination before exposing a candidate to a notification.
+func (s *Store) PersonMultiSendFailureCandidates(ctx context.Context) ([]PersonMultiSendFailure, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT r.blast_id, pm.person_id, pm.profile_id, r.id, r.network, r.updated_ts
+		FROM most_blast_recipient r JOIN most_person_multi_send pm ON pm.blast_id = r.blast_id
+		WHERE r.updated_ts >= ? AND `+personMultiSendRetryableLane+` AND `+personMultiSendDisplayableLane+`
+		ORDER BY r.updated_ts DESC, r.id DESC LIMIT 256`, now()-(24*time.Hour).Milliseconds())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PersonMultiSendFailure
+	for rows.Next() {
+		var failure PersonMultiSendFailure
+		if err := rows.Scan(&failure.ID, &failure.PersonID, &failure.ProfileID,
+			&failure.RecipientID, &failure.Network, &failure.Attempt); err != nil {
+			return nil, err
+		}
+		out = append(out, failure)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) IsCurrentPersonMultiSendAttempt(ctx context.Context, nativeID string) (bool, error) {
+	var found bool
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM most_blast_attempt a
+		JOIN most_blast_recipient r ON r.id = a.recipient_id AND r.item_native_id = a.item_native_id
+		JOIN most_person_multi_send pm ON pm.blast_id = r.blast_id
+		WHERE a.item_native_id = ?)`, nativeID).Scan(&found)
+	return found, err
 }
 
 // PersonMultiSendRouteID changes whenever the exact destination behind a picker row changes.

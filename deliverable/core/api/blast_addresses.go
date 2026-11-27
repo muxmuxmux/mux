@@ -16,6 +16,8 @@ import (
 
 const blastAddressPrefix = "address:"
 
+var errReviewedAddressUnavailable = errors.New("the reviewed address is no longer available")
+
 // Address route IDs are an encoding of an exact choice, not an authorization token.
 // The choice is compared with the currently available routes and checked again before send.
 func blastAddressID(route DirectAddressRoute) string {
@@ -63,7 +65,7 @@ func (c *Core) validateBlastAddress(ctx context.Context, lane *store.BroadcastRe
 
 func (c *Core) validateExactBlastAddress(ctx context.Context, lane *store.BroadcastRecipient, thread string,
 	route DirectAddressRoute, ok bool) (DirectAddressRoute, error) {
-	bad := errors.New("the reviewed address is no longer available")
+	bad := errReviewedAddressUnavailable
 	kind, memberID, err := store.ParseThreadID(thread)
 	if !ok || err != nil || kind != 'p' || lane.PersonID == nil || memberID != *lane.PersonID ||
 		route.Network != lane.Network || route.AccountID != lane.FrozenAccountID {
