@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/emersion/go-message/mail"
+	"github.com/emersion/go-sasl"
 	"github.com/emersion/go-smtp"
 
 	"most/core/people"
@@ -370,51 +372,109 @@ func (a *Account) deliver(ctx context.Context, it *store.Item, out *Outgoing) {
 	a.Kick() // pick the sent copy up from All Mail soon
 }
 
-func (a *Account) sendSMTP(out *Outgoing, reviewed bool) error {
+// SMTPSettings holds the explicit submission endpoint and credentials for a generic mail account.
+type SMTPSettings struct {
+	Addr     string
+	StartTLS bool
+	Auth     AppPassword
+}
+
+func (a *Account) SetOutgoingSMTP(settings *SMTPSettings) {
+	a.outgoingSMTP.Store(settings)
+}
+
+// VerifySMTP authenticates over verified TLS without starting a mail transaction.
+func VerifySMTP(settings *SMTPSettings) error {
+	c, err := openSMTP(settings.Addr, settings.StartTLS, false, settings.Auth, nil)
+	if err != nil {
+		return errors.New("Could not verify SMTP over TLS. Check the hostname, port, security mode and SMTP credentials.")
+	}
+	defer c.Close()
+	return nil
+}
+
+func openSMTP(addr string, startTLS, plain bool, credentials Auth, roots *x509.CertPool) (*smtp.Client, error) {
 	d := &net.Dialer{Timeout: 30 * time.Second}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, RootCAs: roots}
 	var conn net.Conn
-	var err error
-	host, _, _ := net.SplitHostPort(a.opts.SMTPAddr)
-	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
-	if a.opts.Plain || a.opts.Provider.SMTPStartTLS {
-		conn, err = d.Dial("tcp", a.opts.SMTPAddr)
+	if plain || startTLS {
+		conn, err = d.Dial("tcp", addr)
 	} else {
-		conn, err = tls.DialWithDialer(d, "tcp", a.opts.SMTPAddr, tlsConfig)
+		conn, err = tls.DialWithDialer(d, "tcp", addr, tlsConfig)
 	}
 	if err != nil {
-		return &beforeSMTPMessage{fmt.Errorf("could not reach %s SMTP: %w", a.opts.Provider.Name, err)}
+		return nil, fmt.Errorf("SMTP connection: %w", err)
 	}
 	var c *smtp.Client
-	if a.opts.Provider.SMTPStartTLS && !a.opts.Plain {
-		// Port 587 starts in the clear and must upgrade before AUTH (email.md, Outlook).
+	if startTLS && !plain {
+		if err = conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+			conn.Close()
+			return nil, err
+		}
 		if c, err = smtp.NewClientStartTLS(conn, tlsConfig); err != nil {
-			_ = conn.Close()
-			return &beforeSMTPMessage{fmt.Errorf("%s SMTP STARTTLS: %w", a.opts.Provider.Name, err)}
+			conn.Close()
+			return nil, fmt.Errorf("SMTP STARTTLS: %w", err)
+		}
+		if err = conn.SetDeadline(time.Time{}); err != nil {
+			c.Close()
+			return nil, err
 		}
 	} else {
 		c = smtp.NewClient(conn)
 	}
 	c.CommandTimeout = time.Minute
 	c.SubmissionTimeout = 2 * time.Minute
-	defer c.Close()
-	if err = c.Hello("localhost"); err != nil {
-		return &beforeSMTPMessage{err}
+	if err = c.Hello("localhost"); err == nil {
+		var auth sasl.Client
+		if auth, err = credentials.SMTP(); err == nil {
+			err = c.Auth(auth)
+		}
 	}
-	auth, err := a.opts.Auth.SMTP()
 	if err != nil {
+		c.Close()
+		return nil, fmt.Errorf("SMTP login: %w", err)
+	}
+	return c, nil
+}
+
+func (a *Account) sendSMTP(out *Outgoing, reviewed bool) error {
+	addr, startTLS, plain, auth := a.opts.SMTPAddr, a.opts.Provider.SMTPStartTLS, a.opts.Plain, a.opts.Auth
+	generic := IsGenericMailNetwork(a.opts.Provider.Network)
+	if generic {
+		settings := a.outgoingSMTP.Load()
+		if settings == nil {
+			return &beforeSMTPMessage{ErrUnsupported}
+		}
+		addr, startTLS, plain, auth = settings.Addr, settings.StartTLS, false, settings.Auth
+	}
+	c, err := openSMTP(addr, startTLS, plain, auth, nil)
+	if err != nil {
+		if generic {
+			err = errors.New("Could not connect and authenticate to the outgoing SMTP server.")
+		}
 		return &beforeSMTPMessage{err}
 	}
-	if err = c.Auth(auth); err != nil {
-		return &beforeSMTPMessage{fmt.Errorf("smtp login: %w", err)}
-	}
+	defer c.Close()
 	rcpts := make([]string, 0, len(out.To)+len(out.Cc))
 	for _, x := range append(append([]Address(nil), out.To...), out.Cc...) {
 		rcpts = append(rcpts, x.Addr)
 	}
 	if err = c.SendMail(a.opts.Address, rcpts, bytes.NewReader(out.Raw)); err != nil {
+		if generic {
+			// The server controls response text and could echo credentials.
+			var rejection *smtp.SMTPError
+			if errors.As(err, &rejection) {
+				return &smtp.SMTPError{Code: rejection.Code, Message: "The outgoing SMTP server rejected the message."}
+			}
+			return errors.New("The outgoing SMTP submission did not complete.")
+		}
 		return err
 	}
-	if reviewed {
+	if reviewed || generic {
 		// DATA succeeded. A later QUIT error cannot make the submission safe to retry.
 		_ = c.Quit()
 		return nil

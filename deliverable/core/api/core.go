@@ -170,10 +170,11 @@ type Core struct {
 	peopleWG       sync.WaitGroup
 
 	// Native sources (email.md): credentials and the running Gmail accounts.
-	secrets      secrets.Store
-	gmail        map[string]*gmailHandle
-	gmailServers gmailServers
-	sourcesWG    sync.WaitGroup
+	secrets       secrets.Store
+	gmail         map[string]*gmailHandle
+	gmailServers  gmailServers
+	genericMailMu sync.Mutex
+	sourcesWG     sync.WaitGroup
 	// tracking is the Tracking source (tracking.md); trk its scan and poll state.
 	tracking *srctracking.Engine
 	trk      trackingState

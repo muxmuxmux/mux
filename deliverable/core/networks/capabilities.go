@@ -82,15 +82,15 @@ var sourceBroadcasts = map[string]Capability{
 	"pop3":       IncomingMailCapabilities.Broadcasts,
 }
 
-// IncomingMailCapabilities describes the native receive-only IMAP and POP3 sources.
+// IncomingMailCapabilities describes the native IMAP and POP3 sources with optional SMTP.
 var IncomingMailCapabilities = Capabilities{
-	Broadcasts:          No("this account receives mail only"),
+	Broadcasts:          No("SMTP is available for individual email only"),
 	Requests:            No("native email has no message requests"),
 	Wake:                Yes("recheck the connection or poll after device wake (email.md)"),
 	Directory:           Yes("correspondents appear as messages sync (email.md)"),
 	LiveLocationReceive: No("the email protocols do not carry live locations"),
 	LiveLocationSend:    No("the email protocols do not carry live locations"),
-	StartByEmail:        No("this account receives mail only"),
+	StartByEmail:        No("email addresses open Email Compose, using SMTP when configured"),
 }
 
 // Source capabilities are declared separately from bridge registration and connector hooks.

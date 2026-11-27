@@ -196,9 +196,9 @@ func (c *Core) gmailOptions(accountID, address string, auth gmail.Auth) gmail.Op
 	}
 }
 
-// isEmailNetwork reports whether network is one the email source runs (email.md): Gmail or Outlook.
+// isEmailNetwork reports whether the native email source handles this network (email.md).
 func isEmailNetwork(network string) bool {
-	return network == gmail.Network || network == outlook.Network || gmail.IsReceiveOnlyNetwork(network)
+	return network == gmail.Network || network == outlook.Network || gmail.IsGenericMailNetwork(network)
 }
 
 // startGmail (re)starts one Gmail account's connection.
@@ -206,7 +206,7 @@ func (c *Core) startGmail(accountID, address string, auth gmail.Auth) {
 	c.startEmail(c.gmailOptions(accountID, address, auth))
 }
 
-// startEmail (re)starts one email account's connection, Gmail or Outlook.
+// startEmail (re)starts one native email account.
 func (c *Core) startEmail(opts gmail.Options) {
 	accountID := opts.AccountID
 	c.mu.Lock()
@@ -381,6 +381,9 @@ func (c *Core) sendEmail(acc *gmail.Account, conv *store.Conversation, text stri
 // view (email.md, Rendering).
 func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, error) {
 	switch method {
+	case "email.get_smtp", "email.set_smtp":
+		out, err := c.handleGenericSMTP(method, params)
+		return out, true, err
 	case "email.html":
 		p, err := parse[struct {
 			ItemID      int64 `json:"item_id"`
@@ -817,16 +820,16 @@ func (c *Core) gmailByID(accountID string) *gmail.Account {
 	return nil
 }
 
-// emailAccountInfo is one email account (Gmail or Outlook) a message can be sent from.
+// emailAccountInfo identifies a sender available to Compose.
 type emailAccountInfo struct {
 	ID      string `json:"id"`
 	Address string `json:"address"`
 }
 
-// emailAccounts lists every Gmail account, then every Outlook account, each in the order added.
+// emailAccounts lists accounts by provider, each in the order added.
 func (c *Core) emailAccounts() ([]*store.Account, error) {
 	var out []*store.Account
-	for _, n := range []string{gmail.Network, outlook.Network} {
+	for _, n := range []string{gmail.Network, outlook.Network, gmail.IMAPNetwork, gmail.POP3Network} {
 		accounts, err := c.Store.ListAccountsByNetwork(c.ctx, n)
 		if err != nil {
 			return nil, err
@@ -836,8 +839,7 @@ func (c *Core) emailAccounts() ([]*store.Account, error) {
 	return out, nil
 }
 
-// connectedGmail lists the running email accounts, the primary (the Gmail account added first, else
-// the first Outlook account) first.
+// connectedGmail lists running send-capable email accounts, in provider and creation order.
 func (c *Core) connectedGmail() []emailAccountInfo {
 	accounts, err := c.emailAccounts()
 	if err != nil {
@@ -845,7 +847,7 @@ func (c *Core) connectedGmail() []emailAccountInfo {
 	}
 	out := []emailAccountInfo{}
 	for _, a := range accounts {
-		if c.gmailByID(a.ID) != nil {
+		if running := c.gmailByID(a.ID); running != nil && running.CanSend() {
 			out = append(out, emailAccountInfo{ID: a.ID, Address: a.LoginID})
 		}
 	}

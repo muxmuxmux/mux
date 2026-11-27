@@ -49,12 +49,12 @@ into Matrix events.
   stored at once in a new `email_thread` conversation of the sending account. When Gmail files the
   sent message in All Mail, the item moves by `Message-ID` into the conversation of its Gmail thread
   and the provisional conversation is removed.
-- **Sending account:** for a new email to a contact, the default account is the Gmail account the
-  user last sent to that address from; otherwise the primary account, the Gmail account added
-  first. The user can pick another.
+- **Sending account:** for a new email to a contact, the default is the send-capable account last used for
+  that address, otherwise the first available account in Gmail, Outlook, IMAP and POP3 order.
+  The user can pick another.
   In the New conversation picker, a directly typed email address opens a new email with that
-  recipient filled in. The sender choices are the active profile’s connected Gmail and Outlook
-  accounts that support sending. The last eligible account used for that address is the default
+  recipient filled in. The sender choices are the active profile’s connected email accounts
+  that support sending, including IMAP and POP3 accounts with SMTP configured. The last eligible account used for that address is the default
   when known, otherwise the first eligible account. The picker shows when no such account is
   available. Sending requires an explicit tap and rechecks the selected account. An autosaved
   draft stays in the account that created it, even if the user chooses a different sender for
@@ -155,7 +155,7 @@ selected actions and reports their outcomes separately.
   Gmail removes its Inbox label. Outlook uses its existing IMAP Archive folder, retaining the
   local message. **Report spam** moves a Gmail message to Spam. It requires the account's Spam
   mailbox and server support for IMAP UID MOVE. Outlook Junk is outside the popup's supported
-  routes. IMAP and POP3 accounts keep their receive-only provider access.
+  routes. IMAP and POP3 accounts keep their existing incoming server access.
 - When Gmail's **Report spam** is selected, the available **Archive this email** option
   becomes checked and disabled. Its description explains that moving to Spam removes the email
   from Inbox. Clearing Spam restores the user's previous Archive choice. **Apply** issues one
@@ -643,8 +643,16 @@ the count, and the grouping under the profile's summary.
   password or app password, and an optional username if it differs from the email address.
   The port can be changed and defaults to 993 for IMAP or 995 for POP3. Sign-in verifies the
   server and its TLS certificate before saving the credential in the encrypted store.
-- These accounts receive mail. They offer no compose, reply, or broadcast route. They never
-  move or delete mail on the server. Removing an account removes its local copy and sign-in.
+- Outgoing mail is optional. During setup or in the individual account’s **Outgoing mail**
+  settings, enter the SMTP hostname, port, TLS mode (implicit TLS or STARTTLS), username,
+  and password or app password supplied by the provider. Setup verifies the SMTP certificate
+  and authenticates without sending mail. SMTP credentials are stored encrypted and the app
+  never falls back to incoming credentials or a different security mode.
+- With SMTP configured, the account is available in Compose within its profile and can reply
+  to email. The recipient address can come from any source. Without SMTP, the account receives
+  mail only. Removing outgoing settings leaves incoming sync active. These accounts never move
+  or delete mail on the server and are excluded from broadcasts. Removing the account removes
+  its local copy and both sign-ins.
 - IMAP follows Inbox by UID and UIDVALIDITY and reads the discovered Sent mailbox, if present.
   It uses IDLE where available and reconnects or polls when needed. Marking read or starred
   synchronizes those IMAP flags where the mailbox permits. A message already kept locally

@@ -207,7 +207,9 @@ fun EmailBubble(
                         },
                         openState = menuOpen,
                         onMarkedUnread = onMarkedUnread,
-                        receiveOnly = item.accountId.substringBefore(':') in ReceiveOnlyEmailNetworks,
+                        receiveOnly = network in ReceiveOnlyEmailNetworks,
+                        canReply = network !in ReceiveOnlyEmailNetworks ||
+                            LocalAccounts.current.any { it.id == item.accountId && it.outgoingSmtp },
                         modifier = Modifier.align(Alignment.TopEnd),
                     ) { dismiss ->
                         if (readerReady) {

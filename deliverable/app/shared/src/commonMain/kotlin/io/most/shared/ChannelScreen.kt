@@ -430,7 +430,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             // Nor does a Quick Share device: most only watches arrivals (nearby-share.md).
             if (conv?.network == ArrivalsNetwork) return@Column
             // Nor does a tracking chat: most only reads what it finds (tracking.md "What the user sees").
-            if (conv?.network == TrackingNetwork || conv?.network in ReceiveOnlyEmailNetworks) return@Column
+            if (conv?.network == TrackingNetwork) return@Column
+            if (conv?.network in ReceiveOnlyEmailNetworks &&
+                LocalAccounts.current.none { it.id == conv?.accountId && it.outgoingSmtp }
+            ) return@Column
             val channel = PersonChannel(id = conversationId, accountId = conv?.accountId.orEmpty(), network = conv?.network.orEmpty(),
                 kind = conv?.kind.orEmpty(), title = conv?.title.orEmpty())
             // Suggested replies above the composer while the last message is theirs (views.md "Composer").
