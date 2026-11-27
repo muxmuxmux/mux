@@ -145,7 +145,8 @@ It also offers the actions the hub, person view and merge screens need:
   one-to-one fallback, or an unresolved reason. Manual addresses and excluded keys are reviewed
   with the selection. Overrides must match an eligible saved address for that person.
   With `resolve_only`, the response contains rows and the complete `attendee_emails` set
-  without issuing a snapshot. Final review returns `snapshot_id` and the exact notice text.
+  without issuing a snapshot. With valid event details it also includes the exact notice text.
+  Final review returns the same information with a `snapshot_id`.
   `calendar.audience_validate` rechecks the displayed snapshot before writing. For a new
   organizer event the device uses the snapshot UUID as the provider operation marker and records
   a positive read-back through `calendar.direct_notice_record_save` with the same `snapshot_id`

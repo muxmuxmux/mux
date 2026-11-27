@@ -92,7 +92,7 @@ func TestCalendarAudienceReviewAndDurableConfirmation(t *testing.T) {
 	lookup.ResolveOnly = true
 	lookup.Title = ""
 	draft := review(lookup)
-	if draft.SnapshotID != "" || len(draft.Rows) != 2 || draft.HiddenCount != 1 || !draft.Incomplete ||
+	if draft.SnapshotID != "" || draft.Text != "" || len(draft.Rows) != 2 || draft.HiddenCount != 1 || !draft.Incomplete ||
 		draft.Rows[0].Route == nil || draft.Rows[0].Route.ConversationID != dm ||
 		draft.Rows[1].Address != "bob@example.com" ||
 		!slices.Equal(draft.AttendeeEmails, []string{"bob@example.com", "guest@example.com"}) {
@@ -122,7 +122,12 @@ func TestCalendarAudienceReviewAndDurableConfirmation(t *testing.T) {
 	}
 	join(siblingRoom, ambiguous, "Ambiguous fixture", event.MembershipLeave)
 
+	lookup.Title = p.Title
+	inline := review(lookup)
 	final := review(p)
+	if inline.SnapshotID != "" || inline.Text == "" || inline.Text != final.Text {
+		t.Fatalf("read-only notice preview differs from the final review: %+v, %+v", inline, final)
+	}
 	action := calendarAudienceAction{ProfileID: p.ProfileID, SnapshotID: final.SnapshotID}
 	if final.SnapshotID == "" || final.Text == "" {
 		t.Fatalf("missing frozen review: %+v", final)

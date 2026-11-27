@@ -111,13 +111,19 @@ func (c *Core) handleCalendarAudience(method string, params json.RawMessage) (an
 			return nil, err
 		}
 		review, err := c.resolveCalendarAudience(p)
-		if err != nil || p.ResolveOnly {
-			return review, err
+		if err != nil {
+			return nil, err
 		}
-		if p.Start <= 0 || p.End <= p.Start || p.TZ == "" || strings.TrimSpace(p.Title) == "" {
+		validEvent := p.Start > 0 && p.End > p.Start && p.TZ != "" && strings.TrimSpace(p.Title) != ""
+		if validEvent {
+			review.Text, err = calendarNoticeText(p.noticeProof())
+		}
+		if p.ResolveOnly {
+			return review, nil
+		}
+		if !validEvent {
 			return nil, errors.New("enter a title, valid time and time zone to review invitations")
 		}
-		review.Text, err = calendarNoticeText(p.noticeProof())
 		if err != nil {
 			return nil, err
 		}
