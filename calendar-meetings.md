@@ -74,6 +74,20 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   edit changes details, guests or alerts without shifting the schedule. **Open in calendar** hands
   off to the phone calendar for actions and scopes MOST cannot apply, such as changing the whole
   schedule or this and following events.
+- Long-press an editable event and drag it in **Day**, **3 days** or **Week** to preview a move
+  to a visible day and time. Timed starts snap to 15-minute slots. The all-day row and **Month**
+  offer date moves for the events they display, keeping timed events at the same displayed clock
+  time. A multi-day bar moves by the number of days dragged from its grabbed segment. Timed moves
+  preserve elapsed duration and keep the event's time zones. All-day moves preserve the number of
+  calendar dates. Times skipped by a daylight-saving change are unavailable. Tap, scroll and pinch
+  still work, and **Edit** remains available from event details, including in Schedule.
+- Dropping onto a changed, valid target shows the original and proposed times or dates and asks
+  for **Cancel** or **Move**. Cancel or dismiss discards the proposal. The original stays in place
+  until the provider saves the move. A recurring move applies only to **This event** when the
+  phone provider verifies that scope. The confirmation warns when the provider may notify guests.
+  Move rechecks the event, calendar and edit scope before saving once through the same native
+  editor write path. A stale or failed move is reported without applying the proposed position
+  locally. The event stays in its existing calendar and profile.
 - The floating **New event** plus opens the editor when a writable calendar is visible. It uses
   the selected date and the profile's default writable calendar. The calendar picker groups the
   profile's visible writable calendars by account and uses the same colours as **Calendars**. The editor

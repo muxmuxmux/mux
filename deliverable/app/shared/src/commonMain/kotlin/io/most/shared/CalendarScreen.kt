@@ -32,8 +32,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -126,6 +128,26 @@ internal fun CalendarWorkspaceContent(
     val calendars = settings.calendars.associateBy { it.id }
     val visible = settings.shown.mapTo(mutableSetOf()) { it.id }
     val dates = calendarViewDates(view, day)
+    val move = key(api, profileId, view, dates, query, zone) {
+        val scope = rememberCoroutineScope()
+        remember {
+            CalendarMoveState(
+                scope,
+                editOptions = { event, calendar -> CalendarHook.editOptions?.invoke(event, calendar, zone).orEmpty() },
+                resolveCalendar = { original ->
+                    api.calendarWorkspace(profileId).writable.singleOrNull {
+                        it.id == original.id && it.accountId == original.accountId &&
+                            it.accountName == original.accountName && it.accountType == original.accountType
+                    }
+                },
+                allowWriting = { CalendarHook.allowWriting() },
+                write = { draft ->
+                    val save = CalendarHook.write ?: throw CalendarWriteProblem("Calendar editing is unavailable.")
+                    save(draft)
+                },
+            )
+        }
+    }
     val searchRange = today - 365..today + 365
     val loadRange = if (query != null) searchRange else dates
     val shouldRead = query == null || query.isNotBlank()
@@ -176,10 +198,11 @@ internal fun CalendarWorkspaceContent(
                     onRetry = if (calendars.isNotEmpty()) ({ showCalendars = true }) else null,
                 )
                 view == CalendarView.Month -> CalendarMonth(dates, day, today, read.events.orEmpty(), calendars, zone,
-                    onChooseDay = { day = it; onView(CalendarView.Day) }, onOpenEvent = open, bottomSpacing = bottomSpacing)
+                    onChooseDay = { day = it; onView(CalendarView.Day) }, onOpenEvent = open,
+                    bottomSpacing = bottomSpacing, move = move)
                 view == CalendarView.Schedule -> CalendarAgenda(read.events.orEmpty(), zone, dates.first, now,
                     onOpen = open, calendars = calendars, bottomSpacing = bottomSpacing)
-                else -> CalendarTimeGrid(dates, today, now, zone, read.events.orEmpty(), calendars, open, bottomSpacing)
+                else -> CalendarTimeGrid(dates, today, now, zone, read.events.orEmpty(), calendars, open, bottomSpacing, move)
             }
         }
         if (query == null) {
@@ -193,6 +216,7 @@ internal fun CalendarWorkspaceContent(
             )
         }
     }
+    CalendarMoveDialog(move, zone)
     val picker = pickerMonth
     if (picker != null) {
         val markers by produceState(emptyList<CalendarOccurrence>(), picker, visible, changeVersion) {
