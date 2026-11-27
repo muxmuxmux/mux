@@ -20,6 +20,9 @@ import (
 func (c *Core) startPeople() {
 	people.SetDefaultRegion(c.cfg.DefaultRegion)
 	c.people = people.NewEngine(c.Store)
+	if c.blobs != nil {
+		c.people.AvatarIndex = people.NewAvatarIndex(c.blobs.ReadBounded)
+	}
 	c.peopleReads = people.NewEngine(c.reads)
 	c.peopleDirty = make(chan struct{}, 1)
 	c.discoveryDirty = make(chan struct{}, 1)
@@ -54,6 +57,10 @@ func (c *Core) startPeople() {
 	c.peopleWG.Add(2)
 	go c.peopleLoop()
 	go c.discoveryLoop()
+	if c.people.AvatarIndex != nil {
+		c.peopleWG.Add(1)
+		go c.avatarSuggestionLoop()
+	}
 }
 
 func (c *Core) markPeopleDirty() {

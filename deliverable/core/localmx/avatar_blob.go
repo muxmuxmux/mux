@@ -1,0 +1,46 @@
+package localmx
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+)
+
+// ReadBounded reads only a regular file in the private content-addressed blob root.
+func (b *Blobs) ReadBounded(ctx context.Context, hash string, limit int64) ([]byte, error) {
+	if len(hash) != 64 || limit <= 0 {
+		return nil, ErrNotLocal
+	}
+	if _, err := hex.DecodeString(hash); err != nil {
+		return nil, ErrNotLocal
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(b.Dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	name := filepath.Join(hash[:2], hash)
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, errors.New("the local picture is outside the indexing limits")
+	}
+	file, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	actual, err := file.Stat()
+	if err != nil || !actual.Mode().IsRegular() || !os.SameFile(info, actual) {
+		return nil, ErrNotLocal
+	}
+	return io.ReadAll(io.LimitReader(file, limit+1))
+}

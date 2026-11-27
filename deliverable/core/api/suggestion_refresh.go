@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"time"
 
 	"most/core/store"
 )
@@ -13,7 +14,20 @@ func (c *Core) refreshSuggestionEvidence() error {
 		rebuilt = true
 		c.suggestionSettingsMu.Lock()
 		defer c.suggestionSettingsMu.Unlock()
-		return nil, c.people.RefreshSuggestions(c.ctx)
+		avatars := c.people.AvatarIndex
+		if avatars == nil {
+			return nil, c.people.RefreshSuggestions(c.ctx)
+		}
+		avatars.RetryUnavailable()
+		revision := avatars.Revision()
+		if err := c.people.RefreshSuggestions(c.ctx); err != nil {
+			return nil, err
+		}
+		avatars.Work(c.ctx, 512, 2*time.Second)
+		if avatars.Revision() != revision {
+			return nil, c.people.RefreshSuggestions(c.ctx)
+		}
+		return nil, nil
 	})
 	if rebuilt && err == nil {
 		c.publishPeopleSuggestions(c.discoveryHidden(c.ctx))
@@ -77,4 +91,35 @@ func (c *Core) applySuggestionSettings(settings store.SuggestionSettings) error 
 		}
 	}
 	return nil
+}
+
+// avatarSuggestionLoop gives initial load priority and advances the local image index in batches.
+func (c *Core) avatarSuggestionLoop() {
+	defer c.peopleWG.Done()
+	index := c.people.AvatarIndex
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-index.Wake():
+		}
+		delay := 1500 * time.Millisecond
+		for {
+			timer := time.NewTimer(delay)
+			select {
+			case <-c.ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			changed, pending := index.Work(c.ctx, 32, 250*time.Millisecond)
+			if changed && c.people.RefreshSuggestions(c.ctx) == nil {
+				c.publishPeopleSuggestions(c.discoveryHidden(c.ctx))
+			}
+			if !pending {
+				break
+			}
+			delay = 350 * time.Millisecond
+		}
+	}
 }
