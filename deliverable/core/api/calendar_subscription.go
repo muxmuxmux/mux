@@ -238,7 +238,7 @@ func (c *Core) saveCalendarSubscription(id, profile string, sub calendarSubscrip
 		return err
 	}
 	now, loc := c.now(), c.location()
-	found, err := calendarfeed.Parse(raw, now.In(loc), loc)
+	found, err := calendarfeed.Parse(c.ctx, raw, now.In(loc), loc)
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@
 package calendarinvite
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -181,20 +182,42 @@ func cutUnquoted(s string, delimiter rune) (string, string, bool) {
 
 var unescape = strings.NewReplacer(`\n`, "\n", `\N`, "\n", `\,`, ",", `\;`, ";", `\\`, `\`)
 
+const maxCalendarLine = 64 << 10
+
 func unfold(raw []byte, max int) []string {
-	if len(raw) > max || !utf8.Valid(raw) || strings.ContainsRune(string(raw), 0) {
+	if len(raw) > max || !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0 {
 		return nil
 	}
-	lines := []string{}
-	for _, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
-		if strings.ContainsRune(line, '\r') {
+	var lines []string
+	var logical []byte
+	haveLine := false
+	for len(raw) != 0 {
+		line, rest, newline := bytes.Cut(raw, []byte{'\n'})
+		raw = rest
+		if newline && len(line) != 0 && line[len(line)-1] == '\r' {
+			line = line[:len(line)-1]
+		}
+		if bytes.IndexByte(line, '\r') >= 0 {
 			return nil
 		}
-		if len(lines) > 0 && (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")) {
-			lines[len(lines)-1] += line[1:]
-		} else {
-			lines = append(lines, line)
+		if len(line) != 0 && (line[0] == ' ' || line[0] == '\t') {
+			if !haveLine || len(line)-1 > maxCalendarLine-len(logical) {
+				return nil
+			}
+			logical = append(logical, line[1:]...)
+			continue
 		}
+		if len(line) > maxCalendarLine {
+			return nil
+		}
+		if haveLine {
+			lines = append(lines, string(logical))
+		}
+		logical = append(logical[:0], line...)
+		haveLine = len(logical) != 0
+	}
+	if haveLine {
+		lines = append(lines, string(logical))
 	}
 	return lines
 }
