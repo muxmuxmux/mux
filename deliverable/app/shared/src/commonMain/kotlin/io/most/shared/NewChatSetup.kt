@@ -110,7 +110,7 @@ internal fun GroupSetup(
     val chosen = available.find { candidateKey(it) == preference }
         ?: available.singleOrNull()?.takeIf { matches.isEmpty() && preference == null }
     var activeRecipientChoices by rememberSaveable(
-        chosen?.let(candidateKey), stateSaver = jsonSaver(MapSerializer(Long.serializer(), String.serializer())),
+        chosen?.let(candidateKey) ?: preference, stateSaver = jsonSaver(MapSerializer(Long.serializer(), String.serializer())),
     ) { mutableStateOf(emptyMap<Long, String>()) }
     val reviewedRecipients = chosen?.reviewedRecipientChoices(activeRecipientChoices)
     val nameSuggestion = suggestedGroupName(picks, options, chosen)
@@ -196,11 +196,15 @@ internal fun GroupSetup(
                             route.network, groupRouteLabel(route, LocalAccounts.current),
                             enabled = !busy, selected = route == chosen, onClick = { preference = key },
                         )
-                        if (route == chosen && route.requiresRecipientChoice) {
-                            for (member in route.ambiguousRecipients()) {
+                        if (route == chosen) {
+                            for (member in route.recipientsToReview(activeRecipientChoices)) {
                                 GroupRecipientIdentityChoice(member, activeRecipientChoices[member.personId], enabled = !busy) { token ->
+                                    preference = key
                                     activeRecipientChoices = activeRecipientChoices + (member.personId to token)
                                 }
+                            }
+                            if (activeRecipientChoices.keys.any { person -> route.recipientOptions.none { it.personId == person } }) {
+                                PickerReason("The recipients changed. Go back and check the selection.", error = true)
                             }
                         }
                     }
