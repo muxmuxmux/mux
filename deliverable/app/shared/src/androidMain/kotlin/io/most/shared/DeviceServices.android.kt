@@ -156,10 +156,15 @@ private class AndroidDeviceServices(private val context: Context) : DeviceServic
             ContentUris.appendId(it, now + days * 24 * 3600_000L)
         }.build()
         val cols = arrayOf(CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END,
-            CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_LOCATION, CalendarContract.Instances.DESCRIPTION)
+            CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.EVENT_LOCATION, CalendarContract.Instances.DESCRIPTION,
+            CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.ORIGINAL_ID)
+        val resolver = context.contentResolver
+        val workingLocations = CalendarWorkingLocations.read(resolver)
         val out = mutableListOf<CalEvent>()
-        context.contentResolver.query(uri, cols, null, null, "${CalendarContract.Instances.BEGIN} ASC")?.use { c ->
+        resolver.query(uri, cols, null, null, "${CalendarContract.Instances.BEGIN} ASC")?.use { c ->
             while (c.moveToNext() && out.size < 200) {
+                val originalId = if (c.isNull(7)) null else c.getLong(7)
+                if (workingLocations.excludes(c.getLong(6), originalId)) continue
                 val allDay = c.getInt(3) == 1
                 // All-day instances are stored at UTC midnight; show them on that local day.
                 fun local(ms: Long) = if (allDay) localDateTime(ms, 0, 0) else ms

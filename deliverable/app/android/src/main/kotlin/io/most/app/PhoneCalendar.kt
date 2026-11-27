@@ -13,6 +13,7 @@ import android.provider.CalendarContract
 import android.util.Log
 import io.most.shared.CalendarAccess
 import io.most.shared.CalendarHook
+import io.most.shared.CalendarWorkingLocations
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -167,6 +168,7 @@ object PhoneCalendar {
         }
 
         val instances = ArrayList<JsonObject>()
+        val workingLocations = CalendarWorkingLocations.read(cr)
         val eventIds = LinkedHashSet<Long>()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
             ContentUris.appendId(it, start); ContentUris.appendId(it, end)
@@ -181,12 +183,14 @@ object PhoneCalendar {
         ), null, null, "${CalendarContract.Instances.BEGIN} ASC")?.use { c ->
             while (c.moveToNext()) {
                 val eventId = c.getLong(0)
+                val originalId = if (c.isNull(11)) null else c.getLong(11)
+                if (workingLocations.excludes(eventId, originalId)) continue
                 val allDay = c.getInt(3) != 0
                 var begin = c.getLong(1)
                 var finish = c.getLong(2)
                 if (allDay) { begin = localMidnight(begin); finish = localMidnight(finish) }
                 val rrule = c.str(12)
-                val original = if (c.isNull(11)) "" else c.getLong(11).toString()
+                val original = originalId?.toString().orEmpty()
                 val recurring = rrule.isNotEmpty() || c.str(16).isNotEmpty() || original.isNotEmpty()
                 eventIds += eventId
                 instances += buildJsonObject {
