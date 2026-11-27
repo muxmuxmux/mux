@@ -130,6 +130,10 @@ class MainActivity : ComponentActivity() {
         BackupHistory.saveAttachment(applicationContext, it)
     }
 
+    private val contactsWritePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        PhoneContacts.refreshWriteAccess(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -185,6 +189,7 @@ class MainActivity : ComponentActivity() {
                 tellAppVisible(true)
             }
             io.most.shared.PhoneContactsHook.request = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) }
+            io.most.shared.PhoneContactsHook.requestWrite = { contactsWritePermission.launch(Manifest.permission.WRITE_CONTACTS) }
             PhoneContacts.start(this)
             io.most.shared.CallHistoryHook.request = {
                 callLogAskedAt = android.os.SystemClock.elapsedRealtime()
@@ -362,6 +367,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (mainOpened) PhoneContacts.refreshWriteAccess(this)
         if (!mainOpened) return
         Notifications.appResumed = true
         tellAppVisible(true)

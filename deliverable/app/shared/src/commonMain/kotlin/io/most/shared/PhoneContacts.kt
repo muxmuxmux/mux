@@ -30,6 +30,12 @@ object PhoneContactsHook {
 
     /** Reads the address book again now, when Graph is turned on (graph.md "On and off"). */
     var resync: (() -> Unit)? = null
+
+    val writeAccess = MutableStateFlow(false)
+    var requestWrite: (() -> Unit)? = null
+    var writableTargets: (suspend (lookupKey: String) -> List<PhoneContactTarget>)? = null
+    var addDetail: (suspend (target: PhoneContactTarget, kind: String, value: String, label: String) -> Unit)? = null
+    var editDetail: (suspend (target: PhoneContactTarget, kind: String, oldValue: String, oldLabel: String, value: String, label: String) -> Unit)? = null
 }
 
 /**
