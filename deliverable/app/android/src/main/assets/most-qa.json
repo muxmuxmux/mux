@@ -85,6 +85,12 @@
       "description": "Review the contact address Default and Remove menus.",
       "destination": "inbox",
       "instructions": "In a contact profile, open the menu on an eligible Channels and identities row. Inspect Make default or Clear default without choosing it. If Remove from profile is offered, open its confirmation and cancel."
+    },
+    {
+      "id": "message-bubble-source-badge-reaction-layout",
+      "description": "Check the source badge on an incoming bubble with reactions.",
+      "destination": "inbox",
+      "instructions": "In a merged timeline, find an incoming message that already has reactions. Check that the badge stays on the lower trailing edge and that the reactions have their own space. Use the reactions already shown."
     }
   ]
 }
