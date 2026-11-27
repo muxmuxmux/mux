@@ -241,7 +241,6 @@ type NewChatOption struct {
 	IdentityID  int64  `json:"identity_id"`
 	Handle      string `json:"handle"`
 	Address     string `json:"address,omitempty"`
-	OpenURL     string `json:"open_url,omitempty"`
 	Available   bool   `json:"available"`
 	Reason      string `json:"reason,omitempty"`
 	// Known says how the identity is known when there is no conversation yet ("In your LinkedIn

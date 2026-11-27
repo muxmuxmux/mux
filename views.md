@@ -804,9 +804,11 @@ The user acts on many hub rows at once.
 The hub’s floating plus button opens **New chat**, one searchable picker for people and existing
 group chats. Tap a row or its checkmark to select or remove it. Matching rows keep their search
 order. Selected recipients outside the current search appear above the matches until deselected.
+Selecting and clearing a row keeps the search controls and results in place.
 
-- **Conversation**, **Group**, and **Blast** share a row with an info button explaining how group
-  chats and private Blast deliveries differ. One selected person or group defaults to
+- **Conversation**, **Group**, and **Blast** share a row with an info button. A Blast sends separate
+  messages to the selected chats across networks. A Group is one shared conversation where members
+  can see each other. One selected person or group defaults to
   **Conversation**. Two or more selections make **Conversation** unavailable and default to
   **Group** when a compatible route exists, or **Blast** when the group check confirms there is
   none. A manually chosen mode stays selected while it can handle the audience. The picker waits
@@ -814,18 +816,21 @@ order. Selected recipients outside the current search appear above the matches u
 - **Open** opens the full conversation for a single person or existing group. A person without a
   conversation opens the composer with an eligible default route when one exists. A valid typed
   email address opens an email draft with its eligible default account. A typed phone number
-  uses a verified default messaging account. **Add phone recipient** lets a Group or Blast
-  include a typed number by explicitly adding or reusing a local recipient in most. It leaves
-  the phone’s contacts and provider chats alone. Selecting or opening never sends a message.
+  opens locally available history when available, or uses an eligible in-app sending account
+  such as paired Google Messages. The picker shows an error when a number has neither. **Add phone
+  recipient** explicitly adds or reuses a local recipient in most for a Group or Blast. Sending
+  requires a separate action in the composer.
 - **Group** takes two or more people, or a copy of an existing group. It deduplicates known
   members across people and copied groups. Unresolved members or distinct joined recipients
   linked to one contact cannot be silently omitted. With one verified account and roster,
   **Create group** goes directly from the picker, using a short suggested name. With several
   choices, **Next** opens **Select network**, with compatible network accounts first and faded
-  unavailable rows with reasons. The user can change the suggested name before creation there.
-- **Blast** takes a person or group audience. When each recipient has one exact route and all
+  unavailable rows with reasons. **Group name** uses the suggested name when the field is blank.
+  The field keeps its place across route changes and becomes unavailable when the network sets the name.
+- **Blast** takes multiple recipients or one eligible existing group. A single person, email
+  address or phone number uses Conversation. When each recipient has one exact route and all
   routes share one network, **Create blast** goes directly from the picker using a short
-  suggested name. Otherwise **Next** opens **Select network**, where the user can change the name
+  suggested name. Otherwise **Next** opens **Select network**, where the user can change the **Blast name**
   and choose a preferred network or per-recipient route. **Automatic** restores the default for
   people following the preference. A preference applies where available, and a person retains
   their compatible choice when the preferred network cannot reach them. Tapping a recipient
@@ -1337,6 +1342,8 @@ that places it. `most` never places a call itself and never dials on its own.
 The composer sends through the eligible routes for the open person and profile. The **Send**
 button carries a network dropdown listing existing conversations, accounts that can start a chat,
 and verified email addresses. Network and account labels identify the actual sending route.
+Phone calls and imported SMS are history sources. SMS/RCS sending in the composer requires an
+eligible in-app account such as paired Google Messages.
 
 - **Select multiple** at the top of **Send on** changes the available network rows to checkboxes.
   Choose one exact account and chat or address for each network. Eligible routes include direct

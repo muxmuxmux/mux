@@ -46,7 +46,7 @@ func decodeBlastAddressID(key string) (DirectAddressRoute, bool) {
 }
 
 func blastAddressAllowed(route DirectAddressRoute) bool {
-	if route.Action != "" || route.Address == "" {
+	if route.Address == "" {
 		return false
 	}
 	if route.Network == "gmessages" {

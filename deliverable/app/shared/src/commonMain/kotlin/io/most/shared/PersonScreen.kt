@@ -88,6 +88,8 @@ fun PersonScreen(
     val netsNow by rememberUpdatedState(nets)
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     val profileNow by rememberUpdatedState(profileId)
+    val accounts = LocalAccounts.current
+    val accountsNow by rememberUpdatedState(accounts)
     val chatSearch = rememberChatSearch(personId)
     var highlight by remember { mutableStateOf<String?>(null) }
     var person by remember { mutableStateOf<PersonDetail?>(null) }
@@ -199,7 +201,7 @@ fun PersonScreen(
         person = p
         emails = try { api.emailAddresses(personId, profileId) } catch (e: CoreError) { emptyList() }
         // Opening: a network filter wins, then the contact's default, then the last used (views.md).
-        val composerPerson = p.forPersonComposer()
+        val composerPerson = p.forPersonComposer(accountsNow)
         reply = if (reply == null) network?.let { filterTarget(composerPerson, emails, it) } ?: resolveReply(composerPerson, null, emails)
             else resolveReply(composerPerson, reply, emails)
         val latest = fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = nets, limit = 60))
@@ -284,10 +286,11 @@ fun PersonScreen(
     }
 
     // Choosing a network makes its 1:1 the default reply channel.
-    LaunchedEffect(network, person, emails) {
-        val n = network ?: return@LaunchedEffect
-        val p = person ?: return@LaunchedEffect
-        if (reply?.network != n) filterTarget(p, emails, n)?.let { reply = it }
+    val messagesAccounts = accounts.filter { it.network == "gmessages" }.map { it.id }.toSet()
+    LaunchedEffect(network, person, emails, messagesAccounts) {
+        val p = person?.forPersonComposer(accountsNow) ?: return@LaunchedEffect
+        val preferred = network?.takeIf { it != reply?.network }?.let { filterTarget(p, emails, it) }
+        reply = preferred ?: resolveReply(p, reply, emails)
     }
 
     fun act(block: suspend () -> Unit) {
@@ -449,7 +452,7 @@ fun PersonScreen(
                     }
                 }
                 if (entries.isEmpty() && p != null) {
-                    if (canMessage(p.forPersonComposer(), emails)) {
+                    if (canMessage(p.forPersonComposer(accounts), emails)) {
                         item { Text("No messages with ${p.displayName.ifBlank { "this person" }} yet.", modifier = Modifier.padding(16.dp)) }
                     } else item(key = "no-chats") {
                         // No way to write (a person known only from Google Photos): no composer, the
@@ -463,23 +466,11 @@ fun PersonScreen(
                 }
             } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-            val target = reply
-            val openSms = rememberUrlOpener { error = it }
-            if (target == null) {
-                val smsOptions = p?.newChats.orEmpty().filter { it.openUrl.isNotBlank() }
-                val existingSms = if (smsOptions.isEmpty())
-                    rememberOpenInApp(api, shownChannels.filter { it.network == PhoneSmsNetwork }).singleOrNull()
-                else null
-                for (option in smsOptions) {
-                    val label = if (smsOptions.size > 1) "Open SMS app · ${option.handle}" else "Open SMS app"
-                    TextButton(onClick = { openSms(option.openUrl) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(label) }
-                }
-                if (existingSms != null) {
-                    TextButton(onClick = { openSms(existingSms.url) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                        Text("Open SMS app")
-                    }
-                }
-            }
+            val target = reply?.takeIf { route -> when (route) {
+                is ReplyTarget.Existing -> route.channel.canUseComposer(accounts)
+                is ReplyTarget.New -> route.option.canUseComposer(accounts)
+                is ReplyTarget.Email -> true
+            } }
             // After every send the newest message comes into view, also once it arrives (views.md "Composer").
             val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.personCursor())
             // Sends on a reply channel; a "new chat" channel starts the 1:1 first. The tap is the explicit action.
@@ -513,7 +504,12 @@ fun PersonScreen(
                 }
                 // A reply or an edit in progress goes with it (views.md "Person view").
                 val sent = timeline.send(conv, text)
-                reply = ReplyTarget.Existing(PersonChannel(id = conv, network = t.network))
+                val account = when (t) {
+                    is ReplyTarget.Existing -> t.channel.accountId
+                    is ReplyTarget.New -> t.option.accountId
+                    is ReplyTarget.Email -> ""
+                }
+                reply = ReplyTarget.Existing(PersonChannel(id = conv, accountId = account, network = t.network))
                 error = null
                 refresh.trySend(Unit)
                 toNewest()
@@ -521,9 +517,10 @@ fun PersonScreen(
             }
             val translateSend = rememberTranslateSend(api, (target as? ReplyTarget.Existing)?.channel?.id.takeUnless { multiMode },
                 draft, { draft = it }) { text -> target?.let { sendOn(it, text) } }
-            val multiReady = multiOffered.map { it.group }.distinct().size >= 2 && emailReply == null &&
+            val availableRoutes = multiOffered.filter { it.network != "gmessages" || hasMessagesAccount(accounts, it.accountId) }
+            val multiReady = availableRoutes.map { it.group }.distinct().size >= 2 && emailReply == null &&
                 timeline.replyingTo == null && timeline.editing == null && pendingSends.editing == null
-            val multi = if (multiMode || multiReady) PersonMultiMenu(multiMode, multiOffered, multiChecked,
+            val multi = if (multiMode || multiReady) PersonMultiMenu(multiMode, availableRoutes, multiChecked,
                 onToggle = { checked -> multiMode = checked; multiError = null },
                 onChecked = { checked -> multiChecked = checked; multiError = null }) else null
             val selectedRoutes = multi?.selected.orEmpty()
@@ -533,16 +530,13 @@ fun PersonScreen(
             val canSendMulti = multi?.canSend == true && attachmentError == null && (draft.isNotBlank() || attachment != null)
             if (p != null && target != null) {
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
-                ReplyComposer(p.forPersonComposer(), target, sending || multiSending, onPick = { next ->
-                    val url = (next as? ReplyTarget.New)?.option?.openUrl.orEmpty()
-                    if (url.isNotBlank()) openSms(url) else {
-                        val nextEmail = (next as? ReplyTarget.Email)?.option
-                        if (newEmailTo?.address != nextEmail?.address || newEmailTo?.defaultAccountId != nextEmail?.defaultAccountId) {
-                            standaloneReady = false
-                            standaloneId = ""
-                        }
-                        reply = next
+                ReplyComposer(p.forPersonComposer(accounts), target, sending || multiSending, onPick = { next ->
+                    val nextEmail = (next as? ReplyTarget.Email)?.option
+                    if (newEmailTo?.address != nextEmail?.address || newEmailTo?.defaultAccountId != nextEmail?.defaultAccountId) {
+                        standaloneReady = false
+                        standaloneId = ""
                     }
+                    reply = next
                 }, draft = draft, onDraft = { draft = it },
                     multi = multi,
                     multiHasContent = canSendMulti,

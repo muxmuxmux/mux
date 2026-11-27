@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"most/core/people"
+	"most/core/sources/androidsms"
 	"most/core/store"
 )
 
@@ -66,8 +67,33 @@ func TestDirectAddressUsesIdentityDataIndependentlyOfTransport(t *testing.T) {
 		t.Fatal("Google Messages and Google Chat destinations were conflated")
 	}
 	if _, err = c.openAddressRoute(c.ctx, DirectAddressRoute{Network: "androidsms", AccountID: "androidsms:device",
-		Address: want[0].value, Kind: directPhone, Action: directHandoff}); err == nil {
-		t.Fatal("Android SMS handoff became a direct dispatch route")
+		Address: want[0].value, Kind: directPhone}); err == nil {
+		t.Fatal("Imported Android SMS became a direct dispatch route")
+	}
+}
+
+func TestDirectPhoneOpensLocalHistoryWithoutInventingASender(t *testing.T) {
+	c, _ := newBareCore(t)
+	const number = "+16135550102"
+	call(t, c, "sms.access", map[string]any{"enable": true, "granted": true})
+	call(t, c, "sms.sync", map[string]any{"region": "CA", "rows": []androidsms.Row{
+		{ID: 1, Type: androidsms.Inbox, Date: c.now().UnixMilli(), Address: number, Body: "Hello"},
+	}})
+	if _, err := c.people.Recompute(c.ctx); err != nil {
+		t.Fatal(err)
+	}
+	routes, err := c.directAddressRoutes(store.EverythingProfile, 0, number, "")
+	if err != nil || len(routes) != 0 {
+		t.Fatalf("read-only SMS became an in-app route: %v, %v", routes, err)
+	}
+	p := directChatRequest{ProfileID: store.EverythingProfile, Phone: number}
+	target, err := c.openDirectChat(c.ctx, p)
+	if err != nil || target == nil || target.PersonID == 0 || target.ConversationID != 0 {
+		t.Fatalf("existing number did not open merged local history: %v, %v", target, err)
+	}
+	p.Phone = "+16135550103"
+	if target, err = c.openDirectChat(c.ctx, p); target != nil || err == nil || err.Error() != "no in-app sending network is available for this phone number" {
+		t.Fatalf("unreachable number offered a route: %v, %v", target, err)
 	}
 }
 

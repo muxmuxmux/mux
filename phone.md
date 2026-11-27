@@ -77,12 +77,9 @@ with the number filled in. New chat offers an in-app route through a connected G
 account that can start chats by number. The connected sender must belong to the active profile.
 Google Chat is a separate service that uses email addresses, and has no phone-number route.
 
-On Android, **Open SMS app** lets the user address a new text to the number even when SMS history
-access is off. That action opens Android's SMS composer. The user sends from that app. This route
-needs neither a previous SMS nor an Android SMS account in most and cannot be used for background
-Blast dispatch. Opening or previewing a route does not send a message. The app only considers the
-SMS handoff before attempting a network action, so a failed provider operation never sends the same
-text through another network.
+New chat opens local history for a saved number when it exists. A new conversation requires an
+eligible in-app sending account. The picker reports when none is available. Imported Android SMS
+history retains **Open in app** as a separate system utility.
 
 ## In the timelines
 

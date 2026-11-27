@@ -25,7 +25,6 @@ type directChatTarget struct {
 	GroupID        int64  `json:"group_id,omitempty"`
 	ConversationID int64  `json:"conversation_id,omitempty"`
 	Title          string `json:"title,omitempty"`
-	ExternalURI    string `json:"external_uri,omitempty"`
 }
 
 type startAddressChatRequest struct {
@@ -45,7 +44,7 @@ func (c *Core) startPersonAddressChat(ctx context.Context, p startAddressChatReq
 		return nil, err
 	}
 	for _, r := range routes {
-		if r.AccountID == p.AccountID && r.Network == p.Network && r.Address == p.Address && r.Action == "" {
+		if r.AccountID == p.AccountID && r.Network == p.Network && r.Address == p.Address {
 			return c.openAddressRoute(ctx, r)
 		}
 	}
@@ -113,13 +112,10 @@ func (c *Core) openDirectChat(ctx context.Context, p directChatRequest) (*direct
 		return nil, err
 	}
 	if len(routes) == 0 {
-		return nil, errors.New("no connected messaging account can text this number")
+		return nil, errors.New("no in-app sending network is available for this phone number")
 	}
 	// The account order is stable. Once a provider operation starts, do not try another route.
 	route := routes[0]
-	if route.Action == directHandoff {
-		return &directChatTarget{Title: number, ExternalURI: "smsto:" + number}, nil
-	}
 	conv, err := c.openAddressRoute(ctx, route)
 	if err != nil {
 		return nil, err

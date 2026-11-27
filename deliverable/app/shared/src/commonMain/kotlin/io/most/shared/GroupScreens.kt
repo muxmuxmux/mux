@@ -287,15 +287,16 @@ fun GroupScreen(
                 }
             } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-            val target = reply
+            val accounts = LocalAccounts.current
+            val target = (reply as? ReplyTarget.Existing)?.takeIf { it.channel.canUseComposer(accounts) }
             val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.item?.id)
-            val translateSend = rememberTranslateSend(api, (target as? ReplyTarget.Existing)?.channel?.id, draft, { draft = it }) { text ->
-                (target as? ReplyTarget.Existing)?.let { t ->
+            val translateSend = rememberTranslateSend(api, target?.channel?.id, draft, { draft = it }) { text ->
+                target?.let { t ->
                     timeline.send(t.channel.id, text).also { refresh.trySend(Unit); toNewest() }
                 }
             }
             translateSend.Sheet()
-            if (g != null && target is ReplyTarget.Existing) {
+            if (g != null && target != null) {
                 ReplyComposer(g.conversations, emptyList(), target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
                     leading = {
                         ComposerMediaButtons(api, target.channel.id, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },

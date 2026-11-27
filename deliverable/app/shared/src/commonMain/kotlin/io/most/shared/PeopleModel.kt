@@ -485,7 +485,6 @@ data class DirectChatTarget(
     val groupId: Long? = null,
     val conversationId: Long? = null,
     val title: String = "",
-    val externalUri: String = "",
 )
 
 suspend fun Api.openDirectChat(

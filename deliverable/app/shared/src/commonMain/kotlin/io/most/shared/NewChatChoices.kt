@@ -54,7 +54,7 @@ internal fun automaticChatMode(picks: List<ChatPick>, groupAvailable: Boolean? =
 }
 
 internal fun chatSelectionProblem(mode: NewChatMode, picks: List<ChatPick>): String? {
-    if (picks.isEmpty()) return "Select people or an existing group."
+    if (picks.isEmpty()) return null
     if (picks.any { it.literal }) {
         return if (mode == NewChatMode.Conversation && picks.size == 1) null
         else if (picks.any { it.email.isNotBlank() }) "Open a typed email address on its own."
@@ -63,7 +63,7 @@ internal fun chatSelectionProblem(mode: NewChatMode, picks: List<ChatPick>): Str
     return when (mode) {
         NewChatMode.Conversation -> if (picks.size == 1) null else "Select one person or group to open a conversation."
         NewChatMode.Group -> if (picks.size >= 2 || picks.any { it.group }) null else "Select at least two people or an existing group."
-        NewChatMode.Blast -> null
+        NewChatMode.Blast -> if (picks.size >= 2 || picks.single().group) null else "Select multiple recipients or an existing group."
     }
 }
 
