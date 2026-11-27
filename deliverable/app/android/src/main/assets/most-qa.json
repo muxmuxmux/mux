@@ -11,6 +11,11 @@
       "id": "message-network-receipts",
       "description": "Multi-send receipts use a compact layout. Tap a network badge to switch the send route.",
       "destination": "checklist"
+    },
+    {
+      "id": "github-contributor-avatars",
+      "description": "GitHub threads show the people who took part.",
+      "destination": "checklist"
     }
   ]
 }
