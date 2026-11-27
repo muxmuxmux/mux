@@ -1367,11 +1367,14 @@ eligible in-app account such as paired Google Messages.
 - The composer offers attachments and actions available on every selected route. The optional
   **Subject** field appears when email is selected and applies to email only. The message body
   goes to every selected route. The user adds an attachment to the draft before tapping Send.
-- The merged timeline shows one outgoing bubble fitted to the content, with small network badges
-  and a delivery summary below it. The summary counts the routes at the highest acknowledged stage,
-  in order of **Seen**, **Delivered**, and **Sent**, and shows failures and unconfirmed sends.
-  Tapping it shows compact rows of up to three network icons with one status label per row. Each
-  icon opens the exact route's details and available actions. Each source chat keeps its own
+- The merged timeline shows one outgoing bubble fitted to the content. When collapsed, the small
+  network badges overlap its lower trailing edge just like a single-send badge, with the delivery
+  label in the same position below. The summary counts routes at the highest acknowledged stage
+  and shows failures and unconfirmed sends. Tapping it reveals a tight, right-aligned block
+  directly below the bubble. Each row shows up to three network icons followed by their status,
+  with **Seen**, **Delivered**, and **Sent** in descending order. Each icon opens the exact
+  route's details and available actions. Tapping the first status label collapses the block.
+  Each source chat keeps its own
   message and replies. If a contact split
   separates the routes, their source messages appear in their respective timelines. Editing,
   deleting, reacting, and quoting use the individual source message. A route whose recorded copies

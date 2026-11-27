@@ -471,90 +471,104 @@ internal fun PersonMultiSendBubble(
 ) {
     var expanded by rememberSaveable(dispatch.id) { mutableStateOf(false) }
     var menu by remember(dispatch.id) { mutableStateOf(false) }
-    var openRouteId by remember(dispatch.id, expanded) { mutableStateOf<Long?>(null) }
     val clipboard = LocalClipboardManager.current
+    val showDetails = expanded && dispatch.routes.isNotEmpty()
     RevealRow(reveal, dispatch.ts, null, null) {
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
             val bubbleMax = (maxWidth * 0.92f).coerceAtMost(460.dp)
-            Column(Modifier.widthIn(max = bubbleMax), horizontalAlignment = Alignment.End) {
-                Box {
-                    Column(
-                        Modifier.widthIn(min = 76.dp.coerceAtMost(bubbleMax)).clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .combinedClickable(onClick = {}, onLongClickLabel = "Message actions",
-                                onLongClick = { if (dispatch.text.isNotBlank()) menu = true })
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        dispatch.subject.takeIf { it.isNotBlank() && dispatch.routes.any { route -> route.isEmail } }?.let {
-                            Text(it, fontWeight = FontWeight.Medium)
-                        }
-                        if (dispatch.text.isNotBlank()) Text(dispatch.text)
-                        dispatch.attachment?.let { file ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Glyphs.Attach, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Text(file.name.ifBlank { "Attachment" }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Copy") }, onClick = {
-                            clipboard.setText(AnnotatedString(dispatch.text))
-                            menu = false
-                        })
-                    }
-                }
-                FlowRow(
-                    Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
-                ) {
-                    if (!expanded) for (route in dispatch.routes) {
-                        Box(Modifier.align(Alignment.CenterVertically)) { NetworkIcon(route.network, 12) }
-                    }
-                    Text(
-                        personMultiSendSummary(dispatch.routes),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (dispatch.routes.any { personMultiRouteLabel(it) == DeliveryLabel.Failed }) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.CenterVertically)
-                            .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse delivery details" else "Expand delivery details") {
-                                expanded = !expanded
-                            }.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
-                            .padding(vertical = 5.dp),
-                    )
-                }
-                if (expanded) {
-                    Column(
-                        Modifier.widthIn(max = 300.dp.coerceAtMost(bubbleMax)).padding(horizontal = 4.dp),
-                        horizontalAlignment = Alignment.End,
-                    ) {
-                        for ((status, routes) in personMultiDeliveryRows(dispatch.routes)) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
-                                maxItemsInEachRow = 4,
-                            ) {
-                                for (route in routes) {
-                                    PersonMultiDeliveryRouteIcon(
-                                        route, status, openRouteId == route.id, Modifier.align(Alignment.CenterVertically),
-                                        onShow = { openRouteId = route.id },
-                                        onDismiss = { openRouteId = null },
-                                        onOpenSource = { onOpenSource(route.conversationId, route.label) },
-                                        onRetry = { onRetry(route) },
-                                        onDiscard = { onDiscard(route) },
-                                    )
+            Box(Modifier.widthIn(max = bubbleMax)) {
+                MessageWithStatus(
+                    fromMe = true,
+                    sourceBadge = {
+                        if (!showDetails) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End)) {
+                                for (route in dispatch.routes) {
+                                    MessageSourceIcon(route.network, route.accountLabel, badge = true)
                                 }
-                                Text(
-                                    status.text,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = status.tone.color(),
-                                    fontWeight = status.tone.weight,
-                                    modifier = Modifier.align(Alignment.CenterVertically).padding(start = 4.dp),
-                                )
                             }
+                        }
+                    },
+                    statusFooter = {
+                        PersonMultiDeliveryFooter(
+                            dispatch.routes, showDetails, { expanded = it }, onOpenSource, onRetry, onDiscard,
+                        )
+                    },
+                ) {
+                    Box {
+                        Column(
+                            Modifier.widthIn(min = 76.dp.coerceAtMost(bubbleMax)).clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .combinedClickable(onClick = {}, onLongClickLabel = "Message actions",
+                                    onLongClick = { if (dispatch.text.isNotBlank()) menu = true })
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            dispatch.subject.takeIf { it.isNotBlank() && dispatch.routes.any { route -> route.isEmail } }?.let {
+                                Text(it, fontWeight = FontWeight.Medium)
+                            }
+                            if (dispatch.text.isNotBlank()) Text(dispatch.text)
+                            dispatch.attachment?.let { file ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Glyphs.Attach, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Text(file.name.ifBlank { "Attachment" }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("Copy") }, onClick = {
+                                clipboard.setText(AnnotatedString(dispatch.text))
+                                menu = false
+                            })
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PersonMultiDeliveryFooter(
+    routes: List<PersonMultiSendRoute>,
+    expanded: Boolean,
+    onExpand: (Boolean) -> Unit,
+    onOpenSource: (Long, String) -> Unit,
+    onRetry: (PersonMultiSendRoute) -> Unit,
+    onDiscard: (PersonMultiSendRoute) -> Unit,
+) {
+    val toggle = Modifier.clickable(
+        role = Role.Button,
+        onClickLabel = if (expanded) "Collapse delivery details" else "Expand delivery details",
+    ) { onExpand(!expanded) }.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+
+    MessageStatusFooter(fromMe = true) {
+        if (expanded) {
+            var openRouteId by remember { mutableStateOf<Long?>(null) }
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                for ((index, row) in personMultiDeliveryRows(routes).withIndex()) {
+                    val (status, statusRoutes) = row
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        for (route in statusRoutes) {
+                            PersonMultiDeliveryRouteIcon(
+                                route, status, openRouteId == route.id, Modifier.align(Alignment.CenterVertically),
+                                onShow = { openRouteId = route.id },
+                                onDismiss = { openRouteId = null },
+                                onOpenSource = { onOpenSource(route.conversationId, route.label) },
+                                onRetry = { onRetry(route) },
+                                onDiscard = { onDiscard(route) },
+                            )
+                        }
+                        val label = Modifier.align(Alignment.CenterVertically).padding(start = 2.dp)
+                        MessageDeliveryText(status.text, status.tone, if (index == 0) label.then(toggle) else label)
+                    }
+                }
+            }
+        } else {
+            val tone = if (routes.any { personMultiRouteLabel(it) == DeliveryLabel.Failed }) {
+                DeliveryTone.Error
+            } else DeliveryTone.Quiet
+            MessageDeliveryText(personMultiSendSummary(routes), tone, if (routes.isEmpty()) Modifier else toggle)
         }
     }
 }
@@ -575,7 +589,7 @@ private fun PersonMultiDeliveryRouteIcon(
     val source = listOf(route.label, route.accountLabel).filter { it.isNotBlank() }.distinct().joinToString(" · ")
     Box(modifier) {
         Box(
-            Modifier.size(36.dp)
+            Modifier.size(18.dp)
                 .clickable(role = Role.Button, onClickLabel = "Delivery details", onClick = onShow)
                 .semantics { contentDescription = listOf(network, source, status.text).filter { it.isNotEmpty() }.joinToString(", ") },
             contentAlignment = Alignment.Center,
