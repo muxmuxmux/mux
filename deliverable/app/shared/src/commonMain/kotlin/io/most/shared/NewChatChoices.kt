@@ -187,15 +187,15 @@ internal fun NewGroupOptions.availableGroupMatches(): List<NewGroupMatch> =
 internal fun NewGroupOptions.quickGroupRoute(): NewGroupCandidate? =
     availableGroupRoutes().singleOrNull()?.takeIf { !it.requiresRecipientChoice && availableGroupMatches().isEmpty() }
 
-internal fun NewGroupCandidate.ambiguousRecipients(): List<NewGroupRecipientOptions> =
-    recipientOptions.filter { it.options.size > 1 }
+internal fun NewGroupCandidate.recipientsToReview(chosen: Map<Long, String>): List<NewGroupRecipientOptions> =
+    recipientOptions.filter { it.options.size > 1 || it.personId in chosen }
 
 internal fun NewGroupCandidate.reviewedRecipientChoices(chosen: Map<Long, String>): Map<Long, String>? {
-    if (!requiresRecipientChoice) return emptyMap()
-    val ambiguous = ambiguousRecipients()
-    if (ambiguous.isEmpty()) return null
+    if (!requiresRecipientChoice && chosen.isEmpty()) return emptyMap()
+    val reviewedPeople = recipientsToReview(chosen)
+    if (reviewedPeople.isEmpty() || chosen.keys.any { person -> reviewedPeople.none { it.personId == person } }) return null
     return buildMap {
-        for (member in ambiguous) {
+        for (member in reviewedPeople) {
             val key = chosen[member.personId]?.takeIf(String::isNotBlank) ?: return null
             if (member.options.none { it.recipientKey == key }) return null
             put(member.personId, key)

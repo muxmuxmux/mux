@@ -310,6 +310,12 @@ class NewChatPickerTest {
             NewGroupRecipientOptions(bob.id, "Bob", listOf(bobOnly)),
         ))
         assertNull(alternateSender.reviewedRecipientChoices(explicit))
+        val updated = route.copy(requiresRecipientChoice = false, recipientOptions = listOf(
+            NewGroupRecipientOptions(alice.id, "Alice", listOf(first)), NewGroupRecipientOptions(bob.id, "Bob", listOf(bobOnly)),
+        ))
+        assertNull(updated.reviewedRecipientChoices(explicit))
+        assertEquals(listOf(alice.id), updated.recipientsToReview(explicit).map { it.personId })
+        assertEquals(mapOf(alice.id to first.recipientKey), updated.reviewedRecipientChoices(mapOf(alice.id to first.recipientKey)))
         api.createSelectedGroup(route, "Carol · Alice · Bob", listOf(alice, bob), "work", explicit)
         val request = calls.single().second
         assertEquals("chat.create_group", calls.single().first)
