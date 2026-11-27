@@ -267,7 +267,7 @@ private fun TimelineTile(
     val base = modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
     val tile = if (onOpen != null) base.clickable(onClickLabel = "View photo details", onClick = onOpen) else base
     val image by produceState<ImageBitmap?>(null, p.uri, preview) {
-        value = if (p.uri.isNotBlank()) avatarBitmap(api, "mxc://most.local/" + p.uri, if (preview) 192 else 288) else null
+        value = photoTileBitmap(api, p.uri, if (preview) 192 else 288)
     }
     Box(tile, contentAlignment = Alignment.Center) {
         val bitmap = image

@@ -55,9 +55,7 @@ val WizardIntro = listOf(
 data class WizardPermission(val title: String, val why: String, val granted: Boolean, val skipped: String)
 
 /** The wizard's permissions, in the order they are asked. */
-fun wizardPermissions(media: Boolean, location: Boolean, notifications: Boolean): List<WizardPermission> = listOf(
-    WizardPermission("Photos and videos", "Matches your exported photos to the ones on this phone, for people's pictures and the Map.",
-        media, "Without it, people get no pictures from your photos and photos don't show on the phone."),
+fun wizardPermissions(location: Boolean, notifications: Boolean): List<WizardPermission> = listOf(
     WizardPermission("Photo locations", "Reads where the photos on this phone were taken, for the Map and places.",
         location, "Without it, the phone's own photos have no place."),
     WizardPermission("Notifications", "Shows the progress while an export downloads.",
@@ -74,7 +72,6 @@ fun GPhotosWizard(api: Api, onDismiss: () -> Unit) {
     var step by remember { mutableStateOf(WizardStep.Intro) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val media by GPhotosHook.mediaAccess.collectAsState()
     val library by GPhotosHook.libraryAccess.collectAsState()
     val location by GPhotosHook.locationAccess.collectAsState()
     val notifications by GPhotosHook.notificationsAccess.collectAsState()
@@ -92,38 +89,48 @@ fun GPhotosWizard(api: Api, onDismiss: () -> Unit) {
                     Text("• $line", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 4.dp))
                 }
                 WizardStep.Permissions -> {
-                    for (p in wizardPermissions(media, location, notifications)) {
+                    Text("Photos", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(library.images.label(), style = MaterialTheme.typography.bodyMedium)
+                    Text("Videos", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 8.dp))
+                    Text(library.videos.label(), style = MaterialTheme.typography.bodyMedium)
+                    Text("Access lets Most find originals on this phone for your Google Photos entries.",
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+                    if (GPhotosHook.requestMediaAccess != null) {
+                        Button(onClick = { GPhotosHook.requestMediaAccess?.invoke() },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(mediaAccessAction(library)) }
+                    }
+                    Text("You can continue with limited access and change it later in Google Photos settings.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp))
+                    for (p in wizardPermissions(location, notifications)) {
                         Text((if (p.granted) "✓ " else "") + p.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(top = 8.dp))
                         Text(p.why, style = MaterialTheme.typography.bodyMedium)
                         if (asked && !p.granted) Text(p.skipped, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (media && library.videos != MediaScope.Full && GPhotosHook.requestVideoAccess != null) {
-                        TextButton(onClick = { GPhotosHook.requestVideoAccess?.invoke() }) { Text("Allow full video access") }
+                    if (!asked && GPhotosHook.requestOptionalSetupPermissions != null &&
+                        (!notifications || (library.images != MediaScope.Unavailable && !location))) {
+                        TextButton(onClick = { GPhotosHook.requestOptionalSetupPermissions?.invoke { asked = true } }) {
+                            Text("Allow optional permissions")
+                        }
                     }
-                    Text("Skipping any of them is fine.", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                 }
             }
             Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 Spacer(Modifier.weight(1f))
-                if (step == WizardStep.Permissions && !asked && GPhotosHook.requestSetupPermissions != null &&
-                    wizardPermissions(media, location, notifications).any { !it.granted }) {
-                    Button(onClick = { GPhotosHook.requestSetupPermissions?.invoke { asked = true } }) { Text("Allow") }
-                } else {
-                    Button(onClick = {
-                        val next = wizardNext(step)
-                        if (next != null) step = next
-                        else scope.launch {
-                            try {
-                                gphotosStartSetup(api)
-                                onDismiss()
-                            } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                        }
-                    }) { Text("Continue") }
-                }
+                Button(onClick = {
+                    val next = wizardNext(step)
+                    if (next != null) step = next
+                    else scope.launch {
+                        try {
+                            gphotosStartSetup(api)
+                            onDismiss()
+                        } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                    }
+                }) { Text("Continue") }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }

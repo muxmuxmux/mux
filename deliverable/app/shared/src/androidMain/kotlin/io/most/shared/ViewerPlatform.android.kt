@@ -124,20 +124,47 @@ actual fun AnimatedMedia(path: String, isVideo: Boolean, modifier: Modifier) {
 }
 
 @Composable
-actual fun VideoPlayer(path: String, modifier: Modifier, onPlayback: ((Boolean) -> Unit)?) {
+internal actual fun VideoPlayer(
+    path: String, modifier: Modifier, onPlayback: ((Boolean) -> Unit)?, photoPlayback: PhotoVideoPlayback?,
+) {
     val playback by androidx.compose.runtime.rememberUpdatedState(onPlayback)
-    AndroidView(modifier = modifier, factory = { ctx ->
-        VideoView(ctx).apply {
-            setMediaController(android.widget.MediaController(ctx).also { it.setAnchorView(this) })
-            setOnPreparedListener { playback?.invoke(true); start() }
-            setOnErrorListener { _, _, _ ->
-                val callback = playback
-                callback?.invoke(false)
-                callback != null
-            }
-            setVideoURI(if (isContentUri(path)) Uri.parse(path) else Uri.fromFile(File(path)))
-        }
-    })
+    androidx.compose.runtime.key(path.takeIf { photoPlayback != null }, photoPlayback) {
+        val lease = androidx.compose.runtime.remember { arrayOfNulls<PhotoVideoPlayback.Lease>(1) }
+        AndroidView(
+            modifier = modifier,
+            factory = { ctx ->
+                VideoView(ctx).apply {
+                    val controller = android.widget.MediaController(ctx).also { it.setAnchorView(this) }
+                    val ownership = photoPlayback?.acquire {
+                        setOnPreparedListener(null)
+                        setOnErrorListener(null)
+                        controller.hide()
+                        setMediaController(null)
+                        stopPlayback()
+                    }
+                    lease[0] = ownership
+                    setMediaController(controller)
+                    setOnPreparedListener {
+                        if (ownership?.active != false) {
+                            playback?.invoke(true)
+                            start()
+                        }
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        if (ownership?.active == false) true
+                        else {
+                            val callback = playback
+                            callback?.invoke(false)
+                            callback != null
+                        }
+                    }
+                    setVideoURI(if (isContentUri(path)) Uri.parse(path) else Uri.fromFile(File(path)))
+                }
+            },
+            onReset = null,
+            onRelease = { lease[0]?.close() },
+        )
+    }
 }
 
 actual fun pdfPageCount(path: String): Int = runCatching {

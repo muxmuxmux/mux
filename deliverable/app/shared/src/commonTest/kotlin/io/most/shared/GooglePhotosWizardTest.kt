@@ -22,11 +22,11 @@ class GooglePhotosWizardTest {
 
     @Test
     fun permissionsInOrderWithWhatSkippingLimits() {
-        val none = wizardPermissions(media = false, location = false, notifications = false)
-        assertEquals(listOf("Photos and videos", "Photo locations", "Notifications"), none.map { it.title })
+        val none = wizardPermissions(location = false, notifications = false)
+        assertEquals(listOf("Photo locations", "Notifications"), none.map { it.title })
         assertTrue(none.none { it.granted })
         assertTrue(none.all { it.skipped.startsWith("Without it") })
-        assertEquals(listOf(true, false, true), wizardPermissions(media = true, location = false, notifications = true).map { it.granted })
+        assertEquals(listOf(false, true), wizardPermissions(location = false, notifications = true).map { it.granted })
     }
 
     @Test

@@ -32,7 +32,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -47,6 +49,12 @@ data class GPhotosPhotoPerson(val id: Long = 0, val name: String = "", val avata
 data class GPhotosPersonPhoto(val uri: String = "", val taken: Long = 0, val city: String = "",
     val people: List<GPhotosPhotoPerson> = emptyList(), val lat: Double = 0.0, val lon: Double = 0.0,
     val id: Long = 0L, val source: String = "", val coordinatePrecision: String = "")
+
+internal suspend fun photoTileBitmap(api: Api, uri: String, px: Int): ImageBitmap? =
+    loadPhotoTilePreview(uri,
+        image = { avatarBitmap(api, "mxc://most.local/$it", px) },
+        video = { path -> withContext(Dispatchers.Default) { loadVideoFrame(path, px) } },
+    )
 
 internal fun photoSourceLabel(source: String): String? = when (source) {
     "google_photos" -> "Google Photos (Takeout)"
@@ -102,7 +110,7 @@ fun PlacePhotoThumbs(api: Api, personId: Long, city: String) {
     val viewable = viewerPhotos(photos)
     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for (p in photos) {
-            val img by produceState<ImageBitmap?>(null, p.uri) { value = avatarBitmap(api, "mxc://most.local/" + p.uri, 144) }
+            val img by produceState<ImageBitmap?>(null, p.uri) { value = photoTileBitmap(api, p.uri, 144) }
             Box(Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
                 .clickable { MediaViewerState.openList(viewable, viewable.indexOfFirst { it.key == "gp:" + p.uri }) }) {
                 img?.let { Image(it, contentDescription = photoCaption(p), contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp)) }
@@ -165,7 +173,7 @@ fun GPhotosPersonStrip(api: Api, personId: Long, name: String, other: Long = 0) 
 @Composable
 private fun PhotoTile(api: Api, p: GPhotosPersonPhoto, onOpen: () -> Unit) {
     val image by produceState<ImageBitmap?>(null, p.uri) {
-        value = if (p.uri.isNotBlank()) avatarBitmap(api, "mxc://most.local/" + p.uri, 288) else null
+        value = photoTileBitmap(api, p.uri, 288)
     }
     Box(Modifier.size(96.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
         .clickable(onClickLabel = "View photo details", onClick = onOpen), contentAlignment = Alignment.Center) {
