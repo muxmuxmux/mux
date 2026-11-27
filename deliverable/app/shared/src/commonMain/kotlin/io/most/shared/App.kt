@@ -332,7 +332,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) })
                 }
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() },
-                    onNotifications = { push(settingsRouteScreen("notifications")) })
+                    onNotifications = { push(settingsRouteScreen("notifications")) },
+                    onStorage = { push(settingsRouteScreen("storage")) })
                 Screen.Profiles -> ProfilesScreen(api, onBack = { pop() }, onOpen = { push(Screen.ProfileEdit(it)) },
                     onQuietHours = { push(settingsRouteScreen("quiet-hours")) })
                 is Screen.Connect -> ConnectScreen(api, s.sharePersonId, onBack = { pop() },

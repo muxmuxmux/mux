@@ -2351,7 +2351,7 @@ New conversation shows its results in groups (see
 ## Settings
 
 **Settings**, from the hub's overflow menu, is the one home for everything that is not a quick
-action. It is a list of twelve groups, each with an icon, under a search field.
+action. It is a list of thirteen groups, each with an icon, under a search field.
 
 - On a phone, Settings is the search field and the list of groups. Tapping a group opens its page;
   a group that is a single screen (Accounts, Profiles, Graph, Logs) opens that screen directly.
@@ -2394,6 +2394,7 @@ The groups, in order, and what each page holds:
 - **Profiles:** the profile list and editor (see [Profile editor](#profile-editor)). Each profile's
   notifications are in its editor; **Quiet hours** there is a shortcut to Notifications.
 - **Graph:** the Graph settings screen (see [Graph settings](#graph-settings)).
+- **Storage:** measured local usage and rebuildable cache controls (see [Storage settings](#storage-settings)).
 - **Tracking:** Tracking's settings (see [tracking.md](tracking.md#what-the-user-sees)): **Track
   deliveries and flights**, the lookback, the services and their keys, and the scan state. The
   Tracking account's settings have a **Tracking settings** shortcut here.
@@ -2423,6 +2424,32 @@ The groups, in order, and what each page holds:
   across restarts.
 - **Logs:** the Logs screen, which also holds the debug level.
 - **About:** the app's name and what it is, and its licences (see [About](#about)).
+
+### Storage settings
+
+Storage reports file counts and measured file lengths for app-private data and cache roots, using
+a coloured segmented bar and labelled rows with the total. SQLite database, WAL and SHM files
+are included. A physical file is counted once even when several records or hard links refer to it.
+File lengths describe content on disk and may differ from filesystem allocation. The scan skips
+symbolic links and excludes the shared gallery, external originals and remote archives. It runs in
+the background, stops when the page closes, and can be refreshed. Show a warning when part of
+the scan could not be measured.
+
+On Android, map tiles, generated link-preview text and downloaded link-preview images have
+separate cache controls. Clearing any of them asks for confirmation. Each has an optional limit
+from 1 to 1024 MiB, persisted on the
+device. The default preserves existing cache behaviour. Setting a limit trims the oldest files
+first and subsequent writes respect it. Both link-preview caches also have a **Store on disk**
+switch. With it off, the preview can still be fetched and displayed for the current view. Existing files
+can be cleared separately. Map tiles keep disk caching available for reuse. Retained media,
+notification thumbnails, account data, models, logs and staged imports have usage rows without
+deletion controls.
+
+Storage links to Graph settings, which is the authority for source switches and forgetting
+learned data. Graph links back to Storage. Graph's database files have a single size because
+sources share SQLite pages. Source rows can show the number of stored Graph observations where
+available, separate from source data that lives in the main database. Forgetting a source asks
+for confirmation and may leave SQLite file lengths unchanged.
 
 ### Rows and search
 
