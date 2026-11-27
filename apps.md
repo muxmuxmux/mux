@@ -76,6 +76,7 @@ indicators and hides the entry. Calendar hides More when it has no entries. The 
 appear first, with a brief description of each change and a link to its relevant page. The dismiss
 button removes the update from this device's list. Updates and dismissals survive restarts and APK
 upgrades. The list works offline. Its links open pages and leave any further actions to the user.
+An upgrade drops persisted test assignments from the earlier QA checklist.
 
 Set a fresh `buildId` for each delivered APK in
 `deliverable/app/android/src/main/assets/most-qa.json`. Android package versioning is independent of

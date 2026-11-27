@@ -44,7 +44,7 @@ internal data class QaProgress(
     val dismissed: Set<String> = emptySet(),
 ) {
     fun include(items: List<QaItem>) =
-        copy(pending = (items + pending).distinctBy { it.id }.filterNot { it.id in dismissed || it.isLegacyInboxCheck() })
+        copy(pending = (items + pending).filter { it.isFeatureUpdate() && it.id !in dismissed }.distinctBy { it.id })
 
     fun dismiss(id: String) = copy(
         pending = pending.filterNot { it.id == id },
@@ -55,21 +55,15 @@ internal data class QaProgress(
 private val qaJson = Json { ignoreUnknownKeys = true }
 private val qaId = Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}")
 
-// Older APKs wrote synthetic startup checks into the same device queue as feature checks.
-private fun QaItem.isLegacyInboxCheck(): Boolean {
-    val reservedId = (id.startsWith("build:release:") && qaId.matches(id.removePrefix("build:release:"))) ||
-        (id.startsWith("build:local:") && id.removePrefix("build:local:").isNotEmpty())
-    return reservedId && destination == QaDestination.Inbox &&
-        description.startsWith("Check that this build (") && description.endsWith(") opens the Inbox.") &&
-        instructions == "Confirm the Inbox loads and you can scroll it when it has entries."
-}
+// Older APKs persisted QA assignments with a separate instructions field.
+private fun QaItem.isFeatureUpdate(): Boolean = instructions == null && !id.startsWith("build:")
 
 internal fun qaBuildItems(manifestText: String?): List<QaItem> {
     val manifest = manifestText?.let { runCatching { qaJson.decodeFromString<QaManifest>(it) }.getOrNull() }
         ?.takeIf { it.schemaVersion == 1 && qaId.matches(it.buildId) }
     return manifest?.items.orEmpty().mapNotNull { entry ->
         runCatching { qaJson.decodeFromJsonElement<QaItem>(entry) }.getOrNull()
-            ?.takeIf { qaId.matches(it.id) && it.description.isNotBlank() }
+            ?.takeIf { qaId.matches(it.id) && it.description.isNotBlank() && it.isFeatureUpdate() }
     }.distinctBy { it.id }
 }
 

@@ -40,7 +40,7 @@ class QaChecklistTest {
     }
 
     @Test
-    fun removesOnlyPendingLegacyStartupChecksAndKeepsDismissals() {
+    fun replacesPendingTestAssignmentsWithFeatureUpdatesAndKeepsDismissals() {
         val instructions = "Confirm the Inbox loads and you can scroll it when it has entries."
         val description = "Check that this build (0.1, one) opens the Inbox."
         val inboxFeature = QaItem("inbox-feature", description, QaDestination.Inbox, instructions)
@@ -50,10 +50,11 @@ class QaChecklistTest {
             description = "Check that this build (0.1, local 1:0.1:abc1234) opens the Inbox.",
         )
         val differentShape = legacyRelease.copy(id = "build:release:two", instructions = "Check a feature.")
+        val update = QaItem("first-update", "Search shows saved contacts.", QaDestination.Inbox)
         val dismissed = setOf("dismissed-feature", "build:release:old")
-        var saved = Json.encodeToString(QaProgress(listOf(legacyRelease, legacyLocal, inboxFeature, differentShape), dismissed))
+        var saved = Json.encodeToString(QaProgress(listOf(legacyRelease, legacyLocal, inboxFeature, differentShape, update), dismissed))
         val first = QaChecklist(null, saved) { saved = it }
-        assertEquals(listOf(inboxFeature, differentShape), first.pending)
+        assertEquals(listOf(update), first.pending)
         assertEquals(dismissed, Json.decodeFromString<QaProgress>(saved).dismissed)
         val upgraded = QaChecklist(
             """{"buildId":"current","items":[${item("dismissed-feature", "inbox")}]}""",

@@ -1,35 +1,25 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127T145416Z-contacts-search-discard",
+  "buildId": "android-20261127-contact-details-graph",
   "items": [
     {
-      "id": "contact-search-sections",
-      "description": "Search shows saved contacts and conversations separately from live network results.",
+      "id": "profile-contact-details",
+      "description": "Contact profiles show matching details once with a badge for each source. Most details and supported linked phone contacts can be edited.",
       "destination": "inbox"
     },
     {
-      "id": "network-search-saved-avatars",
-      "description": "Network results show a saved profile picture when the matching identity and picture are already on this device.",
+      "id": "contact-website-profile-picture",
+      "description": "A saved website can supply a profile picture through its website icon.",
       "destination": "inbox"
     },
     {
-      "id": "picture-merge-evidence",
-      "description": "Matching pictures from different networks can strengthen an existing merge suggestion or suggest a new one.",
-      "destination": "inbox"
+      "id": "manual-graph-connections",
+      "description": "Connections shows the contact even when they have no links. Relationships you add in Most also appear in the active profile’s Graph.",
+      "destination": "graph"
     },
     {
-      "id": "contact-picture-fullscreen",
-      "description": "Tapping a saved contact picture opens it in the full-screen photo viewer.",
-      "destination": "inbox"
-    },
-    {
-      "id": "confirmed-failed-send-discard",
-      "description": "Confirmed failed messages and individual failed multi-send or Blast destinations can be discarded locally.",
-      "destination": "inbox"
-    },
-    {
-      "id": "multi-send-consistent-lane-status",
-      "description": "Multi-send shows a consistent route count, and Google Chat can prepare the reviewed conversation before sending.",
+      "id": "all-local-people-open-directly",
+      "description": "People in local search results open directly, including contacts outside the saved contact list.",
       "destination": "inbox"
     }
   ]

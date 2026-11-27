@@ -1557,7 +1557,7 @@ while the app runs. A section with nothing to show is not there at all.
 3. **About**: the [contact language](#per-conversation-translation-settings), Graph's facts including
    inferred ones with **Accept** and **Not right**, then **Life events** and **Keep in touch**
    (see [graph.md](graph.md#on-the-profile)).
-4. **Details**: the contact's typed values and storage badges. **Add detail** creates a field in
+4. **Details** shows the contact's typed values and storage badges. **Add detail** creates a field in
    Phone contacts or Most. Opening its badges shows source-specific labels, edits, and the
    supported places to copy that value. See [Contact details](contacts.md#contact-details).
 5. **Channels and identities**:
