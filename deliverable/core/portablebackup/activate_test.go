@@ -63,3 +63,34 @@ func TestActivationRejectsNonDirectoryStage(t *testing.T) {
 		t.Fatal("accepted symlink as a generation")
 	}
 }
+
+func TestFreshActivationNeverReplacesExistingStore(t *testing.T) {
+	parent := t.TempDir()
+	live := filepath.Join(parent, liveName)
+	stage, err := os.MkdirTemp(parent, ".most-restore-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := filepath.Base(stage)
+	if err = os.WriteFile(filepath.Join(stage, generationMarker), []byte(token), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(live, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err = ActivateFreshPhotoDocument(parent, token); err == nil {
+		t.Fatal("replaced an existing store")
+	}
+	if _, err := os.Stat(filepath.Join(stage, generationMarker)); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(live); err != nil {
+		t.Fatal(err)
+	}
+	if err = ActivateFreshPhotoDocument(parent, token); err != nil {
+		t.Fatal(err)
+	}
+	if err = ActivateFreshPhotoDocument(parent, token); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -165,3 +165,56 @@ func TestPhotoValidationRejectsExtraTablesAndQueueRows(t *testing.T) {
 		}
 	}
 }
+
+func TestOlderPhotoDocumentMigratesOffline(t *testing.T) {
+	dir := t.TempDir()
+	filename := filepath.Join(dir, "most.db")
+	db, err := sql.Open("sqlite3", filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.New(db).Upgrade(t.Context()); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	_, err = db.Exec("DROP TABLE most_calendar_notice; UPDATE most_version SET version = 38")
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := fileEntry(t.Context(), filename, "most.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	code, err := GenerateRecoveryCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document bytes.Buffer
+	m := manifest{Version: formatVersion, Scope: photoScope, Schema: 38, Bytes: file.Bytes, Files: []entry{file}}
+	if err = writeArchive(t.Context(), &document, root, m, code); err != nil {
+		t.Fatal(err)
+	}
+	parent := t.TempDir()
+	token, _, err := StagePhotoDocument(t.Context(), &document, parent, code, file.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(filepath.Join(parent, liveName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("staging opened the live store")
+	}
+	staged, err := sql.Open("sqlite3", filepath.Join(parent, token, "most.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer staged.Close()
+	var v int
+	if err = staged.QueryRow("SELECT version FROM most_version").Scan(&v); err != nil || v != 39 {
+		t.Fatalf("offline migration: version %d, error %v", v, err)
+	}
+}

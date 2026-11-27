@@ -60,6 +60,7 @@ func most_init(configJSON *C.char) *C.char {
 	}
 	c.SetEventHandler(dispatch)
 	core = c
+	coreDataDir = cfg.DataDir
 	return result(api.Response{OK: true, Result: api.Version})
 }
 
@@ -95,6 +96,8 @@ func most_set_event_callback(fn C.most_event_cb) {
 
 //export most_shutdown
 func most_shutdown() {
+	backupMu.Lock()
+	defer backupMu.Unlock()
 	mu.Lock()
 	c := core
 	core = nil

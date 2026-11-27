@@ -25,16 +25,20 @@ func validatePhotoStage(ctx context.Context, dir string, m manifest) error {
 	if err = store.New(template).Upgrade(ctx); err != nil {
 		return err
 	}
-	templateSchema, err := schemaObjects(ctx, template)
-	if err != nil {
-		return err
-	}
 	var schema int
 	if err = template.QueryRowContext(ctx, "SELECT version FROM most_version").Scan(&schema); err != nil {
 		return err
 	}
-	if m.Schema != schema {
+	if m.Schema == 38 && schema == 39 {
+		if _, err = template.ExecContext(ctx, "DROP TABLE most_calendar_notice"); err != nil {
+			return err
+		}
+	} else if m.Schema != schema {
 		return errInvalid
+	}
+	templateSchema, err := schemaObjects(ctx, template)
+	if err != nil {
+		return err
 	}
 
 	db, err := sql.Open("sqlite3", sqliteURI(filepath.Join(dir, "most.db"), url.Values{
@@ -72,7 +76,7 @@ func validatePhotoStage(ctx context.Context, dir string, m manifest) error {
 	if err = db.QueryRowContext(ctx, "SELECT CASE WHEN count(*) = 1 THEN min(version) ELSE 0 END FROM most_version").Scan(&version); err != nil {
 		return err
 	}
-	if version != schema {
+	if version != m.Schema {
 		return errInvalid
 	}
 	for i, check := range photoPolicyChecks {

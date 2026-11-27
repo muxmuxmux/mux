@@ -2,8 +2,12 @@ package portablebackup
 
 import (
 	"context"
+	"database/sql"
+	"net/url"
+
 	"errors"
 	"fmt"
+	"most/core/store"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,6 +35,11 @@ func preparePhotoRestore(ctx context.Context, parent, stage string, m manifest) 
 	}
 	if err := validatePhotoStage(ctx, stage, m); err != nil {
 		return preparedRestore{}, err
+	}
+	if m.Schema == 38 {
+		if err := migratePreparedDB(ctx, filepath.Join(stage, "most.db")); err != nil {
+			return preparedRestore{}, err
+		}
 	}
 	generation := preparedRestore{parent: parent, id: id}
 	file, err := os.OpenFile(filepath.Join(stage, generationMarker), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -156,4 +165,77 @@ func syncDir(dir string) error {
 	}
 	defer d.Close()
 	return d.Sync()
+}
+
+// ActivateFreshPhotoDocument installs a verified stage only when there is no
+// existing store. The host calls this before starting Core under its startup gate.
+func ActivateFreshPhotoDocument(parent, token string) error {
+	if !validStageID(token) {
+		return errInvalid
+	}
+	stage := filepath.Join(parent, token)
+	info, err := os.Lstat(stage)
+	if errors.Is(err, os.ErrNotExist) {
+		marked, checkErr := hasGeneration(filepath.Join(parent, liveName), token)
+		if checkErr != nil || !marked {
+			return errInvalid
+		}
+		return syncDir(parent)
+	}
+	if err != nil || !info.IsDir() {
+		return errInvalid
+	}
+	prepared, err := hasGeneration(stage, token)
+	if err != nil || !prepared {
+		return errInvalid
+	}
+	dir, err := os.Open(parent)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if err := installFreshDirectory(int(dir.Fd()), token, liveName); err != nil {
+		return err
+	}
+	return dir.Sync()
+}
+
+// DiscardPhotoDocument removes only a private stage created by this format.
+func DiscardPhotoDocument(parent, token string) error {
+	if !validStageID(token) {
+		return errInvalid
+	}
+	stage := filepath.Join(parent, token)
+	info, err := os.Lstat(stage)
+	if err != nil || !info.IsDir() {
+		return errInvalid
+	}
+	marked, err := hasGeneration(stage, token)
+	if err != nil || !marked {
+		return errInvalid
+	}
+	return os.RemoveAll(stage)
+}
+
+func migratePreparedDB(ctx context.Context, filename string) error {
+	db, err := sql.Open("sqlite3", sqliteURI(filename, url.Values{"_journal_mode": {"delete"}}))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err = store.New(db).Upgrade(ctx); err != nil {
+		return err
+	}
+	if err = checkSQLite(ctx, db); err != nil {
+		return err
+	}
+	if err = db.Close(); err != nil {
+		return err
+	}
+	file, err := os.Open(filename)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	return file.Sync()
 }
