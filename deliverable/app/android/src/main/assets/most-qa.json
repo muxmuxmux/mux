@@ -109,6 +109,12 @@
       "description": "Check Message me and protection for signed-in identities.",
       "destination": "inbox",
       "instructions": "Open your profile. If Message me is available, open the existing self chat and return. Inspect the menu on your signed-in identity row and check that unlinking is unavailable. Close the menu."
+    },
+    {
+      "id": "calendar-from-link-setup-preview",
+      "description": "Review the read-only calendar link setup.",
+      "destination": "calendar",
+      "instructions": "Open Calendars, choose Add calendar, then From link. Review the setup and cancel before entering a URL."
     }
   ]
 }
