@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 internal object DataArchive {
@@ -38,7 +39,7 @@ internal object DataArchive {
         }
     }
 
-    data class Coverage(val category: String, val network: String, val rows: Long)
+    data class Coverage(val category: String, val network: String, val rows: Long, val carriedRows: Long = 0)
 
     data class Selection(val categories: Set<String>, val networks: Set<String>) {
         fun includes(row: Coverage): Boolean =
@@ -75,8 +76,11 @@ internal object DataArchive {
 
     data class Prepared(val token: String, val selectedRows: Long, val installedRows: Long, val preservedRows: Long)
 
-    fun prepare(context: Context, file: File, code: String, selection: Selection): Prepared {
+    fun prepare(context: Context, file: File, code: String, selection: Selection, verified: Receipt): Prepared {
         val result = call(context, file, "unified.prepare") {
+            put("bytes", verified.fingerprint.bytes)
+            put("digest", verified.fingerprint.digest)
+            put("encrypted", verified.encrypted)
             if (code.isNotBlank()) put("code", code)
             put("selection", buildJsonObject {
                 put("categories", JsonArray(selection.categories.sorted().map { JsonPrimitive(it) }))
@@ -112,7 +116,7 @@ internal object DataArchive {
             manifest.getValue("coverage").jsonArray.map { entry ->
                 val row = entry.jsonObject
                 Coverage(row.getValue("category").jsonPrimitive.content, row.getValue("network").jsonPrimitive.content,
-                    row.getValue("rows").jsonPrimitive.long)
+                    row.getValue("rows").jsonPrimitive.long, row["carriedRows"]?.jsonPrimitive?.longOrNull ?: 0)
             },
             manifest.getValue("encrypted").jsonPrimitive.boolean,
             receipt["recoveryCode"]?.jsonPrimitive?.content,

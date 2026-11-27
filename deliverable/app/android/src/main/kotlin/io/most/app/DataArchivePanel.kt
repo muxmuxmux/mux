@@ -19,6 +19,7 @@ internal object DataArchivePanel {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var input: File? = null
+    private var verified: DataArchive.Receipt? = null
     private var cleanup: Job? = null
     var screen by mutableStateOf<Screen?>(null)
         private set
@@ -72,6 +73,7 @@ internal object DataArchivePanel {
     private fun clearInput() {
         input?.delete()
         input = null
+        verified = null
         coverage = null
         selection = DataArchive.Selection(emptySet(), emptySet())
         hasInput = false
@@ -156,6 +158,7 @@ internal object DataArchivePanel {
         val file = checkNotNull(input)
         val secret = code
         val receipt = withContext(Dispatchers.IO) { DataArchive.verify(context, file, secret) }
+        verified = receipt
         coverage = receipt.coverage
         selection = DataArchive.Selection(
             receipt.coverage.map { it.category }.toSet(),
@@ -167,13 +170,14 @@ internal object DataArchivePanel {
     fun prepareRestore(context: Context) {
         if (prepared != null || AndroidCore.hasStore(context) || restored) return
         val file = input ?: return
+        val receipt = verified ?: return
         val chosen = selection
         val secret = code
         if (coverage?.any(chosen::includes) != true) return
         run("Preparing selected data…", "Could not prepare this selection. Check available space and try again.") {
             prepared = withContext(Dispatchers.IO) {
                 check(!AndroidCore.hasStore(context))
-                DataArchive.prepare(context, file, secret, chosen)
+                DataArchive.prepare(context, file, secret, chosen, receipt)
             }
             message = ""
         }

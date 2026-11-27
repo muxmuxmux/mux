@@ -126,7 +126,10 @@ internal fun DataArchiveDialog(
                                     val categories = panel.selection.categories
                                     panel.selection = panel.selection.copy(categories = if (checked) categories + category else categories - category)
                                 }
-                                Text(rows.joinToString(" · ") { "${archiveLabel(it.network)} ${it.rows}" })
+                                Text(rows.joinToString(" · ") { row ->
+                                    val label = "${archiveLabel(row.network)} ${row.rows}"
+                                    if (row.carriedRows > 0) "$label (${row.carriedRows} previously preserved)" else label
+                                })
                             }
                             val networks = coverage.filterNot { it.network == "local" }.groupBy { it.network }
                             if (networks.isNotEmpty()) {

@@ -2489,7 +2489,9 @@ The previous schedule's files stay in its folder when it is turned off or replac
 estimates retained space from the selected count and an available backup size, and explains
 that sizes vary and the next write can require extra space before cleanup.
 
-**Import data** verifies the archive and presents counts by category and network. The user
+**Import data** copies the selected document to private staging and verifies that snapshot.
+It presents counts by category and network and prepares the selection against the verified
+snapshot fingerprint. The user
 selects which categories and networks to restore and confirms the selection on a fresh
 installation. Network filters apply to network-scoped data. Local data follows category
 selection. Before confirming, the user sees how many records will appear in the fresh store and
