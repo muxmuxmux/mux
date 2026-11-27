@@ -2,7 +2,6 @@ package gmail
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -47,6 +46,11 @@ type Payload struct {
 	Starred     bool         `json:"starred,omitempty"`
 	Labels      []string     `json:"labels,omitempty"`
 	Truncated   bool         `json:"truncated,omitempty"`
+	// CompactMIME means the cached MIME is a bounded rendering preview. Its internal part
+	// numbering never identifies downloadable attachments.
+	CompactMIME      bool              `json:"compact_mime,omitempty"`
+	AttachmentSource *AttachmentSource `json:"attachment_source,omitempty"`
+
 	// Auth is the topmost Authentication-Results header's verdict (email.md "Authentication").
 	Auth *AuthResult `json:"auth,omitempty"`
 	// ViewHeights are the rendered heights the app measured, by part ("main" or "quoted") and
@@ -86,6 +90,7 @@ type meta struct {
 	// sentCopy marks a message read from Outlook's Sent Items: stored without a UID, as only the
 	// Inbox's UIDs are acted on (email.md, Outlook).
 	sentCopy bool
+	mailbox  string
 }
 
 var msgIDSection = &imap.BodySectionName{
@@ -555,9 +560,9 @@ func (a *Account) savePayload(ctx context.Context, it *store.Item, p *Payload) e
 // most, or a renumbered mailbox) only get their server fields.
 func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, initial bool, validity uint32, touched map[int64]bool) error {
 	st := a.opts.Store
-	var small, large []*meta
-	var known []*meta
+	var small, selective, known []*meta
 	for _, m := range ms {
+		m.mailbox = c.Mailbox().Name
 		it, err := st.ItemByNativeID(ctx, a.incomingNativeID(m, m.messageID, validity))
 		if err != nil {
 			return err
@@ -565,8 +570,8 @@ func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, in
 		switch {
 		case it != nil:
 			known = append(known, m)
-		case m.size > largeMessage:
-			large = append(large, m)
+		case m.size == 0 || m.size > maxOriginalWire:
+			selective = append(selective, m)
 		default:
 			small = append(small, m)
 		}
@@ -574,69 +579,81 @@ func (a *Account) storeNew(ctx context.Context, c *client.Client, ms []*meta, in
 	if err := a.applyKnown(ctx, known, validity, touched); err != nil {
 		return err
 	}
-	// Oldest first, so a thread's title comes from its first message and notifications are in order.
+	// Within each fetch mode, preserve the order of native arrivals.
 	sort.Slice(small, func(i, j int) bool { return small[i].uid < small[j].uid })
-	sort.Slice(large, func(i, j int) bool { return large[i].uid < large[j].uid })
-	whole := &imap.BodySectionName{Peek: true}
-	header := &imap.BodySectionName{BodyPartName: imap.BodyPartName{Specifier: imap.HeaderSpecifier}, Peek: true}
-	text := &imap.BodySectionName{BodyPartName: imap.BodyPartName{Specifier: imap.TextSpecifier}, Peek: true, Partial: []int{0, partialBytes}}
-	for _, group := range []struct {
-		ms       []*meta
-		sections []*imap.BodySectionName
-	}{{small, []*imap.BodySectionName{whole}}, {large, []*imap.BodySectionName{header, text}}} {
-		for start := 0; start < len(group.ms); start += bodyBatch {
-			if ctx.Err() != nil {
-				return ctx.Err()
+	sort.Slice(selective, func(i, j int) bool { return selective[i].uid < selective[j].uid })
+	save := func(m *meta, raw []byte, compact *compactMessage) error {
+		var convID int64
+		var err error
+		if compact == nil {
+			convID, err = a.storeMessage(ctx, m, raw, false, initial, validity)
+		} else {
+			convID, err = a.storeCompactMessage(ctx, m, compact, initial, validity)
+		}
+		if err != nil {
+			if a.opts.Provider.Network == IMAPNetwork {
+				return err
 			}
-			batch := group.ms[start:min(start+bodyBatch, len(group.ms))]
-			byUID := map[uint32]*meta{}
-			set := new(imap.SeqSet)
-			for _, m := range batch {
-				byUID[m.uid] = m
-				set.AddNum(m.uid)
-			}
-			items := []imap.FetchItem{imap.FetchUid}
-			for _, s := range group.sections {
-				items = append(items, s.FetchItem())
-			}
-			ch := make(chan *imap.Message, bodyBatch)
-			errc := make(chan error, 1)
-			go func() { errc <- c.UidFetch(set, items, ch) }()
-			type got struct {
-				m         *meta
-				raw       []byte
-				truncated bool
-			}
-			var bodies []got
-			for msg := range ch {
-				m := byUID[msg.Uid]
-				if m == nil {
-					continue
-				}
-				var buf bytes.Buffer
-				for _, s := range group.sections {
-					if lit := msg.GetBody(s); lit != nil {
-						_, _ = io.Copy(&buf, lit)
-					}
-				}
-				bodies = append(bodies, got{m, buf.Bytes(), len(group.sections) > 1})
-			}
-			if err := <-errc; err != nil {
-				return fmt.Errorf("fetch bodies: %w", err)
-			}
-			sort.Slice(bodies, func(i, j int) bool { return bodies[i].m.uid < bodies[j].m.uid })
-			for _, b := range bodies {
-				convID, err := a.storeMessage(ctx, b.m, b.raw, b.truncated, initial, validity)
+			a.log.Warn().Err(err).Uint32("uid", m.uid).Msg("Failed to store an email")
+		} else if convID != 0 {
+			touched[convID] = true
+		}
+		return nil
+	}
+	for start := 0; start < len(small); start += bodyBatch {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		batch := small[start:min(start+bodyBatch, len(small))]
+		byUID := map[uint32][]byte{}
+		requested := map[uint32]bool{}
+		set := new(imap.SeqSet)
+		for _, m := range batch {
+			requested[m.uid] = true
+			set.AddNum(m.uid)
+		}
+		whole := bodyPrefix(imap.BodyPartName{}, maxOriginalWire+1)
+		ch := make(chan *imap.Message, bodyBatch)
+		errc := make(chan error, 1)
+		go func() { errc <- c.UidFetch(set, []imap.FetchItem{imap.FetchUid, whole.FetchItem()}, ch) }()
+		var readErr error
+		for msg := range ch {
+			literal := msg.GetBody(whole)
+			if requested[msg.Uid] && literal != nil {
+				raw, err := io.ReadAll(io.LimitReader(literal, maxOriginalWire+1))
 				if err != nil {
-					if a.opts.Provider.Network == IMAPNetwork {
-						return err
-					}
-					a.log.Warn().Err(err).Uint32("uid", b.m.uid).Msg("Failed to store an email")
+					readErr = err
+				} else {
+					byUID[msg.Uid] = raw
+				}
+			}
+		}
+		if err := errors.Join(<-errc, readErr); err != nil {
+			return fmt.Errorf("fetch bodies: %w", err)
+		}
+		for _, m := range batch {
+			if raw, ok := byUID[m.uid]; ok {
+				if len(raw) > maxOriginalWire || len(raw) < int(m.size) {
+					selective = append(selective, m)
 					continue
 				}
-				if convID != 0 {
-					touched[convID] = true
+				if err := save(m, raw, nil); err != nil {
+					return err
 				}
+			}
+		}
+	}
+	for _, m := range selective {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		preview, err := fetchCompactMessage(c, m.uid)
+		if err != nil {
+			return fmt.Errorf("fetch email preview: %w", err)
+		}
+		if preview != nil {
+			if err := save(m, nil, preview); err != nil {
+				return err
 			}
 		}
 	}
@@ -762,11 +779,25 @@ func (a *Account) isMe(addr string) bool {
 
 // storeMessage parses and stores one message as an email item in its thread's conversation.
 func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncated, initial bool, validity uint32) (int64, error) {
-	st := a.opts.Store
 	parsed, err := Parse(raw)
 	if err != nil {
 		return 0, fmt.Errorf("parse: %w", err)
 	}
+	return a.storeParsedMessage(ctx, m, parsed, raw, truncated, initial, false, validity)
+}
+
+func (a *Account) storeCompactMessage(ctx context.Context, m *meta, preview *compactMessage, initial bool, validity uint32) (int64, error) {
+	parsed, err := parseMIME(preview.raw)
+	if err != nil {
+		return 0, fmt.Errorf("parse preview: %w", err)
+	}
+	parsed.Attachments = preview.attachments
+	return a.storeParsedMessage(ctx, m, parsed, preview.raw, preview.truncated, initial, true, validity)
+}
+
+func (a *Account) storeParsedMessage(ctx context.Context, m *meta, parsed *Parsed, raw []byte, truncated, initial, compact bool, validity uint32) (int64, error) {
+	st := a.opts.Store
+	var err error
 	if parsed.MessageID == "" {
 		parsed.MessageID = m.messageID
 	}
@@ -800,6 +831,10 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 	}
 	uid := m.uid
 	nativeID := a.incomingNativeID(m, parsed.MessageID, validity)
+	var source *AttachmentSource
+	if m.mailbox != "" && m.uid != 0 && validity != 0 {
+		source = &AttachmentSource{Mailbox: m.mailbox, UID: m.uid, UIDValidity: validity}
+	}
 	if m.sentCopy {
 		uid, validity = 0, 0
 	}
@@ -842,7 +877,7 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 		InReplyTo: parsed.InReplyTo, References: parsed.References, Text: text, Quoted: quoted,
 		HasHTML: parsed.HTML != "", RemoteImgs: parsed.RemoteImages, Attachments: parsed.Attachments,
 		Calendar: len(parsed.Calendars) > 0, Seen: hasFlag(m.flags, imap.SeenFlag) || fromMe, Starred: hasFlag(m.flags, imap.FlaggedFlag), Labels: m.labels,
-		Truncated: truncated,
+		Truncated: truncated, CompactMIME: compact, AttachmentSource: source,
 	}
 	if parsed.Auth != (AuthResult{}) {
 		a := parsed.Auth
@@ -853,8 +888,8 @@ func (a *Account) storeMessage(ctx context.Context, m *meta, raw []byte, truncat
 		return 0, err
 	}
 	blobRef := ""
-	if !truncated && a.opts.Blobs != nil {
-		// The raw MIME is only a cache (data-model.md): the full HTML view reads it.
+	if (!truncated || compact) && a.opts.Blobs != nil {
+		// The HTML view reads the original MIME or a compact rendering preview.
 		if blobRef, err = a.opts.Blobs.Put(raw); err != nil {
 			a.log.Warn().Err(err).Msg("Failed to keep raw email")
 			blobRef = ""

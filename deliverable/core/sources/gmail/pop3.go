@@ -20,8 +20,9 @@ import (
 )
 
 const (
-	pop3Interval = 5 * time.Minute
-	pop3MaxUIDLs = 100000
+	maxPOP3PreviewWire = 2 << 20
+	pop3Interval       = 5 * time.Minute
+	pop3MaxUIDLs       = 100000
 )
 
 type pop3Client struct {
@@ -139,11 +140,11 @@ func (p *pop3Client) retrieve(msg pop3Message) ([]byte, bool, error) {
 	if err := p.command("RETR %d", msg.number); err != nil {
 		return nil, false, err
 	}
-	raw, err := io.ReadAll(io.LimitReader(p.io.DotReader(), largeMessage+1))
-	if len(raw) > largeMessage {
+	raw, err := io.ReadAll(io.LimitReader(p.io.DotReader(), maxPOP3PreviewWire+1))
+	if len(raw) > maxPOP3PreviewWire {
 		// A RETR may be much larger than the preview. Close the undrained session after saving
 		// this prefix, and use UIDL to resume with another message on the next connection.
-		return raw[:largeMessage], true, err
+		return raw[:maxPOP3PreviewWire], true, err
 	}
 	return raw, false, err
 }

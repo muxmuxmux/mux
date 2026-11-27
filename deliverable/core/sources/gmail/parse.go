@@ -23,7 +23,7 @@ type Address struct {
 	Addr string `json:"addr"`
 }
 
-// Attachment describes an attached file; its content stays in the raw MIME.
+// Attachment describes an exact original MIME part. A deferred part is available on demand.
 type Attachment struct {
 	Name string `json:"name,omitempty"`
 	Type string `json:"type"`
@@ -31,6 +31,9 @@ type Attachment struct {
 	// Part is the IMAP part number the attachment is fetched by.
 	Part      string `json:"part,omitempty"`
 	ContentID string `json:"content_id,omitempty"`
+	// WireSize is the server's transfer-encoded size when decoded size has not been measured.
+	WireSize int64 `json:"wire_size,omitempty"`
+	Deferred bool  `json:"deferred,omitempty"`
 }
 
 // Parsed is what most keeps of one email message.
