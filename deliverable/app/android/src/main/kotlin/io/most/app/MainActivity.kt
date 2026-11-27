@@ -115,9 +115,20 @@ class MainActivity : ComponentActivity() {
         result?.invoke(granted)
     }
 
+    private val historyExport = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
+        BackupHistory.write(applicationContext, it)
+    }
+    private val historyImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
+        BackupHistory.read(applicationContext, it)
+    }
+    private val historyAttachment = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
+        BackupHistory.saveAttachment(applicationContext, it)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        BackupHistory.clearAbandoned(applicationContext)
         if (!AndroidCore.hasStore(this)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             setContent {
@@ -150,6 +161,7 @@ class MainActivity : ComponentActivity() {
             io.most.shared.StorageBackupHook.export = { PortableBackup.requestExport(applicationContext) }
             io.most.shared.StorageBackupHook.schedule = { BackupSchedulePanel.open(applicationContext) }
             BackupSchedulePanel.ensureRegistration(applicationContext)
+            io.most.shared.StorageBackupHook.history = BackupHistory::show
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 Notifications.appResumed = true
                 tellAppVisible(true)
@@ -280,6 +292,18 @@ class MainActivity : ComponentActivity() {
                         BackupSchedulePanel.notice = "Android could not open a folder picker."
                     }
                 }
+                BackupHistoryScreen(
+                    applicationContext,
+                    onExport = { runCatching { historyExport.launch("most-history.age") }.onFailure { BackupHistory.pickerFailed() } },
+                    onOpen = { runCatching { historyImport.launch(arrayOf("*/*")) }.onFailure { BackupHistory.pickerFailed() } },
+                    onSaveAttachment = { digest ->
+                        BackupHistory.attachmentToSave = digest
+                        runCatching { historyAttachment.launch("most-attachment-${digest.take(8)}.bin") }.onFailure {
+                            BackupHistory.attachmentToSave = null
+                            BackupHistory.pickerFailed()
+                        }
+                    },
+                )
                 BackupExportDialog {
                     runCatching { backupExport.launch("most-google-photos.age") }.onFailure { PortableBackup.pickerFailed() }
                 }

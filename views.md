@@ -2513,6 +2513,18 @@ the same schedule. It checks the identity and bytes of each direct child before 
 keeps the latest verified backup. If access or verification fails, Storage reports the outcome
 and manual export remains available.
 
+**Portable history** in Storage exports a separate encrypted document and opens it in a read-only
+viewer. It contains settled message and email summaries, explicitly retained deleted-message text,
+and verified local message attachments. Full email bodies, remote attachments, original gallery
+files, credentials and pending sends are outside this archive. A recovery code unlocks the
+document. The viewer shows the verified counts and lets the user search summaries and save a
+verified attachment to a location they choose. Closing the viewer removes its private staged
+copy. An interrupted export is cleaned up on the next app launch or export. History documents
+are limited to 50,000 entries, 8 MiB of summary and label text, a 32 MiB index, and 1 GiB of decoded
+contents. Larger histories cannot be exported in this format. Empty and missing attachments are
+reported as unavailable. Opening a history document leaves the inbox, accounts, and sending
+unchanged.
+
 ### Rows and search
 
 Every page uses the same kinds of row:

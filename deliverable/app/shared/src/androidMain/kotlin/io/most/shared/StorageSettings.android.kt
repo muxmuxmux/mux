@@ -75,6 +75,10 @@ internal actual fun StorageSettings(onGraph: () -> Unit) {
             SettingsRow("Scheduled Google Photos backups", "Choose a folder and how many verified copies to keep",
                 onClick = schedule)
         }
+        StorageBackupHook.history?.let { history ->
+            SettingsRow("Portable history", "Export or read encrypted summaries and local attachments",
+                onClick = history)
+        }
         val result = inventory
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

@@ -205,13 +205,18 @@ func stageBlob(ctx context.Context, source *os.Root, dest, digest string) (entry
 	if err != nil || !info.Mode().IsRegular() {
 		return entry{}, errors.New("portable snapshot needs a missing local avatar")
 	}
+	return stageKnownBlob(ctx, source, dest, digest, info.Size())
+}
+
+func stageKnownBlob(ctx context.Context, source *os.Root, dest, digest string, size int64) (entry, error) {
+	name := digest[:2] + "/" + digest
 	file, err := source.Open(name)
 	if err != nil {
 		return entry{}, err
 	}
 	defer file.Close()
 
-	item := entry{"blobs/" + name, info.Size(), digest}
+	item := entry{"blobs/" + name, size, digest}
 	p := filepath.Join(dest, item.Name)
 	if err = os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return entry{}, err
