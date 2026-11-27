@@ -572,22 +572,23 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 
 	case "chat.create_group":
 		p, err := parse[struct {
-			Network     string  `json:"network"`
-			AccountID   string  `json:"account_id"`
-			Name        string  `json:"name"`
-			IdentityIDs []int64 `json:"identity_ids"`
+			Network      string   `json:"network"`
+			AccountID    string   `json:"account_id"`
+			Name         string   `json:"name"`
+			IdentityIDs  []int64  `json:"identity_ids"`
+			Participants []string `json:"participants"`
 			groupSelection
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		if p.PersonIDs != nil || p.GroupIDs != nil {
-			p.Name, err = c.reviewGroupCreation(p.groupSelection, p.Network, p.AccountID, p.Name, p.IdentityIDs)
+		if p.PersonIDs != nil || p.GroupIDs != nil || len(p.Participants) != 0 {
+			p.Name, err = c.reviewGroupCreation(p.groupSelection, p.Network, p.AccountID, p.Name, p.IdentityIDs, p.Participants)
 			if err != nil {
 				return nil, ok, err
 			}
 		}
-		conv, err := c.createGroup(p.Network, p.AccountID, p.Name, p.IdentityIDs)
+		conv, err := c.createGroup(p.Network, p.AccountID, p.Name, p.IdentityIDs, p.Participants)
 		return conv, ok, err
 
 	case "people.search":

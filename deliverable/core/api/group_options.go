@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"go.mau.fi/mautrix-slack/pkg/slackid"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/event"
@@ -21,18 +22,22 @@ import (
 type groupSelection struct {
 	PersonIDs []int64 `json:"person_ids"`
 	GroupIDs  []int64 `json:"group_ids"`
+	ProfileID string  `json:"profile_id"`
 }
 
 type groupCreationCandidate struct {
-	Network           string  `json:"network"`
-	DisplayName       string  `json:"display_name"`
-	AccountID         string  `json:"account_id,omitempty"`
-	IdentityIDs       []int64 `json:"identity_ids"`
-	Available         bool    `json:"available"`
-	Reason            string  `json:"reason,omitempty"`
-	GroupNameAllowed  bool    `json:"group_name_allowed"`
-	GroupNameRequired bool    `json:"group_name_required"`
-	GroupNameMaxLen   int     `json:"group_name_max_len"`
+	Network           string   `json:"network"`
+	DisplayName       string   `json:"display_name"`
+	AccountID         string   `json:"account_id,omitempty"`
+	AccountLabel      string   `json:"account_label,omitempty"`
+	GroupType         string   `json:"group_type,omitempty"`
+	Participants      []string `json:"participants,omitempty"`
+	IdentityIDs       []int64  `json:"identity_ids"`
+	Available         bool     `json:"available"`
+	Reason            string   `json:"reason,omitempty"`
+	GroupNameAllowed  bool     `json:"group_name_allowed"`
+	GroupNameRequired bool     `json:"group_name_required"`
+	GroupNameMaxLen   int      `json:"group_name_max_len"`
 }
 
 type groupCreationOptions struct {
@@ -46,8 +51,16 @@ type groupCreationOptions struct {
 // holds message senders, so it cannot establish that a past sender still belongs to a group.
 func (c *Core) groupSelectionMembers(p groupSelection) (*groupCreationOptions, error) {
 	opts := &groupCreationOptions{Members: []*people.PersonSummary{}, Candidates: []groupCreationCandidate{}}
+	scope, err := c.newChatSelectionScope(p.ProfileID)
+	if err != nil {
+		return nil, err
+	}
 	personIDs, rooms := map[int64]bool{}, map[int64]bool{}
 	for _, person := range p.PersonIDs {
+		if !scope.person(person) {
+			opts.UnresolvedMembers++
+			continue
+		}
 		personIDs[person] = true
 	}
 	rosterMissing := false
@@ -56,8 +69,12 @@ func (c *Core) groupSelectionMembers(p groupSelection) (*groupCreationOptions, e
 		if err != nil {
 			return nil, err
 		}
-		rosterMissing = rosterMissing || len(convs) == 0
+		found := false
 		for _, conv := range convs {
+			if !scope.conversation(conv.ID) {
+				continue
+			}
+			found = true
 			if rooms[conv.ID] {
 				continue
 			}
@@ -69,6 +86,7 @@ func (c *Core) groupSelectionMembers(p groupSelection) (*groupCreationOptions, e
 			rosterMissing = rosterMissing || !known
 			opts.UnresolvedMembers += unresolved
 		}
+		rosterMissing = rosterMissing || !found
 	}
 	ids := make([]int64, 0, len(personIDs))
 	for pid := range personIDs {
@@ -171,20 +189,45 @@ func (c *Core) groupOptions(p groupSelection) (*groupCreationOptions, error) {
 	if err != nil {
 		return nil, err
 	}
+	scope, err := c.newChatSelectionScope(p.ProfileID)
+	if err != nil {
+		return nil, err
+	}
 	for _, caps := range c.allChatCaps() {
 		if !caps.CreateGroup {
-			opts.Candidates = append(opts.Candidates, groupCandidate(opts, caps, caps.AccountID, false, nil))
+			opts.Candidates = append(opts.Candidates, groupCandidate(opts, caps, "", false, nil))
 			continue
 		}
 		h, logins, err := c.chatLogins(caps.Network)
 		if err != nil {
-			opts.Candidates = append(opts.Candidates, groupCandidate(opts, caps, caps.AccountID, false, nil))
+			opts.Candidates = append(opts.Candidates, groupCandidate(opts, caps, "", false, nil))
 			continue
 		}
 		for _, login := range logins {
 			_, canCreate := login.Client.(bridgev2.GroupCreatingNetworkAPI)
 			account := localmx.AccountID(caps.Network, login.ID)
-			opts.Candidates = append(opts.Candidates, groupCandidate(opts, caps, account, canCreate, groupIdentityValidator(c.ctx, h, login)))
+			if !scope.account(account) {
+				continue
+			}
+			row := groupCandidate(opts, caps, account, canCreate, groupIdentityValidator(c.ctx, h, login))
+			if row.Available && caps.Network == "gmessages" {
+				phones, missing, err := c.groupPhoneParticipants(opts.Members, p.ProfileID, account)
+				if err != nil {
+					return nil, err
+				}
+				if missing != 0 {
+					row.Available = false
+					row.Reason = fmt.Sprintf("Choose a distinct phone number for %d selected members", missing)
+				} else {
+					row.Participants = phones
+				}
+			}
+			if acc, err := c.Store.GetAccount(c.ctx, account); err != nil {
+				return nil, err
+			} else if acc != nil && acc.Network == row.Network {
+				row.AccountLabel = personMultiSendAccountLabel(acc)
+			}
+			opts.Candidates = append(opts.Candidates, row)
 		}
 	}
 	return opts, nil
@@ -196,16 +239,12 @@ func groupIdentityValidator(ctx context.Context, h *bridgeHandle, login *bridgev
 		if login.Client.IsThisUser(ctx, native) {
 			return false
 		}
-		if ii.Network == "gmessages" {
-			// Google Messages assigns participant IDs in the selected account's namespace.
-			scoped, ok := login.Client.(interface {
-				ParseUserID(networkid.UserID) (string, error)
-			})
-			if !ok || len(ii.Phones) == 0 {
+		if ii.Network == "slack" {
+			workspace, _ := slackid.ParseUserID(networkid.UserID(login.ID))
+			targetWorkspace, _ := slackid.ParseUserID(native)
+			if workspace == "" || targetWorkspace != workspace {
 				return false
 			}
-			participant, err := scoped.ParseUserID(native)
-			return err == nil && participant != ""
 		}
 		validator, ok := h.br.Network.(bridgev2.IdentifierValidatingNetwork)
 		return !ok || validator.ValidateUserID(native)
@@ -214,7 +253,7 @@ func groupIdentityValidator(ctx context.Context, h *bridgeHandle, login *bridgev
 
 func groupCandidate(s *groupCreationOptions, caps *NetworkChatCaps, account string, canCreate bool, valid func(*people.IdentityInfo) bool) groupCreationCandidate {
 	out := groupCreationCandidate{Network: caps.Network, DisplayName: caps.DisplayName, AccountID: account, IdentityIDs: []int64{},
-		GroupNameAllowed: caps.GroupNameAllowed, GroupNameRequired: caps.GroupNameRequired, GroupNameMaxLen: caps.GroupNameMaxLen}
+		GroupType: caps.GroupType, GroupNameAllowed: caps.GroupNameAllowed, GroupNameRequired: caps.GroupNameRequired, GroupNameMaxLen: caps.GroupNameMaxLen}
 	switch {
 	case !canCreate:
 		out.Reason = caps.GroupReason
@@ -227,6 +266,8 @@ func groupCandidate(s *groupCreationOptions, caps *NetworkChatCaps, account stri
 		out.Reason = fmt.Sprintf("At least %d other members required", caps.GroupMinMembers)
 	case caps.GroupMaxMembers > 0 && len(s.Members) > caps.GroupMaxMembers:
 		out.Reason = fmt.Sprintf("At most %d other members allowed", caps.GroupMaxMembers)
+	case caps.Network == "gmessages":
+		out.Available = true
 	default:
 		ids := make([]int64, 0, len(s.Members))
 		missing := 0
@@ -244,6 +285,30 @@ func groupCandidate(s *groupCreationOptions, caps *NetworkChatCaps, account stri
 		}
 	}
 	return out
+}
+
+func (c *Core) groupPhoneParticipants(members []*people.PersonSummary, profileID, accountID string) ([]string, int, error) {
+	phones := make([]string, 0, len(members))
+	seen := make(map[string]bool, len(members))
+	for _, member := range members {
+		routes, err := c.directAddressRoutes(profileID, member.ID, "", "")
+		if err != nil {
+			return nil, 0, err
+		}
+		var number string
+		ambiguous := false
+		for _, route := range routes {
+			if route.Network == "gmessages" && route.Kind == directPhone && route.AccountID == accountID {
+				ambiguous = ambiguous || number != "" && number != route.Address
+				number = route.Address
+			}
+		}
+		if !ambiguous && number != "" && !seen[number] {
+			seen[number] = true
+			phones = append(phones, number)
+		}
+	}
+	return phones, len(members) - len(phones), nil
 }
 
 func chooseGroupIdentity(member *people.PersonSummary, network, account string, valid func(*people.IdentityInfo) bool) int64 {
@@ -266,7 +331,7 @@ func chooseGroupIdentity(member *people.PersonSummary, network, account string, 
 	return best
 }
 
-func (c *Core) reviewGroupCreation(selection groupSelection, network, account, name string, reviewed []int64) (string, error) {
+func (c *Core) reviewGroupCreation(selection groupSelection, network, account, name string, reviewed []int64, phones []string) (string, error) {
 	opts, err := c.groupOptions(selection)
 	if err != nil {
 		return "", err
@@ -281,7 +346,7 @@ func (c *Core) reviewGroupCreation(selection groupSelection, network, account, n
 		if !v.Available {
 			return "", errors.New(v.Reason)
 		}
-		if !slices.Equal(v.IdentityIDs, reviewed) {
+		if !slices.Equal(v.IdentityIDs, reviewed) || !slices.Equal(v.Participants, phones) {
 			return "", errors.New("Group members or routes changed. Review the group again.")
 		}
 		if !v.GroupNameAllowed {
