@@ -30,6 +30,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -110,8 +111,12 @@ suspend fun Api.graphStories(personId: Long): List<GraphStory> =
 suspend fun Api.graphStorySeen(key: String) { client.call("graph.story.seen", buildJsonObject { put("key", key) }) }
 suspend fun Api.graphLifeEvents(personId: Long): List<GraphMoment> =
     client.request("graph.life_events", buildJsonObject { put("person_id", personId) })
-suspend fun Api.graphAllConnections(personId: Long, limit: Int): List<GraphConnection> =
-    client.request("graph.connections", buildJsonObject { put("person_id", personId); put("limit", limit) })
+suspend fun Api.graphAllConnections(personId: Long, limit: Int, profileId: String): List<GraphConnection> =
+    client.request("graph.connections", buildJsonObject {
+        put("person_id", personId)
+        put("limit", limit)
+        put("profile_id", profileId)
+    })
 
 /** A person's current stories, refreshed on graph.changed; empty while Graph is off. */
 @Composable
@@ -389,59 +394,135 @@ fun GraphLifeEvents(api: Api, personId: Long, onOpenConversation: (Long, String)
 @Composable
 fun GraphConnectionsGraph(api: Api, personId: Long, name: String, avatar: String, onOpenProfile: (Long) -> Unit, onOpenGraph: () -> Unit) {
     val on = LocalGraph.current?.state == "on"
-    var links by remember(personId) { mutableStateOf<List<GraphConnection>>(emptyList()) }
-    var picked by remember { mutableStateOf<GraphConnection?>(null) }
-    LaunchedEffect(api, personId, on) {
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    var links by remember(api, personId, profileId) { mutableStateOf<List<GraphConnection>>(emptyList()) }
+    var pickedId by remember(personId, profileId) { mutableStateOf<Long?>(null) }
+    var edit by remember(personId, profileId) { mutableStateOf<ManualConnectionEdit?>(null) }
+    var remove by remember(personId, profileId) { mutableStateOf<Pair<GraphPerson, GraphManualRelationship>?>(null) }
+    var removing by remember(personId, profileId) { mutableStateOf(false) }
+    var error by remember(personId, profileId) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val refreshes = remember(api, personId, profileId) { Channel<Unit>(Channel.CONFLATED) }
+    LaunchedEffect(api, personId, profileId, on) {
         if (!on) {
             links = emptyList()
             return@LaunchedEffect
         }
-        links = runCatching { api.graphAllConnections(personId, 14) }.getOrDefault(emptyList())
-        api.client.events.collect { event ->
-            val ids = event.changedAvatarPeople()
-            if (event.type() == "discovery.changed" || (ids.isNotEmpty() && links.any { it.person.id in ids })) {
-                val selectedId = picked?.person?.id
-                links = try { api.graphAllConnections(personId, 14) } catch (e: Exception) {
-                    e.rethrowCancellation(); links
+        refreshes.trySend(Unit)
+        launch {
+            api.client.events.collect { event ->
+                val ids = event.changedAvatarPeople()
+                if (event.type() in setOf("graph.changed", "discovery.changed", "people.changed", "profiles.changed") ||
+                    (ids.isNotEmpty() && links.any { it.person.id in ids })) {
+                    refreshes.trySend(Unit)
                 }
-                picked = links.firstOrNull { it.person.id == selectedId }
             }
+        }
+        for (ignored in refreshes) {
+            try {
+                links = api.graphAllConnections(personId, 14, profileId)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+            }
+            delay(300)
         }
     }
     if (!on) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         if (LocalShowSectionTitle.current) Text("Connections", style = MaterialTheme.typography.titleSmall)
-        // The same live picture as the Graph page: the person pinned in the middle, their links
-        // around them; drag people to pull them about (graph.md "Connections").
         val forceNodes = remember(links, personId, name, avatar) {
             val maxW = links.maxOfOrNull { it.weight }?.coerceAtLeast(0.1) ?: 1.0
             listOf(ForceNode(personId, name, avatar, group = 0, weight = 1f)) +
                 links.map { ForceNode(it.person.id, it.person.name, it.person.avatar, group = 1, weight = (it.weight / maxW).toFloat()) }
         }
         val forceLinks = remember(links, personId) { links.map { ForceLink(personId, it.person.id, it.weight.toFloat()) } }
-        if (links.isNotEmpty()) ForceGraphView(api, forceNodes, forceLinks, Modifier.fillMaxWidth().height(300.dp), pinnedId = personId,
-            pannable = false) { tapped ->
-            links.firstOrNull { it.person.id == tapped.id }?.let { picked = it }
+        ForceGraphView(api, forceNodes, forceLinks, Modifier.fillMaxWidth().height(if (links.isEmpty()) 144.dp else 300.dp),
+            pinnedId = personId, pannable = false) { tapped ->
+            if (tapped.id != personId) pickedId = tapped.id
         }
-        TextButton(modifier = Modifier.align(Alignment.End), onClick = onOpenGraph) { Text("Open Graph") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = { edit = ManualConnectionEdit() }) { Text("Add connection") }
+            TextButton(onClick = onOpenGraph) { Text("Open Graph") }
+        }
     }
-    picked?.let { l ->
-        AlertDialog(onDismissRequest = { picked = null },
+    val selected = links.firstOrNull { it.person.id == pickedId }
+    if (selected != null && edit == null && remove == null) {
+        AlertDialog(onDismissRequest = { pickedId = null },
             title = { Text("How they're connected") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(l.person.name, "", l.person.avatar, api, size = 36)
-                        Text("  ${name.substringBefore(' ')} and ${l.person.name}", style = MaterialTheme.typography.titleSmall)
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Avatar(selected.person.name, "", selected.person.avatar, api, size = 36)
+                        Text("${name.substringBefore(' ')} and ${selected.person.name}", style = MaterialTheme.typography.titleSmall)
                     }
-                    Text(l.line, style = MaterialTheme.typography.bodyMedium)
-                    for (e in l.why) Text("· " + e.label, style = MaterialTheme.typography.bodySmall)
-                    // The photos both are tagged in (google-photos.md "Photos with a person").
-                    if (l.why.any { it.source == "gphotos" }) GPhotosPersonStrip(api, personId, name, other = l.person.id)
+                    val inferred = selected.why.filterNot { it.source == AddedByYouConnectionSource }
+                    if (inferred.isNotEmpty() || selected.manual.isEmpty()) Text(selected.line, style = MaterialTheme.typography.bodyMedium)
+                    for (item in selected.manual) {
+                        Column {
+                            ConnectionSourceBadge("Added by you")
+                            Text(item.label, style = MaterialTheme.typography.bodyMedium)
+                            Row {
+                                TextButton(onClick = { edit = ManualConnectionEdit(selected.person, item) }) { Text("Edit") }
+                                TextButton(onClick = {
+                                    error = null
+                                    remove = selected.person to item
+                                }) { Text("Remove") }
+                            }
+                        }
+                    }
+                    for (e in inferred) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (e.source.isNotBlank()) ConnectionSourceBadge(networkLabel(e.source))
+                            Text(e.label, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (inferred.any { it.source == "gphotos" }) GPhotosPersonStrip(api, personId, name, other = selected.person.id)
                 }
             },
-            confirmButton = { TextButton(onClick = { picked = null; onOpenProfile(l.person.id) }) { Text("Open profile") } },
-            dismissButton = { TextButton(onClick = { picked = null }) { Text("Close") } })
+            confirmButton = { TextButton(onClick = { pickedId = null; onOpenProfile(selected.person.id) }) { Text("Open profile") } },
+            dismissButton = { TextButton(onClick = { pickedId = null }) { Text("Close") } })
     }
+    edit?.let { draft ->
+        GraphConnectionEditor(api, profileId, personId, draft, onDismiss = { edit = null }, onSaved = {
+            edit = null
+            refreshes.trySend(Unit)
+        })
+    }
+    remove?.let { (person, relationship) ->
+        AlertDialog(
+            onDismissRequest = { if (!removing) remove = null },
+            title = { Text("Remove connection?") },
+            text = {
+                Text(error ?: relationship.label, color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            },
+            confirmButton = {
+                TextButton(enabled = !removing, onClick = {
+                    error = null
+                    removing = true
+                    scope.launch {
+                        try {
+                            api.changeGraphConnection(profileId, personId, person.id, relationship.id, "", remove = true)
+                            pickedId = null
+                            remove = null
+                            refreshes.trySend(Unit)
+                        } catch (e: Exception) {
+                            e.rethrowCancellation()
+                            error = e.message ?: "Couldn't remove connection"
+                        } finally {
+                            removing = false
+                        }
+                    }
+                }) { Text(if (removing) "Removing…" else "Remove") }
+            },
+            dismissButton = { TextButton(onClick = { remove = null }, enabled = !removing) { Text("Cancel") } },
+        )
+    }
+}
 
+@Composable
+internal fun ConnectionSourceBadge(source: String) {
+    Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+        Text(source, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.labelSmall)
+    }
 }

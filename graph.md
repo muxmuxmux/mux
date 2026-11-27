@@ -148,6 +148,9 @@ log means the same after a merge or split. Kinds so far:
 - `star` and `unstar`: **Star** a person (see [Keep in touch](#keep-in-touch)).
 - `cadence`: the person's hand-set **Keep in touch** cadence in days, `0` for automatic or `-1`
   for never.
+- `manual_connection`: add, edit or remove a local relationship in its active profile. Each end
+  records the selected person's identity anchors. A relationship is shown only while the
+  recorded anchors still resolve unambiguously to two distinct, visible people in that profile.
 
 ### Registries
 
@@ -445,8 +448,10 @@ with **See all**.
 
 A small interactive graph of the person's links (see [Connections](#connections-1)):
 
-- The person is pinned in the centre; their strongest linked people (at most 14) are around them,
-  each as their picture with their first name; each line's thickness shows the link's weight, and
+- The person is pinned in the centre, including when they have no links. People they connect
+  to in the active profile surround them, with manually added links first and inferred links
+  filling the remaining places up to 14. Each person is shown as their picture and first name.
+  Each line's thickness shows the link's weight, and
   a stronger link is shorter. It is the same live picture as the [Graph page](#graph-page): people
   can be dragged about and spring back as it settles. The picture itself stays put: it does not
   pan or zoom and is kept fitted and centred in its box, and a drag that starts on empty space
@@ -454,6 +459,12 @@ A small interactive graph of the person's links (see [Connections](#connections-
 - Tapping someone in the graph opens **How they're connected**: every piece of evidence (shared
   groups, emails together, meetings, the employer, an introduction), and **Open profile**, which
   opens that person's profile with their own graph, so the user can walk from person to person.
+- **Add connection** lets the user find another person visible in the active profile and enter a
+  relationship label. It saves one link between those people in most. The link can be opened from
+  either profile and the **Added by you** source in **How they're connected** offers **Edit** and
+  **Remove**. Removing it leaves independent evidence in place. This never contacts a provider or
+  merges identities. The saved link is specific to the profile selected when it was added.
+  Pausing Graph keeps these links. **Delete Graph data** also deletes them.
 - **Open Graph**, at the lower right, opens the main Graph and focuses this person while keeping
   the usual Graph settings. The person can be shown even if they are outside the visible cap
   or have no links.
@@ -840,6 +851,10 @@ picture, for fun and for seeing one's circles at a glance.
   yield when space is tight. As the user zooms in, names show under people, the most connected
   first (from a zoom of 0.45) and everyone's by a zoom of 0.8. A soft halo keeps names legible
   over links.
+- The main Graph also draws manual connections saved in the active profile. A person can appear
+  through a manual connection alone. These links use the normal display filters and leave inferred
+  circle membership and weights intact. A selected person with a visible manual link shows an
+  **Added by you** badge. Open their profile to read, edit or remove its stated relationship.
 - **The colours are circles**, not networks: each colour is one circle, a group of people found
   from how they are linked (see [Circles](#circles)). The filter panel says so and lists every
   circle's colour, name and size, each a filter; nothing over the picture labels the colours.

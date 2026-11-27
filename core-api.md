@@ -402,6 +402,12 @@ It also offers the actions the hub, person view and merge screens need:
   request answers "off" (or empty) while Graph is off. `graph.stories.changed` signals a
   story-only refresh. `graph.story.load` accepts a person ID and an active Telegram story stub key.
   It fetches one known story on the viewer's explicit action and sends no view receipt.
+  `graph.connections` with the active `profile_id` includes manual relationships separately from
+  inferred evidence. `graph.connection.save` and `graph.connection.remove` verify both current
+  people in that profile and record only a local decision. They never start a chat.
+  `graph.network` with the active `profile_id` draws the same manual edges after computing the
+  ordinary inferred graph. The response marks these links with `manual` so the app can identify
+  their source without publishing local relationship labels in the network payload.
   `person.profile_about` reads the local, provider-supplied About for a
   canonical person (WhatsApp About) or exact 1:1 channel. The reply includes `remaining_ms` when a
   visible About has a freshness limit. `person.profile_about.refresh` refreshes profile text for an

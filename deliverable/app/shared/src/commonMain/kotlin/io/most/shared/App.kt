@@ -334,7 +334,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     GraphNetworkScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) },
                         onOpenNameGroup = { id, title, merged ->
                             push(if (merged) Screen.Group(id) else Screen.Channel(id, title))
-                        }, focusPerson = s.focusPerson, profile = profiles.active, profileScope = profiles.scopeId)
+                        }, focusPerson = s.focusPerson, profileScope = profiles.scopeId)
                 }
                 is Screen.GPhotosTimeline -> GPhotosTimelineScreen(api, s.personId, s.name, onBack = { pop() },
                     onOpenProfile = { push(Screen.Profile(it)) })
