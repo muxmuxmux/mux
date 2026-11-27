@@ -110,10 +110,25 @@ It also offers the actions the hub, person view and merge screens need:
 - Calendar view settings: `calendar.workspace` takes the active profile and returns its phone
   calendars with account, visibility, and writability, and the saved default when valid.
   `calendar.workspace_visibility` changes one calendar's visibility in this profile.
+  `calendar.group_invite_candidates` takes a canonical group ID and the active profile ID.
+  When several group rooms are visible, it returns room choices and requires an exact room ID.
+  It reads locally saved joined members of that room and returns stable provider seats,
+  an unresolved count, and exact eligible existing direct chats and verified email choices. A uniquely linked visible
+  member can also use addresses saved in device contacts without any prior mail thread.
+  It excludes self and departed members and counts hidden or unidentified seats without returning
+  their details. Distinct provider seats stay separate even when linked
+  to the same contact. The lookup neither writes an event nor sends anything.
   `calendar.workspace_default` chooses an eligible writable calendar for new events. The Android
   view reads its date ranges, search results, and event details from the phone provider.
   `calendar.pending_reminders` returns unhandled alert notices after Android registers its event
   listener, and `calendar.reminder_ack` removes a handled notice.
+- Calendar direct notices: `calendar.direct_notice_record_save` records the exact saved event
+  read back by the trusted device Calendar bridge. `calendar.direct_notice_preview` resolves
+  selected people to exact one-to-one destinations and returns the reviewed text and routes.
+  `calendar.direct_notice_confirm` requires the same active profile ID as the review and queues
+  the reviewed notice once for that event.
+  `calendar.direct_notice_get` reads delivery state, and `calendar.direct_notice_retry`
+  queues explicitly selected definite failures on their original routes.
 - Email invitations: `calendar.email_invites` returns the action and delivery state for each
   meeting request in a source email. `calendar.email_invite_for_event` finds a request for the
   provider event’s precise calendar owner and identity. `calendar.email_reply` takes an item ID,

@@ -232,6 +232,8 @@ type Core struct {
 	smsMu         sync.Mutex // serializes device SMS imports, account removal and bridge overlap checks
 	broadcastWake chan struct{}
 	blastReviews  blastReviews
+
+	calendarNoticeReviews calendarNoticeReviews
 }
 
 // New opens the store and starts every configured network in the background.

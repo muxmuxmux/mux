@@ -30,6 +30,7 @@ type groupRosterMember struct {
 	Self       bool   `json:"is_self,omitempty"`
 	selfLinked bool
 	fromLID    bool
+	native     string
 }
 
 type whatsappMemberState struct {
@@ -132,7 +133,7 @@ func (c *Core) whatsappGroupRoster(conv *store.Conversation) (*groupRoster, erro
 			continue
 		}
 		seat := groupRosterMember{ID: fmt.Sprintf("%x", sha256.Sum256([]byte("whatsapp/"+native))),
-			Name: state.name, Avatar: state.avatar, Person: state.person, selfLinked: state.selfLinked, fromLID: fromLID}
+			native: native, Name: state.name, Avatar: state.avatar, Person: state.person, selfLinked: state.selfLinked, fromLID: fromLID}
 		if n, ok := index[native]; ok {
 			// A real LID row is the current WhatsApp address when its verified phone alias also
 			// remains joined. Keep its own contact information, or the known alias if unresolved.
