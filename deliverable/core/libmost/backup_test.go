@@ -73,6 +73,15 @@ func TestBackupFDWriteVerifyAndFreshRestore(t *testing.T) {
 		t.Fatal("restore accepted a running core")
 	}
 	core, coreDataDir = nil, ""
+	offline, err := os.Create(filepath.Join(t.TempDir(), "offline.age"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, offlineErr := runBackup(backupRequest{Method: "write", Parent: source, FD: int(offline.Fd()), Code: code})
+	offline.Close()
+	if offlineErr != nil || core != nil {
+		t.Fatalf("offline backup failed or started Core: %v", offlineErr)
+	}
 	out, err := runBackup(stage)
 	if err != nil {
 		t.Fatal(err)
