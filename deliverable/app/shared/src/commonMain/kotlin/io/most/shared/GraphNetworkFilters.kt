@@ -83,7 +83,7 @@ fun filterPanelPlace(widthDp: Float, heightDp: Float): FilterPanelPlace =
 
 /**
  * The filter panel's state: open or closed; the Filters button toggles it, its close and the system
- * Back close it. [insetBottomPx] and [insetEndPx] are the space it takes, which Fit all and the
+ * Back close it. [insetBottomPx] and [insetEndPx] are the space it takes, which the camera and
  * floating controls keep clear of.
  */
 class FilterPanelState {

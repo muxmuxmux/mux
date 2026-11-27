@@ -118,6 +118,12 @@ internal fun rememberProfileMap(api: Api, personId: Long, enabled: Boolean): Per
 
 internal data class MapPoint(val lat: Double, val lon: Double)
 
+internal fun MapsTarget.mapPoint(): MapPoint? {
+    val latitude = lat?.takeIf(Double::isFinite) ?: return null
+    val longitude = lng?.takeIf(Double::isFinite) ?: return null
+    return MapPoint(latitude, longitude)
+}
+
 /** Fits actual points into the interactive portion above a card or below a search panel. */
 internal fun fitPersonMap(
     points: List<MapPoint>, width: Double, height: Double, tilePx: Double,
@@ -166,6 +172,33 @@ internal fun fitPersonMap(
     val lat = MapProjection.latOf((yMax + yMin) / 2)
     val base = GeoCamera(lat, lon, zoom).capped()
     return MapProjection(base, tilePx, width, height).moved(0.0, (topInset - bottomInset) / 2)
+}
+
+internal data class ProfileMapFrame(val camera: GeoCamera, val places: List<PersonMapPlace>, val photos: List<GPhotosPersonPhoto>)
+
+internal fun profileMapFrame(focus: PersonMapFocus, width: Double, height: Double, tile: Double, margin: Double): ProfileMapFrame? {
+    val places = focus.markerPlaces.filter { it.lat.isFinite() && it.lon.isFinite() }
+    val photos = focus.photos.filter { it.lat.isFinite() && it.lon.isFinite() }
+    fun fit(pins: List<PersonMapPlace>, pictures: List<GPhotosPersonPhoto>) = fitPersonMap(
+        pins.map { MapPoint(it.lat, it.lon) } + pictures.map { MapPoint(it.lat, it.lon) },
+        width, height, tile, margin, singleZoom = 11.0,
+    )
+    val camera = fit(places, photos) ?: return null
+    if (camera.zoom >= 4.0) return ProfileMapFrame(camera, places, photos)
+    // At country scale keep the area around the contact's home, or their latest photo on a
+    // photo-only profile. Open Map can fit the full library and any faraway places.
+    val home = places.firstOrNull { it.primary } ?: places.firstOrNull()
+    val latest = photos.maxByOrNull { it.taken }
+    val anchor = home?.let { MapPoint(it.lat, it.lon) } ?: latest?.let { MapPoint(it.lat, it.lon) } ?: return null
+    val regional = GeoCamera(anchor.lat, anchor.lon, 4.0)
+    val projection = MapProjection(regional, tile, width, height)
+    fun within(lat: Double, lon: Double): Boolean {
+        val (x, y) = projection.point(lat, lon)
+        return x in margin..(width - margin) && y in margin..(height - margin)
+    }
+    val localPlaces = places.filter { it == home || within(it.lat, it.lon) }
+    val localPhotos = photos.filter { (home == null && it == latest) || within(it.lat, it.lon) }
+    return ProfileMapFrame(fit(localPlaces, localPhotos) ?: regional, localPlaces, localPhotos)
 }
 
 internal data class MapLocationDetail(val title: String, val description: String, val target: MapsTarget)
@@ -231,21 +264,29 @@ internal fun MapLocationRow(detail: MapLocationDetail, expanded: Boolean = false
 
 internal const val PlacePinTargetDp = 48f
 
-internal fun positionedPlacePins(places: List<PersonMapPlace>, projection: MapProjection, density: Float): List<Pair<PersonMapPlace, Offset>> {
+internal fun positionedPlacePins(places: List<PersonMapPlace>, projection: MapProjection, density: Float,
+    compact: Boolean = false,
+): List<Pair<PersonMapPlace, Offset>> {
     val step = PlacePinTargetDp * density
     return places.groupBy { it.lat to it.lon }.flatMap { (anchor, group) ->
         val (x, y) = projection.point(anchor.first, anchor.second)
-        group.mapIndexed { index, place ->
-            val spread = (index - (group.size - 1) / 2f) * step
-            place to Offset(x.toFloat() + spread, y.toFloat())
-        }
+        val width = projection.width.toFloat()
+        val height = projection.height.toFloat()
+        val left = minOf(step / 2, width / 2)
+        val verticalInset = minOf(step / 2, height / 2)
+        val gap = if (compact && group.size > 1) minOf(step, (width - 2 * left) / (group.size - 1)) else step
+        val spread = (group.size - 1) * gap
+        val start = x.toFloat() - spread / 2
+        val first = if (compact) start.coerceIn(left, maxOf(left, width - left - spread)) else start
+        val top = if (compact) y.toFloat().coerceIn(verticalInset, height - verticalInset) else y.toFloat()
+        group.mapIndexed { index, place -> place to Offset(first + index * gap, top) }
     }
 }
 
 @Composable
 internal fun PersonMapPins(
     places: List<PersonMapPlace>, camera: GeoCamera, selectedId: String?, onSelect: (PersonMapPlace) -> Unit,
-    modifier: Modifier = Modifier, onVisiblePinDrawn: (() -> Unit)? = null,
+    modifier: Modifier = Modifier, onVisiblePinDrawn: (() -> Unit)? = null, compact: Boolean = false,
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.clipToBounds()) {
@@ -255,7 +296,7 @@ internal fun PersonMapPins(
         val h = with(density) { maxHeight.toPx() }
         val tile = with(density) { 256.dp.toPx() }
         val projection = MapProjection(camera, tile.toDouble(), w.toDouble(), h.toDouble())
-        val pins = remember(places, camera, w, h, density) { positionedPlacePins(places, projection, density.density) }
+        val pins = remember(places, camera, w, h, density, compact) { positionedPlacePins(places, projection, density.density, compact) }
         val symbol = (mapPersonDp(camera.zoom) * .55f).coerceIn(16f, 24f).dp
         val colors = MaterialTheme.colorScheme
         for ((place, point) in pins) {
@@ -286,29 +327,27 @@ internal fun ProfileMapPreview(api: Api, focus: PersonMapFocus, onOpenMap: () ->
     var note by remember(focus.personId) { mutableStateOf<String?>(null) }
     var activePlaceId by remember(focus.personId) { mutableStateOf<String?>(null) }
     var activePhoto by remember(focus.personId) { mutableStateOf<GPhotosPersonPhoto?>(null) }
-    val previewCells = remember(focus.photos) {
-        focus.photos.mapIndexed { i, p ->
-            GPhotosMapCell(key = i.toString(), lat = p.lat, lon = p.lon, count = 1, uri = p.uri, taken = p.taken, city = p.city)
-        }
-    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(205.dp).clip(RoundedCornerShape(12.dp))) {
-            val camera = remember(focus, maxWidth, maxHeight, density) {
+            val frame = remember(focus, maxWidth, maxHeight, density) {
                 with(density) {
-                    fitPersonMap(focus.points, maxWidth.toPx().toDouble(), maxHeight.toPx().toDouble(),
-                        256.dp.toPx().toDouble(), 22.dp.toPx().toDouble(), singleZoom = 11.0, photoBounds = focus.photoBounds)
+                    profileMapFrame(focus, maxWidth.toPx().toDouble(), maxHeight.toPx().toDouble(),
+                        256.dp.toPx().toDouble(), 32.dp.toPx().toDouble())
                 }
             }
-            if (camera != null) {
-                WorldPeopleMap(api, GraphMapData(), camera, onCamera = {}, modifier = Modifier.matchParentSize(),
-                    photos = previewCells, interactive = false, cachedTilesOnly = true, placePins = focus.markerPlaces, onPhotos = { cells ->
-                        activePhoto = cells.firstOrNull()?.key?.toIntOrNull()?.let { focus.photos.getOrNull(it) }
+            if (frame != null) {
+                val previewCells = remember(frame.photos) { frame.photos.mapIndexed { i, p ->
+                    GPhotosMapCell(key = i.toString(), lat = p.lat, lon = p.lon, count = 1, uri = p.uri, taken = p.taken, city = p.city)
+                } }
+                WorldPeopleMap(api, GraphMapData(), frame.camera, onCamera = {}, modifier = Modifier.matchParentSize(),
+                    photos = previewCells, interactive = false, cachedTilesOnly = true, placePins = frame.places, onPhotos = { cells ->
+                        activePhoto = cells.firstOrNull()?.key?.toIntOrNull()?.let { frame.photos.getOrNull(it) }
                         activePlaceId = null
                     })
-                PersonMapPins(focus.markerPlaces, camera, activePlaceId, onSelect = {
+                PersonMapPins(frame.places, frame.camera, activePlaceId, onSelect = {
                     activePlaceId = it.id
                     activePhoto = null
-                }, modifier = Modifier.matchParentSize())
+                }, modifier = Modifier.matchParentSize(), compact = true)
             }
         }
         val detail = activePhoto?.mapLocationDetail() ?: focus.places.firstOrNull { it.id == activePlaceId }?.detail()
@@ -329,7 +368,7 @@ internal fun PersonMapCard(
     api: Api, person: MapPersonCard?, focus: PersonMapFocus?, fallback: MapPersonCard?, selection: MapCardSelection?,
     bodyHeight: Dp, evidenceRevision: Int,
     onProfile: () -> Unit, onPhotos: () -> Unit, onSelectPlace: (PersonMapPlace) -> Unit,
-    onClose: () -> Unit, onExternal: (MapsTarget) -> Unit, modifier: Modifier = Modifier,
+    onClose: () -> Unit, onExternal: (MapsTarget) -> Unit, onFit: (() -> Unit)? = null, modifier: Modifier = Modifier,
 ) {
     Surface(modifier, shape = RoundedCornerShape(16.dp), tonalElevation = 4.dp, shadowElevation = 2.dp) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
@@ -340,6 +379,9 @@ internal fun PersonMapCard(
                         Avatar(person.name, "", person.avatar, api, size = 36)
                         Spacer(Modifier.width(8.dp))
                         Text(person.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (onFit != null) IconButton(onClick = onFit) {
+                        Icon(FitGlyph, "Fit person on map", Modifier.size(20.dp))
                     }
                 } else {
                     val title = when (selection) {

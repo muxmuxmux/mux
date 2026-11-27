@@ -1,6 +1,7 @@
 package io.most.shared
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import kotlin.math.floor
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -61,12 +62,16 @@ internal fun groupMapPhotos(items: List<MapPhotoItem>, width: Float, height: Flo
 
 /** Keeps a photo stack reachable beside a nearby face without placing it in a people marker. */
 internal fun photoSlots(groups: List<MapPhotoGroup>, people: List<PlacedMapPerson>, face: Float, thumb: Float,
-    pins: List<Offset> = emptyList(), pinRadius: Float = 0f,
+    pins: List<Offset> = emptyList(), pinRadius: Float = 0f, frame: Size? = null,
 ): List<Offset> {
     val gap = face / 2f + thumb * 0.68f
     val pinGap = pinRadius + thumb * 0.68f
     val occupied = people.groupBy { markerCell(floor(it.slot.x / gap).toInt(), floor(it.slot.y / gap).toInt()) }
+    fun inset(extent: Float) = minOf(thumb * 0.9f, extent / 2)
+    fun inside(at: Offset) = frame == null || (at.x in inset(frame.width)..(frame.width - inset(frame.width)) &&
+        at.y in inset(frame.height)..(frame.height - inset(frame.height)))
     fun free(at: Offset): Boolean {
+        if (!inside(at)) return false
         if (pins.any { (it - at).getDistance() < pinGap }) return false
         val bx = floor(at.x / gap).toInt()
         val by = floor(at.y / gap).toInt()
@@ -80,8 +85,15 @@ internal fun photoSlots(groups: List<MapPhotoGroup>, people: List<PlacedMapPerso
     return groups.map { group ->
         val anchor = group.anchor
         if (free(anchor)) anchor
-        else (1..4).asSequence().flatMap { ring -> rays.asSequence().map { anchor + it * (gap * ring) } }
+        else if (frame == null) (1..4).asSequence().flatMap { ring -> rays.asSequence().map { anchor + it * (gap * ring) } }
             .firstOrNull(::free) ?: anchor
+        else {
+            val nearby = rays.map { anchor + it * maxOf(gap, pinGap) }
+            nearby.firstOrNull(::free) ?: nearby.firstOrNull(::inside) ?: Offset(
+                anchor.x.coerceIn(inset(frame.width), frame.width - inset(frame.width)),
+                anchor.y.coerceIn(inset(frame.height), frame.height - inset(frame.height)),
+            )
+        }
     }
 }
 

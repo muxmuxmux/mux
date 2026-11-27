@@ -1,12 +1,22 @@
 package io.most.shared
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MapMarkersTest {
+    @Test
+    fun compactPhotoStacksMoveBesidePinsWithoutLeavingThePreview() {
+        val point = Offset(20f, 20f)
+        val group = MapPhotoGroup(listOf(MapPhotoItem(point, GPhotosMapCell("photo", 45.0, -75.0, 1))))
+        val slot = photoSlots(listOf(group), emptyList(), 30f, 24f, listOf(point), 24f, Size(180f, 120f)).single()
+        assertTrue(slot.x in 21f..159f && slot.y in 21f..99f)
+        assertTrue((slot - point).getDistance() <= 41f)
+    }
+
     @Test
     fun photoStackHasItsOwnHitTargetAtASharedPlace() {
         val place = Offset(100f, 100f)

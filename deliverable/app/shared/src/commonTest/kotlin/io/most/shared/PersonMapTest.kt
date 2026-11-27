@@ -8,6 +8,25 @@ import kotlin.test.assertTrue
 
 class PersonMapTest {
     @Test
+    fun compactProfileFramesVisibleLocalMarkersWithoutFittingTheEntireLibrary() {
+        val home = PersonMapPlace("home", "Home", 45.0, -75.0, primary = true)
+        val nearby = GPhotosPersonPhoto(lat = 45.02, lon = -75.01, taken = 1)
+        val faraway = GPhotosPersonPhoto(lat = 35.7, lon = 139.7, taken = 2)
+        val focus = PersonMapFocus(1, places = listOf(home), photos = listOf(nearby, faraway),
+            photoBounds = PersonMapBounds(-30.0, -170.0, 60.0, 160.0))
+        val frame = assertNotNull(profileMapFrame(focus, 340.0, 205.0, 256.0, 32.0))
+        assertEquals(listOf(home), frame.places)
+        assertEquals(listOf(nearby), frame.photos)
+        assertTrue(frame.camera.zoom >= 4.0)
+        val projection = MapProjection(frame.camera, 256.0, 340.0, 205.0)
+        for ((lat, lon) in listOf(home.lat to home.lon, nearby.lat to nearby.lon)) {
+            val (x, y) = projection.point(lat, lon)
+            assertTrue(x in 31.99..308.01)
+            assertTrue(y in 31.99..173.01)
+        }
+    }
+
+    @Test
     fun aSinglePointUsesCloseZoomAndFitsAboveTheCard() {
         val point = MapPoint(45.0, -75.0)
         val camera = assertNotNull(fitPersonMap(listOf(point), 400.0, 700.0, 256.0, 20.0,
