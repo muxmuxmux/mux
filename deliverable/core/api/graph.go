@@ -393,6 +393,20 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		}
 		return struct{}{}, ok, nil
 
+	case "graph.layout":
+		p, err := parse[struct {
+			Key   string  `json:"key"`
+			Value *string `json:"value"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if p.Value != nil {
+			return nil, ok, c.graph.SaveLayout(ctx, p.Key, *p.Value)
+		}
+		value, err := c.graph.Layout(ctx, p.Key)
+		return value, ok, err
+
 	case "graph.network":
 		p, err := parse[struct {
 			Limit int `json:"limit"` // 0 for everyone with a link, else the most connected

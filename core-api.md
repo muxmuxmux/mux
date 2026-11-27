@@ -408,6 +408,9 @@ It also offers the actions the hub, person view and merge screens need:
   `graph.network` with the active `profile_id` draws the same manual edges after computing the
   ordinary inferred graph. The response marks these links with `manual` so the app can identify
   their source without publishing local relationship labels in the network payload.
+  `graph.layout` reads a settled coordinate snapshot by a fingerprint of the profile, topology and
+  layout settings. Passing coordinates saves one of up to four snapshots in Graph's private
+  preferences. A missing snapshot or paused Graph returns an empty value.
   `person.profile_about` reads the local, provider-supplied About for a
   canonical person (WhatsApp About) or exact 1:1 channel. The reply includes `remaining_ms` when a
   visible About has a freshness limit. `person.profile_about.refresh` refreshes profile text for an

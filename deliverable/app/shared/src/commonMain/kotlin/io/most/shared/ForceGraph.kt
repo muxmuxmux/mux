@@ -723,53 +723,6 @@ class ForceGraphController {
     }
 }
 
-internal data class ForceLayoutKey(
-    val profile: String, val nodes: List<ForceNode>, val links: List<ForceLink>, val pinnedId: Long?,
-    val params: ForceParams, val spacing: Float,
-)
-
-internal class SettledForcePositions(sim: ForceSim) {
-    private val byId = sim.nodes.mapIndexed { i, node -> node.id to Offset(sim.x[i], sim.y[i]) }.toMap()
-
-    fun restore(sim: ForceSim) {
-        for ((i, node) in sim.nodes.withIndex()) {
-            val point = byId.getValue(node.id)
-            sim.x[i] = point.x; sim.px[i] = point.x
-            sim.y[i] = point.y; sim.py[i] = point.y
-        }
-        sim.alpha = 0f
-    }
-}
-
-internal object GraphLayouts {
-    private var owner: Api? = null
-    private val layouts = LinkedHashMap<ForceLayoutKey, SettledForcePositions>()
-
-    private fun forOwner(api: Api) {
-        if (owner !== api) {
-            layouts.clear()
-            owner = api
-        }
-    }
-
-    fun find(api: Api, key: ForceLayoutKey): SettledForcePositions? {
-        forOwner(api)
-        return layouts.remove(key)?.also { layouts[key] = it }
-    }
-
-    fun save(api: Api, key: ForceLayoutKey, sim: ForceSim) {
-        if (sim.n == 0 || sim.active || sim.x.any { !it.isFinite() } || sim.y.any { !it.isFinite() }) return
-        forOwner(api)
-        layouts.remove(key)
-        layouts[key] = SettledForcePositions(sim)
-        if (layouts.size > 4) layouts.remove(layouts.keys.first())
-    }
-
-    fun clear(api: Api) {
-        if (owner === api) layouts.clear()
-    }
-}
-
 /**
  * Links' strengths from 0 to 1 by the rank of their [weights] (graph.md "Sizing"): the weakest 0,
  * the strongest 1, equal weights sharing their middle rank, so one huge chat does not push every
@@ -941,10 +894,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         ForceLayoutKey(it, topology, topologyLinks, pinnedId, params, spacing)
     }
     val sim = remember(api, layoutProfile, layoutNodes, links, pinnedId) {
-        ForceSim(layoutNodes, links, pinnedId, from = last[0], params = params).also { next ->
-            if (last[0] == null) layoutKey(params, spacing)?.let { GraphLayouts.find(api, it)?.restore(next) }
-            last[0] = next
-        }
+        ForceSim(layoutNodes, links, pinnedId, from = last[0], params = params).also { last[0] = it }
     }
     val currentNodes by rememberUpdatedState(nodes)
     val onCurrentTap by rememberUpdatedState(onTap)
@@ -989,16 +939,17 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         for (uri in avatarUris) if (uri !in pictures) pictures[uri] = avatarBitmap(api, uri, 96)
     }
     LaunchedEffect(sim) {
-        slow = !reducedMotion && !sim.warm
         phase = 1f
         sim.spacing = spacing
+        val restored = layoutKey(sim.params, sim.spacing)?.let { GraphLayouts.restore(api, it, sim) } == true
+        slow = !restored && !reducedMotion && !sim.warm
         // The tangle is shown untangling (graph.md "Graph page"); the camera follows it so everyone
         // stays in view until the user moves it. With reduced motion it is laid out at once and
         // only moves when dragged. Once settled, nothing is drawn until something changes.
         suspend fun waitUntilActive() {
             if (!currentActive) snapshotFlow { currentActive }.first { it }
         }
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        if (!restored) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val ticks = if (reducedMotion) sim.params.settleTicks + 20 else ForceSim.warmUpTicks(sim.n)
             val stop = if (reducedMotion) ForceSim.AlphaMin else ForceSim.WarmUpStop
             repeat(ticks) {
@@ -1013,10 +964,10 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         withFrameNanos { }
         waitUntilActive()
         // A fresh picture is fitted at once; a continued one is followed as it settles.
-        if (sim.warm) controller.follow = true else controller.fitAll()
+        if (!restored && sim.warm) controller.follow = true else controller.fitAll()
         onCurrentReady()
         frame++
-        var saved = false
+        var saved = restored
         while (true) {
             waitUntilActive()
             withFrameNanos { }
