@@ -77,6 +77,7 @@ take_capture() {
 open_scene inbox "I’ll bring coffee for the ferry."
 take_capture inbox
 open_scene timeline "Weekend plans"
+grep -Fq 'text="Show deleted message"' "$capture/view.xml"
 take_capture timeline
 open_scene multi-send "1 of 3 seen"
 read -r receipt_x receipt_y < <(python3 - "$capture/view.xml" <<'PY'
