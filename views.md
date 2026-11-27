@@ -2470,7 +2470,8 @@ archives and shared gallery files remain with their original provider. Grant pho
 new phone to match its local photos to the restored index.
 
 The app verifies the entire encrypted document, manifest, disk space and database before asking
-for confirmation. An older supported database is migrated offline. After confirmation it
+for confirmation. Backups from SQLite schema 38 onward are checked against the matching historical schema and
+migrated offline to the current schema. Backups from a newer app version require an update. After confirmation it
 activates the staged store before starting Core. Restore is unavailable when the destination
 already has a store. Cancelling before confirmation leaves the destination untouched.
 
