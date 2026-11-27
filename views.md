@@ -823,11 +823,13 @@ Selecting and clearing a row keeps the search controls and results in place.
 - **Group** takes two or more people, or a copy of an existing group. It deduplicates known
   members across people and copied groups. Unresolved members or distinct joined recipients
   linked to one contact cannot be silently omitted. With one verified creation route and no
-  exact existing match, **Create group** goes directly from the picker. **Next** opens **Select
-  network** when there are exact existing groups or multiple creation routes. It lists existing
-  groups with the full same membership first. **Open** opens the selected exact chat. Creating a
-  fresh group is a separate choice, with compatible network accounts before faded unavailable
-  accounts. A blank **Group name** uses the short suggestion, which starts with the user's
+  exact existing match or recipient choice, **Create group** goes directly from the picker.
+  **Next** opens **Select network** for exact existing groups, multiple creation routes, or a
+  recipient whose WhatsApp identities need a choice. Existing groups with the full same membership
+  appear first and show the joined identity where it distinguishes matches. **Open** opens the
+  selected exact chat. Creating a fresh group is a separate choice, with compatible network accounts
+  before faded unavailable accounts. If the chosen sender can reach a person through several
+  WhatsApp identities, choose the recipient identity under that sender before creating the group. A blank **Group name** uses the short suggestion, which starts with the user's
   verified name when available. The field becomes unavailable when the network sets the name.
 - **Blast** takes multiple recipients or one eligible existing group. A single person, email
   address or phone number uses Conversation. When each recipient has one exact route and all

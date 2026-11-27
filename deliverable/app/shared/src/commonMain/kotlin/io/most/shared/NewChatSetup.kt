@@ -97,6 +97,9 @@ internal fun GroupSetup(
 ) {
     var error by remember(picks) { mutableStateOf<String?>(null) }
     var preference by rememberSaveable { mutableStateOf<String?>(null) }
+    var recipientByRoute by rememberSaveable(
+        stateSaver = jsonSaver(MapSerializer(String.serializer(), MapSerializer(Long.serializer(), String.serializer()))),
+    ) { mutableStateOf(emptyMap<String, Map<Long, String>>()) }
     var progress by remember { mutableStateOf<String?>(null) }
     val busy = progress != null
     val scope = rememberCoroutineScope()
@@ -107,12 +110,15 @@ internal fun GroupSetup(
     val matches = options?.availableGroupMatches().orEmpty()
     val unavailable = options?.candidates.orEmpty() - available.toSet()
     val existing = matches.find { matchKey(it) == preference }
-    val chosen = available.find { candidateKey(it) == preference } ?: options?.quickGroupRoute()
+    val chosen = available.find { candidateKey(it) == preference }
+        ?: available.singleOrNull()?.takeIf { matches.isEmpty() && preference == null }
+    val activeRecipientChoices = chosen?.let { recipientByRoute[candidateKey(it)] }.orEmpty()
+    val reviewedRecipients = chosen?.reviewedRecipientChoices(activeRecipientChoices)
     val nameSuggestion = suggestedGroupName(picks, options, chosen)
     val effectiveName = name.trim().ifBlank { nameSuggestion }
     val invalidName = chosen != null && chosen.groupNameAllowed && chosen.groupNameMaxLen > 0 &&
         effectiveName.encodeToByteArray().size > chosen.groupNameMaxLen
-    val canCreate = !busy && chosen != null && (options?.unresolvedMembers ?: 0) == 0 && !invalidName
+    val canCreate = !busy && chosen != null && reviewedRecipients != null && (options?.unresolvedMembers ?: 0) == 0 && !invalidName
 
     PlatformBackHandler(enabled = true) { if (!busy) onBack() }
     NewChatFrame(
@@ -140,12 +146,12 @@ internal fun GroupSetup(
                 return@action
             }
             val route = chosen
-            if (canCreate && route != null) {
+            if (canCreate && route != null && reviewedRecipients != null) {
                 progress = "Creating…"
                 error = null
                 scope.launch {
                     try {
-                        val result = api.createSelectedGroup(route, effectiveName, picks, profileId)
+                        val result = api.createSelectedGroup(route, effectiveName, picks, profileId, reviewedRecipients)
                         onOpen(result.id, result.title.ifBlank { if (route.groupNameAllowed) effectiveName else "Group" })
                     } catch (e: Exception) {
                         e.rethrowCancellation()
@@ -185,10 +191,20 @@ internal fun GroupSetup(
                     }
                 }
                 items(available, key = { candidateKey(it) }) { route ->
-                    NetworkChoice(
-                        route.network, groupRouteLabel(route, LocalAccounts.current),
-                        enabled = !busy, selected = route == chosen, onClick = { preference = candidateKey(route) },
-                    )
+                    val key = candidateKey(route)
+                    Column {
+                        NetworkChoice(
+                            route.network, groupRouteLabel(route, LocalAccounts.current),
+                            enabled = !busy, selected = route == chosen, onClick = { preference = key },
+                        )
+                        if (route == chosen && route.requiresRecipientChoice) {
+                            for (member in route.ambiguousRecipients()) {
+                                GroupRecipientIdentityChoice(member, activeRecipientChoices[member.personId], enabled = !busy) { token ->
+                                    recipientByRoute = recipientByRoute + (key to (activeRecipientChoices + (member.personId to token)))
+                                }
+                            }
+                        }
+                    }
                 }
                 if (options != null && available.isEmpty() && matches.isEmpty()) {
                     item(key = "switch-to-blast") {
@@ -219,11 +235,43 @@ internal fun GroupSetup(
 }
 
 @Composable
+private fun GroupRecipientIdentityChoice(
+    member: NewGroupRecipientOptions, selected: String?, enabled: Boolean, onChoose: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(start = 48.dp, end = 12.dp, bottom = 6.dp).selectableGroup()) {
+        val name = member.name.ifBlank { "Recipient" }
+        Text("Recipient for $name", style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
+        for (option in member.options) {
+            val checked = option.recipientKey == selected
+            val label = option.label.ifBlank { option.address.ifBlank { "Recipient" } }
+            Row(
+                Modifier.fillMaxWidth().selectable(checked, enabled = enabled, role = Role.RadioButton,
+                    onClick = { onChoose(option.recipientKey) }).padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RadioButton(checked, onClick = null, enabled = enabled)
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.bodyMedium)
+                    if (option.address.isNotBlank() && option.address != label) {
+                        Text(option.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ExistingGroupChoice(api: Api, match: NewGroupMatch, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val title = match.title.ifBlank { "Unnamed group" }
     val network = match.displayName.ifBlank { networkLabel(match.network) }
     val account = match.accountLabel.ifBlank { accountLabel(LocalAccounts.current, match.accountId).orEmpty() }
     val source = listOf(network, account).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    val recipients = match.recipients.mapNotNull { recipient ->
+        val exact = recipient.address.ifBlank { recipient.label }.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        listOf(recipient.name, exact).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    }.distinct().joinToString("   ·   ")
     Row(
         Modifier.fillMaxWidth().selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -234,6 +282,8 @@ private fun ExistingGroupChoice(api: Api, match: NewGroupMatch, selected: Boolea
         Column(Modifier.weight(1f)) {
             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
             Text(source, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (recipients.isNotBlank()) Text(recipients, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
