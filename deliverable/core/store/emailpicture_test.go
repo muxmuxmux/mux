@@ -126,23 +126,27 @@ func TestEmailAvatarMembersUseVisibleParticipantsInExactConversation(t *testing.
 	if err = s.SetConversationTitle(ctx, conv, "Zebra subject"); err != nil {
 		t.Fatal(err)
 	}
-	item := func(account, native string, ts int64, sender int64, redacted bool) int64 {
+	item := func(account, native string, ts int64, sender int64) int64 {
 		t.Helper()
 		it := &Item{AccountID: account, ConversationID: conv, Kind: "email", NativeID: native, TS: ts,
-			SenderIdentityID: &sender, Redacted: redacted}
+			SenderIdentityID: &sender}
 		if _, err := s.InsertItem(ctx, it, false); err != nil {
 			t.Fatal(err)
 		}
 		return it.ID
 	}
-	mail := item("gmail:work", "visible", 10, alice, false)
+	mail := item("gmail:work", "visible", 10, alice)
 	for id, role := range map[int64]string{owner: "to", bob: "to", bobAlias: "cc", carol: "cc", blind: "bcc"} {
 		if err := s.AddItemIdentity(ctx, mail, id, role); err != nil {
 			t.Fatal(err)
 		}
 	}
-	item("gmail:work", "deleted", 11, removed, true)
-	item("gmail:other", "wrong-account", 12, unrelated, false)
+	item("gmail:work", "deleted", 11, removed)
+	if _, err := s.InsertItem(ctx, &Item{AccountID: "gmail:work", ConversationID: conv, Kind: "email", NativeID: "delete",
+		RelationType: "redaction", RelatesTo: "deleted", TS: 12}, false); err != nil {
+		t.Fatal(err)
+	}
+	item("gmail:other", "wrong-account", 13, unrelated)
 
 	for _, profileID := range []string{EverythingProfile, GlobalProfile} {
 		threads, err := s.ListThreads(ctx, HubFilter{ProfileID: profileID})

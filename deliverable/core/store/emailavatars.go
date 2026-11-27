@@ -48,7 +48,7 @@ func (s *Store) EmailAvatarMembers(ctx context.Context, conversationIDs []int64,
 			LEFT JOIN most_person_identity pi ON pi.identity_id = i.id
 			LEFT JOIN most_person p ON p.id = pi.person_id
 			WHERE c.kind = 'email_thread' AND c.id IN (`+placeholders(len(batch))+`)
-				AND it.kind = 'email' AND it.redacted = 0 AND it.relation_type = ''
+				AND it.kind = 'email' AND `+searchableItemSQL+`
 				AND NOT (it.from_me = 1 AND ii.role = 'from')
 				AND COALESCE(p.is_self, 0) = 0 AND LOWER(i.native_id) <> LOWER(TRIM(a.remote_name))
 				AND NOT EXISTS (SELECT 1 FROM most_self_identity self
