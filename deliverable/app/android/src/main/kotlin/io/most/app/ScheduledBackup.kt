@@ -14,7 +14,6 @@ import io.most.shared.MostJson
 import java.io.File
 import java.time.Instant
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -27,6 +26,7 @@ import kotlinx.serialization.Serializable
 internal object ScheduledBackup {
     internal const val PeriodicJobId = 117824
     internal const val FirstJobId = 117825
+    internal const val PeriodicIntervalKey = "periodic_interval_ms"
     private const val AccessFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     private const val MaxLedger = 20
     private val jobMutex = Mutex()
@@ -107,9 +107,12 @@ internal object ScheduledBackup {
     private fun register(context: Context, id: String, jobId: Int) {
         pendingOwnJob(context, jobId)
         val builder = JobInfo.Builder(jobId, ComponentName(context, ScheduledBackupJob::class.java))
-            .setExtras(PersistableBundle().apply { putString("schedule_id", id) })
+            .setExtras(PersistableBundle().apply {
+                putString("schedule_id", id)
+                if (jobId == PeriodicJobId) putLong(PeriodicIntervalKey, BackupIntervalMillis)
+            })
             .setPersisted(true)
-        if (jobId == PeriodicJobId) builder.setPeriodic(TimeUnit.DAYS.toMillis(1))
+        if (jobId == PeriodicJobId) builder.setPeriodic(BackupIntervalMillis, BackupFlexMillis)
         check(scheduler(context).schedule(builder.build()) == JobScheduler.RESULT_SUCCESS)
     }
 
@@ -124,8 +127,14 @@ internal object ScheduledBackup {
                     markInterrupted(context, saved)
                     saved = checkNotNull(get(context))
                 }
-                if (pendingOwnJob(context, PeriodicJobId)?.extras?.getString("schedule_id") != saved.id) {
-                    register(context, saved.id, PeriodicJobId)
+                if (writingSchedule != saved.id) {
+                    val periodic = pendingOwnJob(context, PeriodicJobId)
+                    if (needsWeeklyBackupRegistration(
+                        saved.id, periodic?.extras?.getString("schedule_id"), periodic?.intervalMillis,
+                        periodic?.flexMillis, periodic?.extras?.getLong(PeriodicIntervalKey),
+                    )) {
+                        register(context, saved.id, PeriodicJobId)
+                    }
                 }
                 if (saved.firstRunPending && !saved.needsAttention && writingSchedule != saved.id &&
                     pendingOwnJob(context, FirstJobId)?.extras?.getString("schedule_id") != saved.id

@@ -6,6 +6,17 @@ import kotlinx.serialization.Serializable
 internal data class VerifiedBackup(val document: String, val digest: String, val bytes: Long)
 
 internal const val DefaultBackupRetention = 2
+internal const val BackupIntervalMillis = 7L * 24 * 60 * 60 * 1000
+internal const val BackupFlexMillis = 12L * 60 * 60 * 1000
+
+internal fun needsWeeklyBackupRegistration(
+    scheduleId: String,
+    registeredScheduleId: String?,
+    registeredInterval: Long?,
+    registeredFlex: Long?,
+    registeredCadence: Long?,
+): Boolean = registeredScheduleId != scheduleId || registeredInterval != BackupIntervalMillis ||
+    registeredFlex != BackupFlexMillis || registeredCadence != BackupIntervalMillis
 
 internal fun estimatedBackupRetentionBytes(keep: Int, backupBytes: Long?): Long? =
     backupBytes?.takeIf { keep in 1..10 && it in 1..(Long.MAX_VALUE / keep) }?.times(keep)
