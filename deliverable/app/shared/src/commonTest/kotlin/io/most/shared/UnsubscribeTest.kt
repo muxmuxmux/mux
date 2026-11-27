@@ -28,8 +28,8 @@ class UnsubscribeTest {
 
     @Test
     fun confirmationNamesTheDomainAndTheAccount() {
-        assertEquals("most will ask example.com to stop sending you these emails.", unsubscribeConfirmText(news))
-        assertEquals("most will ask example.com to stop sending you these emails. This sends an email from me@example.com.",
+        assertEquals("mux will ask example.com to stop sending you these emails.", unsubscribeConfirmText(news))
+        assertEquals("mux will ask example.com to stop sending you these emails. This sends an email from me@example.com.",
             unsubscribeConfirmText(news.copy(method = "mailto")))
         assertTrue(unsubscribeConfirmText(news.copy(method = "browser")).endsWith("example.com's unsubscribe page opens in the browser."))
     }
