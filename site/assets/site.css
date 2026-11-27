@@ -254,3 +254,7 @@ nav a:not(.button):hover, nav a:not(.button)[aria-current] {
   nav { gap: .55rem; font-size: .875rem; }
   nav .button.small { padding-inline: .62rem; }
 }
+
+@media (max-width: 23rem) {
+  .header nav a[href$="#connections"] { display: none; }
+}
