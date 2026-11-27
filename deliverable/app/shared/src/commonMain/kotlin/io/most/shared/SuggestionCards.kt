@@ -102,18 +102,23 @@ internal fun groupCards(pairs: List<GroupSuggestionView>): List<GroupSuggestionC
     }
 }
 
-/** The ticks of one card. Merge needs two or more ticked members. */
-data class CardSelection(val members: List<Long>, val ticked: Set<Long> = emptySet()) {
+/** The ticks of one card. Pairs always act on both members. */
+data class CardSelection(val members: List<Long>, val ticked: Set<Long> = members.toSet()) {
+    val showsCheckboxes: Boolean get() = members.size > 2
+
     fun toggle(id: Long): CardSelection =
-        if (id !in members) this else copy(ticked = if (id in ticked) ticked - id else ticked + id)
+        if (!showsCheckboxes || id !in members) this else copy(ticked = if (id in ticked) ticked - id else ticked + id)
 
-    val canMerge: Boolean get() = ticked.count { it in members } >= 2
-    val chosen: List<Long> get() = members.filter { it in ticked }
-    val rest: List<Long> get() = members.filter { it !in ticked }
+    val canMerge: Boolean get() = chosen.size >= 2
+    val chosen: List<Long> get() = if (members.size == 2) members else members.filter { it in ticked }
+    val rest: List<Long> get() = if (members.size == 2) emptyList() else members.filter { it !in ticked }
 
-    /** The same ticks over a card's current members, dropping members that left. */
-    fun reconcile(current: List<Long>): CardSelection =
-        if (current == members) this else CardSelection(current, ticked.filterTo(HashSet()) { it in current })
+    /** Keeps choices for visible members and starts new candidates checked. */
+    fun reconcile(current: List<Long>): CardSelection {
+        if (current == members) return this
+        if (current.size == 2 || members.size == 2) return CardSelection(current)
+        return CardSelection(current, current.filterTo(HashSet()) { it in ticked || it !in members })
+    }
 }
 
 /** The key of a card that stays with the given members after a merge. */

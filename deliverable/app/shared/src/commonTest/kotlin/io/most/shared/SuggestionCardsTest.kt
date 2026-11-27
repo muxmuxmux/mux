@@ -84,21 +84,29 @@ class SuggestionCardsTest {
     }
 
     @Test
-    fun mergeNeedsTwoTicks() {
+    fun largerCardsStartCheckedAndRequireTwoSelectedMembers() {
         var sel = CardSelection(listOf(1, 2, 3, 4))
-        assertFalse(sel.canMerge)
-        sel = sel.toggle(2)
-        assertFalse(sel.canMerge)
-        sel = sel.toggle(4)
+        assertTrue(sel.showsCheckboxes)
         assertTrue(sel.canMerge)
+        assertEquals(listOf(1L, 2L, 3L, 4L), sel.chosen)
+        sel = sel.toggle(1).toggle(3)
         assertEquals(listOf(2L, 4L), sel.chosen)
         assertEquals(listOf(1L, 3L), sel.rest)
         sel = sel.toggle(4).toggle(99)
         assertEquals(listOf(2L), sel.chosen)
-        // A member that left the card loses its tick.
-        val r = CardSelection(listOf(1, 2, 3), setOf(1, 3)).reconcile(listOf(1, 2))
-        assertEquals(setOf(1L), r.ticked)
-        assertFalse(r.canMerge)
+        assertFalse(sel.canMerge)
+
+        val refreshed = sel.reconcile(listOf(1, 2, 5))
+        assertEquals(listOf(2L, 5L), refreshed.chosen)
+    }
+
+    @Test
+    fun aPairAlwaysActsOnBothMembersWithoutCheckboxes() {
+        val pair = CardSelection(listOf(1, 2, 3)).toggle(2).reconcile(listOf(1, 2))
+        assertFalse(pair.showsCheckboxes)
+        assertEquals(listOf(1L, 2L), pair.toggle(2).chosen)
+        assertTrue(pair.canMerge)
+        assertEquals(emptyList(), pair.rest)
     }
 
     @Test
@@ -108,6 +116,10 @@ class SuggestionCardsTest {
         assertEquals(listOf(3L, 4L), left?.members?.map { it.id })
         assertTrue(left!!.leftover)
         assertEquals("p:left:3,4", left.key)
+        val remaining = CardSelection(left.members.map { it.id })
+        assertFalse(remaining.showsCheckboxes)
+        assertEquals(listOf(3L, 4L), remaining.chosen)
+        assertTrue(remaining.canMerge)
         // Only one left: the card goes away.
         assertNull(leftoverAfterMerge(card("p:y", 1, 2, 3), listOf(1L, 2L), { it.id }, "p:"))
     }

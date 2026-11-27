@@ -814,6 +814,17 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		res, err := c.people.SuggestionViews(ctx, c.discoveryHidden(ctx))
 		return res, ok, err
 
+	case "people.dismissed_suggestions":
+		p, err := parse[struct {
+			ProfileID string `json:"profile_id"`
+			Offset    int    `json:"offset"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		res, err := c.dismissedSuggestions(ctx, p.ProfileID, p.Offset)
+		return res, ok, err
+
 	case "people.clusters":
 		res, err := c.people.ClusterViews(ctx, c.discoveryHidden(ctx))
 		return res, ok, err

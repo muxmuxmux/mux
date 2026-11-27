@@ -453,8 +453,10 @@ by default. Turning it off leaves verified joined-roster suggestions in the acti
   higher [tier](#tiers-and-directory-identities) (`engaged`, then `card`, then `directory`); within
   a tier, the member in the most pairs; on a tie, the more recently active one. It is listed first,
   and the rest follow in the same order.
-- **Candidates.** Every member of the cluster is listed with a checkbox, the glyph of its network,
-  its display name and the detail that identifies it on that network:
+- **Candidates.** Every member of the cluster is listed with its network glyph, display name and
+  the detail that identifies it on that network. Cards with three or more candidates start with
+  every checkbox checked. The user can uncheck individual candidates. A two-candidate card shows
+  the pair without checkboxes.
   - the email address for Gmail and other email ("Tesla" and `noreply@tesla.example`);
   - the phone number for Messages (SMS), WhatsApp, Signal and the phone;
   - the @handle or username for Telegram, Instagram, X, Reddit, GitHub and Discord;
@@ -465,13 +467,16 @@ by default. Turning it off leaves verified joined-roster suggestions in the acti
   when it was last active ("Active 3 days ago"). A `directory` member says how it is known in plain
   words, for example "In your LinkedIn connections" (see [directory.md](directory.md#provenance)).
   Tapping the name opens the contact profile.
-- **Merge.** The user ticks two or more members and taps **Merge**. The ticked members become one
+- **Merge.** The user taps **Merge** for a pair or for two or more selected candidates. Those members become one
   person (one `merge` op), and that person leaves the card: each ticked member is dismissed against
   each unticked one, so the merged person is not suggested against them again. If two or more
   members remain, the card stays with them so the user can select again; otherwise it goes away.
 - **Dismiss** rejects the rest of the card: every remaining member is dismissed against every other
   (one `dismiss` op per pair), so none of them is suggested against another again, directly or
   through the cluster.
+- **Show dismissed** in the page's **More** menu shows saved dismissals, including pairs
+  dismissed when the user merged part of a card. The list uses locally available contact and group
+  names and shows when each pair was dismissed.
 - **Skip** hides the card until the screen is opened again.
 - There is no edit step on a card. To link a person by hand, the user uses the People directory's
   **Merge** or the [Edit screen](views.md#edit-screen).

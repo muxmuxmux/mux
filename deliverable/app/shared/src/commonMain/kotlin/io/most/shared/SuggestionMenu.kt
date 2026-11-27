@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 private enum class SuggestionDialog { Settings, Explanation }
 
 @Composable
-internal fun SuggestionActions(state: SuggestionsState, api: Api) {
+internal fun SuggestionActions(state: SuggestionsState, api: Api, onShowDismissed: () -> Unit) {
     var menuOpen by remember(state) { mutableStateOf(false) }
     var dialog by remember(state) { mutableStateOf<SuggestionDialog?>(null) }
     val ready = LocalProfiles.current?.loaded != false && !state.recalculating
@@ -55,6 +55,13 @@ internal fun SuggestionActions(state: SuggestionsState, api: Api) {
                 onClick = {
                     menuOpen = false
                     state.requestRecalculation()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Show dismissed") },
+                onClick = {
+                    menuOpen = false
+                    onShowDismissed()
                 },
             )
             DropdownMenuItem(

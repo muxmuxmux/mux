@@ -2778,8 +2778,11 @@ all people** opens the People directory.
 
 Settings → People & contacts → **Merge suggestions** opens the **Merge suggestions** page.
 
-- The top bar's **More** menu has **Force recalculate**, **Suggestion settings**, and **How it
-  works**. **Force recalculate** uses local data, shows progress during the refresh, and reloads
+- The top bar's **More** menu has **Force recalculate**, **Show dismissed**,
+  **Suggestion settings**, and **How it works**. **Show dismissed** opens a read-only page of
+  recorded person and group dismissals, most recent first. Each entry shows the pair and dismissal
+  date. Group dismissals follow the active profile. **Force recalculate** uses local data, shows
+  progress during the refresh, and reloads
   both the person and group cards when complete. A failure is shown on the page and can be retried.
 - **Suggestion settings** applies across profiles. It defaults to **Standard** people suggestions
   and includes **Possible** group matches. The user can choose **Stricter** people suggestions
