@@ -42,6 +42,8 @@ var (
 	names     map[string]string // country code → English name
 )
 
+var foldPunctuation = strings.NewReplacer("-", " ", ".", " ", "'", "")
+
 // Fold lowercases, drops diacritics and folds spaces, so "  São  Paulo" and "sao paulo" are one.
 func Fold(s string) string {
 	var b strings.Builder
@@ -51,7 +53,7 @@ func Fold(s string) string {
 		}
 		b.WriteRune(unicode.ToLower(r))
 	}
-	return strings.Join(strings.Fields(strings.NewReplacer("-", " ", ".", " ", "'", "").Replace(b.String())), " ")
+	return strings.Join(strings.Fields(foldPunctuation.Replace(b.String())), " ")
 }
 
 func load() {
