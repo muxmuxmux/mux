@@ -92,7 +92,7 @@ func validateManifest(m manifest, space int64) error {
 		return errInvalid
 	}
 	if m.Scope == unifiedScope {
-		if m.Unified == nil || !m.Unified.valid() || m.Schema != unifiedVersion {
+		if m.Unified == nil || !m.Unified.valid() || m.Schema != m.Unified.Version {
 			return errInvalid
 		}
 		if m.Bytes > maxUnifiedBytes {
@@ -346,6 +346,10 @@ func readManifest(reader *tar.Reader, space int64, scope string) (m manifest, er
 	if err != nil {
 		return m, errInvalid
 	}
+	return parseManifest(data, space, scope)
+}
+
+func parseManifest(data []byte, space int64, scope string) (m manifest, err error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&m); err != nil {

@@ -5,7 +5,7 @@ import "strings"
 const (
 	unifiedScope      = "unified-storage"
 	unifiedDB         = "storage.sqlite"
-	unifiedVersion    = 1
+	unifiedVersion    = 2
 	unifiedPlainMagic = "MOST-PORTABLE-PLAIN/1\n"
 	maxUnifiedBytes   = 1 << 30
 	maxUnifiedStream  = maxUnifiedBytes + (192 << 20)
@@ -26,6 +26,23 @@ func (t unifiedTable) columnNames() string {
 		names = append(names, name)
 	}
 	return strings.Join(names, ", ")
+}
+
+func (t unifiedTable) carried() unifiedTable {
+	t.name = "carried_" + t.name
+	t.columns = "archive_id TEXT NOT NULL CHECK (length(archive_id) = 64 AND archive_id NOT GLOB '*[^0-9a-f]*'), " + t.columns
+	t.key = "archive_id, " + t.key
+	return t
+}
+
+func unifiedSchemaTables(version int) []unifiedTable {
+	tables := append([]unifiedTable(nil), unifiedTables...)
+	if version >= 2 {
+		for _, t := range unifiedTables {
+			tables = append(tables, t.carried())
+		}
+	}
+	return tables
 }
 
 // Each SELECT names the complete portable projection. In particular no bridge

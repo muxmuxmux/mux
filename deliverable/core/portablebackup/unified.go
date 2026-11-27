@@ -17,9 +17,10 @@ import (
 )
 
 type UnifiedCoverage struct {
-	Category string `json:"category"`
-	Network  string `json:"network"`
-	Rows     int64  `json:"rows"`
+	Category    string `json:"category"`
+	Network     string `json:"network"`
+	Rows        int64  `json:"rows"`
+	CarriedRows int64  `json:"carriedRows,omitempty"`
 }
 
 type UnifiedManifest struct {
@@ -39,17 +40,17 @@ var ErrUnifiedCodeRequired = errors.New("Backup recovery code required")
 func (m UnifiedManifest) valid() bool {
 	created, err := time.Parse(time.RFC3339, m.CreatedAt)
 	return err == nil && created.UTC().Format(time.RFC3339) == m.CreatedAt &&
-		m.Version == unifiedVersion && validCoverage(m.Coverage)
+		(m.Version == 1 || m.Version == unifiedVersion) && validCoverage(m.Coverage, m.Version)
 }
 
-func validCoverage(rows []UnifiedCoverage) bool {
+func validCoverage(rows []UnifiedCoverage, version int) bool {
 	if rows == nil || len(rows) > 4096 {
 		return false
 	}
 	last := ""
 	for _, row := range rows {
 		key := row.Category + "/" + row.Network
-		if key <= last || !validNetwork(row.Network) || row.Rows <= 0 {
+		if key <= last || !validNetwork(row.Network) || row.Rows <= 0 || row.CarriedRows < 0 || row.CarriedRows > row.Rows || (version == 1 && row.CarriedRows != 0) {
 			return false
 		}
 		last = key
@@ -98,7 +99,7 @@ func openUnified(name string, readOnly bool) (*sql.DB, error) {
 }
 
 func createUnified(ctx context.Context, db *sql.DB) error {
-	for _, t := range unifiedTables {
+	for _, t := range unifiedSchemaTables(unifiedVersion) {
 		if _, err := db.ExecContext(ctx, t.ddl()); err != nil {
 			return err
 		}
@@ -169,9 +170,9 @@ func projectUnified(ctx context.Context, dir, live string) error {
 	return err
 }
 
-func unifiedCoverage(ctx context.Context, db *sql.DB, settings bool) ([]UnifiedCoverage, error) {
+func unifiedCoverage(ctx context.Context, db *sql.DB, settings bool, version int) ([]UnifiedCoverage, error) {
 	counts := map[string]UnifiedCoverage{}
-	for _, t := range unifiedTables {
+	for _, t := range unifiedSchemaTables(version) {
 		rows, err := db.QueryContext(ctx, "SELECT network,count(*) FROM "+t.name+" GROUP BY network LIMIT 4097")
 		if err != nil {
 			return nil, err
@@ -184,7 +185,13 @@ func unifiedCoverage(ctx context.Context, db *sql.DB, settings bool) ([]UnifiedC
 				return nil, errInvalid
 			}
 			key := t.category + "/" + network
-			counts[key] = UnifiedCoverage{t.category, network, counts[key].Rows + n}
+			count := counts[key]
+			count.Category, count.Network = t.category, network
+			count.Rows += n
+			if strings.HasPrefix(t.name, "carried_") {
+				count.CarriedRows += n
+			}
+			counts[key] = count
 			if len(counts) > 4096 {
 				rows.Close()
 				return nil, errInvalid
@@ -198,7 +205,10 @@ func unifiedCoverage(ctx context.Context, db *sql.DB, settings bool) ([]UnifiedC
 	}
 	if settings {
 		const key = "preferences/local"
-		counts[key] = UnifiedCoverage{"preferences", "local", counts[key].Rows + 1}
+		count := counts[key]
+		count.Category, count.Network = "preferences", "local"
+		count.Rows++
+		counts[key] = count
 	}
 	keys := make([]string, 0, len(counts))
 	for key := range counts {
@@ -216,6 +226,17 @@ type portableBlobColumn struct{ table, column string }
 
 var unifiedBlobColumns = []portableBlobColumn{
 	{"people", "avatar"}, {"identities", "avatar"}, {"photo_choices", "blob"}, {"google_photo_faces", "avatar"}, {"messages", "attachment"},
+}
+
+func unifiedSchemaBlobColumns(version int) []portableBlobColumn {
+	columns := append([]portableBlobColumn(nil), unifiedBlobColumns...)
+	if version >= 2 {
+		for _, column := range unifiedBlobColumns {
+			column.table = "carried_" + column.table
+			columns = append(columns, column)
+		}
+	}
+	return columns
 }
 
 func unifiedBlobRefs(ctx context.Context, db *sql.DB, field portableBlobColumn) ([]string, error) {
@@ -241,7 +262,7 @@ func unifiedBlobRefs(ctx context.Context, db *sql.DB, field portableBlobColumn) 
 
 // Copy verified, content-addressed files once. Normalized attachment fields
 // contain hashes only. An absent or unverifiable transient picture is cleared.
-func projectUnifiedBlobs(ctx context.Context, stage, source string) ([]entry, error) {
+func projectUnifiedBlobs(ctx context.Context, stage, source, recovery string) ([]entry, error) {
 	db, err := openUnified(filepath.Join(stage, unifiedDB), false)
 	if err != nil {
 		return nil, err
@@ -254,6 +275,16 @@ func projectUnifiedBlobs(ctx context.Context, stage, source string) ([]entry, er
 	if root != nil {
 		defer root.Close()
 	}
+	var saved *os.Root
+	if recovery != "" {
+		saved, err = os.OpenRoot(recovery)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if saved != nil {
+			defer saved.Close()
+		}
+	}
 	seen := map[string]bool{}
 	var files []entry
 	dbInfo, err := os.Stat(filepath.Join(stage, unifiedDB))
@@ -261,7 +292,16 @@ func projectUnifiedBlobs(ctx context.Context, stage, source string) ([]entry, er
 		return nil, err
 	}
 	budget := int64(maxUnifiedBytes) - dbInfo.Size() - maxSettingsBytes
-	for _, field := range unifiedBlobColumns {
+	columns := unifiedSchemaBlobColumns(unifiedVersion)
+	// Carried files are required. Resolve them before checking optional live
+	// files so both sections can share a single verified payload.
+	columns = append(columns[len(unifiedBlobColumns):], columns[:len(unifiedBlobColumns)]...)
+	for _, field := range columns {
+		carried := strings.HasPrefix(field.table, "carried_")
+		blobs := root
+		if carried {
+			blobs = saved
+		}
 		refs, err := unifiedBlobRefs(ctx, db, field)
 		if err != nil {
 			return nil, err
@@ -270,8 +310,8 @@ func projectUnifiedBlobs(ctx context.Context, stage, source string) ([]entry, er
 			hash := strings.TrimPrefix(ref, localBlobPrefix)
 			found, cached := seen[hash]
 			if !cached && isDigest(hash) {
-				if root != nil {
-					item, err := projectHistoryBlob(ctx, root, stage, hash, budget)
+				if blobs != nil {
+					item, err := projectHistoryBlob(ctx, blobs, stage, hash, budget)
 					if err != nil {
 						return nil, err
 					}
@@ -284,6 +324,9 @@ func projectUnifiedBlobs(ctx context.Context, stage, source string) ([]entry, er
 				seen[hash] = found
 			}
 			if !found {
+				if carried {
+					return nil, errInvalid
+				}
 				hash = ""
 				// Keep explicit evidence of an unavailable history attachment without
 				// retaining a remote location or device URI.
@@ -324,11 +367,11 @@ func assembleUnified(ctx context.Context, dir string, files []entry, summary Uni
 		return manifest{}, err
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
-	summary.Coverage, err = unifiedCoverage(ctx, db, hasSettings)
+	summary.Coverage, err = unifiedCoverage(ctx, db, hasSettings, summary.Version)
 	if err != nil {
 		return manifest{}, err
 	}
-	m := manifest{Version: formatVersion, Schema: unifiedVersion, Scope: unifiedScope, Files: files, Unified: &summary}
+	m := manifest{Version: formatVersion, Schema: summary.Version, Scope: unifiedScope, Files: files, Unified: &summary}
 	for _, file := range files {
 		m.Bytes += file.Bytes
 	}
@@ -342,11 +385,12 @@ func validateUnified(ctx context.Context, dir string, m manifest) error {
 	}
 	defer db.Close()
 	objects, err := schemaObjects(ctx, db)
-	if err != nil || len(objects) != len(unifiedTables) {
+	tables := unifiedSchemaTables(m.Schema)
+	if err != nil || len(objects) != len(tables) {
 		return errInvalid
 	}
 	expected := map[string]string{}
-	for _, t := range unifiedTables {
+	for _, t := range tables {
 		expected[t.name] = t.ddl()
 	}
 	for _, object := range objects {
@@ -358,7 +402,7 @@ func validateUnified(ctx context.Context, dir string, m manifest) error {
 		return err
 	}
 	files := map[string]bool{unifiedDB: true}
-	for _, field := range unifiedBlobColumns {
+	for _, field := range unifiedSchemaBlobColumns(m.Schema) {
 		refs, err := unifiedBlobRefs(ctx, db, field)
 		if err != nil {
 			return err
@@ -386,7 +430,7 @@ func validateUnified(ctx context.Context, dir string, m manifest) error {
 	if len(files) != 0 {
 		return errInvalid
 	}
-	coverage, err := unifiedCoverage(ctx, db, hasSettings)
+	coverage, err := unifiedCoverage(ctx, db, hasSettings, m.Schema)
 	if err != nil || !reflect.DeepEqual(coverage, m.Unified.Coverage) {
 		return errInvalid
 	}
@@ -417,7 +461,19 @@ func WriteUnified(ctx context.Context, dst io.Writer, live, parent string, encry
 	if err = projectUnified(ctx, dir, live); err != nil {
 		return UnifiedManifest{}, "", err
 	}
-	files, err := projectUnifiedBlobs(ctx, dir, filepath.Join(live, "blobs"))
+	db, err := openUnified(filepath.Join(dir, unifiedDB), false)
+	if err != nil {
+		return UnifiedManifest{}, "", err
+	}
+	recovery, err := carryUnified(ctx, db, live, dir)
+	closeErr := db.Close()
+	if err != nil {
+		return UnifiedManifest{}, "", err
+	}
+	if closeErr != nil {
+		return UnifiedManifest{}, "", closeErr
+	}
+	files, err := projectUnifiedBlobs(ctx, dir, filepath.Join(live, "blobs"), recovery)
 	if err != nil {
 		return UnifiedManifest{}, "", err
 	}
