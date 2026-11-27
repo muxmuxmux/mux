@@ -14,6 +14,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"most/core/people"
+	"most/core/sources/gphotos"
 	"most/core/store"
 )
 
@@ -107,7 +108,7 @@ func (c *Core) contactDetailIdentities(ctx context.Context, personID int64, prof
 		return nil, err
 	}
 	identities := slices.DeleteFunc(slices.Clone(p.Identities), func(id *people.IdentityInfo) bool {
-		return !all && !identityAddressInAccounts(id, allowed)
+		return !all && !identityAddressInAccounts(id, allowed) && !(id.Network == gphotos.Network && allowed[gphotos.AccountID])
 	})
 	if len(identities) == 0 {
 		return nil, errors.New("this contact is unavailable in the active profile")

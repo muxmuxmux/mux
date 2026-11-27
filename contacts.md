@@ -17,7 +17,8 @@ in their source and can be copied to a writable destination.
 nickname, website, note, and a custom label. It starts with Phone contacts for a supported field
 when there is one writable linked card. The user can choose among verified phone cards when there
 are several. **Most** stores a value locally when the field is custom, there is no writable card,
-or the user chooses it. A Most detail can be edited or removed and follows the identity it was
+or the user chooses it. The same storage is available on a photo-only profile. A Most detail can be
+edited or removed and follows the identity it was
 saved with during merges and splits. Manually recorded details do not change identity merge keys
 or send destinations. A stored website can supply an avatar through **Use website icon as photo** in the
 field’s storage menu. The request uses the site's public HTTPS host and keeps its result on the device.
