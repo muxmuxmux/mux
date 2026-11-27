@@ -109,7 +109,7 @@ internal fun NewConversationScreen(
             groupError = "Couldn’t check group networks."
         }
     }
-    val groupAvailable = groupOptions?.availableGroupRoutes()?.isNotEmpty()
+    val groupAvailable = groupOptions?.let { it.availableGroupRoutes().isNotEmpty() || it.availableGroupMatches().isNotEmpty() }
     var blastOptions by remember(api, audience, profileId, availableAccounts, checkAgain) { mutableStateOf<BlastCandidates?>(null) }
     var blastError by remember(api, audience, profileId, availableAccounts, checkAgain) { mutableStateOf<String?>(null) }
     val blastAvailable = blastOptions?.canRouteAudience(picks)
@@ -174,7 +174,7 @@ internal fun NewConversationScreen(
     }
 
     val problem = chatSelectionProblem(mode, picks)
-    val groupRoute = groupOptions?.availableGroupRoutes()?.singleOrNull()
+    val groupRoute = groupOptions?.quickGroupRoute()
     val blastMembers = blastOptions?.directBlastMembers(picks)
     val routeError = when (mode) {
         NewChatMode.Conversation -> null
@@ -250,7 +250,7 @@ internal fun NewConversationScreen(
                         }
                         NewChatMode.Group -> {
                             val route = checkNotNull(groupRoute)
-                            val name = groupName.trim().ifBlank { suggestedChatName(picks, mode, route.groupNameMaxLen) }
+                            val name = groupName.trim().ifBlank { suggestedGroupName(picks, groupOptions, route) }
                             val result = api.createSelectedGroup(route, name, picks, profileId)
                             onOpenConversation(result.id, result.title.ifBlank { if (route.groupNameAllowed) name else "Group" })
                         }

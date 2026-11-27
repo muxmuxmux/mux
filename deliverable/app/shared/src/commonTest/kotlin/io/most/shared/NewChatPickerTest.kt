@@ -237,6 +237,44 @@ class NewChatPickerTest {
     }
 
     @Test
+    fun anExactExistingGroupPreventsQuickCreateAndOpensItsReviewedRoom() = runTest {
+        val calls = mutableListOf<Pair<String, JsonObject>>()
+        val api = fakeApi(calls) { method ->
+            when (method) {
+                "chat.group_options" -> """{"existing_groups":[{"conversation_id":10,"network":"signal","account_id":"signal:work","title":"Cycling","match_key":"reviewed-match"}],"candidates":[{"network":"signal","account_id":"signal:work","available":true}]}"""
+                "chat.open_group_match" -> """{"conversation_id":10,"title":"Cycling"}"""
+                else -> error(method)
+            }
+        }
+        val picks = listOf(alice, group)
+        val options = api.newGroupOptions(picks, "work")
+        val match = options.availableGroupMatches().single()
+        assertNull(options.quickGroupRoute())
+        assertNotNull(options.copy(existingGroups = emptyList()).quickGroupRoute())
+        assertEquals(10L, api.openSelectedGroupMatch(match, picks, "work").conversationId)
+        assertEquals(listOf("chat.group_options", "chat.open_group_match"), calls.map { it.first })
+        val request = calls.last().second
+        assertEquals(JsonPrimitive(10), request["conversation_id"])
+        assertEquals(JsonPrimitive("reviewed-match"), request["match_key"])
+        assertEquals(JsonPrimitive("work"), request["profile_id"])
+        assertEquals(JsonArray(listOf(JsonPrimitive(1))), request["person_ids"])
+        assertEquals(JsonArray(listOf(JsonPrimitive(3))), request["group_ids"])
+    }
+
+    @Test
+    fun suggestedGroupNameKeepsTheVerifiedOwnNameWithinProviderLimits() {
+        val picks = listOf(alice, bob)
+        val options = NewGroupOptions(suggestedGroupName = "Carol · Alice · Bob")
+        val route = NewGroupCandidate(network = "signal", groupNameMaxLen = 10)
+        assertEquals("Carol · Alice · Bob", suggestedGroupName(picks, options, null))
+        assertEquals("Carol", suggestedGroupName(picks, options, route))
+        assertEquals("Carol · E", suggestedGroupName(picks, options, route.copy(suggestedGroupName = "Carol · E")))
+        val wide = options.copy(suggestedGroupName = "Álex · Alice")
+        assertEquals("Ál", suggestedGroupName(picks, wide, route.copy(groupNameMaxLen = 3)))
+        assertEquals("Alice · Bob", suggestedGroupName(picks, null, null))
+    }
+
+    @Test
     fun blastSaveCarriesTheScopedOpaqueRouteAndReviewRecognizesIt() = runTest {
         val calls = mutableListOf<Pair<String, JsonObject>>()
         val api = fakeApi(calls) { """{"id":3,"name":"Alice","members":[]}""" }
