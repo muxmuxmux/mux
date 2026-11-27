@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-thread-profiles",
+  "buildId": "android-20261127-mux-participant-profiles-map-replies",
   "items": [
     {
       "id": "mux-brand",
@@ -45,6 +45,16 @@
     {
       "id": "mux-network-labels",
       "description": "Network labels and send error messages now consistently use mux.",
+      "destination": "qa"
+    },
+    {
+      "id": "settled-graph-and-map-controls",
+      "description": "Graph remembers its settled layout. The Map keeps your view when you select a person and marks your current location.",
+      "destination": "qa"
+    },
+    {
+      "id": "merged-suggested-replies",
+      "description": "Suggested replies follow the merged chat and learn short replies you use often with that contact.",
       "destination": "qa"
     }
   ]
