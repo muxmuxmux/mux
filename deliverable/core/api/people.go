@@ -539,7 +539,8 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		res, err := c.personMultiSendFailures()
 		return res, ok, err
 
-	case "person.multi_send_send", "person.multi_send_routes", "person.multi_send_preview", "person.multi_send_confirm", "person.multi_send_retry", "person.multi_send_locate":
+	case "person.multi_send_send", "person.multi_send_routes", "person.multi_send_preview", "person.multi_send_confirm",
+		"person.multi_send_retry", "person.multi_send_discard", "person.multi_send_locate":
 		res, err := c.handlePersonMultiSend(method, params)
 		return res, ok, err
 

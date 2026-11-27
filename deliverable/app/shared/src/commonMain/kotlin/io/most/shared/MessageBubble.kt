@@ -186,6 +186,17 @@ internal fun MessageRow(
     }
 }
 
+@Composable
+internal fun DiscardFailedSendDialog(network: String, busy: Boolean, onDismiss: () -> Unit, onDiscard: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Discard failed $network message?") },
+        text = { Text("Remove this failed destination from the send and its local chat.") },
+        confirmButton = { TextButton(enabled = !busy, onClick = onDiscard) { Text("Discard") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
 internal fun messageBubbleHasBody(hasMedia: Boolean, caption: String, hasCardLink: Boolean, showDeleted: Boolean): Boolean =
     !hasMedia || caption.isNotBlank() || hasCardLink || showDeleted
 
@@ -257,11 +268,17 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
         )
     }
     if (confirmDeleteForMe) {
+        val discard = item.fromMe && item.sendStatus == "failed"
         AlertDialog(
             onDismissRequest = { confirmDeleteForMe = false },
-            title = { Text("Delete for me?") },
-            text = { Text("The message is removed from this device only. Others in the chat still see it.") },
-            confirmButton = { TextButton(onClick = { confirmDeleteForMe = false; actions.onDeleteForMe?.invoke(item) }) { Text("Delete") } },
+            title = { Text(if (discard) "Discard failed message?" else "Delete for me?") },
+            text = { Text(if (discard) "Remove the failed message from this device."
+                else "The message is removed from this device only. Others in the chat still see it.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDeleteForMe = false; actions.onDeleteForMe?.invoke(item) }) {
+                    Text(if (discard) "Discard" else "Delete")
+                }
+            },
             dismissButton = { TextButton(onClick = { confirmDeleteForMe = false }) { Text("Cancel") } },
         )
     }
@@ -394,8 +411,9 @@ private fun MessageMenu(
             DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Forward), text = { Text("Forward…") }, onClick = onForward)
         }
         extra(onDismiss)
-        if (actions.onDeleteForMe != null && item.kind == "message" && item.sendStatus != "pending") {
-            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(), text = { Text("Delete for me") }, onClick = onDeleteForMe)
+        if (actions.onDeleteForMe != null && item.kind == "message" && item.sendStatus !in setOf("pending", "retrying")) {
+            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Delete), colors = destructiveMenuColors(),
+                text = { Text(if (item.fromMe && item.sendStatus == "failed") "Discard" else "Delete for me") }, onClick = onDeleteForMe)
         }
         if (actions.onMarkUnread != null && item.sendStatus != "pending") {
             DropdownMenuItem(leadingIcon = menuIcon(Glyphs.MarkUnread), text = { Text("Mark unread" + if (actions.features.networkMarkUnread) "" else " (this device)") },

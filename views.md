@@ -1806,6 +1806,8 @@ user taps an action.
 - **Copy** copies the message text.
 - **Forward…** opens a list of recent conversations; tapping one sends a copy of the message there.
 - **Delete for me** asks for confirmation, then removes the message from this device only.
+  An outgoing message with a confirmed failure offers **Discard**, which removes its failed
+  local copy after confirmation.
 - **Mark unread** (labelled "Mark unread (this device)" where the network has no unread mark)
   marks the conversation unread from that message: the "New messages" divider moves to it, and the
   unread count becomes the number of messages from others from it to the end (at least one). In

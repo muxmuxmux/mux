@@ -351,7 +351,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     },
                     onSender = { ident -> scope.launch { try { onOpenProfile(api.personOfIdentity(ident)) } catch (e: Exception) { e.rethrowCancellation(); error = e.message } } },
                     onForward = { it, to -> scope.launch { error = runAction { api.forward(it.nativeId, to) } } },
-                    onDeleteForMe = { it -> scope.launch { error = runAction { api.deleteForMe(conversationId, it.nativeId) } } },
+                    onDeleteForMe = { it -> scope.launch { error = runAction {
+                        api.deleteForMe(conversationId, it.nativeId, failedOnly = it.fromMe && it.sendStatus == "failed")
+                    } } },
                     onMarkUnread = { it ->
                         reading.markUnread(conversationId, scope, { error = it }, opener::apply) {
                             UnreadAction(it.id, api.markUnreadFrom(conversationId, it.nativeId))

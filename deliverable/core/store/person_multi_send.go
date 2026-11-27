@@ -253,7 +253,7 @@ const personMultiSendIntact = `NOT EXISTS (
 	LEFT JOIN most_blast_route_scope addressed ON addressed.recipient_id = pr.id
 	LEFT JOIN most_conversation cv ON cv.id = pr.conversation_id
 	LEFT JOIN most_account account ON account.id = cv.account_id
-	WHERE pr.blast_id = pm.blast_id AND (
+	WHERE pr.blast_id = pm.blast_id AND pr.status <> 'discarded' AND (
 		(COALESCE(addressed.address_route, '') <> '' AND pr.conversation_id <> 0 AND (
 			cv.id IS NULL OR cv.thread_kind <> 'person' OR cv.thread_person_id IS NOT pm.person_id
 			OR cv.account_id IS NOT route.account_id OR account.network IS NOT pr.network
@@ -335,7 +335,7 @@ func (s *Store) LocatePersonMultiSend(ctx context.Context, personID int64, profi
 // A lane without any recorded submission can still be queued, failed before submission, or
 // uncertain after interruption. With a linked attempt, deleting or losing all its source items
 // removes the lane from history rather than reconstructing its text from the frozen send.
-const personMultiSendDisplayableLane = `(
+const personMultiSendDisplayableLane = `(r.status <> 'discarded' AND (
 	(r.item_native_id = '' AND NOT EXISTS (SELECT 1 FROM most_blast_attempt a WHERE a.recipient_id = r.id))
 	OR EXISTS (
 		SELECT 1 FROM most_blast_attempt a
@@ -344,7 +344,7 @@ const personMultiSendDisplayableLane = `(
 			AND it.account_id = source_route.account_id
 		WHERE a.recipient_id = r.id AND ` + searchableItemSQL + `
 	)
-)`
+))`
 
 func (s *Store) PersonMultiSendLaneDisplayable(ctx context.Context, id int64) (bool, error) {
 	var displayable bool

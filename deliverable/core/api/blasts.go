@@ -38,6 +38,7 @@ type blastPreviewParams struct {
 type blastActionParams struct {
 	ID          int64  `json:"id"`
 	BroadcastID int64  `json:"broadcast_id"`
+	RecipientID int64  `json:"recipient_id"`
 	ReviewID    string `json:"review_id"`
 	BeforeTS    int64  `json:"before_ts"`
 	Limit       int    `json:"limit"`
@@ -681,6 +682,19 @@ func (c *Core) handleBlasts(method string, params json.RawMessage) (any, error) 
 		c.wakeBroadcasts()
 		c.blastChanged(p.ID, false)
 		return c.Store.GetBroadcast(c.ctx, p.BroadcastID)
+	case "blast.discard_failed":
+		b, err := c.Store.GetBroadcast(c.ctx, p.BroadcastID)
+		if err != nil {
+			return nil, err
+		}
+		if p.ID <= 0 || b == nil || b.BlastGroupID != p.ID {
+			return nil, errors.New("no such Blast send")
+		}
+		if err := c.discardReviewedRecipient(p.BroadcastID, p.RecipientID); err != nil {
+			return nil, err
+		}
+		c.blastChanged(p.ID, false)
+		return nil, nil
 	case "blast.read":
 		if _, err := c.readBlastGroup(p.ID); err != nil {
 			return nil, err

@@ -114,6 +114,14 @@ suspend fun Api.sendReviewedBlast(id: Long, reviewId: String): Broadcast =
 suspend fun Api.retryBlast(id: Long, broadcastId: Long): Broadcast =
     client.request("blast.retry", buildJsonObject { put("id", id); put("broadcast_id", broadcastId) })
 
+internal suspend fun Api.discardBlastFailure(id: Long, broadcastId: Long, recipientId: Long) {
+    client.call("blast.discard_failed", buildJsonObject {
+        put("id", id)
+        put("broadcast_id", broadcastId)
+        put("recipient_id", recipientId)
+    })
+}
+
 suspend fun Api.blastTimeline(id: Long, beforeTs: Long = 0, limit: Int = 50): List<BlastEntry> =
     client.request("blast.timeline", buildJsonObject {
         put("id", id)

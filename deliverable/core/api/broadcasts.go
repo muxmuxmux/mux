@@ -409,6 +409,21 @@ func (c *Core) wakeBroadcasts() {
 	}
 }
 
+func (c *Core) discardReviewedRecipient(broadcastID, recipientID int64) error {
+	items, err := c.Store.DiscardFailedReviewedRecipient(c.ctx, broadcastID, recipientID)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		_ = c.Store.RefreshConversationActivity(c.ctx, item.ConversationID)
+		(*sink)(c).ItemChanged(c.ctx, item.ConversationID, item.NativeID)
+		(*sink)(c).ConversationChanged(c.ctx, item.ConversationID)
+	}
+	c.publish(map[string]any{"type": "broadcasts.changed"})
+	c.publish(map[string]any{"type": "person.multi_send_failures.changed"})
+	return nil
+}
+
 // broadcastLoop sends confirmed broadcasts' queues, throttled (outbound.md "Ban safety").
 func (c *Core) broadcastLoop() {
 	defer c.peopleWG.Done()

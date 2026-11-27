@@ -113,6 +113,8 @@ fun PersonScreen(
     var multiError by remember(personId, profileId) { mutableStateOf<String?>(null) }
     var retryRoute by remember(personId, profileId) { mutableStateOf<Pair<PersonMultiSend, PersonMultiSendRoute>?>(null) }
     var multiRetrying by remember { mutableStateOf(false) }
+    var discardRoute by remember(personId, profileId) { mutableStateOf<Pair<Long, PersonMultiSendRoute>?>(null) }
+    var multiDiscarding by remember(personId, profileId) { mutableStateOf(false) }
     // The draft keeps an email's subject too (views.md "Composer").
     val draftParts = SubjectDraft(rememberDraft(api, threadId = "p:$personId"))
     var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
@@ -404,7 +406,9 @@ fun PersonScreen(
                     e.multiSend?.let { dispatch ->
                         Column {
                             Box(highlightModifier) {
-                                PersonMultiSendBubble(dispatch, reveal, onOpenConversation) { route -> retryRoute = dispatch to route }
+                                PersonMultiSendBubble(dispatch, reveal, onOpenConversation,
+                                    onRetry = { route -> retryRoute = dispatch to route },
+                                    onDiscard = { route -> discardRoute = dispatch.id to route })
                             }
                             if (i > 0) MomentLines(api, momentsBetween(moments, e.ts, reversed[i - 1].ts))
                         }
@@ -665,6 +669,36 @@ fun PersonScreen(
                 }) { Text(if (multiRetrying) "Retrying…" else "Retry") }
             },
             dismissButton = { TextButton(enabled = !multiRetrying, onClick = { retryRoute = null }) { Text("Cancel") } },
+        )
+    }
+    discardRoute?.takeIf { active }?.let { (dispatchId, route) ->
+        DiscardFailedSendDialog(
+            networkLabel(route.network), busy = multiDiscarding, onDismiss = { discardRoute = null },
+            onDiscard = {
+                if (!multiDiscarding && profileNow == profileId) {
+                    multiDiscarding = true
+                    scope.launch {
+                        try {
+                            api.discardPersonMultiSend(personId, profileId, dispatchId, route.id)
+                            if (profileNow == profileId) {
+                                entries = entries.mapNotNull { entry ->
+                                    val send = entry.multiSend?.takeIf { it.id == dispatchId } ?: return@mapNotNull entry
+                                    val remaining = send.routes.filterNot { it.id == route.id }
+                                    remaining.takeIf { it.isNotEmpty() }?.let { entry.copy(multiSend = send.copy(routes = it)) }
+                                }
+                                error = null
+                            }
+                            refresh.trySend(Unit)
+                        } catch (e: Exception) {
+                            e.rethrowCancellation()
+                            error = e.message ?: "Couldn’t discard the message."
+                        } finally {
+                            discardRoute = null
+                            multiDiscarding = false
+                        }
+                    }
+                }
+            },
         )
     }
     emailReport?.let { target -> EmailReportDialog(api, target, onDismiss = { emailReport = null }) }
