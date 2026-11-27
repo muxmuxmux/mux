@@ -66,7 +66,7 @@ func (c *Core) existingGroupMatches(p groupSelection, opts *groupCreationOptions
 	rows, err := c.Store.DB.QueryContext(c.ctx, `
 		SELECT c.id FROM most_conversation c JOIN most_account a ON a.id = c.account_id
 		WHERE c.kind = 'group' AND c.thread_kind = 'group' AND c.archived = 0
-		AND a.network IN ('whatsapp', 'googlechat', 'gmessages')
+		AND a.network IN ('whatsapp', 'matrix')
 		AND EXISTS (SELECT 1 FROM most_mx_state st
 			JOIN most_identity i ON i.mxid = st.state_key AND i.network = a.network
 			JOIN most_person_identity pi ON pi.identity_id = i.id
@@ -125,12 +125,8 @@ func (c *Core) exactGroupMatch(profileID string, scope newChatScope, convID int6
 	if err != nil || account == nil {
 		return nil, err
 	}
-	supported, err := c.verifiableGroupRoom(conv, account)
-	if err != nil || !supported {
-		return nil, err
-	}
-	roster, err := c.calendarRoster(conv)
-	if err != nil || roster == nil || roster.Incomplete {
+	roster, err := c.completeJoinedGroupRoster(conv, account)
+	if err != nil || roster == nil {
 		return nil, err
 	}
 	seen := make(map[int64]bool, len(want))
@@ -167,11 +163,35 @@ func (c *Core) exactGroupMatch(profileID string, scope newChatScope, convID int6
 	}, nil
 }
 
+// completeJoinedGroupRoster requires proof from the exact account's provider state and a
+// matching, currently joined local projection. A saved membership list alone can be partial.
+func (c *Core) completeJoinedGroupRoster(conv *store.Conversation, account *store.Account) (*groupRoster, error) {
+	verified, err := c.verifiableGroupRoom(conv, account)
+	if err != nil || !verified {
+		return nil, err
+	}
+	roster, err := c.calendarRoster(conv)
+	if err != nil || roster == nil || roster.Incomplete {
+		return nil, err
+	}
+	peers := make([]string, 0, len(roster.Members))
+	for _, member := range roster.Members {
+		if !member.Self {
+			peers = append(peers, member.native)
+		}
+	}
+	verified, err = localmx.VerifiedGroupRoster(c.ctx, c.Store, conv.NativeID, conv.AccountID, peers)
+	if err != nil || !verified {
+		return nil, err
+	}
+	return roster, nil
+}
+
 func (c *Core) verifiableGroupRoom(conv *store.Conversation, account *store.Account) (bool, error) {
 	bridge, key, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
 	login, scoped := strings.CutPrefix(account.ID, conv.Network+":")
 	if !ok || key.ID == "" || !scoped || login == "" || bridge != conv.Network || account.Network != conv.Network ||
-		(key.Receiver == "" && bridge != "googlechat") || key.Receiver != "" && string(key.Receiver) != login {
+		string(key.Receiver) != login || bridge != "whatsapp" && bridge != "matrix" {
 		return false, nil
 	}
 	var parent, roomType string
@@ -194,31 +214,15 @@ func (c *Core) verifiableGroupRoom(conv *store.Conversation, account *store.Acco
 	if json.Unmarshal(owner.Content, &current) != nil || current.Membership != event.MembershipJoin {
 		return false, nil
 	}
-	switch bridge {
-	case "whatsapp":
-		// The ordinary group sync loads all members with the connector's default configuration.
-		// Parent/community chats or rooms without a completed provider group sync are excluded.
-		jid, err := types.ParseJID(string(key.ID))
-		var meta struct {
-			LastSync     int64 `json:"last_sync"`
-			Announcement bool  `json:"is_cag"`
-		}
-		return err == nil && jid.Server == types.GroupServer && json.Unmarshal([]byte(metadata), &meta) == nil &&
-			meta.LastSync > 0 && !meta.Announcement, nil
-	case "googlechat":
-		// The connector's full GetGroup snapshot populates joined state for ordinary spaces.
-		return strings.HasPrefix(string(key.ID), "space:"), nil
-	case "gmessages":
-		// A departed conversation remains in history and reports a read-only group.
-		power, err := c.Store.GetState(c.ctx, conv.NativeID, event.StatePowerLevels.Type, "")
-		if err != nil || power == nil {
-			return false, err
-		}
-		var levels event.PowerLevelsEventContent
-		return json.Unmarshal(power.Content, &levels) == nil && levels.EventsDefault == 0, nil
-	default:
-		return false, nil
+	if bridge == "matrix" {
+		return strings.HasPrefix(string(key.ID), "!"), nil
 	}
+	jid, err := types.ParseJID(string(key.ID))
+	var meta struct {
+		Announcement bool `json:"is_cag"`
+	}
+	return err == nil && jid.Server == types.GroupServer && json.Unmarshal([]byte(metadata), &meta) == nil &&
+		!meta.Announcement, nil
 }
 
 func (c *Core) openExistingGroupMatch(p openGroupMatchRequest) (*directChatTarget, error) {

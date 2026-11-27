@@ -4,6 +4,7 @@ package networks
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -36,5 +37,35 @@ func TestWhatsAppProfileAboutFromVerifiedPersonEvent(t *testing.T) {
 	}
 	if _, ok = whatsAppProfileAbout(&events.UserAbout{JID: types.StatusBroadcastJID, Timestamp: ts}); ok {
 		t.Fatal("story broadcast was mistaken for a person's About")
+	}
+}
+
+func TestWhatsAppCompleteJoinedGroupEvidence(t *testing.T) {
+	owner := types.NewJID("16135550100", types.DefaultUserServer)
+	phone := types.NewJID("16135550101", types.DefaultUserServer)
+	lid := types.NewJID("9001", types.HiddenUserServer)
+	info := types.GroupInfo{ParticipantCount: 3, Participants: []types.GroupParticipant{
+		{JID: owner}, {JID: lid, PhoneNumber: phone}, {JID: types.NewJID("16135550102", types.DefaultUserServer)},
+	}}
+	peers := func() []string {
+		return whatsAppSnapshotPeers(&info, func(jid types.JID) bool { return jid == owner },
+			func(types.JID) types.JID { return types.EmptyJID })
+	}
+	if got := peers(); !slices.Equal(got, []string{"16135550101", "16135550102"}) {
+		t.Fatalf("wrong verified provider peers: %v", got)
+	}
+	info.IsIncognito = true
+	if got := peers(); len(got) != 0 {
+		t.Fatal("accepted an incognito roster")
+	}
+	info.IsIncognito = false
+	info.ParticipantCount++
+	if got := peers(); len(got) != 0 {
+		t.Fatal("accepted an incomplete roster")
+	}
+	info.ParticipantCount--
+	info.Participants[0].JID = types.NewJID("16135550103", types.DefaultUserServer)
+	if got := peers(); len(got) != 0 {
+		t.Fatal("accepted a roster without the receiving user")
 	}
 }
