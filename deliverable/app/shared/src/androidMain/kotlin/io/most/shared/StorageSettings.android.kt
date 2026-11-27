@@ -69,7 +69,7 @@ internal actual fun StorageSettings(onModels: () -> Unit) {
             SettingsRow("Export data", "Save a portable archive", onClick = export)
         }
         StorageBackupHook.importData?.let { importData ->
-            SettingsRow("Import data", "Review an archive or open legacy history", onClick = importData)
+            SettingsRow("Import data", "Review or restore a mux data archive", onClick = importData)
         }
         StorageBackupHook.schedule?.let { schedule ->
             SettingsRow("Scheduled backup", "Choose a folder and how many verified copies to keep", onClick = schedule)

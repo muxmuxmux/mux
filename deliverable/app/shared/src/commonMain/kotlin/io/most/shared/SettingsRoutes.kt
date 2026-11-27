@@ -215,7 +215,7 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
         keywords = "takeout, export, photos, faces, people, import, download"),
     si("linkedin-import", "LinkedIn Import", SettingsSection.Import, keywords = "connections, csv, zip, archive"),
     si("messenger-import", "Messenger Import", SettingsSection.Import, keywords = "facebook, friends, json, zip, archive"),
-    si("mux-import", "Import mux archive", SettingsSection.Import, keywords = "data, restore, offline history, portable backup"),
+    si("mux-import", "Import mux archive", SettingsSection.Import, keywords = "data, restore, portable backup"),
     si("gphotos-wifi", "Wi-Fi only", SettingsSection.GooglePhotos, keywords = "metered, mobile data, takeout download"),
     si("gphotos-forget", "Forget Google Photos data", SettingsSection.GooglePhotos, keywords = "delete, takeout"),
     // Graph's own screen.

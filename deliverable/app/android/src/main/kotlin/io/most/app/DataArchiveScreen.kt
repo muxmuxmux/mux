@@ -49,7 +49,6 @@ internal fun DataArchiveDialog(
     onExport: () -> Unit,
     onImport: () -> Unit,
     onLegacyPhotos: () -> Unit,
-    onLegacyHistory: () -> Unit,
 ) {
     val panel = DataArchivePanel
     val screen = panel.screen ?: return
@@ -114,7 +113,6 @@ internal fun DataArchiveDialog(
                         if (fresh) {
                             TextButton(enabled = !panel.busy, onClick = onLegacyPhotos) { Text("Restore an older Google Photos backup") }
                         }
-                        TextButton(enabled = !panel.busy, onClick = onLegacyHistory) { Text("Open older Portable History") }
                         if (!fresh) Text("Review a backup here. To restore data or an older Google Photos backup, open Import data on a fresh installation.")
                     }
                     coverage != null -> {

@@ -64,11 +64,8 @@ internal fun ImportsPage(api: Api, nav: SettingsNav) {
 
     StorageBackupHook.importData?.let { open ->
         SettingsHeader("Mux archives")
-        SettingsRow("Import mux archive", "Review a data archive or open legacy offline history", onClick = open)
+        SettingsRow("Import mux archive", "Review or restore a mux data archive", onClick = open)
     }
-
-    SettingsHeader("Unavailable formats")
-    SettingsRow("Message archives", "Facebook messages, Instagram exports and general chat archives")
 
     selected?.let { owner ->
         val network = fileImportNetwork(owner.network)

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-graph-save-on-exit",
+  "buildId": "android-20261127-mux-account-export-folders",
   "items": [
     {
       "id": "mux-brand",
@@ -90,6 +90,11 @@
     {
       "id": "graph-layout-save-on-exit",
       "description": "Graph saves the positions you see when you leave, even while it is still moving.",
+      "destination": "qa"
+    },
+    {
+      "id": "account-export-folders",
+      "description": "LinkedIn and Messenger can automatically import completed exports from a folder you choose.",
       "destination": "qa"
     }
   ]

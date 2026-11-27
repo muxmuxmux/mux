@@ -1,6 +1,8 @@
 package io.most.shared
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,6 +48,11 @@ internal fun isLegacyFileImport(network: String): Boolean = network == "fbexport
 @Composable
 internal expect fun rememberExportPicker(onPick: suspend (Int) -> Unit, onError: (String) -> Unit): () -> Unit
 
+@Composable
+internal expect fun ExportFolderControls(api: Api, accountId: String, network: String, enabled: Boolean): suspend () -> Unit
+
+internal expect suspend fun importDirectoryFile(api: Api, accountId: String, fd: Int): FileImportStatus
+
 private suspend fun Api.fileImportStatus(id: String): FileImportStatus =
     client.request("directory.import_status", buildJsonObject { put("account_id", id) })
 
@@ -80,14 +87,18 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
     var busy by remember(accountId) { mutableStateOf(false) }
     var forgetting by remember(accountId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(accountId) {
-        try { status = api.fileImportStatus(accountId) } catch (e: Exception) { e.rethrowCancellation(); error = "Couldn't read import status" }
+    LaunchedEffect(api, accountId) {
+        suspend fun load() {
+            try { status = api.fileImportStatus(accountId) } catch (e: Exception) { e.rethrowCancellation(); error = "Couldn't read import status" }
+        }
+        load()
+        api.client.events.collect { if (it.type() == "directory.import_changed") load() }
     }
     val pick = rememberExportPicker(onPick = { fd ->
         busy = true
         error = null
         try {
-            status = api.client.request("directory.import", buildJsonObject { put("account_id", accountId); put("fd", fd) })
+            status = importDirectoryFile(api, accountId, fd)
         } finally {
             busy = false
         }
@@ -96,25 +107,28 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
     val linkedin = network == "linkedin"
     val title = "${networkLabel(network)} Import"
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    var stopWatching: suspend () -> Unit = {}
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         if (legacy) {
             Text("This import was saved before imports belonged to individual accounts.")
         } else if (linkedin) {
-            Text("In a desktop browser, confirm the same LinkedIn account and open Data privacy › Download your data. Select Connections if offered. LinkedIn also includes connections in the larger archive.")
-            Text("When LinkedIn emails you, download the archive within 72 hours. Then choose the ZIP or Connections.csv below.")
+            Text("Choose Download larger data archive, then Request archive. It includes Connections. If LinkedIn asks you to use a desktop, go to Settings › Data Privacy › Download your data there.")
+            Text("Mux reads Connections.csv from the archive. New LinkedIn exports may omit connection emails, companies and job titles.")
+            Text("When LinkedIn emails you, download the archive within 72 hours. Save it in your export folder or choose the ZIP or Connections.csv below.")
             TextButton(onClick = {
-                runCatching { browser.openUri("https://www.linkedin.com/psettings/data-privacy/") }
-                    .onFailure { error = "Couldn't open LinkedIn Data Privacy" }
-            }, enabled = !busy) { Text("Open LinkedIn Data Privacy") }
+                runCatching { browser.openUri("https://www.linkedin.com/mypreferences/m/download-my-data/") }
+                    .onFailure { error = "Couldn't open the LinkedIn export page" }
+            }, enabled = !busy) { Text("Open LinkedIn export page") }
         } else {
             Text("In Accounts Center, open Your information and permissions › Export your information. Confirm the Facebook profile for this Messenger account. Choose a device export in JSON, with Friends and followers if offered.")
-            Text("When Facebook makes the archive available, download it and choose the ZIP or friends JSON below.")
+            Text("When Facebook makes the archive available, save it in your export folder or choose the ZIP or friends JSON below.")
             TextButton(onClick = {
                 runCatching { browser.openUri("https://accountscenter.facebook.com/info_and_permissions/") }
                     .onFailure { error = "Couldn't open Facebook Accounts Center" }
             }, enabled = !busy) { Text("Open Facebook Accounts Center") }
         }
+        if (!legacy) stopWatching = ExportFolderControls(api, accountId, network, enabled = !busy)
         if (status.at > 0L) Text(status.label(), style = MaterialTheme.typography.bodySmall)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -133,6 +147,7 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
             error = null
             scope.launch {
                 try {
+                    stopWatching()
                     status = api.client.request("directory.remove_import", buildJsonObject { put("account_id", accountId) })
                     if (legacy) onDone()
                 } catch (e: Exception) {

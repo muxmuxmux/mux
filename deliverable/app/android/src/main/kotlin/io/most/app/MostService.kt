@@ -12,6 +12,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import io.most.shared.AccountExportFolders
 import io.most.shared.Api
 import io.most.shared.NetworkLogos
 import io.most.shared.request
@@ -197,6 +198,12 @@ class MostService : Service() {
                 while (true) {
                     kotlinx.coroutines.delay(GooglePhotos.PERIOD_MS)
                     GooglePhotos.periodic(this@MostService)
+                }
+            }
+            scope.launch {
+                while (true) {
+                    AccountExportFolders.scan(this@MostService, AndroidCore)
+                    kotlinx.coroutines.delay(AccountExportFolders.PeriodMs)
                 }
             }
             // Quick Share arrivals scan on change, at start and every 15 minutes (nearby-share.md).

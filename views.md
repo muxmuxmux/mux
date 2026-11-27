@@ -2572,7 +2572,7 @@ Contacts, locally resolvable preferences, Google Photos metadata, supported Grap
 Blast groups and templates can appear in the fresh store. Provider history, directory provenance
 and account-specific sending choices stay in the recovery bundle until the app supports account
 matching and deduplication. An existing inbox can review a backup. Applying it requires a fresh
-store. Legacy Google Photos restore and Portable History viewing remain available through Import data.
+store. Legacy Google Photos restore remains available through Import data on a fresh installation.
 
 The decoded archive is a USTAR stream containing `manifest.json`, `storage.sqlite`, optional
 `settings.json`, and verified files under `blobs/`. Plaintext documents prefix the stream with
@@ -2613,18 +2613,6 @@ After a new document verifies and is recorded locally, pruning considers only ol
 the same schedule. It checks the identity and bytes of each direct child before deleting it and always
 keeps the latest verified backup. If access or verification fails, Storage reports the outcome
 and manual export remains available.
-
-**Legacy Portable History** opens an older encrypted document in a read-only viewer. It contains
-settled message and email summaries, explicitly retained deleted-message text, and verified local
-message attachments. Full email bodies, remote attachments, original gallery
-files, credentials and pending sends are outside this archive. A recovery code unlocks the
-document. The viewer shows the verified counts and lets the user search summaries and save a
-verified attachment to a location they choose. Closing the viewer removes its private staged
-copy. History documents
-are limited to 50,000 entries, 8 MiB of summary and label text, a 32 MiB index, and 1 GiB of decoded
-contents. Empty and missing attachments are
-reported as unavailable. Opening a history document leaves the inbox, accounts, and sending
-unchanged.
 
 ### Rows and search
 

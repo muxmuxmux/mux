@@ -6,11 +6,9 @@ sign-in, the user can finish setup or open Import. The import remains optional. 
 problem in Import shows there without marking an otherwise working chat account as needing
 attention.
 
-Import opens Google Photos Takeout setup and its existing archive picker. It lists each saved
-LinkedIn or Messenger account's file import and any earlier standalone import. On Android it
-also opens the existing review flow for mux archives and legacy offline history. Facebook
-support here covers friends data. Facebook message archives, Instagram archives, and general
-chat archives have no import action.
+Import opens Google Photos Takeout setup and its archive picker. It lists each saved LinkedIn
+or Messenger account's file import and any earlier standalone import. On Android it also opens
+review and restore for mux data archives.
 
 ## File imports
 
@@ -44,16 +42,22 @@ verify a step, the WebView switches to manual guidance. For Meta, the import can
 account session if accepted by the provider. An import keeps its encrypted sign-in until its
 schedule ends, with **Sign out** available. The default schedule is every three months.
 
-Google Photos Takeout uses the shared guided flow first. LinkedIn Import links to LinkedIn’s Data
-Privacy settings for a manual request in a desktop browser. The user selects Connections if offered,
-or chooses whether to request the larger archive, downloads it from LinkedIn’s ready email, and
-returns to Choose file. Messenger Import links to Facebook Accounts Center for a manual request
-for the matching Facebook profile. The user chooses a device export in JSON and selects the
-friends category if available, then imports the downloaded ZIP or friends JSON. Instagram archive
-import is unavailable. Future recipes may retain message counts and first and last message dates
-without bodies, the user's employers and schools for shared
-history, and a count of followers they do not follow back. See the
-[network catalogue](plan/networks-catalogue.md) for export potential when adding a network.
+Google Photos Takeout uses the shared guided flow first. On LinkedIn's Download your data page,
+choose **Download larger data archive** and **Request archive**. The larger archive includes
+Connections. If LinkedIn directs the user to a desktop browser, use the profile menu, Settings,
+Data Privacy, then Download your data. In Facebook Accounts Center, request a device export in
+JSON and select Friends if offered. The provider controls account verification and delivers the archive.
+
+On Android, each connected LinkedIn or Messenger account can watch a dedicated folder chosen by
+the user. After downloading the export, save it in that folder or move the completed file there.
+Mux checks the folder on startup, on resume, and every 15 minutes while its service runs. A completed
+archive can replace the previous imported directory only after the provider parser succeeds. Mux
+skips files already checked and copies older than the last successful import. A separate folder is
+required for each account. **Check folder** requests a scan, **Stop watching** stops future folder
+imports, and **Choose file** can import a file manually. **Forget** stops the watcher as well.
+
+The [export survey](plan/data-exports.md#2-what-each-provider-exports) records potential sources
+and their verification gaps.
 
 
 ### Provider templates
