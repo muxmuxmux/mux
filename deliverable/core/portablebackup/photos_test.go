@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -166,20 +167,70 @@ func TestPhotoValidationRejectsExtraTablesAndQueueRows(t *testing.T) {
 	}
 }
 
-func TestOlderPhotoDocumentMigratesOffline(t *testing.T) {
+func TestPhotoDocumentSchemaCompatibility(t *testing.T) {
+	current := store.CurrentSchemaVersion()
+	for version := minimumPhotoSchema; version <= current; version++ {
+		t.Run(fmt.Sprintf("schema-%d-to-%d", version, current), func(t *testing.T) {
+			doc, code, original := photoDocumentForSchema(t, version, version)
+			parent := t.TempDir()
+			token, _, err := StagePhotoDocument(t.Context(), bytes.NewReader(doc), parent, code, original.Bytes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = os.Stat(filepath.Join(parent, liveName)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("staging opened the live store")
+			}
+			filename := filepath.Join(parent, token, "most.db")
+			if version == current {
+				staged, err := fileEntry(t.Context(), filename, "most.db")
+				if err != nil || staged != original {
+					t.Fatalf("current database was rewritten: %v", err)
+				}
+			}
+			staged, err := sql.Open("sqlite3", filename)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer staged.Close()
+			var actual int
+			if err = staged.QueryRow("SELECT version FROM most_version").Scan(&actual); err != nil || actual != current {
+				t.Fatalf("offline migration: version %d, error %v", actual, err)
+			}
+			for minVersion, table := range map[int]string{39: "most_calendar_notice", 40: "most_person_multi_send"} {
+				if current < minVersion {
+					continue
+				}
+				var count int
+				if err := staged.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 0 {
+					t.Fatalf("unexpected state in new queue table %s: %d rows, %v", table, count, err)
+				}
+			}
+		})
+	}
+	for _, version := range []int{minimumPhotoSchema - 1, current + 1} {
+		t.Run(fmt.Sprintf("unsupported-%d", version), func(t *testing.T) {
+			doc, code, original := photoDocumentForSchema(t, current, version)
+			parent := t.TempDir()
+			if token, _, err := StagePhotoDocument(t.Context(), bytes.NewReader(doc), parent, code, original.Bytes); token != "" || !errors.Is(err, errInvalid) {
+				t.Fatalf("accepted unsupported schema: %v", err)
+			}
+			if children, err := os.ReadDir(parent); err != nil || len(children) != 0 {
+				t.Fatalf("unsupported schema left staged data: %v", err)
+			}
+		})
+	}
+}
+
+func photoDocumentForSchema(t *testing.T, actual, declared int) ([]byte, string, entry) {
+	t.Helper()
 	dir := t.TempDir()
 	filename := filepath.Join(dir, "most.db")
-	db, err := sql.Open("sqlite3", filename)
+	db, err := store.SchemaTemplate(t.Context(), actual)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = store.New(db).Upgrade(t.Context()); err != nil {
-		db.Close()
-		t.Fatal(err)
-	}
-	_, err = db.Exec("DROP TABLE most_calendar_notice; UPDATE most_version SET version = 38")
-	db.Close()
-	if err != nil {
+	defer db.Close()
+	if _, err = db.ExecContext(t.Context(), "VACUUM INTO ?", filename); err != nil {
 		t.Fatal(err)
 	}
 	file, err := fileEntry(t.Context(), filename, "most.db")
@@ -196,25 +247,9 @@ func TestOlderPhotoDocumentMigratesOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	var document bytes.Buffer
-	m := manifest{Version: formatVersion, Scope: photoScope, Schema: 38, Bytes: file.Bytes, Files: []entry{file}}
+	m := manifest{Version: formatVersion, Scope: photoScope, Schema: declared, Bytes: file.Bytes, Files: []entry{file}}
 	if err = writeArchive(t.Context(), &document, root, m, code); err != nil {
 		t.Fatal(err)
 	}
-	parent := t.TempDir()
-	token, _, err := StagePhotoDocument(t.Context(), &document, parent, code, file.Bytes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = os.Stat(filepath.Join(parent, liveName)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("staging opened the live store")
-	}
-	staged, err := sql.Open("sqlite3", filepath.Join(parent, token, "most.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer staged.Close()
-	var v int
-	if err = staged.QueryRow("SELECT version FROM most_version").Scan(&v); err != nil || v != 39 {
-		t.Fatalf("offline migration: version %d, error %v", v, err)
-	}
+	return document.Bytes(), code, file
 }
