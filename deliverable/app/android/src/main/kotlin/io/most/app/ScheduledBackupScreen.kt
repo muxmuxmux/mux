@@ -56,6 +56,10 @@ internal object BackupSchedulePanel {
     var keep by mutableStateOf(DefaultBackupRetention.toString())
     var notice by mutableStateOf("")
     var askDisable by mutableStateOf(false)
+    var sizeEstimate by mutableStateOf<BackupSizeEstimate?>(null)
+        private set
+    var verifiedSizes by mutableStateOf<Map<Boolean, Long?>>(emptyMap())
+        private set
 
     var trackingReview by mutableStateOf<ScheduledBackup.TrackingReview?>(null)
         private set
@@ -96,6 +100,8 @@ internal object BackupSchedulePanel {
         if (busy) return
         visible = false
         state = null
+        sizeEstimate = null
+        verifiedSizes = emptyMap()
         keep = DefaultBackupRetention.toString()
         tree = null
         grantFlags = 0
@@ -123,6 +129,12 @@ internal object BackupSchedulePanel {
         recovery = ""
         reviewingLegacyCode = false
         confirmedCode = false
+        val (currentSize, history) = withContext(Dispatchers.IO) {
+            estimateBackupSize(context.filesDir.resolve("most").toPath()) to
+                listOf(true, false).associateWith { DataArchive.lastSize(context, it) }
+        }
+        sizeEstimate = currentSize
+        verifiedSizes = history
     }
 
     fun reveal(context: Context) = run {
@@ -295,14 +307,23 @@ internal fun BackupScheduleDialog(context: Context, onChooseFolder: () -> Unit) 
                     singleLine = true, label = { Text("Recent verified backups to keep · 1–10") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), enabled = !panel.busy)
                 if (keep != null) {
-                    val latestBytes = DataArchive.lastSize(context, panel.encrypted) ?: state?.copies?.lastOrNull()?.bytes
-                    val retainedBytes = estimatedBackupRetentionBytes(keep, latestBytes)
-                    if (latestBytes != null && retainedBytes != null) {
-                        val perCopy = Formatter.formatFileSize(context, latestBytes)
+                    val estimate = panel.sizeEstimate
+                    val verified = panel.verifiedSizes[panel.encrypted] ?: state?.copies?.lastOrNull()?.bytes
+                    val useVerified = estimate?.complete == false && verified != null
+                    val perCopyBytes = if (useVerified) verified else estimate?.oneCopy(panel.encrypted)
+                    val retainedBytes = estimatedBackupRetentionBytes(keep, perCopyBytes)
+                    if (perCopyBytes != null && retainedBytes != null) {
+                        val perCopy = Formatter.formatFileSize(context, perCopyBytes)
                         val total = Formatter.formatFileSize(context, retainedBytes)
-                        Text("Estimated space for $keep copies: $total ($perCopy per copy based on the last verified backup). Sizes vary. The next backup needs extra space before cleanup.")
+                        Text("Estimated space: $keep × $perCopy ≈ $total")
+                        Text(when {
+                            useVerified -> "Based on the last verified archive because the local scan was incomplete."
+                            estimate?.complete == false -> "Based on a limited local scan. Some attachments weren’t counted."
+                            else -> "Based on local database and attachment sizes. The archive includes selected data, so its size can differ."
+                        })
+                        Text("The next backup can need extra space before cleanup.")
                     } else {
-                        Text("A space estimate will appear after a verified export or backup.")
+                        Text(if (panel.busy) "Estimating backup size…" else "Backup size estimate unavailable.")
                     }
                 }
                 if (panel.busy) LinearProgressIndicator(Modifier.fillMaxWidth())

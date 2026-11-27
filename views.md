@@ -2486,8 +2486,11 @@ and provide an explicit sensitive copy action.
 Scheduled backup keeps 1–10 recent verified backups and defaults to two for new schedules.
 Existing users retain their saved count, including when switching from a Photos-only schedule.
 The previous schedule's files stay in its folder when it is turned off or replaced. Storage
-estimates retained space from the selected count and an available backup size, and explains
-that sizes vary and the next write can require extra space before cleanup.
+estimates one copy from a bounded scan of local database and attachment file sizes, even
+before the first backup. The form multiplies that estimate by the chosen count. The projection
+can omit local data, and the scan may miss files. When the scan is incomplete, a verified
+archive of the chosen encryption mode can supply the estimate. The next write can require
+extra space before cleanup.
 
 **Import data** copies the selected document to private staging and verifies that snapshot.
 It presents counts by category and network and prepares the selection against the verified
