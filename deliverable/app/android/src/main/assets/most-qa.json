@@ -1,36 +1,18 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127T001125Z-calendar-storage",
+  "buildId": "android-20261127T002500Z-calendar-drag-chat-status",
   "items": [
     {
-      "id": "calendar-review-group-members",
-      "description": "Review Calendar group members before saving a draft.",
+      "id": "calendar-drag-move-preview",
+      "description": "Preview a Calendar move by dragging an event.",
       "destination": "calendar",
-      "instructions": "In New event, tap Add group, choose an existing group and room, and check the member and address choices. Close without saving."
+      "instructions": "In Day or Week, long-press an editable event and drag it to another time. Check the original and proposed times, then tap Cancel."
     },
     {
-      "id": "calendar-direct-notice-routes",
-      "description": "Check the direct notice choices for eligible Calendar guests.",
-      "destination": "calendar",
-      "instructions": "In an unsaved new event on a calendar you own, review a group member’s Direct notice choices. Check the network and account labels, then cancel the draft."
-    },
-    {
-      "id": "storage-private-file-usage",
-      "description": "Check the measured Storage breakdown.",
-      "destination": "settings",
-      "instructions": "Open Storage and let the scan finish. Check the chart, file counts and totals, then try Refresh."
-    },
-    {
-      "id": "storage-owned-cache-controls",
-      "description": "Check the rebuildable cache controls in Storage.",
-      "destination": "settings",
-      "instructions": "Open a cache size-limit or Clear cache dialog for map tiles or link previews. Check its label and cancel without applying changes."
-    },
-    {
-      "id": "storage-graph-source-counts",
-      "description": "Find Graph source counts from Storage.",
-      "destination": "settings",
-      "instructions": "Use the Graph settings link in Storage. Check for counts where available and the link back to Storage."
+      "id": "chat-status-below-bubble",
+      "description": "Check message source and status below the chat bubble.",
+      "destination": "inbox",
+      "instructions": "In an already-read chat, inspect a sent message and the network icon where shown. Check that the status sits outside the bubble."
     }
   ]
 }
