@@ -269,7 +269,7 @@ Everything the hub shows is stored on the device, so opening the app never waits
   Tapping the wordmark or channel name opens or closes the channel rail. The active profile is
   marked in the rail's [profile switcher](#switching-profile).
 - The overflow menu is short and holds only quick, frequent actions, in this order:
-  - **QA checklist**, only while [QA checks](apps.md#in-app-qa-checklist-android) are pending;
+  - **What's new**, while there are [new updates](apps.md#whats-new-on-android);
   - **Search**, which reveals the search area with the field focused (see
     [Search and filters](#search-and-filters));
   - **Incognito**, a toggle (below);
@@ -288,7 +288,7 @@ Everything the hub shows is stored on the device, so opening the app never waits
   [failing](#failing-accounts), otherwise green (the app's accent colour) while merge suggestions
   are open. Red wins when both apply. Inside the menu each entry shows its own badge, in the
   colour of the dot it explains: the red count on Accounts, the green count on Merge suggestions.
-  A separate dot marks pending QA checks, with their count on the QA checklist entry.
+  A separate dot marks new updates, with their count on the What's new entry.
 
 #### Failing accounts
 

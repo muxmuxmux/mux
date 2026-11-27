@@ -9,6 +9,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
 
+internal const val WhatsNewTitle = "What's new"
+
 @Serializable
 enum class QaDestination(val label: String) {
     @SerialName("inbox") Inbox("Inbox"),
@@ -18,7 +20,7 @@ enum class QaDestination(val label: String) {
     @SerialName("accounts") Accounts("Accounts"),
     @SerialName("settings") Settings("Settings"),
     @SerialName("new-conversation") NewConversation("New conversation"),
-    @SerialName("qa") Checklist("QA checklist"),
+    @SerialName("qa") Checklist(WhatsNewTitle),
 }
 
 @Serializable
@@ -107,6 +109,6 @@ internal fun QaDestination.screen(): Screen = when (this) {
 
 internal fun qaPendingLabel(count: Int): String? = when {
     count <= 0 -> null
-    count == 1 -> "1 QA check pending"
-    else -> "$count QA checks pending"
+    count == 1 -> "1 new update"
+    else -> "$count new updates"
 }

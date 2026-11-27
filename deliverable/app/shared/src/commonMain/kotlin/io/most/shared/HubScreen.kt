@@ -1070,9 +1070,9 @@ private fun HubMoreButton(qaLabel: String?, statusDot: Color? = null, onClick: (
 @Composable
 private fun QaOverflowItem(pending: Int, onClick: () -> Unit) {
     DropdownMenuItem(
-        leadingIcon = menuIcon(Glyphs.Check),
-        text = { Text("QA checklist") },
-        trailingIcon = { Text("$pending pending", color = MaterialTheme.colorScheme.tertiary) },
+        leadingIcon = menuIcon(Glyphs.Megaphone),
+        text = { Text(WhatsNewTitle) },
+        trailingIcon = { Text("$pending new", color = MaterialTheme.colorScheme.tertiary) },
         onClick = onClick,
     )
 }
