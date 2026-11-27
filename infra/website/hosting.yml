@@ -50,13 +50,13 @@ Resources:
       Name: getmux-app-routes
       AutoPublish: true
       FunctionConfig:
-        Comment: Download page routing
+        Comment: Directory index routing for downloads and demo
         Runtime: cloudfront-js-2.0
       FunctionCode: |
         function handler(event) {
           var request = event.request;
-          if (request.uri === '/download' || request.uri === '/download/') {
-            request.uri = '/download/index.html';
+          if (/^\/(download|demo)\/?$/.test(request.uri)) {
+            request.uri = request.uri.replace(/\/$/, '') + '/index.html';
           }
           return request;
         }
