@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"most/core/store"
 )
@@ -45,5 +48,64 @@ func TestPersonMultiAttachmentChecksEveryRouteAndCopiesBytes(t *testing.T) {
 		Kind: "file", Mime: "application/zip", Size: 5,
 	}, ""); err == nil {
 		t.Fatal("accepted an unadvertised MIME type")
+	}
+}
+
+func TestPersonMultiGoogleChatWaitsForExactLocalOwner(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx, cancel := context.WithTimeout(c.ctx, 2*time.Second)
+	defer cancel()
+	person := broadcastPerson(t, c, "Alice Fixture", "fixture-target", true)
+	other := broadcastPerson(t, c, "Bob Fixture", "fixture-other", true)
+	const account = "googlechat:fixture"
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: account, Network: "googlechat", Kind: "chat"}); err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := c.Store.EnsureConversation(ctx, "!exact-google-chat:most.local", account, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.SetConversationThreadPerson(ctx, id, other); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := c.Store.GetConversation(ctx, id)
+	if err != nil || opened == nil {
+		t.Fatalf("open fixture: %+v, %v", opened, err)
+	}
+	route := DirectAddressRoute{Network: "googlechat", AccountID: account, Kind: directEmail, Address: "alice@example.com"}
+	lane := &store.BroadcastRecipient{PersonID: &person}
+	type result struct {
+		conv *store.Conversation
+		err  error
+	}
+	resolved := make(chan result, 1)
+	go func() {
+		conv, err := c.verifiedPersonMultiAddressRoom(ctx, opened, route, lane)
+		resolved <- result{conv, err}
+	}()
+	select {
+	case got := <-resolved:
+		t.Fatalf("conflicting ownership returned before verification: %+v", got)
+	case <-time.After(160 * time.Millisecond):
+	}
+	if err := c.Store.SetConversationThreadPerson(ctx, id, person); err != nil {
+		t.Fatal(err)
+	}
+	got := <-resolved
+	if got.err != nil || got.conv == nil || got.conv.ID != id || got.conv.ThreadPersonID == nil || *got.conv.ThreadPersonID != person {
+		t.Fatalf("verified room did not settle: %+v", got)
+	}
+	if err := c.Store.SetConversationThreadPerson(ctx, id, other); err != nil {
+		t.Fatal(err)
+	}
+	unresolved, deadline := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer deadline()
+	if conv, err := c.verifiedPersonMultiAddressRoom(unresolved, opened, route, lane); conv != nil || !errors.Is(err, errPersonMultiChatOwnerConflict) {
+		t.Fatalf("persistent conflict was accepted or lost its reason: %+v, %v", conv, err)
+	}
+	if conv, err := c.verifiedPersonMultiAddressRoom(ctx, opened, route, &store.BroadcastRecipient{
+		PersonID: &person, ConversationID: id + 1,
+	}); conv != nil || !errors.Is(err, errPersonMultiChatChanged) {
+		t.Fatalf("frozen chat was substituted: %+v, %v", conv, err)
 	}
 }

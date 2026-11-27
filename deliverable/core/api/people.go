@@ -567,7 +567,7 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		var entries []*store.TimelineEntry
 		if method == "person.timeline" && p.ProfileID != "" {
-			entries, err = c.Store.ScopedPersonTimeline(ctx, p.PersonID, p.ProfileID, p.TimelineQuery)
+			entries, err = c.reads.ScopedPersonTimeline(ctx, p.PersonID, p.ProfileID, p.TimelineQuery)
 		} else if method == "person.timeline" {
 			entries, err = c.Store.PersonTimeline(ctx, p.PersonID, p.TimelineQuery)
 		} else {

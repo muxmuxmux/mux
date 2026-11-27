@@ -630,7 +630,7 @@ func (s *Store) GroupTimeline(ctx context.Context, id int64, q TimelineQuery) ([
 }
 
 func (s *Store) accountNetworks(ctx context.Context) (map[string]string, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, network FROM most_account`)
+	rows, err := s.queryer().QueryContext(ctx, `SELECT id, network FROM most_account`)
 	if err != nil {
 		return nil, err
 	}

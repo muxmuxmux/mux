@@ -18,7 +18,8 @@ type Store struct {
 	// Hooks are told about writes that change person grouping or thread classification.
 	Hooks Hooks
 	// fts5 is true when the SQLite build has FTS5; otherwise the index uses FTS4.
-	fts5 bool
+	fts5   bool
+	readTx *sql.Tx
 }
 
 // Hooks lets the core react to store writes without the writers knowing about people/ or the API.
@@ -59,6 +60,26 @@ func New(db *sql.DB) *Store {
 // fires no hooks.
 func (s *Store) Reader(db *sql.DB) *Store {
 	return &Store{DB: db, fts5: s.fts5}
+}
+
+type readQueryer interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func (s *Store) queryer() readQueryer {
+	if s.readTx != nil {
+		return s.readTx
+	}
+	return s.DB
+}
+
+func (s *Store) readSnapshot(ctx context.Context) (*Store, func(), error) {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, nil, err
+	}
+	return &Store{fts5: s.fts5, readTx: tx}, func() { _ = tx.Rollback() }, nil
 }
 
 // Upgrade creates or migrates the most_* tables.
@@ -204,7 +225,7 @@ func scanAccount(row interface{ Scan(...any) error }) (*Account, error) {
 }
 
 func (s *Store) GetAccount(ctx context.Context, id string) (*Account, error) {
-	a, err := scanAccount(s.DB.QueryRowContext(ctx, `SELECT `+accountCols+` FROM most_account WHERE id = ?`, id))
+	a, err := scanAccount(s.queryer().QueryRowContext(ctx, `SELECT `+accountCols+` FROM most_account WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -212,7 +233,7 @@ func (s *Store) GetAccount(ctx context.Context, id string) (*Account, error) {
 }
 
 func (s *Store) ListAccounts(ctx context.Context) ([]*Account, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+accountCols+` FROM most_account ORDER BY created_ts`)
+	rows, err := s.queryer().QueryContext(ctx, `SELECT `+accountCols+` FROM most_account ORDER BY created_ts`)
 	if err != nil {
 		return nil, err
 	}
@@ -1207,7 +1228,7 @@ func (s *Store) foldRelations(ctx context.Context, items []*Item) error {
 		args = append(args, it.NativeID)
 	}
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")
-	rows, err := s.DB.QueryContext(ctx, `
+	rows, err := s.queryer().QueryContext(ctx, `
 		SELECT r.relates_to, r.relation_type, r.summary, r.from_me, r.native_id,
 			EXISTS (SELECT 1 FROM most_item x WHERE x.relates_to <> '' AND x.relates_to = r.native_id AND x.relation_type = 'redaction'
 				AND x.send_status <> 'failed'),

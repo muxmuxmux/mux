@@ -231,6 +231,8 @@ func BlastRecipientInContext(ctx context.Context) int64 {
 }
 
 // bindBlastAttempt records the source item before submission to the connector, in the same transaction.
+// A deferred person chat can only bind to its original room after the first attempt. Email can use
+// a new provisional thread for another attempt at the same reviewed address.
 func bindBlastAttempt(ctx context.Context, tx *sql.Tx, recipientID int64, item *Item) error {
 	if !item.FromMe || item.SendStatus != "pending" {
 		return errors.New("the Blast attempt needs an outgoing pending item")
@@ -241,8 +243,17 @@ func bindBlastAttempt(ctx context.Context, tx *sql.Tx, recipientID int64, item *
 		AND EXISTS (SELECT 1 FROM most_blast_route r JOIN most_conversation c
 			ON c.id = ? AND c.account_id = r.account_id
 			LEFT JOIN most_blast_route_scope scope ON scope.recipient_id = r.recipient_id
+			LEFT JOIN most_person_multi_send pm ON pm.blast_id = most_blast_recipient.blast_id
 			WHERE r.recipient_id = ? AND r.account_id = ?
-			AND (most_blast_recipient.conversation_id = c.id OR scope.address_route <> ''))`,
+			AND (most_blast_recipient.conversation_id = c.id OR scope.address_route <> '')
+			AND (pm.blast_id IS NULL OR COALESCE(scope.address_route, '') = '' OR (
+				(most_blast_recipient.conversation_id IN (0, c.id) OR r.email_address <> '')
+				AND most_blast_recipient.person_id = pm.person_id
+				AND scope.profile_id = pm.profile_id AND c.thread_kind = 'person' AND c.thread_person_id = pm.person_id
+				AND c.kind = CASE WHEN r.email_address <> '' THEN 'email_thread' ELSE 'dm' END
+				AND EXISTS (SELECT 1 FROM most_account account WHERE account.id = c.account_id AND account.network = most_blast_recipient.network)
+				AND NOT EXISTS (SELECT 1 FROM most_request_chat request WHERE request.conversation_id = c.id)
+			)))`,
 		item.NativeID, now(), now(), item.ConversationID, recipientID, item.ConversationID, recipientID, item.AccountID)
 	if err != nil {
 		return err

@@ -45,7 +45,7 @@ func (s *Store) PersonMultiSendPayload(ctx context.Context, id int64, includeByt
 	if includeBytes {
 		bytes = "attachment_bytes"
 	}
-	err := s.DB.QueryRowContext(ctx, `SELECT request_hash, subject, attachment, `+bytes+`
+	err := s.queryer().QueryRowContext(ctx, `SELECT request_hash, subject, attachment, `+bytes+`
 		FROM most_person_multi_payload WHERE blast_id = ?`, id).
 		Scan(&payload.RequestHash, &payload.Subject, &attachment, &payload.Bytes)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -276,12 +276,21 @@ const personMultiSendIntact = `NOT EXISTS (
 
 func (s *Store) PersonMultiSendIntact(ctx context.Context, id int64) (bool, error) {
 	var intact bool
-	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM most_person_multi_send pm
+	err := s.queryer().QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM most_person_multi_send pm
 		WHERE pm.blast_id = ? AND `+personMultiSendIntact+`)`, id).Scan(&intact)
 	return intact, err
 }
 
 func (s *Store) GetPersonMultiSend(ctx context.Context, owner PersonMultiSendOwner, q TimelineQuery) (*PersonMultiSend, error) {
+	snapshot, done, err := s.readSnapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return snapshot.getPersonMultiSend(ctx, owner, q)
+}
+
+func (s *Store) getPersonMultiSend(ctx context.Context, owner PersonMultiSendOwner, q TimelineQuery) (*PersonMultiSend, error) {
 	scope, err := s.PersonMultiSendScope(ctx, owner.PersonID, owner.ProfileID)
 	if err != nil {
 		return nil, err
@@ -306,8 +315,17 @@ type PersonMultiSendLocation struct {
 // LocatePersonMultiSend maps an exact visible source item to the parent the person timeline
 // would show, independently of when the source attempt was made.
 func (s *Store) LocatePersonMultiSend(ctx context.Context, personID int64, profileID string, itemID int64, q TimelineQuery) (*PersonMultiSendLocation, error) {
+	snapshot, done, err := s.readSnapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return snapshot.locatePersonMultiSend(ctx, personID, profileID, itemID, q)
+}
+
+func (s *Store) locatePersonMultiSend(ctx context.Context, personID int64, profileID string, itemID int64, q TimelineQuery) (*PersonMultiSendLocation, error) {
 	owner := PersonMultiSendOwner{PersonID: personID, ProfileID: profileID}
-	err := s.DB.QueryRowContext(ctx, `SELECT pm.blast_id FROM most_item it
+	err := s.queryer().QueryRowContext(ctx, `SELECT pm.blast_id FROM most_item it
 		JOIN most_blast_attempt a ON a.item_native_id = it.native_id
 		JOIN most_blast_recipient r ON r.id = a.recipient_id AND r.conversation_id = it.conversation_id
 		JOIN most_blast_route route ON route.recipient_id = r.id AND route.account_id = it.account_id
@@ -320,7 +338,7 @@ func (s *Store) LocatePersonMultiSend(ctx context.Context, personID int64, profi
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.GetPersonMultiSend(ctx, owner, q)
+	out, err := s.getPersonMultiSend(ctx, owner, q)
 	if err != nil || out == nil {
 		return nil, err
 	}
@@ -400,7 +418,7 @@ func (s *Store) projectPersonMultiSend(ctx context.Context, b *Broadcast, profil
 		}
 		visible := scope[lane.ConversationID]
 		if lane.ConversationID == 0 && lane.AddressRoute != "" && (all || allowed[lane.FrozenAccountID]) {
-			if err := s.DB.QueryRowContext(ctx, `SELECT `+personMultiPendingAddressVisible+`
+			if err := s.queryer().QueryRowContext(ctx, `SELECT `+personMultiPendingAddressVisible+`
 				FROM most_blast_recipient r JOIN most_person_multi_send pm ON pm.blast_id = r.blast_id
 				JOIN most_blast_route route ON route.recipient_id = r.id WHERE r.id = ?`,
 				accountJSON, lane.ID).Scan(&visible); err != nil {
@@ -412,7 +430,7 @@ func (s *Store) projectPersonMultiSend(ctx context.Context, b *Broadcast, profil
 		}
 		route := PersonMultiSendRoute{ID: lane.ID, ConversationID: lane.ConversationID, Network: lane.Network, AccountID: lane.FrozenAccountID,
 			Label: lane.Name, Email: lane.EmailAddress != "", Status: lane.Status, ItemStatus: lane.ItemStatus, Error: lane.Error, AttemptedTS: lane.SentTS}
-		rows, err := s.DB.QueryContext(ctx, `SELECT it.id, it.native_id FROM most_blast_recipient r
+		rows, err := s.queryer().QueryContext(ctx, `SELECT it.id, it.native_id FROM most_blast_recipient r
 			LEFT JOIN most_blast_attempt a ON a.recipient_id = r.id
 			LEFT JOIN most_item it ON it.native_id = a.item_native_id AND it.conversation_id = ? AND it.account_id = ?
 				AND `+searchableItemSQL+`
@@ -481,6 +499,15 @@ func (s *Store) projectPersonMultiSend(ctx context.Context, b *Broadcast, profil
 }
 
 func (s *Store) ScopedPersonTimeline(ctx context.Context, personID int64, profileID string, q TimelineQuery) ([]*TimelineEntry, error) {
+	snapshot, done, err := s.readSnapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return snapshot.scopedPersonTimeline(ctx, personID, profileID, q)
+}
+
+func (s *Store) scopedPersonTimeline(ctx context.Context, personID int64, profileID string, q TimelineQuery) ([]*TimelineEntry, error) {
 	scope, err := s.PersonMultiSendScope(ctx, personID, profileID)
 	if err != nil {
 		return nil, err
@@ -617,7 +644,7 @@ func (s *Store) personMultiSendPage(ctx context.Context, personID int64, profile
 	}
 	query += ` LIMIT ?`
 	args = append(args, q.Limit)
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+	rows, err := s.queryer().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

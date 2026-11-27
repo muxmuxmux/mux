@@ -80,7 +80,7 @@ func (s *Store) ResolvePinKey(ctx context.Context, key string) (string, error) {
 		var id int64
 		var kind string
 		var person sql.NullInt64
-		err := s.DB.QueryRowContext(ctx, `SELECT id, thread_kind, thread_person_id FROM most_conversation WHERE native_id = ?`,
+		err := s.queryer().QueryRowContext(ctx, `SELECT id, thread_kind, thread_person_id FROM most_conversation WHERE native_id = ?`,
 			strings.TrimPrefix(key, "conv:")).Scan(&id, &kind, &person)
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
@@ -97,7 +97,7 @@ func (s *Store) ResolvePinKey(ctx context.Context, key string) (string, error) {
 			return "", nil
 		}
 		var person int64
-		err := s.DB.QueryRowContext(ctx, `
+		err := s.queryer().QueryRowContext(ctx, `
 			SELECT pi.person_id FROM most_identity i JOIN most_person_identity pi ON pi.identity_id = i.id
 			WHERE i.network = ? AND i.native_id = ? LIMIT 1`, network, nativeID).Scan(&person)
 		if errors.Is(err, sql.ErrNoRows) {
