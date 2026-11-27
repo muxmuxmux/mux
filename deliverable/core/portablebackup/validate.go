@@ -93,6 +93,14 @@ func validatePhotoStage(ctx context.Context, dir string, m manifest) error {
 	for _, digest := range digests {
 		expectedFiles["blobs/"+digest[:2]+"/"+digest] = true
 	}
+	for _, file := range m.Files {
+		if file.Name == "settings.json" {
+			if err := validateSettings(filepath.Join(dir, file.Name)); err != nil {
+				return err
+			}
+			expectedFiles[file.Name] = true
+		}
+	}
 	if len(expectedFiles) != len(m.Files) {
 		return errInvalid
 	}

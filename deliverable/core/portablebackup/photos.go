@@ -47,7 +47,18 @@ func stagePhotoSnapshot(ctx context.Context, sourceDB, sourceBlobs, parent strin
 		return "", m, err
 	}
 	m = manifest{Version: formatVersion, Schema: schema, Bytes: database.Bytes, Files: []entry{database}}
-	if len(digests) >= maxEntries {
+	settingsPath := filepath.Join(dir, "settings.json")
+	if present, err := snapshotSettings(filepath.Join(filepath.Dir(sourceDB), "settings.json"), settingsPath); err != nil {
+		return "", m, err
+	} else if present {
+		settings, err := fileEntry(ctx, settingsPath, "settings.json")
+		if err != nil {
+			return "", m, err
+		}
+		m.Bytes += settings.Bytes
+		m.Files = append(m.Files, settings)
+	}
+	if len(digests) > maxEntries-len(m.Files) {
 		return "", m, errInvalid
 	}
 	if len(digests) != 0 {
