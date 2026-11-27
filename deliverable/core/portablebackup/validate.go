@@ -134,7 +134,12 @@ func schemaObjects(ctx context.Context, db *sql.DB) ([]schemaObject, error) {
 	return objects, rows.Err()
 }
 
-func checkSQLite(ctx context.Context, db *sql.DB) error {
+type sqliteChecker interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func checkSQLite(ctx context.Context, db sqliteChecker) error {
 	var integrity string
 	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check(1)").Scan(&integrity); err != nil {
 		return err

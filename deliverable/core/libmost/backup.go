@@ -26,17 +26,19 @@ var backupMu sync.Mutex
 var coreDataDir string // guarded by mu
 
 type backupRequest struct {
-	Method  string `json:"method"`
-	Parent  string `json:"parent"`
-	Scratch string `json:"scratch"`
-	Code    string `json:"code"`
-	Token   string `json:"token"`
-	FD      int    `json:"fd"`
-	Space   int64  `json:"space"`
-	Bytes   int64  `json:"bytes"`
-	Digest  string `json:"digest"`
-	Offset  int    `json:"offset"`
-	Query   string `json:"query"`
+	Method    string                          `json:"method"`
+	Parent    string                          `json:"parent"`
+	Scratch   string                          `json:"scratch"`
+	Code      string                          `json:"code"`
+	Token     string                          `json:"token"`
+	FD        int                             `json:"fd"`
+	Space     int64                           `json:"space"`
+	Bytes     int64                           `json:"bytes"`
+	Digest    string                          `json:"digest"`
+	Offset    int                             `json:"offset"`
+	Query     string                          `json:"query"`
+	Encrypted *bool                           `json:"encrypted"`
+	Selection portablebackup.UnifiedSelection `json:"selection"`
 }
 
 type backupResult struct {
@@ -60,6 +62,9 @@ func most_backup_call(raw *C.char) *C.char {
 	defer backupMu.Unlock()
 	out, err := runBackup(req)
 	if err != nil {
+		if errors.Is(err, portablebackup.ErrUnifiedCodeRequired) {
+			return result(api.Response{Error: portablebackup.ErrUnifiedCodeRequired.Error()})
+		}
 		// Never include recovery codes, provider details or private file names.
 		return result(api.Response{Error: "The backup operation could not be completed"})
 	}
@@ -80,6 +85,9 @@ func runBackup(req backupRequest) (any, error) {
 	}
 	if !filepath.IsAbs(req.Parent) || filepath.Clean(req.Parent) != req.Parent {
 		return nil, os.ErrInvalid
+	}
+	if strings.HasPrefix(req.Method, "unified.") {
+		return runUnifiedBackup(req)
 	}
 	if strings.HasPrefix(req.Method, "history.") {
 		return runHistoryBackup(req)

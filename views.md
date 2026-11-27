@@ -2473,6 +2473,24 @@ for confirmation and may leave SQLite file lengths unchanged.
 
 #### Portable backups
 
+**Export once** and **Scheduled export** use the same portable Storage document. The document
+includes a versioned manifest with row counts by category and network, and SQLite tables with
+documented columns and stable archive references. Storage offers an explicit encryption choice.
+Encrypted exports use a generated recovery code. An encrypted schedule reuses its code.
+
+**Import** verifies the document offline before showing category and network selections. Category
+and network selections intersect for network-scoped rows. Local settings and cross-network data
+belong to the Local scope and follow category selections independently. The verified selection
+can be prepared as a private recovery bundle without modifying the open inbox. On first launch,
+a confirmed selection can initialize a fresh store. Contacts, locally resolvable preferences,
+Google Photos metadata, supported Graph rows, and Blast groups and templates can appear in the
+new store. The confirmation shows how many selected rows can appear there and how many remain in
+the private recovery SQLite file. The archive retains provider account identifiers for a future
+exact match after authentication. Provider history, directory provenance and account-specific
+sending choices remain in the recovery SQLite file until the app supports matching and deduplication.
+
+The Photos restore and History reader below still accept their original documents.
+
 **Export Google Photos backup** in Storage writes an encrypted document to a location the user
 chooses in Android's document picker. Save the generated recovery code somewhere separate. The
 app closes and reopens the document to verify it before reporting success.

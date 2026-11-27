@@ -4,6 +4,7 @@ package portablebackup
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -41,11 +42,12 @@ type entry struct {
 }
 
 type manifest struct {
-	Version int     `json:"version"`
-	Schema  int     `json:"schema"`
-	Scope   string  `json:"scope"`
-	Bytes   int64   `json:"bytes"`
-	Files   []entry `json:"files"`
+	Version int              `json:"version"`
+	Schema  int              `json:"schema"`
+	Scope   string           `json:"scope"`
+	Bytes   int64            `json:"bytes"`
+	Files   []entry          `json:"files"`
+	Unified *UnifiedManifest `json:"unified,omitempty"`
 }
 
 func recoveryCode() (string, error) {
@@ -67,7 +69,11 @@ func canonicalCode(code string) (string, error) {
 
 func allowed(scope, name string) bool {
 	switch name {
-	case "most.db", "settings.json":
+	case unifiedDB:
+		return scope == unifiedScope
+	case "settings.json":
+		return scope == photoScope || scope == unifiedScope
+	case "most.db":
 		return scope == photoScope
 	case historyIndexName:
 		return scope == historyScope
@@ -82,7 +88,17 @@ func isDigest(text string) bool {
 }
 
 func validateManifest(m manifest, space int64) error {
-	if m.Version != formatVersion || (m.Scope != photoScope && m.Scope != historyScope) || m.Schema < 1 || len(m.Files) == 0 || len(m.Files) > maxEntries || m.Bytes < 0 {
+	if m.Version != formatVersion || (m.Scope != photoScope && m.Scope != historyScope && m.Scope != unifiedScope) || m.Schema < 1 || len(m.Files) == 0 || len(m.Files) > maxEntries || m.Bytes < 0 {
+		return errInvalid
+	}
+	if m.Scope == unifiedScope {
+		if m.Unified == nil || !m.Unified.valid() || m.Schema != unifiedVersion {
+			return errInvalid
+		}
+		if m.Bytes > maxUnifiedBytes {
+			return errSpace
+		}
+	} else if m.Unified != nil {
 		return errInvalid
 	}
 	if m.Bytes > space || (m.Scope == historyScope && m.Bytes > maxHistoryBytes) {
@@ -102,7 +118,7 @@ func validateManifest(m manifest, space int64) error {
 		}
 		previous = file.Name
 		sum += file.Bytes
-		index = index || (m.Scope == photoScope && file.Name == "most.db") || (m.Scope == historyScope && file.Name == historyIndexName)
+		index = index || (m.Scope == unifiedScope && file.Name == unifiedDB) || (m.Scope == photoScope && file.Name == "most.db") || (m.Scope == historyScope && file.Name == historyIndexName)
 	}
 	if sum != m.Bytes || !index {
 		return errInvalid
@@ -125,10 +141,6 @@ func (r cancelReader) Read(p []byte) (int, error) {
 // writeArchive takes only a private, already prepared snapshot. The caller
 // publishes success after closing and verifying its destination document.
 func writeArchive(ctx context.Context, dst io.Writer, root *os.Root, m manifest, code string) error {
-	code, err := canonicalCode(code)
-	if err != nil {
-		return err
-	}
 	if err := validateManifest(m, m.Bytes); err != nil {
 		return err
 	}
@@ -139,16 +151,32 @@ func writeArchive(ctx context.Context, dst io.Writer, root *os.Root, m manifest,
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	recipient, err := age.NewScryptRecipient(code)
-	if err != nil {
-		return errCode
+	var closeEnvelope func() error
+	if m.Unified != nil && !m.Unified.Encrypted {
+		if code != "" {
+			return errCode
+		}
+		if _, err = io.WriteString(dst, unifiedPlainMagic); err != nil {
+			return err
+		}
+		closeEnvelope = func() error { return nil }
+	} else {
+		code, err = canonicalCode(code)
+		if err != nil {
+			return err
+		}
+		recipient, err := age.NewScryptRecipient(code)
+		if err != nil {
+			return errCode
+		}
+		recipient.SetWorkFactor(workFactor)
+		encrypted, err := age.Encrypt(dst, recipient)
+		if err != nil {
+			return err
+		}
+		dst, closeEnvelope = encrypted, encrypted.Close
 	}
-	recipient.SetWorkFactor(workFactor)
-	encrypted, err := age.Encrypt(dst, recipient)
-	if err != nil {
-		return err
-	}
-	tw := tar.NewWriter(encrypted)
+	tw := tar.NewWriter(dst)
 	header := func(name string, size int64) error {
 		return tw.WriteHeader(&tar.Header{Name: name, Size: size, Mode: 0o600, Format: tar.FormatUSTAR, Typeflag: tar.TypeReg})
 	}
@@ -172,7 +200,7 @@ func writeArchive(ctx context.Context, dst io.Writer, root *os.Root, m manifest,
 	if err = tw.Close(); err != nil {
 		return err
 	}
-	return encrypted.Close()
+	return closeEnvelope()
 }
 
 func writeEntry(ctx context.Context, dst io.Writer, root *os.Root, entry entry) error {
@@ -221,29 +249,49 @@ func endOfStream(r io.Reader) error {
 // The returned name is usable for further validation only, never for live swap
 // until the portable database policy and lifecycle checks have also passed.
 func stageArchive(ctx context.Context, src io.Reader, parent, code string, space int64, scope string) (stage string, m manifest, err error) {
-	code, err = canonicalCode(code)
-	if err != nil {
-		return "", m, err
-	}
-	if err := ctx.Err(); err != nil {
-		return "", m, err
-	}
-	identity, err := age.NewScryptIdentity(code)
-	if err != nil {
-		return "", m, errCode
-	}
-	identity.SetMaxWorkFactor(workFactor)
-	plain, err := age.Decrypt(cancelReader{ctx, src}, identity)
-	if err != nil {
-		if ctx.Err() != nil {
-			return "", m, ctx.Err()
+	var plain io.Reader
+	var encodedLimit *io.LimitedReader
+	encrypted := true
+	if scope == unifiedScope {
+		encodedLimit = &io.LimitedReader{R: cancelReader{ctx, src}, N: maxUnifiedStream + 1}
+		input := bufio.NewReader(encodedLimit)
+		prefix, _ := input.Peek(len(unifiedPlainMagic))
+		if string(prefix) == unifiedPlainMagic {
+			if code != "" {
+				return "", m, errCode
+			}
+			_, _ = input.Discard(len(unifiedPlainMagic))
+			plain, encrypted = input, false
+		} else if header, _ := input.Peek(len("age-encryption.org/v1\n")); string(header) == "age-encryption.org/v1\n" && code == "" {
+			return "", m, ErrUnifiedCodeRequired
 		}
-		return "", m, errInvalid
+		src = input
+	}
+	if encrypted {
+		code, err = canonicalCode(code)
+		if err != nil {
+			return "", m, err
+		}
+		identity, err := age.NewScryptIdentity(code)
+		if err != nil {
+			return "", m, errCode
+		}
+		identity.SetMaxWorkFactor(workFactor)
+		plain, err = age.Decrypt(cancelReader{ctx, src}, identity)
+		if err != nil {
+			if ctx.Err() != nil {
+				return "", m, ctx.Err()
+			}
+			return "", m, errInvalid
+		}
 	}
 	reader := tar.NewReader(plain)
 	m, err = readManifest(reader, space, scope)
 	if err != nil {
 		return "", m, err
+	}
+	if m.Unified != nil && m.Unified.Encrypted != encrypted {
+		return "", m, errInvalid
 	}
 	dir, err := os.MkdirTemp(parent, ".most-restore-")
 	if err != nil {
@@ -278,6 +326,9 @@ func stageArchive(ctx context.Context, src io.Reader, parent, code string, space
 	// even if the tar reader reached its own end marker earlier.
 	if err = endOfStream(cancelReader{ctx, plain}); err != nil {
 		return "", m, err
+	}
+	if encodedLimit != nil && encodedLimit.N == 0 {
+		return "", m, errSpace
 	}
 	return dir, m, nil
 }
