@@ -26,6 +26,64 @@ class SuggestionCardsTest {
     }
 
     @Test
+    fun sameNetworkVerifiedGroupMatchesStaySeparateFromPossibleMatches() {
+        val first = Conversation(id = 1, network = "whatsapp", accountId = "first", title = "Book club")
+        val second = Conversation(id = 2, network = "whatsapp", accountId = "second", title = "Book club")
+        val possible = Conversation(id = 3, network = "signal", title = "Book club")
+        val cards = groupCards(listOf(
+            GroupSuggestionView("legacy", "Same title", listOf(second, first)),
+            GroupSuggestionView("near", "One different member", listOf(second, possible)),
+            GroupSuggestionView("verified", conversations = listOf(first, second), exactRoster = true, memberCount = 4),
+            GroupSuggestionView("duplicate", conversations = listOf(second, first), exactRoster = true, memberCount = 4),
+        ))
+
+        assertEquals(2, cards.size)
+        assertEquals(listOf("verified"), cards[0].pairs.map { it.id })
+        assertEquals(listOf(first, second), cards[0].members)
+        assertEquals("Book club · 2 groups", cards[0].heading)
+        assertEquals(listOf("Same verified members · 4 other members"), cards[0].evidence)
+        assertEquals(listOf("near"), cards[1].pairs.map { it.id })
+        assertEquals(listOf("Possible match", "One different member"), cards[1].evidence)
+    }
+
+    @Test
+    fun groupReviewFreezesOnlyDisplayedSelectedPairsAndCrossingDismissals() {
+        val first = Conversation(id = 1)
+        val second = Conversation(id = 2)
+        val third = Conversation(id = 3)
+        val fourth = Conversation(id = 4)
+        fun pair(id: String, a: Conversation, b: Conversation) =
+            GroupSuggestionView(id, conversations = listOf(a, b), exactRoster = true, memberCount = 3)
+        val card = groupCards(listOf(
+            pair("one-two", first, second),
+            pair("one-three", first, third),
+            pair("two-three", second, third),
+            pair("three-four", third, fourth),
+        )).single()
+        val ids = card.members.map { it.id }
+
+        assertNull(card.review(CardSelection(ids, ids.toSet())))
+        val review = card.review(CardSelection(ids, setOf(1L, 2L, 3L)))
+        assertEquals(setOf(1L, 2L, 3L), review?.conversations?.map { it.id }?.toSet())
+        assertEquals(listOf("one-two", "one-three", "two-three"), review?.suggestionIds)
+        assertEquals(listOf("three-four"), review?.dismissSuggestionIds)
+    }
+
+    @Test
+    fun possibleGroupReviewNeedsTheSelectedRoomsToBeConnected() {
+        val first = Conversation(id = 1)
+        val second = Conversation(id = 2)
+        val third = Conversation(id = 3)
+        val card = groupCards(listOf(
+            GroupSuggestionView("one-two", conversations = listOf(first, second)),
+            GroupSuggestionView("two-three", conversations = listOf(second, third)),
+        )).single()
+        val ids = card.members.map { it.id }
+        assertNull(card.review(CardSelection(ids, setOf(1L, 3L))))
+        assertEquals(listOf("one-two", "two-three"), card.review(CardSelection(ids, ids.toSet()))?.suggestionIds)
+    }
+
+    @Test
     fun mergeNeedsTwoTicks() {
         var sel = CardSelection(listOf(1, 2, 3, 4))
         assertFalse(sel.canMerge)

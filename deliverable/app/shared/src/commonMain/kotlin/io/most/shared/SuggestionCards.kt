@@ -37,6 +37,71 @@ fun <S, M> clusterPairs(pairs: List<S>, members: (S) -> Pair<M, M>, key: (M) -> 
     }
 }
 
+internal data class GroupSuggestionCard(
+    val members: List<Conversation>,
+    val pairs: List<GroupSuggestionView>,
+    val exactRoster: Boolean,
+) {
+    val key: String = "g:${if (exactRoster) "verified" else "possible"}:" +
+        members.map { it.id }.sorted().joinToString(",")
+
+    val heading: String get() {
+        val title = members.first().title.ifBlank { "Unnamed group" }
+        return if (exactRoster) "$title · ${members.size} groups" else cardHeader(title, members.size)
+    }
+
+    val evidence: List<String> get() {
+        if (exactRoster) {
+            val count = pairs.map { it.memberCount }.distinct().singleOrNull()
+            return listOf(if (count != null && count > 0) "Same verified members · $count other members" else "Same verified members")
+        }
+        return listOf("Possible match") + pairs.map { it.reason }.filter { it.isNotBlank() }.distinct()
+    }
+
+    fun review(selection: CardSelection): GroupMergeReview? {
+        if (!selection.canMerge) return null
+        val chosen = selection.chosen.toSet()
+        val selected = members.filter { it.id in chosen }
+        if (selected.size < 2) return null
+        val selectedPairs = pairs.filter { pair -> pair.conversations.all { it.id in chosen } }
+        val connected = clusterPairs(selectedPairs, ::groupPairMembers, Conversation::id)
+        if (connected.singleOrNull()?.size != selected.size) return null
+        // Each room pair needs direct verified evidence. Possible matches can use a connected set.
+        if (exactRoster && selectedPairs.size.toLong() != selected.size.toLong() * (selected.size - 1) / 2) return null
+        val crossed = pairs.filter { pair -> pair.conversations.count { it.id in chosen } == 1 }
+        return GroupMergeReview(selected, selectedPairs.map { it.id }, crossed.map { it.id })
+    }
+}
+
+internal data class GroupMergeReview(
+    val conversations: List<Conversation>,
+    val suggestionIds: List<String>,
+    val dismissSuggestionIds: List<String>,
+)
+
+private fun groupPairMembers(pair: GroupSuggestionView): Pair<Conversation, Conversation> =
+    pair.conversations[0] to pair.conversations[1]
+
+private fun groupPairKey(pair: GroupSuggestionView): Pair<Long, Long> {
+    val (first, second) = groupPairMembers(pair)
+    return minOf(first.id, second.id) to maxOf(first.id, second.id)
+}
+
+/** Keeps possible matches out of verified components, with one card edge per unordered room pair. */
+internal fun groupCards(pairs: List<GroupSuggestionView>): List<GroupSuggestionCard> {
+    val valid = pairs.filter { it.conversations.size == 2 && it.conversations[0].id != it.conversations[1].id }
+    val verified = valid.filter { it.exactRoster }.distinctBy(::groupPairKey)
+    val verifiedKeys = verified.mapTo(HashSet(), ::groupPairKey)
+    val possible = valid.filterNot { it.exactRoster || groupPairKey(it) in verifiedKeys }.distinctBy(::groupPairKey)
+    return listOf(verified, possible).flatMap { candidates ->
+        clusterPairs(candidates, ::groupPairMembers, Conversation::id, Conversation::lastActivityTs).map { members ->
+            val ids = members.mapTo(HashSet(), Conversation::id)
+            val edges = candidates.filter { pair -> pair.conversations.all { it.id in ids } }
+            GroupSuggestionCard(members, edges, edges.first().exactRoster)
+        }
+    }
+}
+
 /** The ticks of one card. Merge needs two or more ticked members. */
 data class CardSelection(val members: List<Long>, val ticked: Set<Long> = emptySet()) {
     fun toggle(id: Long): CardSelection =

@@ -68,9 +68,13 @@ fun SettingsScreen(
     embed: @Composable (Screen) -> Unit,
     initial: SettingsSection = SettingsSection.Accounts,
 ) {
-    var suggestions by remember { mutableStateOf(0) }
-    LaunchedEffect(api) {
-        suggestions = try { api.suggestionCardCount() } catch (e: Exception) { e.rethrowCancellation(); 0 }
+    val profiles = LocalProfiles.current
+    val profileId = profiles?.scopeId ?: EverythingProfileId
+    val profileReady = profiles?.loaded != false
+    var suggestions by remember(api, profileId) { mutableStateOf(0) }
+    LaunchedEffect(api, profileId, profileReady) {
+        if (!profileReady) return@LaunchedEffect
+        suggestions = try { api.suggestionCardCount(profileId) } catch (e: Exception) { e.rethrowCancellation(); 0 }
     }
     var query by rememberSaveable { mutableStateOf("") }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -346,9 +350,13 @@ private fun MessagingPage(api: Api, nav: SettingsNav) {
 /** People & contacts: merging and finding people, and where contacts come from. */
 @Composable
 private fun PeopleAndContactsPage(api: Api, nav: SettingsNav) {
-    var suggestions by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(api) {
-        suggestions = try { api.suggestionCardCount() } catch (e: Exception) { e.rethrowCancellation(); null }
+    val profiles = LocalProfiles.current
+    val profileId = profiles?.scopeId ?: EverythingProfileId
+    val profileReady = profiles?.loaded != false
+    var suggestions by remember(api, profileId) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(api, profileId, profileReady) {
+        if (!profileReady) return@LaunchedEffect
+        suggestions = try { api.suggestionCardCount(profileId) } catch (e: Exception) { e.rethrowCancellation(); null }
     }
     SettingsHeader("People")
     SettingsLinkRow("merge", nav, when (val n = suggestions) {
