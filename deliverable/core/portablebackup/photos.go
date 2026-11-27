@@ -46,7 +46,7 @@ func stagePhotoSnapshot(ctx context.Context, sourceDB, sourceBlobs, parent strin
 	if err != nil {
 		return "", m, err
 	}
-	m = manifest{Version: formatVersion, Schema: schema, Bytes: database.Bytes, Files: []entry{database}}
+	m = manifest{Version: formatVersion, Schema: schema, Scope: photoScope, Bytes: database.Bytes, Files: []entry{database}}
 	settingsPath := filepath.Join(dir, "settings.json")
 	if present, err := snapshotSettings(filepath.Join(filepath.Dir(sourceDB), "settings.json"), settingsPath); err != nil {
 		return "", m, err

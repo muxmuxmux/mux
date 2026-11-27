@@ -24,6 +24,7 @@ import (
 const (
 	formatVersion    = 1
 	manifestName     = "manifest.json"
+	photoScope       = "google-photos-and-preferences"
 	maxManifestBytes = 32 << 20
 	maxEntries       = 200_000
 	workFactor       = 15 // The code has 256 bits of randomness. Bound phone memory and untrusted input.
@@ -42,6 +43,7 @@ type entry struct {
 type manifest struct {
 	Version int     `json:"version"`
 	Schema  int     `json:"schema"`
+	Scope   string  `json:"scope"`
 	Bytes   int64   `json:"bytes"`
 	Files   []entry `json:"files"`
 }
@@ -65,7 +67,7 @@ func canonicalCode(code string) (string, error) {
 
 func allowed(name string) bool {
 	switch name {
-	case "most.db", "graph.db", "settings.json":
+	case "most.db", "settings.json":
 		return true
 	}
 	bucket, digest, ok := strings.Cut(strings.TrimPrefix(name, "blobs/"), "/")
@@ -78,7 +80,7 @@ func isDigest(text string) bool {
 }
 
 func validateManifest(m manifest, space int64) error {
-	if m.Version != formatVersion || m.Schema < 1 || len(m.Files) == 0 || len(m.Files) > maxEntries || m.Bytes < 0 {
+	if m.Version != formatVersion || m.Scope != photoScope || m.Schema < 1 || len(m.Files) == 0 || len(m.Files) > maxEntries || m.Bytes < 0 {
 		return errInvalid
 	}
 	if m.Bytes > space {
