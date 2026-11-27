@@ -1,41 +1,11 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-contact-details-graph",
+  "buildId": "android-20261127-github-team-mute",
   "items": [
     {
-      "id": "profile-contact-details",
-      "description": "Contact profiles show matching details once with a badge for each source. Most details and supported linked phone contacts can be edited.",
-      "destination": "inbox"
-    },
-    {
-      "id": "contact-website-profile-picture",
-      "description": "A saved website can supply a profile picture through its website icon.",
-      "destination": "inbox"
-    },
-    {
-      "id": "manual-graph-connections",
-      "description": "Connections shows the contact even when they have no links. Relationships you add in Most also appear in the active profile’s Graph.",
-      "destination": "graph"
-    },
-    {
-      "id": "all-local-people-open-directly",
-      "description": "People in local search results open directly, including contacts outside the saved contact list.",
-      "destination": "inbox"
-    },
-    {
-      "id": "compact-multi-send-receipts",
-      "description": "Multi-send shows the highest confirmed receipt and groups network icons by delivery status.",
-      "destination": "inbox"
-    },
-    {
-      "id": "quoted-chat-timeline",
-      "description": "Chats with quoted replies open normally and show their original messages.",
-      "destination": "inbox"
-    },
-    {
-      "id": "mail-and-calendar-participant-pictures",
-      "description": "Email threads and calendar events use pictures of their participants. Threads with several people show a collage.",
-      "destination": "inbox"
+      "id": "github-team-only-mute",
+      "description": "Team-only GitHub activity stays visible and muted until you’re personally involved.",
+      "destination": "accounts"
     }
   ]
 }
