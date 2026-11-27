@@ -21,6 +21,11 @@
       "id": "all-local-people-open-directly",
       "description": "People in local search results open directly, including contacts outside the saved contact list.",
       "destination": "inbox"
+    },
+    {
+      "id": "compact-multi-send-receipts",
+      "description": "Multi-send shows the highest confirmed receipt and groups network icons by delivery status.",
+      "destination": "inbox"
     }
   ]
 }
