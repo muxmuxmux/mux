@@ -822,10 +822,14 @@ Selecting and clearing a row keeps the search controls and results in place.
   requires a separate action in the composer.
 - **Group** takes two or more people, or a copy of an existing group. It deduplicates known
   members across people and copied groups. Unresolved members or distinct joined recipients
-  linked to one contact cannot be silently omitted. With one verified account and roster,
-  **Create group** goes directly from the picker, using a short suggested name. With several
-  choices, **Next** opens **Select network**, with compatible network accounts first and faded
-  unavailable rows with reasons. **Group name** uses the suggested name when the field is blank.
+  linked to one contact cannot be silently omitted. When a visible room has exactly the
+  selected joined members besides the user, **Next** opens **Select network** with the existing
+  room above the new group routes. **Open** checks the saved roster again and opens that room.
+  A room needs an unambiguous provider roster in the current profile to be suggested. The
+  picker keeps separate rooms separate even when their chats are linked. With no existing
+  match and one verified creation route, **Create group** goes directly from the picker.
+  **Group name** uses the short suggested name when blank. The suggestion includes the user’s
+  own verified display name when available in the active profile.
   The field keeps its place across route changes and becomes unavailable when the network sets the name.
 - **Blast** takes multiple recipients or one eligible existing group. A single person, email
   address or phone number uses Conversation. When each recipient has one exact route and all
