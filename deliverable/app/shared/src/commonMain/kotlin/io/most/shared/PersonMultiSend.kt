@@ -288,13 +288,13 @@ internal fun personMultiSendSummary(routes: List<PersonMultiSendRoute>): String 
     }
 }
 
-internal fun personMultiDeliveryRows(routes: List<PersonMultiSendRoute>): List<Pair<DeliveryLabel, List<PersonMultiSendRoute>>> {
+internal fun personMultiDeliveryGroups(routes: List<PersonMultiSendRoute>): List<Pair<DeliveryLabel, List<PersonMultiSendRoute>>> {
     val groups = routes.groupBy(::personMultiRouteLabel)
     val statuses = personMultiAcknowledged + listOf(
         DeliveryLabel.Failed, DeliveryLabel.Unconfirmed, DeliveryLabel.Retrying,
         DeliveryLabel.Sending, DeliveryLabel.Waiting, DeliveryLabel.Stopped,
     )
-    return statuses.flatMap { status -> groups[status].orEmpty().chunked(3).map { status to it } }
+    return statuses.mapNotNull { status -> groups[status]?.let { status to it } }
 }
 
 internal data class PersonMultiMenu(
@@ -556,16 +556,16 @@ private fun PersonMultiDeliveryFooter(
     MessageStatusFooter(fromMe = true) {
         if (expanded) {
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                for ((index, row) in personMultiDeliveryRows(routes).withIndex()) {
-                    val (status, statusRoutes) = row
+                for ((index, group) in personMultiDeliveryGroups(routes).withIndex()) {
+                    val (status, statusRoutes) = group
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val label = Modifier.align(Alignment.CenterVertically).padding(end = 2.dp)
+                        MessageDeliveryText(status.text, status.tone, if (index == 0) label.then(toggle) else label)
                         for (route in statusRoutes) {
                             Box(Modifier.align(Alignment.CenterVertically).size(18.dp), contentAlignment = Alignment.Center) {
                                 MessageSourceIcon(route.network, route.accountLabel, selectRoute(route))
                             }
                         }
-                        val label = Modifier.align(Alignment.CenterVertically).padding(start = 2.dp)
-                        MessageDeliveryText(status.text, status.tone, if (index == 0) label.then(toggle) else label)
                     }
                 }
             }

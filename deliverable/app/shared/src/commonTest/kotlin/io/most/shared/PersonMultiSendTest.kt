@@ -212,16 +212,17 @@ class PersonMultiSendTest {
     }
 
     @Test
-    fun compactDeliveryRowsKeepAtMostThreeExactRoutesAtEachStatus() {
+    fun deliveryGroupsShowEachStatusOnceAndKeepEveryExactRouteInOrder() {
         val sent = PersonMultiSendRoute(1, 4, "signal", signal.accountId, status = "sent", itemStatus = "sent")
         val seen = sent.copy(id = 5, network = "matrix", itemStatus = "read")
         val failed = sent.copy(id = 6, network = "telegram", status = "failed", canRetry = true)
-        val routes = listOf(sent, seen, sent.copy(id = 2, network = "whatsapp"), failed,
+        val delivered = seen.copy(id = 7, itemStatus = "delivered")
+        val routes = listOf(sent, seen, sent.copy(id = 2, network = "whatsapp"), failed, delivered,
             sent.copy(id = 3, network = "sms"), sent.copy(id = 4, network = "email"))
-        val groups = personMultiDeliveryRows(routes)
+        val groups = personMultiDeliveryGroups(routes)
         assertEquals(
-            listOf(DeliveryLabel.Seen to listOf(5L), DeliveryLabel.Sent to listOf(1L, 2L, 3L),
-                DeliveryLabel.Sent to listOf(4L), DeliveryLabel.Failed to listOf(6L)),
+            listOf(DeliveryLabel.Seen to listOf(5L), DeliveryLabel.Delivered to listOf(7L),
+                DeliveryLabel.Sent to listOf(1L, 2L, 3L, 4L), DeliveryLabel.Failed to listOf(6L)),
             groups.map { (status, entries) -> status to entries.map { it.id } },
         )
         assertEquals(failed, groups.last().second.single())

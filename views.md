@@ -1378,9 +1378,10 @@ eligible in-app account such as paired Google Messages.
   network badges overlap its lower trailing edge just like a single-send badge, with the delivery
   label in the same position below. The summary counts routes at the highest acknowledged stage
   and shows failures and unconfirmed sends. Tapping it reveals a tight, right-aligned block
-  directly below the bubble. Each row shows up to three network icons followed by their status,
-  with **Seen**, **Delivered**, and **Sent** in descending order. Tapping a network icon in
-  either state selects its exact account and destination in the current composer. Long-press
+  directly below the bubble. Each status label appears once, before its network icons. The icons
+  wrap when space is tight. The block starts with **Seen**, **Delivered**, and **Sent** in that
+  order when present. Tapping a network icon in either state selects its exact account and
+  destination in the current composer. Long-press
   the bubble for failed-route actions. Tapping the first status label collapses the block.
   Each source chat keeps its own
   message and replies. If a contact split
