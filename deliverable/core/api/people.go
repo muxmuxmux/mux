@@ -559,6 +559,17 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		opts, err := c.groupOptions(p)
 		return opts, ok, err
 
+	case "chat.add_phone_recipient":
+		p, err := parse[struct {
+			Phone     string `json:"phone"`
+			ProfileID string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		person, err := c.addChatPhoneRecipient(p.ProfileID, p.Phone)
+		return person, ok, err
+
 	case "chat.start":
 		p, err := parse[struct {
 			IdentityID int64  `json:"identity_id"`

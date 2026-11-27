@@ -42,22 +42,34 @@ type broadcastChannel struct {
 	Title          string `json:"title"`
 	LastActivityTS int64  `json:"last_activity_ts"`
 	LastSentTS     int64  `json:"last_sent_ts,omitempty"`
+	RouteID        string `json:"route_id,omitempty"`
+	Address        string `json:"address,omitempty"`
+	AccountLabel   string `json:"account_label,omitempty"`
+}
+
+type unavailableBroadcastChannel struct {
+	Network string `json:"network"`
+	Reason  string `json:"reason"`
 }
 
 type broadcastPreviewRecipient struct {
-	ThreadID                string             `json:"thread_id"`
-	Kind                    string             `json:"kind"` // "person" or "group"
-	PersonID                *int64             `json:"person_id,omitempty"`
-	Name                    string             `json:"name"`
-	Avatar                  string             `json:"avatar,omitempty"`
-	Channels                []broadcastChannel `json:"channels"`
-	ConversationID          int64              `json:"conversation_id,omitempty"`
-	PreferredConversationID int64              `json:"preferred_conversation_id,omitempty"`
-	Network                 string             `json:"network,omitempty"`
-	AccountID               string             `json:"account_id,omitempty"`
-	Text                    string             `json:"text"`
-	Eligible                bool               `json:"eligible"`
-	Reason                  string             `json:"reason,omitempty"`
+	ThreadID                string                        `json:"thread_id"`
+	Kind                    string                        `json:"kind"` // "person" or "group"
+	PersonID                *int64                        `json:"person_id,omitempty"`
+	Name                    string                        `json:"name"`
+	Avatar                  string                        `json:"avatar,omitempty"`
+	Channels                []broadcastChannel            `json:"channels"`
+	ConversationID          int64                         `json:"conversation_id,omitempty"`
+	PreferredConversationID int64                         `json:"preferred_conversation_id,omitempty"`
+	RouteID                 string                        `json:"route_id,omitempty"`
+	PreferredRouteID        string                        `json:"preferred_route_id,omitempty"`
+	Address                 string                        `json:"address,omitempty"`
+	UnavailableChannels     []unavailableBroadcastChannel `json:"unavailable_channels,omitempty"`
+	Network                 string                        `json:"network,omitempty"`
+	AccountID               string                        `json:"account_id,omitempty"`
+	Text                    string                        `json:"text"`
+	Eligible                bool                          `json:"eligible"`
+	Reason                  string                        `json:"reason,omitempty"`
 }
 
 type broadcastPreview struct {

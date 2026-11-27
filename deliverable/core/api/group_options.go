@@ -57,7 +57,11 @@ func (c *Core) groupSelectionMembers(p groupSelection) (*groupCreationOptions, e
 	}
 	personIDs, rooms := map[int64]bool{}, map[int64]bool{}
 	for _, person := range p.PersonIDs {
-		if !scope.person(person) {
+		visible, err := c.pickerPersonVisible(c.ctx, p.ProfileID, scope, person)
+		if err != nil {
+			return nil, err
+		}
+		if !visible {
 			opts.UnresolvedMembers++
 			continue
 		}
@@ -291,7 +295,7 @@ func (c *Core) groupPhoneParticipants(members []*people.PersonSummary, profileID
 	phones := make([]string, 0, len(members))
 	seen := make(map[string]bool, len(members))
 	for _, member := range members {
-		routes, err := c.directAddressRoutes(profileID, member.ID, "", "")
+		routes, err := c.pickerAddressRoutes(profileID, member.ID)
 		if err != nil {
 			return nil, 0, err
 		}

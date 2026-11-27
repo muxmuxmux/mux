@@ -959,6 +959,24 @@ CREATE TABLE IF NOT EXISTS most_person_multi_send (
 );
 CREATE INDEX IF NOT EXISTS most_person_multi_send_person_profile ON most_person_multi_send(person_id, profile_id, blast_id);
 `,
+	// v41: address-backed Blast routes and the profile that owns a saved audience.
+	`
+CREATE TABLE IF NOT EXISTS most_blast_group_scope (
+	group_id INTEGER PRIMARY KEY REFERENCES most_blast_group(id) ON DELETE CASCADE,
+	profile_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_blast_route_scope (
+	recipient_id INTEGER PRIMARY KEY REFERENCES most_blast_route(recipient_id) ON DELETE CASCADE,
+	address_route TEXT NOT NULL,
+	profile_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_chat_phone_recipient (
+	profile_id TEXT NOT NULL,
+	phone TEXT NOT NULL,
+	identity_id INTEGER NOT NULL UNIQUE REFERENCES most_identity(id) ON DELETE CASCADE,
+	PRIMARY KEY (profile_id, phone)
+);
+`,
 }
 
 // curatedSchema holds user-curated state (views.md "Drafts", "Archive", "Reminders and snooze",

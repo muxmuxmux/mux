@@ -37,6 +37,8 @@ type BroadcastRecipient struct {
 	FrozenConversationNativeID string `json:"-"`
 	EmailAddress               string `json:"-"`
 	EmailAnchorID              int64  `json:"-"`
+	AddressRoute               string `json:"-"`
+	ProfileID                  string `json:"-"`
 }
 
 // Reviewed reports whether the lane has a frozen route and records provider evidence.
@@ -145,6 +147,12 @@ func (s *Store) createBroadcast(ctx context.Context, body string, recipients []*
 				recipientID, r.FrozenAccountID, r.FrozenConversationNativeID, r.EmailAddress, r.EmailAnchorID); err != nil {
 				return 0, err
 			}
+			if r.AddressRoute != "" || r.ProfileID != "" {
+				if _, err = tx.ExecContext(ctx, `INSERT INTO most_blast_route_scope (recipient_id, address_route, profile_id) VALUES (?, ?, ?)`,
+					recipientID, r.AddressRoute, r.ProfileID); err != nil {
+					return 0, err
+				}
+			}
 		}
 	}
 	return id, tx.Commit()
@@ -152,11 +160,13 @@ func (s *Store) createBroadcast(ctx context.Context, body string, recipients []*
 
 const recipientCols = `r.id, r.blast_id, r.position, r.thread_key, r.person_id, r.conversation_id, r.network, r.name, r.text,
 	r.status, r.error, r.item_native_id, r.attempts, COALESCE(r.sent_ts, 0), COALESCE(it.send_status, ''), COALESCE(it.send_error, ''),
-	COALESCE(bs.group_id, 0), COALESCE(br.account_id, ''), COALESCE(br.conversation_native_id, ''), COALESCE(br.email_address, ''), COALESCE(br.email_anchor_id, 0), cn.blast_id IS NOT NULL, pm.blast_id IS NOT NULL`
+	COALESCE(bs.group_id, 0), COALESCE(br.account_id, ''), COALESCE(br.conversation_native_id, ''), COALESCE(br.email_address, ''), COALESCE(br.email_anchor_id, 0), cn.blast_id IS NOT NULL, pm.blast_id IS NOT NULL,
+	COALESCE(scope.address_route, ''), COALESCE(scope.profile_id, '')`
 
 const recipientFrom = ` FROM most_blast_recipient r LEFT JOIN most_item it ON r.item_native_id <> '' AND it.native_id = r.item_native_id
 	LEFT JOIN most_blast_saved_send bs ON bs.blast_id = r.blast_id
 	LEFT JOIN most_blast_route br ON br.recipient_id = r.id
+	LEFT JOIN most_blast_route_scope scope ON scope.recipient_id = r.id
 	LEFT JOIN most_calendar_notice cn ON cn.blast_id = r.blast_id
 	LEFT JOIN most_person_multi_send pm ON pm.blast_id = r.blast_id `
 
@@ -165,7 +175,7 @@ func scanRecipient(row interface{ Scan(...any) error }) (*BroadcastRecipient, er
 	var person sql.NullInt64
 	err := row.Scan(&r.ID, &r.BroadcastID, &r.Position, &r.ThreadKey, &person, &r.ConversationID, &r.Network, &r.Name, &r.Text,
 		&r.Status, &r.Error, &r.ItemNativeID, &r.Attempts, &r.SentTS, &r.ItemStatus, &r.ItemError,
-		&r.BlastGroupID, &r.FrozenAccountID, &r.FrozenConversationNativeID, &r.EmailAddress, &r.EmailAnchorID, &r.CalendarNotice, &r.PersonMultiSend)
+		&r.BlastGroupID, &r.FrozenAccountID, &r.FrozenConversationNativeID, &r.EmailAddress, &r.EmailAnchorID, &r.CalendarNotice, &r.PersonMultiSend, &r.AddressRoute, &r.ProfileID)
 	if person.Valid {
 		r.PersonID = &person.Int64
 	}
