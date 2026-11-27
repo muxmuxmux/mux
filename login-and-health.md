@@ -308,10 +308,10 @@ Each account has a settings screen with:
   bridges it (see [chat-networks.md](chat-networks.md#discord-p1)). All are off until the user turns
   one on. A change takes effect when the account next connects; after any change the section offers
   **Reconnect now** once. While the account is not connected the section says so instead of a list.
-- **Team mentions** (GitHub accounts only): one block per organisation the user is in, with
-  **Ignore team-only mentions** and, when GitHub lists the user's teams, a checkbox per team, plus
-  **Refresh teams** (see [github.md](github.md#team-mentions)). Ignored team mentions arrive
-  silently. A change applies at once.
+- **Team activity** (GitHub accounts only): one block per organisation the user is in, with
+  **Mute team-only activity** and, when GitHub lists the user's teams, a checkbox per team, plus
+  **Refresh teams**. Muted threads stay in the Inbox and arrive silently. A change applies at once.
+  [GitHub team activity](github.md#team-activity)
 - **People from GitHub** (GitHub accounts only): the people pass's status, **Sync people** (Daily,
   Weekly, Monthly or Manual) with **Sync now**, **Include org members who never contributed with
   you**, and one switch per organization, on by default, each with **Forget** (see

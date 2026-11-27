@@ -22,9 +22,9 @@ class GitHubTeamsTest {
     @Test
     fun summarySaysWhatNotifies() {
         val teams = listOf(GitHubTeamChoice("example-team", "Example team", ignored = true), GitHubTeamChoice("platform", "Platform"))
-        assertEquals("Mentions of Example team arrive silently", teamMentionSummary(GitHubTeamOrg("example-org", teams = teams)))
-        assertEquals("Mentions of your teams notify", teamMentionSummary(GitHubTeamOrg("example-org", teams = teams.map { it.copy(ignored = false) })))
-        assertEquals(true, teamMentionSummary(GitHubTeamOrg("example-org", all = true, teams = teams)).startsWith("Mentions of your teams arrive silently"))
+        assertEquals("Team-only activity for Example team is muted.", teamMentionSummary(GitHubTeamOrg("example-org", teams = teams)))
+        assertEquals("Team activity can notify.", teamMentionSummary(GitHubTeamOrg("example-org", teams = teams.map { it.copy(ignored = false) })))
+        assertEquals(true, teamMentionSummary(GitHubTeamOrg("example-org", all = true, teams = teams)).startsWith("Team-only mentions and verified team review requests are muted."))
     }
 
     @Test

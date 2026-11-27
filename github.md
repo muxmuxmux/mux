@@ -332,7 +332,7 @@ watched.
 4. **Organizations** (needs `read:org`): `GET /user/orgs`; for each organization that is on, its
    members, `GET /orgs/{org}/members` (100 per page, at most 10 pages: an organization of more than
    1,000 members is not listed, and gives only repository and team links); the user's teams
-   (`GET /user/teams`, as for [team mentions](#team-mentions)) and each team's members
+   (`GET /user/teams`, as for [team activity](#team-activity)) and each team's members
    (`GET /orgs/{org}/teams/{slug}/members`, one page: a team of more than 100 is not read).
 5. **Profiles** of every login found, 50 per GraphQL query (`user(login:)` aliases), at most once
    a week each: name, public email, avatar URL, company, location, website, bio, Twitter username,

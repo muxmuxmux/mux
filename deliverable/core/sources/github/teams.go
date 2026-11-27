@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"sort"
@@ -256,60 +257,161 @@ func mentionedTeams(body, org string) []string {
 	return out
 }
 
-// quietTeamMention reports whether a thread whose notification reason is team_mention is quiet
-// under the user's rules: the repository's owner has a rule, the user neither wrote in the thread
-// nor is @-mentioned in it, and every one of the user's teams mentioned in it is ignored. With a
-// per-team rule and no mention of an ignored team found, the thread notifies.
-func (a *Account) quietTeamMention(ctx context.Context, convID int64, r store.GitHubThreadRef) (bool, error) {
-	org := lower(r.Owner)
-	rules, err := a.teamRules(ctx)
+// readTeamEvidence records direct involvement and named teams from the saved thread.
+func readTeamEvidence(ctx context.Context, st *store.Store, convID int64, login, org string, ts *ThreadState) error {
+	items, err := st.ConversationItems(ctx, convID)
 	if err != nil {
-		return false, err
+		return err
 	}
-	rule, ok := rules[org]
-	if !ok || rule.empty() {
-		return false, nil
-	}
-	items, err := a.opts.Store.ConversationItems(ctx, convID)
-	if err != nil {
-		return false, err
-	}
-	var mentioned []string
+	seen := map[string]bool{}
+	ts.MentionedTeams = nil
 	for _, it := range items {
 		if it.FromMe {
-			return false, nil
+			ts.DirectInvolvement = true
 		}
-		p, err := DecodePayload(it.Payload)
-		if err != nil {
-			continue
-		}
-		if lower(p.Author) == a.opts.Login || mentionsLogin(p.Body, a.opts.Login) {
-			return false, nil
-		}
-		mentioned = append(mentioned, mentionedTeams(p.Body, org)...)
-	}
-	if rule.All {
-		return true, nil
-	}
-	// Only the user's own teams count when they are known.
-	var mine map[string]bool
-	if in, err := a.teams(ctx, false); err == nil && len(in.Teams) > 0 {
-		mine = map[string]bool{}
-		for _, t := range in.Teams {
-			if t.Org == org {
-				mine[t.Slug] = true
+		if p, err := DecodePayload(it.Payload); err == nil {
+			if lower(p.Author) == login || mentionsLogin(p.Body, login) {
+				ts.DirectInvolvement = true
+			}
+			for _, slug := range mentionedTeams(p.Body, org) {
+				if !seen[slug] {
+					seen[slug] = true
+					ts.MentionedTeams = append(ts.MentionedTeams, slug)
+				}
 			}
 		}
 	}
+	ts.TeamEvidenceRead = true
+	return nil
+}
+
+func teamReason(reason string) bool {
+	return reason == "team_mention" || reason == "review_requested"
+}
+
+func directThreadReason(reason string) bool {
+	switch reason {
+	case "mention", "assign", "author", "comment":
+		return true
+	}
+	return false
+}
+
+func quietTeamThread(ts *ThreadState, org string, rule TeamRule, membership teamsState) bool {
+	if rule.empty() || ts.DirectInvolvement {
+		return false
+	}
+	if ts.Reason == "team_mention" && rule.All {
+		return true
+	}
+	mine := map[string]bool{}
+	for _, team := range membership.Teams {
+		if team.Org == org {
+			mine[team.Slug] = true
+		}
+	}
+	var named []string
+	switch ts.Reason {
+	case "team_mention":
+		named = ts.MentionedTeams
+	case "review_requested":
+		if !ts.ReviewUsersKnown || ts.Synced == "" || ts.Synced != ts.UpdatedAt || membership.Error != "" || len(mine) == 0 {
+			return false
+		}
+		named = ts.RequestedTeams
+	default:
+		return false
+	}
 	found := false
-	for _, slug := range mentioned {
-		if mine != nil && !mine[slug] {
+	for _, slug := range named {
+		if len(mine) > 0 && !mine[slug] {
 			continue
 		}
 		if !rule.ignores(slug) {
-			return false, nil
+			return false
 		}
 		found = true
 	}
-	return found, nil
+	return found
+}
+
+type teamPolicy struct {
+	rules   map[string]TeamRule
+	members teamsState
+}
+
+func loadTeamPolicy(ctx context.Context, st *store.Store, accountID string) (teamPolicy, error) {
+	var policy teamPolicy
+	if _, err := st.SourceStateJSON(ctx, accountID, teamRulesKey, &policy.rules); err != nil {
+		return policy, err
+	}
+	if len(policy.rules) > 0 {
+		if _, err := st.SourceStateJSON(ctx, accountID, teamsKey, &policy.members); err != nil {
+			return policy, err
+		}
+	}
+	return policy, nil
+}
+
+// TeamMutedConversations is an effective Inbox mute, kept separate from explicit chat settings.
+// It reads saved GitHub facts and rules without refreshing the provider.
+func TeamMutedConversations(ctx context.Context, st *store.Store, account *store.Account) (map[int64]bool, error) {
+	out := map[int64]bool{}
+	if account.Network != Network || lower(account.LoginID) == "" {
+		return out, nil
+	}
+	policy, err := loadTeamPolicy(ctx, st, account.ID)
+	if err != nil || len(policy.rules) == 0 {
+		return out, err
+	}
+	rows, err := st.DB.QueryContext(ctx, `
+        SELECT c.id, c.native_id, ss.value,
+            EXISTS (SELECT 1 FROM most_item i WHERE i.conversation_id = c.id AND i.from_me = 1)
+        FROM most_source_state ss
+        JOIN most_conversation c ON c.account_id = ss.account_id
+            AND c.native_id = lower(ss.account_id) || '/' || substr(ss.key, 11)
+        WHERE ss.account_id = ? AND ss.key GLOB 'gh/thread/*'
+            AND CASE WHEN json_valid(ss.value) THEN json_extract(ss.value, '$.reason') IN ('team_mention','review_requested') ELSE 0 END`, account.ID)
+	if err != nil {
+		return out, err
+	}
+	type candidate struct {
+		id  int64
+		org string
+		ts  ThreadState
+	}
+	var candidates []candidate
+	for rows.Next() {
+		var row candidate
+		var nativeID, raw string
+		var replied bool
+		if err = rows.Scan(&row.id, &nativeID, &raw, &replied); err != nil {
+			rows.Close()
+			return out, err
+		}
+		ref, ok := store.ParseGitHubNativeID(nativeID)
+		if !ok || replied || ref.AccountID != account.ID || policy.rules[ref.Owner].empty() {
+			continue
+		}
+		row.org = ref.Owner
+		if json.Unmarshal([]byte(raw), &row.ts) == nil {
+			candidates = append(candidates, row)
+		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return out, err
+	}
+	for _, row := range candidates {
+		// Threads fetched by an older build still have their local authors and mention text.
+		if !row.ts.TeamEvidenceRead && !row.ts.DirectInvolvement {
+			if err := readTeamEvidence(ctx, st, row.id, lower(account.LoginID), row.org, &row.ts); err != nil {
+				return nil, err
+			}
+		}
+		if quietTeamThread(&row.ts, row.org, policy.rules[row.org], policy.members) {
+			out[row.id] = true
+		}
+	}
+	return out, nil
 }

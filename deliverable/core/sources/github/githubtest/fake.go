@@ -54,6 +54,9 @@ type Thread struct {
 	Comments       []*Comment
 	Reviews        []*Review
 	ReviewComments []*Comment
+	Assignees      []string
+	Reviewers      []string // nil omits the individual request evidence
+	RequestedTeams []string
 
 	// Notification.
 	NotificationID string
@@ -469,12 +472,34 @@ func (s *Server) serveRepo(w http.ResponseWriter, r *http.Request, repo, rest st
 			return
 		}
 		if parts[0] == "pulls" {
-			etag(w, r, map[string]any{"state": t.State, "draft": t.Draft, "merged": t.Merged, "head": map[string]any{"sha": t.HeadSHA}})
+			pull := map[string]any{"state": t.State, "draft": t.Draft, "merged": t.Merged, "head": map[string]any{"sha": t.HeadSHA}}
+			if t.Reviewers != nil {
+				reviewers := []map[string]any{}
+				for _, login := range t.Reviewers {
+					reviewers = append(reviewers, user(login))
+				}
+				pull["requested_reviewers"] = reviewers
+			}
+			if t.RequestedTeams != nil {
+				teams := []map[string]any{}
+				for _, slug := range t.RequestedTeams {
+					teams = append(teams, map[string]any{"slug": slug})
+				}
+				pull["requested_teams"] = teams
+			}
+			etag(w, r, pull)
 			return
 		}
 		issue := map[string]any{"id": int64(n) * 7, "node_id": fmt.Sprintf("I_%d", n), "number": n, "title": t.Title, "state": t.State, "body": t.Body,
 			"user": user(t.User), "html_url": fmt.Sprintf("https://github.com/%s/issues/%d", repo, n), "created_at": ts(t.Created),
 			"updated_at": ts(t.Created), "reactions": reactions(nil)}
+		if t.Assignees != nil {
+			assignees := []map[string]any{}
+			for _, login := range t.Assignees {
+				assignees = append(assignees, user(login))
+			}
+			issue["assignees"] = assignees
+		}
 		if t.Type == "PullRequest" {
 			merged := ""
 			if t.Merged {

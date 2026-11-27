@@ -38,7 +38,7 @@ func (f *fixture) thread(repo string, n int, reason, author string) *githubtest.
 func (f *fixture) issueConv(t *testing.T, th *githubtest.Thread) *store.Conversation {
 	t.Helper()
 	owner, name, _ := strings.Cut(th.Repo, "/")
-	return f.conv(t, store.GitHubThreadRef{AccountID: f.acc.ID(), Owner: owner, Repo: name, Type: "issue", Number: th.Number})
+	return f.conv(t, store.GitHubThreadRef{AccountID: f.acc.ID(), Owner: owner, Repo: name, Type: threadType(th.Type), Number: th.Number})
 }
 
 // alerts counts the notifications of a thread's items.
@@ -211,5 +211,106 @@ func TestMentionMatching(t *testing.T) {
 	got := mentionedTeams("@Example-Org/Example-Team, @other-org/devs and @example-org/platform.", "example-org")
 	if len(got) != 2 || got[0] != "example-team" || got[1] != "platform" {
 		t.Errorf("mentionedTeams = %v", got)
+	}
+}
+
+func TestTeamOnlyPullRequestsStayVisibleAndPersonalInvolvementSticks(t *testing.T) {
+	ctx := context.Background()
+	f := teamFixture(t)
+	pull := func(n int, reviewers, teams, assignees []string) *githubtest.Thread {
+		past := f.now.Add(-2 * time.Hour)
+		return f.gh.Add(&githubtest.Thread{Repo: "example-org/api", Number: n, Type: "PullRequest", Title: "Fixture pull",
+			User: "bob", Body: "Opening", Created: past, Updated: past, Unread: true, Reason: "review_requested",
+			Reviewers: reviewers, RequestedTeams: teams, Assignees: assignees})
+	}
+	team := []string{"example-team"}
+	quiet := pull(1, []string{}, team, nil)
+	direct := pull(2, []string{"alice"}, team, nil)
+	unknown := pull(3, nil, team, nil)
+	assigned := pull(4, []string{}, team, []string{"alice"})
+	otherTeam := pull(5, []string{}, []string{"platform"}, nil)
+	if _, err := f.acc.TeamMentions(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.acc.SetTeamMention(ctx, "example-org", "example-team", true); err != nil {
+		t.Fatal(err)
+	}
+	f.poll(t)
+	f.now = f.now.Add(2 * time.Minute)
+	for _, pr := range []*githubtest.Thread{quiet, direct, unknown, assigned, otherTeam} {
+		f.gh.AddComment(pr, "bob", "Review notes", f.now.Add(-time.Minute))
+	}
+	f.poll(t)
+	if got := f.alerts(t, quiet); got != 0 {
+		t.Fatalf("verified team request alerted %d times", got)
+	}
+	for _, pr := range []*githubtest.Thread{direct, unknown, assigned, otherTeam} {
+		if got := f.alerts(t, pr); got != 1 {
+			t.Fatalf("personal, unknown or unmuted request %d alerted %d times", pr.Number, got)
+		}
+	}
+	account, err := f.s.GetAccount(ctx, f.acc.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	quietID := f.issueConv(t, quiet).ID
+	checkHub := func(expectQuiet bool) {
+		t.Helper()
+		mutes, err := TeamMutedConversations(ctx, f.s, account)
+		if err != nil || mutes[quietID] != expectQuiet || (expectQuiet && len(mutes) != 1) {
+			t.Fatalf("computed team mutes: %+v, %v", mutes, err)
+		}
+		rows, err := f.s.ListThreads(ctx, store.HubFilter{MutedConvs: mutes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			if row.ConversationID == quietID {
+				if row.UnreadCount != 1 || row.Muted != expectQuiet {
+					t.Fatalf("muted thread changed unread or visibility: %+v", row)
+				}
+				return
+			}
+		}
+		t.Fatal("team rule hid a thread")
+	}
+	checkHub(true)
+	conv := f.issueConv(t, quiet)
+	if conv.Muted {
+		t.Fatal("automatic team mute changed the stored manual mute")
+	}
+	if err := f.acc.SetTeamMention(ctx, "example-org", "example-team", false); err != nil {
+		t.Fatal(err)
+	}
+	checkHub(false)
+	if err := f.acc.SetTeamMention(ctx, "example-org", "example-team", true); err != nil {
+		t.Fatal(err)
+	}
+	checkHub(true)
+	stale, ref, err := f.acc.Thread(ctx, conv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.now = f.now.Add(2 * time.Minute)
+	f.gh.AddComment(quiet, "carol", "@alice please review", f.now.Add(-time.Minute))
+	f.poll(t)
+	checkHub(false)
+	if err := f.acc.saveThread(ctx, ref, stale); err != nil || !stale.DirectInvolvement {
+		t.Fatalf("an older writer overwrote direct involvement: %+v, %v", stale, err)
+	}
+	checkHub(false)
+	f.now = f.now.Add(2 * time.Minute)
+	f.gh.AddComment(quiet, "bob", "New team review", f.now.Add(-time.Minute))
+	f.poll(t)
+	checkHub(false)
+	if got := f.alerts(t, quiet); got != 2 {
+		t.Fatalf("verified personal involvement was not sticky: %d alerts", got)
+	}
+	if err = f.s.SetConversationMuted(ctx, quietID, true); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := f.s.ListThreads(ctx, store.HubFilter{MutedOnly: true})
+	if err != nil || len(rows) != 1 || rows[0].ConversationID != quietID {
+		t.Fatalf("manual mute did not apply independently: %+v, %v", rows, err)
 	}
 }

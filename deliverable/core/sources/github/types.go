@@ -69,6 +69,8 @@ type ghIssue struct {
 	StateReason string    `json:"state_reason"`
 	Body        string    `json:"body"`
 	User        ghUser    `json:"user"`
+	Assignee    *ghUser   `json:"assignee"`
+	Assignees   []ghUser  `json:"assignees"`
 	HTMLURL     string    `json:"html_url"`
 	CreatedAt   string    `json:"created_at"`
 	UpdatedAt   string    `json:"updated_at"`
@@ -79,10 +81,12 @@ type ghIssue struct {
 }
 
 type ghPull struct {
-	State  string `json:"state"`
-	Draft  bool   `json:"draft"`
-	Merged bool   `json:"merged"`
-	Head   struct {
+	RequestedReviewers []ghUser  `json:"requested_reviewers"`
+	RequestedTeams     []apiTeam `json:"requested_teams"`
+	State              string    `json:"state"`
+	Draft              bool      `json:"draft"`
+	Merged             bool      `json:"merged"`
+	Head               struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
 }
@@ -179,19 +183,24 @@ type ThreadState struct {
 	Unread         bool   `json:"unread"`
 	UpdatedAt      string `json:"updated_at"`
 	// Synced is the notification's updated_at the thread was last fetched for.
-	Synced      string            `json:"synced"`
-	Title       string            `json:"title"`
-	URL         string            `json:"html_url"`
-	NodeID      string            `json:"node_id,omitempty"`
-	State       string            `json:"state"` // open, closed, merged, draft
-	CI          string            `json:"ci,omitempty"`
-	HeadSHA     string            `json:"head_sha,omitempty"`
-	CIChecked   int64             `json:"ci_checked,omitempty"`
-	CINone      bool              `json:"ci_none,omitempty"`
-	ETags       map[string]string `json:"etags,omitempty"`
-	Since       string            `json:"since,omitempty"`        // issue comments cursor
-	ReviewSince string            `json:"review_since,omitempty"` // review comments cursor
-	Done        bool              `json:"done,omitempty"`
+	Synced            string            `json:"synced"`
+	Title             string            `json:"title"`
+	URL               string            `json:"html_url"`
+	NodeID            string            `json:"node_id,omitempty"`
+	State             string            `json:"state"` // open, closed, merged, draft
+	CI                string            `json:"ci,omitempty"`
+	HeadSHA           string            `json:"head_sha,omitempty"`
+	CIChecked         int64             `json:"ci_checked,omitempty"`
+	CINone            bool              `json:"ci_none,omitempty"`
+	ETags             map[string]string `json:"etags,omitempty"`
+	Since             string            `json:"since,omitempty"`        // issue comments cursor
+	ReviewSince       string            `json:"review_since,omitempty"` // review comments cursor
+	Done              bool              `json:"done,omitempty"`
+	DirectInvolvement bool              `json:"direct_involvement,omitempty"`
+	TeamEvidenceRead  bool              `json:"team_evidence_read,omitempty"`
+	MentionedTeams    []string          `json:"mentioned_teams,omitempty"`
+	ReviewUsersKnown  bool              `json:"review_users_known,omitempty"`
+	RequestedTeams    []string          `json:"requested_teams,omitempty"`
 }
 
 // ReasonLabel is GitHub's notification reason as a small label (github.md "Sync").

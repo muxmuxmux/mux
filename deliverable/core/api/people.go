@@ -8,6 +8,7 @@ import (
 
 	"most/core/logos"
 	"most/core/people"
+	"most/core/sources/github"
 	"most/core/store"
 )
 
@@ -241,9 +242,20 @@ func (c *Core) fillHubMutes(f *store.HubFilter) error {
 		return err
 	}
 	f.MutedAccounts = map[string]bool{}
+	f.MutedConvs, f.MutedPersons = map[int64]bool{}, map[int64]bool{}
 	for _, a := range accounts {
 		if accountPrefsIn(ctx, st, a.ID).Muted {
 			f.MutedAccounts[a.ID] = true
+		}
+		if a.Network == github.Network {
+			muted, err := github.TeamMutedConversations(ctx, st, a)
+			if err != nil {
+				c.log.Warn().Err(err).Msg("Could not read GitHub team mutes")
+				continue
+			}
+			for id := range muted {
+				f.MutedConvs[id] = true
+			}
 		}
 	}
 	profiles, err := st.ListProfiles(ctx)
@@ -260,9 +272,6 @@ func (c *Core) fillHubMutes(f *store.HubFilter) error {
 		convs, persons, err := st.ProfileScope(ctx, p.ID)
 		if err != nil {
 			return err
-		}
-		if f.MutedConvs == nil {
-			f.MutedConvs, f.MutedPersons = map[int64]bool{}, map[int64]bool{}
 		}
 		for id := range convs {
 			f.MutedConvs[id] = true

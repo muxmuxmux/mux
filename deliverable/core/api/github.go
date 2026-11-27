@@ -524,6 +524,7 @@ func (c *Core) handleGitHub(method string, params json.RawMessage) (any, bool, e
 			if err = acc.SetTeamMention(c.ctx, p.Org, p.Team, p.Ignored); err != nil {
 				return nil, true, err
 			}
+			c.publishHubChanged()
 		}
 		tm, err := acc.TeamMentions(c.ctx, p.Refresh)
 		return tm, true, err

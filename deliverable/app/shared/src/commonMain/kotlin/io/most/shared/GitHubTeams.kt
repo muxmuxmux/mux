@@ -26,8 +26,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-// GitHub team mentions (github.md "Team mentions"): per organisation, notifications whose only
-// reason is that one of the user's teams was @-mentioned can be ignored. They still arrive, silently.
+// GitHub team activity (github.md): verified team-only threads stay visible and can be muted.
 
 /** One of the user's teams in an organisation, and whether its team-only mentions are ignored. */
 @Serializable
@@ -53,15 +52,15 @@ suspend fun Api.setGitHubTeamMention(accountId: String, org: String, team: Strin
 fun teamMentionSummary(o: GitHubTeamOrg): String {
     val ignored = o.teams.filter { it.ignored }.map { it.name.ifBlank { it.slug } }
     return when {
-        o.all -> "Mentions of your teams arrive silently. Direct mentions, reviews and your threads still notify."
-        ignored.isNotEmpty() -> "Mentions of ${ignored.joinToString(", ")} arrive silently"
-        else -> "Mentions of your teams notify"
+        o.all -> "Team-only mentions and verified team review requests are muted."
+        ignored.isNotEmpty() -> "Team-only activity for ${ignored.joinToString(", ")} is muted."
+        else -> "Team activity can notify."
     }
 }
 
 /**
  * A GitHub account's Team mentions section (login-and-health.md "Account settings"): one block per
- * organisation with **Ignore team-only mentions** and, when GitHub lists them, a checkbox per team.
+ * organisation with **Mute team-only activity** and, when GitHub lists them, a checkbox per team.
  */
 @Composable
 fun GitHubTeamMentionsSection(api: Api, accountId: String) {
@@ -90,7 +89,7 @@ fun GitHubTeamMentionsSection(api: Api, accountId: String) {
     }
     LaunchedEffect(api, accountId) { load(false) }
     Column(Modifier.fillMaxWidth()) {
-        Text("Silence notifications that come only from a team you are in being @-mentioned. The threads still arrive.",
+        Text("Muted team threads stay in Inbox. If you are mentioned, assigned, asked to review, or take part, the team mute lifts.",
             style = MaterialTheme.typography.bodySmall)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         val s = state
@@ -115,7 +114,7 @@ fun GitHubTeamMentionsSection(api: Api, accountId: String) {
                 // While the organisation's switch is on, every team is ignored.
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = o.all || t.ignored, enabled = !o.all, onCheckedChange = { on -> set(o.org, t.slug, on) })
-                    Text("Ignore @${o.org}/${t.slug}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text("Mute @${o.org}/${t.slug}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 }
             }
         }

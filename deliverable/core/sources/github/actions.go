@@ -143,6 +143,10 @@ func (a *Account) Reply(ctx context.Context, conv *store.Conversation, text stri
 		if err = a.storeItem(ctx, conv.ID, r, "comment/"+c.ID, me, c.CreatedAt, p, false, map[string]bool{}); err != nil {
 			return nil, err
 		}
+		ts.DirectInvolvement = true
+		if err = a.saveThread(ctx, r, ts); err != nil {
+			a.log.Warn().Err(err).Msg("Could not save GitHub participation evidence")
+		}
 		return a.opts.Store.ItemByNativeID(ctx, a.itemNativeID(r, "comment/"+c.ID))
 	}
 	resp, err := a.client.Do(ctx, Request{Method: http.MethodPost, Path: repoPath(r) + "/issues/" + strconv.Itoa(r.Number) + "/comments",
@@ -164,6 +168,7 @@ func (a *Account) Reply(ctx context.Context, conv *store.Conversation, text stri
 	}
 	// The comment is the newest: later syncs need not fetch it again.
 	ts.Since = maxTime(ts.Since, cm.UpdatedAt)
+	ts.DirectInvolvement = true
 	if err = a.saveThread(ctx, r, ts); err != nil {
 		return nil, err
 	}

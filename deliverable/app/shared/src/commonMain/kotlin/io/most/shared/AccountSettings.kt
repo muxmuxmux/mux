@@ -255,8 +255,8 @@ fun AccountSettingsScreen(
             }
 
             if (acc.network == "github") {
-                // Per organisation, team-only mentions that arrive silently (github.md "Team mentions").
-                Section("Team mentions")
+                // Per-organisation mute for verifiable GitHub team activity.
+                Section("Team activity")
                 GitHubTeamMentionsSection(api, acc.id)
                 // Co-contributors, reviewers and teammates (github.md "People settings").
                 Section("People from GitHub")

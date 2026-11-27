@@ -82,8 +82,6 @@ type Account struct {
 	lowLogged bool
 	backoff   bool
 	fetched   int // threads fetched in the running poll
-	// reason is the notification reason of the thread being fetched (github.md "Team mentions").
-	reason string
 
 	// synced, when set, is called after each poll (tests).
 	synced func(error)
@@ -379,7 +377,20 @@ func (a *Account) loadThread(ctx context.Context, r store.GitHubThreadRef) (*Thr
 }
 
 func (a *Account) saveThread(ctx context.Context, r store.GitHubThreadRef, st *ThreadState) error {
-	return a.opts.Store.SetSourceStateJSON(ctx, a.opts.AccountID, threadKey(r), st)
+	raw, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	// A background poll and a native chat action can each hold an earlier copy of this row.
+	// Once direct involvement has been verified, saving either copy preserves it.
+	return a.opts.Store.DB.QueryRowContext(ctx, `
+		INSERT INTO most_source_state (account_id, key, value) VALUES (?, ?, ?)
+		ON CONFLICT(account_id, key) DO UPDATE SET value =
+			CASE WHEN CASE WHEN json_valid(most_source_state.value)
+				THEN json_extract(most_source_state.value, '$.direct_involvement') ELSE 0 END = 1
+			THEN json_set(excluded.value, '$.direct_involvement', json('true')) ELSE excluded.value END
+		RETURNING COALESCE(json_extract(value, '$.direct_involvement'), 0)`,
+		a.opts.AccountID, threadKey(r), string(raw)).Scan(&st.DirectInvolvement)
 }
 
 // Thread returns a conversation's thread state, or nil when it is not this account's.
@@ -576,32 +587,52 @@ func (a *Account) applyNotification(ctx context.Context, n *ghNotification, ref 
 		return err
 	}
 	ts.NotificationID, ts.Reason, ts.Unread, ts.UpdatedAt, ts.Done = n.ID, n.Reason, n.Unread, n.UpdatedAt, false
+	ts.DirectInvolvement = ts.DirectInvolvement || directThreadReason(n.Reason)
 	if ts.Title == "" {
 		ts.Title = n.Subject.Title
 	}
 	if ts.Synced != n.UpdatedAt && !a.client.Low() {
 		notify := initialized && n.Unread
-		a.reason = n.Reason
+		var pending []deferredGitHubItem
+		fetchCtx := ctx
+		if teamReason(n.Reason) {
+			fetchCtx = context.WithValue(ctx, githubDeferredItemsKey{}, &pending)
+		}
 		switch ref.Type {
 		case "discussion":
-			err = a.fetchDiscussion(ctx, convID, ref, ts, notify, users)
+			err = a.fetchDiscussion(fetchCtx, convID, ref, ts, notify, users)
 		default:
-			err = a.fetchIssue(ctx, convID, ref, ts, notify, users)
+			err = a.fetchIssue(fetchCtx, convID, ref, ts, notify, users)
 		}
-		a.reason = ""
 		var apiErr *APIError
 		if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 {
 			// Gone, or not readable with this token (a deleted repository, an organisation behind
 			// single sign-on): not retried until the thread changes again.
 			a.log.Warn().Int("status", apiErr.Status).Str("thread", ref.NativeID()).Msg("GitHub thread not readable; skipped")
+			ts.ReviewUsersKnown = false
 			err = nil
 		}
+		if err == nil {
+			ts.Synced = n.UpdatedAt
+			a.fetched++
+		}
+		evidenceRead := teamReason(n.Reason) && readTeamEvidence(ctx, st, convID, a.opts.Login, ref.Owner, ts) == nil
+		saveErr := a.saveThread(ctx, ref, ts)
+		var quiet bool
+		if evidenceRead && saveErr == nil && !ts.DirectInvolvement {
+			policy, policyErr := loadTeamPolicy(ctx, st, a.opts.AccountID)
+			quiet = policyErr == nil && quietTeamThread(ts, ref.Owner, policy.rules[ref.Owner], policy.members)
+		}
+		for _, item := range pending {
+			a.opts.Sink.ItemAdded(ctx, item.item, item.alert && !quiet)
+		}
 		if err != nil {
-			_ = a.saveThread(ctx, ref, ts)
 			return err
 		}
-		ts.Synced = n.UpdatedAt
-		a.fetched++
+		if saveErr != nil {
+			return saveErr
+		}
+		return a.finishConversation(ctx, convID, ref, ts)
 	}
 	if err = a.saveThread(ctx, ref, ts); err != nil {
 		return err
@@ -697,6 +728,12 @@ func (a *Account) fetchIssue(ctx context.Context, convID int64, r store.GitHubTh
 	if !resp.NotModified {
 		ts.ETags["issue"] = resp.ETag
 		ts.Title, ts.URL, ts.NodeID = issue.Title, issue.HTMLURL, issue.NodeID
+		if lower(issue.User.Login) == a.opts.Login || (issue.Assignee != nil && lower(issue.Assignee.Login) == a.opts.Login) {
+			ts.DirectInvolvement = true
+		}
+		for _, who := range issue.Assignees {
+			ts.DirectInvolvement = ts.DirectInvolvement || lower(who.Login) == a.opts.Login
+		}
 		ts.State = issue.State
 		if issue.PullRequest != nil && issue.PullRequest.MergedAt != "" {
 			ts.State = "merged"
@@ -743,6 +780,19 @@ func (a *Account) fetchPull(ctx context.Context, convID int64, r store.GitHubThr
 	}
 	if !resp.NotModified {
 		ts.ETags["pull"] = resp.ETag
+		ts.ReviewUsersKnown = pr.RequestedReviewers != nil
+		ts.RequestedTeams = nil
+		for _, who := range pr.RequestedReviewers {
+			login := lower(who.Login)
+			ts.ReviewUsersKnown = ts.ReviewUsersKnown && login != ""
+			ts.DirectInvolvement = ts.DirectInvolvement || login == a.opts.Login
+		}
+		for _, team := range pr.RequestedTeams {
+			org, slug := lower(team.Organization.Login), lower(team.Slug)
+			if slug != "" && (org == "" || org == r.Owner) {
+				ts.RequestedTeams = append(ts.RequestedTeams, slug)
+			}
+		}
 		switch {
 		case pr.Merged:
 			ts.State = "merged"
@@ -866,6 +916,13 @@ func (a *Account) itemNativeID(r store.GitHubThreadRef, suffix string) string {
 	return a.opts.AccountID + "/" + strings.ToLower(r.Owner+"/"+r.Repo) + "/" + r.Type + "/" + strconv.Itoa(r.Number) + "/" + suffix
 }
 
+type githubDeferredItemsKey struct{}
+
+type deferredGitHubItem struct {
+	item  *store.Item
+	alert bool
+}
+
 // storeItem inserts or updates one github item.
 func (a *Account) storeItem(ctx context.Context, convID int64, r store.GitHubThreadRef, suffix string, author ghUser, created string,
 	p *Payload, notify bool, users map[string]bool) error {
@@ -931,17 +988,11 @@ func (a *Account) storeItem(ctx context.Context, convID int64, r store.GitHubThr
 		// Only recent activity notifies, never history fetched for an older thread.
 		recent := a.opts.Now().Sub(ts) < time.Hour
 		alert := notify && !fromMe && recent
-		if alert && a.reason == "team_mention" {
-			// A team-only mention the user ignores for this organisation arrives silently.
-			quiet, err := a.quietTeamMention(ctx, convID, r)
-			if err != nil {
-				a.log.Warn().Err(err).Str("thread", r.NativeID()).Msg("GitHub team mention rule not read")
-			} else if quiet {
-				alert = false
-				a.log.Debug().Str("thread", r.NativeID()).Msg("GitHub team-only mention ignored; not notifying")
-			}
+		if pending, ok := ctx.Value(githubDeferredItemsKey{}).(*[]deferredGitHubItem); ok {
+			*pending = append(*pending, deferredGitHubItem{item: it, alert: alert})
+		} else {
+			a.opts.Sink.ItemAdded(ctx, it, alert)
 		}
-		a.opts.Sink.ItemAdded(ctx, it, alert)
 	}
 	return nil
 }
