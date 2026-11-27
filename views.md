@@ -2752,8 +2752,15 @@ is about merging, not finding:
   under a header that says how many ("3 suggested merges"). The cards fill the page; there is no
   directory list or search field under them.
 - Cards only hold people the user knows (see [people.md](people.md#suggestions)). Searching in
-  Search everyone, or opening a search result, never makes a suggestion. A group card only pairs
-  groups whose member lists are complete (see [people.md](people.md#group-merging)).
+  Search everyone, or opening a search result, never makes a suggestion.
+- Group suggestions use the active profile and show the title, network, and account of each
+  conversation where needed to tell them apart. A **Same verified members** card includes distinct
+  chats on the same network. Other group suggestions are marked as possible matches and show
+  their evidence (see [people.md](people.md#group-merging)).
+- Select the groups and choose **Review merge** to see the exact conversations before confirming.
+  The merge changes how those conversations appear in most. Each original chat stays on its
+  network. Canceling review keeps the selection. Confirmation checks the suggestion again and
+  dismisses pair suggestions between the groups being merged and the groups left unchecked.
 - With no open suggestions, the page says "No suggested merges right now." under the Search everyone
   row.
 - The standalone Suggestions route (the same cards on their own) still opens from links.

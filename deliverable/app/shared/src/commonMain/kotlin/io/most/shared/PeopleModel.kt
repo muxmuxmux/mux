@@ -466,7 +466,13 @@ data class GroupRosterMember(
 )
 
 @Serializable
-data class GroupSuggestionView(val id: String, val reason: String = "", val conversations: List<Conversation> = emptyList())
+data class GroupSuggestionView(
+    val id: String,
+    val reason: String = "",
+    val conversations: List<Conversation> = emptyList(),
+    val exactRoster: Boolean = false,
+    val memberCount: Int = 0,
+)
 
 @Serializable
 data class GroupMergeResult(val conversationId: Long = 0)
@@ -481,16 +487,26 @@ suspend fun Api.setGroupName(conversationId: Long, name: String) {
 suspend fun Api.groupTimeline(conversationId: Long, q: TimelineQuery = TimelineQuery()): List<TimelineEntry> =
     client.request("group.timeline", buildJsonObject { put("conversation_id", conversationId); putQuery(q) })
 
-suspend fun Api.groupSuggestions(): List<GroupSuggestionView> = client.request("groups.suggestions")
+suspend fun Api.groupSuggestions(profileId: String): List<GroupSuggestionView> =
+    client.request("groups.suggestions", buildJsonObject { put("profile_id", profileId) })
 
 suspend fun Api.mergeGroups(conversationIds: List<Long>): Long =
     client.request<GroupMergeResult>("groups.merge", buildJsonObject { put("conversation_ids", longs(conversationIds)) }).conversationId
 
-suspend fun Api.acceptGroupSuggestion(id: String): Long =
-    client.request<GroupMergeResult>("groups.accept", buildJsonObject { put("suggestion_id", id) }).conversationId
+internal suspend fun Api.mergeGroupSuggestions(profileId: String, review: GroupMergeReview) {
+    client.request<GroupMergeResult>("groups.merge_suggestions", buildJsonObject {
+        put("profile_id", profileId)
+        put("conversation_ids", longs(review.conversations.map { it.id }))
+        put("suggestion_ids", strings(review.suggestionIds))
+        put("dismiss_suggestion_ids", strings(review.dismissSuggestionIds))
+    })
+}
 
-suspend fun Api.dismissGroupSuggestion(id: String) {
-    client.call("groups.dismiss", buildJsonObject { put("suggestion_id", id) })
+suspend fun Api.dismissGroupSuggestion(id: String, profileId: String) {
+    client.call("groups.dismiss", buildJsonObject {
+        put("suggestion_id", id)
+        put("profile_id", profileId)
+    })
 }
 
 suspend fun Api.splitGroup(conversationId: Long) {

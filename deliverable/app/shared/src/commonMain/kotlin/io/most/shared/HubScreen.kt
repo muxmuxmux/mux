@@ -129,7 +129,6 @@ fun HubScreen(
     var threads by remember { mutableStateOf<List<Thread>?>(snapshot?.threads) }
     var accounts by remember { mutableStateOf<List<Account>>(snapshot?.accounts.orEmpty()) }
     var answered by remember { mutableStateOf(false) }
-    var suggestionCount by remember { mutableStateOf(0) }
     // Accounts that need attention, as the core decides them (views.md "Failing accounts"): read
     // again on every account or Google Photos change, every five minutes for a connection that stays
     // down, and each time the hub shows again, such as back from Accounts.
@@ -160,6 +159,7 @@ fun HubScreen(
     // The active profile scopes the hub, the rail and search (views.md "Profiles").
     val profiles = LocalProfiles.current
     val profileId = profiles?.scopeId
+    var suggestionCount by remember(profileId) { mutableStateOf(0) }
     val profileActions = rememberProfileActions(api)
     // The hub stays alive under other screens; this also survives Android stopping the app
     // (views.md "Opening screens").
@@ -224,7 +224,7 @@ fun HubScreen(
                 labels = try { api.labels() } catch (e: Exception) { e.rethrowCancellation(); labels }
                 // Filters reset on a new start, so only the unfiltered hub is worth showing next time.
                 if (filter == HubFilter()) HubSnapshot.save(HubSnapshot.Entry.firstScreen(t, allThreads, accounts, labels))
-                suggestionCount = api.suggestionCardCount()
+                if (profiles?.loaded != false) suggestionCount = api.suggestionCardCount(profileId ?: EverythingProfileId)
                 error = null
             } catch (e: Exception) { e.rethrowCancellation();
                 error = e.message
