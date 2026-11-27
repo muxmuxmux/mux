@@ -274,6 +274,7 @@ type personView struct {
 	NewChats []*NewChatOption `json:"new_chats"`
 	// DefaultChannel is the person's default send channel, when set and still there (views.md).
 	DefaultChannel *store.DefaultChannel `json:"default_channel,omitempty"`
+	DefaultRoutes  []personDefaultRoute  `json:"default_routes,omitempty"`
 	// Photo is the chosen photo, absent for Automatic (views.md "Choose photo").
 	Photo *store.PhotoChoice `json:"photo,omitempty"`
 	// LogoVerified is true when the picture is a BIMI logo from a Verified Mark Certificate
@@ -433,7 +434,7 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		} else if d == nil {
 			return nil, ok, errors.New("no such person")
 		}
-		def, err := c.Store.PersonDefaultChannel(ctx, d.ID)
+		def, routes, err := c.scopedPersonDefault(ctx, d, p.ProfileID)
 		if err != nil {
 			return nil, ok, err
 		}
@@ -452,7 +453,7 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 			}
 			d.Channels = slices.DeleteFunc(d.Channels, func(ch *people.Channel) bool { return !convs[ch.ID] })
 		}
-		return &personView{PersonDetail: d, NewChats: c.scopedNewChatOptions(ctx, d, p.ProfileID), DefaultChannel: def, Photo: photo, LogoVerified: verified}, ok, nil
+		return &personView{PersonDetail: d, NewChats: c.scopedNewChatOptions(ctx, d, p.ProfileID), DefaultChannel: def, DefaultRoutes: routes, Photo: photo, LogoVerified: verified}, ok, nil
 
 	case "person.set_photo":
 		p, err := parse[photoParams](params)
@@ -476,7 +477,8 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 
 	case "person.set_default_channel":
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
+			PersonID  int64  `json:"person_id"`
+			ProfileID string `json:"profile_id"`
 			store.DefaultChannel
 		}](params)
 		if err != nil {
@@ -484,7 +486,37 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		var ch *store.DefaultChannel
 		if p.ConversationID != 0 || p.Address != "" {
-			ch = &p.DefaultChannel
+			if p.Address != "" && p.AccountID == "" {
+				return nil, ok, errors.New("choose the exact sending email account")
+			}
+			person, err := c.people.Person(ctx, p.PersonID)
+			if err != nil {
+				return nil, ok, err
+			}
+			routes, err := c.personDefaultRoutes(ctx, person, p.ProfileID)
+			if err != nil {
+				return nil, ok, err
+			}
+			ch = selectPersonDefault(&p.DefaultChannel, routes)
+			if ch == nil {
+				return nil, ok, errors.New("choose an exact eligible destination in this profile")
+			}
+		}
+		if ch == nil && p.ProfileID != "" {
+			person, err := c.people.Person(ctx, p.PersonID)
+			if err != nil {
+				return nil, ok, err
+			}
+			if person == nil {
+				return nil, ok, errors.New("no such person")
+			}
+			current, _, err := c.scopedPersonDefault(ctx, person, p.ProfileID)
+			if err != nil {
+				return nil, ok, err
+			}
+			if current == nil {
+				return nil, ok, errors.New("no exact default is available in this profile")
+			}
 		}
 		return nil, ok, c.Store.SetPersonDefaultChannel(ctx, p.PersonID, ch)
 

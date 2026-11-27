@@ -19,6 +19,7 @@ type DefaultChannel struct {
 	ConversationID int64  `json:"conversation_id,omitempty"`
 	Address        string `json:"address,omitempty"`
 	AccountID      string `json:"account_id,omitempty"`
+	Peer           string `json:"peer,omitempty"`
 }
 
 // storedChannel is the stored value: no local row IDs, so it means the same on every device.
@@ -26,6 +27,7 @@ type storedChannel struct {
 	Conversation string `json:"conversation,omitempty"`
 	Address      string `json:"address,omitempty"`
 	Account      string `json:"account,omitempty"`
+	Peer         string `json:"peer,omitempty"`
 }
 
 // personScopes lists the preference scopes of a person's identities.
@@ -76,11 +78,11 @@ func (s *Store) PersonDefaultChannel(ctx context.Context, personID int64) (*Defa
 	if v.Address != "" {
 		return &DefaultChannel{Address: v.Address, AccountID: v.Account}, nil
 	}
-	id, _, err := s.ConversationIDByNativeID(ctx, v.Conversation)
-	if err != nil || id == 0 {
+	id, account, err := s.ConversationIDByNativeID(ctx, v.Conversation)
+	if err != nil || id == 0 || (v.Account != "" && account != v.Account) {
 		return nil, err
 	}
-	return &DefaultChannel{ConversationID: id}, nil
+	return &DefaultChannel{ConversationID: id, AccountID: account, Peer: v.Peer}, nil
 }
 
 // SetPersonDefaultChannel sets a person's default send channel, or clears it when ch is nil. It is
@@ -93,24 +95,29 @@ func (s *Store) SetPersonDefaultChannel(ctx context.Context, personID int64, ch 
 	if len(scopes) == 0 {
 		return errors.New("no such person")
 	}
-	for _, sc := range scopes {
-		if err = s.SetPref(ctx, sc, defaultChannelKey, ""); err != nil {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, scope := range scopes {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM most_pref WHERE scope = ? AND key = ?`, scope, defaultChannelKey); err != nil {
 			return err
 		}
 	}
 	if ch == nil {
-		return nil
+		return tx.Commit()
 	}
 	var v storedChannel
 	switch {
 	case strings.TrimSpace(ch.Address) != "":
 		v = storedChannel{Address: strings.TrimSpace(ch.Address), Account: ch.AccountID}
 	case ch.ConversationID != 0:
-		var native string
-		if err = s.DB.QueryRowContext(ctx, `SELECT native_id FROM most_conversation WHERE id = ?`, ch.ConversationID).Scan(&native); err != nil {
+		var native, account string
+		if err = tx.QueryRowContext(ctx, `SELECT native_id, account_id FROM most_conversation WHERE id = ?`, ch.ConversationID).Scan(&native, &account); err != nil {
 			return errors.New("no such conversation")
 		}
-		v = storedChannel{Conversation: native}
+		v = storedChannel{Conversation: native, Account: account, Peer: ch.Peer}
 	default:
 		return errors.New("a default channel needs a conversation or an address")
 	}
@@ -118,5 +125,9 @@ func (s *Store) SetPersonDefaultChannel(ctx context.Context, personID int64, ch 
 	if err != nil {
 		return err
 	}
-	return s.SetPref(ctx, scopes[0], defaultChannelKey, string(raw))
+	if _, err := tx.ExecContext(ctx, `INSERT INTO most_pref (scope, key, value, updated_ts) VALUES (?, ?, ?, ?)`,
+		scopes[0], defaultChannelKey, string(raw), now()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

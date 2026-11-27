@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
@@ -130,9 +129,10 @@ internal fun ProfileScreen(
     /** Opens the person's photo timeline (google-photos.md "Photos with a person"). */
     onOpenPhotos: (personId: Long, name: String) -> Unit = { _, _ -> },
 ) {
-    var person by remember { mutableStateOf<PersonDetail?>(null) }
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    var person by remember(personId, profileId) { mutableStateOf<PersonDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var gone by remember { mutableStateOf(false) }
+    var gone by remember(personId, profileId) { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var translating by remember(personId) { mutableStateOf(false) }
     var showingRemoteImages by remember { mutableStateOf(false) }
@@ -143,8 +143,8 @@ internal fun ProfileScreen(
     val mapPreview = rememberProfileMap(api, personId, graphOn && person?.isSelf == false)
     var keep by remember(personId, graphOn) { mutableStateOf<GraphKeep?>(null) }
     var changingKeep by remember(personId, graphOn) { mutableStateOf(false) }
-    // The person's email addresses, for the default send channel's Change menu.
-    var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
+    // The person's scoped email addresses for the Message action.
+    var emails by remember(personId, profileId) { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
     // The hub thread's state and whether every chat is muted, for the ⋮ menu.
     var thread by remember { mutableStateOf<ThreadState?>(null) }
     var muted by remember { mutableStateOf(false) }
@@ -154,7 +154,6 @@ internal fun ProfileScreen(
     var facts by remember { mutableStateOf<List<GraphFact>>(emptyList()) }
     val scope = rememberCoroutineScope()
 
-    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     suspend fun load() {
         val p = try { api.person(personId, profileId) } catch (e: CoreError) { gone = true; return }
         person = p
@@ -175,7 +174,7 @@ internal fun ProfileScreen(
     suspend fun loadFacts() {
         facts = try { api.graphFacts(personId) } catch (e: Exception) { e.rethrowCancellation(); facts }
     }
-    LaunchedEffect(personId) {
+    LaunchedEffect(personId, profileId) {
         load()
         loadFacts()
         api.client.events.collect {
@@ -351,7 +350,7 @@ internal fun ProfileScreen(
                                 TextButton(onClick = { onAllActivity(p.id) }) { Text("All activity") }
                             }) { RecentItems(recent, onOpen = { onMessage(p.id) }) }
                             ProfileSection.Channels -> ProfileCard(section) {
-                                ChannelsAndIdentities(api, p, rows, emails, onOpenConversation, onMarkMine = { ids ->
+                                ChannelsAndIdentities(api, p, profileId, rows, onOpenConversation, onMarkMine = { ids ->
                                     act { api.markSelf(identityIds = ids) }
                                 }, onCopy = { clipboard.setText(AnnotatedString(it)) }, act = ::act)
                                 if (!p.isSelf) SignatureSuggestions(api, p.id)
@@ -593,26 +592,67 @@ private fun RecentItems(entries: List<TimelineEntry>, onOpen: () -> Unit) {
 private fun ChannelsAndIdentities(
     api: Api,
     p: PersonDetail,
+    profileId: String,
     rows: List<IdentityRow>,
-    emails: List<EmailAddressOption>,
     onOpenConversation: (Long, String) -> Unit,
     onMarkMine: (List<Long>) -> Unit,
     onCopy: (String) -> Unit,
     act: (suspend () -> Unit) -> Unit,
 ) {
+    var detaching by remember(p.id, profileId) { mutableStateOf<IdentityRow?>(null) }
+    fun detachable(row: IdentityRow): Boolean {
+        val ids = row.identities.map { it.id }.toSet()
+        return !p.isSelf && ids.size < p.identities.size &&
+            (p.defaultRoutes.any { it.identityIds.toSet() == ids } ||
+                (ids.size == 1 && row.network in setOf("androidcontacts", "maccontacts", "qrcontacts")))
+    }
+    fun rowRoutes(row: IdentityRow): List<PersonDefaultRoute> {
+        val ids = row.identities.map { it.id }.toSet()
+        return p.defaultRoutes.filter { it.identityIds.isNotEmpty() && it.identityIds.toSet() == ids }
+    }
+    fun changeDefault(route: PersonDefaultRoute) =
+        act { api.setDefaultChannel(p.id, profileId, if (p.defaultChannel == route.channel) null else route.channel) }
+
     Column(Modifier.fillMaxWidth()) {
-        rows.forEach { row -> IdentityRowItem(p, row, onMarkMine, onCopy) }
-        if (p.channels.isNotEmpty() || emails.isNotEmpty()) {
-            ProfileCardDivider()
-            DefaultChannelRow(api, p, emails, act)
+        for (row in rows) {
+            val routes = rowRoutes(row)
+            val inline = routes.singleOrNull()
+            val remove: (() -> Unit)? = if (detachable(row)) ({ detaching = row }) else null
+            IdentityRowItem(p, row, onMarkMine, onCopy, remove, inline, inline?.channel == p.defaultChannel,
+                onSetDefault = inline?.let { route -> { changeDefault(route) } })
+            if (inline == null) {
+                for (route in routes) ProfileDefaultRouteRow(route, p.defaultChannel == route.channel, { changeDefault(route) }, remove)
+            }
+        }
+        val shown = rows.flatMap(::rowRoutes).toSet()
+        for (route in p.defaultRoutes.filterNot { it in shown }) {
+            ProfileDefaultRouteRow(route, p.defaultChannel == route.channel, { changeDefault(route) }, null)
         }
         ProfileReachableChannels(api, p, onOpenConversation)
+    }
+    detaching?.let { row ->
+        val destination = row.handles.joinToString(", ").ifBlank { row.name }
+        AlertDialog(
+            onDismissRequest = { detaching = null },
+            title = { Text("Remove from profile") },
+            text = { Text("$destination will become a separate contact. Its chats and accounts stay available.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    detaching = null
+                    act { api.split(p.id, row.identities.map { it.id }) }
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { detaching = null }) { Text("Cancel") } },
+        )
     }
 }
 
 /** A compact identity row: glyph, name, handles and how it is linked, with its own ⋮. */
 @Composable
-private fun IdentityRowItem(p: PersonDetail, row: IdentityRow, onMarkMine: (List<Long>) -> Unit, onCopy: (String) -> Unit) {
+private fun IdentityRowItem(
+    p: PersonDetail, row: IdentityRow, onMarkMine: (List<Long>) -> Unit, onCopy: (String) -> Unit, onRemove: (() -> Unit)?,
+    route: PersonDefaultRoute?, isDefault: Boolean, onSetDefault: (() -> Unit)?,
+) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         NetworkIcon(row.network, 20)
@@ -622,6 +662,12 @@ private fun IdentityRowItem(p: PersonDetail, row: IdentityRow, onMarkMine: (List
             val handles = row.handles.joinToString(", ").takeIf { it.isNotBlank() && it != row.name }
             Text(listOfNotNull(networkLabel(row.network), handles).joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (route != null) {
+                Text("From ${defaultRouteSender(LocalAccounts.current, route)}",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (route != null && isDefault) Text("Default", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             // Why the row belongs to the person, and how the identity is known (directory.md "Provenance").
             val notes = listOfNotNull(rowLinkLabel(p.identities, row), provenanceText(row.identities.flatMap { it.sources }, row.network))
             if (notes.isNotEmpty()) {
@@ -635,49 +681,41 @@ private fun IdentityRowItem(p: PersonDetail, row: IdentityRow, onMarkMine: (List
                 MenuItem("Copy", MenuGlyphs.Copy, onClick = { menu = false; onCopy(row.handles.joinToString("\n")) })
                 // This address is mine: only this row's identities become the user's own.
                 if (!p.isSelf) MenuItem("This address is mine", Glyphs.Contact, onClick = { menu = false; onMarkMine(row.identities.map { it.id }) })
+                if (onSetDefault != null) MenuItem(if (isDefault) "Clear default" else "Make default", Glyphs.Contact,
+                    onClick = { menu = false; onSetDefault() })
+                if (onRemove != null) MenuItem("Remove from profile", MenuGlyphs.Delete, onClick = { menu = false; onRemove() })
             }
         }
     }
 }
 
-/** The default send channel (views.md "Reply channel"): set only here, with Change and Clear default. */
 @Composable
-private fun DefaultChannelRow(api: Api, p: PersonDetail, emails: List<EmailAddressOption>, act: (suspend () -> Unit) -> Unit) {
-    var defaultMenu by remember { mutableStateOf(false) }
-    val accounts = LocalAccounts.current
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        val d = p.defaultChannel
-        val label = when {
-            d == null -> "Last used"
-            d.address.isNotBlank() -> "Email · ${d.address}"
-            else -> p.channels.firstOrNull { it.id == d.conversationId && it.canSend() }
-                ?.let { networkWithAccount(accounts, it.network, it.accountId) } ?: "Last used"
-        }
+private fun ProfileDefaultRouteRow(route: PersonDefaultRoute, selected: Boolean, onSet: () -> Unit, onRemove: (() -> Unit)?) {
+    var menu by remember(route) { mutableStateOf(false) }
+    val sender = defaultRouteSender(LocalAccounts.current, route)
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        NetworkIcon(route.network, 20)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("Default send channel", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(route.recipient, fontWeight = FontWeight.Medium)
+            Text("${networkLabel(route.network)} · $sender", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (selected) Text("Default", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        val targets = p.channels.filter { it.canSend() && (emails.isEmpty() || it.kind != "email_thread") }.map { ReplyTarget.Existing(it) } +
-            emails.map { ReplyTarget.Email(it) }
-        if (targets.isNotEmpty()) Box {
-            TextButton(onClick = { defaultMenu = true }) { Text("Change") }
-            DropdownMenu(expanded = defaultMenu, onDismissRequest = { defaultMenu = false }) {
-                for (t in targets) {
-                    val name = when (t) {
-                        is ReplyTarget.Email -> "Email · ${t.option.address}"
-                        is ReplyTarget.Existing -> networkWithAccount(accounts, t.channel.network, t.channel.accountId) +
-                            if (p.channels.count { it.network == t.channel.network && it.accountId == t.channel.accountId } > 1 &&
-                                t.channel.title.isNotBlank()) " · ${t.channel.title}" else ""
-                        else -> ""
-                    }
-                    DropdownMenuItem(
-                        leadingIcon = { NetworkIcon(t.network, 18) },
-                        text = { Text(name + if (isDefault(d, t)) "  ✓" else "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        onClick = { defaultMenu = false; act { api.setDefaultChannel(p.id, t) } },
-                    )
-                }
+        Box {
+            IconButton(onClick = { menu = true }) {
+                Icon(Glyphs.More, contentDescription = "More for ${route.recipient}", modifier = Modifier.size(20.dp))
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                MenuItem(if (selected) "Clear default" else "Make default", Glyphs.Contact,
+                    onClick = { menu = false; onSet() })
+                if (onRemove != null) MenuItem("Remove from profile", MenuGlyphs.Delete,
+                    onClick = { menu = false; onRemove() })
             }
         }
-        if (d != null) TextButton(onClick = { act { api.setDefaultChannel(p.id, null) } }) { Text("Clear default") }
     }
 }
+
+private fun defaultRouteSender(accounts: List<Account>, route: PersonDefaultRoute): String =
+    accounts.firstOrNull { it.id == route.accountId }?.let { it.remoteName.ifBlank { it.loginId } }
+        ?.ifBlank { route.accountId } ?: route.accountId
