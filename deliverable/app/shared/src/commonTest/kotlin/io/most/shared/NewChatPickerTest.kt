@@ -68,6 +68,19 @@ class NewChatPickerTest {
     }
 
     @Test
+    fun searchAnchorsOnlyTheNewSettledQueryIncludingAnExplicitClear() {
+        val previous = chatPickerQueryKey("Alice")
+        val query = chatPickerQueryKey("  Bob  ")
+        assertEquals("Bob", query)
+        assertEquals(chatPickerQueryKey("Bob"), query)
+        assertFalse(shouldAnchorChatPicker(query, null))
+        assertFalse(shouldAnchorChatPicker(query, previous))
+        assertTrue(shouldAnchorChatPicker(query, query))
+        assertFalse(shouldAnchorChatPicker(null, query))
+        assertTrue(shouldAnchorChatPicker(chatPickerQueryKey(" "), ""))
+    }
+
+    @Test
     fun phoneQueryRecognizesNumbersWithoutTreatingTextAsAnAddress() {
         assertEquals("+16135550101", typedChatPhone(" +1 (613) 555-0101 "))
         assertEquals("+16135550101", typedChatPhone("00 1 613 555 0101"))
