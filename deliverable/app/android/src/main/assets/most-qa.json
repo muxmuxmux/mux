@@ -49,6 +49,18 @@
       "description": "Check New Chat selection, name editing and eligible sending routes.",
       "destination": "new-conversation",
       "instructions": "Select and clear one person, and check that the picker stays in place and Blast is unavailable for that person. For a group or Blast with several routes, open the name editor and check that the in-app sending choices omit Phone history and the system SMS handoff. Back out before creating a chat or sending."
+    },
+    {
+      "id": "group-header-single-source-badge",
+      "description": "Check the network badge in a group chat header.",
+      "destination": "inbox",
+      "instructions": "Open an existing single-network group chat and look for one network badge on the avatar. If several accounts use that network, check the account label below the name."
+    },
+    {
+      "id": "group-profile-local-name-preview",
+      "description": "Review the local group rename dialog.",
+      "destination": "inbox",
+      "instructions": "Open an existing group profile and tap Rename group. Check that the dialog explains that the name is local to most. If this group has a custom name, check that Use network name is offered. Tap Cancel without saving, resetting, or changing links."
     }
   ]
 }
