@@ -111,33 +111,28 @@ func TestPhotoSnapshotReadsWALAndDropsDeviceLocalState(t *testing.T) {
 	if err != nil || !bytes.Equal(crop, blob) {
 		t.Fatalf("crop missing or invalid: %v", err)
 	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer root.Close()
-	code, err := recoveryCode()
+	code, err := GenerateRecoveryCode()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var document bytes.Buffer
-	if err = writeArchive(t.Context(), &document, root, m, code); err != nil {
-		t.Fatal(err)
+	exportParent := t.TempDir()
+	written, err := WritePhotoDocument(t.Context(), &document, dbName, blobs, exportParent, code)
+	if err != nil || written.FileCount != 3 {
+		t.Fatalf("could not write photo document: %+v, %v", written, err)
+	}
+	if files, err := os.ReadDir(exportParent); err != nil || len(files) != 0 {
+		t.Fatalf("plaintext export staging survived: %v", err)
 	}
 	parent := t.TempDir()
-	restored, manifest, err := stageArchive(t.Context(), &document, parent, code, m.Bytes)
-	if err != nil {
-		t.Fatal(err)
+	token, read, err := StagePhotoDocument(t.Context(), &document, parent, code, written.FileBytes)
+	if err != nil || read != written {
+		t.Fatalf("could not stage photo document: %+v, %v", read, err)
 	}
-	prepared, err := preparePhotoRestore(t.Context(), parent, restored, manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	marked, err := hasGeneration(restored, prepared.id)
+	marked, err := hasGeneration(filepath.Join(parent, token), token)
 	if err != nil || !marked {
 		t.Fatalf("restore stage was not prepared: %v", err)
 	}
-
 }
 
 func TestPhotoValidationRejectsExtraTablesAndQueueRows(t *testing.T) {
