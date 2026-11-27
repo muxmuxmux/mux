@@ -396,8 +396,9 @@ Beeper keeps running in parallel until the user decides to switch.
 
 ## Portable backups
 
-Stream portable backups using authenticated age encryption and a randomly generated recovery code.
-Never write a plaintext archive to a document provider. Store any staging data privately and
+Default portable backups to authenticated age encryption and a randomly generated recovery code.
+Write a plaintext archive only after the user explicitly chooses unencrypted output and sees
+that anyone with access can read it. Store any staging data privately and
 discard an incomplete staging tree. Backup logs and diagnostics contain no recovery secrets,
 provider paths or per-file names. A manifest can only name the portable format's allowlisted
 files. Exclude credentials, bridge state, real device grants and outstanding outbound/import work.

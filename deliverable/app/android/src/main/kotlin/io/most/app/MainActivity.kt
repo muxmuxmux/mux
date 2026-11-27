@@ -12,6 +12,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import io.most.shared.App
 import io.most.shared.AppNavigation
@@ -24,8 +28,12 @@ class MainActivity : ComponentActivity() {
         val intent = result.data
         BackupSchedulePanel.select(intent?.data, intent?.flags ?: 0)
     }
-    private val backupExport = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
-        PortableBackup.write(applicationContext, it)
+    private var legacyPhotos by mutableStateOf(false)
+    private val dataExport = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
+        DataArchivePanel.write(applicationContext, it)
+    }
+    private val dataImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
+        DataArchivePanel.read(applicationContext, it)
     }
     private val backupImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
         PortableBackup.read(applicationContext, it)
@@ -115,9 +123,6 @@ class MainActivity : ComponentActivity() {
         result?.invoke(granted)
     }
 
-    private val historyExport = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
-        BackupHistory.write(applicationContext, it)
-    }
     private val historyImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
         BackupHistory.read(applicationContext, it)
     }
@@ -129,15 +134,27 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         BackupHistory.clearAbandoned(applicationContext)
+        DataArchivePanel.initialize(applicationContext)
         if (!AndroidCore.hasStore(this)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             setContent {
+                LaunchedEffect(DataArchivePanel.restored) {
+                    if (DataArchivePanel.restored) startMain(savedInstanceState)
+                }
                 BackupFirstLaunch(
+                    legacyPhotos = legacyPhotos,
                     onOpen = { startMain(savedInstanceState) },
+                    onImport = { DataArchivePanel.open(DataArchivePanel.Screen.Import) },
+                    onLegacyBack = {
+                        legacyPhotos = false
+                        PortableBackup.code = ""
+                        DataArchivePanel.open(DataArchivePanel.Screen.Import)
+                    },
                     onRestore = { runCatching { backupImport.launch(arrayOf("*/*")) }.onFailure { PortableBackup.pickerFailed() } },
                     onDiscard = { PortableBackup.discard(applicationContext) },
                     onConfirm = { PortableBackup.activate(applicationContext) },
                 )
+                StorageArchives(fresh = true)
             }
             return
         }
@@ -158,10 +175,10 @@ class MainActivity : ComponentActivity() {
         MostService.start(this)
         firstRunPrompts()
         if (startError == null) {
-            io.most.shared.StorageBackupHook.export = { PortableBackup.requestExport(applicationContext) }
+            io.most.shared.StorageBackupHook.export = { DataArchivePanel.open(DataArchivePanel.Screen.Export) }
             io.most.shared.StorageBackupHook.schedule = { BackupSchedulePanel.open(applicationContext) }
             BackupSchedulePanel.ensureRegistration(applicationContext)
-            io.most.shared.StorageBackupHook.history = BackupHistory::show
+            io.most.shared.StorageBackupHook.importData = { DataArchivePanel.open(DataArchivePanel.Screen.Import) }
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 Notifications.appResumed = true
                 tellAppVisible(true)
@@ -292,23 +309,57 @@ class MainActivity : ComponentActivity() {
                         BackupSchedulePanel.notice = "Android could not open a folder picker."
                     }
                 }
-                BackupHistoryScreen(
-                    applicationContext,
-                    onExport = { runCatching { historyExport.launch("most-history.age") }.onFailure { BackupHistory.pickerFailed() } },
-                    onOpen = { runCatching { historyImport.launch(arrayOf("*/*")) }.onFailure { BackupHistory.pickerFailed() } },
-                    onSaveAttachment = { digest ->
-                        BackupHistory.attachmentToSave = digest
-                        runCatching { historyAttachment.launch("most-attachment-${digest.take(8)}.bin") }.onFailure {
-                            BackupHistory.attachmentToSave = null
-                            BackupHistory.pickerFailed()
-                        }
-                    },
-                )
-                BackupExportDialog {
-                    runCatching { backupExport.launch("most-google-photos.age") }.onFailure { PortableBackup.pickerFailed() }
+                StorageArchives(fresh = false)
+                if (DataArchivePanel.restored) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = DataArchivePanel::acknowledge,
+                        title = { Text("Selected data restored") },
+                        text = { Text("Sign in again to reconnect your accounts.") },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = DataArchivePanel::acknowledge) { Text("Done") }
+                        },
+                    )
                 }
             }
         }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun StorageArchives(fresh: Boolean) {
+        DataArchiveDialog(
+            applicationContext,
+            fresh,
+            onExport = {
+                val filename = if (DataArchivePanel.encrypted) "most-data.age" else "most-data.most"
+                runCatching { dataExport.launch(filename) }.onFailure {
+                    DataArchivePanel.message = "Android could not open a document picker."
+                }
+            },
+            onImport = {
+                runCatching { dataImport.launch(arrayOf("*/*")) }.onFailure {
+                    DataArchivePanel.message = "Android could not open a document picker."
+                }
+            },
+            onLegacyPhotos = {
+                DataArchivePanel.close()
+                legacyPhotos = true
+            },
+            onLegacyHistory = {
+                DataArchivePanel.close()
+                BackupHistory.openPrompt()
+            },
+        )
+        BackupHistoryScreen(
+            applicationContext,
+            onOpen = { runCatching { historyImport.launch(arrayOf("*/*")) }.onFailure { BackupHistory.pickerFailed() } },
+            onSaveAttachment = { digest ->
+                BackupHistory.attachmentToSave = digest
+                runCatching { historyAttachment.launch("most-attachment-${digest.take(8)}.bin") }.onFailure {
+                    BackupHistory.attachmentToSave = null
+                    BackupHistory.pickerFailed()
+                }
+            },
+        )
     }
 
     override fun onResume() {

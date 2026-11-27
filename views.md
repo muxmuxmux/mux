@@ -2473,32 +2473,28 @@ for confirmation and may leave SQLite file lengths unchanged.
 
 #### Portable backups
 
-**Export Google Photos backup** in Storage writes an encrypted document to a location the user
-chooses in Android's document picker. Save the generated recovery code somewhere separate. The
-app closes and reopens the document to verify it before reporting success.
+**Export data** writes a portable archive to a location chosen in Android's document picker.
+**Scheduled backup** writes the same archive format daily when Android can run the job. Both
+offer encrypted or unencrypted archives and default to encrypted. When unencrypted, anyone
+with access to the file can read its contents. An encrypted export displays its recovery code
+after verification. A scheduled code is saved separately by the user before enabling the job
+and is wrapped by Android Keystore on that phone. Recovery code screens block screenshots
+and provide an explicit sensitive copy action.
 
-**Restore Google Photos backup** is available from the first-launch screen before opening the
-app's local store. The document contains the Google Photos index, completed import metadata,
-linked people and saved face crops, and selected preferences. Its authenticated manifest shows
-this scope, file count and size after offline verification. Chat history, mail, other attachments,
-sessions, credentials and queues require fresh setup or remain on the old phone. Original
-archives and shared gallery files remain with their original provider. Grant photo access on the
-new phone to match its local photos to the restored index.
+Scheduled backup keeps 1–10 recent verified backups and defaults to two for new schedules.
+Existing users retain their saved count, including when switching from a Photos-only schedule.
+The previous schedule's files stay in its folder when it is turned off or replaced. Storage
+estimates retained space from the selected count and an available backup size, and explains
+that sizes vary and the next write can require extra space before cleanup.
 
-The app verifies the entire encrypted document, manifest, disk space and database before asking
-for confirmation. Backups from SQLite schema 38 onward are checked against the matching historical schema and
-migrated offline to the current schema. Backups from a newer app version require an update. After confirmation it
-activates the staged store before starting Core. Restore is unavailable when the destination
-already has a store. Cancelling before confirmation leaves the destination untouched.
-
-**Scheduled Google Photos backups** in Storage uses the same limited backup format. The user
-picks a folder, saves a recovery code separately, chooses to keep 1–10 recent verified backups,
-and explicitly turns on the daily job. New schedules default to two copies. Existing schedules
-keep their saved count. Storage estimates retained space from the selected count and the last
-verified backup size when available. Actual sizes vary, and writing the next backup can require
-extra space before older copies are removed. Android decides when the job can run. The recovery code
-is wrapped by Android Keystore on the current phone. Turning the schedule off keeps the documents
-already written. Changing folders starts a new schedule and leaves the previous folder's files.
+**Import data** verifies the archive and presents counts by category and network. The user
+selects which categories and networks to restore and confirms the selection on a fresh
+installation. Network filters apply to network-scoped data. Local data follows category
+selection. Before confirming, the user sees how many records will appear in the fresh store and
+how many will be preserved in a private recovery bundle. The latter do not appear in the inbox.
+An existing inbox can review a backup. Applying it requires a fresh store and
+never replaces the existing store. Legacy Google Photos restore and Portable History viewing
+remain available through Import data.
 
 A folder must grant persistent read and write access and support creating and reopening documents.
 Drive works only when its Android document provider supplies these capabilities. Verification
@@ -2516,8 +2512,7 @@ the same schedule. It checks the identity and bytes of each direct child before 
 keeps the latest verified backup. If access or verification fails, Storage reports the outcome
 and manual export remains available.
 
-**Portable history** in Storage exports a separate encrypted document and opens it in a read-only
-viewer. It contains settled message and email summaries, explicitly retained deleted-message text,
+**Legacy Portable History** opens an older encrypted document in a read-only viewer. It contains settled message and email summaries, explicitly retained deleted-message text,
 and verified local message attachments. Full email bodies, remote attachments, original gallery
 files, credentials and pending sends are outside this archive. A recovery code unlocks the
 document. The viewer shows the verified counts and lets the user search summaries and save a

@@ -23,7 +23,7 @@ internal object BackupHistory {
     const val Coverage = "Settled message and email summaries, retained deleted-message text, and verified local message attachments."
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    enum class Screen { Choose, Export, Open, Viewer }
+    enum class Screen { Open, Viewer }
 
     data class Item(
         val title: String,
@@ -58,22 +58,9 @@ internal object BackupHistory {
     private var token: String? = null
     private var currentQuery = ""
 
-    fun show() {
-        if (screen == null) screen = Screen.Choose
-    }
-
     fun openPrompt() {
         resetPrompt()
         screen = Screen.Open
-    }
-
-    fun exportPrompt(context: Context) {
-        resetPrompt()
-        screen = Screen.Export
-        run("Generating recovery code…") {
-            code = withContext(Dispatchers.IO) { PortableBackup.call(context, "code").jsonPrimitive.content }
-            message = "Save this code separately. You will need it to open the archive."
-        }
     }
 
     private fun resetPrompt() {
@@ -87,23 +74,6 @@ internal object BackupHistory {
 
     fun pickerFailed() {
         message = "Android could not open a document picker."
-    }
-
-    fun write(context: Context, uri: Uri?) {
-        val secret = code
-        if (uri == null || screen != Screen.Export || secret.isBlank()) return
-        run("Writing an encrypted history document…", "History could not be verified. The selected file may be incomplete.") {
-            val receipt = withContext(Dispatchers.IO) {
-                checkNotNull(context.contentResolver.openFileDescriptor(uri, "w")).use { fd ->
-                    PortableBackup.call(context, "history.write") {
-                        put("fd", fd.fd)
-                        put("code", secret)
-                    }.jsonObject
-                }
-            }
-            verify(context, uri, receipt)
-            message = "Encrypted history saved and verified."
-        }
     }
 
     fun read(context: Context, uri: Uri?) {
