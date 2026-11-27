@@ -2488,9 +2488,12 @@ Before opening a write descriptor, the app compares the returned document ID wit
 files and the folder's complete prior listing. An unknown or reused target pauses the schedule.
 A record is considered missing only when both the folder listing and an exact document query
 agree. Turning the schedule off stops its use of the folder. Android grants belong to the app
-and may also be in use by another feature.
+and may also be in use by another feature. **Review backup tracking** can resume an
+interrupted schedule or forget records for copies that are absent from a complete folder
+listing and can no longer be verified. The user confirms this local change. Existing provider
+files are kept, and forgotten files become ineligible for automatic cleanup.
 After a new document verifies and is recorded locally, pruning considers only older records from
-the same schedule. It checks each document's identity and bytes before deleting it and always
+the same schedule. It checks the identity and bytes of each direct child before deleting it and always
 keeps the latest verified backup. If access or verification fails, Storage reports the outcome
 and manual export remains available.
 
