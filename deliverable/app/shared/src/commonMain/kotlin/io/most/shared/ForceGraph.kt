@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -937,6 +938,13 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         val wanted = avatarUris.toSet()
         pictures.keys.filter { it !in wanted }.forEach { pictures.remove(it) }
         for (uri in avatarUris) if (uri !in pictures) pictures[uri] = avatarBitmap(api, uri, 96)
+    }
+    DisposableEffect(sim, active) {
+        onDispose {
+            if (active && ready) {
+                layoutKey(sim.params, sim.spacing)?.let { GraphLayouts.save(api, it, sim, phase.coerceIn(0f, 1f)) }
+            }
+        }
     }
     LaunchedEffect(sim) {
         phase = 1f

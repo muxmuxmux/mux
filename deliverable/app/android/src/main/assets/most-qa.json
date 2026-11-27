@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-graph-restart-layout",
+  "buildId": "android-20261127-mux-graph-save-on-exit",
   "items": [
     {
       "id": "mux-brand",
@@ -85,6 +85,11 @@
     {
       "id": "graph-layout-across-restarts",
       "description": "Graph restores its settled layout after you restart the app.",
+      "destination": "qa"
+    },
+    {
+      "id": "graph-layout-save-on-exit",
+      "description": "Graph saves the positions you see when you leave, even while it is still moving.",
       "destination": "qa"
     }
   ]

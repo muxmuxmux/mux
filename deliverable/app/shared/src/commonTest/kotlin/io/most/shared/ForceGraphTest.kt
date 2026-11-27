@@ -30,6 +30,23 @@ class ForceGraphTest {
     }
 
     @Test
+    fun leavingDuringMotionRestoresTheDisplayedFrameWithoutAnimation() {
+        val nodes = listOf(ForceNode(1, "A"), ForceNode(2, "B"))
+        val links = listOf(ForceLink(1, 2))
+        val leaving = ForceSim(nodes, links)
+        leaving.tick()
+        assertTrue(leaving.active)
+        val phase = 0.4f
+        val key = ForceLayoutKey("profile-a", nodes, links, null, leaving.params, leaving.spacing)
+        val snapshot = assertNotNull(SettledForcePositions.capture(leaving, phase)).encode(key)
+        val reopened = ForceSim(nodes, links)
+        assertNotNull(SettledForcePositions.decode(key, snapshot)).restore(reopened)
+        assertFalse(reopened.active)
+        assertEquals(nodes.indices.map { leaving.drawX(it, phase) }, reopened.x.toList())
+        assertEquals(nodes.indices.map { leaving.drawY(it, phase) }, reopened.y.toList())
+    }
+
+    @Test
     fun savedGraphCoordinatesRoundTripAndRejectMalformedSnapshots() {
         val nodes = listOf(ForceNode(1, "A"), ForceNode(2, "B"))
         val links = listOf(ForceLink(1, 2))

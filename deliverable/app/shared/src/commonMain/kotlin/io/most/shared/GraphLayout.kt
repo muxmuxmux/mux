@@ -3,7 +3,12 @@ package io.most.shared
 import androidx.compose.ui.geometry.Offset
 import kotlin.io.encoding.Base64
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -67,6 +72,18 @@ internal data class SettledForcePositions private constructor(private val byId: 
     }
 
     companion object {
+        fun capture(sim: ForceSim, phase: Float): SettledForcePositions? {
+            if (sim.n == 0) return null
+            val positions = HashMap<Long, Offset>(sim.n)
+            for ((i, node) in sim.nodes.withIndex()) {
+                val point = if (phase >= 1f) Offset(sim.x[i], sim.y[i])
+                    else Offset(sim.drawX(i, phase), sim.drawY(i, phase))
+                if (!point.x.isFinite() || !point.y.isFinite()) return null
+                positions[node.id] = point
+            }
+            return SettledForcePositions(positions)
+        }
+
         fun decode(key: ForceLayoutKey, encoded: String): SettledForcePositions? {
             val size = key.nodes.size * PointBytes
             if (!key.fitsDisk || encoded.length != 4 * ((size + 2) / 3)) return null
@@ -100,6 +117,8 @@ internal object GraphLayouts {
     private var owner: Api? = null
     private var revision = 0L
     private val layouts = LinkedHashMap<ForceLayoutKey, SettledForcePositions>()
+    private val writes = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val writeMutex = Mutex()
 
     private fun forOwner(api: Api) {
         if (owner !== api) {
@@ -136,20 +155,24 @@ internal object GraphLayouts {
         }
     }
 
-    suspend fun save(api: Api, key: ForceLayoutKey, sim: ForceSim) {
-        if (sim.n == 0 || sim.active || sim.x.any { !it.isFinite() } || sim.y.any { !it.isFinite() }) return
+    fun save(api: Api, key: ForceLayoutKey, sim: ForceSim, phase: Float = 1f) {
+        val positions = SettledForcePositions.capture(sim, phase) ?: return
         forOwner(api)
         val currentRevision = revision
-        val positions = SettledForcePositions(sim)
         if (layouts[key] == positions) return
         remember(key, positions)
         if (!key.fitsDisk) return
-        try {
-            val (fingerprint, encoded) = withContext(Dispatchers.Default) { key.fingerprint to positions.encode(key) }
-            if (revision != currentRevision || layouts[key] !== positions) return
-            api.client.call("graph.layout", buildJsonObject { put("key", fingerprint); put("value", encoded) })
-        } catch (e: Exception) {
-            e.rethrowCancellation()
+        writes.launch {
+            try {
+                val (fingerprint, encoded) = withContext(Dispatchers.Default) { key.fingerprint to positions.encode(key) }
+                writeMutex.withLock {
+                    if (revision == currentRevision && layouts[key] === positions) {
+                        api.client.call("graph.layout", buildJsonObject { put("key", fingerprint); put("value", encoded) })
+                    }
+                }
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+            }
         }
     }
 
