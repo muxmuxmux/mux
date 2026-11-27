@@ -43,7 +43,6 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -109,6 +108,7 @@ fun EmailBubble(
     val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload(text = item.summary)
     val hasHtml = email.hasHtml && item.blobRef.isNotBlank()
     val subject = email.subject.trim()
+    val headerSubject = subject.ifBlank { threadSubject.trim() }
     val replyHook = LocalEmailReply.current
     var replyDialog by remember(item.id) { mutableStateOf<EmailReplyTarget?>(null) }
     val menuOpen = remember(item.id) { mutableStateOf(false) }
@@ -160,7 +160,7 @@ fun EmailBubble(
                                 }
                             },
                     ) {
-                        EmailMetadataHeader(api, item, email, display, onReport)
+                        EmailMetadataHeader(api, item, email, display, headerSubject, onReport)
                         if (!item.fromMe && !item.redacted && (email.calendar || email.attachments.any {
                             it.name.endsWith(".ics", ignoreCase = true) || it.type.equals("application/ics", ignoreCase = true) ||
                                 it.type.startsWith("text/calendar", ignoreCase = true)
@@ -240,7 +240,7 @@ fun EmailBubble(
         }
     }
     if (readerOpen && readerReady) {
-        EmailReader(api, item, subject.ifBlank { threadSubject }, prepared, email, display, showQuoted, onClose = { readerOpen = false }, onReport = onReport)
+        EmailReader(api, item, headerSubject, prepared, email, display, showQuoted, onClose = { readerOpen = false }, onReport = onReport)
     }
 }
 
@@ -271,12 +271,10 @@ private fun EmailReader(
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     CloseIconButton(onClose)
-                    Text(subject, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f))
-                    EmailReportIconButton(onReport)
+                    Text("Email", style = MaterialTheme.typography.titleSmall)
                 }
                 Column(Modifier.fillMaxWidth().heightIn(max = inlineEmailHeight() / 2).verticalScroll(rememberScrollState())) {
-                    EmailMetadataHeader(api, item, email, display, onReport = null, showSubject = false) { personId ->
+                    EmailMetadataHeader(api, item, email, display, subject, onReport) { personId ->
                         onClose()
                         AppNavigation.request(NavRequest.Person(personId))
                     }

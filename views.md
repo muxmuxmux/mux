@@ -1321,9 +1321,9 @@ that places it. `most` never places a call itself and never dials on its own.
 - Email messages use one bubble for the header, body and attachments. A compact two-column header
   shows **From** and **Subject**, with **To**, **Cc** and **Bcc** when available. Labels align on
   the right and values wrap in the remaining space. The bubble and full-screen reader show each
-  uniquely matched contact's name and local avatar with the email address alongside it. Tapping
-  the contact opens their conversation view. Each address can be copied. The header includes the
-  **Report email** icon.
+  uniquely matched contact's name and local avatar, with the email address on its own line below.
+  Tapping the contact opens their conversation view. Each address can be copied. Both headers
+  place the **Report email** icon in the **From** row.
 - HTML mail fills the timeline width with a fixed-height preview of 60% of the screen, up to 480 dp.
   Pinching, tapping **Show more** on an overflowing email, or choosing **Open email** opens the
   full-screen reader. Plain-text email uses a text bubble. See [email.md](email.md#rendering).
