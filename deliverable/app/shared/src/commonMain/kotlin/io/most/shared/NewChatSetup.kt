@@ -97,9 +97,6 @@ internal fun GroupSetup(
 ) {
     var error by remember(picks) { mutableStateOf<String?>(null) }
     var preference by rememberSaveable { mutableStateOf<String?>(null) }
-    var recipientByRoute by rememberSaveable(
-        stateSaver = jsonSaver(MapSerializer(String.serializer(), MapSerializer(Long.serializer(), String.serializer()))),
-    ) { mutableStateOf(emptyMap<String, Map<Long, String>>()) }
     var progress by remember { mutableStateOf<String?>(null) }
     val busy = progress != null
     val scope = rememberCoroutineScope()
@@ -112,7 +109,9 @@ internal fun GroupSetup(
     val existing = matches.find { matchKey(it) == preference }
     val chosen = available.find { candidateKey(it) == preference }
         ?: available.singleOrNull()?.takeIf { matches.isEmpty() && preference == null }
-    val activeRecipientChoices = chosen?.let { recipientByRoute[candidateKey(it)] }.orEmpty()
+    var activeRecipientChoices by rememberSaveable(
+        chosen?.let(candidateKey), stateSaver = jsonSaver(MapSerializer(Long.serializer(), String.serializer())),
+    ) { mutableStateOf(emptyMap<Long, String>()) }
     val reviewedRecipients = chosen?.reviewedRecipientChoices(activeRecipientChoices)
     val nameSuggestion = suggestedGroupName(picks, options, chosen)
     val effectiveName = name.trim().ifBlank { nameSuggestion }
@@ -200,7 +199,7 @@ internal fun GroupSetup(
                         if (route == chosen && route.requiresRecipientChoice) {
                             for (member in route.ambiguousRecipients()) {
                                 GroupRecipientIdentityChoice(member, activeRecipientChoices[member.personId], enabled = !busy) { token ->
-                                    recipientByRoute = recipientByRoute + (key to (activeRecipientChoices + (member.personId to token)))
+                                    activeRecipientChoices = activeRecipientChoices + (member.personId to token)
                                 }
                             }
                         }
