@@ -1360,6 +1360,9 @@ The composer sends on one of the person's channels. The **Send** button carries 
   keeps its own message and replies. If a contact split separates the routes, their source
   messages appear in their respective timelines. Editing, deleting, reacting, and quoting use
   the individual source message. Multi-send accepts plain text.
+  A route whose recorded copies have all been deleted drops out of the combined bubble.
+  If no visible route still has a live copy or has yet to submit, only the source chats'
+  normal deletion markers remain.
 - The channel chosen when the view opens, in order:
   1. when opened from a network-filtered hub, that network's 1:1 (filtered to
      Email means email);

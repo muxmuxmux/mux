@@ -307,6 +307,13 @@ func (c *Core) validateQueuedPersonMultiSend(ctx context.Context, lane *store.Br
 	if !intact {
 		return errPersonMultiSendUnavailable
 	}
+	displayable, err := c.Store.PersonMultiSendLaneDisplayable(ctx, lane.ID)
+	if err != nil {
+		return err
+	}
+	if !displayable {
+		return errPersonMultiSendUnavailable
+	}
 	return c.validatePersonMultiSendLane(ctx, owner, lane)
 }
 

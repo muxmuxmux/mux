@@ -44,8 +44,10 @@ func (s *Store) RetryPersonMultiSendRecipient(ctx context.Context, dispatchID, r
 		SET status = 'queued', error = '', item_native_id = '', sent_ts = NULL, updated_ts = ?
 		WHERE r.blast_id = ? AND r.id = ?
 		AND EXISTS (SELECT 1 FROM most_person_multi_send WHERE blast_id = r.blast_id)
+		AND `+personMultiSendDisplayableLane+`
 		AND ((r.status = 'failed' AND r.item_native_id = '') OR (r.status = 'accepted' AND
-			EXISTS (SELECT 1 FROM most_item WHERE native_id = r.item_native_id AND send_status = 'failed')))`,
+			EXISTS (SELECT 1 FROM most_item it WHERE it.native_id = r.item_native_id AND it.send_status = 'failed'
+				AND `+searchableItemSQL+`)))`,
 		now(), dispatchID, recipientID)
 	if err != nil {
 		return err
@@ -185,49 +187,85 @@ func (s *Store) LocatePersonMultiSend(ctx context.Context, personID int64, profi
 	return &PersonMultiSendLocation{ID: out.ID, CursorID: -out.ID, TS: out.TS}, nil
 }
 
+// A lane without any recorded submission can still be queued, failed before submission, or
+// uncertain after interruption. With a linked attempt, deleting or losing all its source items
+// removes the lane from history rather than reconstructing its text from the frozen send.
+const personMultiSendDisplayableLane = `(
+	(r.item_native_id = '' AND NOT EXISTS (SELECT 1 FROM most_blast_attempt a WHERE a.recipient_id = r.id))
+	OR EXISTS (
+		SELECT 1 FROM most_blast_attempt a
+		JOIN most_blast_route source_route ON source_route.recipient_id = r.id
+		JOIN most_item it ON it.native_id = a.item_native_id AND it.conversation_id = r.conversation_id
+			AND it.account_id = source_route.account_id
+		WHERE a.recipient_id = r.id AND ` + searchableItemSQL + `
+	)
+)`
+
+func (s *Store) PersonMultiSendLaneDisplayable(ctx context.Context, id int64) (bool, error) {
+	var displayable bool
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM most_blast_recipient r
+		WHERE r.id = ? AND `+personMultiSendDisplayableLane+`)`, id).Scan(&displayable)
+	return displayable, err
+}
+
 func (s *Store) projectPersonMultiSend(ctx context.Context, b *Broadcast, scope map[int64]bool, q TimelineQuery) (*PersonMultiSend, error) {
-	out := &PersonMultiSend{ID: b.ID, Text: b.BodyTemplate, TS: b.CreatedTS, Routes: []PersonMultiSendRoute{}}
+	out := &PersonMultiSend{ID: b.ID, TS: b.CreatedTS, Routes: []PersonMultiSendRoute{}}
 	for _, lane := range b.Recipients {
 		if !scope[lane.ConversationID] || (len(q.Networks) > 0 && !slices.Contains(q.Networks, lane.Network)) ||
 			(len(q.AccountIDs) > 0 && !slices.Contains(q.AccountIDs, lane.FrozenAccountID)) {
+			continue
+		}
+		route := PersonMultiSendRoute{ID: lane.ID, ConversationID: lane.ConversationID, Network: lane.Network, AccountID: lane.FrozenAccountID,
+			Label: lane.Name, Status: lane.Status, ItemStatus: lane.ItemStatus, Error: lane.Error, AttemptedTS: lane.SentTS}
+		rows, err := s.DB.QueryContext(ctx, `SELECT it.id, it.native_id FROM most_blast_recipient r
+			LEFT JOIN most_blast_attempt a ON a.recipient_id = r.id
+			LEFT JOIN most_item it ON it.native_id = a.item_native_id AND it.conversation_id = ? AND it.account_id = ?
+				AND `+searchableItemSQL+`
+			WHERE r.id = ? AND ((a.recipient_id IS NULL AND r.item_native_id = '') OR it.id IS NOT NULL)
+			ORDER BY it.id`, lane.ConversationID, lane.FrozenAccountID, lane.ID)
+		if err != nil {
+			return nil, err
+		}
+		displayable := false
+		for rows.Next() {
+			var itemID sql.NullInt64
+			var nativeID sql.NullString
+			if err := rows.Scan(&itemID, &nativeID); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			displayable = true
+			if itemID.Valid {
+				route.SourceItemIDs = append(route.SourceItemIDs, itemID.Int64)
+			}
+			if lane.Status == "failed" && (lane.ItemNativeID == "" ||
+				(nativeID.Valid && nativeID.String == lane.ItemNativeID && lane.ItemStatus == "failed")) {
+				route.CanRetry = true
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		if !displayable {
 			continue
 		}
 		account, err := s.GetAccount(ctx, lane.FrozenAccountID)
 		if err != nil {
 			return nil, err
 		}
-		route := PersonMultiSendRoute{ID: lane.ID, ConversationID: lane.ConversationID, Network: lane.Network, AccountID: lane.FrozenAccountID,
-			Label: lane.Name, Status: lane.Status, ItemStatus: lane.ItemStatus, Error: lane.Error, AttemptedTS: lane.SentTS,
-			CanRetry: lane.Status == "failed" && (lane.ItemNativeID == "" || lane.ItemStatus == "failed")}
 		if account != nil {
 			route.AccountLabel = account.RemoteName
 			if route.AccountLabel == "" {
 				route.AccountLabel = account.LoginID
 			}
 		}
-		rows, err := s.DB.QueryContext(ctx, `SELECT it.id FROM most_blast_attempt a
-			JOIN most_item it ON it.native_id = a.item_native_id AND it.conversation_id = ? AND it.account_id = ?
-			WHERE a.recipient_id = ? AND `+searchableItemSQL+` ORDER BY it.id`, lane.ConversationID, lane.FrozenAccountID, lane.ID)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var itemID int64
-			if err := rows.Scan(&itemID); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			route.SourceItemIDs = append(route.SourceItemIDs, itemID)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
 		out.Routes = append(out.Routes, route)
 	}
 	if len(out.Routes) == 0 {
 		return nil, nil
 	}
+	out.Text = b.BodyTemplate
 	return out, nil
 }
 
@@ -260,7 +298,8 @@ func (s *Store) ScopedPersonTimeline(ctx context.Context, personID int64, profil
 			JOIN most_blast_route route ON route.recipient_id = pr.id
 			JOIN most_person_multi_send pm ON pm.blast_id = pr.blast_id
 			WHERE a.item_native_id = it.native_id AND pr.conversation_id = it.conversation_id
-				AND route.account_id = it.account_id AND pm.person_id = ? AND pm.profile_id = ? AND ` + personMultiSendIntact + `
+				AND route.account_id = it.account_id AND pm.person_id = ? AND pm.profile_id = ?
+				AND ` + searchableItemSQL + ` AND ` + personMultiSendIntact + `
 		)`
 		args = append(args, personID, profileID)
 	}
@@ -321,7 +360,8 @@ func (s *Store) personMultiSendPage(ctx context.Context, personID int64, profile
 	query := `SELECT pm.blast_id FROM most_person_multi_send pm JOIN most_blast b ON b.id = pm.blast_id
 		WHERE pm.person_id = ? AND pm.profile_id = ? AND ` + personMultiSendIntact + `
 		AND EXISTS (SELECT 1 FROM most_blast_recipient r JOIN most_blast_route route ON route.recipient_id = r.id
-			WHERE r.blast_id = pm.blast_id AND r.conversation_id IN (SELECT value FROM json_each(?))`
+			WHERE r.blast_id = pm.blast_id AND r.conversation_id IN (SELECT value FROM json_each(?))
+			AND ` + personMultiSendDisplayableLane
 	args := []any{personID, profileID, chatIDs}
 	for _, filter := range []struct {
 		column string
