@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
@@ -239,7 +240,7 @@ fun EmailBubble(
         }
     }
     if (readerOpen && readerReady) {
-        EmailReader(item.id, subject.ifBlank { threadSubject }, prepared, email, showQuoted, onClose = { readerOpen = false }, onReport = onReport)
+        EmailReader(api, item, subject.ifBlank { threadSubject }, prepared, email, display, showQuoted, onClose = { readerOpen = false }, onReport = onReport)
     }
 }
 
@@ -261,9 +262,10 @@ private fun PlainEmailBody(text: String, quoted: String, itemId: Long) {
 
 @Composable
 private fun EmailReader(
-    itemId: Long, subject: String, prepared: PreparedEmail?, email: EmailPayload, showQuoted: Boolean, onClose: () -> Unit,
-    onReport: () -> Unit,
+    api: Api, item: Item, subject: String, prepared: PreparedEmail?, email: EmailPayload,
+    display: EmailDisplay, showQuoted: Boolean, onClose: () -> Unit, onReport: () -> Unit,
 ) {
+    val itemId = item.id
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
@@ -272,6 +274,12 @@ private fun EmailReader(
                     Text(subject, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f))
                     EmailReportButton(onReport)
+                }
+                Column(Modifier.fillMaxWidth().heightIn(max = inlineEmailHeight() / 2).verticalScroll(rememberScrollState())) {
+                    EmailMetadataHeader(api, item, email, display, onReport = null, showSubject = false) { personId ->
+                        onClose()
+                        AppNavigation.request(NavRequest.Person(personId))
+                    }
                 }
                 val rendered = prepared?.response?.rendered
                 if (prepared != null && rendered?.plain == false) {

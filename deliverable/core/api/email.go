@@ -741,12 +741,13 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 
 	case "email.display":
 		p, err := parse[struct {
-			ItemID int64 `json:"item_id"`
+			ItemID    int64  `json:"item_id"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, true, err
 		}
-		display, err := c.emailDisplayFor(p.ItemID)
+		display, err := c.emailDisplayFor(p.ItemID, p.ProfileID)
 		return display, true, err
 
 	case "email.report.options", "email.report.apply":
