@@ -1,0 +1,88 @@
+name: Deploy mux website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - '.github/workflows/deploy-site.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: getmux-app-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && vars.MUX_SITE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MUX_SITE_BUCKET: ${{ vars.MUX_SITE_BUCKET }}
+      MUX_SITE_DISTRIBUTION: ${{ vars.MUX_SITE_DISTRIBUTION }}
+      MUX_SITE_ROLE_ARN: ${{ vars.MUX_SITE_ROLE_ARN }}
+    steps:
+      - name: Check out website source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check deployment inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variable in MUX_SITE_BUCKET MUX_SITE_DISTRIBUTION MUX_SITE_ROLE_ARN; do
+            if [[ -z "${!variable}" ]]; then
+              echo "::error::Set the repository variable $variable from the hosting stack outputs."
+              exit 1
+            fi
+          done
+          for file in site/index.html site/download/index.html; do
+            test -s "$file"
+          done
+
+      - name: Assume the website deploy role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          aws-region: us-east-1
+          role-to-assume: ${{ env.MUX_SITE_ROLE_ARN }}
+          role-session-name: mux-site-${{ github.run_id }}
+          role-duration-seconds: 900
+
+      - name: Publish site files and refresh the cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          bucket_url="s3://$MUX_SITE_BUCKET/"
+          aws s3 sync site/ "$bucket_url" --exclude '*.html' --no-follow-symlinks \
+            --cache-control 'public,max-age=300' --only-show-errors
+          aws s3 cp site/ "$bucket_url" --recursive --exclude '*' --include '*.html' \
+            --no-follow-symlinks --cache-control 'public,max-age=0,must-revalidate' \
+            --content-type 'text/html; charset=utf-8' --only-show-errors
+
+          invalidation=$(aws cloudfront create-invalidation --distribution-id "$MUX_SITE_DISTRIBUTION" \
+            --paths '/*' --query 'Invalidation.Id' --output text)
+          aws cloudfront wait invalidation-completed --distribution-id "$MUX_SITE_DISTRIBUTION" \
+            --id "$invalidation"
+
+      - name: Verify the published pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          downloaded=$(mktemp)
+          trap 'rm -f "$downloaded"' EXIT
+          for page in / /download /download/; do
+            source=site/index.html
+            if [[ "$page" != / ]]; then
+              source=site/download/index.html
+            fi
+            curl --fail --silent --show-error --compressed --retry 3 --retry-all-errors \
+              --max-time 15 --output "$downloaded" "https://getmux.app$page"
+            cmp "$source" "$downloaded"
+          done
