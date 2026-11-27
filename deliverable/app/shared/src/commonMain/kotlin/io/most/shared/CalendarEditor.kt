@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -230,11 +233,12 @@ private fun CalendarAccountHeading(account: String, modifier: Modifier) {
 @OptIn(ExperimentalUuidApi::class)
 internal fun CalendarEditor(
     api: Api, profileId: String?, settings: CalendarWorkspace, date: Long, today: Long, zone: String,
-    edit: CalendarEditOption? = null, onDismiss: () -> Unit,
+    edit: CalendarEditOption? = null, onDismiss: () -> Unit, calendarError: String? = null,
 ) {
     val writable = settings.writable
     val scope = rememberCoroutineScope()
-    var calendarId by rememberSaveable { mutableStateOf(edit?.calendar?.id ?: settings.defaultId) }
+    val initialCalendarId = rememberSaveable { edit?.calendar?.id ?: settings.defaultId }
+    var calendarId by rememberSaveable { mutableStateOf(initialCalendarId) }
     val calendar = writable.firstOrNull {
         it.id == calendarId && (edit == null || it.accountId == edit.calendar.accountId)
     }
@@ -297,15 +301,29 @@ internal fun CalendarEditor(
     var message by remember { mutableStateOf("") }
     var saveOutcomeUnknown by rememberSaveable { mutableStateOf(false) }
     var noticeAfterSave by remember { mutableStateOf<CalendarNoticeAfterSave?>(null) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     val startChanged = edit == null || allDay != edit.allDay || dayStart != initialDayStart || (!allDay && timeStart != initialStart)
     val endChanged = edit == null || allDay != edit.allDay || dayEnd != initialDayEnd || (!allDay && timeEnd != initialEnd)
     val titleValid = summary.isNotBlank() || (edit != null && summary == edit.title)
+    val dirty = summary != edit?.title.orEmpty() || location != edit?.location.orEmpty() ||
+        description != edit?.description.orEmpty() || allDay != (edit?.allDay ?: false) ||
+        dayStart != initialDayStart || dayEnd != initialDayEnd || timeStart != initialStart || timeEnd != initialEnd ||
+        alerts != edit?.alerts.orEmpty() || guests != edit?.guests.orEmpty() || groups.isNotEmpty() ||
+        calendarId != initialCalendarId
+    fun close() {
+        if (saving) return
+        if (dirty && !saveOutcomeUnknown) confirmDiscard = true else onDismiss()
+    }
 
     val reviewingNotice = noticeAfterSave
     if (reviewingNotice != null) {
-        CalendarDirectNoticeDialog(api, reviewingNotice, onDismiss)
+        CalendarEditorFrame("Event saved", onBack = onDismiss) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding))
+            CalendarDirectNoticeDialog(api, reviewingNotice, onDismiss)
+        }
         return
     }
+    PlatformBackHandler(enabled = LocalScreenActive.current && (dirty || saving)) { close() }
 
     fun save() {
         if (saving || saveOutcomeUnknown || calendar == null || !validGuests || !validNotice) return
@@ -348,9 +366,18 @@ internal fun CalendarEditor(
             }
         }
     }
-    AlertDialog(onDismissRequest = { if (!saving) onDismiss() }, title = { Text(if (edit == null) "New event" else "Edit event") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    CalendarEditorFrame(
+        if (edit == null) "New event" else "Edit event", onBack = ::close,
+        action = {
+            TextButton(onClick = ::save, enabled = !saving && !saveOutcomeUnknown && titleValid && calendar != null && validGuests && validNotice) {
+                Text(if (saving) "Saving…" else "Save")
+            }
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (calendarError != null) CalendarFormError(calendarError)
                 OutlinedTextField(summary, { summary = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (edit == null) CalendarWritableOption(calendarId, writable, onChange = { calendarId = it })
                 else {
@@ -422,13 +449,12 @@ internal fun CalendarEditor(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (message.isNotBlank()) CalendarFormError(message)
             }
-        },
-        confirmButton = {
-            Button(onClick = ::save, enabled = !saving && !saveOutcomeUnknown && titleValid && calendar != null && validGuests && validNotice) {
-                Text(if (saving) "Saving…" else "Save")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") } },
+        }
+    }
+    if (confirmDiscard) AlertDialog(
+        onDismissRequest = { confirmDiscard = false }, title = { Text("Discard changes?") },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Discard") } },
+        dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } },
     )
     if (addingGuests) CalendarGuestPicker(api, profileId, guestsForSave.mapTo(mutableSetOf(organizer)) { it.email.lowercase() },
         onAdd = { guests = guests + it }, onDismiss = { addingGuests = false })

@@ -85,6 +85,7 @@ data class CalendarGuest(val email: String, val name: String = "")
 
 data class CalendarGuestAccess(val allowed: Boolean, val owner: String = "", val directNotices: Boolean = false)
 
+@Serializable
 enum class CalendarEditScope(val label: String) {
     Single("This event"),
     Exception("This event"),

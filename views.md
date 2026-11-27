@@ -552,7 +552,7 @@ The sidebar's **Calendar** icon opens Calendar in the existing content area. The
 month picker. The bottom-centre date controls go to the previous period, today, or the next
 period. **Search** opens the app's search field for calendar events. Back closes search and returns to the same Calendar view and date. Calendar
 supports Schedule, Day, 3 days, Week and Month. **Calendars** provides profile-specific visibility
-and a default writable calendar. The **New event** plus opens the in-app editor. See
+and a default writable calendar. The **New event** plus and **Edit** open a full event page. See
 [Calendar view](calendar-meetings.md#calendar-view) for the provider and reminder rules.
 
 ### Search and filters
