@@ -15,7 +15,7 @@ enum class SettingsSection(
     val screen: Screen? = null,
     val parent: String? = null,
 ) {
-    Accounts("accounts", "Accounts", "Networks, sign-ins, calendars and call history, and anything that needs fixing", Screen.Accounts),
+    Accounts("accounts", "Accounts", "Networks, sign-ins, sync, history and calendars", Screen.Accounts),
     Import("import", "Import", "Google Photos Takeout, account export files and mux archives"),
     Notifications("notifications", "Notifications", "Android permission, live updates, quiet hours, profiles, accounts, requests, codes and Graph"),
     Messaging("messaging", "Messaging", "Scheduled, broadcasts, drafts, suggested replies, voice and translation, labels"),
@@ -259,7 +259,7 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
 
 private val groupKeywords: Map<SettingsSection, List<String>>
     get() = mapOf(
-        SettingsSection.Accounts to listOf("networks", "sign in", "login", "add account", "reconnect", "calendar", "call history", "bitchat", "localsend", "kde connect"),
+        SettingsSection.Accounts to listOf("networks", "sign in", "login", "add account", "reconnect", "calendar", "call history", "older chat history", "account sync", "sync now", "backfill", "bitchat", "localsend", "kde connect"),
         SettingsSection.Notifications to listOf("alerts", "sound", "mute"),
         SettingsSection.Messaging to listOf("send", "compose"),
         SettingsSection.Contacts to listOf("contacts", "people"),
