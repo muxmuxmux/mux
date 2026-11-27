@@ -233,7 +233,7 @@ private fun backgroundChecks(context: Context): List<BackgroundCheck> {
         },
     )
 
-    if (Build.VERSION.SDK_INT >= 34) {
+    if (Build.VERSION.SDK_INT >= 34 && context.declaresPermission(android.Manifest.permission.USE_FULL_SCREEN_INTENT)) {
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
         val fsi = nm.canUseFullScreenIntent()
         checks += BackgroundCheck(

@@ -191,9 +191,12 @@ class MainActivity : ComponentActivity() {
             io.most.shared.PhoneContactsHook.request = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) }
             io.most.shared.PhoneContactsHook.requestWrite = { contactsWritePermission.launch(Manifest.permission.WRITE_CONTACTS) }
             PhoneContacts.start(this)
-            io.most.shared.CallHistoryHook.request = {
-                callLogAskedAt = android.os.SystemClock.elapsedRealtime()
-                callLogPermission.launch(android.Manifest.permission.READ_CALL_LOG)
+            if (CallHistory.available(this)) {
+                io.most.shared.CallHistoryHook.request = {
+                    callLogAskedAt = android.os.SystemClock.elapsedRealtime()
+                    callLogPermission.launch(android.Manifest.permission.READ_CALL_LOG)
+                }
+                CallHistory.start(this)
             }
             io.most.shared.CallHistoryHook.openAppSettings = {
                 runCatching {
@@ -201,7 +204,6 @@ class MainActivity : ComponentActivity() {
                         android.net.Uri.parse("package:$packageName")))
                 }
             }
-            CallHistory.start(this)
             if (PhoneSms.available(this)) {
                 io.most.shared.PhoneSmsHook.request = {
                     if (PhoneSms.granted(this)) PhoneSms.refresh(this, enable = true)

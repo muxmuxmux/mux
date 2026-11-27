@@ -36,8 +36,9 @@ actual fun NotificationPermissionRows() {
     val tick = resumeTick()
     val allowed = remember(tick) { NotificationManagerCompat.from(context).areNotificationsEnabled() }
     val fullScreen = remember(tick) {
-        if (Build.VERSION.SDK_INT >= 34) context.getSystemService(android.app.NotificationManager::class.java)?.canUseFullScreenIntent()
-        else null
+        if (Build.VERSION.SDK_INT >= 34 && context.declaresPermission(android.Manifest.permission.USE_FULL_SCREEN_INTENT)) {
+            context.getSystemService(android.app.NotificationManager::class.java)?.canUseFullScreenIntent()
+        } else null
     }
     fun start(intent: Intent) {
         runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }

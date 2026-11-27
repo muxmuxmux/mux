@@ -18,6 +18,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import io.most.shared.NoticeCategory
+import io.most.shared.declaresPermission
 import io.most.shared.networkLabel
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -169,7 +170,8 @@ object Calls {
     }
 
     fun canUseFullScreenIntent(context: Context): Boolean =
-        Build.VERSION.SDK_INT < 34 || context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+        context.declaresPermission(Manifest.permission.USE_FULL_SCREEN_INTENT) &&
+            (Build.VERSION.SDK_INT < 34 || context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent())
 
     /** The intent that opens the caller's chat in the network's own app, or null if it is not installed. */
     private fun nativeIntent(context: Context, network: String, isGroup: Boolean, call: JsonObject): Intent? {
