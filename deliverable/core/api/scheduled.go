@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -125,6 +126,37 @@ func (c *Core) scopedScheduledList(profileID string, convIDs ...int64) ([]*store
 		}
 	}
 	return scoped, nil
+}
+
+type scheduledEntry struct {
+	Send *store.ScheduledSend `json:"send"`
+	Item *scheduledItemAnchor `json:"item,omitempty"`
+}
+
+// scheduledItemAnchor identifies a timeline row. The normal timeline read applies message edits.
+type scheduledItemAnchor struct {
+	ID             int64 `json:"id"`
+	ConversationID int64 `json:"conversation_id"`
+	TS             int64 `json:"ts"`
+}
+
+func (c *Core) scheduledEntry(ctx context.Context, conversationID, id int64) (*scheduledEntry, error) {
+	row, err := c.Store.GetScheduled(ctx, id)
+	if err != nil || row == nil || row.ConversationID != conversationID {
+		return nil, err
+	}
+	entry := &scheduledEntry{Send: row}
+	if row.ItemID == nil || *row.ItemID <= 0 || (row.Status != "sent" && row.Status != "sent_late") {
+		return entry, nil
+	}
+	item, err := c.Store.GetItem(ctx, *row.ItemID)
+	if err != nil {
+		return nil, err
+	}
+	if item != nil && item.ConversationID == conversationID && !item.Redacted {
+		entry.Item = &scheduledItemAnchor{ID: item.ID, ConversationID: item.ConversationID, TS: item.TS}
+	}
+	return entry, nil
 }
 
 // runScheduled sends everything due now. It returns how many went out.

@@ -62,6 +62,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     onOpenConversation: (Long) -> Unit = {},
     blastReply: BlastReply? = null,
     onOpenThreadProfile: (Long, String) -> Unit = { _, _ -> },
+    scheduledId: Long? = null,
 ) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
@@ -148,7 +149,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             try {
                 conv = api.conversation(conversationId, profileId)
                 reloadLatest()
-                if (!markedRead) {
+                if (!markedRead && scheduledId == null) {
                     // Open at the unread divider (views.md): rows are the typing line, then the
                     // messages newest first, with the divider right after the first unread one.
                     val counts = mapOf(conversationId to (conv?.unreadCount ?: 0))
@@ -188,8 +189,68 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         }
     }
 
+    suspend fun jumpToMessage(hit: Item, isCurrent: () -> Boolean = { true }): Boolean {
+        val since = rowKeys.version
+        val page = items.takeIf { rows -> rows.any { it.id == hit.id } } ?: jumpPage(hit, { q ->
+            api.channelTimeline(conversationId, q).map { TimelineEntry("item", it.ts, item = it) }
+        }, emptyList()).mapNotNull { it.item }
+        if (!isCurrent() || page.none { it.id == hit.id && !it.redacted }) return false
+        items = page
+        hasOlder = true
+        val target = groupAlbums(page).visibleRowId(hit)
+        searchHighlight = target
+        chatSearch.close()
+        return rowKeys.awaitIndex(target, since)?.let { listState.scrollToItem(it); true } ?: false
+    }
+
     // Pending scheduled messages of this chat (views.md "Pending scheduled messages").
     val pendingSends = rememberPendingSends(api, setOf(conversationId))
+    var selectedScheduledId by rememberSaveable(conversationId, scheduledId) { mutableStateOf(scheduledId) }
+    var scheduledPanel by remember { mutableStateOf<ScheduledSend?>(null) }
+    LaunchedEffect(api, conversationId, selectedScheduledId) {
+        val id = selectedScheduledId ?: return@LaunchedEffect
+        val refresh = Channel<Unit>(CONFLATED)
+        val conversations = setOf(conversationId)
+        launch {
+            api.client.events.collect {
+                if (it.type() == "scheduled.changed" && pendingSendsChanged(it, conversations)) refresh.trySend(Unit)
+            }
+        }
+        refresh.trySend(Unit)
+        for (ignored in refresh) {
+            try {
+                val entry = api.scheduledEntry(conversationId, id)
+                if (entry?.send?.opensPanel() == true) {
+                    scheduledPanel = entry.send
+                    continue
+                }
+                scheduledPanel = null
+                val status = entry?.send?.status
+                if ((status == "sent" || status == "sent_late") && entry?.item?.let { jumpToMessage(it) } != true) {
+                    error = "The sent message is no longer available in this conversation."
+                }
+                selectedScheduledId = null
+                break
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                error = e.message
+                selectedScheduledId = null
+                scheduledPanel = null
+                break
+            }
+        }
+    }
+    scheduledPanel?.let { message ->
+        fun dismiss() {
+            scheduledPanel = null
+            selectedScheduledId = null
+        }
+        ScheduledMessagePanel(message, pendingSends, onDismiss = ::dismiss, onEdit = {
+            dismiss()
+            draft = it.text
+            pendingSends.startEdit(it)
+        })
+    }
     // Unsubscribe for an email thread's sender (email.md "Unsubscribe").
     val unsubscribe = rememberUnsubscribe(api, conv)
     var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
@@ -320,17 +381,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     val isCurrent = chatSearch.claimPick()
                     scope.launch {
                         try {
-                            val since = rowKeys.version
-                            val page = items.takeIf { rows -> rows.any { it.id == hit.id } } ?: jumpPage(hit, { q ->
-                                api.channelTimeline(conversationId, q).map { TimelineEntry("item", it.ts, item = it) }
-                            }, emptyList()).mapNotNull { it.item }
-                            if (!isCurrent() || page.none { it.id == hit.id && !it.redacted }) return@launch
-                            items = page
-                            hasOlder = true
-                            val target = groupAlbums(page).visibleRowId(hit)
-                            searchHighlight = target
-                            chatSearch.close()
-                            rowKeys.awaitIndex(target, since)?.let { listState.scrollToItem(it) }
+                            jumpToMessage(hit, isCurrent)
                         } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
                 }) return@Column

@@ -367,7 +367,8 @@ list) is narrowed to the space beside it.
      [google-photos.md](google-photos.md#photos-with-a-person)).
   6. **Send later** shows scheduled messages in the hub with the rail still available (see
      [outbound.md](outbound.md#send-later)). It shows a count while messages are pending and an
-     empty state when the list is empty.
+     empty state when the list is empty. Rows match Inbox chats and open the scheduled message
+     panel or the exact sent item in its conversation.
   7. **Snoozed** opens the hub's snoozed chats filter (see
      [Reminders and snooze](#reminders-and-snooze)). It shows the count while any snooze is pending.
      Both entries appear at normal opacity when their count is zero.
@@ -1843,8 +1844,8 @@ chat until it goes out, so the user can see that it worked.
   conversations span several networks, it shows its network's icon. While it is going out it
   reads "Sending…".
 - The bubbles follow the queue live: one that is sent disappears as its normal sent message
-  arrives, and cancelling or editing one, here or in the hub’s Send later list, updates it at once.
-- Tapping or long-pressing a pending bubble opens a menu with the Send later list's actions:
+  arrives, and cancelling or editing one in the conversation updates it at once.
+- Tapping or long-pressing a pending bubble opens a menu with these actions:
   - **Send now** sends it at once;
   - **Edit** puts its text back in the composer in send-later mode at its time, on its
     conversation; Send then saves the change in place of the scheduled message, and closing the

@@ -95,6 +95,7 @@ fun HubScreen(
     api: Api,
     onOpenThread: (Thread, List<String>, List<String>) -> Unit,
     onOpenConversation: (Conversation) -> Unit,
+    onOpenScheduled: (Conversation, Long) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onOpenContactChat: (Long, List<String>, List<String>) -> Unit,
     onAccounts: () -> Unit,
@@ -555,7 +556,7 @@ fun HubScreen(
                 PhotosHubContent(api, photoStats, onOpenProfile, onOpenPhotos)
             } else if (scheduled && !session.searching) {
                 if (profiles?.loaded != false) {
-                    key(api, profileId) { ScheduledList(api, profileId, onOpenConversation) }
+                    key(api, profileId) { ScheduledList(api, profileId, onOpenScheduled) }
                 } else LinearProgressIndicator(Modifier.fillMaxWidth())
             } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
@@ -874,96 +875,14 @@ private fun ThreadRow(
     selected: Boolean = false,
     onToggle: () -> Unit = {},
 ) {
-    val market = if (thread.kind == "marketplace") marketplaceParts(thread.title) else null
-    val title = market?.listing ?: thread.title.ifBlank { if (thread.kind == "person") "Unknown" else "Unnamed chat" }
     var menu by remember { mutableStateOf(false) }
     Box {
-        Row(
+        HubThreadRowContent(thread, api,
             Modifier.fillMaxWidth()
                 .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent)
-                .combinedClickable(onClick = if (selecting) onToggle else onClick, onLongClick = { if (selecting) onToggle() else menu = true })
-                // Muted rows are dimmed (views.md "Hub list").
-                .alpha(if (thread.muted) 0.58f else 1f)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // One network's badge, or the network cluster (views.md "Hub list", "Avatar badges").
-            val networks = badgeNetworks(thread)
-            // Not clipped, so the network badge past the circle's edge stays whole. A ring while the
-            // person has a new status or story: a visual cue only (graph.md "Stories and statuses").
-            Box(Modifier.storyRing(thread.kind == "person" && hasStory(thread.personId)).clickable(onClick = onToggle)) {
-                ThreadPicture(thread, title, api, networks = networks)
-                if (selected) SelectedMark()
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, fontWeight = if (thread.unreadCount > 0) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    if (labelColors.isNotEmpty()) {
-                        LabelDots(labelColors)
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    // GitHub's reason ("Review", "Mention"…) as a small chip (views.md "Hub list").
-                    if (thread.githubReason.isNotBlank()) {
-                        Box(Modifier.padding(horizontal = 4.dp)) { GitHubChip(thread.githubReason) }
-                    }
-                    // A Google Photos export email (google-photos.md "In the email's conversation").
-                    if (thread.conversationIds.isNotEmpty() || thread.conversationId != 0L) {
-                        GPhotosHubChip(thread.conversationIds + thread.conversationId)
-                    }
-                    if (showPinMark && thread.pinned) {
-                        Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(end = 4.dp).size(14.dp))
-                    }
-                    FriendlyTime(thread.lastActivityTs, style = MaterialTheme.typography.labelSmall)
-                }
-                if (market != null) MarketplaceLabel(market.party)
-                HubMomentLine(thread)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val prefix = when {
-                        thread.previewFromMe -> "You: "
-                        thread.kind != "person" && thread.previewSender.isNotBlank() -> "${thread.previewSender.substringBefore(' ')}: "
-                        else -> ""
-                    }
-                    if (thread.draft.isNotBlank()) {
-                        Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                    }
-                    // A pending scheduled message: a clock mark where "Draft:" sits (views.md "Hub list").
-                    if (thread.scheduled > 0) {
-                        Icon(Glyphs.Clock, contentDescription = "Scheduled message", tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(end = 4.dp).size(14.dp))
-                    }
-                    // A call shows its mark and its direction, state and length (views.md "Hub list").
-                    val call = thread.previewCall?.takeIf { thread.draft.isBlank() }?.let { callPreviewLine(it) }
-                    if (call != null) {
-                        CallMark(call.arrow, call.video, call.missed)
-                        Spacer(Modifier.width(4.dp))
-                        Text(call.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
-                            color = if (call.missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f))
-                    } else {
-                        Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f))
-                    }
-                    if (thread.muted) Icon(Glyphs.BellOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 4.dp).size(14.dp))
-                    if (thread.unreadCount > 0) {
-                        Spacer(Modifier.width(6.dp))
-                        // A muted row's badge is grey, not the accent colour.
-                        Box(Modifier.clip(CircleShape).background(if (thread.muted) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
-                            .padding(horizontal = 7.dp, vertical = 2.dp)) {
-                            Text("${thread.unreadCount}", color = Color.White, fontSize = 12.sp)
-                        }
-                    }
-                }
-                reminderLabel(thread.reminder)?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
+                .combinedClickable(onClick = if (selecting) onToggle else onClick, onLongClick = { if (selecting) onToggle() else menu = true }),
+            showPinMark = showPinMark, labelColors = labelColors, selected = selected,
+            avatarAction = Modifier.clickable(onClick = onToggle))
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             if (thread.pinned) {
                 DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text("Unpin") }, onClick = { menu = false; onUnpin() })
@@ -974,6 +893,109 @@ private fun ThreadRow(
             }
             if (onMerge != null) ThreadEditMenuItem(thread, onClick = { menu = false; onMerge() })
             menuExtras { menu = false }
+        }
+    }
+}
+
+/** The shared Inbox row layout, with interaction supplied by the list that owns it. */
+@Composable
+internal fun HubThreadRowContent(
+    thread: Thread,
+    api: Api,
+    modifier: Modifier,
+    showPinMark: Boolean = false,
+    labelColors: List<String> = emptyList(),
+    selected: Boolean = false,
+    avatarAction: Modifier = Modifier,
+    scheduledStatus: String? = null,
+    scheduledFailed: Boolean = false,
+) {
+    val market = if (thread.kind == "marketplace") marketplaceParts(thread.title) else null
+    val title = market?.listing ?: thread.title.ifBlank { if (thread.kind == "person") "Unknown" else "Unnamed chat" }
+    Row(
+        modifier // Muted rows are dimmed (views.md "Hub list").
+            .alpha(if (thread.muted) 0.58f else 1f)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // One network's badge, or the network cluster (views.md "Hub list", "Avatar badges").
+        val networks = badgeNetworks(thread)
+        // Not clipped, so the network badge past the circle's edge stays whole. A ring while the
+        // person has a new status or story: a visual cue only (graph.md "Stories and statuses").
+        Box(Modifier.storyRing(thread.kind == "person" && hasStory(thread.personId)).then(avatarAction)) {
+            ThreadPicture(thread, title, api, networks = networks)
+            if (selected) SelectedMark()
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, fontWeight = if (thread.unreadCount > 0) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (labelColors.isNotEmpty()) {
+                    LabelDots(labelColors)
+                    Spacer(Modifier.width(6.dp))
+                }
+                // GitHub's reason ("Review", "Mention"…) as a small chip (views.md "Hub list").
+                if (thread.githubReason.isNotBlank()) {
+                    Box(Modifier.padding(horizontal = 4.dp)) { GitHubChip(thread.githubReason) }
+                }
+                // A Google Photos export email (google-photos.md "In the email's conversation").
+                if (thread.conversationIds.isNotEmpty() || thread.conversationId != 0L) {
+                    GPhotosHubChip(thread.conversationIds + thread.conversationId)
+                }
+                if (showPinMark && thread.pinned) {
+                    Icon(Glyphs.Pin, contentDescription = "Pinned", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 4.dp).size(14.dp))
+                }
+                FriendlyTime(thread.lastActivityTs, style = MaterialTheme.typography.labelSmall)
+            }
+            if (market != null) MarketplaceLabel(market.party)
+            HubMomentLine(thread)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val prefix = when {
+                    thread.previewFromMe -> "You: "
+                    thread.kind != "person" && thread.previewSender.isNotBlank() -> "${thread.previewSender.substringBefore(' ')}: "
+                    else -> ""
+                }
+                if (thread.draft.isNotBlank()) {
+                    Text("Draft: ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                }
+                // A pending scheduled message: a clock mark where "Draft:" sits (views.md "Hub list").
+                if (thread.scheduled > 0) {
+                    Icon(Glyphs.Clock, contentDescription = "Scheduled message", tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(end = 4.dp).size(14.dp))
+                }
+                // A call shows its mark and its direction, state and length (views.md "Hub list").
+                val call = thread.previewCall?.takeIf { thread.draft.isBlank() }?.let { callPreviewLine(it) }
+                if (call != null) {
+                    CallMark(call.arrow, call.video, call.missed)
+                    Spacer(Modifier.width(4.dp))
+                    Text(call.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                        color = if (call.missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f))
+                } else {
+                    Text(if (thread.draft.isNotBlank()) thread.draft.replace('\n', ' ') else prefix + thread.preview.replace('\n', ' '),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f))
+                }
+                if (thread.muted) Icon(Glyphs.BellOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp).size(14.dp))
+                if (thread.unreadCount > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    // A muted row's badge is grey, not the accent colour.
+                    Box(Modifier.clip(CircleShape).background(if (thread.muted) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)) {
+                        Text("${thread.unreadCount}", color = Color.White, fontSize = 12.sp)
+                    }
+                }
+            }
+            val detail = scheduledStatus ?: reminderLabel(thread.reminder)
+            detail?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color =
+                    if (scheduledFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
