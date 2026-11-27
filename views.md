@@ -804,7 +804,8 @@ The user acts on many hub rows at once.
 The hub’s floating plus button opens **New chat**, one searchable picker for people and existing
 group chats. Tap a row or its checkmark to select or remove it. Matching rows keep their search
 order. Selected recipients outside the current search appear above the matches until deselected.
-Selecting and clearing a row keeps the search controls and results in place.
+Selecting and clearing a row keeps the search controls and results in place. A new search starts
+at the top when its results arrive. Returning from **Select network** keeps the list position.
 
 - **Conversation**, **Group**, and **Blast** share a row with an info button. A Blast sends separate
   messages to the selected chats across networks. A Group is one shared conversation where members

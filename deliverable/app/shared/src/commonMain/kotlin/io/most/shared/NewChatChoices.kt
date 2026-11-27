@@ -47,6 +47,11 @@ internal fun visibleChatPicks(picks: List<ChatPick>, matches: List<ChatPick>): L
     return (picks.filterNot { it.threadId in matchedIds } + matches).distinctBy { it.threadId }
 }
 
+internal fun chatPickerQueryKey(query: String): String = query.trim()
+
+internal fun shouldAnchorChatPicker(pendingQuery: String?, settledQuery: String?): Boolean =
+    pendingQuery != null && pendingQuery == settledQuery
+
 internal fun automaticChatMode(picks: List<ChatPick>, groupAvailable: Boolean? = null): NewChatMode = when {
     picks.size < 2 -> NewChatMode.Conversation
     groupAvailable == false -> NewChatMode.Blast
