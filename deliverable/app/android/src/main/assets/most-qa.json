@@ -82,9 +82,9 @@
     },
     {
       "id": "profile-default-and-remove-menu-preview",
-      "description": "Review the contact address Default and Remove menus.",
+      "description": "Review the contact address Default and Unlink menus.",
       "destination": "inbox",
-      "instructions": "In a contact profile, open the menu on an eligible Channels and identities row. Inspect Make default or Clear default without choosing it. If Remove from profile is offered, open its confirmation and cancel."
+      "instructions": "In a contact profile, open the menu on an eligible Channels and identities row. Inspect Make default or Clear default without choosing it. If Unlink is offered, open its confirmation and cancel."
     },
     {
       "id": "message-bubble-source-badge-reaction-layout",
@@ -97,6 +97,18 @@
       "description": "Review the evidence on a group merge suggestion.",
       "destination": "inbox",
       "instructions": "Open Merge suggestions from More. If a group suggestion is available, check whether it shows verified members or a possible match. Open Review merge to inspect the listed chats and accounts, then cancel."
+    },
+    {
+      "id": "accounts-flat-list-network-picker-and-settings-preview",
+      "description": "Check Accounts sorting, add counts and settings.",
+      "destination": "accounts",
+      "instructions": "Review the saved accounts by network and account name. Open Add account, check the configured counts, and close the picker. Look for Network settings on an account and Logs in Settings."
+    },
+    {
+      "id": "profile-self-chat-and-owned-identity-preview",
+      "description": "Check Message me and protection for signed-in identities.",
+      "destination": "inbox",
+      "instructions": "Open your profile. If Message me is available, open the existing self chat and return. Inspect the menu on your signed-in identity row and check that unlinking is unavailable. Close the menu."
     }
   ]
 }
