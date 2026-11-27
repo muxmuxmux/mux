@@ -280,6 +280,7 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
             when (section) {
+                SettingsSection.Import -> ImportsPage(api, nav)
                 SettingsSection.Notifications -> NotificationsPage(api, nav)
                 // One-time codes (views.md "One-time codes").
                 SettingsSection.Codes -> OneTimeCodesPage(api) { nav.open(Screen.CodeSource(it)) }

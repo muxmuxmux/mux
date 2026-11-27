@@ -221,14 +221,12 @@ Telegram accounts.
 The Accounts page (reached from Settings → Accounts, the hub's "…" menu and the channel rail's **+**)
 shows a flat list of saved accounts, sorted by network name and then account name. Disconnected
 accounts stay in the list with their status and available recovery action. Networks with no saved
-accounts appear in the add picker. Managed imports have their own rows beside the accounts,
-including earlier standalone imports. Search appears above the list when more than eight accounts
+accounts appear in the add picker. Managed and earlier standalone imports are in **Settings → Import**. Search appears above the list when more than eight accounts
 are saved and filters by name, label, or network.
 
 - The floating **Add account** button opens a network picker sorted by name, with each network's
   count of configured accounts. Choosing a network opens its existing sign-in or source setup.
-  Sources with one account keep their existing setup and restore-access rules. Providers that
-  offer a file import at sign-in still offer it after a successful login.
+  Sources with one account keep their existing setup and restore-access rules. After a supported sign-in, a shortcut goes to **Settings → Import**.
 - Tapping an account opens its account settings, including a **Network settings** section for
   settings that apply to all accounts on the network. Google Photos opens its own settings page.
 - An account that needs attention keeps its existing recovery action. For Google Photos,
@@ -301,7 +299,7 @@ Each account has a settings screen with:
   - chat accounts: the account's directory sync, Off, On demand or Weekly, with its status, budget
     use and **Remove synced contacts** (see [directory.md](directory.md#sync-modes) and
     [views.md](views.md#contact-settings)). The LinkedIn and Messenger file imports have separate
-    entries under their networks in Accounts (see [Data exports](data-exports.md));
+    entries under **Settings → Import** (see [Data exports](data-exports.md));
   - address-book accounts: Off, On demand or Weekly, once the core offers it; until then the row
     says it syncs automatically.
 - **Servers** (Discord accounts only): the account's guilds, by name, each with a switch that

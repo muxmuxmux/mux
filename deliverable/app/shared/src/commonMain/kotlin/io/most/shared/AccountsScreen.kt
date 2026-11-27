@@ -69,8 +69,6 @@ fun AccountsScreen(
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
     var trackingSupported by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var addingGPhotos by remember { mutableStateOf(false) }
-    var importing by remember { mutableStateOf<Account?>(null) }
 
     LaunchedEffect(api) {
         suspend fun load() {
@@ -140,7 +138,6 @@ fun AccountsScreen(
         if (BitchatHook.requestPermissions != null) put("bitchat") { addingBitchat = true }
         if (LocalSendHook.available) put("localsend") { addingLocalSend = true }
         if (KdeConnectHook.available) put("kdeconnect") { addingKdeConnect = true }
-        if (GPhotosHook.openSetup != null) put(GPhotosNetwork) { addingGPhotos = true }
         if (trackingSupported) put(TrackingNetwork) {
             scope.launch {
                 try { api.trackingSet(enabled = true); error = null }
@@ -149,17 +146,10 @@ fun AccountsScreen(
         }
         for (source in phoneSetup) put(source) { addingPhoneSource = source }
     }
-    importing?.let { owner ->
-        val network = fileImportNetwork(owner.network)
-        if (network != null) {
-            ModalBottomSheet(onDismissRequest = { importing = null }) {
-                FileImportPanel(api, owner.id, network, legacy = isLegacyFileImport(owner.network), onDone = { importing = null })
-            }
-        }
-    }
-    val visibleAccounts = accountsInDisplayOrder(accounts, query)
-    val configured = configuredAccounts(accounts)
+    val visibleAccounts = accountsInDisplayOrder(accounts.filterNot { isLegacyFileImport(it.network) }, query)
+    val configured = configuredAccounts(accounts.filterNot { isLegacyFileImport(it.network) })
     val choices = accountSetupChoices(accounts, netById.keys + sourceSetup.keys, sourceSetup.keys, phoneSetup)
+        .filterNot { it.network == GPhotosNetwork }
     Scaffold(
         topBar = { TopAppBar(title = { Text("Accounts") }, navigationIcon = { BackIconButton(onBack) }) },
         floatingActionButton = {
@@ -181,12 +171,8 @@ fun AccountsScreen(
                 IssueRow("${net.displayName.ifBlank { accountNetworkLabel(net.id) }} failed to start", null)
             }
             for (acc in visibleAccounts) {
-                val importNetwork = fileImportNetwork(acc.network)
-                if (!isLegacyFileImport(acc.network)) item(key = "acct:${acc.id}") {
+                item(key = "acct:${acc.id}") {
                     AccountListRow(acc, fixFor(acc, netById[acc.network]), onClick = { open(acc) })
-                }
-                if (importNetwork != null) item(key = "import:${acc.id}") {
-                    FileImportRow(api, acc, importNetwork) { importing = acc }
                 }
             }
             if (visibleAccounts.isEmpty() && nets.isNotEmpty()) item(key = "empty") {
@@ -240,7 +226,6 @@ fun AccountsScreen(
     }
     if (addingBitchat) BitchatSetupSheet(api, onDismiss = { addingBitchat = false }, onAdded = { addingBitchat = false })
     if (addingLocalSend) LocalSendSetupSheet(api, onDismiss = { addingLocalSend = false }, onAdded = { addingLocalSend = false })
-    if (addingGPhotos) GPhotosWizard(api, onDismiss = { addingGPhotos = false })
     if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
 }
 

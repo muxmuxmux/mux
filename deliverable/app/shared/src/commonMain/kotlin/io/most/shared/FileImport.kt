@@ -74,7 +74,7 @@ internal fun FileImportRow(api: Api, owner: Account, network: String, onOpen: ()
 
 @Composable
 internal fun FileImportPanel(api: Api, accountId: String, network: String, onDone: () -> Unit,
-    legacy: Boolean = false, firstRun: Boolean = false) {
+    legacy: Boolean = false) {
     var status by remember(accountId) { mutableStateOf(FileImportStatus()) }
     var error by remember(accountId) { mutableStateOf<String?>(null) }
     var busy by remember(accountId) { mutableStateOf(false) }
@@ -119,8 +119,8 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!legacy) Button(onClick = pick, enabled = !busy) { Text(if (busy) "Reading…" else "Choose file") }
-            if (!firstRun && status.at > 0L) TextButton(onClick = { forgetting = true }, enabled = !busy) { Text("Forget") }
-            TextButton(onClick = onDone, enabled = !busy) { Text(if (firstRun && status.at == 0L) "Skip" else "Done") }
+            if (status.at > 0L) TextButton(onClick = { forgetting = true }, enabled = !busy) { Text("Forget") }
+            TextButton(onClick = onDone, enabled = !busy) { Text("Done") }
         }
     }
     if (forgetting) AlertDialog(

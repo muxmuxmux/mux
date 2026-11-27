@@ -371,6 +371,9 @@ fun GooglePhotosPage(api: Api) {
         if (GPhotosHook.openSetup != null) {
             Button(onClick = { settingUp = true }, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("Set up") }
         }
+        GPhotosHook.pickFile?.let { pick ->
+            SettingsRow("Import an export file…", "Open an existing Takeout ZIP or TGZ", onClick = pick)
+        }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
         return
     }

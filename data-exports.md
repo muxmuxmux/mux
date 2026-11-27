@@ -1,10 +1,16 @@
 # Account data exports
 
-An import is optional during network setup. The account connects normally and the user can skip
-import setup. On Accounts, each supported account has a separate import entry alongside the
-account under its network, for example **Messenger Import**. Import settings, progress, errors,
-schedule and **Forget** belong to that entry. A sign-in problem in Import shows there without
-marking an otherwise working chat account as needing attention.
+**Settings → Import**, directly below **Accounts**, is the home for import setup, progress,
+errors, schedules and **Forget**. **Accounts** connects provider accounts. After a supported
+sign-in, the user can finish setup or open Import. The import remains optional. A sign-in
+problem in Import shows there without marking an otherwise working chat account as needing
+attention.
+
+Import opens Google Photos Takeout setup and its existing archive picker. It lists each saved
+LinkedIn or Messenger account's file import and any earlier standalone import. On Android it
+also opens the existing review flow for mux archives and legacy offline history. Facebook
+support here covers friends data. Facebook message archives, Instagram archives, and general
+chat archives have no import action.
 
 ## File imports
 
@@ -43,9 +49,9 @@ Privacy settings for a manual request in a desktop browser. The user selects Con
 or chooses whether to request the larger archive, downloads it from LinkedIn’s ready email, and
 returns to Choose file. Messenger Import links to Facebook Accounts Center for a manual request
 for the matching Facebook profile. The user chooses a device export in JSON and selects the
-friends category if available, then imports the downloaded ZIP or friends JSON. Instagram keeps
-its existing import entry point until its guided recipe is verified. Those recipes may retain message counts
-and first and last message dates without bodies, the user's employers and schools for shared
+friends category if available, then imports the downloaded ZIP or friends JSON. Instagram archive
+import is unavailable. Future recipes may retain message counts and first and last message dates
+without bodies, the user's employers and schools for shared
 history, and a count of followers they do not follow back. See the
 [network catalogue](plan/networks-catalogue.md) for export potential when adding a network.
 
