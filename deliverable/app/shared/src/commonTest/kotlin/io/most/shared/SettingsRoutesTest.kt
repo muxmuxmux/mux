@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 class SettingsRoutesTest {
     @Test
     fun settingsHasAboutTenGroupsEachWithItsOwnIcon() {
-        assertTrue(SettingsGroups.size in 8..12, "${SettingsGroups.size} groups")
+        assertTrue(SettingsGroups.size in 8..13, "${SettingsGroups.size} groups")
         assertEquals(SettingsGroups.size, SettingsGroups.map { it.title }.toSet().size, "group titles are unique")
         // Every page that is not a group sits under one.
         for (s in SettingsSection.entries) assertTrue(s in SettingsGroups || s.parentSection in SettingsGroups, s.key)
@@ -95,7 +95,7 @@ class SettingsRoutesTest {
         assertEquals(Screen.SettingsPage(SettingsSection.Codes), settingsRouteScreen("one-time-codes"))
         assertEquals(Screen.SettingsPage(SettingsSection.Tracking), settingsRouteScreen("tracking"))
         assertEquals(Screen.SettingsPage(SettingsSection.Notifications), settingsRouteScreen("quiet-hours"))
-        assertEquals(Screen.Logs, settingsRouteScreen("storage"))
+        assertEquals(Screen.SettingsPage(SettingsSection.Storage), settingsRouteScreen("storage"))
 
         // A notification's request: the page is pushed once, whatever is on screen.
         val stack = BackStack(Screen.Hub, Screen.Channel(1, ""))

@@ -270,18 +270,29 @@ fun WhyDialog(title: String, why: List<GraphEvidence>, onDismiss: () -> Unit) {
 /** Settings → Graph (views.md "Today and Graph settings"), generated from the core's source registry. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Unit = {}) {
+fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Unit = {}, onStorage: () -> Unit = {}) {
     var st by remember { mutableStateOf<GraphStatus?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var askOff by remember { mutableStateOf(false) }
     var askDelete by remember { mutableStateOf(false) }
+    var forgetSource by remember { mutableStateOf<GraphSource?>(null) }
+    var sourceCounts by remember(api) { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    var countsUnavailable by remember(api) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun run(block: suspend () -> GraphStatus?) {
         scope.launch {
             try {
                 block()?.let { st = it }
                 error = null
+                try {
+                    sourceCounts = api.client.request("graph.storage.counts")
+                    countsUnavailable = false
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    countsUnavailable = true
+                }
             } catch (e: Exception) {
+                e.rethrowCancellation()
                 error = e.message
             }
         }
@@ -298,6 +309,7 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Uni
                 "life events, how they are connected) from what is already on this device and your accounts, and shows it on " +
                 "their profiles, as birthday notifications and on a map. Every fact has its source. Chats work the same with Graph off.", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsRow("Storage", "File sizes and cache controls", onClick = onStorage, trailingIcon = SettingsGlyphs.Shortcut)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (s == null) {
                 Text("Loading…")
@@ -319,6 +331,9 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Uni
             if (s.state == "off") return@Column
             HorizontalDivider()
             Text("Sources", style = MaterialTheme.typography.titleMedium)
+            Text("Graph sources share SQLite storage. Turning a source off pauses its Graph use and keeps its saved data.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (countsUnavailable) Text("Source counts are unavailable.", style = MaterialTheme.typography.bodySmall)
             for ((group, sources) in s.sources.groupBy { it.group }) {
                 Text(group, style = MaterialTheme.typography.labelLarge)
                 for (src in sources) {
@@ -340,7 +355,13 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Uni
                         Text((if (src.hosts.isEmpty()) "Contacts nothing" else "Contacts " + src.hosts.joinToString(", ")) +
                             " · Needs: " + src.needs, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (src.stored) TextButton(onClick = { run { api.graphForget(src.id) } }) { Text("Forget what was learned from it") }
+                        sourceCounts[src.id]?.let { count ->
+                            val unit = if (src.id == "geocode") "saved address lookups" else "stored Graph observations"
+                            Text("$count $unit", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (src.id == "github.people") Text("Learned data is in the main database.",
+                            style = MaterialTheme.typography.bodySmall)
+                        if (src.stored && src.id != "nearby") TextButton(onClick = { forgetSource = src }) { Text("Forget what was learned from it") }
                     }
                 }
             }
@@ -370,6 +391,16 @@ fun GraphSettingsScreen(api: Api, onBack: () -> Unit, onNotifications: () -> Uni
             OutlinedButton(onClick = { askDelete = true }) { Text("Delete Graph's data") }
             Spacer(Modifier.height(24.dp))
         }
+    }
+    forgetSource?.let { source ->
+        AlertDialog(onDismissRequest = { forgetSource = null },
+            title = { Text("Forget data from ${source.name}?") },
+            text = { Text("Graph clears what it learned from this source. While the source is enabled, it can learn from it again.") },
+            confirmButton = { TextButton(onClick = {
+                forgetSource = null
+                run { api.graphForget(source.id) }
+            }) { Text("Forget") } },
+            dismissButton = { TextButton(onClick = { forgetSource = null }) { Text("Cancel") } })
     }
     if (askOff) {
         AlertDialog(onDismissRequest = { askOff = false },
