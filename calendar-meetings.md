@@ -245,6 +245,10 @@ the channel view:
 - the title (struck through when cancelled), when it is ("Tomorrow 14:00–15:00", "All day"), and
   where;
 - the calendar's colour as a small mark, with the calendar's name;
+- the organizer and up to three other saved participants as the same avatar collage used for
+  group chats. An exact, unique contact email match in the active profile can supply a saved
+  photo. Otherwise the avatar uses the participant's initials. With no saved people it shows a
+  calendar icon. A standalone event in the Inbox uses the same picture;
 - the attendees, up to three names and "+N", and the user's own RSVP as a plain line (Going, Maybe,
   Declined, or "Not answered"); answering is done in the calendar app;
 - **Join** when it has a meeting link, the source chips of its activity, and **Open in calendar**,
