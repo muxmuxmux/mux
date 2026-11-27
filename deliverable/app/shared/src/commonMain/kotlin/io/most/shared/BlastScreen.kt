@@ -463,13 +463,13 @@ private fun BlastIncomingBubble(
             if (source != null) TextButton(onClick = { onOpenSource(source.id, source.title, quote) }) { Text("Reply directly") }
         }
         if (item.kind == "email") {
+            val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload()
+            val display = rememberEmailDisplay(api, item)
             RevealRow(reveal, item.ts, network, account, showNetworkIcon = false) {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (item.fromMe) Alignment.End else Alignment.Start) {
+                EmailSenderRow(api, item, email, display, onOpenContact = { AppNavigation.request(NavRequest.Profile(it)) }) {
                     MessageWithStatus(item, network, account) {
                         Column(Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
-                            val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload()
-                            EmailMetadataHeader(api, item, email, rememberEmailDisplay(api, item),
-                                subject = email.subject.trim(), onReport = onReport)
+                            EmailMetadataHeader(api, item, email, display, subject = email.subject.trim(), onReport = onReport)
                             val text = email.text.ifBlank { item.summary }
                             LinkText(remember(text) { linkify(text) }, itemId = item.id)
                         }

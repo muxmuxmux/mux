@@ -138,92 +138,94 @@ fun EmailBubble(
     }
 
     val readerReady = hasHtml && preparation != null
-    val sender = email.from.label.ifBlank { item.senderName }
+    val sender = email.from.displayAddress().ifBlank { item.senderName }
     val account = accountLabel(LocalAccounts.current, item.accountId)
     val display = rememberEmailDisplay(api, item)
     val network = item.accountId.substringBefore(':')
     fun openMenu() { menuOpen.value = true }
 
     RevealRow(reveal, item.ts, network, account, showNetworkIcon = false) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = if (item.fromMe) Alignment.End else Alignment.Start) {
-            MessageWithStatus(item, network, account, onSelectSource) {
-                Box {
-                    Column(
-                        (if (hasHtml) Modifier.fillMaxWidth() else Modifier.sizeIn(maxWidth = 300.dp))
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (item.fromMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                            .combinedClickable(onClick = {}, onLongClickLabel = "Email actions", onLongClick = ::openMenu)
-                            .semantics {
-                                customActions = buildList {
-                                    add(CustomAccessibilityAction("Report email") { onReport(); true })
-                                    if (readerReady) add(CustomAccessibilityAction("Open email") { readerOpen = true; true })
-                                }
-                            },
-                    ) {
-                        EmailMetadataHeader(api, item, email, display, headerSubject, onReport)
-                        if (!item.fromMe && !item.redacted && (email.calendar || email.attachments.any {
-                            it.name.endsWith(".ics", ignoreCase = true) || it.type.equals("application/ics", ignoreCase = true) ||
-                                it.type.startsWith("text/calendar", ignoreCase = true)
-                        })) EmailCalendarInvitations(api, item)
-                        if (hasHtml) {
-                            val cap = inlineEmailHeight()
-                            if (preparation != null && (rendered == null || rendered.plain)) {
-                                // Raw MIME can be evicted independently of its stored plain text.
-                                Box(Modifier.fillMaxWidth().height(cap).clipToBounds()) {
-                                    Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                                        PlainEmailBody(rendered?.text ?: email.text, "", item.id)
+        EmailSenderRow(api, item, email, display, onOpenContact = { AppNavigation.request(NavRequest.Profile(it)) }) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = if (item.fromMe) Alignment.End else Alignment.Start) {
+                MessageWithStatus(item, network, account, onSelectSource) {
+                    Box {
+                        Column(
+                            (if (hasHtml) Modifier.fillMaxWidth() else Modifier.sizeIn(maxWidth = 300.dp))
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (item.fromMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                                .combinedClickable(onClick = {}, onLongClickLabel = "Email actions", onLongClick = ::openMenu)
+                                .semantics {
+                                    customActions = buildList {
+                                        add(CustomAccessibilityAction("Report email") { onReport(); true })
+                                        if (readerReady) add(CustomAccessibilityAction("Open email") { readerOpen = true; true })
                                     }
-                                    TextButton(onClick = { readerOpen = true }, modifier = Modifier.align(Alignment.BottomEnd)
-                                        .background(if (item.fromMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
-                                        Text("Open email")
+                                },
+                        ) {
+                            EmailMetadataHeader(api, item, email, display, headerSubject, onReport)
+                            if (!item.fromMe && !item.redacted && (email.calendar || email.attachments.any {
+                                it.name.endsWith(".ics", ignoreCase = true) || it.type.equals("application/ics", ignoreCase = true) ||
+                                    it.type.startsWith("text/calendar", ignoreCase = true)
+                            })) EmailCalendarInvitations(api, item)
+                            if (hasHtml) {
+                                val cap = inlineEmailHeight()
+                                if (preparation != null && (rendered == null || rendered.plain)) {
+                                    // Raw MIME can be evicted independently of its stored plain text.
+                                    Box(Modifier.fillMaxWidth().height(cap).clipToBounds()) {
+                                        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                            PlainEmailBody(rendered?.text ?: email.text, "", item.id)
+                                        }
+                                        TextButton(onClick = { readerOpen = true }, modifier = Modifier.align(Alignment.BottomEnd)
+                                            .background(if (item.fromMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+                                            Text("Open email")
+                                        }
+                                    }
+                                } else {
+                                    InlineEmailView(api, item.id, "main", prepared?.body, remoteOn, email.viewHeights, cap,
+                                        onOpen = { readerOpen = true }, onLongPress = ::openMenu)
+                                    prepared?.quoted?.takeIf { showQuoted }?.let { quoted ->
+                                        InlineEmailView(api, item.id, "quoted", quoted, remoteOn, email.viewHeights, cap,
+                                            onOpen = { readerOpen = true }, onLongPress = ::openMenu)
                                     }
                                 }
                             } else {
-                                InlineEmailView(api, item.id, "main", prepared?.body, remoteOn, email.viewHeights, cap,
-                                    onOpen = { readerOpen = true }, onLongPress = ::openMenu)
-                                prepared?.quoted?.takeIf { showQuoted }?.let { quoted ->
-                                    InlineEmailView(api, item.id, "quoted", quoted, remoteOn, email.viewHeights, cap,
-                                        onOpen = { readerOpen = true }, onLongPress = ::openMenu)
+                                Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                    PlainEmailBody(email.text, email.quoted, item.id)
                                 }
                             }
-                        } else {
-                            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                                PlainEmailBody(email.text, email.quoted, item.id)
+                            if (email.attachments.isNotEmpty()) {
+                                Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                    EmailAttachmentCards(api, item.id)
+                                }
                             }
                         }
-                        if (email.attachments.isNotEmpty()) {
-                            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                                EmailAttachmentCards(api, item.id)
+                        EmailActionsMenu(
+                            api, item.conversationId, item.id, starred = email.starred,
+                            archived = "\\Inbox" !in email.labels, labelsOfTarget = email.labels, onLeave = onLeave,
+                            onReply = { all ->
+                                val target = EmailReplyTarget(item.id, item.conversationId, all,
+                                    label = if (all) (listOf(email.from) + email.to + email.cc).joinToString(", ") { it.label } else email.from.label,
+                                    subject = subject)
+                                if (replyHook != null) replyHook(target) else replyDialog = target
+                            },
+                            openState = menuOpen,
+                            onMarkedUnread = onMarkedUnread,
+                            receiveOnly = network in ReceiveOnlyEmailNetworks,
+                            canReply = network !in ReceiveOnlyEmailNetworks ||
+                                LocalAccounts.current.any { it.id == item.accountId && it.outgoingSmtp },
+                            modifier = Modifier.align(Alignment.TopEnd),
+                        ) { dismiss ->
+                            if (readerReady) {
+                                DropdownMenuItem(text = { Text("Open email") }, onClick = { dismiss(); readerOpen = true })
                             }
+                            if (prepared?.quoted != null) {
+                                DropdownMenuItem(text = { Text(if (showQuoted) "Hide quoted text" else "Show quoted text") },
+                                    onClick = { dismiss(); showQuoted = !showQuoted })
+                            }
+                            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Flag), text = { Text("Report…") },
+                                onClick = { dismiss(); onReport() })
+                            DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Info), text = { Text("Info") },
+                                onClick = { dismiss(); info = true })
                         }
-                    }
-                    EmailActionsMenu(
-                        api, item.conversationId, item.id, starred = email.starred,
-                        archived = "\\Inbox" !in email.labels, labelsOfTarget = email.labels, onLeave = onLeave,
-                        onReply = { all ->
-                            val target = EmailReplyTarget(item.id, item.conversationId, all,
-                                label = if (all) (listOf(email.from) + email.to + email.cc).joinToString(", ") { it.label } else email.from.label,
-                                subject = subject)
-                            if (replyHook != null) replyHook(target) else replyDialog = target
-                        },
-                        openState = menuOpen,
-                        onMarkedUnread = onMarkedUnread,
-                        receiveOnly = network in ReceiveOnlyEmailNetworks,
-                        canReply = network !in ReceiveOnlyEmailNetworks ||
-                            LocalAccounts.current.any { it.id == item.accountId && it.outgoingSmtp },
-                        modifier = Modifier.align(Alignment.TopEnd),
-                    ) { dismiss ->
-                        if (readerReady) {
-                            DropdownMenuItem(text = { Text("Open email") }, onClick = { dismiss(); readerOpen = true })
-                        }
-                        if (prepared?.quoted != null) {
-                            DropdownMenuItem(text = { Text(if (showQuoted) "Hide quoted text" else "Show quoted text") },
-                                onClick = { dismiss(); showQuoted = !showQuoted })
-                        }
-                        DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Flag), text = { Text("Report…") },
-                            onClick = { dismiss(); onReport() })
-                        DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Info), text = { Text("Info") },
-                            onClick = { dismiss(); info = true })
                     }
                 }
             }
@@ -274,9 +276,12 @@ private fun EmailReader(
                     Text("Email", style = MaterialTheme.typography.titleSmall)
                 }
                 Column(Modifier.fillMaxWidth().heightIn(max = inlineEmailHeight() / 2).verticalScroll(rememberScrollState())) {
-                    EmailMetadataHeader(api, item, email, display, subject, onReport) { personId ->
+                    val openContact: (Long) -> Unit = { personId ->
                         onClose()
-                        AppNavigation.request(NavRequest.Person(personId))
+                        AppNavigation.request(NavRequest.Profile(personId))
+                    }
+                    EmailSenderRow(api, item, email, display, openContact) {
+                        EmailMetadataHeader(api, item, email, display, subject, onReport, openContact)
                     }
                 }
                 val rendered = prepared?.response?.rendered

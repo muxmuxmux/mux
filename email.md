@@ -387,14 +387,13 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   HTML tags count as markup: plain text keeps its angle brackets, and `<https://…>` links and
   `<name@host>` addresses lose only their brackets. Stored summaries that still hold markup or
   bracketed links are cleaned once when the core starts.
-- The bubble and full-screen reader use the same header layout, with From, Subject and any
-  stored To and Cc addresses. Both place **Report email** beside From.
-  Bcc appears only for the user's own outgoing mail when its exact cached message headers retain
-  the Bcc list. Each address with one exact visible contact match shows that contact's name and
-  local avatar and opens their conversation view when tapped. The address has its own line
-  below the name and can be tapped to copy. Matches use the stored, normalized email address and respect the active profile and
-  hidden contacts. Unmatched or ambiguous addresses retain the message's original name and address.
-  See [views.md](views.md#bubbles) for the header layout.
+- The bubble and full-screen reader use the same subject and participant layout. Received mail
+  shows its sender outside the bubble in the standard clickable sender row. The header groups
+  recipients by uniquely matched visible contact, with their name and local avatar. Opening a
+  participant shows the addresses used on the message and provides copy and contact profile actions.
+  Bcc is available only for the user's own outgoing mail when the cached header retains it.
+  **Report email** is available beside the subject. The thread profile shows all visible From,
+  To and Cc participants across the thread. See [views.md](views.md#bubbles).
 - **Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an
   email_reply_parser port (`Teamwork/mailstrip`). URLs in the text are links.
 - **HTML emails** render in the same bubble as the subject, through the platform's web engine.

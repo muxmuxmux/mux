@@ -930,6 +930,10 @@ func (a *Account) storeItem(ctx context.Context, convID int64, r store.GitHubThr
 	p.ThreadType, p.Repo, p.Number, p.Author = r.Type, r.FullName(), r.Number, author.Login
 	nativeID := a.itemNativeID(r, suffix)
 	summary := Summary(p)
+	fromMe := lower(author.Login) == a.opts.Login
+	if !fromMe && author.Login != "" && !people.IsGitHubBot(author.Login, author.Type) {
+		users[lower(author.Login)] = true
+	}
 	if old, err := st.ItemByNativeID(ctx, nativeID); err != nil {
 		return err
 	} else if old != nil {
@@ -960,10 +964,6 @@ func (a *Account) storeItem(ctx context.Context, convID int64, r store.GitHubThr
 	senderID, err := a.identity(ctx, author)
 	if err != nil {
 		return err
-	}
-	fromMe := lower(author.Login) == a.opts.Login
-	if !fromMe && senderID != 0 && author.Type != "Bot" {
-		users[lower(author.Login)] = true
 	}
 	ts := a.opts.Now()
 	if t, err := time.Parse(time.RFC3339, created); err == nil {
@@ -1036,8 +1036,8 @@ func (a *Account) identity(ctx context.Context, u ghUser) (int64, error) {
 	return id, nil
 }
 
-// lookupEmails reads the public profile of new correspondents, each at most once a week, to add
-// their name and public email (github.md "Sync").
+// lookupEmails reads contributors’ public profiles at most once a week to store names,
+// email addresses and pictures (github.md "Sync").
 func (a *Account) lookupEmails(ctx context.Context, users map[string]bool) {
 	st := a.opts.Store
 	now := a.opts.Now()

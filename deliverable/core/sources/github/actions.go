@@ -52,6 +52,7 @@ func (a *Account) ThreadAction(ctx context.Context, conv *store.Conversation, ac
 		if err != nil {
 			return err
 		}
+		a.lookupEmails(ctx, users)
 		ts.Synced = ts.UpdatedAt
 	case "unsubscribe":
 		if ts.NotificationID == "" {

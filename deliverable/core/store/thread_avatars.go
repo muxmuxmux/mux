@@ -11,6 +11,16 @@ const participantAvatarLimit = 4
 // ThreadAvatarMembers projects visible email header participants and GitHub contributors.
 // Callers select the exact conversations in the active profile.
 func (s *Store) ThreadAvatarMembers(ctx context.Context, conversationIDs []int64, profileID string) (map[int64][]AvatarMember, error) {
+	return s.threadParticipants(ctx, conversationIDs, profileID, participantAvatarLimit)
+}
+
+// ThreadParticipants returns the full roster for the profile of one visible thread.
+func (s *Store) ThreadParticipants(ctx context.Context, conversationID int64, profileID string) ([]AvatarMember, error) {
+	members, err := s.threadParticipants(ctx, []int64{conversationID}, profileID, 0)
+	return members[conversationID], err
+}
+
+func (s *Store) threadParticipants(ctx context.Context, conversationIDs []int64, profileID string, limit int) (map[int64][]AvatarMember, error) {
 	out := map[int64][]AvatarMember{}
 	if len(conversationIDs) == 0 {
 		return out, nil
@@ -68,12 +78,14 @@ func (s *Store) ThreadAvatarMembers(ctx context.Context, conversationIDs []int64
 		}
 		for id, candidates := range members {
 			var roster []AvatarMember
+			positions := map[int64]int{}
 			for _, candidate := range candidates {
-				if i := slices.IndexFunc(roster, func(member AvatarMember) bool { return member.PersonID == candidate.PersonID }); i >= 0 {
+				if i, seen := positions[candidate.PersonID]; seen {
 					if roster[i].Avatar == "" && candidate.Avatar != "" {
 						roster[i].Avatar = candidate.Avatar
 					}
-				} else if len(roster) < participantAvatarLimit {
+				} else if limit == 0 || len(roster) < limit {
+					positions[candidate.PersonID] = len(roster)
 					roster = append(roster, candidate)
 				}
 			}

@@ -31,13 +31,13 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 @Serializable
-internal data class SenderAvatar(val identityId: Long, val personId: Long = 0, val avatar: String = "")
+internal data class SenderAvatar(val identityId: Long, val personId: Long = 0, val avatar: String = "", val name: String = "")
 
 internal fun usesGroupSenderAvatar(item: Item): Boolean =
     !item.fromMe && item.kind == "message" && item.systemLine() == null
 
 internal fun groupSenderIds(items: List<Item>): Set<Long> = items.asSequence()
-    .filter(::usesGroupSenderAvatar)
+    .filter { usesGroupSenderAvatar(it) || (!it.fromMe && it.kind == "github") }
     .mapNotNull { it.senderIdentityId?.takeIf { id -> id > 0 } }
     .toSet()
 
@@ -85,14 +85,28 @@ internal fun GroupSenderRow(
     onSender: ((Long) -> Unit)?,
     content: @Composable () -> Unit,
 ) {
-    val name = item.senderName.ifBlank { "Unknown sender" }
     val sender = item.senderIdentityId
     val openPerson = if (sender != null && senderAvatar?.personId?.let { it > 0 } == true && onSender != null) {
-        Modifier.clickable(onClickLabel = "View sender profile") { onSender(sender) }
+        { onSender(sender) }
+    } else null
+    SenderAvatarRow(api, item.senderName.ifBlank { "Unknown sender" }, senderAvatar?.avatar.orEmpty(), startsRun, openPerson, content)
+}
+
+@Composable
+internal fun SenderAvatarRow(
+    api: Api,
+    name: String,
+    avatar: String,
+    startsRun: Boolean = true,
+    onOpen: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val openPerson = if (onOpen != null) {
+        Modifier.clickable(onClickLabel = "Open sender profile", onClick = onOpen)
     } else Modifier
     Row(Modifier.fillMaxWidth().padding(top = if (startsRun) 4.dp else 0.dp), verticalAlignment = Alignment.Top) {
         Box(openPerson) {
-            Avatar(name, "", senderAvatar?.avatar.orEmpty(), api, size = 32)
+            Avatar(name, "", avatar, api, size = 32)
         }
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {

@@ -125,6 +125,15 @@ func TestGitHubLoginSyncAndActions(t *testing.T) {
 		_ = json.Unmarshal(call(t, core, "conversation.get", map[string]any{
 			"conversation_id": convID, "profile_id": profileID,
 		}), &conversation)
+		var participants []store.AvatarMember
+		if err := json.Unmarshal(call(t, core, "conversation.participants", map[string]any{
+			"conversation_id": convID, "profile_id": profileID,
+		}), &participants); err != nil {
+			t.Fatal(err)
+		}
+		if len(participants) != len(conversation.AvatarMembers) {
+			t.Fatalf("thread participants escaped the active profile: %+v", participants)
+		}
 		if profileID == prof.ID {
 			if members := conversation.AvatarMembers; len(members) != 1 || !strings.EqualFold(members[0].Name, "nadja") {
 				t.Fatalf("GitHub header members in the repository profile: %+v", members)

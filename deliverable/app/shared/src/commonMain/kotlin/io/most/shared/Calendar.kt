@@ -202,28 +202,9 @@ fun CalendarEventCard(api: Api, item: Item, onOpenConversation: ((Long, String) 
         return
     }
     val open = rememberUrlOpener {}
-    val profile = LocalProfiles.current?.takeIf { it.loaded }?.activeProfile?.id
+    val profile = LocalProfiles.current?.scopeId
     var details by remember(item.id, profile) { mutableStateOf(false) }
-    var avatars by remember(api, item.id, profile, p.organizer, p.attendees) { mutableStateOf<List<AvatarMember>?>(null) }
-    val initials = remember(p.organizer, p.attendees) {
-        calendarParticipants("", CalendarOccurrenceDetails(p.attendees, emptyList(), p.organizer))
-            .filterNot { it.role == "resource" }.take(4).mapIndexed { index, person ->
-                AvatarMember(-index.toLong() - 1, person.name.ifBlank { person.email })
-            }
-    }
-    LaunchedEffect(api, item.id, profile, p.organizer, p.attendees) {
-        if (profile != null && initials.isNotEmpty()) {
-            avatars = try {
-                api.client.request<List<AvatarMember>>("calendar.event_avatars", buildJsonObject {
-                    put("item_id", item.id)
-                    put("profile_id", profile)
-                })
-            } catch (e: Exception) {
-                e.rethrowCancellation()
-                null
-            }
-        }
-    }
+    val avatars = rememberCalendarEventAvatars(api, item, p)
     val sources by produceState(emptyList<ActivitySource>(), item.id) {
         value = try { api.activitySources(item.id) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
@@ -234,7 +215,7 @@ fun CalendarEventCard(api: Api, item: Item, onOpenConversation: ((Long, String) 
         Box(Modifier.width(4.dp).height(64.dp).background(accent))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CalendarEventPicture(avatars ?: initials, api, size = 38)
+                CalendarEventPicture(avatars, api, size = 38)
                 Column(Modifier.weight(1f, fill = false)) {
                     if (p.cancelled) {
                         Text("Cancelled", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
@@ -275,6 +256,33 @@ fun CalendarEventCard(api: Api, item: Item, onOpenConversation: ((Long, String) 
     if (details) InboxCalendarDetails(api, item, p,
         response = if (!p.organizedByMe && !p.cancelled) rsvpLabel(p.selfStatus) else null,
         onDismiss = { details = false })
+}
+
+@Composable
+internal fun rememberCalendarEventAvatars(api: Api, item: Item, p: EventPayload): List<AvatarMember> {
+    val profiles = LocalProfiles.current
+    val profile = if (profiles == null || profiles.loaded) profiles?.scopeId ?: EverythingProfileId else null
+    var avatars by remember(api, item.id, profile, p.organizer, p.attendees) { mutableStateOf<List<AvatarMember>?>(null) }
+    val initials = remember(p.organizer, p.attendees) {
+        calendarParticipants("", CalendarOccurrenceDetails(p.attendees, emptyList(), p.organizer))
+            .filterNot { it.role == "resource" }.take(4).mapIndexed { index, person ->
+                AvatarMember(-index.toLong() - 1, person.name.ifBlank { person.email })
+            }
+    }
+    LaunchedEffect(api, item.id, profile, p.organizer, p.attendees) {
+        if (profile != null && initials.isNotEmpty()) {
+            avatars = try {
+                api.client.request<List<AvatarMember>>("calendar.event_avatars", buildJsonObject {
+                    put("item_id", item.id)
+                    put("profile_id", profile)
+                })
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                null
+            }
+        }
+    }
+    return avatars ?: initials
 }
 
 @Composable

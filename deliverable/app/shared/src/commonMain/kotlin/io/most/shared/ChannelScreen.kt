@@ -61,6 +61,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     /** Opens another conversation, such as a tracking update's email or a trip's other booking. */
     onOpenConversation: (Long) -> Unit = {},
     blastReply: BlastReply? = null,
+    onOpenThreadProfile: (Long, String) -> Unit = { _, _ -> },
 ) {
     var conv by remember { mutableStateOf<Conversation?>(null) }
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
@@ -194,7 +195,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     var emailReport by remember { mutableStateOf<EmailReportTarget?>(null) }
     val isGroup = conv?.kind == "group" && conv?.threadKind == "group"
     val groupMessages = conv?.kind == "group"
-    val senderAvatars = rememberGroupSenderAvatars(api, items, enabled = groupMessages)
+    val senderAvatars = rememberGroupSenderAvatars(api, items, enabled = groupMessages || conv?.isGitHubThread() == true)
+    val calendarItem = if (conv?.kind == "event") items.lastOrNull { it.kind == "event" && !it.redacted } else null
+    val calendarEvent = remember(calendarItem) { calendarItem?.eventPayload() }
+    var showEventDetails by remember(conversationId, profileId) { mutableStateOf(false) }
     val group by produceState<GroupDetail?>(null, conversationId, isGroup, conv?.avatar, active) {
         if (isGroup) value = try {
             api.group(conversationId)
@@ -210,9 +214,16 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                     ?.customName?.ifBlank { null }
                 val chatTitle = market?.listing ?: groupName ?: channel?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }
                 val sourceOnAvatar = channel?.let {
-                    it.kind == "email_thread" || it.isGitHubThread() || channelUsesChatHeader(it)
+                    it.hasThreadProfile() || calendarEvent != null || channelUsesChatHeader(it)
                 } == true
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                val openHeader = when {
+                    channel?.hasThreadProfile() == true -> Modifier.clickable(onClickLabel = "Open conversation profile") {
+                        onOpenThreadProfile(conversationId, chatTitle)
+                    }
+                    calendarEvent != null -> Modifier.clickable(onClickLabel = "Open event details") { showEventDetails = true }
+                    else -> Modifier
+                }
+                Row(openHeader, verticalAlignment = Alignment.CenterVertically) {
                     if (channel != null && sourceOnAvatar) {
                         when {
                             channel.kind == "email_thread" -> {
@@ -220,6 +231,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             }
                             channel.isGitHubThread() -> GitHubThreadPicture(chatTitle, channel.avatar, channel.avatarMembers, api,
                                 size = 34, networks = listOf(channel.network))
+                            calendarItem != null && calendarEvent != null -> CalendarEventPicture(
+                                rememberCalendarEventAvatars(api, calendarItem, calendarEvent), api, size = 34, networks = listOf(channel.network),
+                            )
                             channel.kind == "group" -> {
                                 val members = remember(group?.members) { group?.members.orEmpty().map { it.avatarMember() } }
                                 GroupPicture(chatTitle, group?.avatar ?: channel.avatar, members, api,
@@ -390,7 +404,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         // A tracking update, with Open email or Open text (tracking.md "What is in a chat").
                         else if (item.kind == "tracking") TrackingUpdateRow(item, onOpenConversation)
                         // A GitHub comment (github.md "Rendering"); Reply quotes it in the posted comment.
-                        else if (item.kind == "github") GitHubBubble(api, item, onReply = { editing = null; replyingTo = it }, onError = { error = it })
+                        else if (item.kind == "github") GitHubBubble(api, item,
+                            onReply = { editing = null; replyingTo = it }, onError = { error = it },
+                            sender = item.senderIdentityId?.let(senderAvatars::get), onOpenProfile = onOpenProfile)
                         else if (!albums.hides(item)) MessageRow(api, item, older = reversed.getOrNull(i + 1), isGroup = isGroup, reveal = reveal,
                             network = conv?.network, account = accountLabel(LocalAccounts.current, item.accountId),
                             actions = actions, album = albums.albumOf(item),
@@ -509,12 +525,19 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         }
         }
     }
+    if (showEventDetails && calendarItem != null && calendarEvent != null) {
+        InboxCalendarDetails(api, calendarItem, calendarEvent,
+            response = rsvpLabel(calendarEvent.selfStatus).takeIf { !calendarEvent.organizedByMe && !calendarEvent.cancelled },
+            onDismiss = { showEventDetails = false })
+    }
     emailReport?.let { target ->
         EmailReportDialog(api, target, onDismiss = { emailReport = null }, onApplied = { unsubscribe?.reload() })
     }
 }
 
-private fun Conversation.isGitHubThread(): Boolean = kind == "thread" && network == "github"
+internal fun Conversation.isGitHubThread(): Boolean = kind == "thread" && network == "github"
+
+internal fun Conversation.hasThreadProfile(): Boolean = kind == "email_thread" || isGitHubThread()
 
 internal fun channelUsesChatHeader(c: Conversation): Boolean =
     (c.kind == "dm" || c.kind == "group") && c.threadKind != "marketplace" && c.network != TrackingNetwork

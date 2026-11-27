@@ -57,6 +57,17 @@ func TestGitHubThreadAvatarsUseVisibleContributors(t *testing.T) {
 		Kind: "github", TS: 14, RelationType: "redaction", RelatesTo: "removed"}, false)
 	check(err)
 
+	item("older-comment", "erin", "comment", "", account, conv, 1, false)
+	participants, err := s.ThreadParticipants(ctx, conv, GlobalProfile)
+	check(err)
+	var participantNames []string
+	for _, participant := range participants {
+		participantNames = append(participantNames, participant.Name)
+	}
+	if want := []string{"alice", "dave", "carol", "bob", "erin"}; !reflect.DeepEqual(participantNames, want) {
+		t.Fatalf("thread participants: got %v, want %v", participantNames, want)
+	}
+
 	const chosen = "mxc://most.local/chosen"
 	check(s.SetGroupPhoto(ctx, []string{"example/repo#1"}, &PhotoChoice{Blob: chosen}))
 	rows, err := s.ListThreads(ctx, HubFilter{ProfileID: GlobalProfile})

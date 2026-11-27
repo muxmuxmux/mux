@@ -238,6 +238,30 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return c.reads.ListHub(ctx, p.Limit, p.IncludeArchived)
 
+	case "conversation.participants":
+		p, err := parse[struct {
+			ConversationID int64  `json:"conversation_id"`
+			ProfileID      string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		conv, err := c.reads.GetConversation(ctx, p.ConversationID)
+		if err != nil || conv == nil {
+			return []store.AvatarMember{}, err
+		}
+		if p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
+			membership, err := c.reads.LoadMembership(ctx)
+			if err != nil || !membership.In(conv, p.ProfileID) {
+				return []store.AvatarMember{}, err
+			}
+		}
+		members, err := c.reads.ThreadParticipants(ctx, conv.ID, p.ProfileID)
+		if members == nil {
+			members = []store.AvatarMember{}
+		}
+		return members, err
+
 	case "conversation.get":
 		p, err := parse[struct {
 			ConversationID int64  `json:"conversation_id"`

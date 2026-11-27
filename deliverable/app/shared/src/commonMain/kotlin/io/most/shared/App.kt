@@ -46,6 +46,8 @@ sealed interface Screen {
     @Serializable
     data class GroupProfile(val conversationId: Long) : Screen
     @Serializable
+    data class ThreadProfile(val conversationId: Long, val title: String) : Screen
+    @Serializable
     data class EditGroup(val conversationId: Long) : Screen
     @Serializable
     data class EditPerson(val personId: Long) : Screen
@@ -251,6 +253,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onMerge = { push(Screen.EditGroup(it)) },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenPerson = { push(Screen.Profile(it)) })
+                is Screen.ThreadProfile -> ThreadProfileScreen(api, s.conversationId, s.title,
+                    onBack = { pop() }, onOpenPerson = { push(Screen.Profile(it)) })
                 is Screen.EditGroup -> EditGroupScreen(api, s.conversationId, onBack = { pop() },
                     onDone = { pop() })
                 is Screen.EditPerson -> EditPersonScreen(api, s.personId, onBack = { pop() },
@@ -297,6 +301,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() }, blastReply = s.blastReply,
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenGroup = { push(Screen.GroupProfile(it)) },
+                    onOpenThreadProfile = { id, title -> push(Screen.ThreadProfile(id, title)) },
                     onOpenConversation = { push(Screen.Channel(it, "")) })
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },
