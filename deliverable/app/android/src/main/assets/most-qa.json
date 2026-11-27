@@ -26,6 +26,16 @@
       "id": "compact-multi-send-receipts",
       "description": "Multi-send shows the highest confirmed receipt and groups network icons by delivery status.",
       "destination": "inbox"
+    },
+    {
+      "id": "quoted-chat-timeline",
+      "description": "Chats with quoted replies open normally and show their original messages.",
+      "destination": "inbox"
+    },
+    {
+      "id": "mail-and-calendar-participant-pictures",
+      "description": "Email threads and calendar events use pictures of their participants. Threads with several people show a collage.",
+      "destination": "inbox"
     }
   ]
 }
