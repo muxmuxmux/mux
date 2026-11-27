@@ -45,7 +45,7 @@ expect fun rememberVoiceRecorder(): VoiceRecorder
 expect fun rememberLocationRequest(
     onLocation: (lat: Double, lng: Double) -> Unit,
     onError: (String) -> Unit,
-    permissionError: String = "most needs the location permission to send where you are",
+    permissionError: String = "mux needs the location permission to send where you are",
 ): () -> Unit
 
 /** Opens a stored file in the system's viewer (videos, documents, contact cards, events). */

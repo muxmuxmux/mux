@@ -1,6 +1,6 @@
 # Architecture
 
-`most` is one Go core, linked as a library into a thin UI on each platform. The core holds every
+`mux` is one Go core, linked as a library into a thin UI on each platform. The core holds every
 connection, the local store and all logic. The UI only renders what the core returns and forwards
 user actions.
 
@@ -139,9 +139,9 @@ Every native source implements four operations:
 
 ## Upstream bridge code
 
-- The mautrix network connectors stay byte-for-byte upstream. `most` never modifies bridge code.
-- Differences between upstream and what `most` needs are adapted in `localmx`.
-- When `most` imports mautrix-meta as a library, its build adds the replace directive
+- The mautrix network connectors stay byte-for-byte upstream. `mux` never modifies bridge code.
+- Differences between upstream and what `mux` needs are adapted in `localmx`.
+- When `mux` imports mautrix-meta as a library, its build adds the replace directive
   `github.com/imroc/req/v3` → `github.com/beeper/req/v3`, because replace directives in dependencies
   do not propagate.
 

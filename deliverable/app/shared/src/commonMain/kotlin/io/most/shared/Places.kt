@@ -224,7 +224,7 @@ fun EventPicker(services: DeviceServices, onPicked: (CalEvent) -> Unit, onError:
                 TextButton(onClick = { form = true }) { Text("＋ New event") }
                 val list = events
                 when {
-                    allowed == false -> Text("most has no access to the calendar. Allow it in Android's settings, or make a new event.",
+                    allowed == false -> Text("mux has no access to the calendar. Allow it in Android's settings, or make a new event.",
                         style = MaterialTheme.typography.bodySmall)
                     list == null -> Text("Loading your calendar…", style = MaterialTheme.typography.bodySmall)
                     list.isEmpty() -> Text("No upcoming events in the calendar.", style = MaterialTheme.typography.bodySmall)

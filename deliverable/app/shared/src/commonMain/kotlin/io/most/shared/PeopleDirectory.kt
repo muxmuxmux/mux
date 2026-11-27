@@ -257,7 +257,7 @@ fun ContactDirectoriesCard(api: Api) {
         Column(Modifier.padding(12.dp)) {
             Text("Contacts", style = MaterialTheme.typography.titleMedium)
             Text("Each account's own contact list, so you can find and message people you have not chatted with. " +
-                "most reads it slowly and stops if a network objects.", style = MaterialTheme.typography.bodySmall)
+                "mux reads it slowly and stops if a network objects.", style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text("Search networks while typing")
@@ -303,7 +303,7 @@ fun AccountDirectorySection(api: Api, accountId: String, network: String, mode: 
                 for ((id, label) in modes) FilterChip(selected = mode == id, onClick = { onMode(id) }, label = { Text(label) })
             }
         } else if (network == "linkedin" || network == "messenger") {
-            Text("most only searches ${networkLabel(network)} while you type; it never pages through your " +
+            Text("mux only searches ${networkLabel(network)} while you type; it never pages through your " +
                 if (network == "linkedin") "connections." else "friends.", style = MaterialTheme.typography.bodySmall)
         } else if (s == null) {
             Text("Shown once the account is connected.", style = MaterialTheme.typography.bodySmall)

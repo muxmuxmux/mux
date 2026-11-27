@@ -217,7 +217,7 @@ It also offers the actions the hub, person view and merge screens need:
   separate composer action. `chat.start_address` rechecks the person, exact
   destination, account and profile before opening an address-backed in-app chat.
 - `chat.add_phone_recipient` takes a phone number and `profile_id` after an explicit Add. It returns
-  a Most-local person summary with a scoped address. It makes no phone book or provider changes.
+  a Mostmux-local person summary with a scoped address. It makes no phone book or provider changes.
 - `chat.group_options` takes `profile_id`, `person_ids`, and `group_ids`. It returns deduplicated
   people, the unresolved roster count, and candidates for the profile's accounts. Existing
   groups contribute locally recorded joined non-self members of visible rooms. Each available
@@ -461,7 +461,7 @@ Message actions (see [chat-networks.md](chat-networks.md#message-features)):
 - share a live location where the features say `live_location`: `live.start` (conversation,
   first point, duration), `live.update` (a new point; the core sends it only when due),
   `live.stop` and `live.list` (the running shares). A live location's start carries `live` (its
-  newest point, update time, end and whether most follows it), and each new point arrives as
+  newest point, update time, end and whether mux follows it), and each new point arrives as
   `item.changed` (see [location-sharing.md](location-sharing.md)).
 
 Each of these is sent only after an explicit user action: a tap, or typing in the composer. A

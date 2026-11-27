@@ -1,8 +1,8 @@
 # KDE Connect (local network)
 
-`most` is a native device on the [KDE Connect](https://kdeconnect.kde.org) local network protocol.
+`mux` is a native device on the [KDE Connect](https://kdeconnect.kde.org) local network protocol.
 Computers on the same Wi-Fi that run KDE Connect (Linux, Windows, macOS) or GSConnect and Valent
-(GNOME) pair with `most` and exchange files, links, text, pings and the computer's notifications,
+(GNOME) pair with `mux` and exchange files, links, text, pings and the computer's notifications,
 with no account, cloud or server. The user asked for it, so it is **P1**, built beside the MVP (see
 [roadmap.md](roadmap.md#pulled-forward)). Android comes first; macOS later.
 
@@ -11,41 +11,41 @@ on in Accounts.
 
 ## A device of its own, beside the official app
 
-The official KDE Connect app for Android may be installed on the same phone. `most` is a separate
+The official KDE Connect app for Android may be installed on the same phone. `mux` is a separate
 KDE Connect device with its own device ID and certificate, never a client of that app:
 
 - The official app exposes no interface another app could drive (no exported service or content
-  provider for its links, shares or pairings), so `most` cannot use its pairings.
+  provider for its links, shares or pairings), so `mux` cannot use its pairings.
 - Two devices on one phone do not conflict on the protocol: each has its own ID, certificate and
-  TCP port. The computer lists both (for example "Phone" and "most"), and each is paired on its
+  TCP port. The computer lists both (for example "Phone" and "mux"), and each is paired on its
   own. The user may pair either, or both.
 - The two share the phone's ports. Both bind the discovery port, UDP 1716, with address reuse, as
   the official app does, so both hear the computers' announcements **[unverified]** (Linux delivers
   broadcasts to every socket bound with `SO_REUSEADDR`; checked on the test phone before relying on
   it). Each takes the first free TCP port from 1716 to 1764, so the second app to start gets 1717.
-- If UDP 1716 cannot be bound, `most` still announces itself: computers that hear it connect to its
+- If UDP 1716 cannot be bound, `mux` still announces itself: computers that hear it connect to its
   TCP port, so discovery works in one direction and pairing still works.
 - A computer limits connections from one IP address to one each 500 ms. With both apps on, one
   announcement may be dropped; the next one connects.
-- The official app is not needed and not touched. `most` never reads its data or its pairings.
+- The official app is not needed and not touched. `mux` never reads its data or its pairings.
 
-So the decision: `most` is its own KDE Connect device. The setup step says that a phone running the
+So the decision: `mux` is its own KDE Connect device. The setup step says that a phone running the
 official app shows up twice on the computer, and that pairing both is fine.
 
 ## What the user sees
 
 - **Accounts** lists KDE Connect like any other network. While it has no account it is a row under
   **Add a network**; its **Add account** opens a setup step that explains what is shared and the
-  privacy notes below, asks for the device name (default "most") and the mode, and ends with
+  privacy notes below, asks for the device name (default "mux") and the mode, and ends with
   **Add**, which turns KDE Connect on.
 - KDE Connect has at most one account (network `kdeconnect`), named after the device name. Its card
   has no **Add account** once it exists.
 - The account's settings page holds KDE Connect's own settings: the on/off switch, the mode, the
   device name, the device list, **Add by IP address**, the device ID and **Forget identity**.
 - **Modes**, as for Bitchat:
-  - **Only while the app is open** (the default): `most` listens while it is on screen, and for the
+  - **Only while the app is open** (the default): `mux` listens while it is on screen, and for the
     grace period after it leaves the screen (3 minutes by default; see [battery.md](battery.md#nearby-features-after-leaving-the-app)).
-  - **Always**: `most` listens in the foreground service.
+  - **Always**: `mux` listens in the foreground service.
 - **Devices** are the computers in reach and the paired ones:
   - a paired device shows "Connected" or "Not connected", with **Ping** and **Unpair**;
   - an unpaired device in reach shows **Pair**;
@@ -70,7 +70,7 @@ official app shows up twice on the computer, and that pairing both is fine.
     phone.
 - **Sending** in a device's conversation:
   - typed text goes as shared text; the computer copies it to its clipboard and shows it, with
-    **Open Link** when it ends with a link. `most` never sends it as a URL share, which would open
+    **Open Link** when it ends with a link. `mux` never sends it as a URL share, which would open
     the browser on the computer without a tap there;
   - an attached file goes as a file share, one at a time;
   - **Ping** on the device's row sends a ping.
@@ -94,7 +94,7 @@ official app shows up twice on the computer, and that pairing both is fine.
 
 ## Protocol
 
-`most` follows KDE Connect's protocol version 8 as implemented by kdeconnect-kde and
+`mux` follows KDE Connect's protocol version 8 as implemented by kdeconnect-kde and
 kdeconnect-android (pinned in `deliverable/deps.lock` as the reference). It is written from the
 protocol; no code is copied from those GPL projects.
 
@@ -103,7 +103,7 @@ protocol; no code is copied from those GPL projects.
 - **Announcement:** a `kdeconnect.identity` packet with the device ID, name, type, protocol version
   8, the TCP port and the capabilities, sent by UDP to `255.255.255.255:1716` at start, when the
   app comes on screen or the network changes, and every 5 minutes, and to each address the user
-  added. Announcements from loopback, from `most` itself, below version 8, with a TCP port outside
+  added. Announcements from loopback, from `mux` itself, below version 8, with a TCP port outside
   1716–1764 or an invalid device ID (`^[a-zA-Z0-9_-]{32,38}$`) are ignored. One announcement per
   IP address is handled each 500 ms.
 - **Connection:** the device that heard an announcement connects by TCP, sends a plain connection
@@ -111,7 +111,7 @@ protocol; no code is copied from those GPL projects.
   **server**; the device that accepted the TCP connection is the TLS **client**. Each side requests
   the other's certificate. After the handshake each sends its full identity packet within one
   second; the device ID and version must match the plain packet, and the certificate's common name
-  must be the device ID. A plain packet over 8 KiB, a target ID that is not `most`'s, or a version
+  must be the device ID. A plain packet over 8 KiB, a target ID that is not `mux`'s, or a version
   below 8 closes the connection.
 - **Trust:** a paired device's certificate is pinned; a connection presenting another certificate
   is closed. An unpaired device's certificate is accepted only to pair. At most 16 unpaired
@@ -126,10 +126,10 @@ protocol; no code is copied from those GPL projects.
 - **Capabilities:** in `kdeconnect.share.request`, `kdeconnect.share.request.update`,
   `kdeconnect.ping` and `kdeconnect.notification`; out `kdeconnect.share.request` and
   `kdeconnect.ping`. Packets of other types, and every packet but pairing from an unpaired device,
-  are ignored. `most` sends a packet only when the device lists its type as incoming.
+  are ignored. `mux` sends a packet only when the device lists its type as incoming.
 - **Files:** the sender listens on the first free TCP port from 1739 to 1764 and names it in
   `payloadTransferInfo.port`; the receiver connects to it and is the TLS client, with the same
-  certificate checks. The sender stops waiting after 30 seconds. `most` accepts files up to
+  certificate checks. The sender stops waiting after 30 seconds. `mux` accepts files up to
   512 MiB; a larger one is refused, with a notice in the conversation. A notification's icon is not
   fetched.
 - **Liveness:** TCP keepalive (30 seconds idle, 10 between probes), so a device that leaves the
@@ -164,14 +164,14 @@ The setup step and the account's settings state these before KDE Connect is turn
 - Notification actions and replies, dismissing a computer's notifications, and sending the phone's
   own notifications to the computer.
 - Battery, media control, remote input, run commands, SFTP and find-my-phone. SMS and telephony are
-  never built: `most` already has the phone's messages and calls.
+  never built: `mux` already has the phone's messages and calls.
 - The macOS device in the core (desktop type), with the Mac's network permission.
 
 ## Tests
 
 - Go unit tests check the verification key against values computed by hand, the certificate's
   subject and validity, packet framing and the announcement checks.
-- Two in-process `most` devices over loopback check discovery, the TLS roles, the identity
+- Two in-process `mux` devices over loopback check discovery, the TLS roles, the identity
   exchange, pairing with matching keys, rejection and timeout, unpairing, a pinned certificate
   that changed, text, ping, a file in both directions and a desktop notification.
 - Shared Kotlin tests check the device list's labels and actions and the pair dialog's text.

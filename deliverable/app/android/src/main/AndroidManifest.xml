@@ -84,7 +84,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="most"
+        android:label="@string/app_name"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
@@ -145,7 +145,7 @@
         <service
             android:name=".QuickShareListener"
             android:exported="true"
-            android:label="most: Quick Share device names"
+            android:label="@string/quick_share_listener_name"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

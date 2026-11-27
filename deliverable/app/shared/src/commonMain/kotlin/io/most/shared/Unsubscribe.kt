@@ -102,7 +102,7 @@ suspend fun Api.muteUnsubscribed(address: String, muted: Boolean) {
 
 /** The confirmation's text for one sender (email.md "Confirmation and after"). */
 fun unsubscribeConfirmText(s: UnsubSender): String = buildString {
-    append("most will ask ${s.domain.ifBlank { s.address.substringAfter('@') }} to stop sending you these emails.")
+    append("mux will ask ${s.domain.ifBlank { s.address.substringAfter('@') }} to stop sending you these emails.")
     when (s.method) {
         "mailto" -> append(" This sends an email from ${s.account.ifBlank { "your account" }}.")
         "browser" -> append(" ${s.domain.ifBlank { "The sender" }}'s unsubscribe page opens in the browser.")

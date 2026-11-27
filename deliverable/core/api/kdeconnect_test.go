@@ -73,7 +73,7 @@ func kdeconnectStatusOf(t *testing.T, c *Core) KDEConnectStatus {
 func TestKDEConnectThroughTheCore(t *testing.T) {
 	c, events := newBareCore(t)
 	c.kdeconnect.loopback = true
-	if st := kdeconnectStatusOf(t, c); st.Enabled || st.Running || st.Mode != "open" || st.Name != "most" {
+	if st := kdeconnectStatusOf(t, c); st.Enabled || st.Running || st.Mode != "open" || st.Name != "mux" {
 		t.Fatalf("KDE Connect is on by default: %+v", st)
 	}
 	if msg := callErr(c, "kdeconnect.configure", map[string]any{"name": "..."}); msg == "" {

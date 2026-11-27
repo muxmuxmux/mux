@@ -121,7 +121,7 @@ private fun EditLayout(
                 })
             },
             text = {
-                Text(if (forGroups) "$summary. This changes how the conversations appear in most." else "$summary.")
+                Text(if (forGroups) "$summary. This changes how the conversations appear in mux." else "$summary.")
             },
             confirmButton = { TextButton(onClick = { confirm = false; onSave() }) { Text(action) } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },

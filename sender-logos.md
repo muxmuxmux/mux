@@ -1,7 +1,7 @@
 # Sender logos
 
 An email sender that really is a company can show the company's logo as its picture, instead of
-initials. `most` never trusts a sender's own claim: a logo is only considered for mail that Gmail
+initials. `mux` never trusts a sender's own claim: a logo is only considered for mail that Gmail
 authenticated, and it comes either from the domain's published, certified brand logo (BIMI) or, only
 when the user allows it, from the domain's website icon. There is no built-in list of trusted brands,
 sites or mail providers: every decision comes from the mail itself, the domain's DNS and the user's
@@ -12,7 +12,7 @@ own people. It is best effort; a sender without a logo keeps its initials.
 A sender is **authenticated** when its latest message passed DMARC with alignment for its `From`
 domain, as judged by Gmail.
 
-- `most` reads only the **topmost** `Authentication-Results` header of a message, the one Gmail's
+- `mux` reads only the **topmost** `Authentication-Results` header of a message, the one Gmail's
   receiving server adds (authserv-id `mx.google.com`). Headers further down were added before the
   message reached Gmail, possibly by the sender, and are ignored. A message whose topmost header is
   not Gmail's has no result.
@@ -22,13 +22,13 @@ domain, as judged by Gmail.
   gives `header.from=bank.example`). Any other DMARC result (`fail`, `none`, `temperror`, …), or a
   `header.from` that is another domain, a subdomain of the `From` domain or a public suffix, is not a
   pass.
-- `most` keeps the **latest result per sender address and per domain**, by the message's date. A
+- `mux` keeps the **latest result per sender address and per domain**, by the message's date. A
   sender address is authenticated while its latest result is a pass.
 - A domain whose latest result is a DMARC **fail**, or that had a DMARC fail in the last 30 days,
   never gets a logo, for any of its senders.
 - Only Gmail accounts give results; Outlook mail carries no Gmail header, so it does not authenticate
   a sender (it does not count against one either).
-- With each verdict `most` also keeps whether that message was **bulk mail**, for the latest
+- With each verdict `mux` also keeps whether that message was **bulk mail**, for the latest
   message per sender address (see [Automated senders](#automated-senders)).
 - Messages already on the device are read once for their results and bulk markers from the cached
   raw MIME, so existing senders count without waiting for new mail.
@@ -47,7 +47,7 @@ global off switch (see [Settings](#settings)).
 
 For each authenticated sender's organisational domain:
 
-1. **Record.** `most` looks up the TXT record `default._bimi.<domain>`. Exactly one record starting
+1. **Record.** `mux` looks up the TXT record `default._bimi.<domain>`. Exactly one record starting
    `v=BIMI1` must exist; its `l=` (the SVG logo) and `a=` (the evidence, a mark certificate) must
    both be `https` URLs. A record without `a=` shows no logo, since nothing vouches for it.
 2. **DMARC policy.** The domain's `_dmarc.<domain>` TXT record must be at enforcement:
@@ -55,7 +55,7 @@ For each authenticated sender's organisational domain:
 3. **Fetch.** The SVG (at most 32 KB) and the PEM certificate chain (at most 64 KB) are fetched over
    HTTPS with a 10 second timeout, following at most three redirects, each to `https`.
 4. **Certificate.** The chain in the PEM must validate:
-   - it chains to a recognised mark-certificate root. `most` bundles the roots the Mark Verifying
+   - it chains to a recognised mark-certificate root. `mux` bundles the roots the Mark Verifying
      Authorities publish (DigiCert, Entrust, GlobalSign and SSL.com), as collected by the MVARCS
      store; they are pinned in `deliverable/deps.lock` and attributed in `deliverable/NOTICE`;
    - the leaf carries the BIMI extended key usage (`1.3.6.1.5.5.7.3.31`);
@@ -97,7 +97,7 @@ another company's logo as its icon, and a lookalike domain could show a familiar
 icons are therefore **off by default** (see [Settings](#settings)), and even when on they apply only
 to a person for whom the domain heuristic makes the domain a candidate.
 
-- Only the authenticated sender's organisational domain is fetched, over HTTPS. `most` reads the
+- Only the authenticated sender's organisational domain is fetched, over HTTPS. `mux` reads the
   home page `https://<domain>/`, or `https://www.<domain>/` when the first gives no icon links,
   and collects from its head:
   - `<link rel="apple-touch-icon">`, `<link rel="icon">` (and `shortcut icon`) and
@@ -111,7 +111,7 @@ to a person for whom the domain heuristic makes the domain a candidate.
   are added as candidates too.
 - Candidates are fetched largest declared size first (an SVG, `sizes="any"` or an
   apple-touch-icon without `sizes` counts as large), at most six per lookup. Of the icons that
-  decode, `most` keeps the **largest square icon of at least 96 px**; at equal size an
+  decode, `mux` keeps the **largest square icon of at least 96 px**; at equal size an
   apple-touch-icon comes first, then an SVG or PNG, then other formats. With no such icon it keeps
   the largest icon it could decode, so a site with only a small `favicon.ico` still gets it.
 - Every request has the same privacy rules: a neutral `User-Agent` (`most-logos/1`), no cookies
@@ -136,7 +136,7 @@ The heuristic applies to BIMI logos and website icons alike, whether website ico
 keeps a company's logo off a **person** who emails from the company's domain (a colleague at
 `example.com`), while the company's own automated mail (`noreply@example.com`) gets it.
 
-Per organisational domain, `most` counts how many distinct **people** have an email address on it:
+Per organisational domain, `mux` counts how many distinct **people** have an email address on it:
 any email of any of their identities, contact cards included. Several addresses on one person count
 once, so `notifications@bank.example` and `alerts@bank.example` merged into one "Bank" person count
 as one.

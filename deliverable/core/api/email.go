@@ -276,9 +276,9 @@ func (c *Core) gmailNetworkInfo() *NetworkInfo {
 	}
 }
 
-const gmailAppPasswordInstructions = `To let most read and send your Gmail, create an app password:
+const gmailAppPasswordInstructions = `To let mux read and send your Gmail, create an app password:
 1. Open myaccount.google.com/security and make sure 2-Step Verification is on.
-2. Open myaccount.google.com/apppasswords, enter a name such as "most" and choose Create.
+2. Open myaccount.google.com/apppasswords, enter a name such as "mux" and choose Create.
 3. Copy the 16-letter password Google shows, and enter it below with your Gmail address.
 The password stays on this device. You can revoke it at the same page any time.`
 

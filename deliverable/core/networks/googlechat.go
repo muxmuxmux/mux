@@ -44,13 +44,13 @@ const (
 )
 
 // GoogleChatAccountWarning is shown on both sign-in methods (safety.md "Google Chat").
-const GoogleChatAccountWarning = "Signing in gives most the session of your whole Google account, not just Chat: " +
-	"whoever holds these cookies can use your Gmail, Drive and everything else. most keeps them only on this " +
+const GoogleChatAccountWarning = "Signing in gives mux the session of your whole Google account, not just Chat: " +
+	"whoever holds these cookies can use your Gmail, Drive and everything else. mux keeps them only on this " +
 	"device, in its secret store. Google may sign this session out, ask you to verify it's you, or lock the " +
 	"account. If you have a secondary Google account, use that one."
 
 // GoogleChatBrowserInstructions replace the connector's developer-tools text on the cookie step.
-const GoogleChatBrowserInstructions = "Sign in to your Google account below. most then opens chat.google.com as a " +
+const GoogleChatBrowserInstructions = "Sign in to your Google account below. mux then opens chat.google.com as a " +
 	"desktop site, because Google shows phones an app download page there, and reads the five session cookies " +
 	"the connector needs (COMPASS, SSID, SID, OSID and HSID). If Google says this browser or app may not be " +
 	"secure, go back and choose Paste from a desktop browser.\n\n" + GoogleChatAccountWarning
@@ -86,7 +86,7 @@ const GoogleChatPasteInstructions = "On a computer:\n" +
 	"2. Open the developer tools (F12), then Network. Reload the page, pick any request to chat.google.com and " +
 	"choose Copy > Copy as cURL (bash).\n" +
 	"3. Close the private window without signing out. A browser session you keep using changes the cookies and " +
-	"signs most out.\n\n" +
+	"signs mux out.\n\n" +
 	"Paste the copied text below. A request's Cookie header, or a JSON object of COMPASS, SSID, SID, OSID and HSID, " +
 	"works too. Move it to this phone without leaving a copy in a chat or a cloud clipboard, and clear the " +
 	"clipboard afterwards.\n\n" + GoogleChatAccountWarning

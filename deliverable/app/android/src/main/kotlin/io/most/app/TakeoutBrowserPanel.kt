@@ -265,7 +265,7 @@ private fun SetupFlow(input: SetupPanelInput, actions: TakeoutPanelActions) {
         SetupPhase.Confirm, SetupPhase.Automating -> TextButton(onClick = actions.doItMyself) { Text("Do it myself") }
         SetupPhase.Stuck, SetupPhase.Manual -> {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text(if (input.phase == SetupPhase.Stuck) "most stopped here. Do the rest on Google's page:" else TakeoutSetupIntro,
+            Text(if (input.phase == SetupPhase.Stuck) "mux stopped here. Do the rest on Google's page:" else TakeoutSetupIntro,
                 style = MaterialTheme.typography.bodyMedium)
             val left = if (input.phase == SetupPhase.Stuck) setupStepsLeft(input.current) else TakeoutSetupSteps
             val first = TakeoutSetupSteps.size - left.size
@@ -273,7 +273,7 @@ private fun SetupFlow(input: SetupPanelInput, actions: TakeoutPanelActions) {
                 Text("${first + k + 1}. $s", style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (k == 0) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(top = 4.dp))
             }
-            Text("Then tap Done. Google emails you when the export is ready; most downloads it automatically.",
+            Text("Then tap Done. Google emails you when the export is ready; mux downloads it automatically.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 8.dp))
         }

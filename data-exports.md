@@ -32,7 +32,7 @@ the person.
 
 ## Guided exports
 
-During guided setup, the user signs in and confirms their account. For supported providers, most
+During guided setup, the user signs in and confirms their account. For supported providers, mux
 fills the export form and submits it in the WebView after checking each selection. If it cannot
 verify a step, the WebView switches to manual guidance. For Meta, the import can reuse the chat
 account session if accepted by the provider. An import keeps its encrypted sign-in until its

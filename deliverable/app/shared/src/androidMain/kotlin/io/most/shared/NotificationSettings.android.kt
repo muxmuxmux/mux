@@ -44,7 +44,7 @@ actual fun NotificationPermissionRows() {
     }
     SettingsRow(settingsItem("notification-permission").label,
         if (allowed) "Sound, vibration and the lock screen are set per channel there"
-        else "Android blocks most's notifications: nothing new can alert you",
+        else "Android blocks mux's notifications: nothing new can alert you",
         value = if (allowed) "Allowed" else "Blocked",
         onClick = { start(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) },
         trailingIcon = SettingsGlyphs.Shortcut)

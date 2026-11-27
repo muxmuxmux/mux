@@ -50,7 +50,7 @@ var Sources = []Source{
 		Gives: "Birthdays and anniversaries in Today; addresses and employers on profiles.",
 		Class: "green", Handling: "ingest", Hosts: []string{}, Needs: "Phone contacts on", DefaultOn: true, Stored: true},
 	{ID: SourceCalendar, Name: "Phone calendar", Group: "Contacts and calendar",
-		Reads: "The events most already holds from your phone calendar, and who attends them.",
+		Reads: "The events mux already holds from your phone calendar, and who attends them.",
 		Gives: "Upcoming events with your people in Today.",
 		Class: "green", Handling: "ingest", Hosts: []string{}, Needs: "Phone calendar on", DefaultOn: true},
 	{ID: SourceGitHub, Name: "GitHub people", Group: "Contacts and calendar",

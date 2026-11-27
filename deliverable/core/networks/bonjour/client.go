@@ -117,7 +117,7 @@ func (c *BonjourClient) IsThisUser(ctx context.Context, userID networkid.UserID)
 func (c *BonjourClient) linkChanged(link *Link) {
 	c.stop()
 	if link == nil || !c.connected.Load() || c.removed.Load() {
-		c.login.BridgeState.Send(status.BridgeState{StateEvent: status.StateConnected, Message: "Paused until most is open on Wi-Fi",
+		c.login.BridgeState.Send(status.BridgeState{StateEvent: status.StateConnected, Message: "Paused until mux is open on Wi-Fi",
 			Info: map[string]any{"active": false}})
 		return
 	}
@@ -239,7 +239,7 @@ func (c *BonjourClient) acceptLoop(r *runtime) {
 func (c *BonjourClient) streamTo(ctx context.Context, peer string) (*runtime, *stream, error) {
 	r := c.runtime()
 	if r == nil {
-		return nil, nil, errors.New("Bonjour is paused; open most on Wi-Fi")
+		return nil, nil, errors.New("Bonjour is paused; open mux on Wi-Fi")
 	}
 	key := strings.ToLower(peer)
 	r.mu.Lock()
@@ -386,7 +386,7 @@ func (c *BonjourClient) handleMessage(s *stream, msg *xmppx.Message) {
 	}
 	notice := false
 	if msg.OMEMO != nil || msg.OpenPGP != nil {
-		text, notice = "Encrypted message; most can't read it", true
+		text, notice = "Encrypted message; mux can't read it", true
 	}
 	if rep := msg.Replace; rep != nil && rep.ID != "" {
 		m := meta
@@ -634,7 +634,7 @@ func (c *BonjourClient) resolved(ctx context.Context, p *Peer, createChat bool) 
 func (c *BonjourClient) ResolveIdentifier(ctx context.Context, identifier string, createChat bool) (*bridgev2.ResolveIdentifierResponse, error) {
 	r := c.runtime()
 	if r == nil {
-		return nil, errors.New("Bonjour is paused; open most on Wi-Fi")
+		return nil, errors.New("Bonjour is paused; open mux on Wi-Fi")
 	}
 	identifier = strings.TrimSpace(identifier)
 	if p := r.node.Peer(identifier); p != nil {

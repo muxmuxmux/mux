@@ -285,7 +285,7 @@ func googleChatCookieHeader(cookies map[string]string) string {
 func (d GoogleChatDiagnosis) Reason() string {
 	switch {
 	case d.Err != "":
-		return "most couldn't reach Google to check the sign-in. Check the connection and try again."
+		return "mux couldn't reach Google to check the sign-in. Check the connection and try again."
 	case d.Has("unusual_traffic"):
 		return "Google flagged the request as unusual traffic."
 	case d.FinalHost == "consent.google.com" || d.Has("consent"):
@@ -305,6 +305,6 @@ func (d GoogleChatDiagnosis) Reason() string {
 	case d.Has("wiz_global_data"):
 		return "Chat's page has changed, so its data can't be read."
 	default:
-		return "Chat's page didn't have the data most needs. The log has details."
+		return "Chat's page didn't have the data mux needs. The log has details."
 	}
 }

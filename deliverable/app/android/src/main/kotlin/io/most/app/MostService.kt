@@ -248,7 +248,7 @@ class MostService : Service() {
         )
         return NotificationCompat.Builder(this, Notifications.CHANNEL_SERVICE)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("most is connected")
+            .setContentTitle("mux is connected")
             .setContentText("Keeping your chat networks connected on this device")
             .setOngoing(true)
             .setContentIntent(open)

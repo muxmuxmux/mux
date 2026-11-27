@@ -1,10 +1,10 @@
 # Suggested replies
 
-`most` offers short replies to an incoming message in two ways:
+`mux` offers short replies to an incoming message in two ways:
 
 - **System suggestions:** Android's own smart replies and actions on message notifications. The
-  phone generates them, not `most`. On by default.
-- **Learned suggestions:** replies `most` learns on the device from the user's own short sent
+  phone generates them, not `mux`. On by default.
+- **Learned suggestions:** replies `mux` learns on the device from the user's own short sent
   messages, ranked for each incoming message by a small, explainable model, and shown only when
   the model is confident. On by default; the user can turn them off.
 
@@ -64,14 +64,14 @@ The reply bank holds the short replies the user has sent, grouped by similarity.
   ignored ("👍🏽" is "👍"); diacritics are folded ("ďakujem" is "dakujem"); laughter ("hahaha",
   "hehe") is one form.
 - **Grouping:** close variants form one group:
-  - a short synonym list shipped with `most`, in English and Slovak, kept small and generic: ok,
+  - a short synonym list shipped with `mux`, in English and Slovak, kept small and generic: ok,
     okay, k; yes, yeah, yep; no (counted as English, since a Slovak "no" means "yeah"); áno, hej, jj; thanks, thx, thank you; ďakujem, dík, diky, vďaka;
     you're welcome, np, no problem; hi, hey, hello; ahoj, čau; good night, gn; dobrú noc; haha,
     lol; sorry, sry; prepáč; on my way, omw; neviem; idk; and a few more;
   - otherwise a small edit distance between the normalised forms: one edit for forms of 5 or more
     letters, two for 9 or more. Short forms ("ok", "on") never merge by distance.
 - **Display form:** the variant the user sent most often, with his casing and emoji ("Okay!" if
-  that is what he types most).
+  that is what he types mux).
 - **Language:** each variant's language is detected cheaply in the core from its letters and a
   short word list per language (Slovak, Czech, English, German, and Cyrillic scripts). A group's
   language is its variants' most common detected language. Forms like "ok", "👍" or "haha" have no
@@ -94,7 +94,7 @@ The reply bank holds the short replies the user has sent, grouped by similarity.
 - **Pinned replies:** phrases the user adds are always candidates and never fade.
 - **Deleted:** Delete suppresses a group: it is never a candidate and new uses do not bring it back,
   until the user restores it or pins the same phrase.
-- **Live:** each sent message updates the bank at once, when it is stored (whether sent from `most`,
+- **Live:** each sent message updates the bank at once, when it is stored (whether sent from `mux`,
   a notification or another device). A message is counted once, by its native ID.
 
 ### What is learned

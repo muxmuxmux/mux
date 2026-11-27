@@ -43,11 +43,11 @@ fun wizardNext(step: WizardStep): WizardStep? = when (step) {
 
 /** The wizard's "What this does", one point per line. */
 val WizardIntro = listOf(
-    "most reads who's in your photos, and where and when they were taken, so it can show photos with people, the places " +
+    "mux reads who's in your photos, and where and when they were taken, so it can show photos with people, the places " +
         "you've been together and how long you've known someone.",
-    "Google offers this only through Takeout, so most asks Google for a monthly export.",
+    "Google offers this only through Takeout, so mux asks Google for a monthly export.",
     "Only the photo info is kept. Photos and videos are never stored.",
-    "With .zip exports most downloads just the small info files when Google allows it. Otherwise it streams the whole " +
+    "With .zip exports mux downloads just the small info files when Google allows it. Otherwise it streams the whole " +
         "export once and discards the photos as it reads.",
 )
 
@@ -94,7 +94,7 @@ fun GPhotosWizard(api: Api, onDismiss: () -> Unit) {
                     Text("Videos", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 8.dp))
                     Text(library.videos.label(), style = MaterialTheme.typography.bodyMedium)
-                    Text("Access lets Most find originals on this phone for your Google Photos entries.",
+                    Text("Access lets mux find originals on this phone for your Google Photos entries.",
                         style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                     if (GPhotosHook.requestMediaAccess != null) {
                         Button(onClick = { GPhotosHook.requestMediaAccess?.invoke() },

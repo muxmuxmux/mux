@@ -123,7 +123,7 @@ fun shouldAskExactAddresses(s: GeocodeStatus?): Boolean = s != null && !s.enable
 
 /** The question's words (graph.md "Exact addresses"). */
 const val ExactAddressesTitle = "Find exact addresses on the map?"
-const val ExactAddressesText = "Right now people are placed at their city. To place them at their street address, most sends " +
+const val ExactAddressesText = "Right now people are placed at their city. To place them at their street address, mux sends " +
     "each contact's address, once, to your phone's geocoding service (Google, through Google Play services). Only the " +
     "address text is sent, never names. The points found stay on this phone."
 const val ExactAddressesYes = "Find exact addresses"

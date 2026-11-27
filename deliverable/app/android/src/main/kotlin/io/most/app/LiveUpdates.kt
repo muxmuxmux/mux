@@ -200,7 +200,7 @@ object LiveUpdates {
             .putExtra(Notifications.EXTRA_CONVERSATION, s.conversationId), flags) else null
         val copyTitle = if (s.copyLabel.isNotBlank()) "Copy ${s.copyLabel.lowercase()}" else "Copy"
         val icon = trackerIcon(s.tracker)
-        val public = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(icon).setContentTitle(s.publicTitle.ifBlank { "most" }).build()
+        val public = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(icon).setContentTitle(s.publicTitle.ifBlank { "mux" }).build()
         val timeout = if (s.endsAt > now) s.endsAt - now else 0L
         // The chat's picture, as its hub row shows it (the product pictures or the store's logo), cropped
         // round, is the large icon, promoted or not: the bar's 20 dp start icon is too small for a photo.

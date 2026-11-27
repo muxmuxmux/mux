@@ -126,7 +126,7 @@ Each conversation has `account_id`, `native_id`, `kind` (`dm`, `group`, `email_t
 `meetings` or `thread`), title, avatar, `last_activity_ts`, unread count, and mute, archive and pin flags.
 The pin flag is the network's own pinned or favourite mark; hub pins are stored separately (see
 [Pins](#pins)). The archive flag is the network's own state (a Gmail thread out of the Inbox, a
-chat the network removed); the user's archive in `most` is stored separately (see
+chat the network removed); the user's archive in `mux` is stored separately (see
 [Archive, reminders and labels](#archive-reminders-and-labels)).
 
 For a bridge network, a conversation maps 1:1 to a bridgev2 portal. `localmx` creates it when the
@@ -600,7 +600,7 @@ key into it.
 Each device has one SQLite database in WAL mode, plus a blob directory:
 
 - `most.db` holds:
-  - bridgev2's own tables (portal, ghost, message, user_login, …), which `most` leaves untouched
+  - bridgev2's own tables (portal, ghost, message, user_login, …), which `mux` leaves untouched
   - mautrix-go's `crypto_*` and `mx_*` tables of the Matrix network's end-to-end encryption, with
     their own version tables (see [matrix.md](matrix.md#end-to-end-encryption))
   - the `most_*` tables for the model above

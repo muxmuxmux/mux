@@ -41,7 +41,7 @@ internal fun BackupFirstLaunch(
                 Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text("Set up most", style = MaterialTheme.typography.headlineMedium)
+                Text("Set up mux", style = MaterialTheme.typography.headlineMedium)
                 val preview = PortableBackup.preview
                 if (!legacyPhotos) {
                     Button(onClick = onOpen, enabled = !DataArchivePanel.busy) { Text("Set up without restoring") }
@@ -63,7 +63,7 @@ internal fun BackupFirstLaunch(
                     Text(PortableBackup.Scope)
                     Text("${preview.files} files · ${preview.bytes} bytes")
                     Text("Allow photo access after setup to match local photos. Sign in again to connect your accounts.")
-                    Button(onClick = onConfirm, enabled = !PortableBackup.working) { Text("Restore and open most") }
+                    Button(onClick = onConfirm, enabled = !PortableBackup.working) { Text("Restore and open mux") }
                     TextButton(onClick = onDiscard, enabled = !PortableBackup.working) { Text("Cancel restore") }
                 }
                 if (PortableBackup.working) LinearProgressIndicator(Modifier.fillMaxWidth())

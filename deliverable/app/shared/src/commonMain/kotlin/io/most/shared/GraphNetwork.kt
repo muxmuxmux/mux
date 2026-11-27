@@ -515,7 +515,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                             showMe = on
                             scope.launch { try { api.setPref(0, ShowMePrefKey, if (on) "1" else "0") } catch (e: Exception) { e.rethrowCancellation() } }
                         })
-                    ShareFraming(shareState, shareLayer, "most graph", onError = { error = it })
+                    ShareFraming(shareState, shareLayer, "mux graph", onError = { error = it })
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.align(Alignment.TopCenter).padding(48.dp)) }

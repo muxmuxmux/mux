@@ -5,7 +5,7 @@ into Matrix events.
 
 ## Gmail (P1)
 
-`most` supports several Gmail accounts at once, each its own account.
+`mux` supports several Gmail accounts at once, each its own account.
 
 - **Protocol:** IMAP (`imap.gmail.com:993`) and SMTP (`smtp.gmail.com:465`), using Gmail's IMAP
   extensions: `X-GM-THRID` (thread id), `X-GM-MSGID` (stable message id) and `X-GM-LABELS` (labels).
@@ -60,23 +60,23 @@ into Matrix events.
   draft stays in the account that created it, even if the user chooses a different sender for
   delivery. The composer shows the draft account when it differs from the sender.
 - **Drafts** sync with Gmail's Drafts mailbox (the `\Drafts` special-use mailbox), text only:
-  - **Kinds:** a draft that replies in a Gmail thread is that thread's composer draft in `most` (the
+  - **Kinds:** a draft that replies in a Gmail thread is that thread's composer draft in `mux` (the
     channel view's draft of the email thread). A draft of a new email is a standalone draft with its
     account, To, Cc, Subject and body, which the Drafts view lists.
-  - **Export:** a draft typed in `most` is saved to Gmail 10 seconds after typing stops, never on
+  - **Export:** a draft typed in `mux` is saved to Gmail 10 seconds after typing stops, never on
     every keystroke: the new version is appended to Drafts with `\Draft`, and the previous version
     moves to Trash. A reply draft carries the thread's `In-Reply-To` and `References` and goes to
-    the reply-all recipients. Clearing the draft in `most` deletes it in Gmail; sending removes it.
+    the reply-all recipients. Clearing the draft in `mux` deletes it in Gmail; sending removes it.
   - **Import:** Gmail's drafts are read on connect and every 5 minutes, on a connection of their own.
-    A draft deleted in Gmail is deleted in `most` unless it was edited there since.
+    A draft deleted in Gmail is deleted in `mux` unless it was edited there since.
   - **Identity:** each saved draft is remembered by its Gmail UID and its `Message-ID`. When Gmail
     does not show a just-saved draft at once, the `Message-ID` still finds it: the next import learns
     its UID, and a draft deleted in Gmail before its UID was known is still recognised as deleted,
     so no draft is left orphaned or saved twice.
   - **Conflicts:** the newest edit wins. When both sides changed since the last sync, the Gmail
-    version is kept and the `most` version is saved as a separate standalone draft, so no text is
+    version is kept and the `mux` version is saved as a separate standalone draft, so no text is
     lost.
-  - **Scope:** drafts carry text only; attachments of Gmail drafts are not imported and `most`
+  - **Scope:** drafts carry text only; attachments of Gmail drafts are not imported and `mux`
     does not attach files to drafts. Draft messages in All Mail are never shown as emails. Only email
     drafts sync; chat drafts stay on the device.
   - The person view's composer, while it targets **Email · <address>**, keeps the new email as a
@@ -86,7 +86,7 @@ into Matrix events.
   - A **Reply** or **Reply all** started from an email bubble in the person view writes into that
     email thread's draft, the same draft as the thread's channel view, so it syncs like any reply
     draft. Closing the reply bar keeps that draft; sending removes it.
-- **Archive** removes the Inbox label. A thread is archived in `most` when none of its messages
+- **Archive** removes the Inbox label. A thread is archived in `mux` when none of its messages
   carries the Inbox label and at least one of them is from someone else; a thread of only the user's
   own messages stays visible.
 - **Read state** syncs through IMAP `\Seen` both ways: opening a thread sets `\Seen` on its unseen
@@ -94,11 +94,11 @@ into Matrix events.
 - **Unread count:** as in Gmail's Inbox, only Inbox threads count as unread. A thread's unread count is
   the number of its unseen messages while it is in the Inbox, and 0 once it is archived: mail that
   filters skip the Inbox with, or that was archived unread, stays unseen in Gmail but is not unread
-  in `most`. Its messages keep their real `\Seen` state, so moving the thread back to the Inbox
+  in `mux`. Its messages keep their real `\Seen` state, so moving the thread back to the Inbox
   counts them again.
 
 - **Deletions:** a message expunged from All Mail on the server (deleted, moved to Trash or Spam
-  elsewhere) is removed from `most` at the next check: on an expunge reported during IDLE and at
+  elsewhere) is removed from `mux` at the next check: on an expunge reported during IDLE and at
   every full refresh. A thread left without messages is removed too.
 - **Waking:** when the device reports a network change, the screen turning on or the end of Doze,
   each Gmail connection is checked: IDLE is ended, and a connection that does not answer within
@@ -119,7 +119,7 @@ interruption because stored messages are skipped by Message-ID.
 ### Actions
 
 Email threads and single messages offer these actions. Each runs only on the user's tap, takes
-effect in `most` at once and is applied to Gmail over IMAP, queued until the connection is up:
+effect in `mux` at once and is applied to Gmail over IMAP, queued until the connection is up:
 
 | Action | On Gmail | On a thread |
 |---|---|---|
@@ -149,7 +149,7 @@ selected actions and reports their outcomes separately.
   gate and provide a trusted unsubscribe method. The popup describes an email sent from the
   receiving account or a browser page the user needs to finish. The action uses the selected
   email's method. The thread menu still offers the sender's usual Unsubscribe flow.
-- **Mute this thread in most** silences future alerts in this thread on this device. Mail still
+- **Mute this thread in mux** silences future alerts in this thread on this device. Mail still
   arrives. The action creates no rule for other messages from the sender.
 - **Archive this email** appears for a message in an active Inbox with a verified archive route.
   Gmail removes its Inbox label. Outlook uses its existing IMAP Archive folder, retaining the
@@ -182,7 +182,7 @@ with an app password, the only method. The credential goes to the secret store (
 
 ## Outlook (P1, at the user's request)
 
-`most` supports several Outlook accounts at once, each its own account: personal Microsoft accounts
+`mux` supports several Outlook accounts at once, each its own account: personal Microsoft accounts
 (outlook.com, hotmail.com, live.com, msn.com) and, where the work tenant allows it, Microsoft 365
 work or school accounts. Outlook runs the same email code as Gmail: the same items, rendering,
 attachments, read state, notifications, replies and new emails. Only what Outlook's IMAP server lacks
@@ -209,13 +209,13 @@ Outlook cannot use an app password the way Gmail does:
   SMTP is not affected.
 
 So Outlook signs in with OAuth 2.0 (XOAUTH2 over IMAP and SMTP). That needs a Microsoft Entra app
-registration with a client ID, and `most` never creates one (see [safety.md](safety.md)). The user
+registration with a client ID, and `mux` never creates one (see [safety.md](safety.md)). The user
 registers their own, following [outlook-setup.md](outlook-setup.md). Until a client ID is entered,
 the Outlook login stops at its first step and nothing is sent to Microsoft.
 
 - Public client IDs of other mail apps (for example Thunderbird's) would work technically, but using
   another publisher's registration breaks Microsoft's terms and that publisher's, and the consent
-  screen would name the other app. `most` does not use them.
+  screen would name the other app. `mux` does not use them.
 - Microsoft Graph mail would need the same app registration and adds nothing that IMAP lacks for
   this source, so it is not used.
 
@@ -262,17 +262,17 @@ Outlook's IMAP server has none of Gmail's extensions: no thread IDs, no labels a
   Drafts).
 - **Threads** come from `References` and `In-Reply-To`: a message joins the conversation of any
   stored message it refers to, else the thread of the first `References` entry, else a thread of its
-  own. A new email sent from `most` stays in its own conversation, which replies join.
+  own. A new email sent from `mux` stays in its own conversation, which replies join.
 - **Participants** are `outlook` identities, keyed by the lowercased address with its `email` key,
   so they merge with the same person's Gmail and chat identities by email.
 - **Sent copies:** Outlook files a message sent over SMTP in Sent Items itself, with the same
   `Message-ID` **[unverified]**; a sent copy whose `Message-ID` is already stored is not stored again.
 - **Archive and leaving the Inbox:** a message that leaves the Inbox elsewhere (archived, moved to
-  a folder, deleted) stays in `most` as archived, because the Inbox connection cannot tell where it
-  went. **Delete** in `most` still deletes it.
+  a folder, deleted) stays in `mux` as archived, because the Inbox connection cannot tell where it
+  went. **Delete** in `mux` still deletes it.
 - **Unread count** and archive state follow the Gmail rules, with "in the Inbox" meaning in
   Outlook's Inbox folder.
-- **Drafts** stay on the device: Outlook drafts are not imported, and drafts typed in `most` are not
+- **Drafts** stay on the device: Outlook drafts are not imported, and drafts typed in `mux` are not
   saved to Outlook.
 - **Actions:**
 
@@ -285,9 +285,9 @@ Outlook's IMAP server has none of Gmail's extensions: no thread IDs, no labels a
 | Star, Unstar | sets or clears `\Flagged` (Outlook's flag) | star: the latest message; unstar: every message |
 | Report spam | moves the message to Junk Email (`\Junk`) | every message in the Inbox |
 
-  Move to Inbox and labels are not offered: Outlook has folders, not labels, and `most` does not
+  Move to Inbox and labels are not offered: Outlook has folders, not labels, and `mux` does not
   track messages outside the Inbox. Messages that are not in the Inbox (sent copies, archived
-  messages) change only in `most`.
+  messages) change only in `mux`.
 
 ### Look
 
@@ -300,7 +300,7 @@ Outlook's IMAP server has none of Gmail's extensions: no thread IDs, no labels a
 
 ## Unsubscribe
 
-Newsletters and other list mail name in their headers how to stop receiving them. `most` offers
+Newsletters and other list mail name in their headers how to stop receiving them. `mux` offers
 **Unsubscribe** for such mail, on Gmail and Outlook alike. It acts only on the user's tap and after
 a confirmation, never by itself and never in the background.
 
@@ -320,7 +320,7 @@ a confirmation, never by itself and never in the background.
   [tracking.md](tracking.md#the-authentication-gate)): the topmost `Authentication-Results` header,
   written by the account provider's receiving server, says `dmarc=pass` with an aligned
   `header.from` (`AuthResult.Authenticated` in `sources/gmail/authresults.go`). A fail, `none`, an
-  unaligned pass or no header offers nothing, so a spoofed email can never make `most` send a request
+  unaligned pass or no header offers nothing, so a spoofed email can never make `mux` send a request
   or an email.
 - **Privacy:** unsubscribe URIs carry tokens that identify the user. They are read from the cached
   message only when needed, are not stored anywhere else, and are never logged; errors name at most
@@ -346,7 +346,7 @@ The first way the email offers is used:
 
 ### Confirmation and after
 
-- **Confirmation:** "Unsubscribe from <sender>?" with "most will ask <domain> to stop sending you
+- **Confirmation:** "Unsubscribe from <sender>?" with "mux will ask <domain> to stop sending you
   these emails." For an email it adds "This sends an email from <account>."; for a web page,
   "<domain>'s unsubscribe page opens in the browser." Two check boxes, both off: **Also archive
   their emails** and **Mute their future emails**. Nothing happens before **Unsubscribe** is tapped.
@@ -362,7 +362,7 @@ The first way the email offers is used:
 - **Still receiving:** senders may take days to stop. When an email from the sender arrives more than
   7 days after the unsubscribe, the thread's line becomes "Still receiving after unsubscribing on
   <date>", with **Mute** (while not muted) and **Report spam** (the thread's Report spam, see
-  [Actions](#actions)). `most` has no block or filter of its own for email.
+  [Actions](#actions)). `mux` has no block or filter of its own for email.
 - Unsubscribe stays in the thread's "⋯" after unsubscribing, labelled **Unsubscribe again…**, while
   the latest email still offers it.
 
@@ -481,7 +481,7 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   - **Long-press or "⋯"** offers Save to Downloads, Share and Open with.
   - Saved attachment files are a cache, removed with the app's other caches.
 - **Dark mode:** the HTML body has a light background in both themes. Inverting colours breaks many
-  designed emails and their images, so `most` does not transform them.
+  designed emails and their images, so `mux` does not transform them.
 
 ## Message segmentation
 
@@ -532,7 +532,7 @@ the plain text otherwise.
 
 ## Signatures
 
-Within an email's new text (see [Message segmentation](#message-segmentation)), `most` finds the
+Within an email's new text (see [Message segmentation](#message-segmentation)), `mux` finds the
 sender's signature and how sure it is of it (`mailtext.Detect`). Signatures inside quoted or
 forwarded blocks belong to other people and are never read as the sender's.
 
@@ -578,7 +578,7 @@ forwarded blocks belong to other people and are never read as the sender's.
 
 ## Signature fields
 
-From each signature `most` reads the sender's contact details (`mailtext.Extract`). Every field
+From each signature `mux` reads the sender's contact details (`mailtext.Extract`). Every field
 carries a confidence for that one signature; the same field in the signatures of several of the
 sender's emails raises it (see [people.md](people.md#email-signatures)).
 
@@ -675,4 +675,4 @@ the count, and the grouping under the profile's summary.
   In-Reply-To and can fall back to the normalized subject and participants. IMAP can fetch
   a deferred attachment on demand from its saved mailbox. POP3 opens attachments from its locally
   retained original. POP3 TOP returns only the headers and a body prefix, so it cannot enumerate
-  MIME attachments. Most keeps the existing POP3 retrieval and partial-preview limits.
+  MIME attachments. mux keeps the existing POP3 retrieval and partial-preview limits.

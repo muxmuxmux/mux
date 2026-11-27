@@ -344,7 +344,7 @@ fun SignInSheet(net: NetworkInfo, hasAccount: Boolean, onDismiss: () -> Unit, on
                 GoogleChatAccountWarning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
             )
             if (net.id == "signal") Text(
-                "most links as one of your Signal devices, like Signal Desktop; Signal stays on your phone. " +
+                "mux links as one of your Signal devices, like Signal Desktop; Signal stays on your phone. " +
                     "On your phone, open Signal → Settings → Linked devices → Link a new device, and scan the code. " +
                     "Signal allows up to 5 linked devices.",
                 style = MaterialTheme.typography.bodySmall,
@@ -401,7 +401,7 @@ fun healthOf(state: String): Health = when (state) {
     "TRANSIENT_DISCONNECT" -> Health(HealthLevel.Busy, "Reconnecting")
     "BRIDGE_UNREACHABLE" -> Health(HealthLevel.Busy, "Waiting for the network")
     // An IRC connection closed while most is not open (irc.md "Battery and connection").
-    "PAUSED" -> Health(HealthLevel.Unknown, "Paused while most is closed")
+    "PAUSED" -> Health(HealthLevel.Unknown, "Paused while mux is closed")
     "BAD_CREDENTIALS" -> Health(HealthLevel.Bad, "Logged out by the network", relogin = true)
     // A working account whose sign-in lacks new permissions (github.md "New permissions").
     "NEEDS_REAUTH" -> Health(HealthLevel.Bad, "Needs new permissions", relogin = true)

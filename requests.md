@@ -4,7 +4,7 @@
 (chats from people the user has not accepted), friend requests and invitations. They live in their
 own view, reached from the channel rail, and stay out of the hub until the user accepts them.
 
-The user chose **Accept wherever the network's own client can accept**. `most` never accepts,
+The user chose **Accept wherever the network's own client can accept**. `mux` never accepts,
 declines or deletes a request by itself: every action is the user's tap on that one request, and
 each is the call the network's own client makes for the same button, sent through the connector's
 existing session with the headers it already sends (see [safety.md](safety.md)).
@@ -12,7 +12,7 @@ existing session with the headers it already sends (see [safety.md](safety.md)).
 ## What each network offers
 
 What the pinned connectors (see [deliverable/deps.lock](deliverable/deps.lock)) and their client
-libraries expose, and what `most` does with it. "Accept" and "Decline" are the calls `most` makes on
+libraries expose, and what `mux` does with it. "Accept" and "Decline" are the calls `mux` makes on
 the user's tap; a request without a Decline call has **Open in app** for it.
 
 | Network | Request | Listed | Accept | Decline | Notes |
@@ -21,7 +21,7 @@ the user's tap; a request without a Decline call has **Open in app** for it.
 | Facebook | Friend requests | No: the connector has no friend-request call | — | — | Would need GraphQL calls the connector does not make |
 | Instagram | Message requests (the PENDING and SPAM folders) | Yes, once a request's message arrives (`SystemFolder` PENDING or SPAM). Requests are not backfilled; the initial sync reads only the Inbox | Yes: the connector's accept, the web GraphQL `useIGDirectAcceptMessageRequestMutation` | **Delete**: the connector's delete chat, the web GraphQL delete-thread mutation | Instagram is the likeliest network to checkpoint; one tap per request |
 | Instagram | Follow requests | No | — | — | No call in the connector |
-| LinkedIn | Message requests (pending Inbox conversations, including InMail) | Yes: a conversation in state `PENDING` the user never wrote in. Conversations outside the Inbox category (for example spam) are not synced | Yes: a partial update of the conversation to state `ACCEPTED` on `voyagerMessagingDashMessengerConversations`, the endpoint and headers the connector already uses for renames, built in `most` because the connector has no accept call. That this is exactly the web client's Accept is **[unverified]**; a reply also accepts, as the web client does | **Delete**: the connector's delete conversation | LinkedIn restricts accounts with unusual request patterns |
+| LinkedIn | Message requests (pending Inbox conversations, including InMail) | Yes: a conversation in state `PENDING` the user never wrote in. Conversations outside the Inbox category (for example spam) are not synced | Yes: a partial update of the conversation to state `ACCEPTED` on `voyagerMessagingDashMessengerConversations`, the endpoint and headers the connector already uses for renames, built in `mux` because the connector has no accept call. That this is exactly the web client's Accept is **[unverified]**; a reply also accepts, as the web client does | **Delete**: the connector's delete conversation | LinkedIn restricts accounts with unusual request patterns |
 | LinkedIn | Invitations (connection requests) | No: the connector has no invitations call and ignores the realtime `invitationsTopic` | — | — | |
 | WhatsApp | Chats from numbers not in the address book | Yes, as **Not in contacts**: a 1:1 chat the user never wrote in, whose sender is not in WhatsApp's address book and not in the phone's contacts | No request concept; the chat stays in the hub | **Dismiss** (here only) | Computed on the device |
 | Telegram | Chats from non-contacts (the "Add contact / Block" bar) | Yes, as **Not in contacts**, the same way. The bar's own state (`messages.getPeerSettings`) is not read | No request concept | **Dismiss** (here only) | No extra request |
@@ -30,16 +30,16 @@ the user's tap; a request without a Decline call has **Open in app** for it.
 | Discord | Friend requests | Yes: from the session's own state (`READY` relationships, type incoming), no request | Yes: `PUT /users/@me/relationships/{id}` | **Ignore**: `DELETE` the same | Never in bulk |
 | X | Message requests (the DM requests inbox) | Yes: the connector syncs untrusted conversations and flags them | Yes: `POST /i/api/1.1/dm/conversation/{id}/accept.json`, the web client's call | **Delete**: the connector's delete chat | X suspends automated accounts; one tap per request |
 | Slack | Slack Connect invitations | No: the client library has no Connect-invite call | — | — | |
-| Reddit | Chat requests | Yes: Matrix invites in the chat sync; `most` keeps the inviter and the room's name | Yes: join the invited room on Reddit's chat server. That this is exactly what Reddit's web client sends is **[unverified]** | **Decline**: leave (reject) the invite | `most` is an unofficial Reddit chat client |
+| Reddit | Chat requests | Yes: Matrix invites in the chat sync; `mux` keeps the inviter and the room's name | Yes: join the invited room on Reddit's chat server. That this is exactly what Reddit's web client sends is **[unverified]** | **Decline**: leave (reject) the invite | `mux` is an unofficial Reddit chat client |
 | GitHub | Repository invitations | Yes: `GET /user/repository_invitations`, a conditional request | Yes: `PATCH /user/repository_invitations/{id}` | **Decline**: `DELETE` the same | GitHub's public REST API |
 | GitHub | Organization invitations | Yes: `GET /user/memberships/orgs?state=pending` | Yes: `PATCH /user/memberships/orgs/{org}` with state `active` | No user call: **Open in app** | |
-| Google Chat | Space invitations | Yes: the user's own invited membership, which arrives only as a realtime event; the space is created with the user invited, and stays a request until the user joins | Yes: the user's join, which the connector sends as Google Chat's `create_membership` | **Decline**: the user's leave, sent as `remove_memberships` for the invited membership | Spam-filed invitations are not shown; an invitation sent while `most` was offline is not seen |
+| Google Chat | Space invitations | Yes: the user's own invited membership, which arrives only as a realtime event; the space is created with the user invited, and stays a request until the user joins | Yes: the user's join, which the connector sends as Google Chat's `create_membership` | **Decline**: the user's leave, sent as `remove_memberships` for the invited membership | Spam-filed invitations are not shown; an invitation sent while `mux` was offline is not seen |
 | Google Messages, Gmail, Bitchat | — | No request concept | — | — | |
 
 ## Open in app
 
 **Open in app** opens the exact thread or person in the network's app (or its site when the app is
-not installed), from the IDs `most` already holds. The same links back **Open in <Network>** in a
+not installed), from the IDs `mux` already holds. The same links back **Open in <Network>** in a
 conversation header's "…" menu (see [views.md](views.md#open-in-app)). Each link form was checked on an Android phone
 for which app claims it; "docs" means the network documents the form.
 
@@ -50,7 +50,7 @@ for which app claims it; "docs" means the network documents the form.
 | LinkedIn | `https://www.linkedin.com/messaging/thread/<thread id>/` | The thread part of the conversation URN | The LinkedIn app claims it; **[unverified]** |
 | X | `https://x.com/messages/<conversation id>` | The portal ID | The web client's thread URL; **[unverified]** |
 | Discord | `https://discord.com/channels/@me/<channel id>`; a friend request `https://discord.com/users/<user id>` | The portal ID; the user ID | docs (Discord's own link forms); the Discord app claims both |
-| Signal | none | Signal links need a phone number or username, which a request's sender has not shared | **Accept** and **Delete** are in `most` |
+| Signal | none | Signal links need a phone number or username, which a request's sender has not shared | **Accept** and **Delete** are in `mux` |
 | Reddit | `https://chat.reddit.com/room/<room id>` | The invited room's ID; the same link stays the chat's Open in app link once the request is accepted, for 1:1 chats and groups | **[unverified]** |
 | WhatsApp | `https://wa.me/<phone number>` | The sender's phone number | docs (WhatsApp's click to chat) |
 | Telegram | `https://t.me/<username>`, else `tg://user?id=<user id>` | The handle, else the user ID | docs (Telegram's deep links) |
@@ -86,7 +86,7 @@ are grouped by network, newest first within a network, in the networks' usual or
   about 296 dp): the picture, the network icon with the name and time, then the preview (or the
   context) on the left, and at most two compact actions. Where the list is narrower than 400 dp,
   the actions sit on a line under the text instead of beside it, so nothing is squeezed.
-  - The **primary** action is one of: **Accept** where `most` can accept, otherwise **Open in
+  - The **primary** action is one of: **Accept** where `mux` can accept, otherwise **Open in
     app**, otherwise **Open chat**. Accept and Open in app are never both on the row.
   - The **secondary** action, an icon button beside it, is **Decline** (or Delete, Ignore), or
     **Dismiss** on a Not in contacts row.

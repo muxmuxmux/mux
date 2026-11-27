@@ -205,10 +205,10 @@ fun setupPanel(i: SetupPanelInput): List<PanelStep> {
     )
 }
 
-const val SetupDoneText = "Export requested. Google will email you when it's ready, and most will download it automatically. " +
+const val SetupDoneText = "Export requested. Google will email you when it's ready, and mux will download it automatically. " +
     "The first export can take hours to days."
 
-const val SetupAutomatingText = "most is filling in the export settings for you."
+const val SetupAutomatingText = "mux is filling in the export settings for you."
 
 /** The steps left by hand once the automation stopped at [from]: the guide's lines from there on. */
 fun setupStepsLeft(from: SetupTask?): List<String> {

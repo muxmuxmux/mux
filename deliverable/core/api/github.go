@@ -225,14 +225,14 @@ func (c *Core) githubNetworkInfo() *NetworkInfo {
 
 const githubTokenInstructions = `GitHub's notifications only work with a classic personal access token (fine-grained tokens are refused).
 1. On GitHub open Settings → Developer settings → Personal access tokens → Tokens (classic), or github.com/settings/tokens/new.
-2. Name it "most", choose an expiration, and tick the scopes "notifications", "repo" (or "public_repo" for public repositories only), "read:org" and "read:user". The last two let most read your organizations, teams and private contributions for People from GitHub.
+2. Name it "mux", choose an expiration, and tick the scopes "notifications", "repo" (or "public_repo" for public repositories only), "read:org" and "read:user". The last two let mux read your organizations, teams and private contributions for People from GitHub.
 3. Choose Generate token and copy the token (it starts with ghp_).
 4. For an organisation with SAML single sign-on, choose Configure SSO next to the token and authorise it.
 Paste the token below. It stays on this device; revoke it on the same page any time.`
 
-const githubDeviceInstructions = `most signs in with an OAuth App that you create on GitHub. You do this once; later sign-ins reuse it.
+const githubDeviceInstructions = `mux signs in with an OAuth App that you create on GitHub. You do this once; later sign-ins reuse it.
 1. Open github.com/settings/developers → OAuth Apps → New OAuth App.
-2. Enter any name ("most"), homepage https://github.com and callback URL https://github.com (it is not used).
+2. Enter any name ("mux"), homepage https://github.com and callback URL https://github.com (it is not used).
 3. Choose Register application, then tick "Enable Device Flow" and save.
 4. Copy the Client ID into the field below. No client secret is needed.`
 
@@ -296,7 +296,7 @@ func (l *githubLogin) SubmitUserInput(ctx context.Context, input map[string]stri
 		}
 		l.clientID, l.code = id, dc
 		return &bridgev2.LoginStep{Type: bridgev2.LoginStepTypeDisplayAndWait, StepID: "most.github.device",
-			Instructions:         "Open " + dc.VerificationURI + ", enter this code and approve most. Then come back here.",
+			Instructions:         "Open " + dc.VerificationURI + ", enter this code and approve mux. Then come back here.",
 			DisplayAndWaitParams: &bridgev2.LoginDisplayAndWaitParams{Type: bridgev2.LoginDisplayTypeCode, Data: dc.UserCode}}, nil
 	}
 	// Pasting often brings spaces, line breaks or quotes along (github.md "Accounts and login").

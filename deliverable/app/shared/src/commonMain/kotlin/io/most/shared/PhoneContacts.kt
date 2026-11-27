@@ -50,7 +50,7 @@ fun PhoneContactsCard(modifier: Modifier = Modifier, showWhenOn: Boolean = true)
         Column(Modifier.padding(12.dp)) {
             Text("Phone contacts", style = MaterialTheme.typography.titleSmall)
             if (access == ContactsAccess.On) {
-                Text("On. most links SMS, WhatsApp, Telegram and email to the same person by the numbers and " +
+                Text("On. mux links SMS, WhatsApp, Telegram and email to the same person by the numbers and " +
                     "addresses in your phone's contacts, and suggests matches by name.",
                     style = MaterialTheme.typography.bodySmall)
             } else {

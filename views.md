@@ -35,7 +35,7 @@ exactly one thread:
 ### Merged groups
 
 Matus has groups with the same people on several networks, such as "Fords Adam Nadja Eve" on both
-WhatsApp and Messenger. He merges them into one thread himself; `most` never merges groups on its
+WhatsApp and Messenger. He merges them into one thread himself; `mux` never merges groups on its
 own.
 
 - A merged group is one hub row and one timeline that interleaves the items of all its member
@@ -253,7 +253,7 @@ Everything the hub shows is stored on the device, so opening the app never waits
 ### Top bar
 
 - During [multi-select](#multi-select) the contextual selection bar replaces the top bar.
-- The top bar shows a white **M** on a black tile beside the `most` wordmark, or the selected
+- The top bar shows the lowercase mux wordmark, or the selected
   channel's icon and name (see [Channel rail](#channel-rail)). A **Connect** button (a person with
   a plus) opens [Connect](#connect), followed by a plain person icon labelled **My profile** and a
   "…" overflow menu. **My profile** opens the primary [self profile](people.md#marking-yourself),
@@ -820,7 +820,7 @@ at the top when its results arrive. Returning from **Select network** keeps the 
   email address opens an email draft with its eligible default account. A typed phone number
   opens locally available history when available, or uses an eligible in-app sending account
   such as paired Google Messages. The picker shows an error when a number has neither. **Add phone
-  recipient** explicitly adds or reuses a local recipient in most for a Group or Blast. Sending
+  recipient** explicitly adds or reuses a local recipient in mux for a Group or Blast. Sending
   requires a separate action in the composer.
 - **Group** takes two or more people, or a copy of an existing group. It deduplicates known
   members across people and copied groups. Unresolved members or distinct joined recipients
@@ -919,7 +919,7 @@ Archive hides a chat from the hub without leaving or deleting it.
 
 - **Archive** on a hub row's long-press menu hides the whole thread: for a person thread, every 1:1
   channel of the person.
-- Archive is local to `most`. It never reaches the networks: the chat stays where it was in
+- Archive is local to `mux`. It never reaches the networks: the chat stays where it was in
   WhatsApp, Telegram or Gmail.
 - A new message in an archived thread unarchives it, so it returns to the hub sorted by its new
   activity. Messages older than the archive (history arriving later) do not.
@@ -953,7 +953,7 @@ The user sorts chats and people with their own labels, such as "Family" or "Clim
 - The hub filters by label from the filter panel or the channel rail's Labels section (see
   [Channel rail](#channel-rail)).
 - A label can be a broadcast's recipient list (see [outbound.md](outbound.md#broadcasts)).
-- Labels are local to `most`; they never reach the networks, and a Gmail label is not a user label.
+- Labels are local to `mux`; they never reach the networks, and a Gmail label is not a user label.
   They are user-curated state, stored by a stable thread key (see
   [data-model.md](data-model.md#archive-reminders-and-labels)).
 
@@ -1241,7 +1241,7 @@ network's own app (or its site when the app is not installed). It shows an "open
 icon.
 
 - The links are the ones Requests uses, built by the core from the IDs it holds (see
-  [requests.md](requests.md#open-in-app)), so `most` has a single place that knows each network's
+  [requests.md](requests.md#open-in-app)), so `mux` has a single place that knows each network's
   link form.
 - The person view offers one entry per network the person has a 1:1 chat on ("Open in WhatsApp",
   "Open in Telegram", …), each for that network's most recently active chat. With several accounts
@@ -1261,7 +1261,7 @@ icon.
 ### Call
 
 The **Call** button collects the ways the user can call the person and hands the call to the app
-that places it. `most` never places a call itself and never dials on its own.
+that places it. `mux` never places a call itself and never dials on its own.
 
 - The options, in this order:
   - each of the person's phone numbers, from any identity (the phone's contacts, call history,
@@ -1269,17 +1269,17 @@ that places it. `most` never places a call itself and never dials on its own.
     number filled in (`ACTION_DIAL`), where the user places the call;
   - WhatsApp, Signal, Telegram and Messenger, once per identity the person has there with a usable
     number, username or ID. It opens the person's chat in that app, whose own call button places the
-    call. None of these apps documents a link that starts a call, so `most` never tries one;
+    call. None of these apps documents a link that starts a call, so `mux` never tries one;
   - **Open chat in app to call** on Instagram, Matrix, Slack, Discord and X, where the chat's header
     has a one-tap call (Slack's huddle). The option's line under its name says "Open chat in app to
     call", because the link only opens the chat. Instagram, Matrix and Slack build it from the
     person's identity; Discord and X from the person's 1:1 chat's Open in app link (see
-    [Open in app](#open-in-app)), so they need a 1:1 chat in `most`.
+    [Open in app](#open-in-app)), so they need a 1:1 chat in `mux`.
 - No link starts a call on any of these networks: Telegram documents no call link (`tg://call` is
   an undocumented Android scheme that does not place a call), Discord's and Slack's documented links
   open a chat or channel only, and Matrix clients open a `matrix.to` user, not a call. LinkedIn,
   Reddit, IRC, XMPP and Bonjour chats have no calls; Google Chat and LINE have no link to a person's
-  chat that `most` can build (Google Chat's needs the space ID of a DM that may not exist; LINE's
+  chat that `mux` can build (Google Chat's needs the space ID of a DM that may not exist; LINE's
   needs the LINE ID). Their reasons are recorded in [networks.md](networks.md).
 - In a 1:1 channel view the options of that channel's network come first.
 - With one option, tapping Call goes straight to it. With several, a bottom sheet "Call <name>"
@@ -1503,7 +1503,7 @@ and a short, fixed list of titled sections.
   they live in or probably live in ("Vienna"). Parts that are unknown are left out; with none of
   them, the line names the person's networks instead ("WhatsApp · Telegram · Email"). The user's
   own profile says "You · Settings › People & contacts › My addresses".
-- **Actions**: round tonal icon buttons with a word under each, only the ones used most:
+- **Actions**: round tonal icon buttons with a word under each, only the ones used mux:
   - **Message** opens the person view with its normal reply channel selection, including the
     person's default send channel. A person with no chat yet but a network where one can be
     started gets Message too. The user's own profile and a person who cannot be written to have no
@@ -1554,7 +1554,7 @@ while the app runs. A section with nothing to show is not there at all.
    inferred ones with **Accept** and **Not right**, then **Life events** and **Keep in touch**
    (see [graph.md](graph.md#on-the-profile)).
 4. **Details** shows the contact's typed values and storage badges. **Add detail** creates a field in
-   Phone contacts or Most. Opening its badges shows source-specific labels, edits, and the
+   Phone contacts or mux. Opening its badges shows source-specific labels, edits, and the
    supported places to copy that value. See [Contact details](contacts.md#contact-details).
 5. **Channels and identities**:
    - one compact row per identity: the network glyph, the display name, and the handle (a phone
@@ -1958,7 +1958,7 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
 - A location shows a small map with a pin and the place's name or address. Tapping it opens the
   point in the phone's maps app.
 - A live location shows the live card instead: the map and "Live · updated 2 min ago · until
-  14:30", updated in place, then "Live location ended · last seen 14:32"; one from a network most
+  14:30", updated in place, then "Live location ended · last seen 14:32"; one from a network mux
   cannot follow says where to follow it (see [location-sharing.md](location-sharing.md#in-the-chat)).
 - A calendar event (an `.ics` file) shows as an event card: its title, when it is, where, and **Add
   to calendar**, which opens the phone's calendar with the event filled in.
@@ -2173,7 +2173,7 @@ The **Voice and translation** screen, in Settings → Messaging, holds:
 
 ## One-time codes
 
-`most` finds one-time codes (verification, sign-in, 2FA and login codes) in new incoming messages
+`mux` finds one-time codes (verification, sign-in, 2FA and login codes) in new incoming messages
 from every source: SMS and RCS, email, WhatsApp, Telegram, Signal and the other chats. It offers each
 code where it can be used at once. The research and the options weighed are in
 [plan/one-time-codes.md](plan/one-time-codes.md).
@@ -2220,7 +2220,7 @@ code where it can be used at once. The research and the options weighed are in
   in place of the message's usual one: the code in large type ("123 456"), the issuer and source,
   "Expires in 9 min", and the actions **Copy 123 456**, **Why?** and **Not a code** (see
   [apps.md](apps.md#android-notifications)). A held or silent delivery shows it silently.
-- **In the app:** while `most` is open, a banner slides in at the top of every screen instead of
+- **In the app:** while `mux` is open, a banner slides in at the top of every screen instead of
   the notification: the code in large monospace type, "Revolut · SMS · Expires in 9 min",
   **Copy**, **Why?**, **Not a code** and **✕**. Tapping the text opens the chat. It goes away when
   the code is copied, dismissed, ruled out or expired, and the same code is never offered twice.
@@ -2242,7 +2242,7 @@ code where it can be used at once. The research and the options weighed are in
 - **Copy codes automatically** (off by default) copies high-confidence codes as they arrive, but
   only while the phone is unlocked and never Telegram's own login code. A code ruled out by a user
   rule or below the threshold is never copied. The banner and the notification then say "Copied".
-  `most` does not clear the clipboard afterwards: it cannot tell from the background whether the
+  `mux` does not clear the clipboard afterwards: it cannot tell from the background whether the
   user copied something since. Android clears it on its own.
 - **Privacy:** codes are never logged. The message itself is kept, previewed and searchable like
   any other message. The recent detections keep only a masked code ("•••• 56").
@@ -2645,9 +2645,9 @@ Settings → **Notifications** holds every setting that decides what notifies:
     and travel use the app's recorded tracking types. Stays covers lodging notices, when the
     tracking data provides one.
 - **This phone:** **Android notification settings**, Allowed or Blocked, which opens Android's
-  notification settings for `most` (sound, vibration and the lock screen are per channel there);
+  notification settings for `mux` (sound, vibration and the lock screen are per channel there);
   on Android 14 and later, **Full-screen calls**, Allowed or Off, which opens Android's full-screen
-  permission; and, only while Android does not allow `most` exact alarms, **Exact alarms**, Off
+  permission; and, only while Android does not allow `mux` exact alarms, **Exact alarms**, Off
   ("Snoozes, send later and reminders may come late"), which opens Android's alarms permission
   (see [apps.md](apps.md#reminders-and-alarms-android)). All are read again on return.
 - **Live updates** (Android; see [tracking.md](tracking.md#android-live-updates)): ongoing
@@ -2657,7 +2657,7 @@ Settings → **Notifications** holds every setting that decides what notifies:
     switch is off. Rides' note says the ride app shows its own once the driver is on the way.
   - **Android**, the promotion status: **Allowed** ("Pinned at the top, with a status-bar chip"),
     **Blocked** ("Shown as ordinary ongoing notifications"), with **Open Android settings**, which
-    opens Android's Live Updates switch for `most` (`ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS`),
+    opens Android's Live Updates switch for `mux` (`ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS`),
     or, before Android 16, **Not on this Android version** ("Shown as ordinary ongoing
     notifications"), with no button. Read again on return.
   - While Tracking is off, the section says "Needs Tracking to be on" and the switches are greyed
@@ -2686,15 +2686,17 @@ Settings → **Notifications** holds every setting that decides what notifies:
 
 ### About
 
-The About page says what `most` is and meets the AGPL's offer of source. It shows:
+The About page says what `mux` is and meets the AGPL's offer of source. It shows:
 
-- **most**, the one-line description, and the version: the version name, the build number
+- **mux**, the one-line description, and the version: the version name, the build number
   (versionCode) and the git commit the APK was built from, when the build knows it
   ("0.1.0 (build 1, 802c6d9)").
-- **Licence:** "most is free software under the GNU AGPL-3.0". Tapping it shows the full licence text
+- **Licence:** "mux is free software under the GNU AGPL-3.0". Tapping it shows the full licence text
   in the app.
-- **Source code on GitHub:** opens https://github.com/smotanacom/most in the browser.
-- **Report an issue:** opens https://github.com/smotanacom/most/issues in the browser.
+- **Website** opens https://getmux.app in the browser.
+- **Android downloads** opens https://github.com/smotanacom/mux/releases in the browser.
+- **Source code on GitHub** opens https://github.com/smotanacom/most in the browser.
+- **Report an issue** opens https://github.com/smotanacom/most/issues in the browser.
 - **Open-source licences:** opens the list of every third-party component bundled in the APK.
 
 The **Open-source licences** screen groups the components by kind: the Go modules compiled into the
@@ -2789,7 +2791,7 @@ Settings → People & contacts → **Merge suggestions** opens the **Merge sugge
   chats on the same network. Other group suggestions are marked as possible matches and show
   their evidence (see [people.md](people.md#group-merging)).
 - Select the groups and choose **Review merge** to see the exact conversations before confirming.
-  The merge changes how those conversations appear in most. Each original chat stays on its
+  The merge changes how those conversations appear in mux. Each original chat stays on its
   network. Canceling review keeps the selection. Confirmation checks the suggestion again and
   dismisses pair suggestions between the groups being merged and the groups left unchecked.
 - With no open suggestions, the page says "No suggested merges right now."
@@ -2797,7 +2799,7 @@ Settings → People & contacts → **Merge suggestions** opens the **Merge sugge
 
 ## People directory
 
-The **Search everyone** page (the People directory) lists everyone `most` knows, across every
+The **Search everyone** page (the People directory) lists everyone `mux` knows, across every
 network, chat or no chat. It opens from Settings → People & contacts → **Search everyone** and
 from New conversation's **Browse all people**. It shows no suggestion cards.
 
@@ -2822,7 +2824,7 @@ Each chat account's settings page has a **Contacts sync** section (see
 [login-and-health.md](login-and-health.md)):
 
 - **Sync contacts:** Off, On demand or Weekly, the account's contacts-sync setting, shown when the
-  network has a directory; Messenger and LinkedIn instead say that `most` only searches them while
+  network has a directory; Messenger and LinkedIn instead say that `mux` only searches them while
   the user types.
 - Its status: how many people, the last full pass, the next step, today's requests and the last
   error.
@@ -2849,7 +2851,7 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
   [google-photos.md](google-photos.md#in-the-emails-conversation)).
 - **The Takeout browser** (see [google-photos.md](google-photos.md#the-takeout-browser)): Google's
   page under a guide panel with four steps (Sign in to Google, Confirm the account, Handing parts to
-  most…, Safe to close), each done, active or still to come; **Confirm account** and **Pick
+  mux…, Safe to close), each done, active or still to come; **Confirm account** and **Pick
   another** inline; the parts handed over as a bar; the overall line "Part 2 of 6 · 1.4 of 50 GB ·
   1,240 photos" with expandable **Details**; **Cancel**, which asks "Stop importing?" with **Stop
   all**, **Keep downloading** and **Back**; and, once every part is handed over, **Continue in
@@ -2857,7 +2859,7 @@ Settings → **People & contacts**, under **Contacts**, holds what concerns cont
   is up.
 - **Google Photos**: opens the Google Photos screen (see
   [google-photos.md](google-photos.md#settings)). Before Setup it shows only what Google Photos in
-  most does and a large **Set up**, which starts the Setup wizard (what this does, permissions, then
+  mux does and a large **Set up**, which starts the Setup wizard (what this does, permissions, then
   the Takeout browser that signs in and creates the export; see
   [google-photos.md](google-photos.md#setup)). After Setup it is a simple status page: photos,
   people and places, the last import, the next export expected and any import in progress; the
@@ -2925,7 +2927,7 @@ in the hub's top bar, beside the "…" menu (one tap).
     finding a DM by email needs the Chat API with an OAuth client (`spaces.findDirectMessage`,
     [developers.google.com](https://developers.google.com/workspace/chat/api/reference/rest/v1/spaces/findDirectMessage)),
     and a DM's web address names its space, which exists only once the chat does
-    (`chat.google.com/dm/<id>`, **[unverified]**). So the code is the address itself: `most`'s
+    (`chat.google.com/dm/<id>`, **[unverified]**). So the code is the address itself: `mux`'s
     scanner reads it as an email and offers **Message on Google Chat**, and a phone camera shows the
     text. Until the connector has learned the address the chip still shows, and the card says
     "Your Google Chat address shows here once Google Chat has connected" instead of a code;
@@ -2980,7 +2982,7 @@ in the hub's top bar, beside the "…" menu (one tap).
   | GitHub, Reddit profile links | opens the browser or app | none | the profile | none | unverified |
   | Matrix `matrix.to/#/<Matrix ID>` | opens a Matrix client that claims matrix.to links, else matrix.to's page listing clients | not documented | the user | none | unverified |
   | `tel:`, `mailto:` | offers to call or write | none | the dialer or a draft | never dials or sends by itself | unverified |
-  | Google Chat address (bare email) | shows the text, may offer to write an email | Google Chat has no scanner | nothing by itself; `most`'s scanner offers Message on Google Chat | the other person types it into New chat | no link: docs; camera: unverified |
+  | Google Chat address (bare email) | shows the text, may offer to write an email | Google Chat has no scanner | nothing by itself; `mux`'s scanner offers Message on Google Chat | the other person types it into New chat | no link: docs; camera: unverified |
 - **Sharing a contact.** **Share** on a contact profile opens the same screen in share mode: its
   title is the person's name, and the chips and codes are built the same way from that person's
   identities (phones, emails, usernames and network IDs), with the same card, wrapping chips and

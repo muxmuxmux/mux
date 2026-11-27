@@ -316,7 +316,7 @@ object GooglePhotos {
             try {
                 c.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (e2: SecurityException) {
-                GPhotosHook.note.value = "Android did not let most keep access to that folder. Pick a folder inside Download."
+                GPhotosHook.note.value = "Android did not let mux keep access to that folder. Pick a folder inside Download."
                 return
             }
         }
@@ -421,7 +421,7 @@ object GooglePhotos {
         try {
             pfd = c.contentResolver.openFileDescriptor(uri, "r")
             if (pfd == null) {
-                GPhotosHook.note.value = "The file couldn't be read: Android gave most nothing to read."
+                GPhotosHook.note.value = "The file couldn't be read: Android gave mux nothing to read."
                 return false
             }
             AndroidCore.ensureStarted(c)
@@ -435,8 +435,8 @@ object GooglePhotos {
             return true
         } catch (e: SecurityException) {
             Log.w(TAG, "Google Photos import: no access to the document")
-            GPhotosHook.note.value = if (origin == "folder") "Android didn't give most access to this folder — pick it again."
-            else "Android didn't give most access to this file — pick it again."
+            GPhotosHook.note.value = if (origin == "folder") "Android didn't give mux access to this folder — pick it again."
+            else "Android didn't give mux access to this file — pick it again."
         } catch (e: java.io.FileNotFoundException) {
             Log.w(TAG, "Google Photos import: the document is gone")
             GPhotosHook.note.value = "The file couldn't be read: it is no longer there."

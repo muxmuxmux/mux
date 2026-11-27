@@ -35,7 +35,7 @@ const (
 	FieldMode        = "mode"
 	ModeOpen         = "open"
 	ModeAlways       = "always"
-	modeOpenLabel    = "Only while most is open"
+	modeOpenLabel    = "Only while mux is open"
 	modeAlwaysLabel  = "Always, also in the background"
 	LoginID          = networkid.UserLoginID("local")
 	maxNicknameRunes = 32
@@ -180,7 +180,7 @@ func (bc *BonjourConnector) CreateLogin(ctx context.Context, user *bridgev2.User
 const SetupInstructions = "Bonjour chat finds people on the same Wi-Fi who run Pidgin or another Bonjour (link-local XMPP) client, and chats with them directly, without a server. " +
 	"Few apps still speak it: macOS Messages dropped it years ago. " +
 	"Everyone on the Wi-Fi can see the name you pick and that this phone is here, and messages travel unencrypted over the local network. " +
-	"It only runs while most is open unless you choose Always, which keeps Wi-Fi multicast awake and costs some battery."
+	"It only runs while mux is open unless you choose Always, which keeps Wi-Fi multicast awake and costs some battery."
 
 type nicknameLogin struct {
 	bc   *BonjourConnector

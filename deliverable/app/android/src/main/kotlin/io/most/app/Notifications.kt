@@ -130,7 +130,7 @@ object Notifications {
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL_SERVICE, "Background connection", NotificationManager.IMPORTANCE_MIN).apply {
-            description = "Shown while most keeps your networks connected"
+            description = "Shown while mux keeps your networks connected"
             setShowBadge(false)
         })
         nm.createNotificationChannelGroup(NotificationChannelGroup(CHANNEL_GROUP, "Messages"))
@@ -663,7 +663,7 @@ object Notifications {
         val n = NotificationCompat.Builder(context, CHANNEL_KDECONNECT_PAIR)
             .setSmallIcon(R.drawable.ic_net_kdeconnect)
             .setContentTitle("Pair with $name?")
-            .setContentText(if (key.isBlank()) "Open most to answer" else "Key $key. Open most to answer")
+            .setContentText(if (key.isBlank()) "Open mux to answer" else "Key $key. Open mux to answer")
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setAutoCancel(true)
             .setTimeoutAfter(30_000)

@@ -1,11 +1,13 @@
-# most
+# mux
 
-*most* (Slovak for "bridge") is a personal unified inbox for Android and macOS. Chats, several email
+*mux* is a personal unified inbox for Android and macOS. Chats, several email
 accounts, address books, calendars and Zoom meetings appear in one list, grouped by **person**, like
 the BlackBerry Hub. Clicking a person shows everything that involves them, across every network, in
 one timeline.
 
-Every connection runs on the device. There is no `most` server and no Matrix homeserver. Each device
+Website and downloads are at [getmux.app](https://getmux.app).
+
+Every connection runs on the device. There is no `mux` server and no Matrix homeserver. Each device
 fetches from every source itself, the way Beeper's on-device mode does.
 
 ## Goals
@@ -17,12 +19,12 @@ fetches from every source itself, the way Beeper's on-device mode does.
 - No duplicates across sources. A calendar event, its Zoom meeting and the invitation email are one
   item.
 - Everything is stored locally on each device, and the model behaves the same on Android and macOS.
-- `most` at least matches Beeper's cross-network merging of one person's chats.
+- `mux` at least matches Beeper's cross-network merging of one person's chats.
 
 ## Non-goals
 
 - No hosted backend and no relay in v1.
-- `most` never becomes Android's default SMS app.
+- `mux` never becomes Android's default SMS app.
 - No automated or bulk sending outside the throttled, user-initiated broadcast feature.
 
 ## Documents
@@ -103,7 +105,7 @@ Every feature carries a priority:
 
 ## License
 
-`most` is licensed under **AGPL-3.0**, because it links the AGPL-licensed mautrix bridges.
+`mux` is licensed under **AGPL-3.0**, because it links the AGPL-licensed mautrix bridges.
 mautrix-go and whatsmeow are MPL-2.0, and beeper/platform-imessage is MIT; all are compatible.
 Settings → About links the source code and lists every bundled component with its licence (see
 [views.md](views.md#about)); `deliverable/NOTICE` holds the same list in text.

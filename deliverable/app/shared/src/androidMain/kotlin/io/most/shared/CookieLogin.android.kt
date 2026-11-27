@@ -116,14 +116,14 @@ private fun CookieLoginWindow(collector: CookieCollector, params: CookiesParams,
                             onRetry = { onRetry(); collector.retry() }, onFallback = onFallback)
                     }
                     Column(Modifier.padding(horizontal = 12.dp)) {
-                        Text("Log in below. most reads only the login values the network's bridge needs, and asks you before it uses them.",
+                        Text("Log in below. mux reads only the login values the network's bridge needs, and asks you before it uses them.",
                             style = MaterialTheme.typography.bodySmall)
                         loginStepWarning(params.networkId, "cookies")?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
                         collector.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                         if (collector.appPage) {
-                            Text("The site offered its phone app, so most opened its web version as a desktop site.",
+                            Text("The site offered its phone app, so mux opened its web version as a desktop site.",
                                 style = MaterialTheme.typography.bodySmall)
                         }
                         if (collector.googleBlocked) {
@@ -212,7 +212,7 @@ private fun ConfirmAccountDialog(collector: CookieCollector, params: CookiesPara
                         Text("Checking which account is signed in…")
                     }
                     found != null && found.accounts.size > 1 -> {
-                        Text("Several accounts are signed in here. Pick the one most should use.")
+                        Text("Several accounts are signed in here. Pick the one mux should use.")
                         for (acct in found.accounts) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { chosen = acct }) {
                                 RadioButton(selected = chosen == acct, onClick = { chosen = acct })
@@ -221,11 +221,11 @@ private fun ConfirmAccountDialog(collector: CookieCollector, params: CookiesPara
                         }
                     }
                     found != null && found.accounts.size == 1 -> Text("Signed in as ${found.accounts[0].label}.")
-                    else -> Text("most couldn't tell which account this is. Check that the page shows the account you mean.")
+                    else -> Text("mux couldn't tell which account this is. Check that the page shows the account you mean.")
                 }
                 val choice = accountChoice(params.accountPicker, chosen)
                 if (choice is AccountChoice.SwitchTo) {
-                    Text("$network in most can use only the first account signed in here. Confirm signs this login browser out, " +
+                    Text("$network in mux can use only the first account signed in here. Confirm signs this login browser out, " +
                         "and you sign in again to only ${chosen?.label ?: "that account"}.",
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                 }

@@ -50,7 +50,7 @@ const (
 const (
 	OptTLS       = "TLS (private)"
 	OptPlain     = "Plain text (not private)"
-	OptStayOpen  = "While most is open"
+	OptStayOpen  = "While mux is open"
 	OptStayAll   = "Always (uses more battery)"
 	OptSASL      = "SASL password"
 	OptSASLCert  = "SASL client certificate"

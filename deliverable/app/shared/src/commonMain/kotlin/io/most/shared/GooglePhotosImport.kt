@@ -158,7 +158,7 @@ data class TakeoutPanel(
     val notice: String? = null,
 )
 
-const val TakeoutRefusedText = "Google won't sign in inside most's browser. Download the parts in your browser into a " +
+const val TakeoutRefusedText = "Google won't sign in inside mux's browser. Download the parts in your browser into a " +
     "watched folder instead (Settings → People & contacts → Google Photos)."
 
 /** The panel of [i]. */
@@ -169,8 +169,8 @@ fun takeoutPanel(i: TakeoutPanelInput): TakeoutPanel {
     val safe = i.confirmed && i.total > 0 && (0 until i.total).all { it in handedSet }
     val handedLabel = if (i.total > 0) "$h of ${i.total} handed over" else if (h == 1) "1 part so far" else "$h parts so far"
     val who = i.account.ifBlank { "The Google account signed in here" }
-    val promise = if (i.total > 0) "most will download all ${i.total} parts with this account"
-    else "most will download this export's parts with this account"
+    val promise = if (i.total > 0) "mux will download all ${i.total} parts with this account"
+    else "mux will download this export's parts with this account"
     val signIn = PanelStep("Sign in to Google", if (i.signedIn) StepState.Done else StepState.Active,
         if (i.signedIn) "" else "Pick the account that made this export\n$TakeoutSignInNote")
     val confirm = when {
@@ -179,12 +179,12 @@ fun takeoutPanel(i: TakeoutPanelInput): TakeoutPanel {
         else -> PanelStep("Confirm the account", StepState.Done, i.account)
     }
     val handing = when {
-        !i.confirmed -> PanelStep("Handing parts to most…", StepState.Todo)
-        safe -> PanelStep("Handing parts to most…", StepState.Done, handedLabel)
+        !i.confirmed -> PanelStep("Handing parts to mux…", StepState.Todo)
+        safe -> PanelStep("Handing parts to mux…", StepState.Done, handedLabel)
         i.passwordPart >= 0 -> PanelStep(
             "Google wants your password again (part ${i.passwordPart + 1}" + (if (i.total > 0) " of ${i.total})" else ")"),
             StepState.Attention, handedLabel)
-        else -> PanelStep("Handing parts to most…", StepState.Active, handedLabel)
+        else -> PanelStep("Handing parts to mux…", StepState.Active, handedLabel)
     }
     val close = PanelStep("Safe to close", if (safe) StepState.Active else StepState.Todo,
         if (safe) "Downloads continue in the background" else "")

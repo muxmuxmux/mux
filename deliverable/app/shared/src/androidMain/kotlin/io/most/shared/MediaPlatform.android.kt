@@ -176,7 +176,7 @@ private class AndroidVoiceRecorder(private val context: Context) : VoiceRecorder
     fun permissionResult(granted: Boolean) {
         val (onStarted, onError) = pending ?: return
         pending = null
-        if (granted) begin(onStarted, onError) else onError("most needs the microphone to record a voice note")
+        if (granted) begin(onStarted, onError) else onError("mux needs the microphone to record a voice note")
     }
 
     @Suppress("DEPRECATION")

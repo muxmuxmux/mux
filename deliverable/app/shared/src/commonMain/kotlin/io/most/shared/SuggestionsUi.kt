@@ -374,7 +374,7 @@ private fun GroupMergeReviewDialog(state: SuggestionsState, api: Api) {
                 Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("This changes how the conversations appear in most. Each original chat stays on its network.")
+                Text("This changes how the conversations appear in mux. Each original chat stays on its network.")
                 review.conversations.forEach { GroupCandidate(api, it) }
                 if (review.dismissSuggestionIds.isNotEmpty()) {
                     Text("Unchecked chats will stay separate and won’t be suggested against this merged group again.")

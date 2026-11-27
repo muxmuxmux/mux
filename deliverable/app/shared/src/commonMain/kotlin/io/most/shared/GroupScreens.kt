@@ -525,7 +525,7 @@ fun GroupProfileScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = name, onValueChange = { nameDraft = it }, singleLine = true,
                         enabled = !savingName, label = { Text("Group name") })
-                    Text("This name is shown only in most.", style = MaterialTheme.typography.bodySmall)
+                    Text("This name is shown only in mux.", style = MaterialTheme.typography.bodySmall)
                     nameError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },

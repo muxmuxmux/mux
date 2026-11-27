@@ -55,7 +55,7 @@ private const val FollowsMode = "Follows the mode."
 /** A Call option that opens the chat, whose header calls in one tap: "Open chat in app to call" (views.md "Call"). */
 private fun viaChat(link: String) = Feature.Yes("opens the chat to call from: $link")
 private val NotAChat = Feature.No("not a chat network")
-private val NoLive = Feature.No("no live location reaches most")
+private val NoLive = Feature.No("no live location reaches mux")
 private fun startOnly(app: String) = Feature.No("only the start is bridged: the card says to follow it in $app")
 
 /**
@@ -78,7 +78,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("telegram", "Telegram", NetworkKind.Chat, Color(0xFF2AABEE), RailGroup.Chats,
         connectCode = Feature.Yes("https://t.me/<username>, https://t.me/+<number>"), connectScan = Feature.Yes("t.me, tg://resolve"),
         callApp = Feature.Yes("https://t.me/<username>, tg://openmessage?user_id="),
-        liveLocation = Feature.Yes("the core reads Telegram's live location edits"), receiptNote = "Shows you online and your last seen while most is connected."),
+        liveLocation = Feature.Yes("the core reads Telegram's live location edits"), receiptNote = "Shows you online and your last seen while mux is connected."),
     NetworkSpec("gmessages", "Messages", NetworkKind.Chat, Color(0xFF1A73E8), RailGroup.Chats,
         connectCode = Feature.No("reached by phone number: the phone chip is its code"),
         connectScan = Feature.No("phone numbers (tel:, sms:) offer Message on Messages"),
@@ -108,7 +108,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
     NetworkSpec("matrix", "Matrix", NetworkKind.Chat, Color(0xFF000000), RailGroup.Chats,
         connectCode = Feature.Yes("https://matrix.to/#/<Matrix ID>"), connectScan = Feature.Yes("matrix.to/#/@…, matrix:u/…"),
         callApp = viaChat("https://matrix.to/#/<Matrix ID>"),
-        liveLocation = Feature.Yes("MSC3489 beacons, read by most's Matrix connector"), receiptNote = "Reads go only through receipts, so every mode covers it."),
+        liveLocation = Feature.Yes("MSC3489 beacons, read by mux's Matrix connector"), receiptNote = "Reads go only through receipts, so every mode covers it."),
     NetworkSpec("discord", "Discord", NetworkKind.Chat, Color(0xFF5865F2), RailGroup.Chats,
         connectCode = Feature.Yes("https://discord.com/users/<id>"), connectScan = Feature.Yes("discord.com/users/<id>, discord.gg invites"),
         callApp = viaChat("the 1:1 chat's Open in app link, discord.com/channels/@me/<id>"), liveLocation = NoLive, receiptNote = FollowsMode),
@@ -128,7 +128,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         connectCode = Feature.Yes("the account's Google email as a bare address, \"Start a chat with me in Google Chat\": Google documents no link that opens a chat by email"),
         connectScan = Feature.No("no profile links; a scanned email offers Message on Google Chat instead (emailChatNetworks)"),
         callApp = Feature.No("no link to a person's chat: Google Chat's needs the space ID of a DM that may not exist"),
-        liveLocation = NoLive, receiptNote = "May show you active while most is connected, and may mark a chat read when you post in it."),
+        liveLocation = NoLive, receiptNote = "May show you active while mux is connected, and may mark a chat read when you post in it."),
     NetworkSpec("xmpp", "XMPP", NetworkKind.Chat, Color(0xFF002B5C), RailGroup.Chats,
         connectCode = Feature.Yes("xmpp:<bare JID>"),
         connectScan = Feature.Yes("xmpp:<bare JID>"),
@@ -149,7 +149,7 @@ val NetworkSpecs: List<NetworkSpec> = listOf(
         connectScan = Feature.No("no links"),
         callApp = Feature.No("no calls"), liveLocation = NoLive, receiptNote = FollowsMode),
     NetworkSpec(ArrivalsNetwork, "Quick Share", NetworkKind.Nearby, Color(0xFF1E88E5), RailGroup.Nearby,
-        connectCode = Feature.No("arrivals only; most sends nothing by Quick Share (nearby-share.md)"),
+        connectCode = Feature.No("arrivals only; mux sends nothing by Quick Share (nearby-share.md)"),
         connectScan = Feature.No("no links"),
         callApp = Feature.No("no calls"), liveLocation = NoLive, receiptNote = FollowsMode),
     // Google Photos Takeout exports: no chats, no sign-in kept, only the photo index (google-photos.md).

@@ -90,7 +90,7 @@ The rules apply in this order:
    exact full name occurs once among current imported Facebook friends and once among Messenger
    identities. This name link respects splits and dismissed suggestions like other name links.
 4. **Suggest, never auto-merge, on name similarity.** When identities on different networks have no
-   shared key but similar display names (Messenger "Nadia Nadja" and WhatsApp "Nadja"), `most`
+   shared key but similar display names (Messenger "Nadia Nadja" and WhatsApp "Nadja"), `mux`
    suggests merging them. Suggestions that share persons show as one card (see
    [Suggestions](#suggestions-1)), where the user ticks the members to merge.
 5. **Manual merges and splits always win** over automatic grouping. A pair the user split apart is
@@ -492,7 +492,7 @@ identities from the rest. The profile also renames the person.
 ## Group merging
 
 The user merges the same group on several networks into one merged group (see
-[views.md](views.md#merged-groups)). Group merges are always manual: `most` suggests, the user
+[views.md](views.md#merged-groups)). Group merges are always manual: `mux` suggests, the user
 decides.
 
 - Only group chats (`kind = 'group'` with thread kind `group`) take part. 1:1 chats, email threads,
@@ -509,12 +509,12 @@ decides.
 - A local group name belongs to the anchor conversation, like the group's pin. If the anchor
   changes when conversations are linked or unlinked, the preference stays with its original room.
 - **Complete member lists only.** A group is suggested only when both groups' member lists are
-  complete. A list is complete when the group's network hands `most` the full member list and
+  complete. A list is complete when the group's network hands `mux` the full member list and
   that list has arrived (at least two other members are known). Per network:
   - complete: WhatsApp, Signal, Google Messages, Messenger, Instagram, LinkedIn, X, Matrix and
     Reddit send every member of a group chat;
   - never complete: Telegram syncs only the first 20 members of a bigger group and none of a group
-    that hides its members, and `most` cannot tell which case it has; Slack caps channel member
+    that hides its members, and `mux` cannot tell which case it has; Slack caps channel member
     lists; Discord channels, IRC channels and XMPP rooms list who is present rather than who is a
     member; LINE does not say. Their groups are never suggested, and the user merges them by hand
     with **Merge** in the group profile.

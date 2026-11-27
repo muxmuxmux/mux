@@ -48,7 +48,7 @@ Phases 0–3 are the MVP and ship every P1 item. Only P1 is built until the MVP 
 | **P1** | LocalSend, opt-in: receive files and text from devices on the same Wi-Fi after an Accept, and send files to them from a device's thread or the share sheet, at the user's request ([localsend.md](localsend.md)); Android first, macOS later | nearby |
 | **P1** | KDE Connect on the local network, opt-in: pairing, shared files, links and text, pings and the computer's notifications, one conversation per paired computer, at the user's request ([kdeconnect.md](kdeconnect.md)) | chat |
 | **P1** | Phone calendar on Android: events in the people's and groups' threads, surfacing an hour before, Join and optional event reminders, pulled forward at the user's request ([calendar-meetings.md](calendar-meetings.md)) | calendar |
-| **P1** | Graph, on by default with every source on, at the user's request ([graph.md](graph.md)): facts with sources, the source registry, on, paused and delete; on the profile: stories and statuses (WhatsApp, Telegram) played in most's viewer, About, life events, Keep in touch and a connections graph; birthday and in-town notifications; moments in threads, inbox lifts and story rings; the world map with zoom clustering; circles and Who do I know at… in hub search; facts from message and email text; network email pointers, event emails and calendar feeds; Telegram birthdays | feature |
+| **P1** | Graph, on by default with every source on, at the user's request ([graph.md](graph.md)): facts with sources, the source registry, on, paused and delete; on the profile: stories and statuses (WhatsApp, Telegram) played in mux's viewer, About, life events, Keep in touch and a connections graph; birthday and in-town notifications; moments in threads, inbox lifts and story rings; the world map with zoom clustering; circles and Who do I know at… in hub search; facts from message and email text; network email pointers, event emails and calendar feeds; Telegram birthdays | feature |
 | P2 | Graph's remaining steps ([plan/graph.md](plan/graph.md#12-rollout)): the Android notification listener as a pointer source, Telegram stories and birthdays (not reachable through the connector), metadata-only presence (amber, each network on the user's say-so), the LinkedIn DMA portability API (needs the user's own LinkedIn developer app), an offline vector basemap, a local model for extraction, and macOS | feature |
 | **P1** | Tracking: deliveries, flights and bookings from emails (schema.org markup and known senders, DMARC-gated) and texts, one chat each with a status card, reminders, optional live updates with the user's own keys, past trips as archived chats, and a two-year backfill with a targeted server lookback, at the user's request ([tracking.md](tracking.md)) | tracking |
 | **P1** | One-time codes from texts, emails and chats: a notification with Copy, an in-app banner and opt-in automatic copying, at the user's request ([views.md](views.md#one-time-codes)) | feature |
@@ -113,12 +113,12 @@ They need no measurement gate of their own: each is one more pure Go connector o
 release set, logged in by the user on the phone (see
 [chat-networks.md](chat-networks.md#linkedin-p1) and [chat-networks.md](chat-networks.md#slack-p1)).
 
-The user also asked for Reddit chat as P1. Reddit Chat is Matrix, so `most` adds it with its own
+The user also asked for Reddit chat as P1. Reddit Chat is Matrix, so `mux` adds it with its own
 small connector on mautrix-go's Matrix client, logged in by the user in the webview (see
 [chat-networks.md](chat-networks.md#reddit-p1)). It needs no measurement gate of its own.
 
 The user also asked for Matrix: the user's own accounts on any homeserver (see [matrix.md](matrix.md)).
-It is `most`'s own connector on mautrix-go's client, like Reddit's, plus mautrix-go's pure-Go
+It is `mux`'s own connector on mautrix-go's client, like Reddit's, plus mautrix-go's pure-Go
 end-to-end encryption, so it adds no module and no measurement gate. The user signs in with a
 password or single sign-on and verifies the device with the account's recovery key.
 
@@ -150,21 +150,21 @@ The user also asked for LocalSend (see [localsend.md](localsend.md)): a Go peer 
 protocol v2 on the local network, with no account, server or cloud setup. It is opt-in and off by
 default, and every incoming transfer waits for the user's Accept. Android comes first; the macOS app
 gets it later from the same core.
-The user also asked for KDE Connect. `most` is its own KDE Connect device on the local network (see
+The user also asked for KDE Connect. `mux` is its own KDE Connect device on the local network (see
 [kdeconnect.md](kdeconnect.md)), beside the official Android app if that is installed: the protocol
 runs in Go in the core, and the Android app only holds a Wi-Fi multicast lock while it runs. It is
 opt-in and off by default. Clipboard sync, mDNS and the other plugins are phase 2.
 
-The user also asked for IRC. IRC is simple and open, so `most` adds it with its own small
+The user also asked for IRC. IRC is simple and open, so `mux` adds it with its own small
 connector on ergochat/irc-go (see [irc.md](irc.md)), with no account to create and no cloud setup.
-Direct connections stay open only while `most` is open, because IRC needs a live connection; the
+Direct connections stay open only while `mux` is open, because IRC needs a live connection; the
 user's own bouncer (soju or ZNC) is recommended for history while the phone sleeps. Its battery cost
 with Always on is measured on the test phone before that choice is recommended for direct
 connections.
 
 The user also asked for XMPP and Bonjour chat (see [xmpp.md](xmpp.md)). XMPP is one more
 connector, the community mautrix-xmpp on the shared release set, logged in with a JID and password;
-it ships without OMEMO, which waits for a maintained Go implementation. Bonjour chat is `most`'s own
+it ships without OMEMO, which waits for a maintained Go implementation. Bonjour chat is `mux`'s own
 small connector on the same XMPP stack, with no account or server; it reaches only the few clients
 that still speak it, such as Pidgin, and says so. Neither needs a measurement gate; Bonjour's Always
 mode is measured on the test phone before it is recommended.

@@ -26,7 +26,7 @@ import (
 
 var (
 	// ErrSignIn is an answer that needs the user to sign in again (a sign-in page, 401, 403).
-	ErrSignIn = errors.New("Google asked to sign in again, or this export belongs to a different Google account; open the export in most and pick another account")
+	ErrSignIn = errors.New("Google asked to sign in again, or this export belongs to a different Google account; open the export in mux and pick another account")
 	// ErrExpired is a link Google no longer serves.
 	ErrExpired = errors.New("The download link has expired; ask Takeout for a new export")
 	errNoRange = errors.New("The server can't resume this download")
