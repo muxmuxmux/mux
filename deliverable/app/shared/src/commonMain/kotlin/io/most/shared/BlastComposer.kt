@@ -149,9 +149,10 @@ private fun BlastReviewedMessage(api: Api, recipient: BroadcastPreviewRecipient)
         Column(Modifier.weight(1f)) {
             Text(recipient.name.ifBlank { "Unavailable recipient" }, fontWeight = FontWeight.SemiBold)
             if (recipient.network.isNotBlank()) {
-                val channel = recipient.channels.find { it.conversationId == recipient.conversationId }
-                val account = accountLabel(LocalAccounts.current, recipient.accountId)
-                val route = listOfNotNull(networkLabel(recipient.network), account, channel?.title?.takeIf { it.isNotBlank() && it != recipient.name })
+                val channel = recipient.selectedBlastRoute()
+                val account = accountLabel(LocalAccounts.current, recipient.accountId) ?: channel?.accountLabel?.ifBlank { null }
+                val destination = channel?.address?.ifBlank { null } ?: channel?.title?.takeIf { it.isNotBlank() && it != recipient.name }
+                val route = listOfNotNull(networkLabel(recipient.network), account, destination)
                 Text(route.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!recipient.eligible) {

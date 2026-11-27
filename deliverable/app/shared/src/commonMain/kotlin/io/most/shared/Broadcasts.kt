@@ -47,14 +47,20 @@ import kotlinx.serialization.json.put
 
 @Serializable
 data class BroadcastChannel(
-    val conversationId: Long,
+    val conversationId: Long = 0,
     val network: String = "",
     val accountId: String = "",
     val kind: String = "",
     val title: String = "",
     val lastActivityTs: Long = 0,
     val lastSentTs: Long = 0,
+    val routeId: String = "",
+    val address: String = "",
+    val accountLabel: String = "",
 )
+
+@Serializable
+data class UnavailableBroadcastChannel(val network: String = "", val reason: String = "")
 
 @Serializable
 data class BroadcastPreviewRecipient(
@@ -71,6 +77,9 @@ data class BroadcastPreviewRecipient(
     val eligible: Boolean = false,
     val reason: String = "",
     val preferredConversationId: Long? = null,
+    val routeId: String = "",
+    val preferredRouteId: String = "",
+    val unavailableChannels: List<UnavailableBroadcastChannel> = emptyList(),
 )
 
 @Serializable

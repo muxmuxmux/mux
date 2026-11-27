@@ -798,47 +798,37 @@ The user acts on many hub rows at once.
 
 ### New conversation
 
-The hub's floating plus button, **New conversation**, opens one searchable picker for people
-and existing group chats. Tap a row or its checkmark to select or remove it. One list shows the selected rows first in selection
-order, followed by the remaining search results. Selected rows stay visible when the search
-changes, and each recipient appears once. The picker opens without a selection. The compact
-**Next** button floats at the bottom right.
+The hub’s floating plus button opens **New chat**, one searchable picker for people and existing
+group chats. Tap a row or its checkmark to select or remove it. Matching rows keep their search
+order. Selected recipients outside the current search appear above the matches until deselected.
 
-- The mode choices at the top are **Conversation**, **Group**, and **Blast**, in that order. The
-  cards share a height and their labels can wrap at larger text sizes. The
-  info button describes the difference between a shared group chat and the private deliveries of a
-  Blast. Without an explicit choice, one person selects Conversation, and two or more people or an
-  existing group selects Group. An explicit mode stays selected as the audience changes. The picker
-  states any selection problem and leaves **Next** disabled until the selection fits that mode.
-- **Conversation** takes one person. The next step lists the person's verified existing 1:1 chats and
-  the account-specific choices for starting a chat. Each available row can open the chat or start it
-  explicitly. Disabled routes state why. The person's contact profile is available when there is no
-  way to reach them.
-  Typing a valid email address also offers a checkable email recipient. The row includes the
-  contact name when one matching contact is visible in the active profile. Select one email
-  recipient by itself in **Conversation** and tap **Next** to open the email composer, regardless
-  of whether an email thread already exists. **Group** and **Blast** use their existing audiences.
-- **Group** takes two or more people, or copies the members of a selected existing group. It
-  deduplicates known members across people and copied groups. An incomplete group membership blocks
-  creation until the user changes the selection. A WhatsApp group with distinct joined
-  recipients linked to one contact cannot be silently reduced to one recipient. The next step
-  lists available network accounts first and dims unavailable rows with their reasons. Once the
-  choices load, **Create a Blast instead** appears as a hint only when zero networks can create
-  the group. Switching keeps the selection and opens Blast routing for review.
-- **Blast** takes a person or group audience. Preferred network radio rows offer **Automatic** and
-  the networks available across the selected people's eligible existing 1:1 chats. A preference
-  applies where available. A person keeps their previous compatible choice when the preferred
-  network cannot reach them. **Automatic** restores the default for people following the
-  preference. Visible recipient rows show the contact avatar or group picture and the actual
-  selected chat network. Tapping a row opens a dropdown of its eligible existing chats.
-  Explicit person choices stay selected until the user returns that person to the preferred or
-  automatic route. A selected existing group goes to one exact existing group chat, independent
-  of the preferred network.
-- Group and Blast names start blank with a short suggested name as the placeholder. The user can
-  type another name or accept the suggestion by leaving the field blank. The compact creation
-  action floats at the bottom right. A group is created only when the user taps **Create group**.
-  **Create Blast** saves the audience locally and opens its composer. Only the review's **Send**
-  starts deliveries.
+- **Conversation**, **Group**, and **Blast** share a row with an info button explaining how group
+  chats and private Blast deliveries differ. One selected person or group defaults to
+  **Conversation**. Two or more selections make **Conversation** unavailable and default to
+  **Group** when a compatible route exists, or **Blast** when the group check confirms there is
+  none. A manually chosen mode stays selected while it can handle the audience. The picker waits
+  for missing route information and offers a retry after a failed check.
+- **Open** opens the full conversation for a single person or existing group. A person without a
+  conversation opens the composer with an eligible default route when one exists. A valid typed
+  email address opens an email draft with its eligible default account. A typed phone number
+  uses a verified default messaging account. **Add phone recipient** lets a Group or Blast
+  include a typed number by explicitly adding or reusing a local recipient in most. It leaves
+  the phone’s contacts and provider chats alone. Selecting or opening never sends a message.
+- **Group** takes two or more people, or a copy of an existing group. It deduplicates known
+  members across people and copied groups. Unresolved members or distinct joined recipients
+  linked to one contact cannot be silently omitted. With one verified account and roster,
+  **Create group** goes directly from the picker, using a short suggested name. With several
+  choices, **Next** opens **Select network**, with compatible network accounts first and faded
+  unavailable rows with reasons. The user can change the suggested name before creation there.
+- **Blast** takes a person or group audience. When each recipient has one exact route and all
+  routes share one network, **Create blast** goes directly from the picker using a short
+  suggested name. Otherwise **Next** opens **Select network**, where the user can change the name
+  and choose a preferred network or per-recipient route. **Automatic** restores the default for
+  people following the preference. A preference applies where available, and a person retains
+  their compatible choice when the preferred network cannot reach them. Tapping a recipient
+  opens their eligible routes. A selected existing group goes to one exact group chat.
+- A group is created only when the user taps **Create group**. **Create blast** saves the
+  audience locally and opens its composer. Only the review’s **Send** starts deliveries.
 
 ### Pinning
 
@@ -1095,7 +1085,8 @@ Membership is decided per conversation:
 | Requests filter and its badge | The profile's requests (see [requests.md](requests.md#in-the-hub-and-the-rail)) |
 | Search | The profile. **All** searches across profiles (see [Search and filters](#search-and-filters)) |
 | Pins, labels, archive, reminders, drafts, mute | Global state. A pinned thread shows pinned in every profile it is in |
-| New conversation, Broadcasts | Not scoped |
+| New chat and new Blast audiences | Search and route checks use the active profile |
+| Broadcasts history | Global history |
 | Notifications | Each profile's own settings (see [Profile notifications](#profile-notifications)), never the active profile |
 
 ### Profile editor

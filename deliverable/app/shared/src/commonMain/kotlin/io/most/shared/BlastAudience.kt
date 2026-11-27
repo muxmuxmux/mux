@@ -58,7 +58,8 @@ private data class PickedBlastMember(
 
 private fun BlastGroup.pickedMembers() = members.associate { recipient ->
     recipient.threadId to PickedBlastMember(
-        BlastMember(recipient.threadId, recipient.preferredConversationId),
+        recipient.preferredRouteId.takeIf { it.isNotBlank() }?.let { BlastMember(recipient.threadId, routeId = it) }
+            ?: BlastMember(recipient.threadId, recipient.preferredConversationId),
         recipient.name.ifBlank { "Unavailable" },
         recipient.channels,
         recipient.reason,
@@ -198,7 +199,8 @@ fun BlastAudienceScreen(api: Api, blastId: Long?, onBack: () -> Unit, onSaved: (
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(picked.values.toList(), key = { it.member.threadId }) { entry ->
                         BlastPreferredRoute(api, entry, enabled = !busy) { chosen ->
-                            picked += entry.member.threadId to entry.copy(member = entry.member.copy(conversationId = chosen))
+                            val id = entry.member.threadId
+                            picked += id to entry.copy(member = chosen?.blastMember(id) ?: BlastMember(id, conversationId = 0))
                         }
                     }
                 }
@@ -293,9 +295,14 @@ fun BlastAudienceScreen(api: Api, blastId: Long?, onBack: () -> Unit, onSaved: (
 }
 
 @Composable
-private fun BlastPreferredRoute(api: Api, entry: PickedBlastMember, enabled: Boolean, onRoute: (Long?) -> Unit) {
+private fun BlastPreferredRoute(api: Api, entry: PickedBlastMember, enabled: Boolean, onRoute: (BroadcastChannel?) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    val selected = entry.channels.find { it.conversationId == entry.member.conversationId }
+    val selected = entry.channels.find { channel ->
+        entry.member.routeId?.let { it == channel.routeId }
+            ?: (channel.conversationId > 0 && channel.conversationId == entry.member.conversationId)
+    }
+    val accounts = LocalAccounts.current
+    val label: (BroadcastChannel) -> String = { blastPickerLabel(accounts, it, entry.title) }
     val group = !entry.member.threadId.startsWith("p:")
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.Top) {
         GroupPicture(entry.title, entry.avatar, entry.avatarMembers, api, size = 32,
@@ -306,14 +313,14 @@ private fun BlastPreferredRoute(api: Api, entry: PickedBlastMember, enabled: Boo
             if (entry.reason.isNotBlank()) Text(entry.reason, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
             if (entry.channels.isNotEmpty()) {
                 TextButton(onClick = { expanded = true }, enabled = enabled && (!group || entry.channels.size > 1)) {
-                    Text(selected?.let { blastRouteLabel(it, it.network) } ?: if (group) "Group chat" else "Automatic channel")
+                    Text(selected?.let(label) ?: if (group) "Group chat" else "Automatic channel")
                 }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    if (!group) DropdownMenuItem(text = { Text("Automatic channel") }, onClick = { expanded = false; onRoute(0) })
+                    if (!group) DropdownMenuItem(text = { Text("Automatic channel") }, onClick = { expanded = false; onRoute(null) })
                     for (channel in entry.channels) {
                         DropdownMenuItem(
-                            text = { Text(blastRouteLabel(channel, channel.network)) },
-                            onClick = { expanded = false; onRoute(channel.conversationId) },
+                            text = { Text(label(channel)) },
+                            onClick = { expanded = false; onRoute(channel) },
                         )
                     }
                 }
