@@ -61,6 +61,18 @@
       "description": "Review the local group rename dialog.",
       "destination": "inbox",
       "instructions": "Open an existing group profile and tap Rename group. Check that the dialog explains that the name is local to most. If this group has a custom name, check that Use network name is offered. Tap Cancel without saving, resetting, or changing links."
+    },
+    {
+      "id": "new-chat-exact-group-reuse-and-name",
+      "description": "Compare the existing group match with a fresh group.",
+      "destination": "new-conversation",
+      "instructions": "Select the other members of an existing group with a known roster and tap Next. Check that the exact room is offered separately from a fresh group. Preview the suggested name, which starts with your verified name when available. Back out before opening or creating a room."
+    },
+    {
+      "id": "new-chat-fresh-query-reset-scroll",
+      "description": "Check that a new search starts at the top.",
+      "destination": "new-conversation",
+      "instructions": "In New Chat, scroll a long result list, then change the query. Check that its fresh results start at the top. Select or clear a result to check that the list stays in place. Back out from the picker."
     }
   ]
 }
