@@ -38,6 +38,7 @@ data class Conversation(
     val previewSender: String = "",
     /** owner/name of a GitHub thread (github.md "Repositories"). */
     val githubRepo: String = "",
+    val avatarMembers: List<AvatarMember> = emptyList(),
 )
 
 @Serializable

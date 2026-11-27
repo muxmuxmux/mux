@@ -243,7 +243,7 @@ private fun LocalRow(
         chat != null -> Row(Modifier.fillMaxWidth().clickable { onOpenThread(chat) }.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             val networks = badgeNetworks(chat)
-            GroupPicture(chat.title, chat.avatar, chat.avatarMembers, api, size = 40, networks = networks)
+            ThreadPicture(chat, chat.title, api, size = 40, networks = networks)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(chat.title.ifBlank { "Unnamed" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

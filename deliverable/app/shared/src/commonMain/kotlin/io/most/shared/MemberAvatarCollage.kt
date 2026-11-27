@@ -1,13 +1,17 @@
 package io.most.shared
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -144,5 +148,30 @@ internal fun GroupPicture(
         }
     } else {
         Avatar(title, networks.firstOrNull().orEmpty(), uri, api, size, networks)
+    }
+}
+
+@Composable
+internal fun ThreadPicture(thread: Thread, title: String, api: Api, size: Int = 44, networks: List<String> = badgeNetworks(thread)) {
+    if (thread.kind != "person" && thread.conversationKind == "email_thread") {
+        EmailThreadPicture(title, thread.avatarMembers, api, size, networks)
+    } else {
+        GroupPicture(title, thread.avatar, thread.avatarMembers, api, size, networks)
+    }
+}
+
+@Composable
+internal fun EmailThreadPicture(title: String, members: List<AvatarMember>, api: Api, size: Int, networks: List<String>) {
+    if (members.isNotEmpty()) {
+        GroupPicture(title, "", members, api, size, networks)
+    } else {
+        Box {
+            Box(Modifier.size(size.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Glyphs.Mail, contentDescription = null, modifier = Modifier.size((size * 0.48f).dp),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            AvatarBadges(networks, size)
+        }
     }
 }

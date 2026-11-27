@@ -103,6 +103,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val opener = rememberUnreadOpener(conversationId, scope)
     val reading = rememberReadOpening()
     val active = LocalScreenActive.current
+    val profileId = LocalProfiles.current?.scopeId
     val activeNow by rememberUpdatedState(active)
     val unread = opener.mark
     val dirty = remember(conversationId) { Channel<Unit>(CONFLATED) }
@@ -127,13 +128,14 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         items = older + latest
     }
 
-    LaunchedEffect(conversationId) {
+    LaunchedEffect(conversationId, profileId) {
         launch {
             api.client.events.collect { evt ->
                 when (evt.type()) {
                     "item.added", "item.changed" -> if (evt.long("conversation_id") == conversationId) dirty.trySend(Unit)
                     "conversation.changed" ->
                         if ((evt["conversation"] as? kotlinx.serialization.json.JsonObject)?.long("id") == conversationId) dirty.trySend(Unit)
+                    "person.avatars_changed", "people.changed" -> if (conv?.kind == "email_thread") dirty.trySend(Unit)
                     "account.changed", "core.ready" -> accountRevision++
                 }
             }
@@ -142,7 +144,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
         var markedRead = false
         dirty.receiveAsFlow().collect {
             try {
-                conv = api.conversation(conversationId)
+                conv = api.conversation(conversationId, profileId)
                 reloadLatest()
                 if (!markedRead) {
                     // Open at the unread divider (views.md): rows are the typing line, then the
@@ -206,10 +208,13 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 val groupName = group?.takeIf { g -> g.conversations.count { it.kind == "group" } == 1 }
                     ?.customName?.ifBlank { null }
                 val chatTitle = market?.listing ?: groupName ?: channel?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }
-                val sourceOnAvatar = channel?.let(::channelUsesChatHeader) == true
+                val sourceOnAvatar = channel?.let { it.kind == "email_thread" || channelUsesChatHeader(it) } == true
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (channel != null && sourceOnAvatar) {
                         when {
+                            channel.kind == "email_thread" -> {
+                                EmailThreadPicture(chatTitle, channel.avatarMembers, api, size = 34, networks = listOf(channel.network))
+                            }
                             channel.kind == "group" -> {
                                 val members = remember(group?.members) { group?.members.orEmpty().map { it.avatarMember() } }
                                 GroupPicture(chatTitle, group?.avatar ?: channel.avatar, members, api,

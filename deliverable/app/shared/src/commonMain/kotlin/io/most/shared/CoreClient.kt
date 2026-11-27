@@ -31,8 +31,13 @@ class Api(val client: CoreClient) {
     suspend fun hub(limit: Int = 300): List<Conversation> =
         client.request("hub.list", buildJsonObject { put("limit", limit) })
 
-    suspend fun conversation(id: Long): Conversation? =
-        client.request("conversation.get", buildJsonObject { put("conversation_id", id) })
+    suspend fun conversation(id: Long): Conversation? = conversation(id, null)
+
+    suspend fun conversation(id: Long, profileId: String?): Conversation? =
+        client.request("conversation.get", buildJsonObject {
+            put("conversation_id", id)
+            profileId?.let { put("profile_id", it) }
+        })
 
     suspend fun items(conversationId: Long, beforeTs: Long = 0, limit: Int = 50): List<Item> =
         client.request("channel.items", buildJsonObject {

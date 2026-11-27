@@ -202,20 +202,13 @@ The hub list is the first screen.
   alone separates them.
 - A person row shows the person's picture and name; a group or standalone row shows the
   conversation's; a Marketplace row shows the listing as described in
-  [Marketplace threads](#marketplace-threads). An email thread that is not a person's and has no
-  picture of its own takes its picture from its senders other than the user, each pictured as
-  their person shows them (contact or network photo, else sender logo, see
-  [sender-logos.md](sender-logos.md#picture-priority)):
-  - with one such sender (a newsletter, a no-reply notification), that sender's picture, else
-    letters;
-  - with several, a **mosaic** of up to four of them, newest sender first, in the layout of the
-    product mosaics of [shopping.md](shopping.md#chat-pictures) (one fills the square, two split
-    it, three are a half and two quarters, four a 2×2 grid). A sender without a readable picture
-    is a tile with their initial (a phone number's last 3 digits, as below) on a pale colour that
-    stays the same for that sender. The mosaic is made once and kept, and made again when the
-    thread's senders or one of their pictures change.
-
-  The chat view's header shows the same picture.
+  [Marketplace threads](#marketplace-threads). An email conversation keeps its subject as the title. Its avatar uses up to four other
+  participants from stored From, To and Cc headers, most recently present first. A person appears
+  once. One participant fills the avatar and several use the same member collage as a group
+  chat. Each face uses the available local picture or the participant's initials. The current
+  profile limits which identity pictures are used. The account owner, blind recipients and deleted
+  messages contribute no faces. The Hub, pins, thread search and email channel header show the
+  same participant picture. When the thread has no visible participants, it uses a generic mail avatar.
 - An avatar without a picture is a **letter avatar**: the title's first letter or digit, upper-cased,
   in bold. When the title is a phone number (only digits, spaces, `+`, `-`, `(`, `)` and `.`, with at
   least 7 digits, such as "+1 613-555-0123"), it shows the number's **last 3 digits** ("123")
