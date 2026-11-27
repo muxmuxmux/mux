@@ -2,7 +2,6 @@ package io.most.shared
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -11,46 +10,45 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+import kotlin.math.roundToInt
+
 private val storageColors = listOf(
-    Color(0xFF587BC2), Color(0xFF8D64B8), Color(0xFF438F81), Color(0xFFC7853C),
-    Color(0xFFB75F83), Color(0xFF4E8CA9), Color(0xFF77964B), Color(0xFFB46C52),
-    Color(0xFF7C75A8), Color(0xFF668487), Color(0xFF858487), Color(0xFF53647C),
+    Color(0xFF438F81), Color(0xFF587BC2), Color(0xFF8D64B8), Color(0xFFC7853C),
 )
 
 @Composable
-internal actual fun StorageSettings(onGraph: () -> Unit) {
+internal actual fun StorageSettings(onGraph: () -> Unit, onModels: () -> Unit) {
     val context = LocalContext.current
     val storage = remember(context) { AndroidStorage.get(context) }
     var inventory by remember(storage) { mutableStateOf<StorageInventory?>(null) }
     var revision by remember { mutableStateOf(0) }
-    var pending by remember { mutableStateOf<CacheAction?>(null) }
+    var pending by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var tilesPolicy by remember { mutableStateOf(CachePolicy()) }
-    var previewsPolicy by remember { mutableStateOf(CachePolicy()) }
-    var imagesPolicy by remember { mutableStateOf(CachePolicy()) }
+    var limit by remember { mutableStateOf(DefaultCacheMiB) }
+    var slider by remember { mutableStateOf((DefaultCacheMiB / CacheStepMiB).toFloat()) }
+    var confirmClear by remember { mutableStateOf(false) }
 
-    LaunchedEffect(storage, revision, pending) {
+    LaunchedEffect(storage, revision) {
         busy = true
         error = null
         try {
-            pending?.let { action ->
-                val ok = withContext(Dispatchers.IO) {
-                    if (action.policy == null) action.cache.clear() else action.cache.update(action.policy)
+            val target = pending
+            val (ok, current) = withContext(Dispatchers.IO) {
+                val success = when (target) {
+                    null -> true
+                    0 -> storage.budget.clear()
+                    else -> storage.budget.update(target)
                 }
-                if (!ok) error = "The cache change could not be completed. Refresh to check its current usage."
+                success to storage.budget.limitMiB()
             }
-            val (tiles, previews, images) = withContext(Dispatchers.IO) {
-                Triple(storage.tiles.policy(), storage.previews.policy(), storage.linkImages.policy())
-            }
-            tilesPolicy = tiles
-            previewsPolicy = previews
-            imagesPolicy = images
+            limit = current
+            slider = (current / CacheStepMiB).toFloat()
+            if (!ok) error = "The cache change could not be completed. Refresh to check its usage."
             inventory = storage.inventory()
         } catch (e: Exception) {
             e.rethrowCancellation()
@@ -60,9 +58,9 @@ internal actual fun StorageSettings(onGraph: () -> Unit) {
         }
     }
 
-    fun start(action: CacheAction) {
+    fun run(target: Int?) {
         busy = true
-        pending = action
+        pending = target
         revision++
     }
 
@@ -81,121 +79,92 @@ internal actual fun StorageSettings(onGraph: () -> Unit) {
         }
         val result = inventory
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (result == null) "App storage" else {
-                    val total = result.usage.sumOf { it.bytes }
-                    val files = result.usage.sumOf { it.count }
-                    val prefix = if (result.complete) "" else "At least "
-                    "$prefix${formatBytes(total)} · $files files"
-                },
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.titleLarge,
-            )
-            TextButton(enabled = !busy, onClick = { busy = true; pending = null; revision++ }) { Text("Refresh") }
+            val label = if (result == null) "App storage" else {
+                val prefix = if (result.complete) "" else "At least "
+                "$prefix${formatBytes(result.usage.sumOf { it.bytes })} · ${result.usage.sumOf { it.count }} files"
+            }
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            TextButton(enabled = !busy, onClick = { run(null) }) { Text("Refresh") }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (result != null) {
-            UsageBar(result.usage)
-            Text("Private app files, measured by file length.", style = MaterialTheme.typography.bodySmall)
+            val breakdown = StorageGroup.entries.map { group ->
+                group to result.usage.filter { it.category.group == group }.sumOf { it.bytes }
+            }
+            UsageBar(breakdown)
+            for ((group, bytes) in breakdown) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Swatch(group)
+                    Spacer(Modifier.width(8.dp))
+                    Text(group.label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Text(formatBytes(bytes), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Text("File lengths for the installed app and private app files.", style = MaterialTheme.typography.bodySmall)
             if (!result.complete) {
                 Text("Some files could not be measured. The values shown are partial.", color = MaterialTheme.colorScheme.error)
             }
+            HorizontalDivider()
+            Text("Cache limit · ${formatBytes(slider.roundToInt() * CacheStepMiB * MiB)}",
+                style = MaterialTheme.typography.titleSmall)
+            Slider(
+                value = slider, onValueChange = { slider = it }, enabled = !busy,
+                onValueChangeFinished = {
+                    val target = slider.roundToInt() * CacheStepMiB
+                    if (target != limit && !busy) run(target)
+                },
+                valueRange = 1f..(MaxCacheMiB / CacheStepMiB).toFloat(),
+                steps = MaxCacheMiB / CacheStepMiB - 2,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TextButton(enabled = !busy, onClick = { confirmClear = true }) { Text("Clear cache") }
             for (usage in result.usage) {
                 val category = usage.category
                 HorizontalDivider()
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Canvas(Modifier.size(10.dp)) { drawCircle(storageColors[category.ordinal]) }
+                    Swatch(category.group)
                     Spacer(Modifier.width(10.dp))
                     Text(category.label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                     Text("${formatBytes(usage.bytes)} · ${usage.count} files", style = MaterialTheme.typography.bodyMedium)
                 }
                 if (category.detail.isNotEmpty()) Text(category.detail, style = MaterialTheme.typography.bodySmall)
                 when (category) {
-                    StorageCategory.Tiles -> CacheControls(category.label, tilesPolicy, !busy, false,
-                        onClear = { start(CacheAction(storage.tiles)) },
-                        onPolicy = { start(CacheAction(storage.tiles, it)) })
-                    StorageCategory.Previews -> CacheControls(category.label, previewsPolicy, !busy, true,
-                        onClear = { start(CacheAction(storage.previews)) },
-                        onPolicy = { start(CacheAction(storage.previews, it)) })
-                    StorageCategory.LinkImages -> CacheControls(category.label, imagesPolicy, !busy, true,
-                        onClear = { start(CacheAction(storage.linkImages)) },
-                        onPolicy = { start(CacheAction(storage.linkImages, it)) })
                     StorageCategory.Graph -> SettingsRow("Graph settings", "Source counts, switches and learned data",
                         onClick = onGraph, trailingIcon = SettingsGlyphs.Shortcut)
+                    StorageCategory.Models -> SettingsRow("Voice and translation", "Manage installed speech and translation models",
+                        onClick = onModels, trailingIcon = SettingsGlyphs.Shortcut)
                     else -> Unit
                 }
             }
-        } else {
-            SettingsRow("Graph settings", "Source counts, switches and learned data", onClick = onGraph,
-                trailingIcon = SettingsGlyphs.Shortcut)
         }
     }
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Clear reclaimable cache?") },
+        text = { Text("Clear map tiles, link-preview text and images, and closed diagnostic logs. Logging will continue.") },
+        confirmButton = { TextButton(onClick = { confirmClear = false; run(0) }) { Text("Clear") } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+    )
 }
 
-private data class CacheAction(val cache: ManagedFileCache, val policy: CachePolicy? = null)
+@Composable
+private fun Swatch(group: StorageGroup) {
+    Canvas(Modifier.size(10.dp)) { drawCircle(storageColors[group.ordinal]) }
+}
 
 @Composable
-private fun UsageBar(usage: List<StorageUsage>) {
-    val total = usage.sumOf { it.bytes }
+private fun UsageBar(usage: List<Pair<StorageGroup, Long>>) {
+    val total = usage.sumOf { it.second }
     val empty = MaterialTheme.colorScheme.surfaceVariant
     Canvas(Modifier.fillMaxWidth().height(12.dp)) {
         if (total == 0L) drawRect(empty)
         var left = 0f
-        for (entry in usage) {
-            val width = (size.width * (entry.bytes.toDouble() / total.coerceAtLeast(1))).toFloat()
-            if (width > 0) drawRect(storageColors[entry.category.ordinal], Offset(left, 0f), Size(width, size.height))
+        for ((group, bytes) in usage) {
+            val width = (size.width * (bytes.toDouble() / total.coerceAtLeast(1))).toFloat()
+            if (width > 0) drawRect(storageColors[group.ordinal], Offset(left, 0f), Size(width, size.height))
             left += width
         }
-    }
-}
-
-@Composable
-private fun CacheControls(
-    label: String,
-    policy: CachePolicy,
-    enabled: Boolean,
-    allowOff: Boolean,
-    onClear: () -> Unit,
-    onPolicy: (CachePolicy) -> Unit,
-) {
-    var clear by remember { mutableStateOf(false) }
-    var limit by remember { mutableStateOf<String?>(null) }
-    if (allowOff) {
-        SettingsSwitchRow("Store on disk", "Keep this cache for reuse", policy.store, enabled = enabled) {
-            onPolicy(policy.copy(store = it))
-        }
-    }
-    Row {
-        TextButton(enabled = enabled, onClick = { limit = policy.limitMiB.toString() }) {
-            Text(if (policy.limitMiB == 0) "Set size limit" else "Limit · ${policy.limitMiB} MiB")
-        }
-        TextButton(enabled = enabled, onClick = { clear = true }) { Text("Clear cache") }
-    }
-    if (clear) AlertDialog(
-        onDismissRequest = { clear = false },
-        title = { Text("Clear $label?") },
-        text = { Text("The app can fetch this data again when needed.") },
-        confirmButton = { TextButton(onClick = { clear = false; onClear() }) { Text("Clear") } },
-        dismissButton = { TextButton(onClick = { clear = false }) { Text("Cancel") } },
-    )
-    limit?.let { input ->
-        val value = input.toIntOrNull()?.takeIf { it in 0..1024 }
-        AlertDialog(
-            onDismissRequest = { limit = null },
-            title = { Text("$label size limit") },
-            text = {
-                OutlinedTextField(input, { next -> if (next.length <= 4 && next.all { it in '0'..'9' }) limit = next },
-                    label = { Text("MiB (0 for no limit)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    supportingText = { Text("1–1024 MiB. Older cache files are removed first.") })
-            },
-            confirmButton = { TextButton(enabled = value != null, onClick = {
-                value?.let { onPolicy(policy.copy(limitMiB = it)) }
-                limit = null
-            }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { limit = null }) { Text("Cancel") } },
-        )
     }
 }
 

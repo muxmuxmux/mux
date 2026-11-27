@@ -78,18 +78,18 @@ private class AndroidDeviceServices(private val context: Context) : DeviceServic
     private fun CachedBytes.image() = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
 
     override suspend fun cachedMapTile(z: Int, x: Int, y: Int): ImageBitmap? = withContext(Dispatchers.IO) {
-        storage.tiles.read("$z/$x/$y.png").data?.image()
+        storage.budget.read(storage.tiles, "$z/$x/$y.png").data?.image()
     }
 
     override suspend fun mapTile(z: Int, x: Int, y: Int): ImageBitmap? = withContext(Dispatchers.IO) {
         val name = "$z/$x/$y.png"
-        val ticket = storage.tiles.read(name)
+        val ticket = storage.budget.read(storage.tiles, name)
         val cached = ticket.data?.image()
         if (cached != null && ticket.data?.fresh(SevenDays) == true) return@withContext cached
         val bytes = tileSlots.withPermit { httpGet("https://tile.openstreetmap.org/$z/$x/$y.png", "image/png") }
             ?: return@withContext cached
         val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return@withContext cached
-        storage.tiles.write(name, bytes, ticket)
+        storage.budget.write(storage.tiles, name, bytes, ticket)
         image
     }
 
@@ -243,19 +243,19 @@ private class AndroidDeviceServices(private val context: Context) : DeviceServic
     override suspend fun linkPreviewImage(url: String, maxAgeMs: Long, maxSize: Int): ImageBitmap? = withContext(Dispatchers.IO) {
         if (!url.startsWith("https://") && !url.startsWith("http://")) return@withContext null
         val name = url.hashCode().toUInt().toString(16) + "-" + url.length
-        val ticket = storage.linkImages.read(name)
+        val ticket = storage.budget.read(storage.linkImages, name)
         fun decode(bytes: ByteArray) = loadSampledImage(maxSize) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
         ticket.data?.takeIf { it.fresh(maxAgeMs) }?.let { decode(it.bytes) }?.let { return@withContext it }
         val bytes = httpGet(url, "image/*")?.takeIf { it.size <= 5 * MiB } ?: return@withContext null
-        decode(bytes)?.also { storage.linkImages.write(name, bytes, ticket) }
+        decode(bytes)?.also { storage.budget.write(storage.linkImages, name, bytes, ticket) }
     }
 
     override suspend fun cachedPreviewText(key: String, maxAgeMs: Long, valid: (String) -> Boolean, fetch: suspend () -> String?): String? =
         withContext(Dispatchers.IO) {
-            val ticket = storage.previews.read(key)
+            val ticket = storage.budget.read(storage.previews, key)
             val cached = ticket.data?.takeIf { it.fresh(maxAgeMs) }?.bytes?.decodeToString()
             if (cached != null && valid(cached)) return@withContext cached
-            fetch()?.also { storage.previews.write(key, it.encodeToByteArray(), ticket) }
+            fetch()?.also { storage.budget.write(storage.previews, key, it.encodeToByteArray(), ticket) }
         }
 
     override suspend fun download(url: String, name: String): String? = withContext(Dispatchers.IO) {

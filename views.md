@@ -2468,7 +2468,7 @@ used eligible file across all buckets, using the file's last write time when no 
 recorded in the app process. The same policy trims after a new closed log segment appears.
 
 **Clear cache** asks for confirmation and clears the reclaimable files together. Current
-diagnostic logging continues in the active file. Notification thumbnails can still be borrowed
+diagnostic logging continues in the active file, which rolls over at 4 MiB. Notification thumbnails can still be borrowed
 by System UI and follow their existing expiry. Picked files, share and import staging, retained
 media, databases, models, and other temporary files are measured without deletion controls.
 

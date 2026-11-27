@@ -288,7 +288,10 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                 // The user's own identities (people.md "Marking yourself").
                 SettingsSection.MyAddresses -> MyAddressesPage(api)
                 // Tracking's settings (tracking.md "What the user sees").
-                SettingsSection.Storage -> StorageSettings { nav.open(Screen.GraphSettings) }
+                SettingsSection.Storage -> StorageSettings(
+                    onGraph = { nav.open(Screen.GraphSettings) },
+                    onModels = { nav.open(Screen.VoiceSettings) },
+                )
                 SettingsSection.Tracking -> Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { TrackingSettingsSection(api) }
                 SettingsSection.Privacy -> PrivacyPage(api, nav)
                 SettingsSection.Battery -> BatteryPage(api, nav)
