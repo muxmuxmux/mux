@@ -1,5 +1,6 @@
 package io.most.shared
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
@@ -12,13 +13,17 @@ actual fun decodeImage(bytes: ByteArray): ImageBitmap? =
 
 actual fun loadImageFile(path: String, maxSize: Int): ImageBitmap? {
     if (isContentUri(path)) return loadContentThumbnail(path, maxSize, video = false)
+    return loadSampledImage(maxSize) { BitmapFactory.decodeFile(path, it) }
+}
+
+internal fun loadSampledImage(maxSize: Int, decode: (BitmapFactory.Options) -> Bitmap?): ImageBitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(path, bounds)
+    decode(bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSize) sample *= 2
     val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-    return BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
+    return decode(opts)?.asImageBitmap()
 }
 
 @Composable

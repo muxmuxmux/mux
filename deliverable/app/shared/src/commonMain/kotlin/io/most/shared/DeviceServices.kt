@@ -56,12 +56,11 @@ interface DeviceServices {
     /** Fetches a web page's HTML (http/https, text/html, at most 256 KB) for its link preview, or null. */
     suspend fun fetchPage(url: String): String?
 
-    /** Downloads [url] once and reuses the file for [maxAgeMs]; returns its path, or null. */
-    suspend fun downloadCached(url: String, maxAgeMs: Long): String?
+    /** Resolves a preview image and reuses downloaded bytes for [maxAgeMs] when disk storage is enabled. */
+    suspend fun linkPreviewImage(url: String, maxAgeMs: Long, maxSize: Int): ImageBitmap?
 
-    /** A small cached text written by [cacheWrite] less than [maxAgeMs] ago, or null. */
-    fun cacheRead(key: String, maxAgeMs: Long): String?
-    fun cacheWrite(key: String, text: String)
+    /** Resolves generated preview text with an optional local disk cache. */
+    suspend fun cachedPreviewText(key: String, maxAgeMs: Long, valid: (String) -> Boolean, fetch: suspend () -> String?): String?
 }
 
 @Composable

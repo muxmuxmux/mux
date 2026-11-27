@@ -134,7 +134,7 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 			later(now) // the next recipient on this network can go now
 			continue
 		}
-		frozen := rc.BlastGroupID != 0 || rc.PersonMultiSend
+		frozen := rc.Reviewed()
 		if frozen && (conv.AccountID != rc.FrozenAccountID || conv.NativeID != rc.FrozenConversationNativeID) {
 			if err = r.Store.FailRecipient(ctx, rc.ID, "the reviewed chat is no longer available"); err != nil {
 				return next, err

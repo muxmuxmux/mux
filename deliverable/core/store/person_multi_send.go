@@ -18,7 +18,7 @@ type PersonMultiSendOwner struct {
 }
 
 func (s *Store) CreatePersonMultiSend(ctx context.Context, owner PersonMultiSendOwner, reviewID, text string, lanes []*BroadcastRecipient) (int64, error) {
-	return s.createBroadcast(ctx, text, lanes, 0, 0, reviewID, &owner)
+	return s.createBroadcast(ctx, text, lanes, 0, 0, reviewID, nil, &owner)
 }
 
 func (s *Store) PersonMultiSendByID(ctx context.Context, id int64) (*PersonMultiSendOwner, error) {
@@ -121,7 +121,8 @@ const personMultiSendIntact = `NOT EXISTS (
 		OR NOT EXISTS (
 			SELECT 1 FROM most_conversation_identity ci JOIN most_person_identity pi ON pi.identity_id = ci.identity_id
 			WHERE ci.conversation_id = cv.id AND ci.identity_id = CAST(pr.thread_key AS INTEGER)
-				AND pi.person_id = pm.person_id
+				AND pi.person_id = pm.person_id AND (SELECT COUNT(*) FROM most_person_identity links
+					WHERE links.identity_id = ci.identity_id) = 1
 		)
 	)
 )`
@@ -149,6 +150,41 @@ func (s *Store) GetPersonMultiSend(ctx context.Context, owner PersonMultiSendOwn
 	return s.projectPersonMultiSend(ctx, b, scope, q)
 }
 
+type PersonMultiSendLocation struct {
+	ID       int64 `json:"id"`
+	CursorID int64 `json:"cursor_id"`
+	TS       int64 `json:"ts"`
+}
+
+// LocatePersonMultiSend maps an exact visible source item to the parent the person timeline
+// would show, independently of when the source attempt was made.
+func (s *Store) LocatePersonMultiSend(ctx context.Context, personID int64, profileID string, itemID int64, q TimelineQuery) (*PersonMultiSendLocation, error) {
+	owner := PersonMultiSendOwner{PersonID: personID, ProfileID: profileID}
+	err := s.DB.QueryRowContext(ctx, `SELECT pm.blast_id FROM most_item it
+		JOIN most_blast_attempt a ON a.item_native_id = it.native_id
+		JOIN most_blast_recipient r ON r.id = a.recipient_id AND r.conversation_id = it.conversation_id
+		JOIN most_blast_route route ON route.recipient_id = r.id AND route.account_id = it.account_id
+		JOIN most_person_multi_send pm ON pm.blast_id = r.blast_id
+		WHERE it.id = ? AND it.from_me = 1 AND pm.person_id = ? AND pm.profile_id = ?
+		AND `+searchableItemSQL, itemID, personID, profileID).Scan(&owner.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.GetPersonMultiSend(ctx, owner, q)
+	if err != nil || out == nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(out.Routes, func(route PersonMultiSendRoute) bool {
+		return slices.Contains(route.SourceItemIDs, itemID)
+	}) {
+		return nil, nil
+	}
+	return &PersonMultiSendLocation{ID: out.ID, CursorID: -out.ID, TS: out.TS}, nil
+}
+
 func (s *Store) projectPersonMultiSend(ctx context.Context, b *Broadcast, scope map[int64]bool, q TimelineQuery) (*PersonMultiSend, error) {
 	out := &PersonMultiSend{ID: b.ID, Text: b.BodyTemplate, TS: b.CreatedTS, Routes: []PersonMultiSendRoute{}}
 	for _, lane := range b.Recipients {
@@ -171,7 +207,7 @@ func (s *Store) projectPersonMultiSend(ctx context.Context, b *Broadcast, scope 
 		}
 		rows, err := s.DB.QueryContext(ctx, `SELECT it.id FROM most_blast_attempt a
 			JOIN most_item it ON it.native_id = a.item_native_id AND it.conversation_id = ? AND it.account_id = ?
-			WHERE a.recipient_id = ? ORDER BY it.id`, lane.ConversationID, lane.FrozenAccountID, lane.ID)
+			WHERE a.recipient_id = ? AND `+searchableItemSQL+` ORDER BY it.id`, lane.ConversationID, lane.FrozenAccountID, lane.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -303,7 +339,7 @@ func (s *Store) personMultiSendPage(ctx context.Context, personID int64, profile
 	case q.AfterTS > 0:
 		query += ` AND (b.created_ts, -b.id) >= (?, ?) ORDER BY b.created_ts ASC, b.id DESC`
 		afterID := q.AfterID
-		if afterID == 0 {
+		if afterID == 0 && !q.AfterIDSet {
 			afterID = math.MinInt64
 		}
 		args = append(args, q.AfterTS, afterID)

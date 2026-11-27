@@ -188,11 +188,74 @@ func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
 	if len(sameTime) != 1 || sameTime[0].MultiSend == nil || sameTime[0].MultiSend.ID != first.ID {
 		t.Fatalf("paging dropped an equal-timestamp aggregate: %+v", sameTime)
 	}
+	if first.ID != 1 {
+		t.Fatalf("fixture needs the negative-one cursor, got %d", -first.ID)
+	}
+	var crossed []*store.TimelineEntry
+	if err := json.Unmarshal(call(t, c, "person.timeline", map[string]any{
+		"person_id": person, "profile_id": p.ProfileID, "after_ts": first.TS, "after_id": 0, "limit": 2,
+	}), &crossed); err != nil || len(crossed) != 1 || crossed[0].CursorID != tied.ID {
+		t.Fatalf("explicit zero repeated the negative cursor: %+v, %v", crossed, err)
+	}
+	inclusive := timeline(person, p.ProfileID, store.TimelineQuery{AfterTS: first.TS, AfterID: -first.ID, Limit: 2})
+	if len(inclusive) != 2 || inclusive[0].MultiSend == nil || inclusive[1].CursorID != tied.ID {
+		t.Fatalf("signed inclusive paging skipped or duplicated a tied row: %+v", inclusive)
+	}
+	timestampOnly := timeline(person, p.ProfileID, store.TimelineQuery{AfterTS: first.TS, Limit: 2})
+	if len(timestampOnly) != 2 || timestampOnly[0].MultiSend == nil || timestampOnly[1].CursorID != tied.ID {
+		t.Fatalf("timestamp-only paging skipped a tied row: %+v", timestampOnly)
+	}
+
+	if _, err := c.Store.SetItemSendStatus(ctx, "$multi-telegram", "failed", "Provider rejected it"); err != nil {
+		t.Fatal(err)
+	}
+	call(t, c, "person.multi_send_retry", p)
+	ok, err := c.Store.MarkRecipientSending(ctx, p.RecipientID)
+	if err != nil || !ok {
+		t.Fatalf("claim delayed retry: %t, %v", ok, err)
+	}
+	late := &store.Item{Kind: "message", NativeID: "$late-retry", ConversationID: tg, AccountID: "telegram:1",
+		Summary: p.Text, FromMe: true, SendStatus: "pending", TS: first.TS + (48 * time.Hour).Milliseconds()}
+	if _, err := c.Store.InsertItem(store.WithBlastRecipient(ctx, p.RecipientID), late, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.FinishSavedRecipient(ctx, p.RecipientID, nil); err != nil {
+		t.Fatal(err)
+	}
+	locate := func(profileID string, id int64, networks, accounts []string) *store.PersonMultiSendLocation {
+		t.Helper()
+		var loc *store.PersonMultiSendLocation
+		if err := json.Unmarshal(call(t, c, "person.multi_send_locate", personMultiSendParams{
+			PersonID: person, ProfileID: profileID, SourceItemID: id, Networks: networks, AccountIDs: accounts,
+		}), &loc); err != nil {
+			t.Fatal(err)
+		}
+		return loc
+	}
+	if loc := locate(p.ProfileID, late.ID, []string{"telegram"}, []string{"telegram:1"}); loc == nil ||
+		loc.ID != first.ID || loc.TS != first.TS || loc.CursorID != -first.ID {
+		t.Fatalf("late retry did not locate the original parent: %+v", loc)
+	}
+	if locate(profile.ID, late.ID, nil, nil) != nil || locate(p.ProfileID, late.ID, []string{"whatsapp"}, nil) != nil ||
+		locate(p.ProfileID, late.ID, nil, []string{"whatsapp:1"}) != nil {
+		t.Fatal("locate exposed a hidden or filtered source")
+	}
+	redaction := &store.Item{Kind: "message", NativeID: "$redact-retry", ConversationID: tg, AccountID: "telegram:1",
+		EventType: "m.room.redaction", RelationType: "redaction", RelatesTo: late.NativeID, TS: late.TS + 1}
+	if _, err := c.Store.InsertItem(ctx, redaction, false); err != nil {
+		t.Fatal(err)
+	}
+	if locate(p.ProfileID, late.ID, nil, nil) != nil {
+		t.Fatal("locate returned a redacted source")
+	}
 	other := broadcastPerson(t, c, "Other Fixture", "fixture-other", false)
 	if err := c.Store.SetConversationThreadPerson(ctx, tg, other); err != nil {
 		t.Fatal(err)
 	}
-	for personID, itemID := range map[int64]int64{person: sourceIDs[0], other: sourceIDs[1]} {
+	if locate(p.ProfileID, sourceIDs[0], nil, nil) != nil {
+		t.Fatal("locate returned a parent after the routes split")
+	}
+	for personID, itemID := range map[int64]int64{person: sourceIDs[0], other: late.ID} {
 		rows := timeline(personID, p.ProfileID, store.TimelineQuery{Limit: 1})
 		if len(rows) != 1 || rows[0].MultiSend != nil || rows[0].Item == nil || rows[0].Item.ID != itemID {
 			t.Fatalf("split did not restore the source route: %+v", rows)

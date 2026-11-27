@@ -233,6 +233,7 @@ type Core struct {
 	broadcastWake chan struct{}
 	blastReviews  blastReviews
 
+	calendarNoticeReviews  calendarNoticeReviews
 	personMultiSendReviews personMultiSendReviews
 }
 

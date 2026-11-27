@@ -13,9 +13,10 @@ type TimelineQuery struct {
 	BeforeTS int64 `json:"before_ts,omitempty"`
 	BeforeID int64 `json:"before_id,omitempty"`
 	// AfterTS, when set, starts the page at this time instead: the oldest items at or after it.
-	AfterTS int64 `json:"after_ts,omitempty"`
-	AfterID int64 `json:"after_id,omitempty"`
-	Limit   int   `json:"limit,omitempty"`
+	AfterTS    int64 `json:"after_ts,omitempty"`
+	AfterID    int64 `json:"after_id,omitempty"`
+	AfterIDSet bool  `json:"-"`
+	Limit      int   `json:"limit,omitempty"`
 	// Networks and AccountIDs keep only items of those networks or accounts.
 	Networks   []string `json:"networks,omitempty"`
 	AccountIDs []string `json:"account_ids,omitempty"`

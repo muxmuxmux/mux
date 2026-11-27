@@ -140,6 +140,9 @@ func (c *Core) validateBlastLane(ctx context.Context, lane *store.BroadcastRecip
 	if lane.PersonMultiSend {
 		return c.validateQueuedPersonMultiSend(ctx, lane)
 	}
+	if lane.CalendarNotice {
+		return c.validateQueuedCalendarNotice(lane)
+	}
 	thread, err := c.Store.BlastMemberThread(ctx, lane.ThreadKey)
 	if err != nil {
 		return err

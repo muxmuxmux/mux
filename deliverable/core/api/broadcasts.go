@@ -464,6 +464,14 @@ func (c *Core) handleBroadcasts(method string, params json.RawMessage) (result a
 		if err != nil {
 			return nil, ok, err
 		}
+		notice, err := c.Store.CalendarNoticeByDispatch(c.ctx, p.BroadcastID)
+		if err != nil {
+			return nil, ok, err
+		}
+		if notice != nil {
+			return nil, ok, errors.New("no such broadcast")
+		}
+
 		multi, err := c.Store.PersonMultiSendByID(c.ctx, p.BroadcastID)
 		if err != nil {
 			return nil, ok, err

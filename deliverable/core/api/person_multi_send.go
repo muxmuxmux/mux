@@ -19,13 +19,16 @@ import (
 )
 
 type personMultiSendParams struct {
-	PersonID        int64   `json:"person_id"`
-	ProfileID       string  `json:"profile_id"`
-	Text            string  `json:"text"`
-	ConversationIDs []int64 `json:"conversation_ids"`
-	ReviewID        string  `json:"review_id"`
-	ID              int64   `json:"id"`
-	RecipientID     int64   `json:"recipient_id"`
+	PersonID        int64    `json:"person_id"`
+	ProfileID       string   `json:"profile_id"`
+	Text            string   `json:"text"`
+	ConversationIDs []int64  `json:"conversation_ids"`
+	ReviewID        string   `json:"review_id"`
+	ID              int64    `json:"id"`
+	RecipientID     int64    `json:"recipient_id"`
+	SourceItemID    int64    `json:"source_item_id"`
+	Networks        []string `json:"networks"`
+	AccountIDs      []string `json:"account_ids"`
 }
 
 type personMultiSendReview struct {
@@ -57,6 +60,9 @@ func (c *Core) handlePersonMultiSend(method string, params json.RawMessage) (any
 		return nil, errPersonMultiSendUnavailable
 	}
 	switch method {
+	case "person.multi_send_locate":
+		return c.Store.LocatePersonMultiSend(c.ctx, p.PersonID, p.ProfileID, p.SourceItemID,
+			store.TimelineQuery{Networks: p.Networks, AccountIDs: p.AccountIDs})
 	case "person.multi_send_confirm":
 		return c.confirmPersonMultiSend(p)
 	case "person.multi_send_retry":
