@@ -44,7 +44,7 @@ internal data class CalendarRosterRoom(
 @Serializable
 internal data class CalendarRosterMember(
     val key: String, val name: String = "", val emails: List<String> = emptyList(),
-    val personId: Long = 0L, val reason: String = "",
+    val personId: Long = 0L, val reason: String = "", val routes: List<CalendarRosterRoom> = emptyList(),
 )
 
 @Serializable
@@ -70,7 +70,10 @@ internal data class CalendarGroupSeat(
     val member: CalendarRosterMember,
     val email: String = "",
     val included: Boolean = true,
-)
+    val directConversationId: Long = 0L,
+) {
+    val directRoute get() = member.routes.firstOrNull { it.id > 0 && it.id == directConversationId }
+}
 
 @Serializable
 internal data class CalendarGroupAudience(
@@ -78,33 +81,35 @@ internal data class CalendarGroupAudience(
     val seats: List<CalendarGroupSeat>,
     val unavailable: Int = 0,
     val incomplete: Boolean = false,
+    val groupId: Long = 0L,
 )
 
-internal fun CalendarLocalRoster.toAudience(organizer: String): CalendarGroupAudience? {
+internal fun CalendarLocalRoster.toAudience(organizer: String, groupId: Long = 0L, allowEmail: Boolean = true): CalendarGroupAudience? {
     val source = room ?: return null
     val contacts = members.distinctBy { it.key }.filter { it.personId > 0 }
     val seats = contacts.map { member ->
         val emails = member.emails.mapNotNull(::calendarGuestEmail).distinctBy { it.lowercase() }
-        CalendarGroupSeat(member.copy(emails = emails), email = emails.singleOrNull().orEmpty(),
+        CalendarGroupSeat(member.copy(emails = emails), email = emails.singleOrNull().orEmpty().takeIf { allowEmail }.orEmpty(),
             included = emails.singleOrNull()?.equals(organizer, ignoreCase = true) != true)
     }
     val unavailable = (unresolvedCount - contacts.count { it.reason.isNotBlank() }).coerceAtLeast(0)
-    return CalendarGroupAudience(source, seats, unavailable, incomplete)
+    return CalendarGroupAudience(source, seats, unavailable, incomplete, groupId)
 }
 
 internal fun calendarGuestListWithGroups(guests: List<CalendarGuest>, groups: List<CalendarGroupAudience>): List<CalendarGuest> =
     (guests + groups.flatMap { group ->
-        group.seats.filter { it.included }.mapNotNull { seat ->
+        group.seats.filter { it.included && it.directConversationId == 0L }.mapNotNull { seat ->
             calendarGuestEmail(seat.email)?.let { CalendarGuest(it, seat.member.name) }
         }
     }).distinctBy { it.email.lowercase() }
 
-internal fun CalendarGroupSeat.needsAddress(organizer: String): Boolean =
-    included && (calendarGuestEmail(email) == null || email.equals(organizer, ignoreCase = true))
+internal fun CalendarGroupSeat.needsDestination(organizer: String): Boolean =
+    included && if (directConversationId > 0) directRoute == null
+    else calendarGuestEmail(email) == null || email.equals(organizer, ignoreCase = true)
 
 @Composable
 internal fun CalendarGroupPicker(
-    api: Api, profileId: String, organizer: String, existing: Set<Long>,
+    api: Api, profileId: String, organizer: String, existing: Set<Long>, allowEmail: Boolean,
     onAdd: (CalendarGroupAudience) -> Unit, onDismiss: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -134,7 +139,8 @@ internal fun CalendarGroupPicker(
         }
     }
     val selected = group
-    val audience = roster?.toAudience(organizer)
+    val groupId = selected?.let { it.groupId.takeIf { id -> id > 0 } ?: it.conversationId } ?: 0L
+    val audience = roster?.toAudience(organizer, groupId, allowEmail)
     val failed = if (selected == null) groupsFailed else rosterFailed
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -192,17 +198,23 @@ internal fun CalendarGroupPicker(
 
 @Composable
 internal fun CalendarGroupMembers(
-    audience: CalendarGroupAudience, organizer: String,
+    audience: CalendarGroupAudience, organizer: String, allowEmail: Boolean, allowDirect: Boolean,
     onChange: (CalendarGroupAudience) -> Unit, onDismiss: () -> Unit,
 ) {
     var chooseAddress by remember { mutableStateOf<String?>(null) }
+    val accounts = LocalAccounts.current
     val chosen = audience.seats.firstOrNull { it.member.key == chooseAddress }
     fun replace(next: CalendarGroupSeat) = onChange(audience.copy(seats = audience.seats.map {
         if (it.member.key == next.member.key) next else it
     }))
     fun applyAddress(email: String) {
         val seat = chosen ?: return
-        replace(seat.copy(email = email, included = true))
+        replace(seat.copy(email = email, included = true, directConversationId = 0))
+        chooseAddress = null
+    }
+    fun applyDirect(conversationId: Long) {
+        val seat = chosen ?: return
+        replace(seat.copy(email = "", included = true, directConversationId = conversationId))
         chooseAddress = null
     }
     AlertDialog(
@@ -218,12 +230,18 @@ internal fun CalendarGroupMembers(
                                 modifier = Modifier.semantics { contentDescription = "Include ${seat.member.name.ifBlank { "group member" }}" })
                             Column(Modifier.weight(1f).padding(vertical = 7.dp)) {
                                 Text(seat.member.name.ifBlank { "Group member" })
-                                Text(if (seat.needsAddress(organizer)) "Choose an email"
-                                    else if (!seat.included) "Left out" else seat.email,
+                                val route = seat.directRoute
+                                val destination = when {
+                                    !seat.included -> "Left out"
+                                    seat.needsDestination(organizer) -> "Choose a destination"
+                                    route != null -> "Direct notice · ${networkWithAccount(accounts, route.network, route.accountId)}"
+                                    else -> seat.email
+                                }
+                                Text(destination,
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             TextButton(onClick = { chooseAddress = seat.member.key }) {
-                                Text(if (seat.email.isBlank()) "Choose" else "Change")
+                                Text(if (seat.email.isBlank() && seat.directRoute == null) "Choose" else "Change")
                             }
                         }
                     }
@@ -232,7 +250,8 @@ internal fun CalendarGroupMembers(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
     )
-    if (chosen != null) CalendarGroupAddress(chosen, organizer, onChoose = ::applyAddress, onDismiss = { chooseAddress = null })
+    if (chosen != null) CalendarGroupDestination(chosen, organizer, allowEmail, allowDirect,
+        onEmail = ::applyAddress, onDirect = ::applyDirect, onDismiss = { chooseAddress = null })
 }
 
 @Composable
@@ -249,26 +268,44 @@ private fun CalendarRosterAvailability(audience: CalendarGroupAudience) {
 }
 
 @Composable
-private fun CalendarGroupAddress(
-    member: CalendarGroupSeat, organizer: String, onChoose: (String) -> Unit, onDismiss: () -> Unit,
+private fun CalendarGroupDestination(
+    member: CalendarGroupSeat, organizer: String, allowEmail: Boolean, allowDirect: Boolean,
+    onEmail: (String) -> Unit, onDirect: (Long) -> Unit, onDismiss: () -> Unit,
 ) {
     var typed by rememberSaveable(member.member.key) { mutableStateOf("") }
+    val accounts = LocalAccounts.current
     val address = calendarGuestEmail(typed)?.takeUnless { it.equals(organizer, ignoreCase = true) }
+    val routes = if (allowDirect) member.member.routes else emptyList()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(member.member.name.ifBlank { "Choose an email" }) },
         text = {
-            Column {
-                for (option in member.member.emails) {
-                    TextButton(enabled = !option.equals(organizer, ignoreCase = true), onClick = { onChoose(option) }) {
-                        Text(option)
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 350.dp)) {
+                if (allowEmail) {
+                    item { Text("Calendar invitation by email", style = MaterialTheme.typography.labelMedium) }
+                    items(member.member.emails) { option ->
+                        TextButton(enabled = !option.equals(organizer, ignoreCase = true), onClick = { onEmail(option) }) { Text(option) }
+                    }
+                    item {
+                        OutlinedTextField(typed, { typed = it }, label = { Text("Email address") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth())
                     }
                 }
-                OutlinedTextField(typed, { typed = it }, label = { Text("Email address") }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth())
+                if (routes.isNotEmpty()) {
+                    item { Text("Direct notice", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 10.dp)) }
+                    items(routes, key = { it.id }) { route ->
+                        val network = networkWithAccount(accounts, route.network, route.accountId)
+                        TextButton(onClick = { onDirect(route.id) }) { Text("$network · ${route.title}") }
+                    }
+                } else if (!allowEmail) {
+                    item { Text("No eligible destination for this member. Leave them out to continue.") }
+                }
             }
         },
-        confirmButton = { TextButton(enabled = address != null, onClick = { address?.let(onChoose) }) { Text("Use email") } },
+        confirmButton = {
+            if (allowEmail) TextButton(enabled = address != null, onClick = { address?.let(onEmail) }) { Text("Use email") }
+            else TextButton(onClick = onDismiss) { Text("Done") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

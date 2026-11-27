@@ -24,8 +24,8 @@ class CalendarGroupGuestTest {
         assertEquals(2, audience.unavailable)
         assertEquals(4, audience.seats.size)
         assertEquals("Alice@example.com", audience.seats[0].email)
-        assertTrue(audience.seats[1].needsAddress(organizer))
-        assertTrue(audience.seats[2].needsAddress(organizer))
+        assertTrue(audience.seats[1].needsDestination(organizer))
+        assertTrue(audience.seats[2].needsDestination(organizer))
         assertFalse(audience.seats[3].included)
     }
 
@@ -40,7 +40,7 @@ class CalendarGroupGuestTest {
         val reused = audience.copy(room = room.copy(conversationId = 21), seats = listOf(audience.seats[0]))
         assertEquals(listOf(typed, CalendarGuest("bob.work@example.com", "Bob")),
             calendarGuestListWithGroups(listOf(typed), listOf(next, reused)))
-        assertFalse(next.seats.any { it.needsAddress(organizer) })
+        assertFalse(next.seats.any { it.needsDestination(organizer) })
     }
 
     @Test
@@ -61,6 +61,6 @@ class CalendarGroupGuestTest {
         val audience = roster.toAudience(organizer)!!
         assertEquals("example-account", audience.room.accountId)
         assertEquals(1, audience.unavailable)
-        assertTrue(audience.seats.single().needsAddress(organizer))
+        assertTrue(audience.seats.single().needsDestination(organizer))
     }
 }

@@ -83,7 +83,7 @@ data class CalendarOccurrenceDetails(
 @Serializable
 data class CalendarGuest(val email: String, val name: String = "")
 
-data class CalendarGuestAccess(val allowed: Boolean, val owner: String = "")
+data class CalendarGuestAccess(val allowed: Boolean, val owner: String = "", val directNotices: Boolean = false)
 
 enum class CalendarEditScope(val label: String) {
     Single("This event"),
@@ -117,7 +117,7 @@ data class CalendarEditRequest(
     val endChanged: Boolean,
 )
 
-class CalendarWriteProblem(message: String) : IllegalStateException(message)
+class CalendarWriteProblem(message: String, val outcomeUnknown: Boolean = false) : IllegalStateException(message)
 
 data class CalendarNoticeSaveRequest(val profileId: String, val operationId: String)
 

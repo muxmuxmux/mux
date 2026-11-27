@@ -37,7 +37,8 @@ import java.security.MessageDigest
 internal object CalendarProviderWrites {
     fun guestAccess(context: Context, calendar: WorkspaceCalendar): CalendarGuestAccess {
         val access = calendarAccess(context, calendar.id.toLong(), calendar.accountName, calendar.accountType)
-        return CalendarGuestAccess(access?.guestType != null, access?.owner.orEmpty())
+        return CalendarGuestAccess(access?.guestType != null, access?.owner.orEmpty(),
+            directNotices = access?.ownsCalendar == true && access.canonicalId == calendar.accountId)
     }
 
     fun save(context: Context, draft: CalendarDraft): CalendarSaveResult {
@@ -58,7 +59,7 @@ internal object CalendarProviderWrites {
         } catch (e: SecurityException) {
             throw CalendarWriteProblem("Calendar editing permission is no longer available.")
         } catch (e: RemoteException) {
-            throw CalendarWriteProblem("The calendar did not confirm the save. Check the calendar before trying again.")
+            throw CalendarWriteProblem("The calendar did not confirm the save. Check the calendar before trying again.", outcomeUnknown = true)
         }
     }
 
@@ -112,7 +113,7 @@ internal object CalendarProviderWrites {
         val committed = cr.applyBatch(CalendarContract.AUTHORITY, operations).getOrNull(inserted.index)?.uri
         val eventId = committed?.takeIf { it.authority == CalendarContract.AUTHORITY }
             ?.lastPathSegment?.toLongOrNull()?.takeIf { it > 0 }
-            ?: throw CalendarWriteProblem("The calendar did not confirm the save. Check the calendar before trying again.")
+            ?: throw CalendarWriteProblem("The calendar did not confirm the save. Check the calendar before trying again.", outcomeUnknown = true)
         val proof = if (marker == null) null else {
             // The event is already committed here. A failed read leaves review unavailable.
             runCatching { noticeProof(context, id, eventId, draft, marker, start, end, timeZone) }.getOrNull()
@@ -276,7 +277,7 @@ internal object CalendarProviderWrites {
             is EventTarget.Existing -> target.id
             is EventTarget.Inserted -> results.getOrNull(target.index)?.uri?.takeIf { it.authority == CalendarContract.AUTHORITY }
                 ?.lastPathSegment?.toLongOrNull()?.takeIf { it > 0 }
-                ?: throw CalendarWriteProblem("The calendar did not confirm the save. Check the calendar before trying again.")
+                ?: throw CalendarWriteProblem("The calendar did not confirm the save. Check the calendar before trying again.", outcomeUnknown = true)
         }
     }
 
