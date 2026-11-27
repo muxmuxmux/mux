@@ -2471,6 +2471,34 @@ sources share SQLite pages. Source rows can show the number of stored Graph obse
 available, separate from source data that lives in the main database. Forgetting a source asks
 for confirmation and may leave SQLite file lengths unchanged.
 
+#### Portable backups
+
+**Export Google Photos backup** in Storage writes an encrypted document to a location the user
+chooses in Android's document picker. Save the generated recovery code somewhere separate. The
+app closes and reopens the document to verify it before reporting success.
+
+**Restore Google Photos backup** is available from the first-launch screen before opening the
+app's local store. The document contains the Google Photos index, completed import metadata,
+linked people and saved face crops, and selected preferences. Its authenticated manifest shows
+this scope, file count and size after offline verification. Chat history, mail, other attachments,
+sessions, credentials and queues require fresh setup or remain on the old phone. Original
+archives and shared gallery files remain with their original provider. Grant photo access on the
+new phone to match its local photos to the restored index.
+
+The app verifies the entire encrypted document, manifest, disk space and database before asking
+for confirmation. Backups from SQLite schema 38 onward are checked against the matching historical schema and
+migrated offline to the current schema. Backups from a newer app version require an update. After confirmation it
+activates the staged store before starting Core. Restore is unavailable when the destination
+already has a store. Cancelling before confirmation leaves the destination untouched.
+
+After manual backup and restore are supported, the user can optionally schedule encrypted backups
+to a supported folder picked through Android's document picker. This requires a persisted write
+grant and provider support for creating, reopening and verifying documents. A Drive folder is
+eligible if its document provider supports those operations. The user chooses how many recent
+verified backups to keep. Pruning is restricted to this schedule's tracked backups and runs
+after a new document has been reopened and verified. The newest recoverable backup is retained.
+If the provider loses access, report the failure and offer manual export.
+
 ### Rows and search
 
 Every page uses the same kinds of row:

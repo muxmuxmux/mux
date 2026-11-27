@@ -1,4 +1,4 @@
-// JNI glue between io.most.app.MostNative and the four C functions libmost exports (core-api.md).
+// JNI glue between io.most.app.MostNative and the C functions libmost exports (core-api.md).
 // Strings cross as UTF-8 byte arrays: JNI's NewStringUTF expects modified UTF-8 and would mangle emoji.
 #include <jni.h>
 #include <stdlib.h>
@@ -79,6 +79,19 @@ Java_io_most_app_MostNative_nativeCall(JNIEnv *env, jclass cls, jbyteArray reque
     char *req = copy_bytes(env, request);
     if (req == NULL) return NULL;
     char *res = most_call(req);
+    free(req);
+    jbyteArray out = to_bytes(env, res);
+    free(res);
+    return out;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_io_most_app_MostNative_nativeBackup(JNIEnv *env, jclass cls, jbyteArray request) {
+    (void) cls;
+    char *req = copy_bytes(env, request);
+    if (req == NULL) return NULL;
+    char *res = most_backup_call(req);
+    memset(req, 0, (size_t) (*env)->GetArrayLength(env, request));
     free(req);
     jbyteArray out = to_bytes(env, res);
     free(res);

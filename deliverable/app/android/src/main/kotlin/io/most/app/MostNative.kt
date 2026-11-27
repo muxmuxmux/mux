@@ -17,6 +17,9 @@ object MostNative {
     external fun nativeCall(request: ByteArray): ByteArray
 
     @JvmStatic
+    external fun nativeBackup(request: ByteArray): ByteArray
+
+    @JvmStatic
     external fun nativeShutdown()
 
     /** Called by the core from its own threads; must return quickly. */

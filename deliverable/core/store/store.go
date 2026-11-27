@@ -63,6 +63,31 @@ func (s *Store) Reader(db *sql.DB) *Store {
 
 // Upgrade creates or migrates the most_* tables.
 func (s *Store) Upgrade(ctx context.Context) error {
+	return s.upgradeTo(ctx, CurrentSchemaVersion())
+}
+
+// CurrentSchemaVersion returns the last registered store migration.
+func CurrentSchemaVersion() int { return len(upgrades) }
+
+// SchemaTemplate returns an empty in-memory store created using the migration
+// history up to version. The caller closes it. This never opens an input store.
+func SchemaTemplate(ctx context.Context, version int) (*sql.DB, error) {
+	if version < 1 || version > CurrentSchemaVersion() {
+		return nil, errors.New("unsupported store schema")
+	}
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if err := New(db).upgradeTo(ctx, version); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func (s *Store) upgradeTo(ctx context.Context, target int) error {
 	if _, err := s.DB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS most_version (version INTEGER NOT NULL)`); err != nil {
 		return fmt.Errorf("create version table: %w", err)
 	}
@@ -92,7 +117,7 @@ func (s *Store) Upgrade(ctx context.Context) error {
 		fts, idFTS = ftsFive, idFTSFive
 	}
 	fill := strings.NewReplacer("{{FTS}}", fts, "{{IDFTS}}", idFTS)
-	for v := version; v < len(upgrades); v++ {
+	for v := version; v < target; v++ {
 		tx, err := s.DB.BeginTx(ctx, nil)
 		if err != nil {
 			return err

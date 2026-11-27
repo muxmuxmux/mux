@@ -1,12 +1,13 @@
 // Command libmost builds the core as a C shared library (libmost.so / libmost.dylib).
 //
-// It exports exactly the four functions of core-api.md:
+// It exports the functions of core-api.md:
 //
 //	char *most_init(const char *config_json);       // returns {"ok":…} JSON; caller frees with free()
 //	char *most_call(const char *request_json);      // returns response JSON; caller frees with free()
 //	void  most_set_event_callback(most_event_cb fn); // fn(json) is called from core threads; json is
 //	                                                 // only valid during the call
 //	void  most_shutdown(void);
+//	char *most_backup_call(const char *request_json); // portable backup; caller frees with free()
 package main
 
 /*
@@ -60,6 +61,7 @@ func most_init(configJSON *C.char) *C.char {
 	}
 	c.SetEventHandler(dispatch)
 	core = c
+	coreDataDir = cfg.DataDir
 	return result(api.Response{OK: true, Result: api.Version})
 }
 
@@ -95,6 +97,8 @@ func most_set_event_callback(fn C.most_event_cb) {
 
 //export most_shutdown
 func most_shutdown() {
+	backupMu.Lock()
+	defer backupMu.Unlock()
 	mu.Lock()
 	c := core
 	core = nil

@@ -30,11 +30,16 @@ object AndroidCore : CoreClient {
     private val _events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 512, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     override val events: SharedFlow<JsonObject> = _events
 
+    fun hasStore(context: Context): Boolean = context.filesDir.resolve("most").exists()
+
     /** Starts the core once per process. Safe to call from any component. */
-    fun ensureStarted(context: Context) {
+    fun ensureStarted(context: Context) = ensureStarted(context, allowFresh = false)
+
+    fun ensureStarted(context: Context, allowFresh: Boolean) {
         if (started) return
         synchronized(lock) {
             if (started) return
+            check(allowFresh || hasStore(context)) { "Complete setup before opening the store" }
             MostNative.eventSink = { bytes ->
                 try {
                     _events.tryEmit(MostJson.parseToJsonElement(bytes.decodeToString()).jsonObject)

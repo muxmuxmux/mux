@@ -5,12 +5,16 @@ on Android and macOS.
 
 ## C ABI
 
-The core library exports exactly four functions:
+The core library exports these functions:
 
 - `most_init(config_json)` starts the core with its configuration.
 - `most_call(request_json) → response_json` performs one request and returns its response.
 - `most_set_event_callback(fn)` registers the function that receives events from the core.
 - `most_shutdown()` stops the core and closes every connection.
+- `most_backup_call(request_json)` serves the Android host's portable backup flow. The host
+  supplies a document descriptor for writing, reopening for verification, or staging an import.
+  Staging and activation run before Core starts, and activation requires a destination with no
+  existing store.
 
 Android binds these functions through JNI. Compose Desktop on macOS binds them through JNA.
 
