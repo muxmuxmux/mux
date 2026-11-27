@@ -34,7 +34,9 @@ acknowledgement and is never retried automatically.
   and sending mail accounts can address a new message to a reviewed email address. A selected
   existing group gets one message in one exact group chat. Saving the audience and previewing
   messages leave provider chats untouched. Only the confirmed queue starts a new chat or message.
-  Each member can keep a preferred route.
+  Each member can keep a preferred route. Adding a typed phone number creates a local,
+  profile-scoped recipient reference. It does not create a provider conversation or modify the
+  device address book.
   The same concrete destination appears once in Preview. The review can warn when a person is
   also in a selected group. A missing or ineligible route is named so the user can fix it.
 - **Preview** opens a popup showing every destination, route, resolved text and relevant warning.
