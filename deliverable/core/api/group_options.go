@@ -215,7 +215,7 @@ func (c *Core) groupOptions(p groupSelection) (*groupCreationOptions, error) {
 			}
 			row := groupCandidate(opts, caps, account, canCreate, groupIdentityValidator(c.ctx, h, login))
 			if row.Available && caps.Network == "gmessages" {
-				phones, missing, err := c.groupPhoneParticipants(opts.Members, p.ProfileID, account)
+				phones, missing, err := c.groupPhoneParticipants(opts.Members, p.ProfileID)
 				if err != nil {
 					return nil, err
 				}
@@ -291,20 +291,24 @@ func groupCandidate(s *groupCreationOptions, caps *NetworkChatCaps, account stri
 	return out
 }
 
-func (c *Core) groupPhoneParticipants(members []*people.PersonSummary, profileID, accountID string) ([]string, int, error) {
+func (c *Core) groupPhoneParticipants(members []*people.PersonSummary, profileID string) ([]string, int, error) {
 	phones := make([]string, 0, len(members))
 	seen := make(map[string]bool, len(members))
+	accounts, all, err := c.Store.ProfileAccounts(c.ctx, profileID)
+	if err != nil {
+		return nil, 0, err
+	}
 	for _, member := range members {
-		routes, err := c.pickerAddressRoutes(profileID, member.ID)
+		addresses, err := c.directPersonAddresses(c.ctx, &people.PersonDetail{PersonSummary: member}, profileID, accounts, all)
 		if err != nil {
 			return nil, 0, err
 		}
 		var number string
 		ambiguous := false
-		for _, route := range routes {
-			if route.Network == "gmessages" && route.Kind == directPhone && route.AccountID == accountID {
-				ambiguous = ambiguous || number != "" && number != route.Address
-				number = route.Address
+		for _, address := range addresses {
+			if address.kind == directPhone {
+				ambiguous = ambiguous || number != "" && number != address.value
+				number = address.value
 			}
 		}
 		if !ambiguous && number != "" && !seen[number] {

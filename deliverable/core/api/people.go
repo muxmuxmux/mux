@@ -672,6 +672,14 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 				for _, ps := range res {
 					if persons[ps.ID] || p.NewChat && visibleDirectPerson(ps, persons, accounts) {
 						kept = append(kept, ps)
+					} else if p.NewChat {
+						phones, err := c.chatPhoneRecipients(ctx, p.ProfileID, ps)
+						if err != nil {
+							return nil, ok, err
+						}
+						if len(phones) != 0 {
+							kept = append(kept, ps)
+						}
 					}
 				}
 				res = kept

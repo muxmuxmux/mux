@@ -148,7 +148,7 @@ func (c *Core) blastRouteOptions(tid string, chosen blastChoice, profileID, thre
 		return row, nil, nil
 	}
 	if row.PersonID != nil {
-		routes, err := c.pickerAddressRoutes(profileID, *row.PersonID)
+		routes, err := c.directAddressRoutes(profileID, *row.PersonID, "", "")
 		if err != nil {
 			return nil, nil, err
 		}
@@ -193,8 +193,8 @@ func (c *Core) blastRouteOptions(tid string, chosen blastChoice, profileID, thre
 	row.Eligible = selectedLane != nil
 	if row.Eligible {
 		row.Reason, row.Name, row.Avatar = "", name, avatar
-	} else if row.Reason == "" {
-		row.Reason = "No verified Blast route"
+	} else if row.Reason == "" || row.Reason == "No existing chat; a broadcast never starts a new one" {
+		row.Reason = "No verified chat or sending account for this recipient"
 	}
 	if !row.Eligible && (chosen.missing || chosen.route != "") {
 		row.Reason = "The selected route is unavailable. Choose another route."

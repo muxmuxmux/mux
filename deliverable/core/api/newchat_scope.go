@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"most/core/people"
 	"most/core/store"
@@ -51,23 +52,11 @@ func (c *Core) addChatPhoneRecipient(profileID, raw string) (*people.PersonSumma
 	return people[personID], err
 }
 
-func (c *Core) pickerAddressRoutes(profileID string, personID int64) ([]DirectAddressRoute, error) {
-	routes, err := c.directAddressRoutes(profileID, personID, "", "")
-	if err != nil {
-		return nil, err
+func (c *Core) chatPhoneRecipients(ctx context.Context, profileID string, person *people.PersonSummary) ([]string, error) {
+	if !slices.ContainsFunc(person.Identities, func(identity *people.IdentityInfo) bool { return identity.Network == "localaddress" }) {
+		return nil, nil
 	}
-	phones, err := c.Store.ChatPhoneRecipients(c.ctx, canonicalNewChatProfile(profileID), personID)
-	if err != nil {
-		return nil, err
-	}
-	for _, phone := range phones {
-		explicit, err := c.directAddressRoutes(profileID, 0, phone, "")
-		if err != nil {
-			return nil, err
-		}
-		routes = append(routes, explicit...)
-	}
-	return routes, nil
+	return c.Store.ChatPhoneRecipients(ctx, canonicalNewChatProfile(profileID), person.ID)
 }
 
 func (c *Core) pickerPersonVisible(ctx context.Context, profileID string, scope newChatScope, personID int64) (bool, error) {

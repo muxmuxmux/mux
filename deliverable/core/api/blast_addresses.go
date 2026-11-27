@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 
 	"most/core/localmx"
@@ -87,15 +86,6 @@ func (c *Core) validateBlastAddress(ctx context.Context, lane *store.BroadcastRe
 			return route, nil
 		}
 	}
-	if route.Kind == directPhone {
-		phones, err := c.Store.ChatPhoneRecipients(ctx, canonicalNewChatProfile(lane.ProfileID), memberID)
-		if err != nil {
-			return route, err
-		}
-		if slices.Contains(phones, route.Address) {
-			return route, nil
-		}
-	}
 	return route, bad
 }
 
@@ -155,6 +145,9 @@ func (s *broadcastSender) sendBlastAddress(ctx context.Context, lane *store.Broa
 		conv.Kind != "dm" || conv.Request || (lane.ConversationID != 0 && conv.ID != lane.ConversationID) ||
 		(conv.ThreadPersonID != nil && (lane.PersonID == nil || *conv.ThreadPersonID != *lane.PersonID)) {
 		return errors.New("the network did not return the reviewed direct chat")
+	}
+	if err := c.validateBlastLane(ctx, lane); err != nil {
+		return err
 	}
 	return s.sendBlastChat(ctx, conv, lane.Text)
 }
