@@ -156,6 +156,13 @@ It also offers the actions the hub, person view and merge screens need:
   canonical person and avatar, with the network identity picture as a fallback.
 - reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with
   whether it can be used and why not, and each identity's provenance
+  A phone or email address is a destination. A separate account capability determines how it
+  can be reached. Known addresses come from saved contact identities in scope. Route enumeration
+  makes no provider request. `chat.direct_open` takes one person, group, local conversation, or
+  typed phone and the active `profile_id`, then returns the existing merged person or group,
+  an eligible direct conversation, or an Android SMS composer URI. An explicit Open may prepare
+  a provider DM and never sends a message. `chat.start_address` rechecks the person, exact
+  destination, account and profile before opening an address-backed in-app chat.
 - conversation creation: `chat.group_options` takes `person_ids` and `group_ids` and returns the
   deduplicated people, the unresolved roster count and one creation candidate per available
   account, alongside unavailable options and their reasons. Existing groups contribute locally
