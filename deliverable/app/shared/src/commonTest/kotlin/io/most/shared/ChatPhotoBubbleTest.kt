@@ -5,6 +5,7 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ChatPhotoBubbleTest {
@@ -20,20 +21,23 @@ class ChatPhotoBubbleTest {
     @Test
     fun bareIncomingPhotoNeedsNoFooter() {
         val incoming = photo(1)
-        assertFalse(photoBubbleHasFooter(incoming, incoming.caption()))
+        assertFalse(messageBubbleHasBody(true, incoming.caption(), false, false))
+        assertNull(messageStatus(incoming, ""))
         val whitespace = photo(2, "   ")
-        assertFalse(photoBubbleHasFooter(whitespace, whitespace.caption()))
+        assertFalse(messageBubbleHasBody(true, whitespace.caption(), false, false))
     }
 
     @Test
-    fun photoKeepsCaptionsEditsAndDeliveryInformation() {
+    fun photoKeepsCaptionInBodyAndMovesEditsAndDeliveryOutside() {
         val captioned = photo(1, "Saturday walk")
-        assertTrue(photoBubbleHasFooter(captioned, captioned.caption()))
+        assertTrue(messageBubbleHasBody(true, captioned.caption(), false, false))
         val edited = photo(2).copy(edited = true)
-        assertTrue(photoBubbleHasFooter(edited, edited.caption()))
+        assertTrue(messageStatus(edited, "")?.edited == true)
+        assertFalse(messageBubbleHasBody(true, edited.caption(), false, false))
         for (status in listOf("pending", "sent", "delivered", "read", "failed")) {
             val outgoing = photo(3).copy(fromMe = true, sendStatus = status)
-            assertTrue(photoBubbleHasFooter(outgoing, outgoing.caption()), status)
+            assertTrue(messageStatus(outgoing, "")?.delivery != null, status)
+            assertFalse(messageBubbleHasBody(true, outgoing.caption(), false, false), status)
         }
     }
 
@@ -43,7 +47,7 @@ class ChatPhotoBubbleTest {
         val last = photo(2, "Saturday walk")
         val album = Album(listOf(first, last))
         assertEquals(last.id, album.captionItem.id)
-        assertTrue(photoBubbleHasFooter(first, album.caption))
-        assertFalse(photoBubbleHasFooter(first, Album(listOf(first, photo(3))).caption))
+        assertTrue(messageBubbleHasBody(true, album.caption, false, false))
+        assertFalse(messageBubbleHasBody(true, Album(listOf(first, photo(3))).caption, false, false))
     }
 }

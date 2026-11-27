@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-// The inline source icon and swipe-left details (views.md "Message bubbles").
+// The source icon and swipe-left details (views.md "Message bubbles").
 
 /** The list's reveal offset after a horizontal drag by [dx]: from 0 (closed) to -[maxPx] (open). */
 fun revealOffset(current: Float, dx: Float, maxPx: Float): Float = (current + dx).coerceIn(-maxPx, 0f)
@@ -57,11 +57,11 @@ internal fun inlineMessageNetworkLabel(network: String, account: String?): Strin
     listOfNotNull(networkLabel(network), account?.takeIf { it.isNotBlank() }).joinToString(" · ")
 
 @Composable
-internal fun InlineMessageNetwork(network: String, account: String?, onOpen: (() -> Unit)? = null) {
+internal fun MessageSourceIcon(network: String, account: String?, onOpen: (() -> Unit)? = null) {
     if (network.isBlank()) return
     val label = inlineMessageNetworkLabel(network, account)
     val click = if (onOpen != null) Modifier.clickable(onClickLabel = "Open source conversation", onClick = onOpen) else Modifier
-    Box(click.padding(horizontal = 8.dp, vertical = 2.dp)) {
+    Box(click.padding(1.dp)) {
         Box(Modifier.clearAndSetSemantics { contentDescription = label }) {
             NetworkIcon(network, 12)
         }

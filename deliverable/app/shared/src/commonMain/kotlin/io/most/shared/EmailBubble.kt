@@ -145,7 +145,6 @@ fun EmailBubble(
 
     RevealRow(reveal, item.ts, network, account, showNetworkIcon = false) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = if (item.fromMe) Alignment.End else Alignment.Start) {
-            InlineMessageNetwork(network, account, onOpenSource)
             Box {
                 Column(
                     (if (hasHtml) Modifier.fillMaxWidth() else Modifier.sizeIn(maxWidth = 300.dp))
@@ -190,10 +189,9 @@ fun EmailBubble(
                             PlainEmailBody(email.text, email.quoted, item.id)
                         }
                     }
-                    if (email.attachments.isNotEmpty() || email.calendar || item.fromMe || item.edited) {
+                    if (email.attachments.isNotEmpty()) {
                         Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                            if (email.attachments.isNotEmpty()) EmailAttachmentCards(api, item.id)
-                            BubbleMeta(item)
+                            EmailAttachmentCards(api, item.id)
                         }
                     }
                 }
@@ -224,6 +222,7 @@ fun EmailBubble(
                         onClick = { dismiss(); info = true })
                 }
             }
+            MessageStatusBelow(item, network, account, onOpenSource)
         }
     }
 

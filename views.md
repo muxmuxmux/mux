@@ -1677,8 +1677,8 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   a link (see [Open in app](#open-in-app)).
 - A received group message has a sender avatar on the left of its name and bubble. The picture
   follows the sender's contact profile, falling back to their network photo and then initials.
-  The message's source network is badged on the picture. Tapping the picture or name opens the
-  sender's contact profile when available.
+  The source network appears below the bubble. Tapping the picture or name opens the sender's
+  contact profile when available.
 - A Marketplace chat's header shows the listing title, the other party's name and a "Marketplace"
   label.
 - An email thread's header has a menu with the thread actions of [email.md](email.md#actions):
@@ -1706,10 +1706,15 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   bubble's rounded corners. A caption, if any, goes below the media.
 - In a group, each received message's avatar aligns with the name above the bubble. A media
   album uses one avatar and name above the album stack. Sent messages keep their usual layout.
-- Outgoing bubbles show **Sending**, **Retrying**, **Sent**, **Delivered**, **Seen**, **Failed**
-  or **Unconfirmed** according to the recorded send state. A synced outgoing message without
-  a receipt shows **Sent**. Delivery and seen labels require a network receipt. Email shows
-  the sending result. Scheduled messages keep their time and existing actions.
+- A compact row outside and directly below each bubble shows its source icon when available for
+  that timeline, **Edited** when applicable, and outgoing delivery status. The row follows the
+  bubble's alignment and leaves the reaction chips at its edge. An item without any of this
+  information takes up no status space. The network icon keeps its accessible name and source
+  conversation action where available.
+- **Sending**, **Retrying**, **Sent**, **Delivered**, **Seen**, **Failed** and **Unconfirmed** follow
+  the recorded send state. A synced outgoing message without a receipt shows **Sent**.
+  Delivery and seen labels require a network receipt. Email shows the sending result. A scheduled
+  bubble keeps its existing time and actions, with the schedule or sending label below its text.
 - Swiping the message list left slides every bubble over together. The gutter shows each
   message's clock time ("14:05") and the date when it isn't today. It uses the network's
   name if its icon is already visible in the row, or the icon otherwise. It also shows the
@@ -1731,11 +1736,7 @@ exactly like a normal chat app. It opens from a network divider in a person or g
 - A system line from the network, such as a WhatsApp message still waiting to be decrypted or a
   view-once message, shows as a small centred line of muted text without a bubble, sender or
   actions (see [chat-networks.md](chat-networks.md#whatsapp-messages-waiting-for-decryption)).
-- An edited message shows "edited" at the bubble's foot. A message deleted for everyone shows "Message
-  deleted" in italics instead of its text.
-- The user's own messages show their status at the bubble's foot: a clock while sending, one tick when
-  sent, two ticks when delivered, two highlighted ticks when read, and a red "Not sent" with the
-  error when it failed.
+- A message deleted for everyone shows "Message deleted" in italics in the bubble.
 - While someone in the chat is typing, "Nadja is typing…" (or "typing…" in a 1:1) shows under the
   newest message, until they stop or the indicator times out.
 - In a chat whose receipt mode is Incognito or Manual, a banner shows above the composer (unless
@@ -1850,8 +1851,9 @@ view's reply composer.
   video opens it in the system's player. A received GIF shows its first frame until tapped.
 - Tapping a picture, GIF or sticker opens the **media viewer** (below), in the channel view, the
   person view and merged groups, and from an email's image attachment. Long-pressing a chat photo
-  directly opens that message's actions. A photo fills the bubble down to its bottom edge when
-  there is no caption, edit marker or delivery status. A swipe still reveals the message time.
+  directly opens that message's actions. A photo without a caption fills the bubble down to its
+  bottom edge. Edits, delivery status and the source icon sit below the bubble. A swipe reveals
+  the message time.
 - Files show a preview by type, in chat bubbles and as email attachments:
   - **PDF:** the first page as a thumbnail, with the name, the page count and the size. Tapping it
     opens the **PDF viewer**: its pages in a scrolling list, zoomable, with **Share**, **Save** (to
@@ -1884,8 +1886,8 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
   screens), videos with their length, and the sender and time at the top. Tapping one opens the
   media viewer at it, swiping through the album only; videos play there.
 - Long-press the stack to open the message menu. The menu, reactions and replies apply to the
-  album's first item. The bubble shows the reactions of all its items together. The space below
-  the stack appears when it has a caption or message metadata.
+  album's first item. The bubble shows the reactions of all its items together. A caption forms
+  part of the album bubble. Message status sits below the bubble.
 
 ### Media viewer
 
