@@ -47,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,11 +61,17 @@ import kotlinx.serialization.builtins.serializer
 internal fun CalendarChooser(
     settings: CalendarWorkspace,
     onChange: suspend (String, Boolean?) -> CalendarWorkspace,
+    onSubscriptionChange: suspend (CalendarSubscriptionAction) -> CalendarWorkspace,
+    requestPhoneAccess: Boolean,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var addFromLink by remember { mutableStateOf(false) }
+    var editSubscription by remember { mutableStateOf<String?>(null) }
+    var removeSubscription by remember { mutableStateOf<String?>(null) }
+    var subscriptionError by remember { mutableStateOf<String?>(null) }
     fun apply(id: String, shown: Boolean?) {
         if (busy) return
         busy = true
@@ -79,12 +87,30 @@ internal fun CalendarChooser(
             }
         }
     }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Calendars") },
+    fun updateSubscription(action: CalendarSubscriptionAction, failure: String, inDialog: Boolean, done: () -> Unit = {}) {
+        if (busy) return
+        busy = true
+        message = ""
+        subscriptionError = null
+        scope.launch {
+            try {
+                onSubscriptionChange(action)
+                done()
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                if (inDialog) subscriptionError = failure else message = failure
+            } finally {
+                busy = false
+            }
+        }
+    }
+    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text("Calendars") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (message.isNotBlank()) CalendarFormError(message)
-                if (settings.calendars.isEmpty()) Text("Add a calendar account to this profile in Settings.")
-                for ((account, calendars) in calendarAccountGroups(settings.calendars)) {
+                CalendarAddSubscriptionButton(enabled = !busy, onFromLink = { subscriptionError = null; addFromLink = true })
+                if (requestPhoneAccess) PhoneCalendarCard(Modifier.padding(bottom = 6.dp))
+                for ((account, calendars) in calendarAccountGroups(settings.calendars.filterNot { it.subscription })) {
                     CalendarAccountHeading(account, Modifier.padding(top = 12.dp, bottom = 2.dp))
                     for (calendar in calendars) {
                         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -100,14 +126,52 @@ internal fun CalendarChooser(
                         }
                     }
                 }
+                val subscriptions = settings.calendars.filter { it.subscription }
+                if (subscriptions.isNotEmpty()) CalendarAccountHeading("Subscriptions", Modifier.padding(top = 12.dp, bottom = 2.dp))
+                for (calendar in subscriptions) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CalendarColorDot(calendar)
+                        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                            Text(calendar.label, style = MaterialTheme.typography.bodyMedium)
+                            CalendarSubscriptionStatus(calendar)
+                        }
+                        Switch(checked = calendar.shown, enabled = !busy, onCheckedChange = { apply(calendar.id, it) },
+                            modifier = Modifier.semantics { contentDescription = "Show ${calendar.label}" })
+                        CalendarSubscriptionMenu(calendar, enabled = !busy, onRefresh = {
+                            updateSubscription(CalendarSubscriptionAction.Refresh(calendar.id), "Could not refresh this calendar.", inDialog = false)
+                        }, onEdit = {
+                            subscriptionError = null
+                            editSubscription = calendar.id
+                        }, onRemove = {
+                            subscriptionError = null
+                            removeSubscription = calendar.id
+                        })
+                    }
+                }
                 if (settings.writable.isNotEmpty()) {
                     HorizontalDivider(Modifier.padding(top = 8.dp))
                     CalendarOption("Default for new events", settings.defaultId, settings.writable.map { it.id to it.label },
                         enabled = !busy, onChange = { apply(it, null) })
                 }
             }
-        }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        }, confirmButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Done") } },
     )
+    if (addFromLink) CalendarSubscriptionLinkDialog(busy, subscriptionError, onAdd = { address ->
+        updateSubscription(CalendarSubscriptionAction.Add(address), "Could not add this calendar. Check the link and try again.",
+            inDialog = true) { addFromLink = false }
+    }, onDismiss = { addFromLink = false })
+    settings.calendars.firstOrNull { it.subscription && it.id == editSubscription }?.let { calendar ->
+        CalendarSubscriptionEditDialog(calendar, busy, subscriptionError, onSave = { name, color ->
+            updateSubscription(CalendarSubscriptionAction.Edit(calendar.id, name, color), "Could not save the calendar name and colour.",
+                inDialog = true) { editSubscription = null }
+        }, onDismiss = { editSubscription = null })
+    }
+    settings.calendars.firstOrNull { it.subscription && it.id == removeSubscription }?.let { calendar ->
+        CalendarSubscriptionRemoveDialog(calendar, busy, subscriptionError, onRemove = {
+            updateSubscription(CalendarSubscriptionAction.Remove(calendar.id), "Could not remove this calendar.",
+                inDialog = true) { removeSubscription = null }
+        }, onDismiss = { removeSubscription = null })
+    }
 }
 
 @Composable
@@ -147,6 +211,7 @@ internal fun CalendarDetails(
                     CalendarColorDot(calendar, fallback?.color)
                     Text(calendar?.label ?: fallback?.calendarName.orEmpty(), style = MaterialTheme.typography.labelLarge)
                 }
+                if (calendar?.subscription == true) Text("Read-only", style = MaterialTheme.typography.labelSmall)
                 Text(date, fontWeight = FontWeight.SemiBold)
                 Text(if (event.allDay) "All day" else "${calendarTimeLabel(event.start, zone)}–${calendarTimeLabel(event.effectiveEnd, zone)}")
                 if (!event.allDay && event.zone.isNotBlank() && event.zone != zone) {

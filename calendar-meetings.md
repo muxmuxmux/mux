@@ -50,8 +50,9 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   A short timed event gives its title room at the current text size. Events whose visible
   blocks would collide use separate columns. The grid anchors each block at its start, and event
   details show the actual start and end. Month shows event colours, spanning events and overflow.
-- The Calendar view reads the phone provider for the dates on screen, including recurring
-  instances. It can browse dates outside the separate inbox synchronization window. Search uses the
+- The Calendar view reads the phone provider and visible calendar subscriptions for the dates on
+  screen, including recurring instances. It can browse dates outside the separate inbox
+  synchronization window. Search uses the
   app's search surface and matches event titles, locations, and descriptions across the selected
   calendars, grouping results by date. Calendar search covers one year on either side of today.
   It includes upcoming events before they would surface in the inbox.
@@ -62,6 +63,12 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   Show setting supplies the initial visibility, and Calendar can override it in the current
   profile without changing the inbox. A saved default is used while it remains visible and writable.
   Otherwise the first eligible writable calendar is offered.
+- In **Calendars**, **Add calendar → From link** adds a read-only iCalendar subscription using
+  an HTTPS or webcal link. A subscription can appear in Calendar without phone calendar permission.
+  It has a visibility switch in the active profile, a display name and colour, and status based on
+  the most recent refresh. The row shows the feed host. It offers **Refresh** and **Remove** with
+  confirmation. Subscription events can be opened in Calendar and searched. Event creation,
+  editing, moves and RSVP use eligible phone-calendar sources.
 - Select an event to see its date, time, location, description, calendar, attendees, and reminders
   when available. **Join** opens a meeting link. **Edit** is available when the phone calendar
   account and event permit it. It keeps the event in its original calendar.
