@@ -100,10 +100,8 @@ fun AccountSettingsScreen(
     accountId: String,
     onBack: () -> Unit,
     onLogin: (String, LoginFlow) -> Unit,
-    onLogs: (String) -> Unit,
     onTrackingSettings: () -> Unit = {},
-    /** Opens the account's network's settings (login-and-health.md "Accounts page"). */
-    onNetworkSettings: (String) -> Unit = {},
+    onTelegramSetup: () -> Unit = {},
 ) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var net by remember { mutableStateOf<NetworkInfo?>(null) }
@@ -141,8 +139,7 @@ fun AccountSettingsScreen(
 
     Scaffold(topBar = {
         TopAppBar(title = { Text(acc?.let { accountDisplayName(it) } ?: "Account") },
-            navigationIcon = { BackIconButton(onBack) },
-            actions = { net?.let { n -> TextButton(onClick = { onNetworkSettings(n.id) }) { Text("${n.displayName.ifBlank { networkLabel(n.id) }} settings") } } })
+            navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -294,8 +291,8 @@ fun AccountSettingsScreen(
                 }
                 Text("Signing in to the same account keeps its chats and data.", style = MaterialTheme.typography.bodySmall)
             }
-            OutlinedButton(onClick = { onLogs(acc.network) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Text("View logs")
+            if (net?.id == acc.network) {
+                NetworkSettingsSection(api, acc.network, onTelegramSetup)
             }
             if (acc.canRemove) {
                 Spacer(Modifier.height(16.dp))
@@ -349,9 +346,8 @@ fun AccountSettingsScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTelegramSetup: () -> Unit) {
+private fun NetworkSettingsSection(api: Api, networkId: String, onTelegramSetup: () -> Unit) {
     var settings by remember { mutableStateOf<NetworkSettings?>(null) }
     var syncDraft by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -366,96 +362,92 @@ fun NetworkSettingsScreen(api: Api, networkId: String, onBack: () -> Unit, onTel
             try { settings = api.setNetworkSettings(values); saved = true; error = null } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
         }
     }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text(networkLabel(networkId)) }, navigationIcon = { BackIconButton(onBack) })
-    }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (saved) Text("Saved. It takes effect the next time most starts.", color = MaterialTheme.colorScheme.primary)
+    Section("Network settings")
+    Text("Applies to all ${networkLabel(networkId)} accounts.", style = MaterialTheme.typography.bodySmall)
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (saved) Text("Saved. It takes effect the next time most starts.", color = MaterialTheme.colorScheme.primary)
 
-            Section("Notifications")
-            TextButton(onClick = { openNotificationChannel(MessageChannelPrefix + networkId) }) { Text("Sound and importance…") }
-            Text("Accounts on a network with several accounts each have their own channel, in the account's settings.",
-                style = MaterialTheme.typography.bodySmall)
+    Section("Notifications")
+    TextButton(onClick = { openNotificationChannel(MessageChannelPrefix + networkId) }) { Text("Sound and importance…") }
+    Text("Accounts on a network with several accounts each have their own channel, in the account's settings.",
+        style = MaterialTheme.typography.bodySmall)
 
-            val s = settings
-            when (networkId) {
-                "slack" -> if (s != null) {
-                    Section("Channels")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Mute channels by default")
-                            Text("Direct messages and mentions still notify.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = !s.slackUnmuteChannels, onCheckedChange = { on ->
-                            set(buildJsonObject { put("slack_unmute_channels", !on) })
-                        })
-                    }
+    val s = settings
+    when (networkId) {
+        "slack" -> if (s != null) {
+            Section("Channels")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Mute channels by default")
+                    Text("Direct messages and mentions still notify.", style = MaterialTheme.typography.bodySmall)
                 }
-                "linkedin" -> if (s != null) {
-                    Section("Sync")
-                    val text = syncDraft ?: if (s.linkedinSyncConversations > 0) s.linkedinSyncConversations.toString() else ""
-                    OutlinedTextField(text, { syncDraft = it.filter(Char::isDigit).take(4) }, singleLine = true,
-                        label = { Text("Conversations to sync") }, placeholder = { Text("Default") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
-                        supportingText = { Text("How many recent conversations a sync fetches. Empty keeps the default.") })
-                    if (syncDraft != null) Button(onClick = {
-                        set(buildJsonObject { put("linkedin_sync_conversations", syncDraft?.toIntOrNull() ?: 0) }); syncDraft = null
-                    }) { Text("Save") }
-                }
-                "matrix" -> if (s != null) {
-                    Section("Read receipts")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Private read receipts")
-                            Text("Marking a chat read tells only your own devices, not the other people.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = s.matrixPrivateReceipts, onCheckedChange = { on ->
-                            set(buildJsonObject { put("matrix_private_receipts", on) })
-                        })
-                    }
-                    Section("Rooms")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Mute large rooms by default")
-                            Text("New groups with more than 20 members start muted.", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = !s.matrixUnmuteLargeRooms, onCheckedChange = { on ->
-                            set(buildJsonObject { put("matrix_unmute_large_rooms", !on) })
-                        })
-                    }
-                }
-                "googlechat" -> {
-                    Section("Session")
-                    Text(
-                        "Google Chat runs on your Google account's own session, kept only on this device. To end it, " +
-                            "remove the account here, or sign out of the session in your Google Account under " +
-                            "Security, Your devices.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Section("Sync")
-                    Text(
-                        "To keep traffic close to a person's, most loads the 10 most recent chats at sign-in and up to " +
-                            "20 messages of history in each, never sends anything by itself, and never includes Google " +
-                            "Chat in broadcasts.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                "telegram" -> {
-                    Section("Connection")
-                    Text(
-                        "most keeps Telegram connected with a small ping about once a minute, waking the phone briefly while " +
-                            "the screen is off, because Telegram closes a connection after about two minutes of silence.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    TextButton(onClick = onTelegramSetup) { Text("Telegram app keys…") }
-                }
+                Switch(checked = !s.slackUnmuteChannels, onCheckedChange = { on ->
+                    set(buildJsonObject { put("slack_unmute_channels", !on) })
+                })
             }
-
-            // The phone settings every network needs to stay connected, only those that fail.
-            BackgroundIssues(title = "Background")
+        }
+        "linkedin" -> if (s != null) {
+            Section("Sync")
+            val text = syncDraft ?: if (s.linkedinSyncConversations > 0) s.linkedinSyncConversations.toString() else ""
+            OutlinedTextField(text, { syncDraft = it.filter(Char::isDigit).take(4) }, singleLine = true,
+                label = { Text("Conversations to sync") }, placeholder = { Text("Default") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+                supportingText = { Text("How many recent conversations a sync fetches. Empty keeps the default.") })
+            if (syncDraft != null) Button(onClick = {
+                set(buildJsonObject { put("linkedin_sync_conversations", syncDraft?.toIntOrNull() ?: 0) }); syncDraft = null
+            }) { Text("Save") }
+        }
+        "matrix" -> if (s != null) {
+            Section("Read receipts")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Private read receipts")
+                    Text("Marking a chat read tells only your own devices, not the other people.", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = s.matrixPrivateReceipts, onCheckedChange = { on ->
+                    set(buildJsonObject { put("matrix_private_receipts", on) })
+                })
+            }
+            Section("Rooms")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Mute large rooms by default")
+                    Text("New groups with more than 20 members start muted.", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = !s.matrixUnmuteLargeRooms, onCheckedChange = { on ->
+                    set(buildJsonObject { put("matrix_unmute_large_rooms", !on) })
+                })
+            }
+        }
+        "googlechat" -> {
+            Section("Session")
+            Text(
+                "Google Chat runs on your Google account's own session, kept only on this device. To end it, " +
+                    "remove the account here, or sign out of the session in your Google Account under " +
+                    "Security, Your devices.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Section("Sync")
+            Text(
+                "To keep traffic close to a person's, most loads the 10 most recent chats at sign-in and up to " +
+                    "20 messages of history in each, never sends anything by itself, and never includes Google " +
+                    "Chat in broadcasts.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        "telegram" -> {
+            Section("Connection")
+            Text(
+                "most keeps Telegram connected with a small ping about once a minute, waking the phone briefly while " +
+                    "the screen is off, because Telegram closes a connection after about two minutes of silence.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton(onClick = onTelegramSetup) { Text("Telegram app keys…") }
         }
     }
+
+    // The phone settings every network needs to stay connected, only those that fail.
+    BackgroundIssues(title = "Background")
 }
 
 @Composable

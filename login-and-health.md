@@ -187,9 +187,8 @@ fields or web page, in an error block whose text can be selected and copied:
   domain.
 
 The block's **Details** shows the raw text behind the message (the full error or the step's
-instructions), **Copy** copies both, and **View logs** opens the diagnostic log filtered to the
-network. A call that takes more than 45 seconds says it is taking longer than usual, with the same
-link to the logs.
+instructions), **Copy** copies both, and **Settings → Logs** provides the network filter. A call that takes more than 45 seconds says it is taking longer
+than usual.
 
 ## Several accounts per network
 
@@ -220,48 +219,22 @@ Telegram accounts.
 ## Accounts page
 
 The Accounts page (reached from Settings → Accounts, the hub's "…" menu and the channel rail's **+**)
-shows one folding row per available network or phone source, with its accounts under it.
+shows a flat list of saved accounts, sorted by network name and then account name. Disconnected
+accounts stay in the list with their status and available recovery action. Networks with no saved
+accounts appear in the add picker. Managed imports have their own rows beside the accounts,
+including earlier standalone imports. Search appears above the list when more than eight accounts
+are saved and filters by name, label, or network.
 
-- **One row per network**, about 56 dp, with no card around it: the network's logo,
-  its name with the number of its accounts ("Gmail · 3" or "Signal · 0"), and a chevron. While one of its accounts
-  is red or amber it also shows a dot in the worst of those colours (red wins); a network whose
-  accounts are all fine shows no dot. Networks follow the rail's group order (Phone, Chats, Social,
-  Email, GitHub, Nearby, then Photos and Tracking), and by name within it.
-- **Its accounts sit under it, folded by default.** Tapping the network's row opens or folds it.
-  When the page loads, a network with a red or amber account is open; any other keeps the user's
-  last choice for it, folded until the user opens it. A tap during the visit can fold a network with
-  a problem too.
-- **One row per account** under its network, about 56 dp: the network's logo, the account's name
-  (the user's label, else the network's account name or handle), a few words of status ("Connected",
-  "Reconnecting", "Logged out by the network") and a chevron. Only a red or amber account shows a
-  dot; a red one, which [needs attention](#needs-attention), carries its one-tap fix in place of the
-  chevron (**Log in again**, **Reconnect**, **Use phone contacts**, **Sign in again**). Problems are
-  not gathered into a section of their own: each stays under its network. Tapping the row opens the
-  account's settings, whose top bar links to the network's settings; Google Photos opens its own
-  page (see [google-photos.md](google-photos.md#on-the-accounts-page)).
-- **+ Add** appears in the regular text colour under a network that can add an account. It is
-  the only row shown when the network has zero accounts. It opens the sign-in methods, or the
-  source's setup, such as Google Photos, Phone, Quick Share or Calendar. Sources with one account
-  at most offer it only until the account is set up.
-- **Network settings** opens settings for the whole network directly from an expanded row with
-  accounts. Network-specific settings for Google Photos and Tracking open their own pages.
-- **Search**: once there are more than 8 accounts, a small field above the list filters by
-  account name, label or network, including networks with zero accounts, and opens the matches.
-- **Google Photos sign-in.** When a new export waits because Google wants a new sign-in (the stored
-  session expired, or Google asks for the password again), the Google Photos account is in the usual
-  red "needs sign-in" state with **Sign in again**, which opens the Takeout browser at Google's
-  sign-in for that account with its address prefilled; once signed in, the stored session is
-  replaced and the export resumes by itself (see
-  [google-photos.md](google-photos.md#the-stored-google-session)). There is no separate
-  notification or reminder for it.
-- The Logs action stays in the top bar.
-- **Issues are shown inline, only when there is one.** There is no connection doctor entry or page.
-  - A network that failed to start shows a warning row at the top with **View logs**.
-  - The phone's background checks (see [Background checks](#background-checks-android)) that fail
-    each show at the top as a short warning row: what is wrong, one line on why it matters, and the
-    button that opens the setting that fixes it. Nothing shows while every check passes.
-- The page uses the theme's colours in light and dark, and fits a 360 dp wide phone without
-  horizontal scrolling: long names end in an ellipsis.
+- The floating **Add account** button opens a network picker sorted by name, with each network's
+  count of configured accounts. Choosing a network opens its existing sign-in or source setup.
+  Sources with one account keep their existing setup and restore-access rules. Providers that
+  offer a file import at sign-in still offer it after a successful login.
+- Tapping an account opens its account settings, including a **Network settings** section for
+  settings that apply to all accounts on the network. Google Photos opens its own settings page.
+- An account that needs attention keeps its existing recovery action. For Google Photos,
+  **Sign in again** opens the Takeout browser and a successful sign-in resumes its export.
+- Startup errors and failed phone background checks can appear above the list. Diagnostic logs
+  are in **Settings → Logs**, where the network can be selected as a filter.
 
 ### Sign-in methods
 
@@ -302,7 +275,7 @@ device's link to it.
 
 ### Network settings
 
-Each network has a settings screen with:
+Each account's **Network settings** section contains options shared by that network:
 
 - **Notifications:** a shortcut to the network's Android notification channel.
 - Options the core supports for that network. They are kept in `settings.json` and take effect the
@@ -361,7 +334,6 @@ Each account has a settings screen with:
     chats. A second tap while it runs does nothing more.
   - **Log in again:** opens the sign-in methods. Signing in to the same account reuses this
     account's chats and data.
-  - **View logs:** the diagnostic log filtered to the account's network.
   - **Remove account:** removes the account from this device only. It never logs out or unlinks the
     session on the network (see [safety.md](safety.md)): the network still lists this device (for
     example under WhatsApp's Linked devices) until the user removes it there. The account's
@@ -425,7 +397,7 @@ accounts that need attention by account ID, network and reason code.
 ## Diagnostic log
 
 The core writes one log for itself and every bridge. The app shows it on a **Logs** screen, reached
-from Accounts, so a stuck login or a dropped connection can be diagnosed on the device:
+from **Settings → Logs**, where a stuck login or a dropped connection can be diagnosed:
 
 - The log can be filtered to one bridge (WhatsApp, Telegram, Messenger, Google Messages, LinkedIn,
   Slack, Reddit) or to the core alone, and to warnings and errors only.

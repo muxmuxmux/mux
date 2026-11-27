@@ -222,7 +222,7 @@ key field with **Verify**.
 
 ## Network settings
 
-The Matrix network settings screen (see [login-and-health.md](login-and-health.md#network-settings))
+The Matrix account’s network settings section (see [login-and-health.md](login-and-health.md#network-settings))
 has, besides Notifications and Background:
 
 - **Private read receipts** (off): mark read privately (`m.read.private`).

@@ -60,7 +60,7 @@ internal fun FileImportRow(api: Api, owner: Account, network: String, onOpen: ()
         api.client.events.collect { if (it.type() == "directory.import_changed") load() }
     }
     val title = if (isLegacyFileImport(owner.network)) "Earlier ${networkLabel(network)} Import" else "${networkLabel(network)} Import"
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onOpen).padding(start = 32.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         NetworkIcon(network, 20)
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
