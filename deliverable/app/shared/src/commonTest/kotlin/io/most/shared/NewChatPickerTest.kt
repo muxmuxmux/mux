@@ -254,7 +254,7 @@ class NewChatPickerTest {
         val calls = mutableListOf<Pair<String, JsonObject>>()
         val api = fakeApi(calls) { method ->
             when (method) {
-                "chat.group_options" -> """{"existing_groups":[{"conversation_id":10,"network":"signal","account_id":"signal:work","title":"Cycling","match_key":"reviewed-match"}],"candidates":[{"network":"signal","account_id":"signal:work","available":true}]}"""
+                "chat.group_options" -> """{"existing_groups":[{"conversation_id":10,"network":"signal","account_id":"signal:work","title":"Cycling","match_key":"reviewed-match","recipients":[{"person_id":1,"name":"Alice","address":"+16135550101","label":"Work"}]}],"candidates":[{"network":"signal","account_id":"signal:work","available":true}]}"""
                 "chat.open_group_match" -> """{"conversation_id":10,"title":"Cycling"}"""
                 else -> error(method)
             }
@@ -262,6 +262,7 @@ class NewChatPickerTest {
         val picks = listOf(alice, group)
         val options = api.newGroupOptions(picks, "work")
         val match = options.availableGroupMatches().single()
+        assertEquals("+16135550101", match.recipients.single().address)
         assertNull(options.quickGroupRoute())
         assertNotNull(options.copy(existingGroups = emptyList()).quickGroupRoute())
         assertEquals(10L, api.openSelectedGroupMatch(match, picks, "work").conversationId)
@@ -285,6 +286,31 @@ class NewChatPickerTest {
         val wide = options.copy(suggestedGroupName = "Álex · Alice")
         assertEquals("Ál", suggestedGroupName(picks, wide, route.copy(groupNameMaxLen = 3)))
         assertEquals("Alice · Bob", suggestedGroupName(picks, null, null))
+    }
+
+    @Test
+    fun whatsappSendsTheSelectedRecipientTokenWithoutLegacyIdentityIds() = runTest {
+        val calls = mutableListOf<Pair<String, JsonObject>>()
+        val api = fakeApi(calls) { """{"id":10}""" }
+        val first = NewGroupRecipientIdentity(5, "alice-home", address = "+16135550101")
+        val second = NewGroupRecipientIdentity(6, "alice-work", address = "+16135550102")
+        val bobOnly = NewGroupRecipientIdentity(7, "bob-default", address = "+16135550103")
+        val route = NewGroupCandidate("whatsapp", accountId = "whatsapp:fixture", available = true,
+            requiresRecipientChoice = true, recipientOptions = listOf(
+                NewGroupRecipientOptions(alice.id, "Alice", listOf(first, second)),
+                NewGroupRecipientOptions(bob.id, "Bob", listOf(bobOnly)),
+            ))
+        assertNull(NewGroupOptions(candidates = listOf(route)).quickGroupRoute())
+        assertNull(route.reviewedRecipientChoices(emptyMap()))
+        assertNull(route.reviewedRecipientChoices(mapOf(alice.id to "stale")))
+        val explicit = mapOf(alice.id to second.recipientKey)
+        assertEquals(explicit, route.reviewedRecipientChoices(explicit))
+        api.createSelectedGroup(route, "Carol · Alice · Bob", listOf(alice, bob), "work", explicit)
+        val request = calls.single().second
+        assertEquals("chat.create_group", calls.single().first)
+        assertEquals(JsonPrimitive("whatsapp:fixture"), request["account_id"])
+        assertEquals(JsonObject(mapOf(alice.id.toString() to JsonPrimitive(second.recipientKey))), request["recipient_choices"])
+        assertNull(request["identity_ids"])
     }
 
     @Test

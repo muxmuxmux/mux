@@ -148,7 +148,17 @@ internal data class NewGroupMatch(
     val displayName: String = "",
     val accountLabel: String = "",
     val matchKey: String,
+    val recipients: List<NewGroupMatchRecipient> = emptyList(),
 )
+
+@Serializable
+internal data class NewGroupMatchRecipient(val personId: Long, val name: String = "", val address: String = "", val label: String = "")
+
+@Serializable
+internal data class NewGroupRecipientOptions(val personId: Long, val name: String = "", val options: List<NewGroupRecipientIdentity> = emptyList())
+
+@Serializable
+internal data class NewGroupRecipientIdentity(val identityId: Long, val recipientKey: String, val address: String = "", val label: String = "")
 
 @Serializable
 internal data class NewGroupCandidate(
@@ -164,6 +174,8 @@ internal data class NewGroupCandidate(
     val groupType: String = "group",
     val participants: List<String> = emptyList(),
     val suggestedGroupName: String = "",
+    val recipientOptions: List<NewGroupRecipientOptions> = emptyList(),
+    val requiresRecipientChoice: Boolean = false,
 )
 
 internal fun NewGroupOptions.availableGroupRoutes(): List<NewGroupCandidate> =
@@ -173,7 +185,23 @@ internal fun NewGroupOptions.availableGroupMatches(): List<NewGroupMatch> =
     existingGroups.filter { it.conversationId > 0 && it.network.isNotBlank() && it.matchKey.isNotBlank() }
 
 internal fun NewGroupOptions.quickGroupRoute(): NewGroupCandidate? =
-    availableGroupRoutes().singleOrNull()?.takeIf { availableGroupMatches().isEmpty() }
+    availableGroupRoutes().singleOrNull()?.takeIf { !it.requiresRecipientChoice && availableGroupMatches().isEmpty() }
+
+internal fun NewGroupCandidate.ambiguousRecipients(): List<NewGroupRecipientOptions> =
+    recipientOptions.filter { it.options.size > 1 }
+
+internal fun NewGroupCandidate.reviewedRecipientChoices(chosen: Map<Long, String>): Map<Long, String>? {
+    if (!requiresRecipientChoice) return emptyMap()
+    val ambiguous = ambiguousRecipients()
+    if (ambiguous.isEmpty()) return null
+    return buildMap {
+        for (member in ambiguous) {
+            val key = chosen[member.personId]?.takeIf(String::isNotBlank) ?: return null
+            if (member.options.none { it.recipientKey == key }) return null
+            put(member.personId, key)
+        }
+    }
+}
 
 internal fun suggestedGroupName(picks: List<ChatPick>, options: NewGroupOptions?, route: NewGroupCandidate?): String {
     val limit = route?.groupNameMaxLen?.takeIf { it > 0 }?.coerceAtMost(36) ?: 36
@@ -209,16 +237,21 @@ internal suspend fun Api.createSelectedGroup(
     name: String,
     picks: List<ChatPick>,
     profileId: String = EverythingProfileId,
-): Conversation = client.request("chat.create_group", buildJsonObject {
-    put("network", choice.network)
-    put("identity_ids", longs(choice.identityIds))
-    if (choice.participants.isNotEmpty()) put("participants", JsonArray(choice.participants.map { JsonPrimitive(it) }))
-    put("account_id", choice.accountId)
-    put("name", name)
-    put("person_ids", longs(picks.filterNot { it.group }.map { it.id }))
-    put("group_ids", longs(picks.filter { it.group }.map { it.id }))
-    put("profile_id", profileId)
-})
+    recipientChoices: Map<Long, String> = emptyMap(),
+): Conversation {
+    val reviewed = checkNotNull(choice.reviewedRecipientChoices(recipientChoices)) { "Choose each recipient identity before creating the group." }
+    return client.request("chat.create_group", buildJsonObject {
+        put("network", choice.network)
+        if (reviewed.isEmpty()) put("identity_ids", longs(choice.identityIds))
+        else put("recipient_choices", buildJsonObject { reviewed.forEach { (person, key) -> put(person.toString(), key) } })
+        if (choice.participants.isNotEmpty()) put("participants", JsonArray(choice.participants.map { JsonPrimitive(it) }))
+        put("account_id", choice.accountId)
+        put("name", name)
+        put("person_ids", longs(picks.filterNot { it.group }.map { it.id }))
+        put("group_ids", longs(picks.filter { it.group }.map { it.id }))
+        put("profile_id", profileId)
+    })
+}
 
 @Serializable
 internal data class BlastCandidates(val recipients: List<BroadcastPreviewRecipient> = emptyList())
