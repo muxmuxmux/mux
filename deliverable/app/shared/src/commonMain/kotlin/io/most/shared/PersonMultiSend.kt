@@ -184,6 +184,11 @@ internal fun TimelineEntry.personCursor(): Long = cursorId.takeIf { it != 0L } ?
 internal fun TimelineEntry.matchesPersonItem(itemId: Long): Boolean =
     item?.let { it.id == itemId && !it.redacted } == true || multiSend?.containsSource(itemId) == true
 
+internal suspend fun refreshPersonDispatchRow(
+    row: TimelineEntry, scope: TimelineQuery, fetch: suspend (TimelineQuery) -> List<TimelineEntry>,
+): TimelineEntry? = fetch(scope.copy(afterTs = row.ts, afterId = row.personCursor(), includeAfterId = true, limit = 1))
+    .firstOrNull { personTimelineKey(it) == personTimelineKey(row) }
+
 internal fun personMultiRouteLabel(route: PersonMultiSendRoute): DeliveryLabel = when {
     route.status == "failed" || route.itemStatus == "failed" -> DeliveryLabel.Failed
     route.status == "uncertain" -> DeliveryLabel.Unconfirmed

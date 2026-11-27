@@ -162,11 +162,17 @@ fun PersonScreen(
     val reveal = rememberTimeReveal()
     val refresh = remember { Channel<Unit>(CONFLATED) }
     val changedSources = remember(personId, profileId) { mutableSetOf<Long>() }
+    val refreshAllDispatches = remember(personId, profileId) { mutableStateOf(false) }
     val opener = rememberUnreadOpener(personId, scope)
     val reading = rememberReadOpening()
     val active = LocalScreenActive.current
     val activeNow by rememberUpdatedState(active)
-    LaunchedEffect(active) { if (active) refresh.trySend(Unit) }
+    LaunchedEffect(active) {
+        if (active) {
+            refreshAllDispatches.value = true
+            refresh.trySend(Unit)
+        }
+    }
 
     suspend fun fetchTimeline(q: TimelineQuery): List<TimelineEntry> = api.timeline(personId, q, profileId)
 
@@ -177,6 +183,8 @@ fun PersonScreen(
     suspend fun reload() {
         val changed = changedSources.toSet()
         changedSources.clear()
+        val refreshAll = refreshAllDispatches.value
+        refreshAllDispatches.value = false
         val p = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
         person = p
         emails = try { api.emailAddresses(personId) } catch (e: CoreError) { emptyList() }
@@ -189,17 +197,15 @@ fun PersonScreen(
         val older = entries.filter {
             (it.item != null || it.multiSend != null) && personTimelineKey(it) !in latestKeys &&
                 (oldest == null || it.ts < oldest.ts || it.ts == oldest.ts && it.personCursor() < oldest.personCursor())
-        }.map { entry ->
-            val dispatch = entry.multiSend ?: return@map entry
+        }.mapNotNull { entry ->
+            val dispatch = entry.multiSend ?: return@mapNotNull entry
             val activeRoute = dispatch.routes.any { route ->
                 route.conversationId in changed || personMultiRouteLabel(route) in
                     setOf(DeliveryLabel.Waiting, DeliveryLabel.Sending, DeliveryLabel.Retrying)
             }
-            if (!activeRoute) return@map entry
+            if (!refreshAll && !activeRoute) return@mapNotNull entry
             try {
-                fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = nets, afterTs = entry.ts,
-                    afterId = entry.personCursor(), includeAfterId = true, limit = 1))
-                    .firstOrNull { personTimelineKey(it) == personTimelineKey(entry) } ?: entry
+                refreshPersonDispatchRow(entry, TimelineQuery(accountIds = initialAccountIds, networks = nets), ::fetchTimeline)
             } catch (e: Exception) { e.rethrowCancellation(); entry }
         }
         entries = older + latest
@@ -234,6 +240,7 @@ fun PersonScreen(
         launch {
             api.client.events.collect { evt ->
                 val t = evt.type()
+                if (t == "hub.changed" || t == "people.changed") refreshAllDispatches.value = true
                 if (t == "hub.changed" || t == "people.changed" || t == "broadcasts.changed") refresh.trySend(Unit)
                 if (t == "item.added" || t == "item.changed" || t == "conversation.changed") {
                     val conv = evt.long("conversation_id") ?: (evt["conversation"] as? JsonObject)?.long("id")

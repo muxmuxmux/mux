@@ -101,4 +101,17 @@ class PersonMultiSendTest {
         assertEquals(JsonPrimitive(0), buildJsonObject { putQuery(requests.last()) }["after_id"])
         assertTrue(requests.last().includeAfterId)
     }
+
+    @Test
+    fun retainedDispatchIsDroppedWhenTheScopedTimelineOmitsIt() = runTest {
+        val old = TimelineEntry("multi_send", ts = 9, cursorId = -8, multiSend = PersonMultiSend(8, "Hello", 9))
+        val replacement = TimelineEntry("item", ts = 9, cursorId = 12, item = Item(id = 12, ts = 9))
+        val scope = TimelineQuery(networks = listOf("signal"), accountIds = listOf(signal.accountId))
+        assertNull(refreshPersonDispatchRow(old, scope) { q ->
+            assertEquals(-8L, q.afterId)
+            assertEquals(9L, q.afterTs)
+            assertEquals(scope.accountIds, q.accountIds)
+            listOf(replacement)
+        })
+    }
 }
