@@ -1,0 +1,100 @@
+package portablebackup
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// historicalItem is an offline record. The numeric identifiers are local to
+// this projection and never authorize linking to a fresh account.
+type historicalItem struct {
+	owner        int64
+	conversation int64
+	kind         string
+	network      string
+	title        string
+	summary      string
+	timestamp    int64
+	outgoing     bool
+	retained     bool
+	attachment   string
+}
+
+type historyProjection struct {
+	items       []historicalItem
+	attachments []entry
+	unavailable int
+}
+
+// projectHistory extracts the currently reviewed historical fields into an
+// offline projection. Blob storage here is a private stage supplied by the
+// caller. No account configuration or live-store update is produced.
+func projectHistory(ctx context.Context, source *sql.DB, blobs *os.Root, stage string) (historyProjection, error) {
+	result := historyProjection{}
+	// The single statement sees one SQLite read snapshot. A successful stage
+	// contains only a verified immutable copy of each referenced blob.
+	rows, err := source.QueryContext(ctx, `
+		SELECT dense_rank() OVER (ORDER BY i.account_id), c.id, i.kind, coalesce(a.network, ''), c.title,
+			coalesce(d.body, i.summary), i.ts, i.from_me, d.item_id IS NOT NULL,
+			CASE WHEN i.kind = 'message' THEN coalesce(d.blob_ref, i.blob_ref) ELSE '' END
+		FROM most_item i JOIN most_conversation c ON c.id = i.conversation_id AND c.account_id = i.account_id
+		LEFT JOIN most_account a ON a.id = i.account_id
+		LEFT JOIN most_deleted_content d ON d.item_id = i.id
+		WHERE i.kind IN ('message', 'email') AND i.relation_type = ''
+			AND i.send_status IN ('', 'sent', 'delivered', 'read')
+			AND (coalesce(d.body, i.summary) <> '' OR (i.kind = 'message' AND coalesce(d.blob_ref, i.blob_ref) <> ''))
+		ORDER BY i.id LIMIT ?`, maxEntries+1)
+	if err != nil {
+		return result, err
+	}
+	defer rows.Close()
+	digests := make(map[string]bool)
+	for rows.Next() {
+		var item historicalItem
+		var ref string
+		if err = rows.Scan(&item.owner, &item.conversation, &item.kind, &item.network, &item.title, &item.summary,
+			&item.timestamp, &item.outgoing, &item.retained, &ref); err != nil {
+			return historyProjection{}, err
+		}
+		if len(result.items) >= maxEntries {
+			return historyProjection{}, errInvalid
+		}
+		if ref != "" {
+			hash := strings.TrimPrefix(ref, localBlobPrefix)
+			found, cached := digests[hash]
+			if !cached && isDigest(hash) && blobs != nil {
+				e, err := projectHistoryBlob(ctx, blobs, stage, hash)
+				if err != nil {
+					return historyProjection{}, err
+				}
+				found = e.Name != ""
+				if found {
+					result.attachments = append(result.attachments, e)
+				}
+				digests[hash] = found
+			}
+			if found {
+				item.attachment = hash
+			} else {
+				result.unavailable++
+			}
+		}
+		result.items = append(result.items, item)
+	}
+	return result, rows.Err()
+}
+
+func projectHistoryBlob(ctx context.Context, root *os.Root, stage, hash string) (entry, error) {
+	info, err := root.Lstat(filepath.Join(hash[:2], hash))
+	if os.IsNotExist(err) || err == nil && !info.Mode().IsRegular() {
+		return entry{}, nil
+	}
+	if err != nil {
+		return entry{}, errors.New("could not inspect a referenced attachment")
+	}
+	return stageBlob(ctx, root, stage, hash)
+}
