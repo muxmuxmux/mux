@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-search-scheduled-history",
+  "buildId": "android-20261127-mux-account-sync",
   "items": [
     {
       "id": "mux-brand",
@@ -75,6 +75,11 @@
     {
       "id": "matrix-reddit-history-settings",
       "description": "Matrix and Reddit can fetch older chat history on demand or weekly, with a shared default and per-account overrides.",
+      "destination": "qa"
+    },
+    {
+      "id": "github-inbox-sync-cadence",
+      "description": "Set when the GitHub inbox checks for updates, or use Sync now from the account settings.",
       "destination": "qa"
     }
   ]
