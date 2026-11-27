@@ -89,10 +89,10 @@ class NewChatPickerTest {
         api.openPickedChat(phone, "work")
         assertEquals(List(4) { "chat.direct_open" }, calls.map { it.first })
         assertEquals(listOf(
-            mapOf("profile_id" to JsonPrimitive("work"), "group_id" to JsonPrimitive(3)),
-            mapOf("profile_id" to JsonPrimitive("work"), "conversation_id" to JsonPrimitive(3)),
-            mapOf("profile_id" to JsonPrimitive("work"), "person_id" to JsonPrimitive(1)),
-            mapOf("profile_id" to JsonPrimitive("work"), "phone" to JsonPrimitive("+16135550101")),
+            JsonObject(mapOf("profile_id" to JsonPrimitive("work"), "group_id" to JsonPrimitive(3))),
+            JsonObject(mapOf("profile_id" to JsonPrimitive("work"), "conversation_id" to JsonPrimitive(3))),
+            JsonObject(mapOf("profile_id" to JsonPrimitive("work"), "person_id" to JsonPrimitive(1))),
+            JsonObject(mapOf("profile_id" to JsonPrimitive("work"), "phone" to JsonPrimitive("+16135550101"))),
         ), calls.map { it.second })
     }
 
@@ -198,7 +198,7 @@ class NewChatPickerTest {
         val calls = mutableListOf<Pair<String, JsonObject>>()
         val api = fakeApi(calls) { method ->
             when (method) {
-                "chat.group_options" -> """{"candidates":[{"network":"signal","account_id":"signal:1","identity_ids":[5,7],"available":true,"group_type":"space","participants":["+16135550101","+16135550102"]}]}"""
+                "chat.group_options" -> """{"candidates":[{"network":"googlechat","account_id":"googlechat:1","identity_ids":[5,7],"available":true,"group_type":"space"}]}"""
                 "chat.create_group" -> """{"id":10}"""
                 else -> error(method)
             }
@@ -215,8 +215,22 @@ class NewChatPickerTest {
         assertEquals(JsonArray(listOf(JsonPrimitive(1))), request["person_ids"])
         assertEquals(JsonArray(listOf(JsonPrimitive(3))), request["group_ids"])
         assertEquals(JsonArray(listOf(JsonPrimitive(5), JsonPrimitive(7))), request["identity_ids"])
-        assertEquals(JsonArray(listOf(JsonPrimitive("+16135550101"), JsonPrimitive("+16135550102"))), request["participants"])
         assertTrue(calls.all { it.second["profile_id"] == JsonPrimitive("work") })
+    }
+
+    @Test
+    fun phoneGroupForwardsReviewedParticipantsAndKeepsAccountAmbiguity() = runTest {
+        val calls = mutableListOf<Pair<String, JsonObject>>()
+        val api = fakeApi(calls) { """{"id":10}""" }
+        val phones = listOf("+16135550101", "+16135550102")
+        val route = NewGroupCandidate("gmessages", accountId = "gmessages:1", available = true, participants = phones)
+        val anotherAccount = route.copy(accountId = "gmessages:2")
+        assertEquals(route, NewGroupOptions(candidates = listOf(route, anotherAccount.copy(available = false))).availableGroupRoutes().singleOrNull())
+        assertNull(NewGroupOptions(candidates = listOf(route, anotherAccount)).availableGroupRoutes().singleOrNull())
+        api.createSelectedGroup(route, "Alice and Bob", listOf(alice, bob), "work")
+        val request = calls.single().second
+        assertEquals(JsonPrimitive("gmessages:1"), request["account_id"])
+        assertEquals(JsonArray(phones.map { JsonPrimitive(it) }), request["participants"])
     }
 
     @Test
