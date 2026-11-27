@@ -38,7 +38,8 @@ internal object CalendarProviderWrites {
     fun guestAccess(context: Context, calendar: WorkspaceCalendar): CalendarGuestAccess {
         val access = calendarAccess(context, calendar.id.toLong(), calendar.accountName, calendar.accountType)
         return CalendarGuestAccess(access?.guestType != null, access?.owner.orEmpty(),
-            directNotices = access?.ownsCalendar == true && access.canonicalId == calendar.accountId)
+            directNotices = access?.ownsCalendar == true && access.canonicalId == calendar.accountId,
+            canInvite = access?.supportsGuestInvites == true)
     }
 
     fun save(context: Context, draft: CalendarDraft): CalendarSaveResult {
@@ -49,6 +50,9 @@ internal object CalendarProviderWrites {
         return try {
             val access = calendarAccess(context, id, draft.accountName, draft.accountType)
                 ?: throw CalendarWriteProblem("This calendar is no longer writable.")
+            if (draft.requireInvitationSupport && !access.supportsGuestInvites) {
+                throw CalendarWriteProblem("This calendar no longer supports guest invitations.")
+            }
             if (draft.edit == null) create(context, id, access, draft)
             else {
                 if (draft.notice != null) throw CalendarWriteProblem("Direct notices start from a new event.")
@@ -140,7 +144,10 @@ internal object CalendarProviderWrites {
         val event = noticeRow(context.contentResolver, eventId) ?: return null
         if (!event.matchesNotice(proof) || event.text(Events.EVENT_LOCATION) != draft.location.trim() ||
             event.text(Events.DESCRIPTION) != draft.description.trim()) return null
-        return proof
+        val expected = notice.attendeeEmails ?: return proof
+        if (event[Events.HAS_ATTENDEE_DATA] != "1") return null
+        val actual = noticeAttendees(context.contentResolver, eventId, access) ?: return null
+        return proof.copy(verifiedAttendees = actual).takeIf { actual.toSet() == expected.map { it.lowercase() }.toSet() }
     }
 
     fun verifyNoticeProof(context: Context, proof: CalendarSavedNoticeProof): Boolean {
@@ -150,7 +157,8 @@ internal object CalendarProviderWrites {
         return try {
             val access = calendarAccess(context, calendarId) ?: return false
             access.ownsCalendar && access.canonicalId == proof.calendarAccountId &&
-                noticeRow(context.contentResolver, eventId)?.matchesNotice(proof) == true
+                noticeRow(context.contentResolver, eventId)?.matchesNotice(proof) == true &&
+                (proof.verifiedAttendees == null || noticeAttendees(context.contentResolver, eventId, access) == proof.verifiedAttendees)
         } catch (_: Exception) {
             false
         }
@@ -158,6 +166,15 @@ internal object CalendarProviderWrites {
 
     private fun noticeRow(cr: ContentResolver, eventId: Long): ProviderRow? =
         readRows(cr, ProviderQuery(ContentUris.withAppendedId(Events.CONTENT_URI, eventId)), eventColumns).singleOrNull()
+
+    private fun noticeAttendees(cr: ContentResolver, eventId: Long, access: CalendarWriteAccess): List<String>? {
+        val guestRows = readRows(cr, childQuery(Attendees.CONTENT_URI, Attendees.EVENT_ID, eventId), attendeeColumns)
+            .filterNot { it[Attendees.ATTENDEE_RELATIONSHIP]?.toIntOrNull() == Attendees.RELATIONSHIP_ORGANIZER }
+        val addresses = guestRows.map {
+            calendarGuestEmail(it.text(Attendees.ATTENDEE_EMAIL))?.lowercase() ?: return null
+        }.filterNot { it.equals(access.owner, ignoreCase = true) }
+        return addresses.distinct().sorted()
+    }
 
     private fun ProviderRow.matchesNotice(proof: CalendarSavedNoticeProof): Boolean {
         val timeZone = if (proof.allDay) "UTC" else proof.tz
@@ -192,7 +209,9 @@ internal object CalendarProviderWrites {
             CalendarEditOption(
                 source, scope, state.revision, calendar, source.providerStart, source.providerEnd, source.allDay,
                 startZone, endZone, state.event.text(Events.TITLE), state.event.text(Events.EVENT_LOCATION),
-                state.event.text(Events.DESCRIPTION), state.guests, CalendarGuestAccess(state.canChangeGuests, state.organizer),
+                state.event.text(Events.DESCRIPTION), state.guests, CalendarGuestAccess(
+                    state.canChangeGuests, state.organizer, canInvite = state.canChangeGuests && access.supportsGuestInvites,
+                ),
                 state.hasGuests, state.alerts,
             )
         }
@@ -436,11 +455,14 @@ internal object CalendarProviderWrites {
         val maxReminders: Int?,
         val ownerColumn: String?,
         val attendeeTypes: String?,
+        val syncEvents: Int?,
     ) {
         val owner: String get() = calendarGuestEmail(ownerColumn.orEmpty()).orEmpty()
         val canonicalId: String get() = "androidcalendar:${accountType.orEmpty()}/${accountName.orEmpty()}"
         val ownsCalendar: Boolean get() = accessLevel >= Calendars.CAL_ACCESS_OWNER &&
             !accountName.isNullOrBlank() && accountName.equals(ownerColumn, ignoreCase = true)
+        val supportsGuestInvites: Boolean get() = ownsCalendar && guestType != null && syncEvents == 1 &&
+            !accountType.isNullOrBlank() && !accountType.equals(CalendarContract.ACCOUNT_TYPE_LOCAL, ignoreCase = true)
         val guestType: Int? get() {
             if (owner.isEmpty()) return null
             val allowed = attendeeTypes?.split(',')?.mapNotNull { it.trim().toIntOrNull() }
@@ -456,13 +478,13 @@ internal object CalendarProviderWrites {
         context.contentResolver.query(
             ContentUris.withAppendedId(Calendars.CONTENT_URI, id),
             arrayOf(Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE, Calendars.CALENDAR_ACCESS_LEVEL,
-                Calendars.MAX_REMINDERS, Calendars.OWNER_ACCOUNT, Calendars.ALLOWED_ATTENDEE_TYPES),
+                Calendars.MAX_REMINDERS, Calendars.OWNER_ACCOUNT, Calendars.ALLOWED_ATTENDEE_TYPES, Calendars.SYNC_EVENTS),
             null, null, null,
         )?.use {
             if (!it.moveToFirst() || it.getInt(2) < Calendars.CAL_ACCESS_CONTRIBUTOR) null
             else CalendarWriteAccess(
                 it.getString(0), it.getString(1), it.getInt(2), if (it.isNull(3)) null else it.getInt(3),
-                it.getString(4), it.getString(5),
+                it.getString(4), it.getString(5), if (it.isNull(6)) null else it.getInt(6),
             )
         }
 
@@ -474,6 +496,7 @@ internal object CalendarProviderWrites {
             .withValue(Calendars.MAX_REMINDERS, access.maxReminders)
             .withValue(Calendars.OWNER_ACCOUNT, access.ownerColumn)
             .withValue(Calendars.ALLOWED_ATTENDEE_TYPES, access.attendeeTypes)
+            .withValue(Calendars.SYNC_EVENTS, access.syncEvents)
             .withExpectedCount(1)
             .build()
 

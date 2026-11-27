@@ -102,7 +102,7 @@ fun CalendarScreen(
     }
 }
 
-private val CalendarSettingsEvents = setOf("calendar.workspace_changed", "profiles.changed")
+internal val CalendarSettingsEvents = setOf("calendar.workspace_changed", "profiles.changed")
 
 @Composable
 internal fun CalendarWorkspaceContent(
@@ -120,8 +120,7 @@ internal fun CalendarWorkspaceContent(
     var day by rememberSaveable { mutableLongStateOf(today) }
     var pickerMonth by remember { mutableStateOf<Long?>(null) }
     var showCalendars by remember { mutableStateOf(false) }
-    var editing by remember(profileId) { mutableStateOf(false) }
-    var editOption by remember(profileId) { mutableStateOf<CalendarEditOption?>(null) }
+    val editor = LocalCalendarEventEditor.current
     var selected by remember(profileId) { mutableStateOf<CalendarOccurrence?>(null) }
     val changeVersion by CalendarHook.changed.collectAsState()
     var retry by remember { mutableIntStateOf(0) }
@@ -174,7 +173,7 @@ internal fun CalendarWorkspaceContent(
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
-        val showNewEvent = settings.writable.isNotEmpty()
+        val showNewEvent = settings.writable.isNotEmpty() && editor != null
         val liftNewEvent = showNewEvent && maxWidth < CalendarControlsSingleRowWidth
         val bottomSpacing = if (liftNewEvent) CalendarBrowseBottomSpacing + CalendarNewEventLift else CalendarBrowseBottomSpacing
         Column(Modifier.fillMaxSize()) {
@@ -210,7 +209,7 @@ internal fun CalendarWorkspaceContent(
                 view = view,
                 onToday = { day = today },
                 onMove = { day = calendarNavigationDay(view, day, it) },
-                onNewEvent = if (showNewEvent) ({ editing = true }) else null,
+                onNewEvent = if (showNewEvent) ({ editor?.invoke(calendarEventForm(profileId, settings, day, zone)) }) else null,
                 liftNewEvent = liftNewEvent,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
@@ -237,13 +236,10 @@ internal fun CalendarWorkspaceContent(
         )
     }
     if (showCalendars) CalendarChooser(settings, onCalendarChange, onDismiss = { showCalendars = false })
-    if (editing) CalendarEditor(api, profileId, settings, day, today, zone, onDismiss = { editing = false })
-    editOption?.let { option ->
-        CalendarEditor(api, profileId, settings, day, today, zone, edit = option, onDismiss = { editOption = null })
-    }
     selected?.let { event ->
         CalendarDetails(api, event, calendars[event.calendarId], zone, changeVersion,
-            onEdit = { option -> selected = null; editOption = option }, onDismiss = { selected = null })
+            onEdit = { option -> selected = null; editor?.invoke(calendarEventForm(profileId, settings, day, zone, option)) },
+            onDismiss = { selected = null })
     }
 }
 

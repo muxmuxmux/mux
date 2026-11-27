@@ -33,6 +33,15 @@ sealed interface Screen {
     @Serializable
     data object NewConversation : Screen
     @Serializable
+    data class CalendarEventForm(
+        val profileId: String?, val date: Long, val zone: String, val target: CalendarEventTarget? = null,
+    ) : Screen {
+        @kotlinx.serialization.Transient
+        internal var initialSettings: CalendarWorkspace? = null
+        @kotlinx.serialization.Transient
+        internal var initialEdit: CalendarEditOption? = null
+    }
+    @Serializable
     data class Group(val conversationId: Long, val networks: List<String> = emptyList(), val accountIds: List<String> = emptyList()) : Screen
     @Serializable
     data class GroupProfile(val conversationId: Long) : Screen
@@ -174,6 +183,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     MostTheme { androidx.compose.runtime.CompositionLocalProvider(
         LocalAccounts provides accounts, LocalProfiles provides profiles, LocalGraph provides graph,
         LocalCalendarOpenProfile provides { id -> push(Screen.Profile(id)) },
+        LocalCalendarEventEditor provides { form -> push(form) },
     ) {
         Surface {
             LinkSheetHost(api) // every link's tap and long-press (links.md)
@@ -186,6 +196,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 stack.popToRoot()
             })
             render = { screen -> when (val s = screen) {
+                is Screen.CalendarEventForm -> CalendarEventPage(api, s, onBack = { pop() })
                 Screen.Hub -> HubScreen(api,
                     onOpenThread = { t, networks, accounts -> push(threadScreen(t, networks, accounts)) },
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },

@@ -468,7 +468,7 @@ internal fun NewGroupContactRow(p: PersonSummary, api: Api, checked: Boolean, on
 }
 
 @Composable
-private fun ChatPickRow(
+internal fun ChatPickRow(
     api: Api, name: String, avatar: String, networks: List<String>, checked: Boolean, onToggle: () -> Unit,
     description: String? = null, enabled: Boolean = true,
     onAddPhone: (() -> Unit)? = null,
