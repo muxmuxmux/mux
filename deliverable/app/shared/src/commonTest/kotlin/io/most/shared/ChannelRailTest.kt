@@ -91,14 +91,16 @@ class ChannelRailTest {
     }
 
     @Test
-    fun draftsSnoozedArchivedMutedAndRequestsAreFiltersTheRestAreDestinations() {
+    fun railViewsThatSelectHubContentHaveChannels() {
         assertEquals(DraftsChannel, RailView.Drafts.channel())
         assertEquals(SnoozedChannel, RailView.Snoozed.channel())
         assertEquals(ArchivedChannel, RailView.Archived.channel())
         assertEquals(MutedChannel, RailView.Muted.channel())
         assertEquals(RequestsChannel, RailView.Requests.channel())
-        // Send later lists scheduled messages, not threads, so it stays a page; Map too.
-        for (v in listOf(RailView.Inbox, RailView.Map, RailView.SendLater)) {
+        assertEquals(ScheduledChannel, RailView.SendLater.channel())
+        assertTrue(ScheduledChannel.scheduled)
+        assertNull(railSearchFilter(ScheduledChannel))
+        for (v in listOf(RailView.Inbox, RailView.Map)) {
             assertNull(v.channel(), v.name)
         }
         assertTrue(MutedChannel.apply(HubFilter()).mutedOnly)

@@ -107,10 +107,11 @@ data class RailChannel(val key: String, val label: String, val network: String, 
     /** The Photos browser takes the hub's content area while the rail remains available. */
     val photos: Boolean get() = key == PhotosChannel.key
     val calendar: Boolean get() = key == CalendarChannel.key
+    val scheduled: Boolean get() = key == ScheduledChannel.key
 
     /** The hub filter this channel applies on top of the user's other filters. */
     fun apply(f: HubFilter): HubFilter =
-        if (photos || calendar) f
+        if (photos || calendar || scheduled) f
         else if (filter != null) filter.apply(f)
         else if (trackingTypes.isNotEmpty()) f.copy(trackingTypes = trackingTypes, networks = emptyList(), accountIds = emptyList())
         else if (kind != null && group != null) f.copy(kinds = listOf(kind), networks = emptyList(), accountIds = emptyList())
@@ -123,7 +124,7 @@ data class RailChannel(val key: String, val label: String, val network: String, 
         else f.copy(networks = listOf(network), accountIds = emptyList())
 
     fun matches(t: Thread): Boolean = when {
-        photos -> false
+        photos || scheduled -> false
         filter != null -> filter.matches(t)
         trackingTypes.isNotEmpty() -> t.trackingType in trackingTypes || t.kind == "marketplace" && MarketplaceType in trackingTypes
         kind != null && group != null -> t.kind == kind
@@ -251,10 +252,13 @@ fun railViews(s: RailViewState): List<RailView> = RailView.entries.filter {
 val PhotosChannel = RailChannel(RailView.Photos.layoutKey, RailView.Photos.label, network = "")
 val CalendarChannel = RailChannel(RailView.Calendar.layoutKey, RailView.Calendar.label, network = "")
 
+val ScheduledChannel = RailChannel(RailView.SendLater.layoutKey, RailView.SendLater.label, network = "")
+
 /** The hub selection for a top entry, where it switches the content in place. */
 fun RailView.channel(): RailChannel? = when (this) {
     RailView.Photos -> PhotosChannel
     RailView.Calendar -> CalendarChannel
+    RailView.SendLater -> ScheduledChannel
     else -> filter?.channel
 }
 
@@ -852,6 +856,7 @@ fun RailTitle(channel: RailChannel) {
         val view = when {
             channel.photos -> RailView.Photos
             channel.calendar -> RailView.Calendar
+            channel.scheduled -> RailView.SendLater
             else -> channel.filter?.let { f -> RailView.entries.firstOrNull { it.filter == f } }
         }
         if (view != null) Icon(railViewIcon(view), contentDescription = null, modifier = Modifier.size(22.dp))

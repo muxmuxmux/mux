@@ -127,3 +127,53 @@ func TestScheduledPerConversation(t *testing.T) {
 		t.Errorf("send now event names %v", got)
 	}
 }
+
+func TestScheduledListFollowsActiveProfile(t *testing.T) {
+	core, _ := newBareCore(t)
+	ctx := core.ctx
+	work, err := core.Store.CreateProfile(ctx, "Work", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(account string) *store.ScheduledSend {
+		t.Helper()
+		if err := core.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "chat", Network: "whatsapp"}); err != nil {
+			t.Fatal(err)
+		}
+		id, _, err := core.Store.EnsureConversation(ctx, "fixture-"+account, account, "dm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := core.scheduleAdd(id, "Fixture message", "", "", core.now().Add(time.Hour).UnixMilli())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	workRow := add("whatsapp:work")
+	homeRow := add("whatsapp:home")
+	if err := core.Store.SetAccountMember(ctx, work.ID, "whatsapp:work", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.scheduleCancel(homeRow.ID); err != nil {
+		t.Fatal(err)
+	}
+	check := func(profile string, want ...int64) {
+		t.Helper()
+		var rows []store.ScheduledSend
+		if err := json.Unmarshal(call(t, core, "scheduled.list", map[string]any{"profile_id": profile}), &rows); err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != len(want) {
+			t.Fatalf("%s: got %d rows, want %d", profile, len(rows), len(want))
+		}
+		for i, id := range want {
+			if rows[i].ID != id {
+				t.Fatalf("%s row %d: got %d, want %d", profile, i, rows[i].ID, id)
+			}
+		}
+	}
+	check(work.ID, workRow.ID)
+	check(store.GlobalProfile, homeRow.ID)
+	check(store.EverythingProfile, workRow.ID, homeRow.ID)
+}

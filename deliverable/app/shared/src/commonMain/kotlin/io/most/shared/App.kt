@@ -58,7 +58,6 @@ sealed interface Screen {
     @Serializable
     data class AccountSettings(val accountId: String) : Screen
     @Serializable
-    data object Scheduled : Screen
     @Serializable
     data object Labels : Screen
     @Serializable
@@ -151,6 +150,10 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
     val accounts = rememberAccounts(api)
     // The hub's query, filters, channel, rail and search area outlive the hub screen (views.md).
     val hubChrome = rememberHubChrome(api)
+    fun selectHubRail(channel: RailChannel) {
+        if (channel.scheduled) hubChrome.searchSession.exit()
+        hubChrome.pick(channel)
+    }
     // The active profile scopes the hub; the switcher sits in the rail (views.md "Profiles").
     val profiles = rememberProfileState(api)
     profiles.onEditProfiles = { id -> push(if (id == null) Screen.Profiles else Screen.ProfileEdit(id)) }
@@ -177,7 +180,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 }
                 profiles.select(r.profileId)
             }
-            applyNavRequest(stack, r)
+            applyNavRequest(stack, r, onHubRail = ::selectHubRail)
             if (r is NavRequest.Hub) profiles.select(r.profileId)
             // A request's notification: the hub on the Requests filter (requests.md "Notifications").
             if (r is NavRequest.Requests) hubChrome.pick(RequestsChannel)
@@ -194,9 +197,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
             // Each stack entry gets its own state, so two person views in a row never share a filter.
             // One screen by its stack entry; Settings also draws its sections' screens beside its tabs.
             lateinit var render: @Composable (Screen) -> Unit
-            val settingsNav = SettingsNav(open = { push(it) }, openDrafts = {
-                // Back to the hub, on the rail's Drafts entry (views.md "Drafts").
-                hubChrome.pick(DraftsChannel)
+            val settingsNav = SettingsNav(open = { push(it) }, openHubRail = { channel ->
+                selectHubRail(channel)
                 stack.popToRoot()
             })
             render = { screen -> when (val s = screen) {
@@ -209,7 +211,6 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onAccounts = { push(Screen.Accounts) },
                     onLabels = { push(Screen.Labels) },
-                    onScheduled = { push(Screen.Scheduled) },
                     onEditPerson = { push(Screen.EditPerson(it)) },
                     onNewConversation = { push(Screen.NewConversation) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
@@ -238,7 +239,6 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                         when (v) {
                             RailView.Map -> push(Screen.GraphMap())
                             RailView.Network -> push(Screen.GraphNetwork())
-                            RailView.SendLater -> push(Screen.Scheduled)
                             else -> {} // Inbox and the rail filters narrow the hub in place
                         }
                     },
@@ -312,7 +312,6 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onSwitchFlow = { replace(Screen.Login(s.network, it.id, it.name)) })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
-                Screen.Scheduled -> ScheduledScreen(api, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
                 Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBroadcast) },
                     onOpen = { push(Screen.Broadcast(it)) }, onOpenBlast = { push(Screen.Blast(it)) })

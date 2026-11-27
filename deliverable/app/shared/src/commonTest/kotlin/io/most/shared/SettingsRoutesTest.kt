@@ -20,7 +20,7 @@ class SettingsRoutesTest {
         for ((key, target) in SettingsRoutes) {
             assertEquals(target, settingsRoute(key), key)
             assertNotNull(target.title(), "$key has no destination title")
-            if (target != SettingsTarget.HubDrafts) assertNotNull(target.screen(), "$key opens no screen")
+            assertNotNull(target.screen() ?: target.hubChannel(), "$key opens no destination")
         }
         for (s in SettingsSection.entries) assertNotNull(settingsRoute(s.key), s.key)
         for (i in SettingsItems) assertNotNull(settingsRoute(i.key), i.key)
@@ -105,5 +105,15 @@ class SettingsRoutesTest {
         assertEquals(3, stack.size)
         applyNavRequest(stack, NavRequest.Settings("Battery"))
         assertEquals(Screen.SettingsPage(SettingsSection.Battery), stack.top.screen)
+    }
+
+    @Test
+    fun scheduledSettingsRouteSelectsTheHubList() {
+        val stack = BackStack(Screen.Hub, Screen.Settings)
+        var selected: RailChannel? = null
+        applyNavRequest(stack, NavRequest.Settings("scheduled")) { selected = it }
+        assertEquals(ScheduledChannel, selected)
+        assertEquals(Screen.Hub, stack.top.screen)
+        assertEquals(1, stack.size)
     }
 }

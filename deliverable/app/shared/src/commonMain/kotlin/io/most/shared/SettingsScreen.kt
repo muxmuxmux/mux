@@ -44,14 +44,13 @@ import kotlinx.coroutines.launch
 /** Where a Settings page's rows lead; the app wires each to its screen. */
 class SettingsNav(
     val open: (Screen) -> Unit,
-    /** Opens the hub on the rail's Drafts entry (views.md "Drafts"). */
-    val openDrafts: () -> Unit,
+    val openHubRail: (RailChannel) -> Unit,
 )
 
 /** Follows a row, search result or route to its destination. */
 fun SettingsNav.go(target: SettingsTarget) {
     val screen = target.screen()
-    if (screen != null) open(screen) else openDrafts()
+    if (screen != null) open(screen) else target.hubChannel()?.let(openHubRail)
 }
 
 /**
@@ -86,7 +85,7 @@ fun SettingsScreen(
             val section = when (target) {
                 is SettingsTarget.Page -> target.section
                 is SettingsTarget.Open -> SettingsGroups.firstOrNull { it.screen == target.screen }
-                SettingsTarget.HubDrafts -> null
+                SettingsTarget.HubDrafts, SettingsTarget.HubScheduled -> null
             }
             if (wide && section != null) { selected = section; query = "" } else nav.go(target)
         }
