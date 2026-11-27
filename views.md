@@ -2489,7 +2489,11 @@ and verified local message attachments. Full email bodies, remote attachments, o
 files, credentials and pending sends are outside this archive. A recovery code unlocks the
 document. The viewer shows the verified counts and lets the user search summaries and save a
 verified attachment to a location they choose. Closing the viewer removes its private staged
-copy. Opening a history document leaves the inbox, accounts, and sending unchanged.
+copy. An interrupted export is cleaned up on the next app launch or export. History documents
+are limited to 50,000 entries, 8 MiB of summary and label text, a 32 MiB index, and 1 GiB of decoded
+contents. Larger histories cannot be exported in this format. Empty and missing attachments are
+reported as unavailable. Opening a history document leaves the inbox, accounts, and sending
+unchanged.
 
 ### Rows and search
 
