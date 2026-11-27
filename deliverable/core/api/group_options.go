@@ -26,25 +26,28 @@ type groupSelection struct {
 }
 
 type groupCreationCandidate struct {
-	Network           string   `json:"network"`
-	DisplayName       string   `json:"display_name"`
-	AccountID         string   `json:"account_id,omitempty"`
-	AccountLabel      string   `json:"account_label,omitempty"`
-	GroupType         string   `json:"group_type,omitempty"`
-	Participants      []string `json:"participants,omitempty"`
-	IdentityIDs       []int64  `json:"identity_ids"`
-	Available         bool     `json:"available"`
-	Reason            string   `json:"reason,omitempty"`
-	GroupNameAllowed  bool     `json:"group_name_allowed"`
-	GroupNameRequired bool     `json:"group_name_required"`
-	GroupNameMaxLen   int      `json:"group_name_max_len"`
+	Network            string   `json:"network"`
+	DisplayName        string   `json:"display_name"`
+	AccountID          string   `json:"account_id,omitempty"`
+	AccountLabel       string   `json:"account_label,omitempty"`
+	GroupType          string   `json:"group_type,omitempty"`
+	Participants       []string `json:"participants,omitempty"`
+	IdentityIDs        []int64  `json:"identity_ids"`
+	Available          bool     `json:"available"`
+	Reason             string   `json:"reason,omitempty"`
+	GroupNameAllowed   bool     `json:"group_name_allowed"`
+	GroupNameRequired  bool     `json:"group_name_required"`
+	GroupNameMaxLen    int      `json:"group_name_max_len"`
+	SuggestedGroupName string   `json:"suggested_group_name,omitempty"`
 }
 
 type groupCreationOptions struct {
-	Members           []*people.PersonSummary  `json:"members"`
-	UnresolvedMembers int                      `json:"unresolved_members"`
-	Reason            string                   `json:"reason,omitempty"`
-	Candidates        []groupCreationCandidate `json:"candidates"`
+	Members            []*people.PersonSummary  `json:"members"`
+	UnresolvedMembers  int                      `json:"unresolved_members"`
+	Reason             string                   `json:"reason,omitempty"`
+	Candidates         []groupCreationCandidate `json:"candidates"`
+	ExistingGroups     []existingGroupMatch     `json:"existing_groups"`
+	SuggestedGroupName string                   `json:"suggested_group_name,omitempty"`
 }
 
 // groupSelectionMembers uses the current membership state. The conversation identity index also
@@ -197,6 +200,15 @@ func (c *Core) groupOptions(p groupSelection) (*groupCreationOptions, error) {
 	if err != nil {
 		return nil, err
 	}
+	opts.ExistingGroups, err = c.existingGroupMatches(p, opts, scope)
+	if err != nil {
+		return nil, err
+	}
+	self, err := c.groupSelfName(scope)
+	if err != nil {
+		return nil, err
+	}
+	opts.SuggestedGroupName = suggestedNewGroupName(self, opts.Members, 0)
 	for _, caps := range c.allChatCaps() {
 		if !caps.CreateGroup {
 			opts.Candidates = append(opts.Candidates, groupCandidate(opts, caps, "", false, nil))
@@ -214,6 +226,9 @@ func (c *Core) groupOptions(p groupSelection) (*groupCreationOptions, error) {
 				continue
 			}
 			row := groupCandidate(opts, caps, account, canCreate, groupIdentityValidator(c.ctx, h, login))
+			if row.Available && row.GroupNameAllowed {
+				row.SuggestedGroupName = suggestedNewGroupName(self, opts.Members, row.GroupNameMaxLen)
+			}
 			if row.Available && caps.Network == "gmessages" {
 				phones, missing, err := c.groupPhoneParticipants(opts.Members, p.ProfileID)
 				if err != nil {
@@ -361,6 +376,9 @@ func (c *Core) reviewGroupCreation(selection groupSelection, network, account, n
 			return "", nil
 		}
 		name = strings.TrimSpace(name)
+		if name == "" {
+			name = v.SuggestedGroupName
+		}
 		if v.GroupNameRequired && name == "" {
 			return "", errors.New("A group name is required on this network")
 		}

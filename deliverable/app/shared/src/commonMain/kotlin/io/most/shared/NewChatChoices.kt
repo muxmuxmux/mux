@@ -47,6 +47,11 @@ internal fun visibleChatPicks(picks: List<ChatPick>, matches: List<ChatPick>): L
     return (picks.filterNot { it.threadId in matchedIds } + matches).distinctBy { it.threadId }
 }
 
+internal fun chatPickerQueryKey(query: String): String = query.trim()
+
+internal fun shouldAnchorChatPicker(pendingQuery: String?, settledQuery: String?): Boolean =
+    pendingQuery != null && pendingQuery == settledQuery
+
 internal fun automaticChatMode(picks: List<ChatPick>, groupAvailable: Boolean? = null): NewChatMode = when {
     picks.size < 2 -> NewChatMode.Conversation
     groupAvailable == false -> NewChatMode.Blast
@@ -129,6 +134,20 @@ internal data class NewGroupOptions(
     val unresolvedMembers: Int = 0,
     val reason: String = "",
     val candidates: List<NewGroupCandidate> = emptyList(),
+    val existingGroups: List<NewGroupMatch> = emptyList(),
+    val suggestedGroupName: String = "",
+)
+
+@Serializable
+internal data class NewGroupMatch(
+    val conversationId: Long,
+    val network: String,
+    val accountId: String,
+    val title: String = "",
+    val avatar: String = "",
+    val displayName: String = "",
+    val accountLabel: String = "",
+    val matchKey: String,
 )
 
 @Serializable
@@ -144,16 +163,45 @@ internal data class NewGroupCandidate(
     val groupNameAllowed: Boolean = true,
     val groupType: String = "group",
     val participants: List<String> = emptyList(),
+    val suggestedGroupName: String = "",
 )
 
 internal fun NewGroupOptions.availableGroupRoutes(): List<NewGroupCandidate> =
     if (unresolvedMembers > 0) emptyList() else candidates.filter { it.available }
+
+internal fun NewGroupOptions.availableGroupMatches(): List<NewGroupMatch> =
+    existingGroups.filter { it.conversationId > 0 && it.network.isNotBlank() && it.matchKey.isNotBlank() }
+
+internal fun NewGroupOptions.quickGroupRoute(): NewGroupCandidate? =
+    availableGroupRoutes().singleOrNull()?.takeIf { availableGroupMatches().isEmpty() }
+
+internal fun suggestedGroupName(picks: List<ChatPick>, options: NewGroupOptions?, route: NewGroupCandidate?): String {
+    val limit = route?.groupNameMaxLen?.takeIf { it > 0 }?.coerceAtMost(36) ?: 36
+    val suggested = route?.suggestedGroupName.orEmpty().ifBlank { options?.suggestedGroupName.orEmpty() }.trim()
+    val parts = suggested.split(" · ")
+    for (count in parts.size downTo 1) {
+        val name = parts.take(count).joinToString(" · ").trimEnd()
+        if (name.isNotBlank() && name.encodeToByteArray().size <= limit) return name
+    }
+    var first = parts.first().take(limit)
+    while (first.encodeToByteArray().size > limit || first.lastOrNull()?.isHighSurrogate() == true) first = first.dropLast(1)
+    return first.trimEnd().ifBlank { suggestedChatName(picks, NewChatMode.Group, limit) }
+}
 
 internal suspend fun Api.newGroupOptions(picks: List<ChatPick>, profileId: String = EverythingProfileId): NewGroupOptions =
     client.request("chat.group_options", buildJsonObject {
         put("person_ids", longs(picks.filterNot { it.group }.map { it.id }))
         put("group_ids", longs(picks.filter { it.group }.map { it.id }))
         put("profile_id", profileId)
+    })
+
+internal suspend fun Api.openSelectedGroupMatch(match: NewGroupMatch, picks: List<ChatPick>, profileId: String): DirectChatTarget =
+    client.request("chat.open_group_match", buildJsonObject {
+        put("profile_id", profileId)
+        put("person_ids", longs(picks.filterNot { it.group }.map { it.id }))
+        put("group_ids", longs(picks.filter { it.group }.map { it.id }))
+        put("conversation_id", match.conversationId)
+        put("match_key", match.matchKey)
     })
 
 internal suspend fun Api.createSelectedGroup(

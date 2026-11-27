@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.MapSerializer
@@ -96,14 +97,18 @@ internal fun GroupSetup(
 ) {
     var error by remember(picks) { mutableStateOf<String?>(null) }
     var preference by rememberSaveable { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<String?>(null) }
+    val busy = progress != null
     val scope = rememberCoroutineScope()
 
-    val candidateKey: (NewGroupCandidate) -> String = { "${it.network}:${it.accountId}" }
+    val candidateKey: (NewGroupCandidate) -> String = { "new:${it.network}:${it.accountId}" }
+    val matchKey: (NewGroupMatch) -> String = { "existing:${it.conversationId}:${it.matchKey}" }
     val available = options?.availableGroupRoutes().orEmpty()
+    val matches = options?.availableGroupMatches().orEmpty()
     val unavailable = options?.candidates.orEmpty() - available.toSet()
-    val chosen = available.find { candidateKey(it) == preference } ?: available.singleOrNull()
-    val nameSuggestion = suggestedChatName(picks, NewChatMode.Group, chosen?.groupNameMaxLen ?: 0)
+    val existing = matches.find { matchKey(it) == preference }
+    val chosen = available.find { candidateKey(it) == preference } ?: options?.quickGroupRoute()
+    val nameSuggestion = suggestedGroupName(picks, options, chosen)
     val effectiveName = name.trim().ifBlank { nameSuggestion }
     val invalidName = chosen != null && chosen.groupNameAllowed && chosen.groupNameMaxLen > 0 &&
         effectiveName.encodeToByteArray().size > chosen.groupNameMaxLen
@@ -113,12 +118,31 @@ internal fun GroupSetup(
     NewChatFrame(
         title = "Select network",
         onBack = { if (!busy) onBack() },
-        action = if (busy) "Creating…" else "Create group",
-        actionEnabled = canCreate,
-        onAction = {
+        action = progress ?: if (existing != null || (matches.isNotEmpty() && chosen == null)) "Open" else "Create group",
+        actionEnabled = !busy && (existing != null || canCreate),
+        onAction = action@{
+            if (progress != null) return@action
+            val match = existing
+            if (match != null) {
+                progress = "Opening…"
+                error = null
+                scope.launch {
+                    try {
+                        val result = api.openSelectedGroupMatch(match, picks, profileId)
+                        check(result.conversationId == match.conversationId) { "This group is no longer available." }
+                        onOpen(match.conversationId, result.title.ifBlank { match.title })
+                    } catch (e: Exception) {
+                        e.rethrowCancellation()
+                        error = e.message ?: "Couldn’t open the group."
+                        onRetry()
+                    } finally { progress = null }
+                }
+                return@action
+            }
             val route = chosen
             if (canCreate && route != null) {
-                busy = true
+                progress = "Creating…"
+                error = null
                 scope.launch {
                     try {
                         val result = api.createSelectedGroup(route, effectiveName, picks, profileId)
@@ -127,21 +151,19 @@ internal fun GroupSetup(
                         e.rethrowCancellation()
                         error = e.message ?: "Couldn’t create the group."
                     } finally {
-                        busy = false
+                        progress = null
                     }
                 }
             }
         },
     ) {
-        NewChatName("Group name", name, onName, nameSuggestion, enabled = !busy && chosen?.groupNameAllowed != false)
-        if (invalidName) PickerReason("This name is too long for the selected network.", error = true)
         error?.let { PickerReason(it, error = true) }
         loadError?.let {
             PickerReason(it, error = true)
             TextButton(onClick = onRetry) { Text("Retry") }
         }
-        options?.reason?.takeIf { it.isNotBlank() }?.let { PickerReason(it) }
-        if ((options?.unresolvedMembers ?: 0) > 0 && options?.reason.isNullOrBlank()) {
+        options?.reason?.takeIf { it.isNotBlank() && matches.isEmpty() }?.let { PickerReason(it) }
+        if ((options?.unresolvedMembers ?: 0) > 0 && options?.reason.isNullOrBlank() && matches.isEmpty()) {
             PickerReason("${options?.unresolvedMembers} group members couldn’t be resolved. Change the selection before creating the group.")
         }
         LazyColumn(
@@ -151,13 +173,24 @@ internal fun GroupSetup(
             if (options == null && loadError == null) {
                 item { PickerReason("Checking group networks…") }
             } else {
-                items(available, key = { "available:${candidateKey(it)}" }) { route ->
+                if (matches.isNotEmpty()) item(key = "existing-groups") { SectionLabel("Existing groups") }
+                items(matches, key = { matchKey(it) }) { match ->
+                    ExistingGroupChoice(api, match, selected = existing == match, enabled = !busy) { preference = matchKey(match) }
+                }
+                if (available.isNotEmpty()) item(key = "new-group-name") {
+                    Column {
+                        if (matches.isNotEmpty()) SectionLabel("New group")
+                        NewChatName("Group name", name, onName, nameSuggestion, enabled = !busy && existing == null && chosen?.groupNameAllowed != false)
+                        if (invalidName) PickerReason("This name is too long for the selected network.", error = true)
+                    }
+                }
+                items(available, key = { candidateKey(it) }) { route ->
                     NetworkChoice(
                         route.network, groupRouteLabel(route, LocalAccounts.current),
                         enabled = !busy, selected = route == chosen, onClick = { preference = candidateKey(route) },
                     )
                 }
-                if (options != null && available.isEmpty()) {
+                if (options != null && available.isEmpty() && matches.isEmpty()) {
                     item(key = "switch-to-blast") {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -181,6 +214,27 @@ internal fun GroupSetup(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ExistingGroupChoice(api: Api, match: NewGroupMatch, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val title = match.title.ifBlank { "Unnamed group" }
+    val network = match.displayName.ifBlank { networkLabel(match.network) }
+    val account = match.accountLabel.ifBlank { accountLabel(LocalAccounts.current, match.accountId).orEmpty() }
+    val source = listOf(network, account).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    Row(
+        Modifier.fillMaxWidth().selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        RadioButton(selected, onClick = null, enabled = enabled)
+        GroupPicture(title, match.avatar, emptyList(), api, size = 36, networks = listOf(match.network))
+        Column(Modifier.weight(1f)) {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+            Text(source, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

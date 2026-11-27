@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
@@ -90,6 +91,17 @@ internal fun NewConversationScreen(
     var blastName by rememberSaveable { mutableStateOf("") }
     var showInfo by remember { mutableStateOf(false) }
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    val searchKey = chatPickerQueryKey(query)
+    val listState = rememberLazyListState()
+    val pickerResults = rememberChatPickerResults(api, searchKey, profileId)
+    var pendingTopQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    val settledQuery = searchKey.takeIf { pickerResults.settled }
+    LaunchedEffect(pendingTopQuery, settledQuery) {
+        if (shouldAnchorChatPicker(pendingTopQuery, settledQuery)) {
+            listState.requestScrollToItem(0)
+            pendingTopQuery = null
+        }
+    }
     val availableAccounts = LocalAccounts.current.map { Triple(it.id, it.loginId, it.state) }
     val scope = rememberCoroutineScope()
     var progress by remember { mutableStateOf<String?>(null) }
@@ -109,7 +121,7 @@ internal fun NewConversationScreen(
             groupError = "Couldn’t check group networks."
         }
     }
-    val groupAvailable = groupOptions?.availableGroupRoutes()?.isNotEmpty()
+    val groupAvailable = groupOptions?.let { it.availableGroupRoutes().isNotEmpty() || it.availableGroupMatches().isNotEmpty() }
     var blastOptions by remember(api, audience, profileId, availableAccounts, checkAgain) { mutableStateOf<BlastCandidates?>(null) }
     var blastError by remember(api, audience, profileId, availableAccounts, checkAgain) { mutableStateOf<String?>(null) }
     val blastAvailable = blastOptions?.canRouteAudience(picks)
@@ -174,7 +186,7 @@ internal fun NewConversationScreen(
     }
 
     val problem = chatSelectionProblem(mode, picks)
-    val groupRoute = groupOptions?.availableGroupRoutes()?.singleOrNull()
+    val groupRoute = groupOptions?.quickGroupRoute()
     val blastMembers = blastOptions?.directBlastMembers(picks)
     val routeError = when (mode) {
         NewChatMode.Conversation -> null
@@ -203,7 +215,8 @@ internal fun NewConversationScreen(
         mode = mode,
         enabledModes = enabledModes,
         query = query,
-        profileId = profileId,
+        results = pickerResults,
+        listState = listState,
         problem = problem,
         routeError = routeError,
         actionError = actionError,
@@ -213,7 +226,14 @@ internal fun NewConversationScreen(
         actionEnabled = hasSelection && !busy && problem == null && routeError == null && !checking,
         busy = busy,
         onBack = { if (!busy) onBack() },
-        onQuery = { query = it },
+        onQuery = { value ->
+            val next = chatPickerQueryKey(value)
+            if (next != chatPickerQueryKey(query)) {
+                pendingTopQuery = next
+                listState.requestScrollToItem(0)
+            }
+            query = value
+        },
         onMode = { manualMode = it.name },
         onToggle = { pick ->
             when {
@@ -250,7 +270,7 @@ internal fun NewConversationScreen(
                         }
                         NewChatMode.Group -> {
                             val route = checkNotNull(groupRoute)
-                            val name = groupName.trim().ifBlank { suggestedChatName(picks, mode, route.groupNameMaxLen) }
+                            val name = groupName.trim().ifBlank { suggestedGroupName(picks, groupOptions, route) }
                             val result = api.createSelectedGroup(route, name, picks, profileId)
                             onOpenConversation(result.id, result.title.ifBlank { if (route.groupNameAllowed) name else "Group" })
                         }
@@ -281,6 +301,64 @@ internal fun NewConversationScreen(
     }
 }
 
+private data class ChatPickerResults(
+    val people: List<PersonSummary>?,
+    val groups: List<Thread>?,
+    val email: EmailAddressOption?,
+    val emailPending: Boolean,
+    val emailError: Boolean,
+    val peopleError: String?,
+    val groupsError: String?,
+) {
+    val settled: Boolean get() = (people != null || peopleError != null) && (groups != null || groupsError != null) && !emailPending
+}
+
+@Composable
+private fun rememberChatPickerResults(api: Api, query: String, profileId: String): ChatPickerResults {
+    var people by remember(api, profileId, query) { mutableStateOf<List<PersonSummary>?>(null) }
+    var groups by remember(api, profileId) { mutableStateOf<List<Thread>?>(null) }
+    var peopleError by remember(api, profileId, query) { mutableStateOf<String?>(null) }
+    var groupsError by remember(api, profileId) { mutableStateOf<String?>(null) }
+    val accounts = LocalAccounts.current
+    var email by remember(api, query, profileId, accounts) { mutableStateOf<EmailAddressOption?>(null) }
+    var emailPending by remember(api, query, profileId, accounts) { mutableStateOf('@' in query) }
+    var emailError by remember(api, query, profileId, accounts) { mutableStateOf(false) }
+    LaunchedEffect(api) {
+        try { api.triggerDirectory("new_conversation") } catch (e: Exception) { e.rethrowCancellation() }
+    }
+    LaunchedEffect(api, profileId) {
+        try {
+            groups = api.threads(HubFilter(kinds = listOf("group"), profileId = profileId.takeUnless { it == EverythingProfileId }), limit = 400)
+                .filter { it.conversationKind == "group" || it.groupId != 0L }
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            groupsError = "Couldn’t load existing groups."
+        }
+    }
+    LaunchedEffect(api, profileId, query) {
+        if (query.isNotBlank()) delay(220)
+        try {
+            people = api.searchPeople(query, limit = 80, contacts = query.isBlank(), profileId = profileId, newChat = true)
+                .filterNot { it.isSelf }
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            peopleError = "Couldn’t load people."
+        }
+    }
+    LaunchedEffect(api, query, profileId, accounts) {
+        if ('@' !in query) return@LaunchedEffect
+        delay(220)
+        try {
+            email = api.emailComposeOptions(query, profileId)
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            emailError = true
+        }
+        emailPending = false
+    }
+    return ChatPickerResults(people, groups, email, emailPending, emailError, peopleError, groupsError)
+}
+
 @Composable
 private fun ChatPicker(
     api: Api,
@@ -289,7 +367,8 @@ private fun ChatPicker(
     mode: NewChatMode,
     enabledModes: Set<NewChatMode>,
     query: String,
-    profileId: String,
+    results: ChatPickerResults,
+    listState: LazyListState,
     problem: String?,
     routeError: String?,
     actionError: String?,
@@ -306,49 +385,9 @@ private fun ChatPicker(
     onAction: () -> Unit,
     onInfo: () -> Unit,
 ) {
-    var people by remember(api, profileId, query) { mutableStateOf<List<PersonSummary>?>(null) }
-    var groups by remember(api, profileId) { mutableStateOf<List<Thread>?>(null) }
-    var peopleError by remember(api, profileId, query) { mutableStateOf<String?>(null) }
-    var groupsError by remember(api, profileId) { mutableStateOf<String?>(null) }
-    val emailQuery = query.trim()
     val accounts = LocalAccounts.current
-    var email by remember(api, emailQuery, profileId, accounts) { mutableStateOf<EmailAddressOption?>(null) }
-    var emailPending by remember(api, emailQuery, profileId, accounts) { mutableStateOf('@' in emailQuery) }
-    var emailError by remember(api, emailQuery, profileId, accounts) { mutableStateOf(false) }
-    LaunchedEffect(api) {
-        try { api.triggerDirectory("new_conversation") } catch (e: Exception) { e.rethrowCancellation() }
-    }
-    LaunchedEffect(api, profileId) {
-        try {
-            groups = api.threads(HubFilter(kinds = listOf("group"), profileId = profileId.takeUnless { it == EverythingProfileId }), limit = 400)
-                .filter { it.conversationKind == "group" || it.groupId != 0L }
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            groupsError = "Couldn’t load existing groups."
-        }
-    }
-    LaunchedEffect(api, profileId, query) {
-        if (query.isNotBlank()) delay(220)
-        try {
-            people = api.searchPeople(query.trim(), limit = 80, contacts = query.isBlank(), profileId = profileId, newChat = true)
-                .filterNot { it.isSelf }
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            peopleError = "Couldn’t load people."
-        }
-    }
-    LaunchedEffect(api, emailQuery, profileId, accounts) {
-        if ('@' !in emailQuery) return@LaunchedEffect
-        delay(220)
-        try {
-            email = api.emailComposeOptions(emailQuery, profileId)
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            emailError = true
-        }
-        emailPending = false
-    }
-    val matchingGroups = groups.orEmpty().filter { it.title.contains(query.trim(), ignoreCase = true) }
+    val (people, groups, email, emailPending, emailError, peopleError, groupsError) = results
+    val matchingGroups = groups.orEmpty().filter { it.title.contains(chatPickerQueryKey(query), ignoreCase = true) }
     val emailPick = email?.let { target ->
         val network = accounts.firstOrNull { it.id == target.defaultAccountId }?.network
         ChatPick(0, target.contactName.ifBlank { target.address }, email = target.address,
@@ -367,8 +406,6 @@ private fun ChatPicker(
     }
     val selected = picks.mapTo(HashSet()) { it.threadId }
     val rows = visibleChatPicks(picks, matches)
-    val listState = rememberLazyListState()
-    LaunchedEffect(query) { listState.scrollToItem(0) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(actionError, routeError, onViewContact != null) {
         val message = actionError ?: routeError ?: return@LaunchedEffect

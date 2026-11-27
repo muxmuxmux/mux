@@ -570,6 +570,14 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		opts, err := c.groupOptions(p)
 		return opts, ok, err
 
+	case "chat.open_group_match":
+		p, err := parse[openGroupMatchRequest](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		target, err := c.openExistingGroupMatch(p)
+		return target, ok, err
+
 	case "chat.add_phone_recipient":
 		p, err := parse[struct {
 			Phone     string `json:"phone"`
