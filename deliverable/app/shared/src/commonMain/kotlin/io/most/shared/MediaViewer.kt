@@ -104,13 +104,27 @@ object MediaViewerState {
     var list by mutableStateOf<List<ViewerMedia>?>(null)
         private set
 
-    fun open(item: Item) { list = null; start = item.toViewerMedia() }
-    fun openList(items: List<ViewerMedia>, index: Int) { if (items.isNotEmpty()) { list = items; start = items[index.coerceIn(0, items.lastIndex)] } }
-    fun openFile(path: String, mime: String, name: String, sender: String = "", ts: Long = 0) {
-        list = null
-        start = ViewerMedia(key = "f$path", path = path, mime = mime, name = name, sender = sender, ts = ts)
+    private var onFileClosed: (() -> Unit)? = null
+
+    fun open(item: Item) = replace(item.toViewerMedia())
+
+    fun openList(items: List<ViewerMedia>, index: Int) {
+        if (items.isNotEmpty()) replace(items[index.coerceIn(0, items.lastIndex)], items)
     }
-    fun close() { start = null; list = null }
+
+    fun openFile(path: String, mime: String, name: String, sender: String = "", ts: Long = 0, onClose: (() -> Unit)? = null) {
+        replace(ViewerMedia(key = "f$path", path = path, mime = mime, name = name, sender = sender, ts = ts), onClose = onClose)
+    }
+
+    fun close() = replace(null)
+
+    private fun replace(first: ViewerMedia?, items: List<ViewerMedia>? = null, onClose: (() -> Unit)? = null) {
+        val release = onFileClosed
+        onFileClosed = onClose
+        list = items
+        start = first
+        release?.invoke()
+    }
 }
 
 /** The viewer, placed once at the app's root. */
@@ -190,7 +204,11 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia, availability: PhotoAvaila
             }
             val p = path.takeIf { availability == null || availability == PhotoAvailability.Available }
             if (media.photo == null || p != null) {
-                TextButton(enabled = p != null, onClick = { p?.let { actions.share(it, media.mime, fileName) } }) { Text("Share", color = Color.White) }
+                TextButton(enabled = p != null, onClick = {
+                    p?.let { source -> scope.launch {
+                        actions.prepareForExternal(source, fileName)?.let { actions.share(it, media.mime, fileName) }
+                    } }
+                }) { Text("Share", color = Color.White) }
             }
             media.photo?.let { ph -> PhotoMenu(api, ph, canReadMedia = p != null, onNote = { note = it }) }
             if (media.photo == null || p != null) Box {
@@ -201,7 +219,12 @@ private fun ViewerTopBar(api: Api, media: ViewerMedia, availability: PhotoAvaila
                         p?.let { scope.launch { note = save(it, media.mime, fileName) ?: "Saved to Pictures" } }
                     })
                     DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text(if (media.photo != null) "Open in…" else "Open with") },
-                        enabled = p != null, onClick = { more = false; p?.let { actions.openWith(it, media.mime) } })
+                        enabled = p != null, onClick = {
+                            more = false
+                            p?.let { source -> scope.launch {
+                                actions.prepareForExternal(source, fileName)?.let { actions.openWith(it, media.mime) }
+                            } }
+                        })
                     if (media.item != null) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Forward), text = { Text("Forward…") }, onClick = { more = false; forwarding = true })
                 }
             }

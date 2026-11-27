@@ -33,13 +33,10 @@ const (
 	// initialMessages is how many of the newest All Mail messages a new account fetches.
 	initialMessages = 200
 	// flagWindow is how far back flags and labels are refreshed at each full sync.
-	flagWindow = 30 * 24 * time.Hour
-	// Messages above largeMessage are fetched as their header and the first partialBytes of their body.
-	largeMessage = 2 << 20
-	partialBytes = 256 << 10
-	bodyBatch    = 20
-	idleRestart  = 9 * time.Minute
-	fullRefresh  = 15 * time.Minute
+	flagWindow  = 30 * 24 * time.Hour
+	bodyBatch   = 20
+	idleRestart = 9 * time.Minute
+	fullRefresh = 15 * time.Minute
 	// allFlagsRefresh is how often the flags of every stored message are refreshed.
 	allFlagsRefresh = 6 * time.Hour
 )

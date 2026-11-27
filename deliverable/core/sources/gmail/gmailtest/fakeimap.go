@@ -41,6 +41,7 @@ type IMAP struct {
 	dropNextAppend bool
 	blindSearches  int
 	partFetches    int
+	fetchItems     []string
 	stalled        bool
 	// Idling receives a value each time a client starts IDLE.
 	Idling chan struct{}
@@ -57,13 +58,14 @@ type IMAP struct {
 
 // Msg is one message in All Mail.
 type Msg struct {
-	UID    uint32
-	ThrID  uint64
-	GmID   uint64
-	Labels []string
-	Flags  []string
-	Raw    []byte
-	Date   time.Time
+	UID           uint32
+	ThrID         uint64
+	GmID          uint64
+	Labels        []string
+	Flags         []string
+	Raw           []byte
+	Date          time.Time
+	BodyStructure string
 }
 
 type fakeConn struct {
@@ -762,6 +764,9 @@ var partialRe = regexp.MustCompile(`<(\d+)\.(\d+)>$`)
 func (c *fakeConn) fetch(uid bool, set, items string) {
 	items = strings.TrimSuffix(strings.TrimPrefix(items, "("), ")")
 	names := tokens(items)
+	c.f.mu.Lock()
+	c.f.fetchItems = append(c.f.fetchItems, names...)
+	c.f.mu.Unlock()
 	for _, i := range c.matching(uid, set) {
 		c.f.mu.Lock()
 		m := *(*c.box())[i]
@@ -785,6 +790,8 @@ func (c *fakeConn) fetch(uid bool, set, items string) {
 				parts = append(parts, `INTERNALDATE "`+m.Date.Format("02-Jan-2006 15:04:05 -0700")+`"`)
 			case up == "RFC822.SIZE":
 				parts = append(parts, fmt.Sprintf("RFC822.SIZE %d", len(m.Raw)))
+			case up == "BODYSTRUCTURE" && m.BodyStructure != "":
+				parts = append(parts, "BODYSTRUCTURE "+m.BodyStructure)
 			case up == "X-GM-THRID":
 				parts = append(parts, fmt.Sprintf("X-GM-THRID %d", m.ThrID))
 			case up == "X-GM-MSGID":
@@ -993,6 +1000,13 @@ func (f *IMAP) Drop() {
 	for c := range f.conns {
 		_ = c.c.Close()
 	}
+}
+
+// FetchItems returns the observed FETCH item names, in command order.
+func (f *IMAP) FetchItems() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.fetchItems...)
 }
 
 // PartFetches counts fetches of single numbered parts.

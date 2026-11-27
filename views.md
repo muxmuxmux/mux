@@ -2484,16 +2484,25 @@ reclaimable cache, retained and other private data, and on-device models below t
 File categories sort by descending measured size with a stable order for ties. The models row
 links to Voice and translation settings.
 
-Map tiles, link-preview text and images, and closed diagnostic logs share one persisted cache
-budget. Caching stays enabled. The slider runs from 1 GiB to 30 GiB and saves in 32 MiB
+Map tiles, link-preview text and images, recoverable email attachments, and closed diagnostic
+logs share one persisted cache budget. Caching stays enabled. The slider runs from 1 GiB to 30 GiB and saves in 32 MiB
 increments, with a 5 GiB default. Saved unified choices within the range carry forward, and
 smaller choices rise to 1 GiB. If there is no unified choice and all three older per-cache
 limits were finite, their previous combined limit carries forward within the new range. Files remain until the budget needs space. The cache evicts the least recently
 used eligible file across all buckets, using the file's last write time when no recent use was
 recorded in the app process. The same policy trims after a new closed log segment appears.
 
-**Clear cache** asks for confirmation and clears the reclaimable files together. Current
-diagnostic logging continues in the active file, which rolls over at 4 MiB. Notification thumbnails can still be borrowed
+An email attachment is reclaimable after exact extraction from a verified retained MIME
+message, or after an explicit successful fetch from its recorded IMAP mailbox, UID validity,
+message UID and MIME part. A cached file remains usable offline until evicted. A preview only uses
+local bytes. Opening an evicted IMAP part needs that original source. Older saved copies and
+parts without proved recoverability stay in retained storage.
+
+**Clear cache** asks for confirmation and clears the reclaimable files together. An attachment
+in an active preview, viewer or save is cleared after the operation releases it. External
+viewers and shares use a separate private, bounded staging area, reusing the same staged copy
+until its handoff expires. Current diagnostic logging continues in the active file, which rolls
+over at 4 MiB. Notification thumbnails can still be borrowed
 by System UI and follow their existing expiry. Picked files, share and import staging, retained
 media, databases, models, and other temporary files are measured without deletion controls.
 

@@ -465,13 +465,19 @@ handled in the order above; the snackbar says how many were unsubscribed and how
 - **Attachments** show under the email's body, one card each: a file-type icon, the file name and
   its size. Images shown inside the HTML through `cid:` are not listed, unless the email also marks
   them as attachments.
+  - Gmail, Outlook and generic IMAP keep the original of a message up to 256 KiB on the wire.
+    For larger messages, the core fetches the MIME structure, headers and bounded sections of
+    the body. It keeps plain text, HTML, small calendar parts and small images referenced by the
+    HTML. It records each deferred attachment's original part number and wire size separately.
+    A missing MIME structure can leave a header-only preview.
   - **Previews:** an image attachment shows a thumbnail and a PDF its first page, but only when the
     email's raw MIME is already cached on the device; otherwise the card shows the icon. Nothing is
     downloaded for a preview.
   - **Tap** opens the attachment in the system viewer. The core takes it from the cached raw MIME,
-    or else fetches just that MIME part over IMAP (`BODY.PEEK[<part>]`) on a separate connection,
-    streaming it to a file in the app's storage, up to 50 MB. The card shows the download's
-    progress and any error.
+    or else fetches just that MIME part over IMAP (`BODY.PEEK[<part>]`) on a separate connection.
+    A deferred part uses the saved mailbox, UID and UIDVALIDITY of its own account, including
+    Sent Items. If that exact location is no longer valid, the download reports an error.
+    The card shows progress and writes the decoded file to app storage, up to 50 MB.
   - **Long-press or "⋯"** offers Save to Downloads, Share and Open with.
   - Saved attachment files are a cache, removed with the app's other caches.
 - **Dark mode:** the HTML body has a light background in both themes. Inverting colours breaks many
@@ -667,5 +673,6 @@ the count, and the grouping under the profile's summary.
 - Both share the local email timeline, search, authentication metadata, attachment protection,
   one-time code detection and on-device signature reading. Threads prefer References and
   In-Reply-To and can fall back to the normalized subject and participants. IMAP can fetch
-  an Inbox attachment on demand. POP3 can open attachments in the locally cached raw message.
-  Large messages can show a partial preview within the download limit.
+  a deferred attachment on demand from its saved mailbox. POP3 opens attachments from its locally
+  retained original. POP3 TOP returns only the headers and a body prefix, so it cannot enumerate
+  MIME attachments. Most keeps the existing POP3 retrieval and partial-preview limits.

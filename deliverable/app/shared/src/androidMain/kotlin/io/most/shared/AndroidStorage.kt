@@ -10,6 +10,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Path
@@ -29,6 +31,7 @@ internal enum class StorageCategory(val label: String, val detail: String = "", 
     Tiles("Map tiles", group = StorageGroup.Reclaimable),
     Previews("Link-preview text", group = StorageGroup.Reclaimable),
     LinkImages("Link-preview images", group = StorageGroup.Reclaimable),
+    EmailAttachments("Recoverable email attachments", group = StorageGroup.Reclaimable),
     Thumbnails("Notification thumbnails"),
     Models("On-device models", group = StorageGroup.Models),
     ClosedLogs("Closed diagnostic logs", group = StorageGroup.Reclaimable),
@@ -55,16 +58,22 @@ internal class AndroidStorage private constructor(context: Context) {
             .map { File(it).toPath().toAbsolutePath().normalize() }.distinct()
     }
     private val logsDir = coreDir.resolve("logs")
+    private val storageScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshes = Channel<Unit>(Channel.CONFLATED)
     private var observer: FileObserver? = null
 
     val tiles = CacheBucket(cacheDir.resolve("tiles"), Regex("[0-9]+/[0-9]+/[0-9]+\\.png"))
     val previews = CacheBucket(cacheDir.resolve("linkpreviews"), Regex("og-[0-9a-f]{1,8}"))
     val linkImages = CacheBucket(cacheDir.resolve("linkimages"), Regex("[0-9a-f]{1,8}-[0-9]+"))
+    val emailAttachments = CacheBucket(cacheDir.resolve("email-attachments"), emailAttachmentKey, temporary = false)
+    val emailAttachmentExtraction = coreDir.resolve("email-attachment-stage")
+    val emailAttachmentShares = AttachmentShareStore(cacheDir.resolve("email-attachment-shares"))
+    private class AttachmentOperation(val lock: Mutex = Mutex(), var holders: Int = 0)
+    private val attachmentOperations = mutableMapOf<Pair<Long, String>, AttachmentOperation>()
     private val closedLogs = CacheBucket(logsDir, Regex("most\\.log\\.(1|closed-[0-9]+)"), temporary = false)
 
     val budget = CacheBudget(
-        listOf(tiles, previews, linkImages, closedLogs),
+        listOf(tiles, previews, linkImages, emailAttachments, closedLogs),
         load = {
             initialCacheLimit(
                 prefs.getInt("unified.limit", 0),
@@ -81,10 +90,30 @@ internal class AndroidStorage private constructor(context: Context) {
                 if (path != null && closedLogs.isOwned(logsDir.resolve(path))) refreshes.trySend(Unit)
             }
         }.also { it.startWatching() }
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        storageScope.launch {
+            runCatching { clearInterruptedAttachmentExtractions(emailAttachmentExtraction) }
+            runCatching { emailAttachmentShares.cleanup() }
             budget.refresh()
             for (request in refreshes) budget.refresh()
         }
+    }
+
+    suspend fun <T> withEmailAttachment(itemId: Long, part: String, action: suspend () -> T): T {
+        val key = itemId to part
+        val operation = synchronized(attachmentOperations) {
+            attachmentOperations.getOrPut(key) { AttachmentOperation() }.also { it.holders++ }
+        }
+        try {
+            return operation.lock.withLock { action() }
+        } finally {
+            synchronized(attachmentOperations) {
+                if (--operation.holders == 0) attachmentOperations.remove(key)
+            }
+        }
+    }
+
+    fun releaseAttachment(action: () -> Unit) {
+        storageScope.launch { runCatching { action() } }
     }
 
     suspend fun inventory(): StorageInventory = withContext(Dispatchers.IO) {
@@ -122,6 +151,7 @@ internal class AndroidStorage private constructor(context: Context) {
                 top == "blobs" -> StorageCategory.Media
                 top == "models" -> StorageCategory.Models
                 top == "logs" -> if (closedLogs.isOwned(path)) StorageCategory.ClosedLogs else StorageCategory.ActiveLogs
+                top == "email-attachment-stage" -> StorageCategory.Staging
                 top == "cache" -> StorageCategory.Temporary
                 else -> StorageCategory.Other
             }
@@ -131,6 +161,8 @@ internal class AndroidStorage private constructor(context: Context) {
                 "tiles" -> if (tiles.isOwned(path)) StorageCategory.Tiles else StorageCategory.Temporary
                 "linkpreviews" -> if (previews.isOwned(path)) StorageCategory.Previews else StorageCategory.Temporary
                 "linkimages" -> if (linkImages.isOwned(path)) StorageCategory.LinkImages else StorageCategory.Temporary
+                "email-attachments" -> if (emailAttachments.isOwned(path)) StorageCategory.EmailAttachments else StorageCategory.Temporary
+                "email-attachment-shares" -> StorageCategory.Staging
                 "notif" -> StorageCategory.Thumbnails
                 "picked" -> StorageCategory.Staging
                 else -> StorageCategory.Temporary

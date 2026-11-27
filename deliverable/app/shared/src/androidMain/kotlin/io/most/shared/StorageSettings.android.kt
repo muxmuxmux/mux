@@ -136,7 +136,7 @@ internal actual fun StorageSettings(onModels: () -> Unit) {
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
         title = { Text("Clear reclaimable cache?") },
-        text = { Text("Clear map tiles, link-preview text and images, and closed diagnostic logs. Logging will continue.") },
+        text = { Text("Clear map tiles, link previews, recoverable email attachments, and closed logs. Files in use clear after they close.") },
         confirmButton = { TextButton(onClick = { confirmClear = false; run(0) }) { Text("Clear") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
     )
