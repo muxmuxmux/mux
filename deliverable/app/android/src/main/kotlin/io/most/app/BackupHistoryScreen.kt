@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -39,7 +40,6 @@ import java.util.Date
 @Composable
 internal fun BackupHistoryScreen(
     context: Context,
-    onExport: () -> Unit,
     onOpen: () -> Unit,
     onSaveAttachment: (String) -> Unit,
 ) {
@@ -52,7 +52,7 @@ internal fun BackupHistoryScreen(
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Portable history", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    Text("Legacy Portable History", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     TextButton(enabled = !BackupHistory.busy, onClick = { BackupHistory.close(context) }) { Text("Close") }
                 }
                 if (BackupHistory.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -63,32 +63,16 @@ internal fun BackupHistoryScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(BackupHistory.Coverage)
                         Text("The archive opens separately from your inbox and accounts.")
-                        when (screen) {
-                            BackupHistory.Screen.Choose -> {
-                                Button(onClick = { BackupHistory.exportPrompt(context) }) { Text("Export encrypted history") }
-                                TextButton(onClick = BackupHistory::openPrompt) { Text("Open a history document") }
-                            }
-                            BackupHistory.Screen.Export -> {
-                                Text("Up to 50,000 entries and 1 GiB, with separate limits on summary text and the index.",
-                                    style = MaterialTheme.typography.bodySmall)
-                                if (BackupHistory.code.isNotBlank()) SelectionContainer { Text(BackupHistory.code) }
-                                Button(enabled = !BackupHistory.busy && BackupHistory.code.isNotBlank(), onClick = onExport) {
-                                    Text("Choose where to save")
-                                }
-                            }
-                            BackupHistory.Screen.Open -> {
-                                OutlinedTextField(
-                                    BackupHistory.code, { BackupHistory.code = it.take(64) },
-                                    enabled = !BackupHistory.busy,
-                                    singleLine = true,
-                                    label = { Text("Recovery code") },
-                                    visualTransformation = PasswordVisualTransformation(),
-                                )
-                                Button(enabled = !BackupHistory.busy && BackupHistory.code.isNotBlank(), onClick = onOpen) {
-                                    Text("Choose encrypted history")
-                                }
-                            }
-                            BackupHistory.Screen.Viewer -> Unit
+                        OutlinedTextField(
+                            BackupHistory.code, { BackupHistory.code = it.take(64) },
+                            enabled = !BackupHistory.busy,
+                            singleLine = true,
+                            label = { Text("Recovery code") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            visualTransformation = PasswordVisualTransformation(),
+                        )
+                        Button(enabled = !BackupHistory.busy && BackupHistory.code.isNotBlank(), onClick = onOpen) {
+                            Text("Choose encrypted history")
                         }
                     }
                 }

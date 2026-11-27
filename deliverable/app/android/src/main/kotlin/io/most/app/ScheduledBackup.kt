@@ -8,7 +8,6 @@ import android.content.Intent
 import android.database.Cursor
 import android.os.PersistableBundle
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import io.most.shared.MostJson
@@ -24,10 +23,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
-import kotlinx.serialization.json.put
 
 internal object ScheduledBackup {
     private const val JobId = 117824
@@ -51,6 +46,7 @@ internal object ScheduledBackup {
         val status: String = "",
         val needsAttention: Boolean = false,
         val pendingWrite: Boolean = false,
+        val unified: Boolean = false,
     )
 
     fun get(context: Context): Schedule? = prefs(context).getString("schedule", null)?.let { encoded ->
@@ -68,17 +64,19 @@ internal object ScheduledBackup {
 
     private fun scheduler(context: Context): JobScheduler = context.getSystemService(JobScheduler::class.java)
 
-    suspend fun enable(context: Context, tree: Uri, grantFlags: Int, code: String, keep: Int) = withContext(Dispatchers.IO) {
+    suspend fun enable(context: Context, tree: Uri, grantFlags: Int, code: String?, keep: Int) = withContext(Dispatchers.IO) {
         control.withLock {
-            check(get(context) == null && keep in 1..10 && grantFlags and AccessFlags == AccessFlags)
+            val previous = get(context)
+            check(previous?.unified != true && keep in 1..10 && grantFlags and AccessFlags == AccessFlags)
             context.contentResolver.takePersistableUriPermission(tree, AccessFlags)
             folder(context, tree)
-            val schedule = Schedule(UUID.randomUUID().toString(), tree.toString(), SecretKey.wrapBackupRecoveryCode(code), keep)
+            val schedule = Schedule(UUID.randomUUID().toString(), tree.toString(),
+                code?.let(SecretKey::wrapBackupRecoveryCode).orEmpty(), keep, unified = true)
             save(context, schedule)
             try {
                 register(context, schedule.id)
             } catch (error: Exception) {
-                save(context, null)
+                save(context, previous)
                 throw error
             }
         }
@@ -106,7 +104,7 @@ internal object ScheduledBackup {
         control.withLock {
             val saved = get(context)
             val pending = pendingOwnJob(context)
-            if (saved == null) {
+            if (saved?.unified != true) {
                 if (pending != null) scheduler(context).cancel(JobId)
             } else {
                 if (saved.pendingWrite && writingSchedule != saved.id) markInterrupted(context, saved)
@@ -188,7 +186,7 @@ internal object ScheduledBackup {
     suspend fun run(context: Context, registeredId: String?) = withContext(Dispatchers.IO) {
         jobMutex.withLock {
             val saved = get(context) ?: return@withLock
-            if (saved.id != registeredId || saved.needsAttention) return@withLock
+            if (!saved.unified || saved.id != registeredId || saved.needsAttention) return@withLock
             if (saved.pendingWrite) {
                 control.withLock {
                     val current = get(context)
@@ -228,7 +226,7 @@ internal object ScheduledBackup {
         try {
             val tree = Uri.parse(saved.tree)
             val folder = folder(context, tree)
-            val code = SecretKey.unwrapBackupRecoveryCode(saved.wrappedCode)
+            val code = saved.wrappedCode.takeIf(String::isNotEmpty)?.let(SecretKey::unwrapBackupRecoveryCode)
             val initialListing = children(context, tree) ?: throw UncertainDestination()
             val tracked = reconcileMissingCopies(saved.copies, initialListing,
                 identity = { item -> identity(Uri.parse(item.document), tree) },
@@ -240,16 +238,14 @@ internal object ScheduledBackup {
                 if (tracked != current.copies) save(context, current.copy(copies = tracked))
             }
             if (tracked.size >= MaxLedger) throw LedgerFull()
-            val file = File.createTempFile("most-scheduled-", ".age", context.cacheDir)
-            draft = file
-            val receipt = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE).use { fd ->
-                PortableBackup.call(context, "write") {
-                    put("fd", fd.fd)
-                    put("code", code)
-                }.jsonObject
+            val directory = context.cacheDir.resolve("scheduled-data").apply {
+                check(isDirectory || mkdirs())
+                listFiles()?.forEach { it.delete() }
             }
-            val digest = receipt.getValue("digest").jsonPrimitive.content
-            val bytes = receipt.getValue("bytes").jsonPrimitive.long
+            val file = File.createTempFile("backup-", ".tmp", directory)
+            draft = file
+            val receipt = DataArchive.writeVerified(context, file, encrypted = code != null, code = code)
+            val (bytes, digest) = receipt.fingerprint
             val (created, descriptor) = control.withLock {
                 task.ensureActive()
                 val current = checkNotNull(get(context))
@@ -260,8 +256,8 @@ internal object ScheduledBackup {
                 }.toSet()
                 save(context, current.copy(pendingWrite = true, status = "Writing and verifying backup…"))
                 wroteDocument = true
-                val name = "most-google-photos-" + Instant.now().toString().replace(':', '-') + "-" +
-                    UUID.randomUUID().toString() + ".age"
+                val name = "most-data-" + Instant.now().toString().replace(':', '-') + "-" +
+                    UUID.randomUUID().toString() + (if (code == null) ".most" else ".age")
                 val uri = checkNotNull(DocumentsContract.createDocument(context.contentResolver, folder, PortableBackup.Mime, name))
                 val candidate = identity(uri, tree) ?: throw DestinationCollision()
                 val target = checkNotNull(identity(folder, tree))
@@ -299,6 +295,7 @@ internal object ScheduledBackup {
                 recorded = true
                 next
             }
+            DataArchive.rememberSize(context, bytes, code != null)
             val remaining = pruneVerifiedBackups(copies.copies, copies.keep,
                 verify = { item -> task.ensureActive(); verify(context, tree, folder, item) },
                 delete = { item ->
@@ -406,12 +403,8 @@ internal object ScheduledBackup {
     private fun verify(context: Context, tree: Uri, folder: Uri, item: VerifiedBackup): Boolean = runCatching {
         val uri = Uri.parse(item.document)
         checkChild(context, tree, folder, uri)
-        checkNotNull(context.contentResolver.openFileDescriptor(uri, "r")).use {
-            PortableBackup.call(context, "verify") {
-                put("fd", it.fd)
-                put("bytes", item.bytes)
-                put("digest", item.digest)
-            }
+        checkNotNull(context.contentResolver.openInputStream(uri)).use {
+            check(DataArchive.matches(it, DataArchive.Fingerprint(item.bytes, item.digest)))
         }
     }.isSuccess
 

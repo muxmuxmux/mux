@@ -11,10 +11,27 @@ The core library exports these functions:
 - `most_call(request_json) → response_json` performs one request and returns its response.
 - `most_set_event_callback(fn)` registers the function that receives events from the core.
 - `most_shutdown()` stops the core and closes every connection.
+- Unified Storage uses `unified.write`, `unified.verify` and `unified.prepare` through
+  `most_backup_call`. The write request takes the private `parent`, document `fd`, an explicit
+  `encrypted` boolean and optional `code`. Verify and prepare take `parent`, `fd` and optional
+  `code`. Prepare requires the preceding verify receipt's `bytes`, `digest`, and manifest
+  `encrypted` value to bind the selection to the previewed document. It also takes `selection` with optional `categories` and `networks` lists.
+  Omitted lists select all, while an empty list selects no values of that dimension. Local
+  rows are governed by category only. The result includes `manifest` with `version`,
+  `createdAt`, `encrypted`, and `coverage` entries with `category`, `network`, `rows`, and
+  optional `carriedRows`. The carried count is included in `rows`.
+  Write returns `recoveryCode` for encrypted exports. Both write and verify return `bytes`
+  and `digest`, which the host compares after reopening the document. Prepare returns a token
+  and the `selectedRows`, `materializedRows`, and `recoveryOnlyRows` totals. When a live
+  projection omits a portable field, the original counts toward `recoveryOnlyRows`. Identity
+  lookup metadata is outside all three row totals.
+  `unified.activate` and `unified.discard` take `parent` and `token`. Activation requires a
+  fresh destination and no running Core. `unified.cleanup` takes `parent` and an optional token
+  to retain while removing expired stages and interrupted scratch.
 - `most_backup_call(request_json)` serves the Android host's portable backup flow. The host
   supplies a document descriptor for writing, reopening for verification, or staging an import.
-  Staging and activation run before Core starts, and activation requires a destination with no
-  existing store.
+  Legacy Photos staging and all activation run before Core starts. Activation requires a fresh
+  destination.
   History documents use a separate read-only session. The host can page through verified
   summaries and save a referenced attachment to a user-selected descriptor. Closing the
   session removes the private stage.

@@ -1,71 +1,117 @@
 package io.most.shared
 
 import android.content.Context
+import android.os.FileObserver
 import android.system.ErrnoException
 import android.system.Os
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.nio.file.Path
 
-internal enum class StorageCategory(val label: String, val detail: String = "") {
+internal enum class StorageGroup(val label: String) {
+    Reclaimable("Reclaimable cache"),
+    App("Installed app"),
+    Retained("Retained and other files"),
+    Models("On-device models"),
+}
+
+internal enum class StorageCategory(val label: String, val detail: String = "", val group: StorageGroup = StorageGroup.Retained) {
+    App("App package and native files", group = StorageGroup.App),
     Database("Messages and app databases", "SQLite files, including journals"),
     Graph("Graph", "SQLite files shared by Graph sources"),
     Media("Retained media and blobs", "Attachments, photos, and avatars in the app store"),
-    Tiles("Map tiles"),
-    Previews("Link-preview text"),
-    LinkImages("Link-preview images"),
+    Tiles("Map tiles", group = StorageGroup.Reclaimable),
+    Previews("Link-preview text", group = StorageGroup.Reclaimable),
+    LinkImages("Link-preview images", group = StorageGroup.Reclaimable),
     Thumbnails("Notification thumbnails"),
-    Models("On-device models"),
-    Logs("Logs"),
+    Models("On-device models", group = StorageGroup.Models),
+    ClosedLogs("Closed diagnostic logs", group = StorageGroup.Reclaimable),
+    ActiveLogs("Active and other logs"),
     Staging("Picked and staged files"),
-    Cache("Other temporary files"),
+    Temporary("Other temporary files"),
     Other("Other private app files"),
 }
 
 internal data class StorageUsage(val category: StorageCategory, val count: Int, val bytes: Long)
 internal data class StorageInventory(val usage: List<StorageUsage>, val complete: Boolean)
 
+fun startStorageCache(context: Context) {
+    runCatching { AndroidStorage.get(context).watchLogs() }
+}
+
 internal class AndroidStorage private constructor(context: Context) {
     private val cacheDir = context.cacheDir.toPath().toAbsolutePath().normalize()
     private val dataDir = context.dataDir.toPath().toAbsolutePath().normalize()
     private val coreDir = context.filesDir.toPath().toAbsolutePath().normalize().resolve("most")
     private val prefs = context.getSharedPreferences("storage", Context.MODE_PRIVATE)
+    private val appPaths = context.applicationInfo.let { info ->
+        (listOfNotNull(info.sourceDir, info.nativeLibraryDir) + info.splitSourceDirs.orEmpty())
+            .map { File(it).toPath().toAbsolutePath().normalize() }.distinct()
+    }
+    private val logsDir = coreDir.resolve("logs")
+    private val refreshes = Channel<Unit>(Channel.CONFLATED)
+    private var observer: FileObserver? = null
 
-    val tiles = cache("tiles", Regex("[0-9]+/[0-9]+/[0-9]+\\.png"))
-    val previews = cache("linkpreviews", Regex("og-[0-9a-f]{1,8}"))
-    val linkImages = cache("linkimages", Regex("[0-9a-f]{1,8}-[0-9]+"))
+    val tiles = CacheBucket(cacheDir.resolve("tiles"), Regex("[0-9]+/[0-9]+/[0-9]+\\.png"))
+    val previews = CacheBucket(cacheDir.resolve("linkpreviews"), Regex("og-[0-9a-f]{1,8}"))
+    val linkImages = CacheBucket(cacheDir.resolve("linkimages"), Regex("[0-9a-f]{1,8}-[0-9]+"))
+    private val closedLogs = CacheBucket(logsDir, Regex("most\\.log\\.(1|closed-[0-9]+)"), temporary = false)
 
-    private fun cache(name: String, pattern: Regex) = ManagedFileCache(
-        cacheDir.resolve(name),
-        owns = { pattern.matches(it.toString()) },
-        load = { CachePolicy(prefs.getBoolean("$name.store", true), prefs.getInt("$name.limit", 0)) },
-        save = { prefs.edit().putBoolean("$name.store", it.store).putInt("$name.limit", it.limitMiB).commit() },
+    val budget = CacheBudget(
+        listOf(tiles, previews, linkImages, closedLogs),
+        load = {
+            prefs.getInt("unified.limit", 0).takeIf { it in CacheStepMiB..MaxCacheMiB && it % CacheStepMiB == 0 }
+                ?: initialCacheLimit(listOf("tiles", "linkpreviews", "linkimages").map { prefs.getInt("$it.limit", 0) })
+        },
+        save = { prefs.edit().putInt("unified.limit", it).commit() },
     )
+
+    @Synchronized fun watchLogs() {
+        if (observer != null) return
+        observer = object : FileObserver(logsDir.toFile(), MOVED_TO) {
+            override fun onEvent(event: Int, path: String?) {
+                if (path != null && closedLogs.isOwned(logsDir.resolve(path))) refreshes.trySend(Unit)
+            }
+        }.also { it.startWatching() }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            budget.refresh()
+            for (request in refreshes) budget.refresh()
+        }
+    }
 
     suspend fun inventory(): StorageInventory = withContext(Dispatchers.IO) {
         val counts = IntArray(StorageCategory.entries.size)
         val sizes = LongArray(StorageCategory.entries.size)
         val seen = HashSet<Any>()
         var statComplete = true
-        val complete = walkStorage(dataDir, { ensureActive() }) {
-            val key = try {
-                // Android's BasicFileAttributes may omit fileKey. Check hard links explicitly.
-                val stat = Os.lstat(it.path.toString())
-                if (stat.st_nlink > 1) stat.st_dev to stat.st_ino else null
+        fun record(file: StorageFile, category: StorageCategory) {
+            val stat = try {
+                Os.lstat(file.path.toString())
             } catch (error: ErrnoException) {
                 if (error.errno != android.system.OsConstants.ENOENT) statComplete = false
-                return@walkStorage
+                return
             }
-            if (key != null && !seen.add(key)) return@walkStorage
-            val category = category(it.path).ordinal
-            counts[category]++
-            sizes[category] += it.size
+            if (stat.st_nlink > 1 && !seen.add(stat.st_dev to stat.st_ino)) return
+            counts[category.ordinal]++
+            sizes[category.ordinal] += file.size
         }
-        StorageInventory(StorageCategory.entries.map { StorageUsage(it, counts[it.ordinal], sizes[it.ordinal]) }, complete && statComplete)
+        var complete = walkStorage(dataDir, { ensureActive() }) { record(it, category(it.path)) }
+        for (path in appPaths.filterNot { it.startsWith(dataDir) }) {
+            if (!walkStorage(path, { ensureActive() }) { record(it, StorageCategory.App) }) complete = false
+        }
+        val usage = StorageCategory.entries.map { StorageUsage(it, counts[it.ordinal], sizes[it.ordinal]) }
+            .sortedWith(compareByDescending<StorageUsage> { it.bytes }.thenBy { it.category.ordinal })
+        StorageInventory(usage, complete && statComplete)
     }
 
     private fun category(path: Path): StorageCategory {
+        if (appPaths.any { path.startsWith(it) }) return StorageCategory.App
         if (path.startsWith(coreDir) && path != coreDir) {
             val top = coreDir.relativize(path).getName(0).toString()
             return when {
@@ -73,24 +119,24 @@ internal class AndroidStorage private constructor(context: Context) {
                 top in mainDbFiles -> StorageCategory.Database
                 top == "blobs" -> StorageCategory.Media
                 top == "models" -> StorageCategory.Models
-                top == "logs" -> StorageCategory.Logs
-                top == "cache" -> StorageCategory.Cache
+                top == "logs" -> if (closedLogs.isOwned(path)) StorageCategory.ClosedLogs else StorageCategory.ActiveLogs
+                top == "cache" -> StorageCategory.Temporary
                 else -> StorageCategory.Other
             }
         }
         if (path.startsWith(cacheDir) && path != cacheDir) {
             return when (cacheDir.relativize(path).getName(0).toString()) {
-                "tiles" -> if (tiles.isOwned(path)) StorageCategory.Tiles else StorageCategory.Cache
-                "linkpreviews" -> if (previews.isOwned(path)) StorageCategory.Previews else StorageCategory.Cache
-                "linkimages" -> if (linkImages.isOwned(path)) StorageCategory.LinkImages else StorageCategory.Cache
+                "tiles" -> if (tiles.isOwned(path)) StorageCategory.Tiles else StorageCategory.Temporary
+                "linkpreviews" -> if (previews.isOwned(path)) StorageCategory.Previews else StorageCategory.Temporary
+                "linkimages" -> if (linkImages.isOwned(path)) StorageCategory.LinkImages else StorageCategory.Temporary
                 "notif" -> StorageCategory.Thumbnails
                 "picked" -> StorageCategory.Staging
-                else -> StorageCategory.Cache
+                else -> StorageCategory.Temporary
             }
         }
         return when (dataDir.relativize(path).getName(0).toString()) {
             "databases" -> StorageCategory.Database
-            "code_cache" -> StorageCategory.Cache
+            "code_cache" -> StorageCategory.Temporary
             else -> if (path.startsWith(coreDir.resolveSibling("speech")) || path.startsWith(coreDir.resolveSibling("opus"))) {
                 StorageCategory.Models
             } else StorageCategory.Other

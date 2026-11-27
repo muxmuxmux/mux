@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -80,21 +82,62 @@ func (c *Core) logsTail(q logsQuery) ([]LogEntry, error) {
 	return entries, nil
 }
 
-// readTail reads the last n bytes of the log, reaching into the rotated file when the current one is short.
+// readTail reads the newest n bytes, using closed segments when necessary.
 func readTail(path string, n int64) ([]byte, error) {
 	cur, err := tailOf(path, n)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
+	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	if rest := n - int64(len(cur)); rest > 0 {
-		if prev, err := tailOf(path+".1", rest); err == nil {
-			return append(prev, cur...), nil
+	if int64(len(cur)) >= n {
+		return cur, nil
+	}
+	entries, _ := os.ReadDir(filepath.Dir(path))
+	type segment struct {
+		name     string
+		modified int64
+	}
+	var closed []segment
+	for _, entry := range entries {
+		name := entry.Name()
+		if !closedLogName(filepath.Base(path), name) {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() {
+			closed = append(closed, segment{name, info.ModTime().UnixNano()})
+		}
+	}
+	sort.Slice(closed, func(i, j int) bool {
+		if closed[i].modified == closed[j].modified {
+			return closed[i].name > closed[j].name
+		}
+		return closed[i].modified > closed[j].modified
+	})
+	for _, item := range closed {
+		rest := n - int64(len(cur))
+		if rest <= 0 {
+			break
+		}
+		if prev, err := tailOf(filepath.Join(filepath.Dir(path), item.name), rest); err == nil {
+			cur = append(prev, cur...)
 		}
 	}
 	return cur, nil
+}
+
+func closedLogName(base, name string) bool {
+	if name == base+".1" {
+		return true
+	}
+	tail, ok := strings.CutPrefix(name, base+".closed-")
+	if !ok || tail == "" {
+		return false
+	}
+	for _, digit := range tail {
+		if digit < '0' || digit > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func tailOf(path string, n int64) ([]byte, error) {
@@ -169,23 +212,79 @@ func (lw *levelWriter) isBenign(p []byte) bool {
 // closedSafeFile drops writes once the log file is closed, so a late line from a connector's
 // goroutine after Shutdown is not an error.
 type closedSafeFile struct {
-	mu     sync.RWMutex
-	f      *os.File
-	closed bool
+	mu            sync.Mutex
+	f             *os.File
+	closed        bool
+	path          string
+	size          int64
+	rotationBytes int64
 }
 
 func (c *closedSafeFile) Write(p []byte) (int, error) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.closed {
 		return len(p), nil
 	}
-	return c.f.Write(p)
+	originalLen := len(p)
+	if c.rotationBytes > 0 {
+		if int64(len(p)) > c.rotationBytes {
+			p = []byte("{\"level\":\"warn\",\"message\":\"Oversized diagnostic entry omitted\"}\n")
+			if int64(len(p)) > c.rotationBytes {
+				return originalLen, nil
+			}
+		}
+		if c.size > 0 && int64(len(p)) > c.rotationBytes-c.size && !c.rotate() {
+			// The active log stays in place. Retry rotation on the next line.
+			return originalLen, nil
+		}
+	}
+	if c.f == nil {
+		f, err := os.OpenFile(c.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			return 0, err
+		}
+		c.f = f
+		if info, err := f.Stat(); err == nil {
+			c.size = info.Size()
+		}
+	}
+	n, err := c.f.Write(p)
+	c.size += int64(n)
+	if err == nil && n == len(p) {
+		return originalLen, nil
+	}
+	return n, err
+}
+
+func (c *closedSafeFile) rotate() bool {
+	reserved, err := os.CreateTemp(filepath.Dir(c.path), ".most-log-rotate-")
+	if err != nil {
+		return false
+	}
+	reservation := reserved.Name()
+	name := c.path + ".closed-" + strings.TrimPrefix(filepath.Base(reservation), ".most-log-rotate-")
+	_ = reserved.Close()
+	defer os.Remove(reservation)
+	if c.f != nil {
+		_ = c.f.Close()
+		c.f = nil
+	}
+	// Publish an immutable segment only after its writer is closed. Its
+	// unique name is never reused, so the Android cache can evict it safely.
+	if err := os.Rename(c.path, name); err != nil {
+		return false
+	}
+	c.size = 0
+	return true
 }
 
 func (c *closedSafeFile) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.closed = true
+	if c.f == nil {
+		return nil
+	}
 	return c.f.Close()
 }

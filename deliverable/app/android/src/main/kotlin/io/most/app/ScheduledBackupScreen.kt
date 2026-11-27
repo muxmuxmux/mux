@@ -2,13 +2,13 @@ package io.most.app
 
 import android.content.Context
 import android.net.Uri
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -48,10 +48,18 @@ internal object BackupSchedulePanel {
     private var grantFlags = 0
     var recovery by mutableStateOf("")
         private set
+    var reviewingLegacyCode by mutableStateOf(false)
+        private set
     var confirmedCode by mutableStateOf(false)
-    var keep by mutableStateOf("3")
+    var encrypted by mutableStateOf(true)
+        private set
+    var keep by mutableStateOf(DefaultBackupRetention.toString())
     var notice by mutableStateOf("")
     var askDisable by mutableStateOf(false)
+    var sizeEstimate by mutableStateOf<BackupSizeEstimate?>(null)
+        private set
+    var verifiedSizes by mutableStateOf<Map<Boolean, Long?>>(emptyMap())
+        private set
 
     var trackingReview by mutableStateOf<ScheduledBackup.TrackingReview?>(null)
         private set
@@ -92,10 +100,15 @@ internal object BackupSchedulePanel {
         if (busy) return
         visible = false
         state = null
+        sizeEstimate = null
+        verifiedSizes = emptyMap()
+        keep = DefaultBackupRetention.toString()
         tree = null
         grantFlags = 0
         recovery = ""
+        reviewingLegacyCode = false
         confirmedCode = false
+        encrypted = true
         notice = ""
         askDisable = false
         trackingReview = null
@@ -111,20 +124,49 @@ internal object BackupSchedulePanel {
     fun refresh(context: Context) = run {
         ScheduledBackup.reconcileJob(context)
         state = withContext(Dispatchers.IO) { ScheduledBackup.get(context) }
-        keep = (state?.keep ?: 3).toString()
-        if (state == null && recovery.isEmpty()) {
-            recovery = withContext(Dispatchers.IO) { PortableBackup.call(context, "code").jsonPrimitive.content }
+        keep = (state?.keep ?: DefaultBackupRetention).toString()
+        encrypted = state?.wrappedCode?.isNotEmpty() ?: true
+        recovery = ""
+        reviewingLegacyCode = false
+        confirmedCode = false
+        val (currentSize, history) = withContext(Dispatchers.IO) {
+            estimateBackupSize(context.filesDir.resolve("most").toPath()) to
+                listOf(true, false).associateWith { DataArchive.lastSize(context, it) }
         }
+        sizeEstimate = currentSize
+        verifiedSizes = history
     }
 
-    fun reveal(context: Context) = run { recovery = ScheduledBackup.reveal(context) }
+    fun reveal(context: Context) = run {
+        recovery = ScheduledBackup.reveal(context)
+        reviewingLegacyCode = state?.unified == false
+    }
+
+    fun chooseEncryption(value: Boolean) {
+        if (busy) return
+        encrypted = value
+        recovery = ""
+        reviewingLegacyCode = false
+        confirmedCode = false
+    }
+
+    fun generate(context: Context) = run {
+        recovery = withContext(Dispatchers.IO) { PortableBackup.call(context, "code").jsonPrimitive.content }
+    }
+
+    fun hideRecovery() {
+        recovery = ""
+        reviewingLegacyCode = false
+        confirmedCode = false
+    }
 
     fun enable(context: Context) = run("Could not start backups. Choose a folder with persistent read and write access.") {
-        check(confirmedCode)
-        ScheduledBackup.enable(context, checkNotNull(tree), grantFlags, recovery, checkNotNull(keep.toIntOrNull()))
+        check(!encrypted || confirmedCode && recovery.isNotBlank())
+        ScheduledBackup.enable(context, checkNotNull(tree), grantFlags, recovery.takeIf { encrypted }, checkNotNull(keep.toIntOrNull()))
         state = withContext(Dispatchers.IO) { ScheduledBackup.get(context) }
         tree = null
         recovery = ""
+        reviewingLegacyCode = false
         confirmedCode = false
     }
 
@@ -137,12 +179,14 @@ internal object BackupSchedulePanel {
     fun disable(context: Context) = run {
         ScheduledBackup.disable(context)
         state = null
+        keep = DefaultBackupRetention.toString()
         recovery = ""
+        reviewingLegacyCode = false
         confirmedCode = false
         tree = null
         askDisable = false
         notice = "Schedule off. Existing backup documents were kept."
-        recovery = withContext(Dispatchers.IO) { PortableBackup.call(context, "code").jsonPrimitive.content }
+        encrypted = true
     }
 
     private fun run(error: String = "The schedule could not be updated.", action: suspend () -> Unit) {
@@ -165,7 +209,8 @@ internal object BackupSchedulePanel {
 internal fun BackupScheduleDialog(context: Context, onChooseFolder: () -> Unit) {
     if (!BackupSchedulePanel.visible) return
     val panel = BackupSchedulePanel
-    val state = panel.state
+    val saved = panel.state
+    val state = saved?.takeIf { it.unified }
     val keep = panel.keep.toIntOrNull()?.takeIf { it in 1..10 }
     val review = panel.trackingReview
     if (review != null) {
@@ -192,7 +237,7 @@ internal fun BackupScheduleDialog(context: Context, onChooseFolder: () -> Unit) 
         AlertDialog(
             onDismissRequest = { if (!panel.busy) panel.askDisable = false },
             title = { Text("Turn scheduled backups off?") },
-            text = { Text("Existing files stay in the folder. Android’s folder access is kept because other features may use it. Keep the recovery code you saved to open the files later.") },
+            text = { Text("Existing files stay in the folder. Android’s folder access is kept because other features may use it. Keep any saved recovery code to open encrypted files later.") },
             confirmButton = { TextButton(enabled = !panel.busy, onClick = { panel.disable(context) }) { Text("Turn off") } },
             dismissButton = { TextButton(enabled = !panel.busy, onClick = { panel.askDisable = false }) { Text("Cancel") } },
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
@@ -201,12 +246,26 @@ internal fun BackupScheduleDialog(context: Context, onChooseFolder: () -> Unit) 
     }
     AlertDialog(
         onDismissRequest = panel::close,
-        title = { Text("Scheduled Google Photos backups") },
+        title = { Text("Scheduled backup") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(PortableBackup.Scope)
                 if (state == null) {
                     Text("Back up once a day when Android can run the job.")
+                    if (saved != null) {
+                        Text("Your Photos-only schedule is paused. Set up a data schedule to continue. Existing files stay in their folder. Save your previous recovery code before starting the new schedule.")
+                        if (panel.recovery.isEmpty()) {
+                            TextButton(enabled = !panel.busy, onClick = { panel.reveal(context) }) {
+                                Text("Show previous recovery code")
+                            }
+                        }
+                    }
+                    BackupEncryptionChoice(panel.encrypted, !panel.busy, panel::chooseEncryption)
+                    Text("Choose an Android folder with persistent read and write access. Google Drive works if Android offers it and its provider supports scheduled backups.")
+                    if (panel.encrypted && panel.recovery.isEmpty()) {
+                        TextButton(enabled = !panel.busy, onClick = { panel.generate(context) }) {
+                            Text("Generate recovery code")
+                        }
+                    }
                     TextButton(onClick = onChooseFolder, enabled = !panel.busy) {
                         Text(if (panel.tree == null) "Choose destination folder" else "Choose a different folder")
                     }
@@ -214,7 +273,7 @@ internal fun BackupScheduleDialog(context: Context, onChooseFolder: () -> Unit) 
                 } else {
                     Text(if (state.needsAttention) "Paused after a verification failure" else "Daily schedule enabled")
                     if (state.lastSuccess > 0) Text("Last verified · " + DateFormat.getDateTimeInstance().format(Date(state.lastSuccess)))
-                    Text("${state.copies.size} tracked copies")
+                    Text("${state.copies.size} tracked copies · " + if (state.wrappedCode.isNotEmpty()) "Encrypted" else "Unencrypted")
                     if (state.status.isNotEmpty()) Text(state.status)
                     if (state.needsAttention || state.pendingWrite || state.copies.isNotEmpty()) {
                         TextButton(onClick = { panel.reviewTracking(context) }, enabled = !panel.busy) {
@@ -223,15 +282,23 @@ internal fun BackupScheduleDialog(context: Context, onChooseFolder: () -> Unit) 
                     }
                     Row {
                         TextButton(onClick = { panel.refresh(context) }, enabled = !panel.busy) { Text("Refresh") }
-                        if (panel.recovery.isEmpty()) {
+                        if (state.wrappedCode.isNotEmpty() && panel.recovery.isEmpty()) {
                             TextButton(onClick = { panel.reveal(context) }, enabled = !panel.busy) { Text("Show recovery code") }
                         }
                     }
                 }
                 if (panel.recovery.isNotBlank()) {
                     Text("Save the recovery code separately from your backup files.")
-                    SelectionContainer { Text(panel.recovery) }
-                    if (state == null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(panel.recovery)
+                    TextButton(onClick = {
+                        panel.notice = if (CodeNotifications.copySensitive(context, panel.recovery, "Backup recovery code")) {
+                            "Recovery code copied."
+                        } else "Could not copy the recovery code."
+                    }) { Text("Copy recovery code") }
+                    if (state != null || panel.reviewingLegacyCode) {
+                        TextButton(onClick = panel::hideRecovery) { Text("Hide recovery code") }
+                    }
+                    if (state == null && !panel.reviewingLegacyCode) Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(panel.confirmedCode, { panel.confirmedCode = it }, enabled = !panel.busy)
                         Text("I saved the recovery code")
                     }
@@ -239,13 +306,33 @@ internal fun BackupScheduleDialog(context: Context, onChooseFolder: () -> Unit) 
                 OutlinedTextField(panel.keep, { if (it.length <= 2 && it.all { ch -> ch in '0'..'9' }) panel.keep = it },
                     singleLine = true, label = { Text("Recent verified backups to keep · 1–10") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), enabled = !panel.busy)
+                if (keep != null) {
+                    val estimate = panel.sizeEstimate
+                    val verified = panel.verifiedSizes[panel.encrypted] ?: state?.copies?.lastOrNull()?.bytes
+                    val useVerified = estimate?.complete == false && verified != null
+                    val perCopyBytes = if (useVerified) verified else estimate?.oneCopy(panel.encrypted)
+                    val retainedBytes = estimatedBackupRetentionBytes(keep, perCopyBytes)
+                    if (perCopyBytes != null && retainedBytes != null) {
+                        val perCopy = Formatter.formatFileSize(context, perCopyBytes)
+                        val total = Formatter.formatFileSize(context, retainedBytes)
+                        Text("Estimated space: $keep × $perCopy ≈ $total")
+                        Text(when {
+                            useVerified -> "Based on the last verified archive because the local scan was incomplete."
+                            estimate?.complete == false -> "Based on a limited local scan. Some attachments weren’t counted."
+                            else -> "Based on local database and attachment sizes. The archive includes selected data, so its size can differ."
+                        })
+                        Text("The next backup can need extra space before cleanup.")
+                    } else {
+                        Text(if (panel.busy) "Estimating backup size…" else "Backup size estimate unavailable.")
+                    }
+                }
                 if (panel.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (panel.notice.isNotEmpty()) Text(panel.notice)
             }
         },
         confirmButton = {
             if (state == null) {
-                TextButton(enabled = !panel.busy && panel.tree != null && keep != null && panel.confirmedCode,
+                TextButton(enabled = !panel.busy && panel.tree != null && keep != null && (!panel.encrypted || panel.confirmedCode && !panel.reviewingLegacyCode),
                     onClick = { panel.enable(context) }) { Text("Turn on") }
             } else {
                 TextButton(enabled = !panel.busy && keep != null && keep != state.keep,
@@ -254,7 +341,7 @@ internal fun BackupScheduleDialog(context: Context, onChooseFolder: () -> Unit) 
         },
         dismissButton = {
             Row {
-                if (state != null) TextButton(enabled = !panel.busy, onClick = { panel.askDisable = true }) { Text("Turn off") }
+                if (saved != null) TextButton(enabled = !panel.busy, onClick = { panel.askDisable = true }) { Text("Turn off") }
                 TextButton(enabled = !panel.busy, onClick = panel::close) { Text("Close") }
             }
         },

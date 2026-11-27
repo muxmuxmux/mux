@@ -52,6 +52,7 @@ object AndroidCore : CoreClient {
                 put("data_dir", app.filesDir.resolve("most").absolutePath)
                 put("cache_dir", app.cacheDir.resolve("most").absolutePath)
                 put("log_level", "info")
+                put("manage_closed_logs", true)
                 put("device_name", "most (" + (Build.MODEL ?: "Android") + ")")
                 // Phone numbers without a country code are read in the device's region (people.md).
                 java.util.Locale.getDefault().country.takeIf { it.length == 2 }?.let { put("default_region", it) }
@@ -64,6 +65,7 @@ object AndroidCore : CoreClient {
                 throw IllegalStateException("most core failed to start: " + (res["error"] ?: "unknown error"))
             }
             started = true
+            io.most.shared.startStorageCache(app)
             val ms = android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
             Log.i(TAG, "Core started: ${res["result"]}, ${ms} ms after process start")
         }

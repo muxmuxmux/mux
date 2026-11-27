@@ -80,3 +80,70 @@ func TestLogsTailMissingFile(t *testing.T) {
 		t.Fatalf("got %v, %v", got, err)
 	}
 }
+
+func TestClosedDiagnosticLogsCanBeEvictedWhileWriting(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "most.log")
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := &closedSafeFile{f: file, path: path, rotationBytes: 12}
+	defer writer.Close()
+	for _, line := range []string{"older\n", "recent\n"} {
+		if _, err := writer.Write([]byte(line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if content, err := readTail(path, 32); err != nil || string(content) != "older\nrecent\n" {
+		t.Fatalf("read rotated tail = %q, %v", content, err)
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed := 0
+	for _, file := range files {
+		if closedLogName("most.log", file.Name()) {
+			if err = os.Remove(filepath.Join(dir, file.Name())); err != nil {
+				t.Fatal(err)
+			}
+			removed++
+		}
+	}
+	if removed != 1 {
+		t.Fatalf("removed %d closed segments", removed)
+	}
+	if _, err = writer.Write([]byte("continued\n")); err != nil {
+		t.Fatal(err)
+	}
+	if content, err := readTail(path, 32); err != nil || string(content) != "recent\ncontinued\n" {
+		t.Fatalf("active logger did not survive: %q, %v", content, err)
+	}
+}
+
+func TestDiagnosticEntryCannotOutgrowTheActiveSegment(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "most.log")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := &closedSafeFile{f: file, path: path, rotationBytes: 128}
+	defer writer.Close()
+	long := []byte(strings.Repeat("x", 1024))
+	if n, err := writer.Write(long); err != nil || n != len(long) {
+		t.Fatalf("write oversized line = %d, %v", n, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() > 128 {
+		t.Fatal("oversized line outgrew the active log budget")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "Oversized diagnostic entry omitted") {
+		t.Fatalf("oversized entry was not replaced with a diagnostic: %v", err)
+	}
+}

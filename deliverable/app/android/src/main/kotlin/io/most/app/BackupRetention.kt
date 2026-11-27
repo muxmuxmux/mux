@@ -5,6 +5,11 @@ import kotlinx.serialization.Serializable
 @Serializable
 internal data class VerifiedBackup(val document: String, val digest: String, val bytes: Long)
 
+internal const val DefaultBackupRetention = 2
+
+internal fun estimatedBackupRetentionBytes(keep: Int, backupBytes: Long?): Long? =
+    backupBytes?.takeIf { keep in 1..10 && it in 1..(Long.MAX_VALUE / keep) }?.times(keep)
+
 /** Written order is authoritative even if the wall clock moves backwards. */
 internal suspend fun pruneVerifiedBackups(
     copies: List<VerifiedBackup>,

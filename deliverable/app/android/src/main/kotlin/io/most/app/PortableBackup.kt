@@ -23,7 +23,6 @@ internal object PortableBackup {
     const val Mime = "application/octet-stream"
     const val Scope = "Google Photos index, completed imports, linked people, saved face crops and selected preferences."
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    var exportOpen by mutableStateOf(false)
     var code by mutableStateOf("")
     var message by mutableStateOf("")
         private set
@@ -36,55 +35,12 @@ internal object PortableBackup {
 
     data class Preview(val token: String, val files: String, val bytes: String)
 
-    fun requestExport(context: Context) {
-        if (working || exportOpen) return
-        exportOpen = true
-        code = ""
-        run {
-            code = withContext(Dispatchers.IO) { call(context, "code").jsonPrimitive.content }
-            message = "Save this recovery code separately. You will need it on the new phone."
-        }
-    }
-
     fun acknowledgeRestore() {
         ready = false
     }
 
     fun pickerFailed() {
         message = "Android could not open a document picker."
-    }
-
-    fun closeExport() {
-        if (working) return
-        exportOpen = false
-        message = ""
-        code = ""
-    }
-
-    fun write(context: Context, uri: Uri?) {
-        if (uri == null || !exportOpen || code.isBlank() || working) return
-        val secret = code
-        run("Preparing and encrypting backup…", "Backup could not be verified. The selected document may be incomplete.") {
-            val receipt = withContext(Dispatchers.IO) {
-                checkNotNull(context.contentResolver.openFileDescriptor(uri, "w")).use {
-                    call(context, "write") {
-                        put("fd", it.fd)
-                        put("code", secret)
-                    }.jsonObject
-                }
-            }
-            message = "Reopening and verifying the document…"
-            withContext(Dispatchers.IO) {
-                checkNotNull(context.contentResolver.openFileDescriptor(uri, "r")).use {
-                    call(context, "verify") {
-                        put("fd", it.fd)
-                        put("digest", receipt.getValue("digest"))
-                        put("bytes", receipt.getValue("bytes"))
-                    }
-                }
-            }
-            message = "Encrypted backup saved and verified."
-        }
     }
 
     fun read(context: Context, uri: Uri?) {

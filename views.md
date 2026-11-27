@@ -2441,15 +2441,22 @@ symbolic links and excludes the shared gallery, external originals and remote ar
 the background, stops when the page closes, and can be refreshed. Show a warning when part of
 the scan could not be measured.
 
-On Android, map tiles, generated link-preview text and downloaded link-preview images have
-separate cache controls. Clearing any of them asks for confirmation. Each has an optional limit
-from 1 to 1024 MiB, persisted on the
-device. The default preserves existing cache behaviour. Setting a limit trims the oldest files
-first and subsequent writes respect it. Both link-preview caches also have a **Store on disk**
-switch. With it off, the preview can still be fetched and displayed for the current view. Existing files
-can be cleared separately. Map tiles keep disk caching available for reuse. Retained media,
-notification thumbnails, account data, models, logs and staged imports have usage rows without
-deletion controls.
+Android Storage shows the installed app (APK, splits and separately installed native files),
+reclaimable cache, retained and other private data, and on-device models below the usage bar.
+File categories sort by descending measured size with a stable order for ties. The models row
+links to Voice and translation settings.
+
+Map tiles, link-preview text and images, and closed diagnostic logs share one persisted cache
+budget. Caching stays enabled. The slider runs from 32 MiB to 2 GiB in 32 MiB steps, with a 1 GiB
+default. If all three prior limits were finite, their sum is rounded up to the next step within
+the new range. Files remain until the budget needs space. The cache evicts the least recently
+used eligible file across all buckets, using the file's last write time when no recent use was
+recorded in the app process. The same policy trims after a new closed log segment appears.
+
+**Clear cache** asks for confirmation and clears the reclaimable files together. Current
+diagnostic logging continues in the active file, which rolls over at 4 MiB. Notification thumbnails can still be borrowed
+by System UI and follow their existing expiry. Picked files, share and import staging, retained
+media, databases, models, and other temporary files are measured without deletion controls.
 
 Storage links to Graph settings, which is the authority for source switches and forgetting
 learned data. Graph links back to Storage. Graph's database files have a single size because
@@ -2459,29 +2466,58 @@ for confirmation and may leave SQLite file lengths unchanged.
 
 #### Portable backups
 
-**Export Google Photos backup** in Storage writes an encrypted document to a location the user
-chooses in Android's document picker. Save the generated recovery code somewhere separate. The
-app closes and reopens the document to verify it before reporting success.
+**Export data** writes a portable archive to a location chosen in Android's document picker.
+The format includes a versioned manifest with row counts by category and network and tables
+with stable archive references. **Scheduled backup** writes the same format daily when Android
+can run the job. Both offer encrypted or unencrypted archives and default to encrypted. When
+unencrypted, anyone
+with access to the file can read its contents. An encrypted export displays its recovery code
+after verification. A scheduled code is saved separately by the user before enabling the job
+and is wrapped by Android Keystore on that phone. Recovery code screens block screenshots
+and provide an explicit sensitive copy action.
 
-**Restore Google Photos backup** is available from the first-launch screen before opening the
-app's local store. The document contains the Google Photos index, completed import metadata,
-linked people and saved face crops, and selected preferences. Its authenticated manifest shows
-this scope, file count and size after offline verification. Chat history, mail, other attachments,
-sessions, credentials and queues require fresh setup or remain on the old phone. Original
-archives and shared gallery files remain with their original provider. Grant photo access on the
-new phone to match its local photos to the restored index.
+Scheduled backup keeps 1–10 recent verified backups and defaults to two for new schedules.
+Existing users retain their saved count, including when switching from a Photos-only schedule.
+The previous schedule's files stay in its folder when it is turned off or replaced. Storage
+estimates one copy from a bounded scan of local database and attachment file sizes, even
+before the first backup. The form multiplies that estimate by the chosen count. The projection
+can omit local data, and the scan may miss files. When the scan is incomplete, a verified
+archive of the chosen encryption mode can supply the estimate. The next write can require
+extra space before cleanup.
 
-The app verifies the entire encrypted document, manifest, disk space and database before asking
-for confirmation. Backups from SQLite schema 38 onward are checked against the matching historical schema and
-migrated offline to the current schema. Backups from a newer app version require an update. After confirmation it
-activates the staged store before starting Core. Restore is unavailable when the destination
-already has a store. Cancelling before confirmation leaves the destination untouched.
+**Import data** copies the selected document to private staging and verifies that snapshot.
+It presents counts by category and network and prepares the selection against the verified
+snapshot fingerprint. The user selects which categories and networks to restore and confirms
+the selection on a fresh
+installation. Network filters apply to network-scoped data. Local data follows category
+selection. Before confirming, the user sees how many records will appear in the fresh store and
+how many will be preserved in a private recovery bundle. The latter do not appear in the inbox.
+Contacts, locally resolvable preferences, Google Photos metadata, supported Graph rows, and
+Blast groups and templates can appear in the fresh store. Provider history, directory provenance
+and account-specific sending choices stay in the recovery bundle until the app supports account
+matching and deduplication. An existing inbox can review a backup. Applying it requires a fresh
+store. Legacy Google Photos restore and Portable History viewing remain available through Import data.
 
-**Scheduled Google Photos backups** in Storage uses the same limited backup format. The user
-picks a folder, saves a recovery code separately, chooses to keep 1–10 recent verified backups,
-and explicitly turns on the daily job. Android decides when the job can run. The recovery code
-is wrapped by Android Keystore on the current phone. Turning the schedule off keeps the documents
-already written. Changing folders starts a new schedule and leaves the previous folder's files.
+The decoded archive is a USTAR stream containing `manifest.json`, `storage.sqlite`, optional
+`settings.json`, and verified files under `blobs/`. Plaintext documents prefix the stream with
+`MOST-PORTABLE-PLAIN/1` followed by a newline. Encrypted documents wrap the stream in age.
+The manifest names each file with its size and SHA-256 hash. The SQLite schema uses ordinary
+typed tables. Its source record IDs and provider identifiers are scoped to the archive. Partial
+selections retain reference values even if a referenced record belongs to an unselected section.
+Documents support up to 1 GiB of decoded file contents. Version 3 carries recovery-only rows
+and their verified files forward on later exports. Carried rows retain their original archive
+namespace and remain available under the same category and network filters. The manifest reports
+how many rows in each selection came from recovery. Fresh activation keeps carried rows dormant.
+When activation changes a portable field, the original row stays in recovery and counts as
+recovery-only. A carried reference can retain an archive-scoped identity lookup containing the
+original network and native ID when the corresponding contact was selected. These lookups
+follow the Contacts and network selections and are metadata rather than restored contact rows.
+
+The older Google Photos restore shows the verified file count and size before confirmation.
+It checks archives from SQLite schema 38 onward against their historical schema and migrates
+the staged database offline. Backups from a newer app version require an update. Grant photo
+access on the new phone to match its local gallery to the restored index. Original archive and
+gallery files remain with their providers.
 
 A folder must grant persistent read and write access and support creating and reopening documents.
 Drive works only when its Android document provider supplies these capabilities. Verification
@@ -2499,15 +2535,15 @@ the same schedule. It checks the identity and bytes of each direct child before 
 keeps the latest verified backup. If access or verification fails, Storage reports the outcome
 and manual export remains available.
 
-**Portable history** in Storage exports a separate encrypted document and opens it in a read-only
-viewer. It contains settled message and email summaries, explicitly retained deleted-message text,
-and verified local message attachments. Full email bodies, remote attachments, original gallery
+**Legacy Portable History** opens an older encrypted document in a read-only viewer. It contains
+settled message and email summaries, explicitly retained deleted-message text, and verified local
+message attachments. Full email bodies, remote attachments, original gallery
 files, credentials and pending sends are outside this archive. A recovery code unlocks the
 document. The viewer shows the verified counts and lets the user search summaries and save a
 verified attachment to a location they choose. Closing the viewer removes its private staged
-copy. An interrupted export is cleaned up on the next app launch or export. History documents
+copy. History documents
 are limited to 50,000 entries, 8 MiB of summary and label text, a 32 MiB index, and 1 GiB of decoded
-contents. Larger histories cannot be exported in this format. Empty and missing attachments are
+contents. Empty and missing attachments are
 reported as unavailable. Opening a history document leaves the inbox, accounts, and sending
 unchanged.
 
