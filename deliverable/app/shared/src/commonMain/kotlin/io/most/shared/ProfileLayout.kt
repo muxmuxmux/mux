@@ -36,6 +36,7 @@ enum class ProfileSection(val title: String) {
     Connections("Connections"),
     Map("Map"),
     About("About"),
+    Details("Details"),
     Channels("Channels and identities"),
     Photos("Photos"),
     Places("Places"),
@@ -66,6 +67,7 @@ fun profileSections(c: ProfileContent): List<ProfileSection> = ProfileSection.en
     when (s) {
         ProfileSection.Recent -> c.recent > 0
         ProfileSection.Channels -> c.identityRows > 0 || c.reachable > 0
+        ProfileSection.Details -> c.identityRows > 0
         // Graph's sections are absent for the user's own person, except About (graph.md "On the profile").
         ProfileSection.About -> c.showContactLanguage || c.aboutFacts > 0 || (c.graphOn && !c.isSelf)
         ProfileSection.Photos -> c.googlePhotos && !c.isSelf

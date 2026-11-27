@@ -2,6 +2,26 @@
 
 Address books link identities on different networks into one person (see [people.md](people.md)).
 
+## Contact details
+
+A profile's **Details** section combines the supported fields from its visible identities, the
+phone address book, and values added in Most. Equal values of the same type appear once with a
+storage badge for each source. The badges describe where the value is stored or observed, and
+opening them shows the exact sources and available destinations. For example, a number from
+WhatsApp can be copied to a linked writable phone card with confirmation and then shows both badges.
+Copying a field preserves its original source. A directory or account can be edited only when its
+connector supports the exact field and write operation. Imported and inferred facts remain read-only
+in their source and can be copied to a writable destination.
+
+**Add detail** offers phone and email, postal address, organization, job title, birthday,
+nickname, website, note, and a custom label. It starts with Phone contacts for a supported field
+when there is one writable linked card. The user can choose among verified phone cards when there
+are several. **Most** stores a value locally when the field is custom, there is no writable card,
+or the user chooses it. A Most detail can be edited or removed and follows the identity it was
+saved with during merges and splits. Manually recorded details do not change identity merge keys
+or send destinations. A stored website can supply an avatar through **Use website icon as photo** in the
+field’s storage menu. The request uses the site's public HTTPS host and keeps its result on the device.
+
 ## Google contacts
 
 `most` has no Google Contacts source. Google contacts reach it through the phone's own address book:
@@ -21,9 +41,9 @@ for the Google account in the phone's settings.
   email addresses and thumbnail photo.
 - **Graph fields.** The same read also takes each contact's dated events (birthday, anniversary,
   other), postal addresses, and company and job title. The core hands them to Graph (see
-  [graph.md](graph.md#card-facts)) only while Graph is on, and otherwise discards them: they never
-  become part of the card or the main store. The one exception is that a postal address's country
-  may hint the country of the card's numbers (below), whether Graph is on or not.
+  [graph.md](graph.md#card-facts)) while Graph is on. The card retains the typed values for
+  **Details** even while Graph is off. A postal address's country can also hint the country of a
+  number (below).
 - **Cards.** It hands them to the core in one `contacts.device_sync` request, which writes each
   contact as a contact card (see [data-model.md](data-model.md#contact-cards)):
   - network `androidcontacts`, `native_id` `device/<lookup key>`, under one account
@@ -38,7 +58,7 @@ for the Google account in the phone's settings.
     a foreign number, is read in a country the contact itself hints, in this order:
     1. **address**: the country of one of the contact's postal addresses, as written on the address,
        else its city or full text placed through Graph's on-device gazetteer (see
-       [graph.md](graph.md)). The address is only read for this; it is not stored on the card;
+       [graph.md](graph.md)). The address remains sourced to the phone card;
     2. **identity**: the countries of the full international numbers of the other identities in the
        person the card belongs to at the time of the sync (a WhatsApp or Signal number, say).
 

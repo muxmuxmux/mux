@@ -69,6 +69,8 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
     VALUES(9,0,'person:messenger/friend','conv:sample-room');
   INSERT INTO most_pref(scope,key,value,updated_ts) VALUES('person:messenger/friend','default_channel','{"address":"alice@example.com","account":"a"}',10);
   INSERT INTO most_pref(scope,key,value,updated_ts) VALUES('person:messenger/friend','photo','{"conversation":"sample-room","members":true,"logo":"initials"}',10);
+  INSERT INTO most_pref(scope,key,value,updated_ts)
+    VALUES('person:messenger/friend','contact_detail:synthetic','{"kind":"website","value":"https://example.com"}',10);
   CREATE TABLE connector_session(secret TEXT);
   INSERT INTO connector_session VALUES('synthetic-secret');
  `, localBlobPrefix+hash, localBlobPrefix+attachmentHash)
@@ -198,6 +200,7 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 	defer restored.Close()
 	assertCount(restored, "SELECT count(*) FROM most_identity WHERE native_id='friend'", 1)
 	assertCount(restored, "SELECT count(*) FROM most_identity WHERE native_id='separate-peer'", 0)
+	assertCount(restored, "SELECT count(*) FROM most_pref WHERE key='contact_detail:synthetic' AND json_extract(value,'$.value')='https://example.com'", 1)
 	assertCount(restored, "SELECT count(*) FROM most_account", 0)
 	assertCount(restored, "SELECT count(*) FROM most_item", 0)
 	assertCount(restored, "SELECT count(*) FROM most_gphotos_photo", 0)

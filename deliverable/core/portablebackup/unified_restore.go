@@ -182,6 +182,13 @@ var mainMaterialization = []materialization{
 	{"person_identities", `INSERT INTO most_person_identity(person_id,identity_id,source,confidence)
   SELECT p.person_id,p.identity_id,p.source,p.confidence FROM recovery.person_identities p
    JOIN most_person a ON a.id=p.person_id JOIN most_identity b ON b.id=p.identity_id`},
+	{"contact_details", `INSERT INTO most_pref(scope,key,value,updated_ts)
+   SELECT scope,key,value,updated_ts FROM recovery.contact_details c
+   WHERE key GLOB 'contact_detail:*' AND json_valid(value) AND json_type(value)='object'
+   AND EXISTS (SELECT 1 FROM most_identity i WHERE c.scope='person:'||i.network||'/'||i.native_id)`},
+	{"device_contact_details", `UPDATE most_identity AS i SET extra = json_set(extra, '$.contact_details', json(d.details))
+   FROM recovery.device_contact_details d WHERE d.identity_id=i.id AND d.network=i.network
+   AND i.network IN ('androidcontacts','maccontacts') AND json_valid(d.details) AND json_type(d.details)='array'`},
 	{"google_photos", `INSERT INTO most_gphotos_photo(id,photo_key,title,taken_ts,size,media_path,city,region,country,lat1,lon1,updated_ts)
   SELECT id,photo_key,title,taken_ts,size,media_path,city,region,country,latitude,longitude,updated_ts FROM recovery.google_photos`},
 	{"google_photo_tags", `INSERT INTO most_gphotos_tag(photo_id,name_key)

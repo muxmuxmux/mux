@@ -350,6 +350,9 @@ internal fun ProfileScreen(
                             ProfileSection.Recent -> ProfileCard(section, action = {
                                 TextButton(onClick = { onAllActivity(p.id) }) { Text("All activity") }
                             }) { RecentItems(recent, onOpen = { onMessage(p.id) }) }
+                            ProfileSection.Details -> ProfileCard(section) {
+                                ContactDetailsContent(api, p.id, profileId) { scope.launch { load() } }
+                            }
                             ProfileSection.Channels -> ProfileCard(section) {
                                 ChannelsAndIdentities(api, p, profileId, rows, onOpenConversation, onMarkMine = { ids ->
                                     act { api.markSelf(identityIds = ids) }

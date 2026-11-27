@@ -28,7 +28,8 @@ type Contact struct {
 	Photo []byte `json:"photo,omitempty"`
 	// Addresses are the contact's postal addresses. Here they only hint the country of numbers
 	// written without one; they are not stored on the card (Graph reads them separately).
-	Addresses []Address `json:"addresses,omitempty"`
+	Addresses []Address                  `json:"addresses,omitempty"`
+	Details   []store.ContactDetailValue `json:"details,omitempty"`
 }
 
 // Address is a postal address as the platform reads it.
@@ -251,6 +252,7 @@ func apply(ctx context.Context, o Options, region, native string, c *Contact) (b
 		changed = true
 	}
 	want := map[[2]string]bool{}
+	normalizedPhones := map[string]string{}
 	var raw []string
 	hints := map[string]string{}
 	h := &countryHints{addresses: addressRegions(c.Addresses)}
@@ -260,6 +262,7 @@ func apply(ctx context.Context, o Options, region, native string, c *Contact) (b
 			return false, err
 		}
 		if norm != "" {
+			normalizedPhones[strings.TrimSpace(p)] = norm
 			want[[2]string{"phone", norm}] = true
 			if hint != "" {
 				hints[norm] = hint
@@ -300,6 +303,28 @@ func apply(ctx context.Context, o Options, region, native string, c *Contact) (b
 	}
 	for k := range want {
 		if err = st.AddIdentityKey(ctx, id, k[0], k[1]); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	details := []store.ContactDetailValue{}
+	for _, d := range c.Details {
+		d.Value = strings.TrimSpace(d.Value)
+		if d.Value == "" || len(d.Value) > 4096 || len(d.Kind) > 32 || len(d.Label) > 100 || len(details) == 128 {
+			continue
+		}
+		d.Normalized = ""
+		if d.Kind == "phone" {
+			d.Normalized = normalizedPhones[d.Value]
+		}
+		details = append(details, d)
+	}
+	var existing []store.ContactDetailValue
+	if err := st.IdentityExtraField(ctx, id, store.DeviceContactDetailsField, &existing); err != nil {
+		return false, err
+	}
+	if !slices.Equal(existing, details) {
+		if err := st.SetIdentityExtraField(ctx, id, store.DeviceContactDetailsField, details); err != nil {
 			return false, err
 		}
 		changed = true

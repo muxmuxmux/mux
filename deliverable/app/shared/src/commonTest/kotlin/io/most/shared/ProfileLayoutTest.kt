@@ -36,7 +36,7 @@ class ProfileLayoutTest {
     @Test
     fun sectionsComeInTheirFixedOrder() {
         assertEquals(
-            listOf(ProfileSection.Connections, ProfileSection.About, ProfileSection.Channels,
+            listOf(ProfileSection.Connections, ProfileSection.About, ProfileSection.Details, ProfileSection.Channels,
                 ProfileSection.Photos, ProfileSection.Places, ProfileSection.Recent),
             profileSections(everything),
         )
@@ -45,7 +45,7 @@ class ProfileLayoutTest {
     @Test
     fun emptySectionsAreLeftOut() {
         assertEquals(emptyList(), profileSections(ProfileContent()))
-        assertEquals(listOf(ProfileSection.Channels, ProfileSection.Recent),
+        assertEquals(listOf(ProfileSection.Details, ProfileSection.Channels, ProfileSection.Recent),
             profileSections(ProfileContent(recent = 1, identityRows = 1)))
         assertEquals(listOf(ProfileSection.Channels), profileSections(ProfileContent(reachable = 1)))
         assertFalse(ProfileSection.Connections in profileSections(everything.copy(graphOn = false)))

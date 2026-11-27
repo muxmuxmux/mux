@@ -5,7 +5,7 @@ import "strings"
 const (
 	unifiedScope      = "unified-storage"
 	unifiedDB         = "storage.sqlite"
-	unifiedVersion    = 3
+	unifiedVersion    = 4
 	unifiedPlainMagic = "MOST-PORTABLE-PLAIN/1\n"
 	maxUnifiedBytes   = 1 << 30
 	maxUnifiedStream  = maxUnifiedBytes + (192 << 20)
@@ -35,10 +35,24 @@ func (t unifiedTable) carried() unifiedTable {
 	return t
 }
 
+func unifiedBaseTables(version int) []unifiedTable {
+	if version >= 4 {
+		return unifiedTables
+	}
+	tables := make([]unifiedTable, 0, len(unifiedTables))
+	for _, table := range unifiedTables {
+		if table.name != "contact_details" && table.name != "device_contact_details" {
+			tables = append(tables, table)
+		}
+	}
+	return tables
+}
+
 func unifiedSchemaTables(version int) []unifiedTable {
-	tables := append([]unifiedTable(nil), unifiedTables...)
+	base := unifiedBaseTables(version)
+	tables := append([]unifiedTable(nil), base...)
 	if version >= 2 {
-		for _, t := range unifiedTables {
+		for _, t := range base {
 			tables = append(tables, t.carried())
 		}
 	}
@@ -140,4 +154,11 @@ var unifiedTables = []unifiedTable{
 		`SELECT 'local',group_id,position,thread_key,conversation_key FROM live.most_blast_member`},
 	{"blast_templates", "blasts", "id INTEGER NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL", "id",
 		`SELECT 'local',id,name,body FROM live.most_blast_template`},
+	// Version 4 adds typed phone contacts and Most-only details.
+	{"contact_details", "contacts", "scope TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_ts INTEGER NOT NULL", "scope, key",
+		`SELECT substr(scope, 8, instr(substr(scope, 8), '/') - 1),scope,key,value,updated_ts FROM live.most_pref
+   WHERE scope GLOB 'person:*/*' AND key GLOB 'contact_detail:*' AND json_valid(value)`},
+	{"device_contact_details", "contacts", "identity_id INTEGER NOT NULL, details TEXT NOT NULL", "identity_id",
+		`SELECT network,id,json_extract(extra,'$.contact_details') FROM live.most_identity
+   WHERE network IN ('androidcontacts','maccontacts') AND json_valid(extra) AND json_type(extra,'$.contact_details')='array'`},
 }

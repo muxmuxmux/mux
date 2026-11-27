@@ -341,6 +341,9 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 	ctx := c.ctx
 	ok = true
 	switch method {
+	case "person.details", "person.detail_save", "person.detail_remove", "person.detail_website_icon":
+		details, err := c.handleContactDetails(method, params)
+		return details, ok, err
 	case "hub.threads":
 		f, err := parse[store.HubFilter](params)
 		if err != nil {

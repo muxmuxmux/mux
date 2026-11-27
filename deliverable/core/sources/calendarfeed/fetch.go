@@ -5,12 +5,13 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
 	"time"
+
+	"most/core/netguard"
 )
 
 const MaxBytes = 5 << 20
@@ -41,58 +42,7 @@ func validURL(u *url.URL) bool {
 		!strings.HasSuffix(host, ".localhost") && !strings.HasSuffix(host, ".local") && !strings.HasSuffix(host, ".internal")
 }
 
-var specialNetworks = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"),
-	netip.MustParsePrefix("192.88.99.0/24"), netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"),
-	netip.MustParsePrefix("240.0.0.0/4"), netip.MustParsePrefix("::/96"),
-	netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("100::/64"), netip.MustParsePrefix("2001::/23"),
-	netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("2002::/16"),
-}
-
-func publicIP(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if !ip.IsValid() || ip.Zone() != "" || !ip.IsGlobalUnicast() || ip.IsPrivate() {
-		return false
-	}
-	if ip.Is6() && !netip.MustParsePrefix("2000::/3").Contains(ip) {
-		return false
-	}
-	for _, prefix := range specialNetworks {
-		if prefix.Contains(ip) {
-			return false
-		}
-	}
-	return true
-}
-
-// Resolve and validate at dial time, then dial the validated address directly. TLS still
-// authenticates the URL hostname. The transport has no proxy, cookies or ambient credentials.
-func publicDial(ctx context.Context, network, address string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil {
-		return nil, errLink
-	}
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil || len(ips) == 0 {
-		return nil, errLink
-	}
-	for _, ip := range ips {
-		if !publicIP(ip) {
-			return nil, errLink
-		}
-	}
-	dialer := net.Dialer{Timeout: 5 * time.Second}
-	for _, ip := range ips {
-		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-		if err == nil {
-			return conn, nil
-		}
-	}
-	return nil, errors.New("the calendar host could not be reached")
-}
+func publicIP(ip netip.Addr) bool { return netguard.PublicIP(ip) }
 
 func redirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 4 || !validURL(req.URL) || !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
@@ -103,7 +53,7 @@ func redirect(req *http.Request, via []*http.Request) error {
 }
 
 func Fetch(ctx context.Context, u *url.URL) ([]byte, error) {
-	transport := &http.Transport{DialContext: publicDial, TLSHandshakeTimeout: 5 * time.Second,
+	transport := &http.Transport{DialContext: netguard.DialPublic, TLSHandshakeTimeout: 5 * time.Second,
 		MaxResponseHeaderBytes: 64 << 10, DisableKeepAlives: true}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: redirect}
