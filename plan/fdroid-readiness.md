@@ -6,6 +6,23 @@ name is **mux** and its website is `https://getmux.app`. The audited Android app
 `io.most.app`, with version code 1 and version name 0.1.0. Confirm all three values against the actual
 candidate APK before preparing metadata.
 
+## Building the edition
+
+Run `ANDROID_HOME=/path/to/sdk deliverable/scripts/build-fdroid.sh` from a clean checkout with
+the toolchain below. The wrapper builds an unsigned arm64-v8a release APK. The Gradle switch
+`-PmuxFdroid=true` selects the F-Droid Kotlin and resource paths and uses the isolated
+`deliverable/build/core-android-fdroid` native output. The native build uses the existing
+`no_line` tag and the license generator uses the same tag. Builds without the flag keep the
+standard source set and dependencies.
+
+The [disabled fdroiddata example](../deliverable/fdroid/io.most.app.yml.example) specifies
+the source build without the dormant standard Android inputs. Replace its source URL, commit
+and version with values verified against the release candidate before enabling it. The public
+distribution repository `smotanacom/mux` is separate from the unpublished source snapshot.
+Review the public snapshot contents and credentials exposure before publishing the corresponding
+source for the exact APK. The [Fastlane listing](../fastlane/metadata/android/en-US) is part of the
+candidate source.
+
 ## Source and license gates
 
 - Provide a reviewed public source revision with the complete corresponding sources, build
@@ -13,24 +30,26 @@ candidate APK before preparing metadata.
   [NOTICE](../deliverable/NOTICE) records the linked AGPL mautrix bridges and libsignal, the
   GPL libsignal Go library, and other licenses. The private origin cannot serve as the public
   `Repo` or `SourceCode` URL.
-- Remove the five direct ML Kit dependencies from the F-Droid variant's resolved runtime classpath:
+- The F-Droid source set excludes the five direct ML Kit dependencies:
   translation, language identification, Gemini Nano prompt, barcode scanning, and face detection.
-  Exclude their transitive proprietary Google dependencies. Review the feature entry points and
-  any fallback before writing listing claims. The existing ZXing dependency provides a candidate
-  QR scanner, and the existing Whisper and OPUS-MT paths have independently documented licenses.
-- Exclude LINE from the F-Droid Go build unless the exact upstream Letter Sealing module has a
+  Verify the release classpath and APK exclude their transitive proprietary Google dependencies.
+  QR scanning uses ZXing. Face suggestions are unavailable and crop controls remain available.
+  Whisper and manual source selection for OPUS-MT use the existing on-device paths.
+- The F-Droid Go graph excludes LINE. Reintroduction requires that the upstream module has a
   verified free license and corresponding source, or is replaced with independently licensed
   free code. NOTICE identifies translated LINE WebAssembly and an embedded memory image in
   `github.com/beeper/line/pkg/ltsm`. The connector's MIT license covers Beeper's own code. Check
   the resulting Go package graph and native library, including indirect references.
-- Use an original Bonjour glyph in the F-Droid build. NOTICE records that the bundled Apple
-  bitmap has no license to the project. Audit the other color marks, fonts, data, and model
-  licenses for the exact variant. Verify the actual `beeper/poly1305` fork and its carried
+- The F-Droid resource set excludes the Apple Bonjour bitmap and falls back to the original
+  glyph. NOTICE records that the bitmap has no license to the project. Audit the other color
+  marks, fonts, data, and model licenses for the exact variant. Verify the actual `beeper/poly1305` fork and its carried
   upstream BSD terms as part of the Go license audit.
 - Generate license notices from the selected variant and audit its resolved Maven, Go and Rust
   inputs and final APK. Pay particular attention to packaged native libraries in Maven artifacts
-  such as ONNX Runtime, generated assets, and corresponding source. The presence of an artifact
-  in Google Maven or Maven Central alone does not establish a free license.
+  such as ONNX Runtime, generated assets, and corresponding source. Verify the source and
+  third-party notices for the exact ONNX Runtime 1.32.0 native binaries. Audit the pinned
+  mautrix-meta CAPTCHA fixtures and the packaged and remotely fetched provider-login scripts.
+  Verify the licenses of the artifacts obtained from Google Maven and Maven Central.
 
 [F-Droid inclusion policy](https://f-droid.org/en/docs/Inclusion_Policy/)
 
@@ -40,8 +59,8 @@ candidate APK before preparing metadata.
    Gradle 8.14.5, Go 1.27.3, Rust 1.98.1 and its `aarch64-linux-android` target. Confirm tool
    availability and all host build dependencies in the F-Droid environment. Use its managed
    Gradle tooling and verify the Gradle distribution if using the upstream wrapper.
-2. Adapt the upstream Android-only flow. [build-core-android.sh](../deliverable/scripts/build-core-android.sh)
-   compiles `libmost.so` with Go CGO and the NDK, using `goolm,sqlite_fts5`. It builds
+2. Build the native core before assembling the release. [build-core-android.sh](../deliverable/scripts/build-core-android.sh)
+   compiles `libmost.so` with Go CGO and the NDK, using `goolm,sqlite_fts5,no_line` for F-Droid. It builds
    `libsignal-ffi` from the SHA-256-pinned v0.106.1 archive with Cargo `--locked`. Go modules
    resolve through `go.mod` and `go.sum`; connector revisions are listed in
    [deps.lock](../deliverable/deps.lock). Gradle then builds JNI and CMake builds Whisper from
@@ -64,17 +83,9 @@ candidate APK before preparing metadata.
 [F-Droid submission guide](https://f-droid.org/en/docs/Submitting_to_F-Droid_Quick_Start_Guide/) ·
 [F-Droid reproducible builds](https://f-droid.org/en/docs/Reproducible_Builds/)
 
-## Draft listing
+## Anti-features
 
-**Name** — mux
-
-**Summary** — A unified inbox for chats, email, contacts, and calendars
-
-**Description** — mux brings conversations and email into one Android inbox, grouped by person.
-Connect the accounts you use and find conversations alongside contact and calendar information.
-mux stores its inbox on the device and connects directly to the configured services.
-
-Confirm each claim in the F-Droid variant before submission. Propose `NonFreeNet` for optional
+The draft recipe proposes `NonFreeNet` for optional
 proprietary services that remain available, and describe which features use them. Review
 `NonFreeDep` against the finished APK's reliance on proprietary apps and `Tracking` against
 its runtime behavior. Review `UpstreamNonFree` if the separately distributed upstream edition

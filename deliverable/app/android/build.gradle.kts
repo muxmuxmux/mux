@@ -7,7 +7,9 @@ plugins {
 }
 
 // libmost.so is built by ../../scripts/build-core-android.sh into deliverable/build/core-android.
-val coreDir = rootProject.file("../build/core-android")
+val fdroid = providers.gradleProperty("muxFdroid").map(String::toBooleanStrict).getOrElse(false)
+val coreDir = rootProject.file(if (fdroid) "../build/core-android-fdroid" else "../build/core-android")
+if (fdroid) layout.buildDirectory.set(layout.projectDirectory.dir("build/fdroid"))
 
 android {
     namespace = "io.most.app"
@@ -40,6 +42,7 @@ android {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
+            if (fdroid) buildStagingDirectory = layout.projectDirectory.dir(".cxx/fdroid").asFile
         }
     }
     ndkVersion = "27.1.12297006"
@@ -79,7 +82,7 @@ tasks.register("checkCoreLibrary") {
     doFirst {
         val lib = coreDir.resolve("jniLibs/arm64-v8a/libmost.so")
         if (!lib.exists()) {
-            throw GradleException("Missing $lib. Run deliverable/scripts/build-core-android.sh first.")
+            throw GradleException("Missing $lib. Run deliverable/scripts/build-core-android.sh${if (fdroid) " fdroid" else ""} first.")
         }
     }
 }
@@ -111,6 +114,7 @@ val generateLicenses = tasks.register<Exec>("generateLicenses") {
     dependsOn("exportLibraryDefinitions")
     val androidJson = layout.buildDirectory.file("generated/aboutlibraries/android.json")
     inputs.file(androidJson)
+    inputs.property("fdroid", fdroid)
     inputs.files(
         deliverableDir.resolve("core/go.mod"), deliverableDir.resolve("core/go.sum"),
         deliverableDir.resolve("deps.lock"), deliverableDir.resolve("scripts/gen-licenses.py"),
@@ -122,8 +126,8 @@ val generateLicenses = tasks.register<Exec>("generateLicenses") {
         "python3", deliverableDir.resolve("scripts/gen-licenses.py").absolutePath,
         "--android", androidJson.get().asFile.absolutePath,
         "--out", licensesDir.get().file("most-licenses.json.gz").asFile.absolutePath,
-        "--notice", deliverableDir.resolve("NOTICE").absolutePath,
     )
+    if (fdroid) args("--fdroid") else args("--notice", deliverableDir.resolve("NOTICE").absolutePath)
 }
 android.sourceSets["main"].resources.srcDir(licensesDir)
 tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(generateLicenses) }
