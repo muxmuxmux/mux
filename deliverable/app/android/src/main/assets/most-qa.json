@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127T061326Z-merge-suggestion-recalc",
+  "buildId": "android-20261127T123720Z-email-attachments",
   "items": [
     {
-      "id": "merge-suggestion-recalc-preview",
-      "description": "Preview recalculation and merge suggestion settings",
+      "id": "email-attachment-cache-preview",
+      "description": "Review on-demand email attachments and their cache",
       "destination": "inbox",
-      "instructions": "Open Merge suggestions and tap More. Use Force recalculate, then inspect Suggestion settings. Exit without saving or applying a merge."
+      "instructions": "Open an already-read email with an unopened attachment. Check its file card without opening it, then look for Email attachments in Settings → Storage. Leave the files and cache in place."
     }
   ]
 }
