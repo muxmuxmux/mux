@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 41
+const schemaVersion = 42
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -990,6 +990,32 @@ BEGIN
 		AND route.account_id = NEW.account_id AND target.account_id = route.account_id
 	);
 END;
+`,
+	// v42: freeze optional content with an explicit person multi-send request.
+	`
+CREATE TABLE IF NOT EXISTS most_person_multi_payload (
+	blast_id INTEGER PRIMARY KEY REFERENCES most_person_multi_send(blast_id) ON DELETE CASCADE,
+	request_hash TEXT NOT NULL,
+	subject TEXT NOT NULL,
+	attachment TEXT NOT NULL,
+	attachment_bytes BLOB
+);
+CREATE TRIGGER IF NOT EXISTS most_person_multi_release_attachment
+AFTER UPDATE OF send_status ON most_item
+WHEN NEW.send_status IN ('sent', 'delivered', 'read')
+BEGIN
+	UPDATE most_person_multi_payload SET attachment_bytes = NULL
+	WHERE attachment_bytes IS NOT NULL AND blast_id = (
+		SELECT r.blast_id FROM most_blast_attempt a JOIN most_blast_recipient r ON r.id = a.recipient_id
+		WHERE a.item_native_id = NEW.native_id AND r.item_native_id = NEW.native_id
+	) AND NOT EXISTS (
+		SELECT 1 FROM most_blast_recipient lane
+		LEFT JOIN most_item item ON item.native_id = lane.item_native_id
+		WHERE lane.blast_id = most_person_multi_payload.blast_id
+		AND COALESCE(item.send_status, '') NOT IN ('sent', 'delivered', 'read')
+	);
+END;
+
 `,
 }
 

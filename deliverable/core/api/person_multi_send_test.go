@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"github.com/google/uuid"
 	"strings"
 	"testing"
 	"time"
@@ -333,6 +334,38 @@ func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
 	if len(pending.Routes) != 1 || pending.Routes[0].ConversationID != tg || len(pending.Routes[0].SourceItemIDs) != 0 ||
 		(pending.Routes[0].Status != "queued" && pending.Routes[0].Status != "waiting") || pending.Text != next.Text {
 		t.Fatalf("genuinely unsubmitted route was lost: %+v", pending)
+	}
+
+	// The ordinary Send request now freezes the exact visible transport IDs without a review.
+	var choices personMultiSendPreview
+	if err := json.Unmarshal(call(t, c, "person.multi_send_routes", p), &choices); err != nil {
+		t.Fatal(err)
+	}
+	request := personMultiSendParams{PersonID: person, ProfileID: p.ProfileID, Text: "Shared body", RequestID: uuid.NewString()}
+	for _, r := range choices.Routes {
+		if r.ConversationID == wa || r.ConversationID == tg {
+			request.RouteIDs = append(request.RouteIDs, r.RouteID)
+		}
+	}
+	var queued, repeated store.PersonMultiSend
+	if err := json.Unmarshal(call(t, c, "person.multi_send_send", request), &queued); err != nil || queued.ID == 0 || queued.Text != request.Text {
+		t.Fatalf("ordinary Send: %+v, %v", queued, err)
+	}
+	if err := json.Unmarshal(call(t, c, "person.multi_send_send", request), &repeated); err != nil || repeated.ID != queued.ID {
+		t.Fatalf("durable replay: %+v, %v", repeated, err)
+	}
+	changed := request
+	changed.Text = "Changed body"
+	if err := callErr(c, "person.multi_send_send", changed); err == "" {
+		t.Fatal("replayed a changed request")
+	}
+	stale := request
+	stale.RequestID = uuid.NewString()
+	if _, err := c.Store.DB.ExecContext(ctx, `UPDATE most_conversation SET native_id = ? WHERE id = ?`, room("whatsapp", "changed-fixture"), wa); err != nil {
+		t.Fatal(err)
+	}
+	if err := callErr(c, "person.multi_send_send", stale); err == "" {
+		t.Fatal("reused a stale destination token")
 	}
 
 }

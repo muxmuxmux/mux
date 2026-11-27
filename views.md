@@ -1341,19 +1341,17 @@ The composer sends on one of the person's channels. The **Send** button carries 
     "<network> · <account> · new chat".
 - A network that cannot be used is listed disabled with its reason, as in
   [New conversation](#new-conversation).
-- **Select multiple** opens unchecked network choices when at least two networks have eligible
-  existing direct chats for this person in the active profile. Choose one exact account and chat
-  for each selected network. Review shows the exact plain text and destinations. Only the explicit
-  confirmation queues the message. Selection stays with the active draft while reviewing and
-  clears when leaving the mode, changing person or profile, or confirming the send.
-- The merged timeline shows one outgoing message with a badge per visible route and a written
-  delivery summary. Expanding it shows exact routes and their reported states. Each source chat
-  keeps its own message and replies. If a contact split separates the routes, their source
-  messages appear in their respective timelines. Editing, deleting, reacting, and quoting use
-  the individual source message. Multi-send accepts plain text.
-  A route whose recorded copies have all been deleted drops out of the combined bubble.
-  If no visible route still has a live copy or has yet to submit, only the source chats'
-  normal deletion markers remain.
+- **Select multiple** offers exact direct conversation, Email address, Google Chat address and paired
+  Google Messages routes in the active profile. A network with competing accounts or destinations needs an exact
+  choice. Keep the selection for this person and profile until the user changes it. Send queues
+  the shown selections and shared content with one tap.
+- A subject is available with Email and goes only to Email. The composer offers only shared
+  attachments supported by every chosen route. The merged timeline shows one bubble with
+  visible routes and their delivery states. Each source chat keeps its own message and replies.
+  A split restores the source messages in their respective timelines. Editing, deleting,
+  reacting, and quoting use the individual source message. A route whose recorded copies have
+  all been deleted drops out of the combined bubble. An email subject is visible only when an
+  email route remains visible.
 - The channel chosen when the view opens, in order:
   1. when opened from a network-filtered hub, that network's 1:1 (filtered to
      Email means email);
