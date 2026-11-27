@@ -65,6 +65,10 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 - Select an event to see its date, time, location, description, calendar, attendees, and reminders
   when available. **Join** opens a meeting link. **Edit** is available when the phone calendar
   account and event permit it. It keeps the event in its original calendar.
+- Calendar and the Inbox use the same event details. People have an avatar or initials and show
+  their role and response when available. An exact, unique address match in the active profile opens
+  that person's profile. Other rows show the participant's address with **Copy email**. A location
+  can open the device's Maps app on tap. Joining an online meeting is a separate action.
 - For a recurring event the editor identifies whether it changes **This event** or the
   **Entire series**. A separated occurrence keeps its original recurrence link. An entire series
   edit changes details, guests or alerts without shifting the schedule. **Open in calendar** hands
@@ -205,6 +209,9 @@ the channel view:
   Declined, or "Not answered"); answering is done in the calendar app;
 - **Join** when it has a meeting link, the source chips of its activity, and **Open in calendar**,
   which opens the event in the phone's calendar app.
+- Tap the event to see its full Calendar details, including participants, location, alerts and any
+  matching invitation response. If the original occurrence is still available in the active profile,
+  the same edit permissions and recurrence options apply from the Inbox.
 
 ### Event reminders
 

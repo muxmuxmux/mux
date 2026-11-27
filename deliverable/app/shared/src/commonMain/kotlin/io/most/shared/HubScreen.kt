@@ -560,7 +560,7 @@ fun HubScreen(
                 if (session.searching) {
                     HubSearchBar(session, focus, onExit = { exitSearch() }, hint = "Search calendar events")
                 }
-                if (chrome.loaded) CalendarScreen(
+                if (chrome.loaded && profiles?.loaded != false) CalendarScreen(
                     api, profiles?.activeProfile?.id, query.takeIf { session.searching },
                     chrome.calendarView, chrome::selectCalendarView,
                 ) else LinearProgressIndicator(Modifier.fillMaxWidth())

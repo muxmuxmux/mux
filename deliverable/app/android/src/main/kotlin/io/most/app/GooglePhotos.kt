@@ -18,6 +18,8 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.ContextCompat
+import io.most.shared.MediaScope
+import io.most.shared.PhotoLibraryAccess
 import io.most.shared.GPhotosAccess
 import io.most.shared.GPhotosHook
 import kotlinx.coroutines.CoroutineScope
@@ -68,20 +70,81 @@ object GooglePhotos {
         return uri.takeIf { u -> c.contentResolver.persistedUriPermissions.any { it.uri == u && it.isReadPermission } }
     }
 
-    fun mediaPermission(): String =
-        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
+    private const val SELECTED_MEDIA = "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
 
-    /** The photo and video permissions Match photos on this phone asks for. */
-    fun mediaPermissions(): Array<String> =
-        if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO,
+    /** Requests selected access explicitly on Android versions that offer it. */
+    fun mediaPermissions(): Array<String> = when {
+        Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO,
+            SELECTED_MEDIA, Manifest.permission.ACCESS_MEDIA_LOCATION)
+        Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO,
             Manifest.permission.ACCESS_MEDIA_LOCATION)
-        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.ACCESS_MEDIA_LOCATION)
+        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.ACCESS_MEDIA_LOCATION)
+    }
 
-    /** Full or partial (Android 14's selected photos) access to photos. */
-    fun mediaGranted(c: Context): Boolean =
-        ContextCompat.checkSelfPermission(c, mediaPermission()) == PackageManager.PERMISSION_GRANTED ||
-            (Build.VERSION.SDK_INT >= 34 && ContextCompat.checkSelfPermission(c, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED") ==
-                PackageManager.PERMISSION_GRANTED)
+    fun videoPermissions(): Array<String> = if (Build.VERSION.SDK_INT >= 34)
+        arrayOf(Manifest.permission.READ_MEDIA_VIDEO, SELECTED_MEDIA)
+    else if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
+    else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+
+    private fun libraryAccess(c: Context): PhotoLibraryAccess {
+        fun granted(permission: String) = ContextCompat.checkSelfPermission(c, permission) == PackageManager.PERMISSION_GRANTED
+        val selected = Build.VERSION.SDK_INT >= 34 && granted(SELECTED_MEDIA)
+        fun scope(permission: String): MediaScope = when {
+            granted(if (Build.VERSION.SDK_INT >= 33) permission else Manifest.permission.READ_EXTERNAL_STORAGE) ->
+                MediaScope.Full
+            selected -> MediaScope.Selected
+            else -> MediaScope.Unavailable
+        }
+        return PhotoLibraryAccess(scope(Manifest.permission.READ_MEDIA_IMAGES), scope(Manifest.permission.READ_MEDIA_VIDEO))
+    }
+
+    fun mediaGranted(c: Context): Boolean = libraryAccess(c).any
+
+    fun refreshMediaAccess(c: Context, rescan: Boolean = false) {
+        val access = libraryAccess(c)
+        val changed = GPhotosHook.libraryAccess.value != access
+        GPhotosHook.libraryAccess.value = access
+        GPhotosHook.mediaAccess.value = access.any
+        if (rescan || changed) {
+            // Queue the reset behind any in-flight index batch.
+            worker.execute {
+                newPass()
+                main.post { indexNow(c) }
+            }
+            watchMedia(c)
+            matchPhotos(c)
+        }
+    }
+
+    private enum class ScanOutcome(val wire: String) {
+        Complete("complete"), Selected("selected"), Unavailable("unavailable"), Failed("failed")
+    }
+
+    private data class CollectionScan<T>(val outcome: ScanOutcome, val rows: List<T>)
+
+    private fun <T> scanCollection(
+        c: Context, video: Boolean, columns: Array<String>, read: (Uri, android.database.Cursor) -> T,
+    ): CollectionScan<T> {
+        fun scope(): MediaScope = libraryAccess(c).let { if (video) it.videos else it.images }
+        val access = scope()
+        if (access == MediaScope.Unavailable) return CollectionScan(ScanOutcome.Unavailable, emptyList())
+        val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val rows = try {
+            c.contentResolver.query(base, columns, null, null, null)?.use { cursor ->
+                buildList<T> { while (cursor.moveToNext()) add(read(base, cursor)) }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "MediaStore collection scan failed: ${e.javaClass.simpleName}")
+            null
+        }
+        if (rows == null || scope() != access) return CollectionScan(ScanOutcome.Failed, emptyList())
+        return CollectionScan(if (access == MediaScope.Full) ScanOutcome.Complete else ScanOutcome.Selected, rows)
+    }
+
+    private fun scanCoverage(images: CollectionScan<*>, videos: CollectionScan<*>) = buildJsonObject {
+        put("images", images.outcome.wire)
+        put("videos", videos.outcome.wire)
+    }
 
     /** Opens a photo on the phone in the phone's own viewer, full screen. */
     fun openPhoto(context: Context, uri: String) {
@@ -182,7 +245,7 @@ object GooglePhotos {
         GPhotosHook.access.value = GPhotosAccess.Available
         val t = tree(c)
         GPhotosHook.folder.value = t?.let { folderLabel(it) }.orEmpty()
-        GPhotosHook.mediaAccess.value = mediaGranted(c)
+        refreshMediaAccess(c)
         if (started.compareAndSet(false, true)) {
             watchNetwork(c)
             scope.launch {
@@ -416,31 +479,27 @@ object GooglePhotos {
     fun matchPhotos(context: Context) {
         val c = context.applicationContext
         if (!mediaGranted(c)) return
-        GPhotosHook.mediaAccess.value = true
         worker.execute {
             try {
-                // Photos and videos: Google Photos holds both (google-photos.md "Matching").
-                val images = ArrayList<JsonObject>()
-                for ((base, prefix) in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "i", MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "v")) {
-                    val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
-                        MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_TAKEN)
-                    runCatching {
-                        c.contentResolver.query(base, cols, null, null, null)?.use { cur ->
-                            while (cur.moveToNext()) {
-                                val id = cur.getLong(0)
-                                images += buildJsonObject {
-                                    put("id", prefix + id)
-                                    put("uri", ContentUris.withAppendedId(base, id).toString())
-                                    put("name", cur.getString(1).orEmpty())
-                                    put("size", if (cur.isNull(2)) 0 else cur.getLong(2))
-                                    put("taken", if (cur.isNull(3)) 0 else cur.getLong(3))
-                                }
-                            }
-                        }
+                val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_TAKEN)
+                fun scan(video: Boolean) = scanCollection(c, video, columns) { base, cursor ->
+                    val id = cursor.getLong(0)
+                    buildJsonObject {
+                        put("id", (if (video) "v" else "i") + id)
+                        put("uri", ContentUris.withAppendedId(base, id).toString())
+                        put("name", cursor.getString(1).orEmpty())
+                        put("size", if (cursor.isNull(2)) 0 else cursor.getLong(2))
+                        put("taken", if (cursor.isNull(3)) 0 else cursor.getLong(3))
                     }
                 }
+                val images = scan(false)
+                val videos = scan(true)
                 AndroidCore.ensureStarted(c)
-                AndroidCore.callBlocking("gphotos.match_local", buildJsonObject { put("images", JsonArray(images)) })
+                AndroidCore.callBlocking("gphotos.match_local", buildJsonObject {
+                    put("images", JsonArray(images.rows + videos.rows))
+                    put("coverage", scanCoverage(images, videos))
+                })
                 // A match can bring new photos of people without a picture: look for faces again.
                 main.post { facesNow(c) }
             } catch (e: Exception) {
@@ -566,22 +625,22 @@ object GooglePhotos {
         GPhotosHook.locationAccess.value = withLocation
         var items = passItems
         if (items == null) {
-            val all = LinkedHashMap<String, MediaItem>()
-            for ((base, prefix) in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "i", MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "v")) {
-                val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.MIME_TYPE,
-                    MediaStore.MediaColumns.BUCKET_DISPLAY_NAME, MediaStore.MediaColumns.DATE_MODIFIED)
-                runCatching {
-                    c.contentResolver.query(base, cols, null, null, null)?.use { cur ->
-                        while (cur.moveToNext()) {
-                            val id = cur.getLong(0)
-                            val taken = if (cur.isNull(1)) cur.getLong(4) * 1000 else cur.getLong(1)
-                            all[prefix + id] = MediaItem(ContentUris.withAppendedId(base, id), taken, cur.getString(2).orEmpty(), cur.getString(3).orEmpty())
-                        }
-                    }
-                }
+            val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.MIME_TYPE,
+                MediaStore.MediaColumns.BUCKET_DISPLAY_NAME, MediaStore.MediaColumns.DATE_MODIFIED)
+            fun scan(video: Boolean) = scanCollection(c, video, columns) { base, cursor ->
+                val id = cursor.getLong(0)
+                val taken = if (cursor.isNull(1)) cursor.getLong(4) * 1000 else cursor.getLong(1)
+                (if (video) "v" else "i") + id to MediaItem(ContentUris.withAppendedId(base, id), taken,
+                    cursor.getString(2).orEmpty(), cursor.getString(3).orEmpty())
             }
+            val images = scan(false)
+            val videos = scan(true)
+            val all = (images.rows + videos.rows).toMap()
             val res = runCatching {
-                AndroidCore.callBlocking("devicephotos.sync", buildJsonObject { put("ids", JsonArray(all.keys.map { JsonPrimitive(it) })) }) as? JsonObject
+                AndroidCore.callBlocking("devicephotos.sync", buildJsonObject {
+                    put("ids", JsonArray(all.keys.map { JsonPrimitive(it) }))
+                    put("coverage", scanCoverage(images, videos))
+                }) as? JsonObject
             }.getOrNull() ?: return false
             synchronized(passPending) {
                 passPending.clear()
@@ -609,8 +668,12 @@ object GooglePhotos {
         val again = runCatching { AndroidCore.callBlocking("devicephotos.needs_location", buildJsonObject { }) as? JsonObject }.getOrNull()
         val list = (again?.get("photos") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         val redo = ArrayList<JsonObject>()
+        var reread = 0
         for (o in list) {
             val uri = (o["uri"] as? JsonPrimitive)?.content ?: continue
+            val id = (o["id"] as? JsonPrimitive)?.content ?: continue
+            if (id !in items) continue
+            reread++
             val ll = exifLocation(c, Uri.parse(uri))
             redo += buildJsonObject {
                 for ((k, v) in o) if (k !in setOf("has_geo", "lat", "lon", "geo_read")) put(k, v)
@@ -620,7 +683,7 @@ object GooglePhotos {
             if (redo.size >= 100) { addBatch(redo.toList()); redo.clear() }
         }
         addBatch(redo)
-        return list.size >= 300
+        return reread == 300
     }
 
     /** Matches again at most once a day, at start, when the user allowed photos. */

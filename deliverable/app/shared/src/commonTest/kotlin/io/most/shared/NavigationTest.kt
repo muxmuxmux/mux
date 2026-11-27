@@ -179,12 +179,15 @@ class NavigationTest {
         val y = expectedLayout.y.single()
         val alpha = expectedLayout.alpha
 
-        stack.push(Screen.Profile(7))
-        shown = composedEntries(stack.entries, null)
-        frame()
-        stack.pop()
-        shown = composedEntries(stack.entries, null)
-        frame()
+        for (destination in listOf(Screen.Profile(7), Screen.Group(42), Screen.Channel(43, "Book club"))) {
+            stack.push(destination)
+            shown = composedEntries(stack.entries, null)
+            frame()
+            stack.pop()
+            shown = composedEntries(stack.entries, null)
+            frame()
+            assertSame(expectedLayout, layout)
+        }
         assertSame(expectedCamera, camera)
         assertSame(expectedLayout, layout)
         assertEquals(Offset(32f, -14f), camera!!.pan)

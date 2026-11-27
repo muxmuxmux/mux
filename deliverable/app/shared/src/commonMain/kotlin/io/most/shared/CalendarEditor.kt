@@ -110,23 +110,29 @@ internal fun CalendarChooser(
 internal fun CalendarDetails(
     api: Api, event: CalendarOccurrence, calendar: WorkspaceCalendar?, zone: String, version: Int,
     onEdit: (CalendarEditOption) -> Unit, onDismiss: () -> Unit,
+    fallback: CalendarDetailsFallback? = null, providerAvailable: Boolean = true,
 ) {
     val open = rememberUrlOpener {}
-    val details by produceState<CalendarOccurrenceDetails?>(null, event.eventId, version) {
-        value = try { CalendarHook.details?.invoke(event.eventId) } catch (e: Exception) {
-            e.rethrowCancellation()
-            null
+    val loaded by produceState<CalendarOccurrenceDetails?>(null, event.eventId, version, providerAvailable) {
+        value = null
+        if (providerAvailable) value = try { CalendarHook.details?.invoke(event.eventId) }
+        catch (e: Exception) {
+            e.rethrowCancellation(); null
         }
     }
+    val details = loaded ?: fallback?.details
     var chooseEditScope by remember(event.key) { mutableStateOf(false) }
-    val editOptions by produceState(emptyList<CalendarEditOption>(), event, calendar, version) {
+    val editOptions by produceState(emptyList<CalendarEditOption>(), event, calendar, version, providerAvailable) {
         value = emptyList()
-        if (calendar?.shown == true && calendar.writable && !event.cancelled) {
+        if (providerAvailable && calendar?.shown == true && calendar.writable && !event.cancelled) {
             value = try { CalendarHook.editOptions?.invoke(event, calendar, zone).orEmpty() }
             catch (e: Exception) { e.rethrowCancellation(); emptyList() }
         }
     }
-    val link = remember(event.location, event.description) { calendarMeetingLink(event.location, event.description) }
+    val snapshotMeetingUrl = fallback?.meetingUrl.orEmpty().takeUnless { providerAvailable }.orEmpty()
+    val link = remember(event.location, event.description, snapshotMeetingUrl) {
+        calendarMeetingLink(event.location, event.description, snapshotMeetingUrl)
+    }
     val first = calendarDay(event.start, zone)
     val last = calendarDay(event.effectiveEnd - 1, zone)
     val date = calendarDayHeading(first) + if (last != first) " – ${calendarDayHeading(last)}" else ""
@@ -134,8 +140,8 @@ internal fun CalendarDetails(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CalendarColorDot(calendar)
-                    Text(calendar?.label.orEmpty(), style = MaterialTheme.typography.labelLarge)
+                    CalendarColorDot(calendar, fallback?.color)
+                    Text(calendar?.label ?: fallback?.calendarName.orEmpty(), style = MaterialTheme.typography.labelLarge)
                 }
                 Text(date, fontWeight = FontWeight.SemiBold)
                 Text(if (event.allDay) "All day" else "${calendarTimeLabel(event.start, zone)}–${calendarTimeLabel(event.effectiveEnd, zone)}")
@@ -144,26 +150,18 @@ internal fun CalendarDetails(
                 }
                 if (event.cancelled) CalendarFormError("Cancelled")
                 if (event.location.isNotBlank() && event.location != link?.second) {
-                    CalendarDetailLine("Location", event.location)
+                    CalendarLocation(event.location)
                 }
-                if (event.organizer.isNotBlank()) CalendarDetailLine("Organizer", event.organizer)
-                details?.let {
-                    if (it.attendees.isNotEmpty()) CalendarDetailLine("Attendees", it.attendees.joinToString("\n") { person ->
-                        val name = person.name.ifBlank { person.email }
-                        val status = when (person.status) {
-                            "accepted" -> "Going"
-                            "declined" -> "Declined"
-                            "tentative" -> "Maybe"
-                            else -> ""
-                        }
-                        if (status.isNotBlank()) "$name · $status" else name
-                    })
-                    if (it.reminders.isNotEmpty()) CalendarDetailLine("Alerts", it.reminders.joinToString(", ", transform = ::calendarReminderLabel))
+                CalendarParticipants(api, event.organizer, details, onOpenProfile = { onDismiss() })
+                details?.reminders?.takeIf { it.isNotEmpty() }?.let { alerts ->
+                    CalendarDetailLine("Alerts", alerts.joinToString(", ", transform = ::calendarReminderLabel))
                 }
+                val response = if (loaded != null) loaded?.selfStatus?.let(::rsvpLabel) else fallback?.response
+                if (!event.cancelled) response?.let { CalendarDetailLine("Your calendar response", it) }
                 if (event.description.isNotBlank()) CalendarDetailLine("Description", event.description)
-                MatchedCalendarInvitation(api, event)
+                if (providerAvailable) MatchedCalendarInvitation(api, event)
                 if (!event.cancelled && link != null) TextButton(onClick = { open(link.second) }) { Text(joinLabel(link.first)) }
-                CalendarHook.openEvent?.let { launch ->
+                if (providerAvailable) CalendarHook.openEvent?.let { launch ->
                     TextButton(onClick = { launch(event.eventId, event.providerStart, event.providerEnd) }) { Text("Open in calendar") }
                 }
             }
@@ -215,8 +213,9 @@ private val CalendarMeetingPattern = Regex(
 )
 
 @Composable
-private fun CalendarColorDot(calendar: WorkspaceCalendar?) {
-    Box(Modifier.size(9.dp).clip(CircleShape).background(calendarColor(calendar)))
+private fun CalendarColorDot(calendar: WorkspaceCalendar?, fallback: androidx.compose.ui.graphics.Color? = null) {
+    val color = if (calendar == null) fallback ?: calendarColor(null) else calendarColor(calendar)
+    Box(Modifier.size(9.dp).clip(CircleShape).background(color))
 }
 
 @Composable

@@ -610,12 +610,13 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 
 	case "gphotos.match_local":
 		p, err := parse[struct {
-			Images []gphotos.LocalImage `json:"images"`
+			Images   []gphotos.LocalImage  `json:"images"`
+			Coverage *gphotos.ScanCoverage `json:"coverage"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		n, err := gphotos.MatchLocal(c.ctx, c.Store, p.Images)
+		n, err := gphotos.MatchLocal(c.ctx, c.Store, p.Images, p.Coverage)
 		if err != nil {
 			return nil, ok, err
 		}
@@ -655,12 +656,13 @@ func (c *Core) handleGPhotos(method string, params json.RawMessage) (result any,
 	case "devicephotos.sync":
 		// The phone's MediaStore IDs: gone ones leave the index, new ones are read next.
 		p, err := parse[struct {
-			IDs []string `json:"ids"`
+			IDs      []string              `json:"ids"`
+			Coverage *gphotos.ScanCoverage `json:"coverage"`
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
-		fresh, removed, err := gphotos.DeviceSync(c.ctx, c.Store, p.IDs)
+		fresh, removed, err := gphotos.DeviceSync(c.ctx, c.Store, p.IDs, p.Coverage)
 		if err != nil {
 			return nil, ok, err
 		}

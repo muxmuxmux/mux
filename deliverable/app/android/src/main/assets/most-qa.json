@@ -1,54 +1,42 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261126T234523Z-calendar-map-sidebar",
+  "buildId": "android-20261126T235536Z-calendar-media-notifications-graph",
   "items": [
     {
-      "id": "calendar-draft-guests",
-      "description": "Check guest selection in a Calendar draft.",
+      "id": "calendar-inbox-rich-details",
+      "description": "Compare the Calendar event details in Inbox and Calendar.",
       "destination": "calendar",
-      "instructions": "In New event, tap Add guests. Search contacts or enter a fixture email, then close the draft without saving."
+      "instructions": "Open an existing event and check its participants, roles and responses. Compare the same event from its Inbox card."
     },
     {
-      "id": "calendar-event-edit-preview",
-      "description": "Check the available Calendar edit scope.",
-      "destination": "calendar",
-      "instructions": "Open an editable event and tap Edit. For a recurring event, compare This event and Entire series, then cancel."
-    },
-    {
-      "id": "map-square-contact-photos",
-      "description": "Check the contact Map card’s rounded-square thumbnails.",
-      "destination": "map",
-      "instructions": "Open the summary for a contact with linked photos. Check that the preview thumbnails are square with rounded corners."
-    },
-    {
-      "id": "map-proven-parent-places",
-      "description": "Check that a proven enclosing place is omitted from the Map card and pins.",
-      "destination": "map",
-      "instructions": "With a contact whose places include both a region and a more specific location inside it, check that the region is folded into the finer place’s evidence."
-    },
-    {
-      "id": "map-supporting-place-photos",
-      "description": "Check the photos that supplied a Map place’s evidence.",
-      "destination": "map",
-      "instructions": "Open a photo-derived place and tap a supporting thumbnail. Check that it opens the same photo full screen."
-    },
-    {
-      "id": "sidebar-hidden-rows-inline",
-      "description": "Check that hidden Sidebar rows stay in place while editing.",
+      "id": "chat-photo-flush-bottom",
+      "description": "Check a chat photo with no caption or delivery details.",
       "destination": "inbox",
-      "instructions": "Use an optional row’s eye and check that the dimmed row remains in the same position. Use its eye again to restore it."
+      "instructions": "Open an already-read chat. Check that the photo reaches the bottom of its bubble and a swipe still reveals the time."
     },
     {
-      "id": "sidebar-one-tap-grouping",
-      "description": "Check the inline Sidebar Group and Ungroup control.",
+      "id": "chat-photo-album-actions",
+      "description": "Open message actions directly from a chat photo or album.",
       "destination": "inbox",
-      "instructions": "Tap Ungroup on a category header. Check for its faded header and separate rows in Edit, then tap Group to restore it."
+      "instructions": "Long-press a photo or album in an already-read chat. Check that the message actions open, then dismiss them."
     },
     {
-      "id": "sidebar-zero-send-and-snooze",
-      "description": "Check Sidebar Send later and Snoozed when empty.",
+      "id": "photos-collection-permissions",
+      "description": "Check the separate photo and video access options.",
+      "destination": "accounts",
+      "instructions": "Open Google Photos settings from Accounts. If full video access is missing, check for Allow full video access. Leave access as it is."
+    },
+    {
+      "id": "android-notification-summary-details",
+      "description": "Check what an Android conversation notification stack shows.",
       "destination": "inbox",
-      "instructions": "Check that Send later and Snoozed stay visible at normal opacity even when their counts are zero."
+      "instructions": "On the next incoming notification, inspect the summary on the unlocked phone. Compare a single conversation with a stack of several if available."
+    },
+    {
+      "id": "graph-circle-name-source",
+      "description": "Check where a Graph circle’s name came from.",
+      "destination": "graph",
+      "instructions": "Tap a circle label. Check the source explanation and whether a relevant group chat or member profile link is offered."
     }
   ]
 }

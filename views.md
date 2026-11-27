@@ -1849,7 +1849,9 @@ view's reply composer.
 - Voice notes play inside the bubble with a play button, a waveform and their length. Tapping a
   video opens it in the system's player. A received GIF shows its first frame until tapped.
 - Tapping a picture, GIF or sticker opens the **media viewer** (below), in the channel view, the
-  person view and merged groups, and from an email's image attachment.
+  person view and merged groups, and from an email's image attachment. Long-pressing a chat photo
+  directly opens that message's actions. A photo fills the bubble down to its bottom edge when
+  there is no caption, edit marker or delivery status. A swipe still reveals the message time.
 - Files show a preview by type, in chat bubbles and as email attachments:
   - **PDF:** the first page as a thumbnail, with the name, the page count and the size. Tapping it
     opens the **PDF viewer**: its pages in a scrolling list, zoomable, with **Share**, **Save** (to
@@ -1881,8 +1883,9 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
 - Tapping the stack opens the album: a grid of its pictures and videos, two columns (three on wide
   screens), videos with their length, and the sender and time at the top. Tapping one opens the
   media viewer at it, swiping through the album only; videos play there.
-- The bubble's long-press menu, reactions and replies apply to the album's first item. The bubble
-  shows the reactions of all its items together.
+- Long-press the stack to open the message menu. The menu, reactions and replies apply to the
+  album's first item. The bubble shows the reactions of all its items together. The space below
+  the stack appears when it has a caption or message metadata.
 
 ### Media viewer
 
@@ -1923,7 +1926,8 @@ Photos and videos sent together (see [chat-networks.md](chat-networks.md#albums)
 - A calendar event (an `.ics` file) shows as an event card: its title, when it is, where, and **Add
   to calendar**, which opens the phone's calendar with the event filled in.
 - A calendar event from the phone's calendar shows as an event card with **Join** for its meeting
-  link (see [calendar-meetings.md](calendar-meetings.md#event-card)).
+  link. Tap the card to open the same details used in Calendar.
+  [Event card](calendar-meetings.md#event-card)
 - A message the app cannot render shows "Unsupported message (<type>)". Every message's long-press
   menu has **View raw data**, which shows the message's stored event JSON, scrollable, selectable
   and with **Copy**.

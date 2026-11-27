@@ -385,6 +385,24 @@ class GraphPageTest {
     }
 
     @Test
+    fun circleNameActionsRequireVerifiedSourceAndVisibleScope() {
+        val older = Json.decodeFromString<GraphNetworkCircle>("""{"id":1,"name":"Book club"}""")
+        assertFalse(older.canOpenNameGroup(emptySet()))
+        assertNull(older.namePerson(net.nodes, emptySet()))
+        val group = older.copy(nameSource = CircleNameSource("group", conversationId = 42),
+            groupRoute = CircleGroupRoute(merged = true, profiles = listOf("work")))
+        assertTrue(group.canOpenNameGroup(setOf("work")))
+        assertFalse(group.canOpenNameGroup(setOf("work", "personal")))
+        assertFalse(group.copy(groupRoute = null).canOpenNameGroup(emptySet()))
+
+        val person = older.copy(nameSource = CircleNameSource("person", personId = 1))
+        assertEquals(1L, person.namePerson(net.nodes, setOf("work"))?.id)
+        assertNull(person.namePerson(net.nodes.drop(1), emptySet()))
+        assertNull(person.namePerson(net.nodes, setOf("personal")))
+        assertNull(person.copy(id = 2).namePerson(net.nodes, emptySet()))
+    }
+
+    @Test
     fun filterPanel() {
         val p = FilterPanelState()
         assertTrue(!p.open)
