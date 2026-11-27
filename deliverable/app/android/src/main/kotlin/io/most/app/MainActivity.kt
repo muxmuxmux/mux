@@ -149,6 +149,7 @@ class MainActivity : ComponentActivity() {
         if (startError == null) {
             io.most.shared.StorageBackupHook.export = { PortableBackup.requestExport(applicationContext) }
             io.most.shared.StorageBackupHook.schedule = { BackupSchedulePanel.open(applicationContext) }
+            BackupSchedulePanel.ensureRegistration(applicationContext)
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 Notifications.appResumed = true
                 tellAppVisible(true)

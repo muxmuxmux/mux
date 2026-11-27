@@ -19,7 +19,7 @@ class ScheduledBackupJob : JobService() {
         if (task != null) return false
         task = scope.launch {
             try {
-                ScheduledBackup.run(applicationContext)
+                ScheduledBackup.run(applicationContext, params.extras.getString("schedule_id"))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

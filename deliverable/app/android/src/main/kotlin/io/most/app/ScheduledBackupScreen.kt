@@ -53,6 +53,10 @@ internal object BackupSchedulePanel {
     var notice by mutableStateOf("")
     var askDisable by mutableStateOf(false)
 
+    fun ensureRegistration(context: Context) {
+        scope.launch { runCatching { ScheduledBackup.reconcileJob(context) } }
+    }
+
     fun open(context: Context) {
         if (visible) return
         visible = true
@@ -79,6 +83,7 @@ internal object BackupSchedulePanel {
     }
 
     fun refresh(context: Context) = run {
+        ScheduledBackup.reconcileJob(context)
         state = withContext(Dispatchers.IO) { ScheduledBackup.get(context) }
         keep = (state?.keep ?: 3).toString()
         if (state == null && recovery.isEmpty()) {
