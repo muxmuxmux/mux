@@ -10,6 +10,7 @@ import android.provider.CalendarContract.Reminders
 import io.most.shared.CalendarHook
 import io.most.shared.CalendarOccurrence
 import io.most.shared.CalendarOccurrenceDetails
+import io.most.shared.CalendarWorkingLocations
 import io.most.shared.EventPerson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -77,19 +78,25 @@ object CalendarWorkspaceAndroid {
             Instances.EVENT_ID, Instances.CALENDAR_ID, Instances.BEGIN, Instances.END, Instances.ALL_DAY,
             Instances.TITLE, Instances.EVENT_LOCATION, Instances.DESCRIPTION, Instances.ORGANIZER,
             Instances.EVENT_TIMEZONE, Instances.STATUS, Instances.UID_2445, Instances.ORIGINAL_INSTANCE_TIME,
+            Instances.ORIGINAL_ID,
         )
+        val resolver = context.contentResolver
+        val workingLocations = CalendarWorkingLocations.read(resolver)
         val results = mutableListOf<CalendarOccurrence>()
         for (chunk in calendars.chunked(200)) {
             val selection = "${Instances.CALENDAR_ID} IN (${chunk.joinToString(",") { "?" }})"
-            context.contentResolver.query(uri, projection, selection, chunk.toTypedArray(), "${Instances.BEGIN} ASC")
+            resolver.query(uri, projection, selection, chunk.toTypedArray(), "${Instances.BEGIN} ASC")
                 ?.use { cursor ->
                     while (cursor.moveToNext()) {
+                        val eventId = cursor.getLong(0)
+                        val originalId = if (cursor.isNull(13)) null else cursor.getLong(13)
+                        if (workingLocations.excludes(eventId, originalId)) continue
                         val allDay = cursor.getInt(4) != 0
                         val start = cursor.getLong(2).let { if (allDay) allDayInZone(it, zone) else it }
                         val end = cursor.getLong(3).let { if (allDay) allDayInZone(it, zone) else it }
                         if (start >= to || maxOf(end, start + 1) <= from) continue
                         results += CalendarOccurrence(
-                            cursor.getLong(0).toString(), cursor.getLong(1).toString(), start, end, allDay,
+                            eventId.toString(), cursor.getLong(1).toString(), start, end, allDay,
                             cursor.text(5), cursor.text(6), cursor.text(7), cursor.text(8), cursor.text(9),
                             cursor.getInt(10) == Events.STATUS_CANCELED, uid = cursor.text(11),
                             originalStart = if (cursor.isNull(12)) 0 else cursor.getLong(12).let { if (allDay) allDayInZone(it, zone) else it },
