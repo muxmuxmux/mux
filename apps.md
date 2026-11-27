@@ -70,8 +70,10 @@ disclaimer.
 
 ### In-app QA checklist (Android)
 
-The hub has a QA shortcut while checks are pending. Its More menu and the Calendar More menu
-always offer **QA checklist**. The checklist shows recent changes first. Each check describes
+While checks are pending, **QA checklist** appears in **More** on the hub and Calendar. The More
+button shows a QA dot and announces the pending count. The menu entry displays the count.
+Dismissing the last check clears the indicators and hides the entry. Calendar hides its More
+button when the menu has no entries. The checklist shows recent changes first. Each check describes
 what to try and links to an in-app page or picker. Checking an item dismisses it on this device.
 Unchecked items and dismissals survive restarts and APK upgrades. The checklist works offline,
 and its links only navigate. Actions such as sending, archiving, accepting invitations and

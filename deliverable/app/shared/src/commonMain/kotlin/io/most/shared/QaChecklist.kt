@@ -104,3 +104,9 @@ internal fun QaDestination.screen(): Screen = when (this) {
     QaDestination.NewConversation -> Screen.NewConversation
     QaDestination.Checklist -> Screen.Qa
 }
+
+internal fun qaPendingLabel(count: Int): String? = when {
+    count <= 0 -> null
+    count == 1 -> "1 QA check pending"
+    else -> "$count QA checks pending"
+}
