@@ -48,7 +48,7 @@ func WritePhotoDocument(ctx context.Context, dst io.Writer, sourceDB, sourceBlob
 // for a restore preview. It has no effects on the live directory. The returned
 // token identifies private staged data to the future startup coordinator.
 func StagePhotoDocument(ctx context.Context, src io.Reader, parent, code string, availableBytes int64) (string, PhotoDocumentStats, error) {
-	stage, m, err := stageArchive(ctx, src, parent, code, availableBytes)
+	stage, m, err := stageArchive(ctx, src, parent, code, availableBytes, photoScope)
 	if err != nil {
 		return "", PhotoDocumentStats{}, err
 	}

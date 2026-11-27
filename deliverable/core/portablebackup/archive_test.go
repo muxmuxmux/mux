@@ -47,7 +47,7 @@ func TestEncryptedArchiveRoundTrip(t *testing.T) {
 	if bytes.Contains(encrypted, payload[:40]) || bytes.Contains(encrypted, []byte(manifestName)) {
 		t.Fatal("plaintext leaked to the document")
 	}
-	dir, m, err := stageArchive(t.Context(), bytes.NewReader(encrypted), t.TempDir(), code, int64(len(payload)))
+	dir, m, err := stageArchive(t.Context(), bytes.NewReader(encrypted), t.TempDir(), code, int64(len(payload)), photoScope)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestArchiveRejectsTamperTruncationWrongCodeAndInsufficientSpace(t *testing.
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			parent := t.TempDir()
-			dir, _, err := stageArchive(t.Context(), bytes.NewReader(tt.data), parent, tt.code, tt.room)
+			dir, _, err := stageArchive(t.Context(), bytes.NewReader(tt.data), parent, tt.code, tt.room, photoScope)
 			if dir != "" || err == nil {
 				t.Fatal("accepted invalid backup")
 			}
@@ -92,7 +92,7 @@ func TestArchiveRejectsTamperTruncationWrongCodeAndInsufficientSpace(t *testing.
 	}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, err := stageArchive(cancelled, bytes.NewReader(encrypted), t.TempDir(), code, int64(len(payload))); !errors.Is(err, context.Canceled) {
+	if _, _, err := stageArchive(cancelled, bytes.NewReader(encrypted), t.TempDir(), code, int64(len(payload)), photoScope); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled restore: %v", err)
 	}
 }
