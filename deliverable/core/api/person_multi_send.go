@@ -72,7 +72,7 @@ func (c *Core) handlePersonMultiSend(method string, params json.RawMessage) (any
 		_, routes, err := c.personMultiPayloadRoutes(p)
 		return &personMultiSendPreview{Routes: routes}, err
 	case "person.multi_send_locate":
-		return c.Store.LocatePersonMultiSend(c.ctx, p.PersonID, p.ProfileID, p.SourceItemID,
+		return c.reads.LocatePersonMultiSend(c.ctx, p.PersonID, p.ProfileID, p.SourceItemID,
 			store.TimelineQuery{Networks: p.Networks, AccountIDs: p.AccountIDs})
 	case "person.multi_send_confirm":
 		return c.confirmPersonMultiSend(p)
@@ -320,7 +320,7 @@ func (c *Core) personMultiSendResult(p personMultiSendParams, owner *store.Perso
 	if owner == nil || owner.PersonID != p.PersonID || owner.ProfileID != p.ProfileID {
 		return nil, errPersonMultiSendUnavailable
 	}
-	out, err := c.Store.GetPersonMultiSend(c.ctx, *owner, store.TimelineQuery{})
+	out, err := c.reads.GetPersonMultiSend(c.ctx, *owner, store.TimelineQuery{})
 	if err == nil && out == nil {
 		err = errPersonMultiSendUnavailable
 	}

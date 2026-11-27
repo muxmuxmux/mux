@@ -205,6 +205,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenThread = { t, networks, accounts -> push(threadScreen(t, networks, accounts)) },
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
                     onOpenPerson = { openPerson(it) },
+                    onOpenContactChat = { id, networks, accounts -> push(Screen.Person(id, networks, accounts)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onAccounts = { push(Screen.Accounts) },
                     onLabels = { push(Screen.Labels) },

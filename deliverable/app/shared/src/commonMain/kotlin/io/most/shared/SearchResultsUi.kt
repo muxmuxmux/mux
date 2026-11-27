@@ -139,8 +139,7 @@ internal fun SearchFilterRow(
 }
 
 /**
- * Hub search results (views.md "Hub search"): one list of people, chats, content and live network
- * results ranked together, or, for a type, only that type laid out as itself.
+ * Hub search results use source sections, or lay out a selected content type on its own.
  */
 @Composable
 fun UnifiedSearchResults(
@@ -153,10 +152,11 @@ fun UnifiedSearchResults(
     rail: HubFilter? = null,
     onOpenThread: (Thread) -> Unit,
     onOpenPerson: (Long) -> Unit,
+    onOpenContactChat: (Long) -> Unit,
     onOpenProfile: (Long) -> Unit,
+    savedContactMenu: @Composable (PeopleRow, Thread?, () -> Unit) -> Unit,
     onOpenConversation: (Conversation) -> Unit,
     onOpenChannel: (Long, String) -> Unit,
-    onAddTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val (res, live) = rememberPeopleSearch(api, query, "hub", profileId, listOfNotNull(type), rail)
@@ -168,8 +168,10 @@ fun UnifiedSearchResults(
     }
     val liveHits = live.results.values.flatMap { it.results }
     val rows = blendSearchRows(res.results, liveHits, type)
-    val nothing = rows.isEmpty() && live.pending.isEmpty()
-    if (nothing) {
+    val networkStatuses = if (type == null) live.results.values.filter { it.state != "done" }.sortedBy { it.accountId }
+        else emptyList()
+    val networkPending = type == null && live.pending.isNotEmpty()
+    if (rows.isEmpty() && !networkPending && networkStatuses.isEmpty()) {
         SearchEmpty(query, type, modifier)
         return
     }
@@ -183,30 +185,40 @@ fun UnifiedSearchResults(
         }
         return
     }
+    val sections = if (type == null) searchSections(rows) else mapOf(SearchSection.Local to rows)
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
-        items(rows, key = { it.key }) { row ->
-            when (row) {
-                is SearchRow.MediaStrip -> MediaStrip(api, row.results.mapNotNull { it.message?.item })
-                is SearchRow.Live -> LiveHitRow(api, row.hit, onOpenChannel, onOpenPerson, onAddTo)
-                is SearchRow.Local -> LocalRow(api, row.result, onOpenThread, onOpenPerson, onOpenProfile, onOpenChannel, openItem)
+        for (section in SearchSection.entries) {
+            val entries = sections[section].orEmpty()
+            val hasNetworkStatus = section == SearchSection.Network && (networkPending || networkStatuses.isNotEmpty())
+            if (entries.isEmpty() && !hasNetworkStatus) continue
+            if (type == null) item(key = "source-section-${section.name}") { SectionLabel(section.label) }
+            items(entries, key = { it.key }) { row ->
+                when (row) {
+                    is SearchRow.MediaStrip -> MediaStrip(api, row.results.mapNotNull { it.message?.item })
+                    is SearchRow.Live -> LiveHitRow(api, row.hit, onOpenChannel, onOpenPerson)
+                    is SearchRow.Local -> LocalRow(api, row.result, onOpenThread, onOpenPerson,
+                        onOpenContactChat, onOpenProfile, onOpenChannel, openItem, savedContactMenu)
+                }
             }
-        }
-        // Networks still searching, out of budget or backing off: one line each, under the list.
-        if (type == null && live.pending.isNotEmpty()) item(key = "live-pending") {
-            SearchNote("Searching " + live.pending.values.map { networkLabel(it.network) }.distinct().joinToString(", ") + "…")
-        }
-        if (type == null) {
-            val limited = live.results.values.filter { it.state != "done" }.sortedBy { it.accountId }
-            listItemsIndexed(limited, key = { _, r -> "live-limit-${r.accountId}" }) { _, r ->
-                LiveLimitRow(api, live, r, onDone = { done -> live.results[r.accountId] = done })
+            if (section == SearchSection.Network) {
+                if (networkPending) item(key = "live-pending") {
+                    SearchNote("Searching " + live.pending.values.map { networkLabel(it.network) }.distinct().joinToString(", ") + "…")
+                }
+                listItemsIndexed(networkStatuses, key = { _, r -> "live-limit-${r.accountId}" }) { _, r ->
+                    LiveLimitRow(api, live, r, onDone = { done -> live.results[r.accountId] = done })
+                }
             }
         }
     }
 }
 
 @Composable
-private fun LocalRow(api: Api, r: RankedResult, onOpenThread: (Thread) -> Unit, onOpenPerson: (Long) -> Unit,
-    onOpenProfile: (Long) -> Unit, onOpenChannel: (Long, String) -> Unit, openItem: (Item) -> Unit) {
+private fun LocalRow(
+    api: Api, r: RankedResult, onOpenThread: (Thread) -> Unit, onOpenPerson: (Long) -> Unit,
+    onOpenContactChat: (Long) -> Unit, onOpenProfile: (Long) -> Unit, onOpenChannel: (Long, String) -> Unit,
+    openItem: (Item) -> Unit,
+    savedContactMenu: @Composable (PeopleRow, Thread?, () -> Unit) -> Unit,
+) {
     val person = r.person
     val chat = r.chat
     val item = r.message?.item
@@ -215,14 +227,19 @@ private fun LocalRow(api: Api, r: RankedResult, onOpenThread: (Thread) -> Unit, 
         tracking != null -> TrackingResult(tracking, onOpen = { openItem(Item(id = 0, conversationId = tracking.conversationId)) })
         person != null -> {
             val merged = r.mergedPersonChat
+            val saved = person.isSavedSearchContact
             val photosOnly = person.identities.isNotEmpty() && person.identities.all { it.network == GPhotosNetwork }
             val open = when {
                 person.isSelf || photosOnly -> onOpenProfile
+                saved -> onOpenContactChat
                 merged != null -> { _: Long -> onOpenThread(merged) }
                 else -> onOpenPerson
             }
+            val menu: (@Composable (() -> Unit) -> Unit)? = if (saved) {
+                { dismiss -> savedContactMenu(person, r.contactActionThread, dismiss) }
+            } else null
             PeopleResultRow(api, person.copy(known = r.reason.ifBlank { person.known }), open, onOpenChannel,
-                openDirectly = person.isSelf || photosOnly || merged != null)
+                openDirectly = person.isSelf || photosOnly || saved || merged != null, menuItems = menu)
         }
         chat != null -> Row(Modifier.fillMaxWidth().clickable { onOpenThread(chat) }.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {

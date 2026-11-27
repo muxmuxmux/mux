@@ -210,7 +210,7 @@ func scanRecipient(row interface{ Scan(...any) error }) (*BroadcastRecipient, er
 }
 
 func (s *Store) queryRecipients(ctx context.Context, where string, args ...any) ([]*BroadcastRecipient, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+recipientCols+recipientFrom+where, args...)
+	rows, err := s.queryer().QueryContext(ctx, `SELECT `+recipientCols+recipientFrom+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +250,7 @@ func countRecipients(b *Broadcast, rs []*BroadcastRecipient) {
 // GetBroadcast returns a broadcast with its recipients in review order, or nil.
 func (s *Store) GetBroadcast(ctx context.Context, id int64) (*Broadcast, error) {
 	var b Broadcast
-	err := s.DB.QueryRowContext(ctx, `SELECT b.id, b.body_template, b.created_ts, b.status, COALESCE(bs.group_id, 0)
+	err := s.queryer().QueryRowContext(ctx, `SELECT b.id, b.body_template, b.created_ts, b.status, COALESCE(bs.group_id, 0)
 		FROM most_blast b LEFT JOIN most_blast_saved_send bs ON bs.blast_id = b.id WHERE b.id = ?`, id).
 		Scan(&b.ID, &b.BodyTemplate, &b.CreatedTS, &b.Status, &b.BlastGroupID)
 	if errors.Is(err, sql.ErrNoRows) {

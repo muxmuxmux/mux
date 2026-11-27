@@ -23,6 +23,8 @@ type Live struct {
 	Now func() time.Time
 	// Fold compares names case- and accent-insensitively; nil means strings.ToLower.
 	Fold func(string) string
+	// HasLocalAvatar checks the private blob store without requesting media.
+	HasLocalAvatar func(string) bool
 
 	mu    sync.Mutex
 	runs  map[string]context.CancelFunc
@@ -51,6 +53,7 @@ type Hit struct {
 	Handle     string `json:"handle,omitempty"`
 	Network    string `json:"network"`
 	AccountID  string `json:"account_id"`
+	Avatar     string `json:"avatar,omitempty"`
 	// Score ranks the hit in hub search, on the local results' scale (views.md "Ranking"); the
 	// API fills it.
 	Score float64 `json:"score,omitempty"`
@@ -151,7 +154,7 @@ func (l *Live) run(ctx context.Context, searchID string, t Target, query string,
 
 	if !lookup {
 		if hits, ok := l.fromCache(t.AccountID(), query, now); ok {
-			res.Hits = filterHits(hits, exclude)
+			res.Hits = l.visibleHits(ctx, res.AccountID, res.Network, hits, exclude)
 			return res
 		}
 	}
@@ -239,7 +242,7 @@ func (l *Live) run(ctx context.Context, searchID string, t Target, query string,
 	if !lookup {
 		l.remember(t.AccountID(), query, hits, now)
 	}
-	res.Hits = filterHits(hits, exclude)
+	res.Hits = l.visibleHits(ctx, res.AccountID, res.Network, hits, exclude)
 	return res
 }
 
@@ -342,11 +345,29 @@ func (l *Live) remember(accountID, query string, hits []*Hit, now time.Time) {
 	l.cache[accountID] = keep
 }
 
-func filterHits(hits []*Hit, exclude map[int64]bool) []*Hit {
+func (l *Live) visibleHits(ctx context.Context, account, network string, hits []*Hit, exclude map[int64]bool) []*Hit {
 	out := []*Hit{}
+	var avatarIDs []int64
 	for _, h := range hits {
-		if !exclude[h.IdentityID] {
-			out = append(out, h)
+		if exclude[h.IdentityID] {
+			continue
+		}
+		// Cached hits remain immutable. Both scoring and avatar visibility are rebuilt per response.
+		hit := *h
+		hit.Avatar = ""
+		out = append(out, &hit)
+		if l.HasLocalAvatar != nil && hit.AccountID == account && hit.Network == network {
+			avatarIDs = append(avatarIDs, hit.IdentityID)
+		}
+	}
+	avatars, err := l.Store.SearchAvatars(ctx, account, network, avatarIDs)
+	if err != nil || len(avatars) == 0 {
+		return out
+	}
+	for _, hit := range out {
+		if avatar, ok := avatars[hit.IdentityID]; ok && hit.AccountID == account && hit.Network == network &&
+			hit.UserID == avatar.NativeID && l.HasLocalAvatar(avatar.URI) {
+			hit.Avatar = avatar.URI
 		}
 	}
 	return out

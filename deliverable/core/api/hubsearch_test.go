@@ -219,10 +219,20 @@ func TestHubSearchOpensOneMergedPersonAcrossNetworks(t *testing.T) {
 	if len(rows) != 1 || rows[0].Person == nil || rows[0].Person.ID != merged.PersonID || rows[0].Chat != nil {
 		t.Fatalf("network search changed the scoped person behavior: %+v", rows)
 	}
-	bob, _ := netPerson(t, c, "whatsapp", "Bob Dune", "bob-dune", "hello")
+	if target := rows[0].PersonThread; target == nil || len(target.ConversationIDs) != 1 || target.ConversationIDs[0] != wa || target.ConversationID != wa {
+		t.Fatal("contact actions must use only the WhatsApp conversation under the WhatsApp rail")
+	}
+	bob, bobDM := netPerson(t, c, "whatsapp", "Bob Dune", "bob-dune", "hello")
 	rows = hubSearch(t, c, map[string]any{"query": "Bob Dune"})
 	if len(rows) != 1 || rows[0].Person == nil || rows[0].Person.ID != bob || rows[0].Chat != nil {
 		t.Fatalf("unmerged person's result changed: %+v", rows)
+	}
+	if target := rows[0].PersonThread; target == nil || target.Kind != "person" || target.ConversationID != bobDM {
+		t.Fatal("the single chat must be available for contact actions")
+	}
+	rows = hubSearch(t, c, map[string]any{"query": "Bob Dune", "rail": store.HubFilter{Networks: []string{"telegram"}}})
+	if len(rows) != 0 {
+		t.Fatal("a chat outside the search scope supplied a result or action target")
 	}
 }
 

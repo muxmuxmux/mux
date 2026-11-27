@@ -68,20 +68,18 @@ disclaimer.
   persisted Storage Access Framework grant, and optionally Quick Share's own notifications through
   a `NotificationListenerService` that ignores every other app's notifications.
 
-### In-app QA checklist (Android)
+### What's new on Android
 
-While checks are pending, **QA checklist** appears in **More** on the hub and Calendar. The More
-button shows a QA dot and announces the pending count. The menu entry displays the count.
-Dismissing the last check clears the indicators and hides the entry. Calendar hides its More
-button when the menu has no entries. The checklist shows recent changes first. Each check describes
-what to try and links to an in-app page or picker. Checking an item dismisses it on this device.
-Unchecked items and dismissals survive restarts and APK upgrades. The checklist works offline,
-and its links only navigate. Actions such as sending, archiving, accepting invitations and
-authorizing accounts require the user's own input.
+**What's new** appears in **More** on the hub and Calendar while there are new updates. More
+shows a dot and announces the number of new updates. Dismissing the last update clears both
+indicators and hides the entry. Calendar hides More when it has no entries. The newest updates
+appear first, with a brief description of each change and a link to its relevant page. The dismiss
+button removes the update from this device's list. Updates and dismissals survive restarts and APK
+upgrades. The list works offline. Its links open pages and leave any further actions to the user.
 
-For each delivered APK, set a fresh release stamp in `buildId` in
-`deliverable/app/android/src/main/assets/most-qa.json`. Keep Android's package versioning
-independent. The file is packaged in the APK by the normal Android build. Use this shape:
+Set a fresh `buildId` for each delivered APK in
+`deliverable/app/android/src/main/assets/most-qa.json`. Android package versioning is independent of
+this release stamp. The normal Android build packages this file:
 
 ```json
 {
@@ -91,19 +89,16 @@ independent. The file is packaged in the APK by the normal Android build. Use th
     {
       "id": "calendar-period-controls",
       "description": "Calendar has clearer controls for changing the period.",
-      "destination": "calendar",
-      "instructions": "Change the period and return to today."
+      "destination": "calendar"
     }
   ]
 }
 ```
 
-Add a short entry for every user-visible change in that build, including small fixes. Use a
-stable, unique item ID per change, put the newest entries first, and use
-`inbox`, `map`, `calendar`, `graph`, `accounts`, `settings`, `new-conversation` or `qa` for
-the destination. Add optional instructions where the page needs more context. Keep personal
-data out of both fields. Builds with no user-visible changes can use an empty `items` list.
-The checklist shows only feature checks. An empty, absent or unreadable manifest adds no entries.
+Give each user-visible change a stable, unique item ID and a short factual description. Use
+`inbox`, `map`, `calendar`, `graph`, `accounts`, `settings`, `new-conversation` or `qa` for the
+destination. Keep personal data out of the entries. An absent, empty or unreadable manifest adds
+no updates.
 
 ### Background connection (Android)
 

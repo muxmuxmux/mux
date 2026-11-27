@@ -231,6 +231,27 @@ class SearchStateTest {
     }
 
     @Test
+    fun allResultsSeparateSavedContactsLocalHistoryAndNetworkMatches() {
+        val card = PeopleRow(id = 1, identities = listOf(IdentityInfo(id = 11, network = "androidcontacts")))
+        val savedAccountContact = PeopleRow(id = 2, identities = listOf(IdentityInfo(id = 12, network = "telegram",
+            sources = listOf(IdentitySource(origin = "directory", relation = "address_book")))))
+        val workspaceMember = PeopleRow(id = 3, avatar = "mxc://most.local/workspace-avatar",
+            identities = listOf(IdentityInfo(id = 13, network = "slack",
+                sources = listOf(IdentitySource(origin = "directory", relation = "member")))))
+        fun row(person: PeopleRow, score: Double) = RankedResult(kind = "person", score = score, person = person)
+        val rows = blendSearchRows(
+            listOf(row(savedAccountContact, 70.0), row(workspaceMember, 60.0), msg(20, 40.0), row(card, 30.0)),
+            listOf(hit(40, 45.0, "whatsapp"), hit(41, 40.0, "telegram"), hit(12, 44.0, "telegram")),
+            null,
+        )
+        val sections = searchSections(rows)
+        assertEquals(listOf("person-2", "person-1"), sections[SearchSection.Contacts]?.map { it.key })
+        assertEquals(listOf("person-3", "msg-20"), sections[SearchSection.Local]?.map { it.key })
+        assertEquals(listOf("live-whatsapp:1-40", "live-telegram:1-41"), sections[SearchSection.Network]?.map { it.key })
+        assertFalse(card.copy(isSelf = true).isSavedSearchContact)
+    }
+
+    @Test
     fun photosGatherIntoOneStrip() {
         val local = listOf(person(1, 90.0), msg(5, 50.0, "media"), msg(6, 45.0), msg(7, 30.0, "media"))
         val rows = blendSearchRows(local, emptyList(), null)

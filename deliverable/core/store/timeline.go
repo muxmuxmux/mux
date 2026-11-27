@@ -97,7 +97,7 @@ func (s *Store) timelineItems(ctx context.Context, scope string, scopeArgs []any
 		}
 	}
 	args = append(args, q.Limit)
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+` WHERE `+strings.Join(where, ` AND `)+` `+order+` LIMIT ?`, args...)
+	rows, err := s.queryer().QueryContext(ctx, `SELECT `+itemCols+itemFrom+` WHERE `+strings.Join(where, ` AND `)+` `+order+` LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}

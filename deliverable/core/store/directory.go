@@ -93,6 +93,45 @@ func (s *Store) IdentitySources(ctx context.Context, ids []int64) (map[int64][]*
 	return out, rows.Err()
 }
 
+// SearchAvatar is the saved avatar of an exact provider identity.
+type SearchAvatar struct {
+	NativeID string
+	URI      string
+}
+
+// SearchAvatars finds pictures of identities the searching account already knows.
+func (s *Store) SearchAvatars(ctx context.Context, accountID, network string, ids []int64) (map[int64]SearchAvatar, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	args := []any{accountID, network}
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT i.id, i.native_id, i.avatar
+		FROM most_identity i JOIN most_account a ON a.network = i.network
+		WHERE a.id = ? AND i.network = ? AND i.id IN (`+placeholders(len(ids))+`) AND i.avatar <> ''
+		AND (EXISTS (SELECT 1 FROM most_identity_source src
+			WHERE src.identity_id = i.id AND src.account_id = a.id AND src.origin IN ('chat', 'directory'))
+		OR EXISTS (SELECT 1 FROM most_conversation_identity ci JOIN most_conversation c ON c.id = ci.conversation_id
+			WHERE ci.identity_id = i.id AND c.account_id = a.id AND c.kind <> 'story_feed'))`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]SearchAvatar{}
+	for rows.Next() {
+		var id int64
+		var avatar SearchAvatar
+		if err := rows.Scan(&id, &avatar.NativeID, &avatar.URI); err != nil {
+			return nil, err
+		}
+		out[id] = avatar
+	}
+	return out, rows.Err()
+}
+
 // DirectoryEntry is one person a directory, search or lookup returned.
 type DirectoryEntry struct {
 	Network  string

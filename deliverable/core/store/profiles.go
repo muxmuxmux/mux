@@ -101,7 +101,7 @@ func scanProfile(row interface{ Scan(...any) error }) (*Profile, error) {
 
 // ListProfiles returns Global, then the custom profiles in the user's order, with their members.
 func (s *Store) ListProfiles(ctx context.Context) ([]*Profile, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+profileCols+` FROM most_profile
+	rows, err := s.queryer().QueryContext(ctx, `SELECT `+profileCols+` FROM most_profile
 		ORDER BY CASE WHEN id = 'global' THEN 0 ELSE 1 END, position, created_ts, id`)
 	if err != nil {
 		return nil, err
@@ -171,7 +171,7 @@ type memberRow struct {
 }
 
 func (s *Store) profileMembers(ctx context.Context) ([]memberRow, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT profile_id, member_key, mode, added_ts FROM most_profile_member ORDER BY added_ts, rowid`)
+	rows, err := s.queryer().QueryContext(ctx, `SELECT profile_id, member_key, mode, added_ts FROM most_profile_member ORDER BY added_ts, rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -770,7 +770,7 @@ func (s *Store) liteConversations(ctx context.Context, where string, args ...any
 	if where != "" {
 		q += ` WHERE ` + where
 	}
-	rows, err := s.DB.QueryContext(ctx, q, args...)
+	rows, err := s.queryer().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}

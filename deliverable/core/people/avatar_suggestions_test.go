@@ -138,7 +138,8 @@ func TestAvatarIndexSuppressesRecompressedReuseAcrossPeople(t *testing.T) {
 		return data[hash], nil
 	})
 	owners := sortedAvatarOwners([]avatarOwner{
-		{avatarTestHash(original), 1}, {avatarTestHash(copyA), 1}, {avatarTestHash(copyB), 2},
+		{avatarTestHash(original), 1, "whatsapp"}, {avatarTestHash(copyA), 1, "signal"},
+		{avatarTestHash(copyB), 2, "telegram"},
 	})
 	if got := index.observe(owners); len(got) != 0 || reads != 0 {
 		t.Fatal("foreground lookup opened a local image")
@@ -152,7 +153,7 @@ func TestAvatarIndexSuppressesRecompressedReuseAcrossPeople(t *testing.T) {
 	if got := index.observe(owners); !slices.Equal(got, [][2]int64{{1, 2}}) || reads != 3 {
 		t.Fatalf("several linked identities were counted as extra people: %v", got)
 	}
-	reinterpreted := sortedAvatarOwners(append(slices.Clone(owners), avatarOwner{avatarTestHash(copyA), 3}))
+	reinterpreted := sortedAvatarOwners(append(slices.Clone(owners), avatarOwner{avatarTestHash(copyA), 3, "messenger"}))
 	if got := index.observe(reinterpreted); len(got) != 0 {
 		t.Fatal("stale pair was exposed while a third owner was being reconciled")
 	}
@@ -253,7 +254,7 @@ func TestAvatarIndexRefusesNonLocalOrMismatchedContent(t *testing.T) {
 	fakeHash := strings.Repeat("0", 64)
 	data := encodeAvatar(t, avatarScene(186, 0), 0)
 	idx := NewAvatarIndex(func(context.Context, string, int64) ([]byte, error) { return data, nil })
-	owners := []avatarOwner{{fakeHash, 1}, {fakeHash, 2}}
+	owners := []avatarOwner{{fakeHash, 1, "whatsapp"}, {fakeHash, 2, "telegram"}}
 	idx.observe(owners)
 	if changed, pending := idx.Work(context.Background(), 1, time.Second); changed || pending || len(idx.observe(owners)) != 0 {
 		t.Fatal("bytes whose content digest does not match their path supplied a suggestion")
@@ -268,7 +269,7 @@ func TestAvatarExplicitRetryRevisitsUnavailableEvidence(t *testing.T) {
 	idx := NewAvatarIndex(func(_ context.Context, hash string, _ int64) ([]byte, error) {
 		return data[hash], nil
 	})
-	owners := sortedAvatarOwners([]avatarOwner{{ha, 1}, {hb, 2}})
+	owners := sortedAvatarOwners([]avatarOwner{{ha, 1, "whatsapp"}, {hb, 2, "telegram"}})
 	idx.observe(owners)
 	ctx := context.Background()
 	idx.Work(ctx, 32, time.Second)
@@ -280,5 +281,131 @@ func TestAvatarExplicitRetryRevisitsUnavailableEvidence(t *testing.T) {
 	idx.Work(ctx, 32, time.Second)
 	if got := idx.observe(owners); !slices.Equal(got, [][2]int64{{1, 2}}) {
 		t.Fatalf("retry did not use the newly available image: %v", got)
+	}
+}
+
+func TestAvatarEvidenceAppearsOnExistingNameEdgeWithoutReranking(t *testing.T) {
+	f := newFixture(t)
+	img := avatarScene(186, 0)
+	aRaw, bRaw := encodeAvatar(t, img, 0), transformedAvatar(t, img, 113, 73)
+	aHash, bHash := avatarTestHash(aRaw), avatarTestHash(bRaw)
+	blobs := map[string][]byte{aHash: aRaw, bHash: bRaw}
+	index := NewAvatarIndex(func(_ context.Context, hash string, _ int64) ([]byte, error) {
+		return blobs[hash], nil
+	})
+	f.e.AvatarIndex = index
+	a := f.chatIdent("whatsapp:a", "whatsapp", "16135550101", "Alice Example")
+	b := f.chatIdent("telegram:b", "telegram", "200", "Alice Example")
+	for _, owner := range []avatarOwner{{aHash, a, "whatsapp"}, {bHash, b, "telegram"}} {
+		if err := f.s.SetIdentityAvatar(f.ctx, owner.person, "mxc://most.local/"+owner.hash); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.recompute()
+	original := f.e.Suggestions()
+	if len(original) != 1 || original[0].Reason != "Similar names" || original[0].pictureEvidence {
+		t.Fatalf("unexpected name-only evidence before indexing: %+v", original)
+	}
+	index.Work(f.ctx, 32, time.Second)
+	change, err := f.e.Recompute(f.ctx)
+	if err != nil || !change.SuggestionsChanged {
+		t.Fatalf("settled picture evidence was not published as a change: %+v, %v", change, err)
+	}
+	updated := f.e.Suggestions()
+	if len(updated) != 1 || !updated[0].pictureEvidence || updated[0].ID != original[0].ID ||
+		updated[0].Score != original[0].Score || updated[0].Reason != original[0].Reason {
+		t.Fatalf("picture evidence changed the existing suggestion: %+v", updated)
+	}
+	clusters, err := f.e.ClusterViews(f.ctx)
+	if err != nil || len(clusters) != 1 || !slices.Equal(clusters[0].Reasons, []string{"Similar names", similarPictureReason}) {
+		t.Fatalf("cluster did not show separate reasons: %+v, %v", clusters, err)
+	}
+	pairs, err := f.e.SuggestionViews(f.ctx)
+	if err != nil || len(pairs) != 1 || pairs[0].Reason != "Similar names · "+similarPictureReason {
+		t.Fatalf("pair view omitted matching picture evidence: %+v, %v", pairs, err)
+	}
+	if _, err := f.e.Dismiss(f.ctx, original[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if f.suggested(a, b) {
+		t.Fatal("additional evidence restored a dismissed pair")
+	}
+}
+
+func TestPhotoOnlyClusterKeepsItsLowRank(t *testing.T) {
+	clusters := clusterSuggestions([]*Suggestion{
+		{PersonIDs: [2]int64{1, 2}, Reason: similarPictureReason, Score: -1},
+		{PersonIDs: [2]int64{3, 4}, Reason: "Similar names", Score: 0},
+	})
+	if len(clusters) != 2 || clusters[0].PersonIDs[0] != 3 || clusters[1].Score != -1 {
+		t.Fatalf("picture-only cluster outranked a name match: %+v", clusters)
+	}
+}
+
+func TestAvatarEvidenceUsesSourceNetworkWhenOtherIdentitiesOverlap(t *testing.T) {
+	f := newFixture(t)
+	raw := encodeAvatar(t, avatarScene(186, 0), 0)
+	hash := avatarTestHash(raw)
+	index := NewAvatarIndex(func(_ context.Context, got string, _ int64) ([]byte, error) {
+		if hash != got {
+			t.Fatal("unexpected photo loaded")
+		}
+		return raw, nil
+	})
+	f.e.AvatarIndex = index
+	a := f.chatIdent("whatsapp:a", "whatsapp", "16135550101", "Alice Example")
+	b := f.chatIdent("telegram:b", "telegram", "200", "Boris Sample")
+	otherB := f.chatIdent("whatsapp:a", "whatsapp", "16135550102", "Boris Sample")
+	if _, _, err := f.e.Merge(f.ctx, nil, []int64{b, otherB}); err != nil {
+		t.Fatal(err)
+	}
+
+	attach := func(id int64, ref string) {
+		t.Helper()
+		if err := f.s.SetIdentityAvatar(f.ctx, id, ref); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refresh := func() {
+		t.Helper()
+		f.recompute()
+		index.Work(f.ctx, 32, time.Second)
+		if err := f.e.RefreshSuggestions(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	uri := "mxc://most.local/" + hash
+	attach(a, uri)
+	attach(b, uri)
+	refresh()
+	if f.personOf(a) == f.personOf(b) || !f.suggested(a, b) {
+		t.Fatal("a separate shared network suppressed the cross-network picture match")
+	}
+
+	attach(b, "")
+	attach(otherB, uri)
+	refresh()
+	if f.suggested(a, b) {
+		t.Fatal("a linked identity with no picture made same-network picture evidence qualify")
+	}
+}
+
+func TestAvatarFamilyNeedsDirectCrossNetworkEvidence(t *testing.T) {
+	// A and B match on WhatsApp. The other picture for A, on Telegram, only matches A's
+	// WhatsApp photo. Their family must not turn that unrelated third hash into cross-network evidence.
+	fingerprints := map[string]avatarResult{
+		"a": {fingerprint: avatarFingerprint{gradient: 0}, valid: true},
+		"b": {fingerprint: avatarFingerprint{gradient: 0b00001111}, valid: true},
+		"c": {fingerprint: avatarFingerprint{gradient: 0b11110000}, valid: true},
+	}
+	owners := []avatarOwner{{"a", 1, "whatsapp"}, {"b", 2, "whatsapp"}, {"c", 1, "telegram"}}
+	got, complete := avatarPairs(context.Background(), time.Now().Add(time.Second), owners, fingerprints)
+	if !complete || len(got) != 0 {
+		t.Fatalf("transitive family supplied unsupported evidence: %v", got)
+	}
+	owners[1].network = "signal"
+	got, complete = avatarPairs(context.Background(), time.Now().Add(time.Second), owners, fingerprints)
+	if !complete || !slices.Equal(got, [][2]int64{{1, 2}}) {
+		t.Fatalf("direct cross-network edge did not qualify: %v", got)
 	}
 }
