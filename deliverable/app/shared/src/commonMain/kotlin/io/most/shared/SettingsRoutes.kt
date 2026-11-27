@@ -255,7 +255,7 @@ private val groupKeywords: Map<SettingsSection, List<String>>
         SettingsSection.Privacy to listOf("security"),
         SettingsSection.Battery to listOf("background", "power", "wake"),
         SettingsSection.Appearance to listOf("look", "theme"),
-        SettingsSection.Storage to listOf("disk", "cache", "purge", "space", "size", "quota", "tiles", "previews"),
+        SettingsSection.Storage to listOf("disk", "cache", "purge", "space", "size", "quota", "tiles", "previews", "backup", "portable", "history"),
         SettingsSection.Logs to listOf("diagnostics", "debug"),
         SettingsSection.About to listOf("version", "licences"),
     )

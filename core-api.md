@@ -15,6 +15,9 @@ The core library exports these functions:
   supplies a document descriptor for writing, reopening for verification, or staging an import.
   Staging and activation run before Core starts, and activation requires a destination with no
   existing store.
+  History documents use a separate read-only session. The host can page through verified
+  summaries and save a referenced attachment to a user-selected descriptor. Closing the
+  session removes the private stage.
 
 Android binds these functions through JNI. Compose Desktop on macOS binds them through JNA.
 

@@ -22,9 +22,9 @@ const (
 
 // HistoryDocumentStats reports the scope actually written or validated.
 type HistoryDocumentStats struct {
-	Items                  int
-	Attachments            int
-	UnavailableAttachments int
+	Items                  int `json:"items"`
+	Attachments            int `json:"attachments"`
+	UnavailableAttachments int `json:"unavailable_attachments"`
 }
 
 // WriteHistoryDocument prepares an independent offline history document. The

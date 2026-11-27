@@ -20,6 +20,15 @@ import io.most.shared.requestBatteryExemption
 
 class MainActivity : ComponentActivity() {
     private var mainOpened = false
+    private val historyExport = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
+        BackupHistory.write(applicationContext, it)
+    }
+    private val historyImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
+        BackupHistory.read(applicationContext, it)
+    }
+    private val historyAttachment = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
+        BackupHistory.saveAttachment(applicationContext, it)
+    }
     private val backupExport = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
         PortableBackup.write(applicationContext, it)
     }
@@ -144,6 +153,8 @@ class MainActivity : ComponentActivity() {
         firstRunPrompts()
         if (startError == null) {
             io.most.shared.StorageBackupHook.export = { PortableBackup.requestExport(applicationContext) }
+            io.most.shared.StorageBackupHook.history = BackupHistory::show
+            BackupHistory.clearAbandoned(applicationContext)
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 Notifications.appResumed = true
                 tellAppVisible(true)
@@ -265,6 +276,18 @@ class MainActivity : ComponentActivity() {
             } else {
                 App(AndroidCore, qaChecklist = qaChecklist)
                 BackupRestoredDialog()
+                BackupHistoryScreen(
+                    applicationContext,
+                    onExport = { runCatching { historyExport.launch("most-history.age") }.onFailure { BackupHistory.pickerFailed() } },
+                    onOpen = { runCatching { historyImport.launch(arrayOf("*/*")) }.onFailure { BackupHistory.pickerFailed() } },
+                    onSaveAttachment = { digest ->
+                        BackupHistory.attachmentToSave = digest
+                        runCatching { historyAttachment.launch("most-attachment-${digest.take(8)}.bin") }.onFailure {
+                            BackupHistory.attachmentToSave = null
+                            BackupHistory.pickerFailed()
+                        }
+                    },
+                )
                 BackupExportDialog {
                     runCatching { backupExport.launch("most-google-photos.age") }.onFailure { PortableBackup.pickerFailed() }
                 }

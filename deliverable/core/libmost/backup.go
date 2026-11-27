@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -33,6 +34,8 @@ type backupRequest struct {
 	Space  int64  `json:"space"`
 	Bytes  int64  `json:"bytes"`
 	Digest string `json:"digest"`
+	Offset int    `json:"offset"`
+	Query  string `json:"query"`
 }
 
 type backupResult struct {
@@ -62,12 +65,23 @@ func most_backup_call(raw *C.char) *C.char {
 	return result(api.Response{OK: true, Result: out})
 }
 
+func backupDescriptor(fd int) (*os.File, error) {
+	copy, err := syscall.Dup(fd)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(copy), "backup document"), nil
+}
+
 func runBackup(req backupRequest) (any, error) {
 	if req.Method == "code" {
 		return portablebackup.GenerateRecoveryCode()
 	}
 	if !filepath.IsAbs(req.Parent) || filepath.Clean(req.Parent) != req.Parent {
 		return nil, os.ErrInvalid
+	}
+	if strings.HasPrefix(req.Method, "history.") {
+		return runHistoryBackup(req)
 	}
 	live := filepath.Join(req.Parent, "most")
 	switch req.Method {
@@ -100,11 +114,10 @@ func runBackup(req backupRequest) (any, error) {
 	if req.FD < 3 {
 		return nil, os.ErrInvalid
 	}
-	fd, err := syscall.Dup(req.FD)
+	file, err := backupDescriptor(req.FD)
 	if err != nil {
 		return nil, err
 	}
-	file := os.NewFile(uintptr(fd), "backup document")
 	defer file.Close()
 	ctx := context.Background()
 	switch req.Method {
