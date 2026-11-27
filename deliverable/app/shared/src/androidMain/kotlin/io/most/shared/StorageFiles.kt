@@ -10,7 +10,9 @@ import java.nio.file.SimpleFileVisitor
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class StorageFile(val path: Path, val size: Long, val modified: Long)
 
@@ -114,6 +116,8 @@ internal class CacheBudget(
     private var limit: Int? = null
     private var index: MutableMap<Path, Entry>? = null
     private var bytes = 0L
+    private val borrowed = mutableMapOf<Path, Int>()
+    private val clearOnRelease = mutableSetOf<Path>()
 
     @Synchronized fun limitMiB(): Int = limit ?: load().also { limit = it }
 
@@ -151,6 +155,71 @@ internal class CacheBudget(
             }
         } catch (_: IOException) {
             // The caller still has the fetched bytes. Rescan before the next write.
+            index = null
+        }
+    }
+
+    @Synchronized fun fileGeneration(): Long = generation
+
+    /** A file borrower holds the pathname stable across budget trims and cache clearing. */
+    @Synchronized fun borrowFile(bucket: CacheBucket, name: String): CacheFileLease? {
+        val path = bucket.path(name) ?: return null
+        if (!Files.isRegularFile(path, NOFOLLOW_LINKS)) return null
+        return try {
+            val size = Files.size(path)
+            val recent = now()
+            if (index == null) scan()
+            index?.get(path)?.used = recent
+            // Blob hits have no freshness TTL. Preserve their recency across process restarts.
+            try { Files.setLastModifiedTime(path, FileTime.fromMillis(recent)) } catch (_: IOException) { }
+            leaseFile(bucket, path, size)
+        } catch (_: IOException) { null }
+    }
+
+    /** Adopt a completed scratch file. A Clear issued during extraction fences this write out. */
+    @Synchronized fun adoptFile(bucket: CacheBucket, name: String, source: Path, ticket: Long): CacheFileLease? {
+        if (ticket != generation) return null
+        val file = bucket.path(name) ?: return null
+        borrowFile(bucket, name)?.let { return it }
+        if (!Files.isRegularFile(source, NOFOLLOW_LINKS)) return null
+        return try {
+            val size = Files.size(source)
+            val ceiling = limitMiB() * MiB
+            if (size > ceiling || !trim(ceiling - size, replacing = file)) return null
+            Files.createDirectories(file.parent)
+            Files.move(source, file, REPLACE_EXISTING, ATOMIC_MOVE)
+            val recent = now()
+            try { Files.setLastModifiedTime(file, FileTime.fromMillis(recent)) } catch (_: IOException) { }
+            val entry = Entry(StorageFile(file, size, recent), bucket)
+            bytes += size - (index?.put(file, entry)?.file?.size ?: 0)
+            leaseFile(bucket, file, size)
+        } catch (_: IOException) {
+            index = null
+            null
+        }
+    }
+
+    private fun leaseFile(bucket: CacheBucket, path: Path, size: Long): CacheFileLease {
+        borrowed[path] = (borrowed[path] ?: 0) + 1
+        return CacheFileLease(path, size) { releaseFile(bucket, path) }
+    }
+
+    @Synchronized private fun releaseFile(bucket: CacheBucket, path: Path) {
+        val count = borrowed.getValue(path)
+        if (count > 1) {
+            borrowed[path] = count - 1
+            return
+        }
+        borrowed.remove(path)
+        if (!clearOnRelease.remove(path)) return
+        if (!bucket.safe(path)) {
+            index = null
+            return
+        }
+        try {
+            Files.deleteIfExists(path)
+            bytes -= index?.remove(path)?.file?.size ?: 0
+        } catch (_: IOException) {
             index = null
         }
     }
@@ -195,6 +264,10 @@ internal class CacheBudget(
         for ((file, entry) in files.entries.sortedWith(compareBy({ it.value.used }, { it.key.toString() }))) {
             if (!clear && bytes - replaced <= target) break
             if (file == replacing) continue
+            if (file in borrowed) {
+                if (clear) clearOnRelease.add(file)
+                continue
+            }
             if (!entry.bucket.safe(file)) {
                 index = null
                 return false
@@ -208,7 +281,14 @@ internal class CacheBudget(
             files.remove(file)
             bytes -= entry.file.size
         }
-        return bytes - replaced <= target
+        return clear || bytes - replaced <= target
+    }
+}
+
+internal class CacheFileLease(val path: Path, val size: Long, private val release: () -> Unit) : AutoCloseable {
+    private val closed = AtomicBoolean()
+    override fun close() {
+        if (closed.compareAndSet(false, true)) release()
     }
 }
 

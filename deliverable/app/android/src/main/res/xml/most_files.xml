@@ -8,5 +8,6 @@
     <cache-path name="qr" path="qr/" />
     <!-- Pictures of the Graph page and the Map handed to the share sheet, one file overwritten each time (graph.md "Sharing a picture"). -->
     <cache-path name="share" path="share/" />
+    <cache-path name="email-attachment-shares" path="email-attachment-shares/" />
     <files-path name="blobs" path="most/blobs/" />
 </paths>

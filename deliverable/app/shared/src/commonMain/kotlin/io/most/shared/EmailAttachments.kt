@@ -55,20 +55,47 @@ data class EmailAttachmentInfo(
     val contentId: String = "",
     val cached: Boolean = false,
     val path: String = "",
+    val cacheKey: String = "",
+    val staged: Boolean = false,
+    val deferred: Boolean = false,
+    val wireSize: Long = 0,
 )
 
 suspend fun Api.emailAttachments(itemId: Long): List<EmailAttachmentInfo> =
     client.request("email.attachments", buildJsonObject { put("item_id", itemId) })
 
-/** One attachment as a local file; with [preview], only from the cached MIME and never downloaded. */
-suspend fun Api.emailAttachment(itemId: Long, part: String, preview: Boolean = false): EmailAttachmentInfo =
-    client.request("email.attachment", buildJsonObject { put("item_id", itemId); put("part", part); put("preview", preview) })
+/** One attachment as a local file. A preview never downloads a remote part. */
+suspend fun Api.emailAttachment(
+    itemId: Long,
+    part: String,
+    preview: Boolean = false,
+    stageCache: Boolean = false,
+    cacheHitKey: String = "",
+): EmailAttachmentInfo = client.request("email.attachment", buildJsonObject {
+    put("item_id", itemId)
+    put("part", part)
+    put("preview", preview)
+    if (stageCache) put("stage_cache", true)
+    if (cacheHitKey.isNotBlank()) put("cache_hit_key", cacheHitKey)
+})
+
+internal class EmailAttachmentFile(val info: EmailAttachmentInfo, val path: String, val close: () -> Unit = {}) {
+    val name: String get() = info.name.ifBlank { "attachment" }
+}
+
+internal fun interface EmailAttachmentFiles {
+    suspend fun open(itemId: Long, attachment: EmailAttachmentInfo, preview: Boolean): EmailAttachmentFile?
+}
+
+@Composable
+internal expect fun rememberEmailAttachmentFiles(api: Api): EmailAttachmentFiles
 
 /** What can be done with a downloaded attachment, through the platform. */
 interface AttachmentActions {
     fun open(path: String, mime: String)
     fun openWith(path: String, mime: String)
     fun share(path: String, mime: String, name: String)
+    suspend fun prepareForExternal(path: String, name: String): String? = path
     suspend fun saveToDownloads(path: String, mime: String, name: String)
 }
 
@@ -107,34 +134,40 @@ fun EmailAttachmentCards(api: Api, itemId: Long) {
 
 @Composable
 private fun AttachmentCard(api: Api, itemId: Long, initial: EmailAttachmentInfo) {
-    var info by remember(itemId, initial.part) { mutableStateOf(initial) }
+    var info by remember(itemId, initial) { mutableStateOf(initial) }
+    var working by remember(itemId, initial.part) { mutableStateOf(false) }
     var progress by remember(itemId, initial.part) { mutableStateOf<Pair<Long, Long>?>(null) }
     var error by remember(itemId, initial.part) { mutableStateOf<String?>(null) }
     var status by remember(itemId, initial.part) { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val actions = rememberAttachmentActions(onError = { error = it }, onDone = { status = it })
+    val files = rememberEmailAttachmentFiles(api)
     val name = info.name.ifBlank { "attachment" }
 
     // Progress events while this attachment downloads.
     LaunchedEffect(itemId, info.part) {
         api.client.events.collect { evt ->
-            if (evt.type() == "email.attachment.progress" && evt.long("item_id") == itemId &&
+            if (working && evt.type() == "email.attachment.progress" && evt.long("item_id") == itemId &&
                 (evt["part"] as? JsonPrimitive)?.content == info.part
             ) {
                 progress = (evt.long("bytes") ?: 0L) to (evt.long("total") ?: 0L)
             }
         }
     }
-    // A preview only from MIME already on the device (never a download).
-    val preview by produceState<ImageBitmap?>(null, itemId, info.part, info.cached) {
-        val previewable = info.type.startsWith("image/") || info.type == "application/pdf"
-        if (!info.cached || !previewable || info.size > 10L * 1024 * 1024) return@produceState
+    val preview by produceState<ImageBitmap?>(null, itemId, initial) {
+        value = null
+        val previewable = initial.type.startsWith("image/") || initial.type == "application/pdf"
+        val previewLimit = 10L * 1024 * 1024
+        if (!previewable || initial.size > previewLimit) return@produceState
         value = try {
-            val local = api.emailAttachment(itemId, info.part, preview = true)
-            info = info.copy(path = local.path)
-            withContext(Dispatchers.Default) {
-                if (local.type == "application/pdf") loadPdfFirstPage(local.path, 320) else loadImageFile(local.path, 320)
+            val file = files.open(itemId, initial, preview = true) ?: return@produceState
+            try {
+                if (file.info.size > previewLimit) null else withContext(Dispatchers.Default) {
+                    if (file.info.type == "application/pdf") loadPdfFirstPage(file.path, 320) else loadImageFile(file.path, 320)
+                }
+            } finally {
+                file.close()
             }
         } catch (e: Exception) {
             e.rethrowCancellation()
@@ -142,24 +175,27 @@ private fun AttachmentCard(api: Api, itemId: Long, initial: EmailAttachmentInfo)
         }
     }
 
-    fun withFile(then: (String) -> Unit) {
-        val path = info.path
-        if (path.isNotBlank()) {
-            then(path)
-            return
-        }
+    fun withFile(then: suspend (EmailAttachmentFile) -> Boolean) {
+        if (working) return
+        working = true
+        error = null
         scope.launch {
-            error = null
-            progress = 0L to info.size
             try {
-                val local = api.emailAttachment(itemId, info.part)
-                info = info.copy(path = local.path, size = local.size)
-                then(local.path)
+                val local = files.open(itemId, info, preview = false) ?: throw CoreError("This attachment is unavailable.")
+                info = local.info
+                var viewerOwnsFile = false
+                try {
+                    viewerOwnsFile = then(local)
+                } finally {
+                    if (!viewerOwnsFile) local.close()
+                }
             } catch (e: Exception) {
                 e.rethrowCancellation()
-                error = e.message ?: "Download failed"
+                error = e.message ?: "Could not open the attachment."
+            } finally {
+                progress = null
+                working = false
             }
-            progress = null
         }
     }
 
@@ -168,11 +204,20 @@ private fun AttachmentCard(api: Api, itemId: Long, initial: EmailAttachmentInfo)
             .background(MaterialTheme.colorScheme.surface)
             .combinedClickable(onClick = {
                 // An image opens the media viewer (views.md "Media viewer"); other files the system app.
-                withFile {
+                withFile { local ->
                     when {
-                        info.type.startsWith("image/") -> MediaViewerState.openFile(it, info.type, info.name)
-                        fileKind(info.type, info.name) == FileKind.Pdf -> DocumentViewerState.pdf = it to info.name
-                        else -> actions.open(it, info.type)
+                        local.info.type.startsWith("image/") -> {
+                            MediaViewerState.openFile(local.path, local.info.type, local.name, onClose = local.close)
+                            true
+                        }
+                        fileKind(local.info.type, local.name) == FileKind.Pdf -> {
+                            DocumentViewerState.openPdf(local.path, local.name, local.close)
+                            true
+                        }
+                        else -> {
+                            actions.prepareForExternal(local.path, local.name)?.let { actions.open(it, local.info.type) }
+                            false
+                        }
                     }
                 }
             }, onLongClick = { menu = true })
@@ -191,17 +236,39 @@ private fun AttachmentCard(api: Api, itemId: Long, initial: EmailAttachmentInfo)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(status ?: formatSize(info.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val detail = status ?: when {
+                    info.size > 0 || !info.deferred -> formatSize(info.size)
+                    info.wireSize > 0 -> "Download size ${formatSize(info.wireSize)}"
+                    else -> null
+                }
+                detail?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             Box {
                 MoreIconButton({ menu = true })
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Download), text = { Text("Save to Downloads") }, onClick = {
                         menu = false
-                        withFile { path -> scope.launch { actions.saveToDownloads(path, info.type, name) } }
+                        withFile { file ->
+                            actions.saveToDownloads(file.path, file.info.type, file.name)
+                            false
+                        }
                     })
-                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Share), text = { Text("Share") }, onClick = { menu = false; withFile { actions.share(it, info.type, name) } })
-                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open with") }, onClick = { menu = false; withFile { actions.openWith(it, info.type) } })
+                    DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Share), text = { Text("Share") }, onClick = {
+                        menu = false
+                        withFile { file ->
+                            actions.prepareForExternal(file.path, file.name)?.let { actions.share(it, file.info.type, file.name) }
+                            false
+                        }
+                    })
+                    DropdownMenuItem(leadingIcon = menuIcon(Glyphs.OpenExternal), text = { Text("Open with") }, onClick = {
+                        menu = false
+                        withFile { file ->
+                            actions.prepareForExternal(file.path, file.name)?.let { actions.openWith(it, file.info.type) }
+                            false
+                        }
+                    })
                 }
             }
         }

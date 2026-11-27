@@ -614,8 +614,10 @@ Each device has one SQLite database in WAL mode, plus a blob directory:
     each thread's notification ID, reason, read state, state, CI, ETags and comment cursor under
     `gh/thread/<owner>/<repo>/<type>/<number>`
 - `graph.db` holds Graph's data, only while Graph is on or paused (see [Graph database](#graph-database)).
-- `blobs/` holds media and raw MIME, content-addressed by SHA-256, fetched lazily and evictable.
-  Raw email stays on the server, so local MIME is only a cache.
+- `blobs/` holds retained media and raw MIME content-addressed by SHA-256. Older decoded email
+  attachments in `blobs/files/` stay retained. Recoverable decoded email attachments use a
+  separate Android cache, with a key bound to the account, message and exact MIME part.
+  The original raw MIME and unproved local copies are outside this cache.
 
 Every view is a query over these tables. Nothing is stored twice.
 

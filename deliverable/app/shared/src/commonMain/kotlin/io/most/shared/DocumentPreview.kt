@@ -98,8 +98,21 @@ internal fun Item.fileSize(): Long =
 
 /** The PDF and text viewers, opened from cards anywhere. */
 object DocumentViewerState {
-    var pdf by mutableStateOf<Pair<String, String>?>(null)
+    private var selection by mutableStateOf<Pair<String, String>?>(null)
+    private var onPdfClosed: (() -> Unit)? = null
+    var pdf: Pair<String, String>?
+        get() = selection
+        set(value) = replacePdf(value, null)
     var text by mutableStateOf<Triple<String, String, Boolean>?>(null)
+
+    internal fun openPdf(path: String, name: String, onClose: () -> Unit) = replacePdf(path to name, onClose)
+
+    private fun replacePdf(file: Pair<String, String>?, onClose: (() -> Unit)?) {
+        val release = onPdfClosed
+        onPdfClosed = onClose
+        selection = file
+        release?.invoke()
+    }
 }
 
 /** The preview of a chat file by its type; plain files keep the file chip. */
@@ -221,9 +234,13 @@ private fun PdfViewer(path: String, name: String, onClose: () -> Unit) {
                 Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.6f)), verticalAlignment = Alignment.CenterVertically) {
                     CloseIconButton(onClose, tint = Color.White)
                     Text(name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { actions.share(path, "application/pdf", fileName) }) { Text("Share", color = Color.White) }
+                    TextButton(onClick = { scope.launch {
+                        actions.prepareForExternal(path, fileName)?.let { actions.share(it, "application/pdf", fileName) }
+                    } }) { Text("Share", color = Color.White) }
                     TextButton(onClick = { scope.launch { actions.saveToDownloads(path, "application/pdf", fileName) } }) { Text("Save", color = Color.White) }
-                    TextButton(onClick = { actions.openWith(path, "application/pdf") }) { Text("Open with", color = Color.White) }
+                    TextButton(onClick = { scope.launch {
+                        actions.prepareForExternal(path, fileName)?.let { actions.openWith(it, "application/pdf") }
+                    } }) { Text("Open with", color = Color.White) }
                 }
                 note?.let { Text(it, color = Color.White, modifier = Modifier.padding(8.dp)) }
                 LazyColumn(

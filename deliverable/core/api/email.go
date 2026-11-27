@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -520,17 +522,12 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 		return list, true, err
 
 	case "email.attachment":
-		// One attachment as a local file (email.md, Attachments). With preview, only the cached raw
-		// MIME is used and nothing is downloaded.
-		p, err := parse[struct {
-			ItemID  int64  `json:"item_id"`
-			Part    string `json:"part"`
-			Preview bool   `json:"preview"`
-		}](params)
+		// A preview uses local bytes. The Android cache can adopt a completed, recoverable part.
+		p, err := parse[emailAttachmentRequest](params)
 		if err != nil {
 			return nil, true, err
 		}
-		out, err := c.emailAttachment(p.ItemID, p.Part, p.Preview)
+		out, err := c.emailAttachment(p)
 		return out, true, err
 
 	case "email.compose":
@@ -1001,13 +998,25 @@ const (
 	previewLimit    = 10 << 20
 )
 
+type emailAttachmentRequest struct {
+	ItemID      int64  `json:"item_id"`
+	Part        string `json:"part"`
+	Preview     bool   `json:"preview"`
+	StageCache  bool   `json:"stage_cache"`
+	CacheHitKey string `json:"cache_hit_key"`
+}
+
 // attachmentInfo is one attachment of an email for the app's cards.
 type attachmentInfo struct {
 	gmail.AttachmentPart
-	// Cached is set when the raw MIME is on the device, so a preview needs no download.
-	Cached bool `json:"cached"`
-	// Path is set when the attachment was already saved as a file.
-	Path string `json:"path,omitempty"`
+	// Cached means the bytes can be extracted from the verified retained raw MIME.
+	Cached   bool   `json:"cached"`
+	Deferred bool   `json:"deferred,omitempty"`
+	WireSize int64  `json:"wire_size,omitempty"`
+	CacheKey string `json:"cache_key,omitempty"`
+	// Path is an existing retained file or, with Staged, a handoff the app may adopt.
+	Path   string `json:"path,omitempty"`
+	Staged bool   `json:"staged,omitempty"`
 }
 
 func (c *Core) emailItem(itemID int64) (*store.Item, *gmail.Payload, error) {
@@ -1036,34 +1045,92 @@ func (c *Core) cachedRaw(it *store.Item) []byte {
 	return raw
 }
 
-func (c *Core) emailAttachments(itemID int64) ([]attachmentInfo, error) {
-	it, p, err := c.emailItem(itemID)
-	if err != nil {
-		return nil, err
+func (c *Core) verifiedAttachmentRaw(it *store.Item, p *gmail.Payload) []byte {
+	// Compact render MIME does not preserve the attachment part numbers or their bytes.
+	if p.CompactMIME {
+		return nil
 	}
 	raw := c.cachedRaw(it)
-	var parts []gmail.AttachmentPart
+	if raw == nil {
+		return nil
+	}
+	sum := sha256.Sum256(raw)
+	if hex.EncodeToString(sum[:]) != it.BlobRef {
+		return nil
+	}
+	return raw
+}
+
+func attachmentCacheKey(fields ...string) string {
+	identity, _ := json.Marshal(fields)
+	sum := sha256.Sum256(identity)
+	return hex.EncodeToString(sum[:])
+}
+
+func deferredAttachmentCacheKey(it *store.Item, source *gmail.AttachmentSource, part string) string {
+	if it.AccountID == "" || it.NativeID == "" || source == nil || source.Mailbox == "" ||
+		len(source.Mailbox) > 1024 || strings.ContainsAny(source.Mailbox, "\r\n\x00") ||
+		source.UID == 0 || source.UIDValidity == 0 || !validAttachmentPart(part) {
+		return ""
+	}
+	return attachmentCacheKey("imap-v1", it.AccountID, it.NativeID, source.Mailbox,
+		strconv.FormatUint(uint64(source.UIDValidity), 10), strconv.FormatUint(uint64(source.UID), 10), part)
+}
+
+func validAttachmentPart(part string) bool {
+	if len(part) > 120 {
+		return false
+	}
+	for _, token := range strings.Split(part, ".") {
+		n, err := strconv.ParseUint(token, 10, 31)
+		if err != nil || n == 0 || strconv.FormatUint(n, 10) != token {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Core) emailAttachmentList(it *store.Item, p *gmail.Payload, raw []byte) []attachmentInfo {
+	out := make([]attachmentInfo, 0, len(p.Attachments))
 	if raw != nil {
 		parsed, _ := gmail.Parse(raw)
 		html := ""
 		if parsed != nil {
 			html = parsed.HTML
 		}
-		parts = gmail.ListAttachments(raw, html)
+		for _, a := range gmail.ListAttachments(raw, html) {
+			out = append(out, attachmentInfo{AttachmentPart: a, Cached: true})
+		}
 	} else {
 		for _, a := range p.Attachments {
-			parts = append(parts, gmail.AttachmentPart{Part: a.Part, Name: a.Name, Type: a.Type, Size: a.Size, ContentID: a.ContentID})
+			if !validAttachmentPart(a.Part) {
+				continue
+			}
+			out = append(out, attachmentInfo{
+				AttachmentPart: gmail.AttachmentPart{Part: a.Part, Name: a.Name, Type: a.Type, Size: a.Size, ContentID: a.ContentID},
+				Deferred:       a.Deferred, WireSize: a.WireSize,
+			})
 		}
 	}
-	out := make([]attachmentInfo, 0, len(parts))
-	for _, a := range parts {
-		info := attachmentInfo{AttachmentPart: a, Cached: raw != nil}
-		if path := c.attachmentPath(itemID, a); fileExists(path) {
-			info.Path = path
+	for i := range out {
+		a := &out[i]
+		if path := c.attachmentPath(it.ID, a.AttachmentPart); fileExists(path) {
+			a.Path = path
+		} else if a.Cached && !p.Truncated {
+			a.CacheKey = attachmentCacheKey("mime-v1", it.AccountID, it.NativeID, it.BlobRef, a.Part)
+		} else if a.Deferred && p.CompactMIME {
+			a.CacheKey = deferredAttachmentCacheKey(it, p.AttachmentSource, a.Part)
 		}
-		out = append(out, info)
 	}
-	return out, nil
+	return out
+}
+
+func (c *Core) emailAttachments(itemID int64) ([]attachmentInfo, error) {
+	it, p, err := c.emailItem(itemID)
+	if err != nil {
+		return nil, err
+	}
+	return c.emailAttachmentList(it, p, c.verifiedAttachmentRaw(it, p)), nil
 }
 
 func fileExists(path string) bool {
@@ -1094,6 +1161,9 @@ func safeFileName(name string) string {
 	}
 	if len(name) > 120 {
 		ext := filepath.Ext(name)
+		if len(ext) >= 120 {
+			ext = ""
+		}
 		name = name[:120-len(ext)] + ext
 	}
 	return strings.TrimSpace(name)
@@ -1114,43 +1184,46 @@ type progressWriter struct {
 	part         string
 	total, done  int64
 	lastReported int64
+	report       bool
 }
 
 func (pw *progressWriter) Write(b []byte) (int, error) {
 	n, err := pw.w.Write(b)
 	pw.done += int64(n)
-	if pw.done-pw.lastReported >= 256<<10 {
+	if pw.report && pw.done-pw.lastReported >= 256<<10 {
 		pw.lastReported = pw.done
 		pw.c.publish(map[string]any{"type": "email.attachment.progress", "item_id": pw.itemID, "part": pw.part, "bytes": pw.done, "total": pw.total})
 	}
 	return n, err
 }
 
-func (c *Core) emailAttachment(itemID int64, part string, preview bool) (*attachmentInfo, error) {
-	list, err := c.emailAttachments(itemID)
-	if err != nil {
-		return nil, err
-	}
-	var att *attachmentInfo
-	for i := range list {
-		if list[i].Part == part {
-			att = &list[i]
-		}
-	}
-	if att == nil {
+func (c *Core) emailAttachment(req emailAttachmentRequest) (*attachmentInfo, error) {
+	itemID, part := req.ItemID, req.Part
+	if !validAttachmentPart(part) {
 		return nil, errors.New("no such attachment")
-	}
-	if att.Path != "" {
-		return att, nil
 	}
 	it, p, err := c.emailItem(itemID)
 	if err != nil {
 		return nil, err
 	}
-	raw := c.cachedRaw(it)
+	raw := c.verifiedAttachmentRaw(it, p)
+	list := c.emailAttachmentList(it, p, raw)
+	var att *attachmentInfo
+	for i := range list {
+		if list[i].Part == part {
+			att = &list[i]
+			break
+		}
+	}
+	if att == nil {
+		return nil, errors.New("no such attachment")
+	}
+	if att.Path != "" || att.CacheKey != "" && att.CacheKey == req.CacheHitKey {
+		return att, nil
+	}
 	limit := int64(attachmentLimit)
-	if preview {
-		if raw == nil {
+	if req.Preview {
+		if !att.Cached {
 			return nil, errors.New("not cached: a preview never downloads")
 		}
 		limit = previewLimit
@@ -1159,24 +1232,35 @@ func (c *Core) emailAttachment(itemID int64, part string, preview bool) (*attach
 		return nil, gmail.ErrTooLarge
 	}
 	path := c.attachmentPath(itemID, att.AttachmentPart)
-	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	directory, pattern := filepath.Dir(path), ".part-*"
+	staged := req.StageCache && att.CacheKey != ""
+	if staged {
+		directory = filepath.Join(c.cfg.DataDir, "email-attachment-stage")
+		pattern = "part-" + att.CacheKey + "-*.tmp"
+	}
+	if err = os.MkdirAll(directory, 0o700); err != nil {
 		return nil, err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".part-*")
+	tmp, err := os.CreateTemp(directory, pattern)
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(tmp.Name())
-	pw := &progressWriter{w: tmp, c: c, itemID: itemID, part: part, total: att.Size}
-	if raw != nil {
-		err = gmail.ExtractPart(raw, part, pw, limit)
-	} else {
-		acc := c.gmailByID(it.AccountID)
-		if acc == nil {
-			err = errors.New("the account of this email is not connected")
-		} else {
-			err = acc.FetchPart(c.ctx, p.UID, p.UIDValidity, part, pw, limit)
+	keep := false
+	defer func() {
+		if !keep {
+			_ = os.Remove(tmp.Name())
 		}
+	}()
+	pw := &progressWriter{w: tmp, c: c, itemID: itemID, part: part, total: att.Size, report: !req.Preview}
+	if pw.report {
+		c.publish(map[string]any{"type": "email.attachment.progress", "item_id": itemID, "part": part, "bytes": 0, "total": att.Size})
+	}
+	if att.Cached {
+		err = gmail.ExtractPart(raw, part, pw, limit)
+	} else if acc := c.gmailByID(it.AccountID); acc != nil {
+		err = acc.FetchStoredPart(c.ctx, p, part, pw, limit)
+	} else {
+		err = errors.New("the source account of this attachment isn’t connected")
 	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
@@ -1184,11 +1268,17 @@ func (c *Core) emailAttachment(itemID int64, part string, preview bool) (*attach
 	if err != nil {
 		return nil, err
 	}
-	if err = os.Rename(tmp.Name(), path); err != nil {
+	if staged {
+		path = tmp.Name()
+		keep = true
+	} else if err = os.Rename(tmp.Name(), path); err != nil {
 		return nil, err
 	}
 	att.Path = path
 	att.Size = pw.done
-	c.publish(map[string]any{"type": "email.attachment.progress", "item_id": itemID, "part": part, "bytes": pw.done, "total": pw.done, "done": true})
+	att.Staged = staged
+	if pw.report {
+		c.publish(map[string]any{"type": "email.attachment.progress", "item_id": itemID, "part": part, "bytes": pw.done, "total": pw.done, "done": true})
+	}
 	return att, nil
 }
