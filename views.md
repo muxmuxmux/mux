@@ -2497,8 +2497,8 @@ diagnostic logging continues in the active file, which rolls over at 4 MiB. Noti
 by System UI and follow their existing expiry. Picked files, share and import staging, retained
 media, databases, models, and other temporary files are measured without deletion controls.
 
-Storage links to Graph settings, which is the authority for source switches and forgetting
-learned data. Graph links back to Storage. Graph's database files have a single size because
+Settings → Graph manages source switches and forgetting learned data, and links to Storage.
+Graph's database files have a single size because
 sources share SQLite pages. Source rows can show the number of stored Graph observations where
 available, separate from source data that lives in the main database. Forgetting a source asks
 for confirmation and may leave SQLite file lengths unchanged.

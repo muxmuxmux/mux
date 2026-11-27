@@ -293,7 +293,6 @@ fun SettingsPage(api: Api, section: SettingsSection, nav: SettingsNav, onBack: (
                 SettingsSection.MyAddresses -> MyAddressesPage(api)
                 // Tracking's settings (tracking.md "What the user sees").
                 SettingsSection.Storage -> StorageSettings(
-                    onGraph = { nav.open(Screen.GraphSettings) },
                     onModels = { nav.open(Screen.VoiceSettings) },
                 )
                 SettingsSection.Tracking -> Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { TrackingSettingsSection(api) }

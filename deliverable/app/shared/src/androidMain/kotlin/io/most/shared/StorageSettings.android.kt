@@ -21,7 +21,7 @@ private val storageColors = listOf(
 )
 
 @Composable
-internal actual fun StorageSettings(onGraph: () -> Unit, onModels: () -> Unit) {
+internal actual fun StorageSettings(onModels: () -> Unit) {
     val context = LocalContext.current
     val storage = remember(context) { AndroidStorage.get(context) }
     var inventory by remember(storage) { mutableStateOf<StorageInventory?>(null) }
@@ -126,12 +126,9 @@ internal actual fun StorageSettings(onGraph: () -> Unit, onModels: () -> Unit) {
                     Text("${formatBytes(usage.bytes)} · ${usage.count} files", style = MaterialTheme.typography.bodyMedium)
                 }
                 if (category.detail.isNotEmpty()) Text(category.detail, style = MaterialTheme.typography.bodySmall)
-                when (category) {
-                    StorageCategory.Graph -> SettingsRow("Graph settings", "Source counts, switches and learned data",
-                        onClick = onGraph, trailingIcon = SettingsGlyphs.Shortcut)
-                    StorageCategory.Models -> SettingsRow("Voice and translation", "Manage installed speech and translation models",
+                if (category == StorageCategory.Models) {
+                    SettingsRow("Voice and translation", "Manage installed speech and translation models",
                         onClick = onModels, trailingIcon = SettingsGlyphs.Shortcut)
-                    else -> Unit
                 }
             }
         }
