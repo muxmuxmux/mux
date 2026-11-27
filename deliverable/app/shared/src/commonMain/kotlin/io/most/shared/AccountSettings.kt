@@ -256,6 +256,7 @@ fun AccountSettingsScreen(
             }
 
             if (acc.network == "github") {
+                GitHubInboxSyncControls(api, acc.id)
                 // Per-organisation mute for verifiable GitHub team activity.
                 Section("Team activity")
                 GitHubTeamMentionsSection(api, acc.id)
