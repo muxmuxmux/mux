@@ -54,3 +54,11 @@ The first history document is an offline export of projected summaries, retained
 content and verified local message attachments. It has its own manifest scope and index
 version, independent of the Photos database schema. Opening a history document validates and
 stages it privately for an offline viewer. It cannot replace or open the active store.
+
+
+Matrix is a candidate for a narrowly proven link. Its login response supplies a full Matrix
+user ID and a resolved homeserver endpoint. A future history scope must capture the trusted
+original namespace and require an exact match with a fresh authenticated response, including
+the HTTPS endpoint, before proposing attachment. Existing history documents carry no such
+proof. Keep them offline. Provider-specific immutable message keys and explicit confirmation
+are still required before changing a live store.

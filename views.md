@@ -2483,6 +2483,14 @@ verified backups to keep. Pruning is restricted to this schedule's tracked backu
 after a new document has been reopened and verified. The newest recoverable backup is retained.
 If the provider loses access, report the failure and offer manual export.
 
+**Portable history** in Storage exports a separate encrypted document and opens it in a read-only
+viewer. It contains settled message and email summaries, explicitly retained deleted-message text,
+and verified local message attachments. Full email bodies, remote attachments, original gallery
+files, credentials and pending sends are outside this archive. A recovery code unlocks the
+document. The viewer shows the verified counts and lets the user search summaries and save a
+verified attachment to a location they choose. Closing the viewer removes its private staged
+copy. Opening a history document leaves the inbox, accounts, and sending unchanged.
+
 ### Rows and search
 
 Every page uses the same kinds of row:
