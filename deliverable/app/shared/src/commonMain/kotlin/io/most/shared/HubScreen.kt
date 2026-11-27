@@ -60,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -102,7 +103,6 @@ fun HubScreen(
     onEditPerson: (Long) -> Unit,
     onNewConversation: () -> Unit,
     onEditGroup: (Long) -> Unit,
-    onScheduled: () -> Unit = {},
     /** Settings, the home of everything that is not a quick action (views.md "Settings"). */
     onSettings: () -> Unit = {},
     /** Opens the merge suggestion cards (views.md "Top bar"). */
@@ -113,7 +113,7 @@ fun HubScreen(
     chrome: HubChrome = rememberHubChrome(api),
     /** The very bottom of the channel rail, below "+" (the profile switcher). */
     railBottomContent: @Composable ColumnScope.() -> Unit = {},
-    /** Opens a destination of the rail's top section: Map, Send later, Requests (views.md "Channel rail"). */
+    /** Opens a destination of the rail's top section: Map or Graph (views.md "Channel rail"). */
     onRailView: (RailView) -> Unit = {},
     /** Swiping left with the rail closed switches profile; null turns the swipe off. */
     profileSwipe: ProfileSwipe? = null,
@@ -156,6 +156,7 @@ fun HubScreen(
     val blastGroups = rememberBlastGroups(api)
     val photos = channel?.photos == true
     val calendar = channel?.calendar == true
+    val scheduled = channel?.scheduled == true
     val photoHubState = rememberSaveableStateHolder()
     // The active profile scopes the hub, the rail and search (views.md "Profiles").
     val profiles = LocalProfiles.current
@@ -197,7 +198,7 @@ fun HubScreen(
             try {
                 val accts = api.accounts()
                 val ls = api.labels()
-                if (chrome.resolvePending(railFilterChannels + PhotosChannel + listOfNotNull(CalendarChannel.takeIf { CalendarHook.workspaceAvailable }) + railRestorable(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
+                if (chrome.resolvePending(railFilterChannels + PhotosChannel + ScheduledChannel + listOfNotNull(CalendarChannel.takeIf { CalendarHook.workspaceAvailable }) + railRestorable(accts) + labelRailChannels(ls) + listOfNotNull(chrome.pendingChannel?.let { repoRailChannel(it) ?: spaceRailChannel(it) }))) return@LaunchedEffect
             } catch (e: Exception) { e.rethrowCancellation() }
         }
         launch {
@@ -247,7 +248,7 @@ fun HubScreen(
     val snackbar = remember { SnackbarHostState() }
     // A rail filter such as Archived keeps search inside it: the query narrows its rows (views.md "Channel rail").
     val shownRows: List<Thread> = threads.orEmpty().let { l ->
-        if (channel?.requests == true || photos) emptyList()
+        if (channel?.requests == true || photos || scheduled) emptyList()
         else if (session.showsResults) emptyList()
         else if (filter.mutedOnly || channel?.filter != null) l
         else l.partition { it.muted && !(showPins && it.pinned) }.let { (muted, main) -> main + if (mutedOpen) muted else emptyList() }
@@ -334,7 +335,7 @@ fun HubScreen(
     // A wide window shows the rail permanently (views.md "Channel rail").
     val wide = maxWidth >= 600.dp
     // Back leaves search first (the keyboard, then search mode), then closes the rail (views.md).
-    val searchClosable = session.searching || (!photos && !calendar && search.open && !searchPinned)
+    val searchClosable = session.searching || (!photos && !calendar && !scheduled && search.open && !searchPinned)
     // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
     // Inbox (views.md "Drafts").
     val emailDrafts by rememberEmailDrafts(api) // new-email drafts with no thread (email.md, Drafts)
@@ -398,7 +399,7 @@ fun HubScreen(
             selected = channel,
             unread = { c -> allThreads.count { it.unreadCount > 0 && (c == null || c.matches(it)) } },
             onPick = { picked ->
-                if (picked?.photos == true || calendar || picked?.calendar == true) leaveSearchFor { chrome.pick(picked) }
+                if (picked?.photos == true || picked?.scheduled == true || calendar || picked?.calendar == true) leaveSearchFor { chrome.pick(picked) }
                 else chrome.pick(picked)
             },
             onAddAccount = { leaveSearchFor(onAccounts) },
@@ -510,11 +511,7 @@ fun HubScreen(
                 }
                 HubMoreButton(qaLabel, statusDot = dot, onClick = { overflow = true })
                 // Only quick, frequent actions; everything else is in Settings (views.md "Top bar").
-                var scheduledCount by remember { mutableStateOf(0) }
-                LaunchedEffect(overflow) {
-                    if (overflow) scheduledCount = try { api.scheduledList().count { it.status == "pending" } }
-                        catch (e: Exception) { e.rethrowCancellation(); 0 }
-                }
+                val scheduledCount = railCounts.scheduled
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     if (onQa != null && qaLabel != null) {
                         QaOverflowItem(pendingQa) {
@@ -525,7 +522,7 @@ fun HubScreen(
                     for (entry in hubMenuItems(scheduledCount, suggestionCount)) when (entry) {
                         HubMenuItem.Search -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
                         HubMenuItem.Incognito -> IncognitoMenuItem(api) { overflow = false }
-                        HubMenuItem.Scheduled -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; onScheduled() })
+                        HubMenuItem.Scheduled -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Clock), text = { Text("Scheduled ($scheduledCount)") }, onClick = { overflow = false; leaveSearchFor { chrome.pick(ScheduledChannel) } })
                         HubMenuItem.MergeSuggestions -> DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Merge),
                             text = { Text("Merge suggestions") }, trailingIcon = menuBadge(entry, failingCount, suggestionCount),
                             onClick = { overflow = false; leaveSearchFor(onSuggestions) })
@@ -539,7 +536,7 @@ fun HubScreen(
             }
         })
     }, floatingActionButton = {
-        if (!selection.active && !photos && !calendar) FloatingActionButton(onClick = onNewConversation) {
+        if (!selection.active && !photos && !calendar && !scheduled) FloatingActionButton(onClick = onNewConversation) {
             Icon(Glyphs.Add, contentDescription = "New conversation", modifier = Modifier.size(24.dp))
         }
     }) { padding ->
@@ -556,6 +553,10 @@ fun HubScreen(
                 ) else LinearProgressIndicator(Modifier.fillMaxWidth())
             } else if (photos && !session.searching) photoHubState.SaveableStateProvider(PhotosChannel.key) {
                 PhotosHubContent(api, photoStats, onOpenProfile, onOpenPhotos)
+            } else if (scheduled && !session.searching) {
+                if (profiles?.loaded != false) {
+                    key(api, profileId) { ScheduledList(api, profileId, onOpenConversation) }
+                } else LinearProgressIndicator(Modifier.fillMaxWidth())
             } else PullDownReveal(search, searchPinned, Modifier.fillMaxSize(), onHidden = { focusManager.clearFocus() }, header = {
                 Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                     HubSearchBar(session, focus, onExit = { exitSearch() })

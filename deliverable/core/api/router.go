@@ -393,11 +393,12 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "scheduled.list":
 		p, err := parse[struct {
 			ConversationIDs []int64 `json:"conversation_ids"`
+			ProfileID       string  `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, err
 		}
-		return c.scheduleList(p.ConversationIDs...)
+		return c.scopedScheduledList(p.ProfileID, p.ConversationIDs...)
 
 	case "scheduled.update":
 		p, err := parse[struct {

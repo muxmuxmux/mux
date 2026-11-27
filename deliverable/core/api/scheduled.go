@@ -90,13 +90,41 @@ func (c *Core) scheduleSendNow(id int64) (*store.ScheduledSend, error) {
 	return c.Store.GetScheduled(c.ctx, id)
 }
 
-// scheduleList lists the Scheduled screen's messages; given conversations, only their pending and
+// scheduleList lists the hub's Send later messages; given conversations, only their pending and
 // sending ones, soonest first (views.md "Pending scheduled messages").
 func (c *Core) scheduleList(convIDs ...int64) ([]*store.ScheduledSend, error) {
 	if len(convIDs) > 0 {
 		return c.Store.PendingScheduledOf(c.ctx, convIDs)
 	}
 	return c.Store.ListScheduled(c.ctx, c.now().Add(-keepDone).UnixMilli())
+}
+
+func (c *Core) scopedScheduledList(profileID string, convIDs ...int64) ([]*store.ScheduledSend, error) {
+	rows, err := c.scheduleList(convIDs...)
+	if err != nil || len(rows) == 0 || profileID == "" || profileID == store.EverythingProfile {
+		return rows, err
+	}
+	membership, err := c.reads.LoadMembership(c.ctx)
+	if err != nil {
+		return nil, err
+	}
+	visible := make(map[int64]bool)
+	scoped := rows[:0]
+	for _, row := range rows {
+		inProfile, checked := visible[row.ConversationID]
+		if !checked {
+			conv, err := c.Store.ConversationLite(c.ctx, row.ConversationID)
+			if err != nil {
+				return nil, err
+			}
+			inProfile = conv != nil && membership.In(conv, profileID)
+			visible[row.ConversationID] = inProfile
+		}
+		if inProfile {
+			scoped = append(scoped, row)
+		}
+	}
+	return scoped, nil
 }
 
 // runScheduled sends everything due now. It returns how many went out.

@@ -78,13 +78,22 @@ sealed interface SettingsTarget {
 
     /** The hub on the rail's Drafts entry (views.md "Drafts"). */
     data object HubDrafts : SettingsTarget
+
+    /** The hub on the rail’s Send later entry. */
+    data object HubScheduled : SettingsTarget
 }
 
-/** The screen a target pushes, or null for one that is not a screen (the hub's Drafts). */
+/** The screen a target pushes, if its destination is a screen. */
 fun SettingsTarget.screen(): Screen? = when (this) {
     is SettingsTarget.Page -> section.screen ?: Screen.SettingsPage(section)
     is SettingsTarget.Open -> screen
-    SettingsTarget.HubDrafts -> null
+    SettingsTarget.HubDrafts, SettingsTarget.HubScheduled -> null
+}
+
+fun SettingsTarget.hubChannel(): RailChannel? = when (this) {
+    SettingsTarget.HubDrafts -> DraftsChannel
+    SettingsTarget.HubScheduled -> ScheduledChannel
+    else -> null
 }
 
 /**
@@ -94,13 +103,13 @@ fun SettingsTarget.screen(): Screen? = when (this) {
 fun SettingsTarget.title(): String? = when (this) {
     is SettingsTarget.Page -> section.title
     SettingsTarget.HubDrafts -> "Drafts"
+    SettingsTarget.HubScheduled -> ScheduledChannel.label
     is SettingsTarget.Open -> when (val s = screen) {
         is Screen.SettingsPage -> s.section.title
         Screen.Accounts -> "Accounts"
         Screen.Profiles -> "Profiles"
         Screen.GraphSettings -> "Graph"
         Screen.Logs -> "Logs"
-        Screen.Scheduled -> "Scheduled"
         Screen.Broadcasts -> "Broadcasts"
         Screen.Labels -> "Labels"
         Screen.VoiceSettings -> "Voice and translation"
@@ -178,7 +187,7 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     si("not-a-code", "Never a code from", SettingsSection.Codes, keywords = "rules, block sender, not a code"),
     si("recent-codes", "Recent detections", SettingsSection.Codes, keywords = "history, otp, why"),
     // Messaging.
-    si("scheduled", "Scheduled", onMessaging, SettingsTarget.Open(Screen.Scheduled), keywords = "send later, schedule, pending, outbox"),
+    si("scheduled", ScheduledChannel.label, onMessaging, SettingsTarget.HubScheduled, keywords = "scheduled, schedule, pending, outbox"),
     si("broadcasts", "Broadcasts", onMessaging, SettingsTarget.Open(Screen.Broadcasts), keywords = "mass message, many people, bulk"),
     si("drafts", "Drafts", onMessaging, SettingsTarget.HubDrafts, keywords = "unsent"),
     si("replies", "Suggested replies", onMessaging, SettingsTarget.Page(SettingsSection.Replies),

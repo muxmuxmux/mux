@@ -247,7 +247,7 @@ data class RailCounts(val snoozed: Int = 0, val scheduled: Int = 0,
 /** Keeps [RailCounts] current: snoozes on hub changes, scheduled messages on their own changes. */
 @Composable
 fun rememberRailCounts(api: Api, profileId: String?): androidx.compose.runtime.State<RailCounts> {
-    val counts = remember { mutableStateOf(RailCounts()) }
+    val counts = remember(api, profileId) { mutableStateOf(RailCounts()) }
     LaunchedEffect(api, profileId) {
         val refresh = Channel<Unit>(CONFLATED)
         launch { api.client.events.collect { if (it.type() in HubEvents || it.type() == "scheduled.changed" || it.type() in RequestEvents ||
@@ -256,7 +256,7 @@ fun rememberRailCounts(api: Api, profileId: String?): androidx.compose.runtime.S
         refresh.receiveAsFlow().collect {
             val snoozed = runCatching { api.threads(HubFilter(snoozedOnly = true, profileId = profileId)).size }
                 .getOrElse { counts.value.snoozed }
-            val scheduled = runCatching { api.scheduledList().count { it.status == "pending" } }.getOrElse { counts.value.scheduled }
+            val scheduled = runCatching { api.scheduledList(profileId).count { it.status == "pending" } }.getOrElse { counts.value.scheduled }
             val requests = runCatching { api.requests(profileId) }.getOrNull()
             counts.value = RailCounts(snoozed, scheduled, requests = requests?.count ?: counts.value.requests,
                 requestsShown = requests?.let { it.requests.isNotEmpty() || it.notInContacts.isNotEmpty() } ?: counts.value.requestsShown)

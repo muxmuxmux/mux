@@ -16,14 +16,13 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -35,12 +34,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-// Send later on the device (outbound.md): schedule from the composer, and the Scheduled screen.
+// Send later on the device (outbound.md): schedule from the composer, and manage the queue in the hub.
 
 /**
  * Send later's starting time at [now] in [zone] (views.md "Composer"): the next 9:00, today when it
@@ -113,7 +113,8 @@ suspend fun Api.scheduleSend(conversationId: Long, text: String, dueTs: Long, or
         if (original.isNotBlank()) put("original", original)
     })
 
-suspend fun Api.scheduledList(): List<ScheduledSend> = client.request("scheduled.list")
+suspend fun Api.scheduledList(profileId: String?): List<ScheduledSend> =
+    client.request("scheduled.list", buildJsonObject { profileId?.let { put("profile_id", it) } })
 
 /** The pending and sending messages of [conversationIds], soonest first (views.md "Pending scheduled messages"). */
 suspend fun Api.scheduledList(conversationIds: Collection<Long>): List<ScheduledSend> =
@@ -210,69 +211,86 @@ private fun statusLabel(m: ScheduledSend): String = when (m.status) {
     else -> m.status
 }
 
-/** Every scheduled message, with edit, send now and cancel (outbound.md, "Send later"). */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** Scheduled outgoing messages in the hub (outbound.md, "Send later"). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ScheduledScreen(api: Api, onBack: () -> Unit, onOpenConversation: (Long, String) -> Unit) {
+fun ScheduledList(api: Api, profileId: String?, onOpenConversation: (Conversation) -> Unit) {
     var list by remember { mutableStateOf<List<ScheduledSend>?>(null) }
-    var titles by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var conversations by remember { mutableStateOf<Map<Long, Conversation>>(emptyMap()) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var actionError by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<ScheduledSend?>(null) }
     val scope = rememberCoroutineScope()
-    suspend fun load() {
-        try {
-            val l = api.scheduledList()
-            list = l
-            titles = l.map { it.conversationId }.distinct().associateWith { id ->
-                titles[id] ?: runCatching { api.conversation(id)?.title.orEmpty() }.getOrDefault("")
-            }
-            error = null
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            error = e.message
-        }
-    }
+    val refresh = remember { Channel<Unit>(Channel.CONFLATED) }
     fun act(block: suspend () -> Unit) {
         scope.launch {
-            try { block() } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-            load()
+            actionError = null
+            try { block() } catch (e: Exception) {
+                e.rethrowCancellation()
+                actionError = e.message
+            }
+            refresh.trySend(Unit)
         }
     }
-    LaunchedEffect(api) {
-        load()
-        api.client.events.collect { if (it.type() == "scheduled.changed") load() }
+    LaunchedEffect(api, profileId) {
+        launch {
+            api.client.events.collect {
+                if (it.type() in RequestEvents || it.type() == "scheduled.changed" || it.type() == "people.changed") {
+                    refresh.trySend(Unit)
+                }
+            }
+        }
+        refresh.trySend(Unit)
+        for (ignored in refresh) {
+            try {
+                val rows = api.scheduledList(profileId)
+                conversations = rows.map { it.conversationId }.distinct().mapNotNull { id ->
+                    val conversation = try { api.conversation(id, profileId) } catch (e: Exception) {
+                        e.rethrowCancellation()
+                        conversations[id]
+                    }
+                    conversation?.let { id to it }
+                }.toMap()
+                list = rows
+                loadError = null
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                loadError = e.message ?: "Could not load scheduled messages"
+            }
+        }
     }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Scheduled") }, navigationIcon = { BackIconButton(onBack) })
-    }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().padding(horizontal = 12.dp)) {
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            val l = list
-            when {
-                l == null -> Text("Loading…")
-                l.isEmpty() -> Text(
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        (actionError ?: loadError)?.let { error ->
+            item { Text(error, color = MaterialTheme.colorScheme.error) }
+        }
+        val rows = list
+        when {
+            rows == null -> {
+                if (loadError == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            }
+            rows.isEmpty() -> item {
+                Text(
                     "Nothing scheduled. Use Send later… in a conversation's Send menu to schedule a message.",
                     modifier = Modifier.padding(vertical = 12.dp),
                 )
-                else -> LazyColumn {
-                    items(l, key = { it.id }) { m ->
-                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                            Column(Modifier.padding(12.dp)) {
-                                TextButton(onClick = { onOpenConversation(m.conversationId, titles[m.conversationId].orEmpty()) }) {
-                                    Text(titles[m.conversationId].orEmpty().ifBlank { "Conversation" }, style = MaterialTheme.typography.titleSmall)
-                                }
-                                Text(m.text, maxLines = 4)
-                                Text(statusLabel(m), style = MaterialTheme.typography.bodySmall,
-                                    color = if (m.status == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                                FlowRow {
-                                    if (m.status == "pending") {
-                                        TextButton(onClick = { editing = m }) { Text("Edit") }
-                                        TextButton(onClick = { act { api.scheduleCancel(m.id) } }) { Text("Cancel") }
-                                    }
-                                    if (m.status == "pending" || m.status == "failed") {
-                                        TextButton(onClick = { act { api.scheduleSendNow(m.id) } }) { Text("Send now") }
-                                    }
-                                }
+            }
+            else -> items(rows, key = { it.id }) { m ->
+                val conversation = conversations[m.conversationId] ?: Conversation(m.conversationId)
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        TextButton(onClick = { onOpenConversation(conversation) }) {
+                            Text(conversation.title.ifBlank { "Conversation" }, style = MaterialTheme.typography.titleSmall)
+                        }
+                        Text(m.text, maxLines = 4)
+                        Text(statusLabel(m), style = MaterialTheme.typography.bodySmall,
+                            color = if (m.status == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow {
+                            if (m.status == "pending") {
+                                TextButton(onClick = { editing = m }) { Text("Edit") }
+                                TextButton(onClick = { act { api.scheduleCancel(m.id) } }) { Text("Cancel") }
+                            }
+                            if (m.status == "pending" || m.status == "failed") {
+                                TextButton(onClick = { act { api.scheduleSendNow(m.id) } }) { Text("Send now") }
                             }
                         }
                     }

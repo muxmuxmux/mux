@@ -366,8 +366,9 @@ list) is narrowed to the space beside it.
      and their photo previews in the hub with the rail still available. A person's name opens their
      [contact profile](#contact-profile). Their preview opens **Photos with <name>** (see
      [google-photos.md](google-photos.md#photos-with-a-person)).
-  6. **Send later** opens the Scheduled screen (see [outbound.md](outbound.md#send-later)).
-     It shows a count while messages are pending and opens the empty screen when none are scheduled.
+  6. **Send later** shows scheduled messages in the hub with the rail still available (see
+     [outbound.md](outbound.md#send-later)). It shows a count while messages are pending and an
+     empty state when the list is empty.
   7. **Snoozed** opens the hub's snoozed chats filter (see
      [Reminders and snooze](#reminders-and-snooze)). It shows the count while any snooze is pending.
      Both entries appear at normal opacity when their count is zero.
@@ -386,9 +387,7 @@ list) is narrowed to the space beside it.
   Requests the rows are the pending requests with their own actions, at most two on the row and the
   rest in its menu (see [requests.md](requests.md#requests-view)). Search under any of them is
   the full search (people, chats, messages and content) scoped to that filter's threads (see
-  [Search and filters](#search-and-filters)). Map and Send later are destinations: tapping one
-  opens its screen and leaves the hub's filter as it was. Send later stays a screen because it
-  lists scheduled messages, not threads.
+  [Search and filters](#search-and-filters)). Map opens its own screen and leaves the hub's filter as it was.
 - Below the top section, under a thin divider, come the channels in **groups**, in this default
   order:
   1. **Phone**: the phone's call history while it is in use (see [phone.md](phone.md#in-the-hub)).
@@ -609,7 +608,7 @@ scrolling page.
   Moments narrow the hub list only; search results ignore them. There are no network, account,
   label or Muted chips.
 - The rail stays usable while searching. Tapping a channel or filter keeps search open and
-  re-scopes the results to it. Selecting Photos, tapping a destination (Map, Send later, **+**), or opening
+  re-scopes the results to it. Selecting Photos or Send later, tapping a destination (Map, **+**), or opening
   Settings leaves search and goes there.
 - Search follows the **channel rail**: while the rail is filtered to a network (Phone included), an
   account, a label, a GitHub organization or repository, a Discord guild, Drafts, Snoozed, Archived
@@ -800,7 +799,7 @@ The user acts on many hub rows at once.
     conversation). The confirmation states the count, and how many are deleted on their network
     and how many only on this device; nothing is deleted before it is confirmed.
   - Rows of email threads are skipped by Mute and Unmute, as their menu has no Mute.
-- Under Requests the rows are requests with their own actions, and Send later is a screen of
+- Under Requests the rows are requests with their own actions, and Send later shows rows of
   scheduled messages; neither has multi-select.
 - After an action, selection ends and a snackbar says what was done ("Archived 5 conversations").
   For Archive, Unarchive, Mute, Unmute, Pin, Unpin, Unsnooze and Labels the snackbar offers
@@ -1843,8 +1842,8 @@ chat until it goes out, so the user can see that it worked.
   conversations span several networks, it shows its network's icon. While it is going out it
   reads "Sending…".
 - The bubbles follow the queue live: one that is sent disappears as its normal sent message
-  arrives, and cancelling or editing one, here or on the Scheduled screen, updates it at once.
-- Tapping or long-pressing a pending bubble opens a menu with the Scheduled screen's actions:
+  arrives, and cancelling or editing one, here or in the hub’s Send later list, updates it at once.
+- Tapping or long-pressing a pending bubble opens a menu with the Send later list's actions:
   - **Send now** sends it at once;
   - **Edit** puts its text back in the composer in send-later mode at its time, on its
     conversation; Send then saves the change in place of the scheduled message, and closing the
@@ -2417,7 +2416,7 @@ action. It is a list of thirteen groups, each with an icon, under a search field
 - On a phone, Settings is the search field and the list of groups. Tapping a group opens its page;
   a group that is a single screen (Accounts, Profiles, Graph, Logs) opens that screen directly.
 - On a wide window (600 dp or wider, such as a tablet or the Mac app), the list is on the left and
-  the selected group's page is beside it. A page reached from a row of that page (Scheduled, a
+  the selected group's page is beside it. A page reached from a row of that page (a
   profile, an account) opens on top.
 - Back leaves a page, then Settings.
 
@@ -2432,7 +2431,7 @@ The groups, in order, and what each page holds:
 - **Notifications:** the [notification settings](#notification-settings) page: everything that
   decides what notifies, on one page.
 - **Messaging:**
-  - *Sending:* **Scheduled** (see [outbound.md](outbound.md#send-later)), **Broadcasts** (see
+  - *Sending:* **Send later** (see [outbound.md](outbound.md#send-later)), **Broadcasts** (see
     [outbound.md](outbound.md#broadcasts)) and **Drafts**, which shows how many threads have a
     draft and, while there is one, opens the hub on the rail's Drafts entry (see [Drafts](#drafts)).
   - *Writing and reading:* **Suggested replies**, which opens the
@@ -2735,7 +2734,7 @@ A search field filters the list by name or licence.
 | Search | Overflow menu |
 | Incognito | Overflow menu, and Settings → Privacy & security |
 | Archived | The channel rail's Archived filter |
-| Scheduled | Overflow menu, the channel rail's **Send later** and Settings → Messaging |
+| Send later list | Overflow menu, the channel rail's **Send later** and Settings → Messaging |
 | People | Settings → People & contacts |
 | Suggestions | Settings → People & contacts → **Merge suggestions** |
 | Merge contacts | Settings → People & contacts → **Search everyone**: select people in the directory and tap **Merge**, or start from a person's Edit screen |

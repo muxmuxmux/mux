@@ -62,7 +62,7 @@ fun notificationRequest(conversationId: Long, title: String?, profileId: String?
  * Applies a request to the back stack: a conversation is pushed unless it is already on top; the
  * hub request clears the stack back to the hub.
  */
-fun applyNavRequest(stack: BackStack, r: NavRequest) {
+fun applyNavRequest(stack: BackStack, r: NavRequest, onHubRail: (RailChannel) -> Unit = {}) {
     when (r) {
         is NavRequest.Conversation -> {
             val top = stack.top.screen
@@ -83,8 +83,14 @@ fun applyNavRequest(stack: BackStack, r: NavRequest) {
             else stack.push(Screen.CodeSource(r.itemId, r.notACode))
         }
         is NavRequest.Settings -> {
-            val screen = settingsRouteScreen(r.route)
-            if (stack.top.screen != screen) stack.push(screen)
+            val channel = settingsRoute(r.route)?.hubChannel()
+            if (channel != null) {
+                onHubRail(channel)
+                stack.popToRoot()
+            } else {
+                val screen = settingsRouteScreen(r.route)
+                if (stack.top.screen != screen) stack.push(screen)
+            }
         }
         is NavRequest.PhotoMap -> stack.push(Screen.GraphMap(r.city, photos = true))
     }
