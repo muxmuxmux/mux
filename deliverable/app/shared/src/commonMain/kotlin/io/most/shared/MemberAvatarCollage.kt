@@ -153,10 +153,12 @@ internal fun GroupPicture(
 
 @Composable
 internal fun ThreadPicture(thread: Thread, title: String, api: Api, size: Int = 44, networks: List<String> = badgeNetworks(thread)) {
-    if (thread.kind != "person" && thread.conversationKind == "email_thread") {
-        EmailThreadPicture(title, thread.avatarMembers, api, size, networks)
-    } else {
-        GroupPicture(title, thread.avatar, thread.avatarMembers, api, size, networks)
+    when {
+        thread.kind != "person" && thread.conversationKind == "email_thread" ->
+            EmailThreadPicture(title, thread.avatarMembers, api, size, networks)
+        thread.kind == "standalone" && thread.conversationKind == "event" ->
+            CalendarEventPicture(thread.avatarMembers, api, size, networks)
+        else -> GroupPicture(title, thread.avatar, thread.avatarMembers, api, size, networks)
     }
 }
 

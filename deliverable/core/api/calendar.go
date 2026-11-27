@@ -126,6 +126,17 @@ func (c *Core) handleCalendar(method string, params json.RawMessage) (result any
 		res, err := c.handleCalendarWorkspace(method, params)
 		return res, true, err
 
+	case "calendar.event_avatars":
+		p, err := parse[struct {
+			ItemID    int64  `json:"item_id"`
+			ProfileID string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, true, err
+		}
+		res, err := c.reads.CalendarEventAvatarMembers(ctx, p.ItemID, p.ProfileID)
+		return res, true, err
+
 	case "calendar.sources":
 		p, err := parse[struct {
 			ItemID int64 `json:"item_id"`

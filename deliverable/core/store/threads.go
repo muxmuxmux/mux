@@ -408,6 +408,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 			thread.AvatarMembers = members
 		}
 	}
+	if err = s.applyCalendarAvatarMembers(ctx, out, f.ProfileID); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 

@@ -279,9 +279,10 @@ private fun NewEventForm(onSave: (CalEvent) -> Unit, onDismiss: () -> Unit) {
 
 /** An event's title, when and where. */
 @Composable
-fun EventCardContent(e: CalEvent) {
+fun EventCardContent(e: CalEvent, showCalendarMark: Boolean = true) {
     Column {
-        Text("📅 " + e.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val title = if (showCalendarMark) "📅 " + e.title else e.title
+        Text(title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(eventWhen(e, MinuteClock.now), style = MaterialTheme.typography.bodySmall)
         if (e.location.isNotBlank()) Text(e.location, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
