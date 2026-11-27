@@ -151,7 +151,7 @@ Components
 The full list, written by deliverable/scripts/gen-licenses.py; do not edit by hand. One line each:
 name, version, licence, link.
 
-Go modules in the core (124)
+Go modules in the core (125)
 - filippo.io/age, v1.3.2, BSD-3-Clause, https://pkg.go.dev/filippo.io/age
 - filippo.io/edwards25519, v1.2.0, BSD-3-Clause, https://pkg.go.dev/filippo.io/edwards25519
 - filippo.io/hpke, v0.4.0, BSD-3-Clause, https://pkg.go.dev/filippo.io/hpke
@@ -225,6 +225,7 @@ Go modules in the core (124)
 - github.com/slack-go/slack (github.com/beeper/slackgo), v0.0.0-20261109170826-c51406334f5e, BSD-2-Clause, https://github.com/beeper/slackgo
 - github.com/srwiley/oksvg, v0.0.0-20221011165216-be6e8873101c, BSD-3-Clause, https://github.com/srwiley/oksvg
 - github.com/srwiley/rasterx, v0.0.0-20210519020934-456a8d69b780, BSD-3-Clause, https://github.com/srwiley/rasterx
+- github.com/teambition/rrule-go, v1.8.2, MIT, https://github.com/teambition/rrule-go
 - github.com/Teamwork/mailstrip, v0.0.0-20160509132136-e1c70b98b074, MIT, https://github.com/Teamwork/mailstrip
 - github.com/tidwall/gjson, v1.20.0, MIT, https://github.com/tidwall/gjson
 - github.com/tidwall/match, v1.2.0, MIT, https://github.com/tidwall/match
