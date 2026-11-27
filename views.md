@@ -2455,15 +2455,22 @@ symbolic links and excludes the shared gallery, external originals and remote ar
 the background, stops when the page closes, and can be refreshed. Show a warning when part of
 the scan could not be measured.
 
-On Android, map tiles, generated link-preview text and downloaded link-preview images have
-separate cache controls. Clearing any of them asks for confirmation. Each has an optional limit
-from 1 to 1024 MiB, persisted on the
-device. The default preserves existing cache behaviour. Setting a limit trims the oldest files
-first and subsequent writes respect it. Both link-preview caches also have a **Store on disk**
-switch. With it off, the preview can still be fetched and displayed for the current view. Existing files
-can be cleared separately. Map tiles keep disk caching available for reuse. Retained media,
-notification thumbnails, account data, models, logs and staged imports have usage rows without
-deletion controls.
+Android Storage shows the installed app (APK, splits and separately installed native files),
+reclaimable cache, retained and other private data, and on-device models below the usage bar.
+File categories sort by descending measured size with a stable order for ties. The models row
+links to Voice and translation settings.
+
+Map tiles, link-preview text and images, and closed diagnostic logs share one persisted cache
+budget. Caching stays enabled. The slider runs from 32 MiB to 2 GiB in 32 MiB steps, with a 1 GiB
+default. If all three prior limits were finite, their sum is rounded up to the next step within
+the new range. Files remain until the budget needs space. The cache evicts the least recently
+used eligible file across all buckets, using the file's last write time when no recent use was
+recorded in the app process. The same policy trims after a new closed log segment appears.
+
+**Clear cache** asks for confirmation and clears the reclaimable files together. Current
+diagnostic logging continues in the active file. Notification thumbnails can still be borrowed
+by System UI and follow their existing expiry. Picked files, share and import staging, retained
+media, databases, models, and other temporary files are measured without deletion controls.
 
 Storage links to Graph settings, which is the authority for source switches and forgetting
 learned data. Graph links back to Storage. Graph's database files have a single size because
