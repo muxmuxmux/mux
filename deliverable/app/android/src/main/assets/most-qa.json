@@ -43,6 +43,12 @@
       "description": "Check Add people in the Calendar event editor.",
       "destination": "calendar",
       "instructions": "Open a new Calendar event, try Add people and review the selected audience. Close the draft without saving or sending."
+    },
+    {
+      "id": "new-chat-steadier-picker-and-in-app-routes",
+      "description": "Check New Chat selection, name editing and eligible sending routes.",
+      "destination": "new-conversation",
+      "instructions": "Select and clear one person, and check that the picker stays in place and Blast is unavailable for that person. For a group or Blast with several routes, open the name editor and check that the in-app sending choices omit Phone history and the system SMS handoff. Back out before creating a chat or sending."
     }
   ]
 }
