@@ -163,38 +163,26 @@ each inbox poll:
 - **Notifications** on the phone follow the usual rules (see
   [chat-networks.md](chat-networks.md#notifications)): a new item from someone else in an unread
   thread notifies, titled with the thread's title and the reason label. A team-only mention the
-  user ignores for its organisation never notifies (see [Team mentions](#team-mentions)).
+  user ignores for its organisation never notifies (see [Team activity](#team-activity)).
 
-## Team mentions
+## Team activity
 
-In an organisation with a busy team, being in that team means a notification each time someone
-@-mentions it. Per organisation, the user can ignore notifications whose only reason is a team
-mention, and keep those that are about them.
+Turn on **Mute team-only activity** for an organisation or selected team. A verified team-only
+thread stays in the Inbox with its unread state and GitHub reason. It appears muted and its new
+items arrive silently.
 
-- **What GitHub reports.** Each notification has one `reason`, which follows the thread's latest
-  notification and changes when a later one has a different reason: `mention` when the user was
-  @-mentioned by name, `team_mention` when a team the user is in was. A thread where the user was
-  mentioned by name stays `mention` however often its teams are mentioned later. Which reason
-  GitHub reports when one comment mentions both the user and one of their teams is
-  **[unverified]**; GitHub's documentation does not say. A team asked to review a pull request is
-  `review_requested`, not a team mention, so it is never ignored here.
-- **The setting**, per GitHub account and organisation: **Ignore team-only mentions**, off by
-  default, ignores team mentions of every team the user is in there. When GitHub lists the user's
-  teams, each team also has its own checkbox, **Ignore @org/team**, for ignoring only some teams;
-  while the organisation's switch is on, every box is ticked and greyed out. A change takes effect
-  with the next item, without reconnecting.
-- **What is ignored.** A new item notifies as usual unless all of these hold: the thread's reason
-  is `team_mention`; the repository's owner has a rule; the user wrote nothing in the thread and is
-  not @-mentioned by login in any of its items (the opening post, comments and reviews); and, for a
-  per-team rule, the thread @-mentions at least one ignored team (`@org/team`) and none of the
-  user's teams that are not ignored. A per-team rule with no team mention found in the thread
-  notifies, since `most` cannot tell which team it was. So a direct mention in the same thread, the
-  user's own thread, a review request, an assignment and every other reason still notify, and other
-  organisations are not affected.
-- **An ignored item arrives silently**, as a muted account's messages do (see
-  [login-and-health.md](login-and-health.md#account-settings)): the thread is in the hub with the new
-  item, its unread state follows GitHub as always and its label still reads "Mention", but nothing
-  alerts, now or later. It is not hidden, so the thread is there if the user looks.
+- GitHub reports **Mention** for a direct @-mention or a team @-mention. Its review request reason
+  can also apply to either the user or a team. A team review request qualifies only when the
+  synced pull request lists a requested team the user belongs to and the individual reviewer list
+  confirms the user was not requested. Missing reviewer or membership evidence leaves alerts on.
+- A direct @-mention, the user's own assignment or review request, authorship, or participation
+  keeps the thread's alerts active under this rule. Later team activity does not undo a verified
+  direct involvement. The user's explicit chat, account and profile mutes still apply.
+- With an organisation-wide rule, all of its teams are selected. With a per-team rule, at least
+  one identified team must be selected and none of the user's other identified teams may be
+  unmuted. A team mention with no identifiable team qualifies for the organisation-wide rule.
+  A setting change updates the Inbox without reconnecting.
+
 - **Listing the teams.** The user's teams come from `GET /user/teams` (up to 5 pages of 100), read
   when the account's settings open and at most once an hour, and kept on the device. A classic token
   needs the `user`, `repo` or `read:org` scope for it; `most` already asks for `repo`, so no new
