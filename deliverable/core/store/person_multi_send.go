@@ -120,6 +120,21 @@ func (s *Store) RetryPersonMultiSendRecipient(ctx context.Context, dispatchID, r
 	return nil
 }
 
+// WaitPersonMultiSendBeforeSubmission releases a claim that lost account readiness before its
+// first native attempt. It cannot requeue a route with any recorded submission.
+func (s *Store) WaitPersonMultiSendBeforeSubmission(ctx context.Context, recipientID int64) (bool, error) {
+	res, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient AS r
+		SET status = 'waiting', attempts = attempts - 1, updated_ts = ?
+		WHERE r.id = ? AND r.status = 'sending' AND r.item_native_id = '' AND r.attempts > 0
+		AND EXISTS (SELECT 1 FROM most_person_multi_send WHERE blast_id = r.blast_id)
+		AND NOT EXISTS (SELECT 1 FROM most_blast_attempt WHERE recipient_id = r.id)`, now(), recipientID)
+	if err != nil {
+		return false, err
+	}
+	rows, err := res.RowsAffected()
+	return rows == 1, err
+}
+
 // PersonMultiSendRouteID changes whenever the exact destination behind a picker row changes.
 func PersonMultiSendRouteID(lane *BroadcastRecipient) string {
 	data, _ := json.Marshal([5]any{lane.ConversationID, lane.Network, lane.FrozenAccountID, lane.FrozenConversationNativeID, lane.ThreadKey})

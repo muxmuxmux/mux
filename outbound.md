@@ -14,9 +14,12 @@ One explicit Send validates and freezes the exact person, profile, routes, and s
 a durable dispatch. A repeated request returns that dispatch. Email carries the optional subject.
 A chat may carry the shared text as an attachment caption only when that route accepts it. A
 deferred address route opens the exact destination using the chosen account after Send. Calendar,
-Phone history and native SMS handoff are outside this flow. No route is substituted. Sent requires
-provider acknowledgement. An uncertain attempt is never retried automatically or manually. A
-definite failure may be explicitly retried on the original route.
+Phone history and native SMS handoff are outside this flow. The queue checks each original route
+individually, so a changed conversation on one network does not block another still-verified
+route. If the chosen account disconnects before the first submission and there is no recorded
+send attempt, that route waits for the same account. Sent requires provider acknowledgement.
+An uncertain attempt is never retried automatically or manually. A definite failure may be
+explicitly retried on the original route.
 
 ### Saved Blast groups
 

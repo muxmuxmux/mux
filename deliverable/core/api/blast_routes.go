@@ -199,13 +199,18 @@ func (s *broadcastSender) ReadyReviewed(ctx context.Context, conv *store.Convers
 
 func (s *broadcastSender) SendReviewed(ctx context.Context, conv *store.Conversation, lane *store.BroadcastRecipient) error {
 	c := (*Core)(s)
+	if lane.PersonMultiSend {
+		// The selected account can disconnect after the runner has claimed this route. Check
+		// it again while the send still has no native attempt.
+		if err := s.ReadyReviewed(ctx, conv, lane); err != nil {
+			return err
+		}
+		return s.sendPersonMultiContent(store.WithBlastRecipient(ctx, lane.ID), conv, lane)
+	}
 	if err := c.validateBlastLane(ctx, lane); err != nil {
 		return err
 	}
 	ctx = store.WithBlastRecipient(ctx, lane.ID)
-	if lane.PersonMultiSend {
-		return s.sendPersonMultiContent(ctx, conv, lane)
-	}
 	if lane.AddressRoute != "" {
 		return s.sendBlastAddress(ctx, lane)
 	}

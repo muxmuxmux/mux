@@ -318,16 +318,11 @@ func (c *Core) validateQueuedPersonMultiSend(ctx context.Context, lane *store.Br
 	if err != nil {
 		return err
 	}
-	if owner == nil {
+	if owner == nil || lane.PersonID == nil || *lane.PersonID != owner.PersonID {
 		return errPersonMultiSendUnavailable
 	}
-	intact, err := c.Store.PersonMultiSendIntact(ctx, owner.ID)
-	if err != nil {
-		return err
-	}
-	if !intact {
-		return errPersonMultiSendUnavailable
-	}
+	// The aggregate timeline has an all-routes privacy check. Submission verifies just the
+	// selected route so a different route changing cannot reject an otherwise valid send.
 	displayable, err := c.Store.PersonMultiSendLaneDisplayable(ctx, lane.ID)
 	if err != nil {
 		return err
@@ -344,8 +339,27 @@ func (c *Core) validatePersonMultiSendLane(ctx context.Context, owner *store.Per
 			return errPersonMultiSendUnavailable
 		}
 		route, ok := parsePersonMultiAddress(lane.AddressRoute)
-		_, err := c.validateExactBlastAddress(ctx, lane, store.PersonThreadID(owner.PersonID), route, ok)
-		return err
+		if _, err := c.validateExactBlastAddress(ctx, lane, store.PersonThreadID(owner.PersonID), route, ok); err != nil {
+			return err
+		}
+		if lane.ConversationID == 0 {
+			return nil
+		}
+		// A previously bound address route may be retried only in its exact original chat.
+		conv, err := c.Store.GetConversation(ctx, lane.ConversationID)
+		if err != nil {
+			return err
+		}
+		kind := "dm"
+		if isEmailNetwork(route.Network) {
+			kind = "email_thread"
+		}
+		if conv == nil || conv.Network != route.Network || conv.AccountID != route.AccountID ||
+			conv.Kind != kind || conv.Request || conv.ThreadKind != "person" ||
+			conv.ThreadPersonID == nil || *conv.ThreadPersonID != owner.PersonID {
+			return errPersonMultiSendUnavailable
+		}
+		return nil
 	}
 	scope, err := c.Store.PersonMultiSendScope(ctx, owner.PersonID, owner.ProfileID)
 	if err != nil {
