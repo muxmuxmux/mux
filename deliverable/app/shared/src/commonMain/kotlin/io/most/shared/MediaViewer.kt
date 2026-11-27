@@ -129,6 +129,8 @@ fun MediaViewerHost(api: Api) {
     }
     val startIndex = all.indexOfFirst { it.key == first.key }.coerceAtLeast(0)
     val photoGallery = first.photo != null
+    val photoPlayback = remember(first.key) { PhotoVideoPlayback() }
+    DisposableEffect(photoPlayback) { onDispose { photoPlayback.close() } }
     var showControls by remember(first.key) { mutableStateOf(true) }
     ViewerDialog(edgeToEdge = photoGallery, hideSystemBars = photoGallery && !showControls,
         onDismiss = { MediaViewerState.close() }) {
@@ -141,7 +143,7 @@ fun MediaViewerHost(api: Api) {
             // The neighbours are composed too, so they are decoded at screen size before a swipe reaches them.
             HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, key = { all[it].key }, beyondViewportPageCount = 1) { page ->
                 val media = all[page]
-                ViewerPage(api, media, active = page == pager.currentPage,
+                ViewerPage(api, media, active = page == pager.currentPage, photoPlayback = photoPlayback,
                     onZoom = { if (page == pager.currentPage) zoomed = it }, onDismiss = { MediaViewerState.close() },
                     onPhotoAvailability = { photoStates[media.key] = it }, showControls = showControls,
                     onToggleControls = { showControls = !showControls })
@@ -241,7 +243,7 @@ private class ViewerBitmap(val image: ImageBitmap, val sample: Int, val rect: So
  */
 @Composable
 private fun ViewerPage(
-    api: Api, media: ViewerMedia, active: Boolean, onZoom: (Boolean) -> Unit, onDismiss: () -> Unit,
+    api: Api, media: ViewerMedia, active: Boolean, photoPlayback: PhotoVideoPlayback, onZoom: (Boolean) -> Unit, onDismiss: () -> Unit,
     onPhotoAvailability: (PhotoAvailability) -> Unit, showControls: Boolean, onToggleControls: () -> Unit,
 ) {
     val path by produceState(media.path.ifBlank { null }, media.key) {
@@ -378,8 +380,13 @@ private fun ViewerPage(
         val p = path
         when {
             p != null && media.animated -> AnimatedMedia(p, media.isVideo, Modifier.fillMaxSize())
-            p != null && media.isVideo && availability != PhotoAvailability.Unreadable ->
-                VideoPlayer(p, Modifier.fillMaxSize(), onPlayback = media.photo?.let { { success: Boolean -> opened = success } })
+            p != null && media.isVideo && availability != PhotoAvailability.Unreadable -> {
+                if (media.photo == null) {
+                    VideoPlayer(p, Modifier.fillMaxSize())
+                } else if (active) {
+                    VideoPlayer(p, Modifier.fillMaxSize(), onPlayback = { opened = it }, photoPlayback = photoPlayback)
+                }
+            }
             info != null && (thumb != null || base != null) -> {
                 val i = info!!
                 val t = thumb

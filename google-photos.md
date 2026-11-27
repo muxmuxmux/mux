@@ -791,6 +791,8 @@ them and crop avatars from them.
   without a local match opens its details and says that no matching file was found on the phone.
   An unreadable match says the local file could not be opened. Swiping moves through the strip's
   entries, including those that only have details.
+  Only the selected video plays. Swiping to another item or closing the viewer stops the
+  previous video. Overlay visibility is kept while swiping.
 - In the rail, **Photos** appears after Graph while there are people with imported photos.
   It fills the hub beside the rail. It lists the people, including "Unnamed person #N", by photo
   count, most recent photo or name. Each row shows their picture, name, count, first and last
