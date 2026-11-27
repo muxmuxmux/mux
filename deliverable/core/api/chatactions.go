@@ -227,6 +227,7 @@ func (c *Core) handleChatActions(method string, params json.RawMessage) (result 
 		ToConversationID int64   `json:"to_conversation_id"`
 		NativeID         string  `json:"native_id"`
 		Muted            bool    `json:"muted"`
+		FailedOnly       bool    `json:"failed_only"`
 	}](params)
 	if err != nil {
 		return nil, true, err
@@ -258,6 +259,15 @@ func (c *Core) handleChatActions(method string, params json.RawMessage) (result 
 		res, err := c.markUnreadFrom(p.ConversationID, p.NativeID)
 		return res, true, err
 	case "channel.delete_for_me":
+		if p.FailedOnly {
+			if err := c.Store.DiscardFailedItem(c.ctx, p.ConversationID, p.NativeID); err != nil {
+				return nil, true, err
+			}
+			_ = c.Store.RefreshConversationActivity(c.ctx, p.ConversationID)
+			(*sink)(c).ItemChanged(c.ctx, p.ConversationID, p.NativeID)
+			(*sink)(c).ConversationChanged(c.ctx, p.ConversationID)
+			return nil, true, nil
+		}
 		return nil, true, c.deleteForMe(p.ConversationID, p.NativeID)
 	case "channel.forward":
 		res, err := c.forward(p.NativeID, p.ToConversationID)

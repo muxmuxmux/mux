@@ -146,7 +146,9 @@ func (s *Store) BlastLastDispatch(ctx context.Context, groupID int64) (*BlastDis
 
 func (s *Store) BlastDispatches(ctx context.Context, groupID int64) ([]BlastDispatch, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT b.id, b.created_ts, b.body_template FROM most_blast_saved_send bs
-		JOIN most_blast b ON b.id = bs.blast_id WHERE bs.group_id = ? ORDER BY b.id`, groupID)
+		JOIN most_blast b ON b.id = bs.blast_id WHERE bs.group_id = ?
+		AND EXISTS (SELECT 1 FROM most_blast_recipient r WHERE r.blast_id = b.id AND r.status <> 'discarded')
+		ORDER BY b.id`, groupID)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +168,7 @@ func (s *Store) BlastDispatches(ctx context.Context, groupID int64) ([]BlastDisp
 func (s *Store) BlastNetworks(ctx context.Context, groupID int64) ([]string, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT r.network FROM most_blast_saved_send b
 		JOIN most_blast_recipient r ON r.blast_id = b.blast_id
-		WHERE b.group_id = ? AND r.network <> '' ORDER BY r.network`, groupID)
+		WHERE b.group_id = ? AND r.status <> 'discarded' AND r.network <> '' ORDER BY r.network`, groupID)
 	if err != nil {
 		return nil, err
 	}

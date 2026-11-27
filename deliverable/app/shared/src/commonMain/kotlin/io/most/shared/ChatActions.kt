@@ -48,8 +48,12 @@ suspend fun Api.deleteChat(conversationId: Long) {
     client.call("chat.delete", buildJsonObject { put("conversation_id", conversationId) })
 }
 
-suspend fun Api.deleteForMe(conversationId: Long, nativeId: String) {
-    client.call("channel.delete_for_me", buildJsonObject { put("conversation_id", conversationId); put("native_id", nativeId) })
+suspend fun Api.deleteForMe(conversationId: Long, nativeId: String, failedOnly: Boolean = false) {
+    client.call("channel.delete_for_me", buildJsonObject {
+        put("conversation_id", conversationId)
+        put("native_id", nativeId)
+        if (failedOnly) put("failed_only", true)
+    })
 }
 
 suspend fun Api.forward(nativeId: String, toConversationId: Long) {

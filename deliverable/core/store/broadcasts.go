@@ -258,7 +258,7 @@ func (s *Store) GetBroadcast(ctx context.Context, id int64) (*Broadcast, error) 
 	} else if err != nil {
 		return nil, err
 	}
-	if b.Recipients, err = s.queryRecipients(ctx, `WHERE r.blast_id = ? ORDER BY r.position`, id); err != nil {
+	if b.Recipients, err = s.queryRecipients(ctx, `WHERE r.blast_id = ? AND r.status <> 'discarded' ORDER BY r.position`, id); err != nil {
 		return nil, err
 	}
 	countRecipients(&b, b.Recipients)

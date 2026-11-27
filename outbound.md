@@ -22,7 +22,9 @@ An uncertain attempt is never retried automatically or manually. A definite fail
 explicitly retried on the original route. Device notifications can offer Retry for a specific
 currently retryable route, including when its connector confirms a failure after submission.
 The notification action applies to the exact reviewed failure and expires when that route's
-failure changes.
+failure changes. In delivery details, **Discard** removes that failed route and its failed
+local message attempts. Other destinations stay in the summary and keep their status. The
+summary disappears when its last failed route is discarded.
 
 Android posts a [failure notification](apps.md#android-notifications) while an exact route remains
 available for retry. **Retry** queues only the failed attempt shown in that notification, with
@@ -58,7 +60,9 @@ its original account, destination and content.
   restarts and distinguish pending work from the network acknowledging the send.
   **Delivered** and **Seen** appear per route only with the network's own receipt.
   The aggregate shows how many routes were sent. Failed destinations
-  can be explicitly retried. An uncertain outcome offers the source conversation to check first.
+  can be explicitly retried or individually discarded from the saved Blast. Discard removes the
+  failed route and its failed local message attempts. Other recipients keep their status. An
+  uncertain outcome offers the source conversation to check first.
 - The composer offers **Greeting**, **Recipient**, and **Network** buttons that insert the
   corresponding fields in the draft. Each button is available when the field can be resolved
   for every selected destination. A group greeting can use “everyone”. A group preview carries

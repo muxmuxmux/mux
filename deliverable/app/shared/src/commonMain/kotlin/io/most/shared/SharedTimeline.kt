@@ -79,7 +79,7 @@ class TimelineActions internal constructor(
             onQuoteTap = {},
             onSender = onSender,
             onForward = { it, to -> act { api.forward(it.nativeId, to) } },
-            onDeleteForMe = { act { api.deleteForMe(conv, it.nativeId) } },
+            onDeleteForMe = { act { api.deleteForMe(conv, it.nativeId, failedOnly = it.fromMe && it.sendStatus == "failed") } },
             onMarkUnread = { msg ->
                 reading.markUnread(conv, scope, onError, { onMarkedUnread(msg, it.count) }) {
                     UnreadAction(msg.id, api.markUnreadFrom(conv, msg.nativeId))

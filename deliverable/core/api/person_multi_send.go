@@ -78,6 +78,19 @@ func (c *Core) handlePersonMultiSend(method string, params json.RawMessage) (any
 		return c.confirmPersonMultiSend(p)
 	case "person.multi_send_retry":
 		return c.retryPersonMultiSend(p)
+	case "person.multi_send_discard":
+		owner, err := c.Store.PersonMultiSendByID(c.ctx, p.ID)
+		if err != nil {
+			return nil, err
+		}
+		current, err := c.personMultiSendResult(p, owner)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(current.Routes, func(r store.PersonMultiSendRoute) bool { return r.ID == p.RecipientID && r.CanRetry }) {
+			return nil, errPersonMultiSendUnavailable
+		}
+		return nil, c.discardReviewedRecipient(p.ID, p.RecipientID)
 	}
 	scope, err := c.Store.PersonMultiSendScope(c.ctx, p.PersonID, p.ProfileID)
 	if err != nil {

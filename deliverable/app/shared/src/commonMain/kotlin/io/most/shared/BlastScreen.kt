@@ -79,6 +79,8 @@ fun BlastScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf<Broadcast?>(null) }
     var retrying by remember { mutableStateOf(false) }
+    var discard by remember(blastId) { mutableStateOf<Pair<Long, BroadcastRecipient>?>(null) }
+    var discarding by remember(blastId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val listState = rememberLazyListState()
@@ -264,7 +266,8 @@ fun BlastScreen(
                 items(timeline, key = { it.key }) { entry ->
                     entry.broadcast?.let { broadcast ->
                         Box(searchHighlightModifier(entry.key == searchTarget)) {
-                            BlastSendBubble(broadcast, reveal, onRetry = { retry = broadcast }, onOpenSource = onOpenSource)
+                            BlastSendBubble(broadcast, reveal, onRetry = { retry = broadcast },
+                                onDiscard = { discard = broadcast.id to it }, onOpenSource = onOpenSource)
                         }
                     }
                     entry.item?.let { item ->
@@ -345,6 +348,29 @@ fun BlastScreen(
 
     emailReport?.let { target ->
         EmailReportDialog(api, target, onDismiss = { emailReport = null }, onApplied = { refresh.trySend(Unit) })
+    }
+    discard?.let { (broadcastId, route) ->
+        DiscardFailedSendDialog(
+            networkLabel(route.network), busy = discarding, onDismiss = { discard = null },
+            onDiscard = {
+                if (!discarding) {
+                    discarding = true
+                    scope.launch {
+                        try {
+                            api.discardBlastFailure(blastId, broadcastId, route.id)
+                            error = null
+                            refresh.trySend(Unit)
+                        } catch (e: Exception) {
+                            e.rethrowCancellation()
+                            error = e.message ?: "Couldn’t discard the message."
+                        } finally {
+                            discard = null
+                            discarding = false
+                        }
+                    }
+                }
+            },
+        )
     }
     retry?.let { broadcast ->
         AlertDialog(
@@ -462,6 +488,7 @@ private fun BlastSendBubble(
     broadcast: Broadcast,
     reveal: TimeReveal,
     onRetry: () -> Unit,
+    onDiscard: (BroadcastRecipient) -> Unit,
     onOpenSource: (Long, String, BlastReply?) -> Unit,
 ) {
     var expanded by rememberSaveable(broadcast.id) { mutableStateOf(false) }
@@ -505,6 +532,7 @@ private fun BlastSendBubble(
                             if (route.status == "uncertain" && route.conversationId > 0L) {
                                 TextButton(onClick = { onOpenSource(route.conversationId, route.name, null) }) { Text("Check source chat") }
                             }
+                            if (route.status == "failed") TextButton(onClick = { onDiscard(route) }) { Text("Discard") }
                         }
                         if (broadcast.recipients.any { it.status == "failed" }) {
                             TextButton(onClick = onRetry) { Text("Retry failed") }

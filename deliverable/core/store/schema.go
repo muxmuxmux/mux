@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 43
+const schemaVersion = 44
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -1021,6 +1021,25 @@ END;
 	`
 CREATE UNIQUE INDEX IF NOT EXISTS most_calendar_notice_snapshot
 	ON most_calendar_notice(json_extract(proof, '$.snapshot_id'));
+`,
+	// v44: a discarded route no longer needs the frozen attachment for retry.
+	`
+DROP TRIGGER IF EXISTS most_person_multi_release_attachment;
+CREATE TRIGGER most_person_multi_release_attachment
+AFTER UPDATE OF send_status ON most_item
+WHEN NEW.send_status IN ('sent', 'delivered', 'read')
+BEGIN
+	UPDATE most_person_multi_payload SET attachment_bytes = NULL
+	WHERE attachment_bytes IS NOT NULL AND blast_id = (
+		SELECT r.blast_id FROM most_blast_attempt a JOIN most_blast_recipient r ON r.id = a.recipient_id
+		WHERE a.item_native_id = NEW.native_id AND r.item_native_id = NEW.native_id
+	) AND NOT EXISTS (
+		SELECT 1 FROM most_blast_recipient lane
+		LEFT JOIN most_item item ON item.native_id = lane.item_native_id
+		WHERE lane.blast_id = most_person_multi_payload.blast_id AND lane.status <> 'discarded'
+		AND COALESCE(item.send_status, '') NOT IN ('sent', 'delivered', 'read')
+	);
+END;
 `,
 }
 

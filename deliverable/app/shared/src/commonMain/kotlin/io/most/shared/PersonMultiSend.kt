@@ -183,6 +183,15 @@ internal suspend fun Api.retryPersonMultiSend(personId: Long, profileId: String,
         put("recipient_id", recipientId)
     })
 
+internal suspend fun Api.discardPersonMultiSend(personId: Long, profileId: String, id: Long, recipientId: Long) {
+    client.call("person.multi_send_discard", buildJsonObject {
+        put("person_id", personId)
+        put("profile_id", profileId)
+        put("id", id)
+        put("recipient_id", recipientId)
+    })
+}
+
 @Serializable
 internal data class PersonMultiSendLocation(val id: Long, val cursorId: Long, val ts: Long)
 
@@ -445,6 +454,7 @@ internal fun PersonMultiMediaButtons(
 internal fun PersonMultiSendBubble(
     dispatch: PersonMultiSend, reveal: TimeReveal, onOpenSource: (Long, String) -> Unit,
     onRetry: (PersonMultiSendRoute) -> Unit,
+    onDiscard: (PersonMultiSendRoute) -> Unit,
 ) {
     var expanded by rememberSaveable(dispatch.id) { mutableStateOf(false) }
     var menu by remember(dispatch.id) { mutableStateOf(false) }
@@ -513,11 +523,16 @@ internal fun PersonMultiSendBubble(
                                     route.error.takeIf { it.isNotBlank() }?.let {
                                         Text(it, style = MaterialTheme.typography.bodySmall, color = status.tone.color())
                                     }
-                                    if (route.conversationId > 0) TextButton(onClick = { onOpenSource(route.conversationId, route.label) }) {
-                                        Text("Open chat")
+                                    FlowRow {
+                                        if (route.conversationId > 0) TextButton(onClick = { onOpenSource(route.conversationId, route.label) }) {
+                                            Text("Open chat")
+                                        }
+                                        if (route.canRetry) {
+                                            TextButton(onClick = { onRetry(route) }) { Text("Retry") }
+                                            TextButton(onClick = { onDiscard(route) }) { Text("Discard") }
+                                        }
                                     }
                                 }
-                                if (route.canRetry) TextButton(onClick = { onRetry(route) }) { Text("Retry") }
                             }
                         }
                     }
