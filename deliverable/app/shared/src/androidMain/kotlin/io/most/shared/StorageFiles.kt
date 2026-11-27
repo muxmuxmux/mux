@@ -58,89 +58,29 @@ internal fun walkStorage(root: Path, checkpoint: () -> Unit = {}, visit: (Storag
 }
 
 internal const val MiB = 1024L * 1024
-internal data class CachePolicy(val store: Boolean = true, val limitMiB: Int = 0) {
-    init { require(limitMiB in 0..1024) }
-}
+internal const val CacheStepMiB = 32
+internal const val MaxCacheMiB = 2048
+internal const val DefaultCacheMiB = 1024
 
-/** One process-wide owner per cache. Reads consume bytes under the lock, never a borrowed path. */
-internal class ManagedFileCache(
-    private val root: Path,
-    private val owns: (Path) -> Boolean,
-    private val load: () -> CachePolicy,
-    private val save: (CachePolicy) -> Boolean,
-) {
-    private var generation = 0L
-    private var current: CachePolicy? = null
-    private var index: CacheIndex? = null
+internal fun initialCacheLimit(legacy: List<Int>): Int =
+    if (legacy.isEmpty() || legacy.any { it !in 1..1024 }) DefaultCacheMiB
+    else ((legacy.sum() + CacheStepMiB - 1) / CacheStepMiB * CacheStepMiB).coerceIn(CacheStepMiB, MaxCacheMiB)
 
-    @Synchronized fun policy(): CachePolicy = current ?: load().also { current = it }
-
+internal class CacheBucket(val root: Path, private val owns: Regex, private val temporary: Boolean = true) {
     fun isOwned(file: Path): Boolean {
         if (!file.startsWith(root)) return false
         val relative = root.relativize(file)
         val name = relative.fileName.toString()
-        if (owns(relative)) return true
-        return TempName.matches(name) && owns(relative.resolveSibling(name.substringBefore(".most-tmp-")))
+        return owns.matches(relative.toString()) || temporary && TempName.matches(name) &&
+            owns.matches(relative.resolveSibling(name.substringBefore(".most-tmp-")).toString())
     }
 
-    @Synchronized fun read(name: String): CacheRead {
-        val policy = policy()
-        val file = path(name)
-        val data = if (policy.store && file != null && Files.isRegularFile(file, NOFOLLOW_LINKS)) {
-            try {
-                val length = Files.size(file)
-                if (length > 5 * MiB) null else CachedBytes(Files.readAllBytes(file), Files.getLastModifiedTime(file, NOFOLLOW_LINKS).toMillis())
-            } catch (_: IOException) { null }
-        } else null
-        return CacheRead(generation, data)
-    }
-
-    @Synchronized fun write(name: String, bytes: ByteArray, ticket: CacheRead) {
-        if (ticket.generation != generation) return
-        val policy = policy()
-        if (!policy.store) return
-        val file = path(name) ?: return
-        val limit = policy.limitMiB * MiB
-        if (limit != 0L && (bytes.size > limit || !trim(limit - bytes.size, replacing = file))) return
-        try {
-            Files.createDirectories(file.parent)
-            val temporary = Files.createTempFile(file.parent, "${file.fileName}.most-tmp-", ".tmp")
-            try {
-                Files.write(temporary, bytes)
-                Files.move(temporary, file, REPLACE_EXISTING, ATOMIC_MOVE)
-                index?.put(StorageFile(file, bytes.size.toLong(), System.currentTimeMillis()))
-            } finally {
-                Files.deleteIfExists(temporary)
-            }
-        } catch (_: IOException) {
-            // The caller still has the fetched bytes.
-        }
-    }
-
-    @Synchronized fun update(policy: CachePolicy): Boolean {
-        if (policy.limitMiB != policy().limitMiB) {
-            index = null
-            if (policy.limitMiB != 0 && !trim(policy.limitMiB * MiB)) return false
-        }
-        if (!save(policy)) return false
-        current = policy
-        generation++
-        return true
-    }
-
-    @Synchronized fun clear(): Boolean {
-        generation++
-        index = null
-        return trim(0, clear = true)
-    }
-
-    private fun path(name: String): Path? {
+    fun path(name: String): Path? {
         val file = root.resolve(name).normalize()
-        if (!file.startsWith(root) || !owns(root.relativize(file))) return null
-        return if (safe(file)) file else null
+        return file.takeIf { it.startsWith(root) && owns.matches(root.relativize(it).toString()) && safe(it) }
     }
 
-    private fun safe(file: Path): Boolean {
+    fun safe(file: Path): Boolean {
         var part: Path? = file
         while (part != null && part.startsWith(root)) {
             if (Files.isSymbolicLink(part)) return false
@@ -149,51 +89,118 @@ internal class ManagedFileCache(
         return true
     }
 
-    private fun trim(target: Long, replacing: Path? = null, clear: Boolean = false): Boolean {
-        if (Files.isSymbolicLink(root)) return false
-        val files = index ?: CacheIndex().also { scanned ->
-            if (!walkStorage(root) { if (isOwned(it.path)) scanned.put(it) }) return false
-            index = scanned
-        }
-        val replacedSize = files.entries[replacing]?.size ?: 0
-        if (!clear && files.bytes - replacedSize <= target) return true
+    private companion object {
+        val TempName = Regex(".+\\.most-tmp-[0-9]+\\.tmp")
+    }
+}
 
-        for (file in files.entries.values.sortedBy { it.modified }) {
-            if (!clear && files.bytes - replacedSize <= target) break
-            if (file.path == replacing) continue
-            if (!safe(file.path)) {
+/** Shared lock and eviction order for every file owner in the reclaimable cache. */
+internal class CacheBudget(
+    private val buckets: List<CacheBucket>,
+    private val load: () -> Int,
+    private val save: (Int) -> Boolean,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private data class Entry(val file: StorageFile, val bucket: CacheBucket, var used: Long = file.modified)
+    private var generation = 0L
+    private var limit: Int? = null
+    private var index: MutableMap<Path, Entry>? = null
+    private var bytes = 0L
+
+    @Synchronized fun limitMiB(): Int = limit ?: load().also { limit = it }
+
+    @Synchronized fun read(bucket: CacheBucket, name: String): CacheRead {
+        val path = bucket.path(name)
+        val data = if (path != null && Files.isRegularFile(path, NOFOLLOW_LINKS)) {
+            try {
+                if (Files.size(path) > 5 * MiB) null else {
+                    CachedBytes(Files.readAllBytes(path), Files.getLastModifiedTime(path, NOFOLLOW_LINKS).toMillis()).also {
+                        if (index == null) scan()
+                        index?.get(path)?.used = now()
+                    }
+                }
+            } catch (_: IOException) { null }
+        } else null
+        return CacheRead(generation, data)
+    }
+
+    @Synchronized fun write(bucket: CacheBucket, name: String, content: ByteArray, ticket: CacheRead) {
+        if (ticket.generation != generation) return
+        val file = bucket.path(name) ?: return
+        val ceiling = limitMiB() * MiB
+        if (content.size > ceiling || !trim(ceiling - content.size, replacing = file)) return
+        try {
+            Files.createDirectories(file.parent)
+            val temporary = Files.createTempFile(file.parent, "${file.fileName}.most-tmp-", ".tmp")
+            try {
+                Files.write(temporary, content)
+                Files.move(temporary, file, REPLACE_EXISTING, ATOMIC_MOVE)
+                val time = Files.getLastModifiedTime(file, NOFOLLOW_LINKS).toMillis()
+                val entry = Entry(StorageFile(file, content.size.toLong(), time), bucket, now())
+                bytes += entry.file.size - (index?.put(file, entry)?.file?.size ?: 0)
+            } finally {
+                Files.deleteIfExists(temporary)
+            }
+        } catch (_: IOException) {
+            // The caller still has the fetched bytes. Rescan before the next write.
+            index = null
+        }
+    }
+
+    @Synchronized fun update(value: Int): Boolean {
+        if (value !in CacheStepMiB..MaxCacheMiB || value % CacheStepMiB != 0) return false
+        if (!scan() || !trim(value * MiB) || !save(value)) return false
+        limit = value
+        return true
+    }
+
+    @Synchronized fun refresh(): Boolean = scan() && trim(limitMiB() * MiB)
+
+    @Synchronized fun clear(): Boolean {
+        generation++
+        return scan() && trim(0, clear = true)
+    }
+
+    private fun scan(): Boolean {
+        val previous = index
+        val entries = mutableMapOf<Path, Entry>()
+        for (bucket in buckets) {
+            if (Files.isSymbolicLink(bucket.root) || !walkStorage(bucket.root) { file ->
+                    if (bucket.isOwned(file.path)) {
+                        val used = previous?.get(file.path)?.takeIf { it.file == file }?.used ?: file.modified
+                        entries[file.path] = Entry(file, bucket, used)
+                    }
+                }) {
+                index = null
+                return false
+            }
+        }
+        index = entries
+        bytes = entries.values.sumOf { it.file.size }
+        return true
+    }
+
+    private fun trim(target: Long, replacing: Path? = null, clear: Boolean = false): Boolean {
+        val files = index ?: if (scan()) checkNotNull(index) else return false
+        val replaced = files[replacing]?.file?.size ?: 0
+        if (!clear && bytes - replaced <= target) return true
+        for ((file, entry) in files.entries.sortedWith(compareBy({ it.value.used }, { it.key.toString() }))) {
+            if (!clear && bytes - replaced <= target) break
+            if (file == replacing) continue
+            if (!entry.bucket.safe(file)) {
                 index = null
                 return false
             }
             try {
-                Files.deleteIfExists(file.path)
+                Files.deleteIfExists(file)
             } catch (_: IOException) {
                 index = null
                 return false
             }
-            files.remove(file.path)
+            files.remove(file)
+            bytes -= entry.file.size
         }
-        return files.bytes - replacedSize <= target
-    }
-
-    // Android can evict files independently. Until the next scan this index can overestimate
-    // their size. The only app writer is this owner, so it cannot miss newly written files.
-    private class CacheIndex {
-        val entries = mutableMapOf<Path, StorageFile>()
-        var bytes = 0L
-            private set
-
-        fun put(file: StorageFile) {
-            bytes += file.size - (entries.put(file.path, file)?.size ?: 0)
-        }
-
-        fun remove(path: Path) {
-            bytes -= entries.remove(path)?.size ?: 0
-        }
-    }
-
-    private companion object {
-        val TempName = Regex(".+\\.most-tmp-[0-9]+\\.tmp")
+        return bytes - replaced <= target
     }
 }
 

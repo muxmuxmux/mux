@@ -46,10 +46,11 @@ type Config struct {
 	DataDir  string `json:"data_dir"`
 	CacheDir string `json:"cache_dir,omitempty"`
 	// Networks to run; empty means every linked network.
-	Networks   []string `json:"networks,omitempty"`
-	LogLevel   string   `json:"log_level,omitempty"`
-	LogStderr  bool     `json:"log_stderr,omitempty"`
-	DeviceName string   `json:"device_name,omitempty"`
+	Networks         []string `json:"networks,omitempty"`
+	LogLevel         string   `json:"log_level,omitempty"`
+	LogStderr        bool     `json:"log_stderr,omitempty"`
+	ManageClosedLogs bool     `json:"manage_closed_logs,omitempty"`
+	DeviceName       string   `json:"device_name,omitempty"`
 	// SendReadReceipts forwards "read" to the networks when a conversation is opened (default true).
 	SendReadReceipts *bool `json:"send_read_receipts,omitempty"`
 	// DefaultRegion is the ISO 3166 region phone numbers without a country code are read in
@@ -339,7 +340,7 @@ func (c *Core) openLog() error {
 		return err
 	}
 	path := filepath.Join(dir, "most.log")
-	if fi, err := os.Stat(path); err == nil && fi.Size() > 20<<20 {
+	if fi, err := os.Stat(path); err == nil && !c.cfg.ManageClosedLogs && fi.Size() > 20<<20 {
 		_ = os.Rename(path, path+".1")
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
@@ -349,9 +350,16 @@ func (c *Core) openLog() error {
 	// Connector goroutines can still log while the core shuts down; after the file closes, their
 	// lines are dropped instead of failing (closedSafeFile).
 	c.logFile = &closedSafeFile{f: f}
+	if c.cfg.ManageClosedLogs {
+		c.logFile.path = path
+		c.logFile.rotationBytes = 4 << 20
+		if info, err := f.Stat(); err == nil {
+			c.logFile.size = info.Size()
+		}
+	}
 	var w io.Writer = c.logFile
 	if c.cfg.LogStderr {
-		w = io.MultiWriter(f, zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.TimeOnly})
+		w = io.MultiWriter(c.logFile, zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.TimeOnly})
 	}
 	// Every line passes the redactor: the log never holds secrets or message text.
 	w = redactWriter{w}
