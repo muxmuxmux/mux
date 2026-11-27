@@ -2474,7 +2474,9 @@ for confirmation and may leave SQLite file lengths unchanged.
 #### Portable backups
 
 **Export data** writes a portable archive to a location chosen in Android's document picker.
-**Scheduled backup** writes the same archive format daily when Android can run the job. Both
+The format includes a versioned manifest with row counts by category and network and tables
+with stable archive references. **Scheduled backup** writes the same format daily when Android
+can run the job. Both
 offer encrypted or unencrypted archives and default to encrypted. When unencrypted, anyone
 with access to the file can read its contents. An encrypted export displays its recovery code
 after verification. A scheduled code is saved separately by the user before enabling the job
@@ -2492,9 +2494,17 @@ selects which categories and networks to restore and confirms the selection on a
 installation. Network filters apply to network-scoped data. Local data follows category
 selection. Before confirming, the user sees how many records will appear in the fresh store and
 how many will be preserved in a private recovery bundle. The latter do not appear in the inbox.
-An existing inbox can review a backup. Applying it requires a fresh store and
-never replaces the existing store. Legacy Google Photos restore and Portable History viewing
-remain available through Import data.
+Contacts, locally resolvable preferences, Google Photos metadata, supported Graph rows, and
+Blast groups and templates can appear in the fresh store. Provider history, directory provenance
+and account-specific sending choices stay in the recovery bundle until the app supports account
+matching and deduplication. An existing inbox can review a backup. Applying it requires a fresh
+store. Legacy Google Photos restore and Portable History viewing remain available through Import data.
+
+The older Google Photos restore shows the verified file count and size before confirmation.
+It checks archives from SQLite schema 38 onward against their historical schema and migrates
+the staged database offline. Backups from a newer app version require an update. Grant photo
+access on the new phone to match its local gallery to the restored index. Original archive and
+gallery files remain with their providers.
 
 A folder must grant persistent read and write access and support creating and reopening documents.
 Drive works only when its Android document provider supplies these capabilities. Verification
