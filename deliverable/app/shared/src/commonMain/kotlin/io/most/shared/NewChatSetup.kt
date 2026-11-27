@@ -133,8 +133,7 @@ internal fun GroupSetup(
             }
         },
     ) {
-        NewChatName(name, onName, nameSuggestion, enabled = !busy && chosen?.groupNameAllowed != false)
-        if (chosen?.groupNameAllowed == false) PickerReason("This network names the group after it’s created.")
+        NewChatName("Group name", name, onName, nameSuggestion, enabled = !busy && chosen?.groupNameAllowed != false)
         if (invalidName) PickerReason("This name is too long for the selected network.", error = true)
         error?.let { PickerReason(it, error = true) }
         loadError?.let {
@@ -248,7 +247,7 @@ internal fun BlastSetup(
             }
         },
     ) {
-        NewChatName(name, onName, suggestion, enabled = !busy)
+        NewChatName("Blast name", name, onName, suggestion, enabled = !busy)
         error?.let { PickerReason(it, error = true) }
         loadError?.let {
             PickerReason(it, error = true)
@@ -392,15 +391,15 @@ internal fun blastPickerLabel(accounts: List<Account>, channel: BroadcastChannel
 }
 
 @Composable
-private fun NewChatName(name: String, onName: (String) -> Unit, suggestion: String, enabled: Boolean) {
-    SectionLabel("Name")
+private fun NewChatName(label: String, name: String, onName: (String) -> Unit, suggestion: String, enabled: Boolean) {
+    SectionLabel(label)
     OutlinedTextField(
         value = name,
         onValueChange = onName,
         enabled = enabled,
         singleLine = true,
         placeholder = { Text(suggestion) },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).semantics { contentDescription = "Name" },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).semantics { contentDescription = label },
     )
 }
 

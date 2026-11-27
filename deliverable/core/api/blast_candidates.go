@@ -153,7 +153,7 @@ func (c *Core) blastRouteOptions(tid string, chosen blastChoice, profileID, thre
 			return nil, nil, err
 		}
 		for _, route := range routes {
-			if reason, refused := broadcastRefusal(route.Network); refused && !isEmailNetwork(route.Network) && route.Action == "" {
+			if reason, refused := broadcastRefusal(route.Network); refused && !isEmailNetwork(route.Network) {
 				rejected := unavailableBroadcastChannel{Network: route.Network, Reason: reason}
 				if !seenUnavailable[rejected] {
 					seenUnavailable[rejected] = true

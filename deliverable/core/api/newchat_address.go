@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -12,14 +11,12 @@ import (
 	"most/core/localmx"
 	"most/core/networks"
 	"most/core/people"
-	"most/core/sources/androidsms"
 	"most/core/store"
 )
 
 const (
-	directPhone   = "phone"
-	directEmail   = "email"
-	directHandoff = "handoff"
+	directPhone = "phone"
+	directEmail = "email"
 )
 
 // DirectAddressRoute is the exact new-chat destination a locally available account can prepare.
@@ -29,7 +26,6 @@ type DirectAddressRoute struct {
 	Address    string
 	Kind       string
 	IdentityID int64
-	Action     string
 }
 
 type directAddress struct {
@@ -137,9 +133,9 @@ func (c *Core) addressRoutesFor(profileID string, allowed map[string]bool, all b
 	var routes []DirectAddressRoute
 	havePhone := slices.ContainsFunc(addresses, func(a directAddress) bool { return a.kind == directPhone })
 	haveEmail := slices.ContainsFunc(addresses, func(a directAddress) bool { return a.kind == directEmail })
-	add := func(address directAddress, network, account, action string) {
+	add := func(address directAddress, network, account string) {
 		routes = append(routes, DirectAddressRoute{Network: network, AccountID: account,
-			Address: address.value, Kind: address.kind, IdentityID: address.identityID, Action: action})
+			Address: address.value, Kind: address.kind, IdentityID: address.identityID})
 	}
 	bridgeAccounts := func(network, kind string) {
 		for _, account := range c.chatCaps(network).Accounts {
@@ -148,30 +144,13 @@ func (c *Core) addressRoutesFor(profileID string, allowed map[string]bool, all b
 			}
 			for _, address := range addresses {
 				if address.kind == kind {
-					add(address, network, account.AccountID, "")
+					add(address, network, account.AccountID)
 				}
 			}
 		}
 	}
 	if havePhone {
 		bridgeAccounts("gmessages", directPhone)
-		nativeProfile := all || profileID == store.GlobalProfile
-		if runtime.GOOS == "android" && !nativeProfile {
-			// This is an explicit handoff to the device composer. It has no most account and
-			// can be used from a real custom profile without granting SMS history permission.
-			p, err := c.reads.GetProfile(c.ctx, profileID)
-			if err != nil {
-				return nil, err
-			}
-			nativeProfile = p != nil
-		}
-		if runtime.GOOS == "android" && nativeProfile {
-			for _, address := range addresses {
-				if address.kind == directPhone {
-					add(address, androidsms.Network, androidsms.AccountID, directHandoff)
-				}
-			}
-		}
 	}
 	if haveEmail {
 		bridgeAccounts("googlechat", directEmail)
@@ -183,7 +162,7 @@ func (c *Core) addressRoutesFor(profileID string, allowed map[string]bool, all b
 			network, _, _ := strings.Cut(account.ID, ":")
 			for _, address := range addresses {
 				if address.kind == directEmail {
-					add(address, network, account.ID, "")
+					add(address, network, account.ID)
 				}
 			}
 		}
@@ -201,7 +180,7 @@ func supportedDirectAddress(network, kind string) bool {
 // openAddressRoute opens the reviewed DM through exactly the listed provider login. A failure
 // from this operation is never a signal to substitute another destination or sending account.
 func (c *Core) openAddressRoute(ctx context.Context, route DirectAddressRoute) (*store.Conversation, error) {
-	if route.Action != "" || route.AccountID == "" || !supportedDirectAddress(route.Network, route.Kind) {
+	if route.AccountID == "" || !supportedDirectAddress(route.Network, route.Kind) {
 		return nil, errors.New("this route can't open an in-app chat")
 	}
 	if route.Kind == directPhone && (route.Address == "" || people.NormalizePhone(route.Address, "") != route.Address) ||
@@ -270,20 +249,18 @@ func (c *Core) scopedNewChatOptions(ctx context.Context, person *people.PersonDe
 		out = append(out, option)
 	}
 	for _, route := range routes {
-		if route.Action != directHandoff && !supportedDirectAddress(route.Network, route.Kind) {
+		if !supportedDirectAddress(route.Network, route.Kind) {
 			continue // SMTP is offered in the email composer, which has a subject line.
 		}
 		if byKind[route.Kind] == 1 && slices.ContainsFunc(person.Channels, func(ch *people.Channel) bool {
 			return ch.AccountID == route.AccountID && ch.Kind == "dm" && !ch.Request
-		}) && route.Action != directHandoff {
+		}) {
 			continue
 		}
 		option := &NewChatOption{Network: route.Network, DisplayName: networkDisplayName(route.Network),
 			AccountID: route.AccountID, IdentityID: route.IdentityID, Handle: route.Address, Available: true,
 			Address: route.Address}
-		if route.Action == directHandoff {
-			option.OpenURL = "smsto:" + route.Address
-		} else if h, login, err := c.chatLogin(route.Network, route.AccountID); err == nil {
+		if h, login, err := c.chatLogin(route.Network, route.AccountID); err == nil {
 			option.Media = c.dmMediaOf(h, login)
 		}
 		out = append(out, option)

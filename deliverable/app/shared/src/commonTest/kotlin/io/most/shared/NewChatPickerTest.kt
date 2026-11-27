@@ -22,7 +22,7 @@ class NewChatPickerTest {
     @Test
     fun modeKeepsValidManualChoicesAndFallsBackOnlyOnKnownIncompatibility() {
         assertEquals(listOf("Conversation", "Group", "Blast"), NewChatMode.entries.map { it.label })
-        assertNotNull(chatSelectionProblem(automaticChatMode(emptyList()), emptyList()))
+        assertNull(chatSelectionProblem(automaticChatMode(emptyList()), emptyList()))
         assertEquals(NewChatMode.Conversation, automaticChatMode(listOf(alice)))
         assertEquals(NewChatMode.Group, automaticChatMode(listOf(alice, bob)))
         assertEquals(NewChatMode.Conversation, automaticChatMode(listOf(group)))
@@ -30,7 +30,9 @@ class NewChatPickerTest {
         assertNull(chatSelectionProblem(NewChatMode.Conversation, listOf(group)))
         assertNotNull(chatSelectionProblem(NewChatMode.Group, listOf(alice)))
         assertNull(chatSelectionProblem(NewChatMode.Group, listOf(group)))
-        assertNull(chatSelectionProblem(NewChatMode.Blast, listOf(alice)))
+        assertFalse(canPickChatMode(NewChatMode.Blast, listOf(alice), groupAvailable = false))
+        assertNull(chatSelectionProblem(NewChatMode.Blast, listOf(group)))
+        assertEquals(NewChatMode.Conversation, selectedChatMode(NewChatMode.Blast, listOf(alice), groupAvailable = false))
         assertEquals(NewChatMode.Group, selectedChatMode(NewChatMode.Conversation, listOf(alice, bob), groupAvailable = null))
         assertEquals(NewChatMode.Group, selectedChatMode(NewChatMode.Group, listOf(group), groupAvailable = null))
         assertEquals(NewChatMode.Conversation, selectedChatMode(NewChatMode.Group, listOf(group), groupAvailable = false))
@@ -75,6 +77,7 @@ class NewChatPickerTest {
         assertNull(typedChatPhone("+12"))
         val phone = ChatPick(0, "+1 613 555 0101", phone = "+16135550101")
         assertNull(chatSelectionProblem(NewChatMode.Conversation, listOf(phone)))
+        assertFalse(canPickChatMode(NewChatMode.Blast, listOf(phone), groupAvailable = null))
         assertNotNull(chatSelectionProblem(NewChatMode.Blast, listOf(phone, alice)))
     }
 

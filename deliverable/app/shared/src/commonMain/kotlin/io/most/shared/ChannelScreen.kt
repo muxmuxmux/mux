@@ -416,14 +416,8 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
             }
             translateSend.Sheet()
-            if (conv?.network == PhoneSmsNetwork) {
-                if (features.openUrl.isNotBlank()) {
-                    val open = rememberUrlOpener { error = it }
-                    androidx.compose.material3.TextButton(onClick = { open(features.openUrl) },
-                        modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Open SMS app") }
-                }
-                return@Column
-            }
+            if (conv == null || conv.network == PhoneSmsNetwork || conv.network == PhoneNetwork ||
+                conv.network == "gmessages" && !hasMessagesAccount(LocalAccounts.current, conv.accountId)) return@Column
             // The shared composer (views.md "Composer"): toolbar above, rounded field, Send on the right.
             // A calendar event has nothing to send to (calendar-meetings.md).
             if (conv?.kind == "event") return@Column

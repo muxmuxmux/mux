@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +35,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -91,7 +96,8 @@ internal fun NewConversationScreen(
     val busy = progress != null
     var checkAgain by remember { mutableStateOf(0) }
     val audience = picks.map { it.threadId }
-    val canTryGroup = chatSelectionProblem(NewChatMode.Group, picks) == null
+    val hasSelection = picks.isNotEmpty()
+    val canTryGroup = hasSelection && chatSelectionProblem(NewChatMode.Group, picks) == null
     var groupOptions by remember(api, audience, profileId, availableAccounts, checkAgain) { mutableStateOf<NewGroupOptions?>(null) }
     var groupError by remember(api, audience, profileId, availableAccounts, checkAgain) { mutableStateOf<String?>(null) }
     LaunchedEffect(api, audience, profileId, availableAccounts, checkAgain) {
@@ -113,7 +119,7 @@ internal fun NewConversationScreen(
     LaunchedEffect(manual, mode) {
         if (manual != null && manual != mode) manualMode = null
     }
-    val checkBlast = (mode == NewChatMode.Blast || setupMode == NewChatMode.Blast.name) &&
+    val checkBlast = hasSelection && (mode == NewChatMode.Blast || setupMode == NewChatMode.Blast.name) &&
         chatSelectionProblem(NewChatMode.Blast, picks) == null
     LaunchedEffect(api, audience, profileId, availableAccounts, checkAgain, checkBlast) {
         if (!checkBlast || blastOptions != null) return@LaunchedEffect
@@ -126,7 +132,6 @@ internal fun NewConversationScreen(
         }
     }
     var actionError by remember(audience, mode, profileId) { mutableStateOf<String?>(null) }
-    val openUri = rememberUrlOpener { actionError = it }
     val retry: () -> Unit = { checkAgain++ }
     val backFromSetup = { setupMode = null }
 
@@ -176,7 +181,7 @@ internal fun NewConversationScreen(
         NewChatMode.Group -> groupError
         NewChatMode.Blast -> blastError
     }
-    val checking = problem == null && routeError == null && when (mode) {
+    val checking = hasSelection && problem == null && routeError == null && when (mode) {
         NewChatMode.Group -> groupOptions == null
         NewChatMode.Blast -> blastOptions == null
         NewChatMode.Conversation -> false
@@ -199,13 +204,13 @@ internal fun NewConversationScreen(
         enabledModes = enabledModes,
         query = query,
         profileId = profileId,
-        problem = problem ?: if (checking) "Checking networks…" else null,
+        problem = problem,
         routeError = routeError,
         actionError = actionError,
         onRetry = retry,
         onViewContact = profileFallback?.let { { onOpenProfile(it.id) } },
         action = action,
-        actionEnabled = !busy && problem == null && routeError == null && !checking,
+        actionEnabled = hasSelection && !busy && problem == null && routeError == null && !checking,
         busy = busy,
         onBack = { if (!busy) onBack() },
         onQuery = { query = it },
@@ -219,7 +224,7 @@ internal fun NewConversationScreen(
         },
         onAddPhone = ::addPhone,
         onAction = action@{
-            if (progress != null || problem != null || routeError != null || checking) return@action
+            if (!hasSelection || progress != null || problem != null || routeError != null || checking) return@action
             if (mode == NewChatMode.Conversation && selectedPick != null && selectedPick.email.isNotBlank()) {
                 draftEmail = selectedPick.email
                 return@action
@@ -240,7 +245,6 @@ internal fun NewConversationScreen(
                                 chat.personId != null -> onOpenPerson(chat.personId)
                                 chat.groupId != null -> onOpenGroup(chat.groupId)
                                 chat.conversationId != null -> onOpenConversation(chat.conversationId, chat.title.ifBlank { pick.title })
-                                chat.externalUri.startsWith("smsto:") -> openUri(chat.externalUri)
                                 else -> actionError = "This chat is unavailable in this profile."
                             }
                         }
@@ -269,9 +273,9 @@ internal fun NewConversationScreen(
     if (showInfo) {
         AlertDialog(
             onDismissRequest = { showInfo = false },
-            title = { Text("Group or Blast?") },
-            text = { Text("A group creates a chat where members can see and reply to each other. " +
-                "A Blast sends one private message to each person. A selected group receives one message in that group.") },
+            title = { Text("Blast or Group?") },
+            text = { Text("A Blast sends a separate message to each selected chat across networks. " +
+                "A Group is one shared conversation where everyone can see and reply to each other.") },
             confirmButton = { TextButton(onClick = { showInfo = false }) { Text("Done") } },
         )
     }
@@ -365,8 +369,22 @@ private fun ChatPicker(
     val rows = visibleChatPicks(picks, matches)
     val listState = rememberLazyListState()
     LaunchedEffect(query) { listState.scrollToItem(0) }
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(actionError, routeError, onViewContact != null) {
+        val message = actionError ?: routeError ?: return@LaunchedEffect
+        val label = when {
+            actionError != null && onViewContact != null -> "View contact"
+            actionError == null && routeError != null -> "Retry"
+            else -> null
+        }
+        val result = snackbar.showSnackbar(message, actionLabel = label, withDismissAction = label != null,
+            duration = if (label != null) SnackbarDuration.Indefinite else SnackbarDuration.Long)
+        if (result == SnackbarResult.ActionPerformed) {
+            if (actionError != null) onViewContact?.invoke() else onRetry()
+        }
+    }
 
-    NewChatFrame("New chat", onBack, action = action, actionEnabled = actionEnabled, onAction = onAction) {
+    NewChatFrame("New chat", onBack, action = action, actionEnabled = actionEnabled, onAction = onAction, snackbar = snackbar) {
         NewChatModes(mode, if (busy) emptySet() else enabledModes, onMode, onInfo)
         OutlinedTextField(
             value = query, onValueChange = onQuery, singleLine = true,
@@ -374,18 +392,6 @@ private fun ChatPicker(
             placeholder = { Text("Search people, groups, email, or phone") },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         )
-        problem?.let { reason ->
-            Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
-        }
-        routeError?.let { reason ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PickerReason(reason, error = true)
-                TextButton(onClick = onRetry) { Text("Retry") }
-            }
-        }
-        actionError?.let { PickerReason(it, error = true) }
-        onViewContact?.let { view -> TextButton(onClick = view) { Text("View contact") } }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(bottom = 76.dp)) {
             items(rows, key = { it.threadId }) { pick ->
                 val checked = pick.threadId in selected
@@ -395,15 +401,16 @@ private fun ChatPicker(
                     pick.email.isNotBlank() -> pick.email.takeIf { it != pick.title } ?: "New email"
                     pick.phone.isNotBlank() -> if (!checked && (mode != NewChatMode.Conversation || picks.isNotEmpty())) {
                         "Add phone recipient"
-                    } else "New text message"
+                    } else "Phone number"
                     pick.group -> "Group chat"
                     else -> null
                 }
                 ChatPickRow(api, pick.title, pick.avatar, pick.networks, checked, { onToggle(pick) },
-                    description = description, enabled = !busy && (!unavailableEmail || checked),
+                    description = description, enabled = !busy && (!unavailableEmail || checked), phoneRow = pick.phone.isNotBlank(),
                     onAddPhone = if (checked && pick.phone.isNotBlank()) ({ onAddPhone(pick) }) else null)
                 HorizontalDivider(thickness = 0.5.dp)
             }
+            problem?.let { reason -> item { PickerReason(reason) } }
             if (emailError) item { PickerReason("Couldn’t check email options.", error = true) }
             peopleError?.let { message -> item { PickerReason(message) } }
             groupsError?.let { message -> item { PickerReason(message) } }
@@ -471,10 +478,12 @@ internal fun NewGroupContactRow(p: PersonSummary, api: Api, checked: Boolean, on
 internal fun ChatPickRow(
     api: Api, name: String, avatar: String, networks: List<String>, checked: Boolean, onToggle: () -> Unit,
     description: String? = null, enabled: Boolean = true,
+    phoneRow: Boolean = false,
     onAddPhone: (() -> Unit)? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
+            .then(if (phoneRow) Modifier.heightIn(min = 66.dp) else Modifier)
             .padding(start = 12.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -484,8 +493,10 @@ internal fun ChatPickRow(
             Text(name, fontWeight = FontWeight.Medium, maxLines = if (description == null) 1 else 2, overflow = TextOverflow.Ellipsis)
             description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             NetworkBadges(networks)
-            onAddPhone?.let { TextButton(onClick = it, enabled = enabled) { Text("Add phone recipient") } }
         }
+        if (onAddPhone != null) IconButton(onClick = onAddPhone, enabled = enabled) {
+            Icon(Glyphs.Add, contentDescription = "Add phone recipient", modifier = Modifier.size(20.dp))
+        } else if (phoneRow) Spacer(Modifier.width(48.dp))
         Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
@@ -498,11 +509,13 @@ internal fun NewChatFrame(
     action: String? = null,
     actionEnabled: Boolean = false,
     onAction: () -> Unit = {},
+    snackbar: SnackbarHostState? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Scaffold(
         modifier = Modifier.imePadding(),
         topBar = { TopAppBar(title = { Text(title) }, navigationIcon = { BackIconButton(onBack) }) },
+        snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
         floatingActionButton = {
             action?.let { label ->
                 Button(onClick = onAction, enabled = actionEnabled, elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp)) {

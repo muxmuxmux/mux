@@ -194,8 +194,9 @@ It also offers the actions the hub, person view and merge screens need:
   can be reached. Known addresses come from saved contact identities in scope. Route enumeration
   makes no provider request. `chat.direct_open` takes one person, group, local conversation, or
   typed phone and the active `profile_id`, then returns the existing merged person or group,
-  an eligible direct conversation, or an Android SMS composer URI. An explicit Open may prepare
-  a provider DM and never sends a message. `chat.start_address` rechecks the person, exact
+  or an eligible direct conversation. A typed number without local history or an eligible
+  in-app route returns an error. An explicit Open may prepare a provider DM. Sending requires a
+  separate composer action. `chat.start_address` rechecks the person, exact
   destination, account and profile before opening an address-backed in-app chat.
 - `chat.add_phone_recipient` takes a phone number and `profile_id` after an explicit Add. It returns
   a Most-local person summary with a scoped address. It makes no phone book or provider changes.

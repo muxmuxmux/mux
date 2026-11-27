@@ -79,12 +79,14 @@ class PersonMultiSendTest {
             PersonChannel(5, network = "imap"), PersonChannel(6, network = "github"),
         )
         val options = listOf(
-            NewChatOption("gmessages", available = true), NewChatOption("matrix", available = false),
+            NewChatOption("gmessages", accountId = "gmessages:fixture", available = true), NewChatOption("matrix", available = false),
             NewChatOption(PhoneSmsNetwork, openUrl = "smsto:+16135550101", available = true),
         )
-        val actual = PersonDetail(1, channels = channels, newChats = options).forPersonComposer()
+        val detail = PersonDetail(1, channels = channels, newChats = options)
+        val actual = detail.forPersonComposer(listOf(Account("gmessages:fixture", network = "gmessages")))
         assertEquals(listOf(4L, 6L), actual.channels.map { it.id })
         assertEquals(listOf("gmessages"), actual.newChats.map { it.network })
+        assertTrue(detail.forPersonComposer(emptyList()).newChats.isEmpty())
     }
 
     @Test

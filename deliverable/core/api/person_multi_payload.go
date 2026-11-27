@@ -59,7 +59,7 @@ func personMultiChatMedia(media *MediaFeatures) *MediaFeatures {
 }
 
 func personMultiAddressAllowed(a DirectAddressRoute) bool {
-	return blastAddressAllowed(a) || a.Action == "" && a.Network == "googlechat" && a.Kind == directEmail &&
+	return blastAddressAllowed(a) || a.Network == "googlechat" && a.Kind == directEmail &&
 		a.Address != "" && composeAddress(a.Address) == a.Address
 }
 
