@@ -485,6 +485,8 @@ decides.
   - `group_dismiss` lists the conversations of a dismissed group suggestion.
   - Replaying the ops in order gives the merged groups; a later op wins over an earlier one for the
     same pair of conversations.
+- A local group name belongs to the anchor conversation, like the group's pin. If the anchor
+  changes when conversations are linked or unlinked, the preference stays with its original room.
 - **Complete member lists only.** A group is suggested only when both groups' member lists are
   complete. A list is complete when the group's network hands `most` the full member list and
   that list has arrived (at least two other members are known). Per network:

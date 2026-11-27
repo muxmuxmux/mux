@@ -48,6 +48,10 @@ own.
 - Its **group profile**, opened by tapping the header, lists the member conversations per network,
   each labelled "Linked by you", and the group's members (tapping one opens their contact profile).
   It offers **Edit** (see [Edit screen](#edit-screen)) and **Pin** or **Unpin**.
+- On the profile of a single group or a linked group, **Rename group** beside its name sets the
+  name shown in most. The Inbox, group timeline and profile use the chosen name. **Use network
+  name** restores the current automatic title. Other members see the original network names, which
+  also stay visible on the linked group's original conversation rows.
 - A single WhatsApp group's profile counts the joined participants in its saved network roster,
   including **You**, and omits the bridge's support account. Distinct WhatsApp recipients remain
   separate in this list even when both lead to the same linked contact profile. A joined
