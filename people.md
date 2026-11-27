@@ -497,12 +497,15 @@ decides.
     lists; Discord channels, IRC channels and XMPP rooms list who is present rather than who is a
     member; LINE does not say. Their groups are never suggested, and the user merges them by hand
     with **Edit**.
-- **Group suggestions** compare the members of group chats on different networks, resolved to
-  persons through person grouping and leaving out the user's own identities:
-  - the same set of at least 2 other members ("Same members");
-  - one member different, with at least 2 shared ("All but one member in common");
-  - the same title, ignoring case, accents and punctuation, with at least half of the smaller
-    group's members shared ("Same name, most members in common").
+- **Verified group suggestions** compare exact joined rosters of visible, distinct rooms in the
+  active profile. Rooms can use the same network. At least two other canonical people must
+  match, after excluding the local owner and collapsing only verified provider aliases.
+  An already-linked group qualifies only when every source room's roster is complete and equal.
+  The review rechecks every chosen pair and its source rooms before linking.
+- **Possible group suggestions** retain the cross-network comparison of saved contact membership.
+  The reasons describe their evidence: the same saved members, all but one in common, or the
+  same title with most saved members shared. A verified suggestion takes precedence for its
+  pair. Possible suggestions appear separately from verified ones.
 - Group suggestions appear among the same suggestion cards as person suggestions, clustered into
   one card per set of groups that look alike (see [Suggestions](#suggestions-1)), with the reasons.
   **Merge** merges the ticked groups; **Dismiss** hides the rest of the card for good.

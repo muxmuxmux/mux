@@ -219,6 +219,12 @@ It also offers the actions the hub, person view and merge screens need:
   with the chosen opaque recipient keys. Core verifies the exact sender, scope, identity and
   seat before creating the group. Eligible `existing_groups` can report exact joined addresses.
   `chat.start` uses its explicitly selected account when one is supplied.
+- `groups.suggestions` scopes group proposals by `profile_id` and returns pair IDs, the two
+  canonical rooms, their evidence and a count for verified equal rosters. The reviewed
+  `groups.merge_suggestions` action takes the chosen anchors and their displayed suggestion IDs,
+  with optional dismissed edges to the unselected groups. It resolves the current profile and
+  checks the reviewed provider rooms before applying any link or dismissal. Same-network rooms
+  can qualify. `groups.dismiss` keeps a pair of native rooms apart across future suggestions.
 - `group.get` includes an exact joined roster for a single WhatsApp room when saved membership
   is available. The roster counts actual joined participants, including the authenticated owner,
   and can give a contact profile for each resolved participant. The existing members list
