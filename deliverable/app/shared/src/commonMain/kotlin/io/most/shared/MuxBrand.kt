@@ -29,7 +29,7 @@ internal val MuxLogo = ImageVector.Builder(
 ).addPath(
     addPathNodes("M228 0H796Q1024 0 1024 228V796Q1024 1024 796 1024H228Q0 1024 0 796V228Q0 0 228 0Z"),
     fill = SolidColor(Color(0xFF17645A)),
-).addGroup(scaleX = 0.76939203f, scaleY = 0.76939203f, translationX = 145.00000f, translationY = 308.49581f)
+).addGroup(scaleX = 0.67011564f, scaleY = 0.67011564f, translationX = 145.78180f, translationY = 334.75441f)
     .addPath(markPath, fill = SolidColor(Color.White))
     .clearGroup()
     .build()

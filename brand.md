@@ -7,3 +7,7 @@ Use the [mark](deliverable/brand/mux-mark.svg) for app icons and compact spaces.
 Use the [wordmark](deliverable/brand/mux-wordmark.svg) where there is room for the
 full name. Both use the same rounded **m** with a short connector on its left.
 The primary mark color is deep teal, `#17645A`.
+
+In square app tiles, center the body of the **m**. Its short connector extends
+to the left. The complete mark spans 54 dp in the Android adaptive icon's 108 dp
+viewport and approximately 62% of a regular square tile.
