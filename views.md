@@ -2457,25 +2457,22 @@ for confirmation and may leave SQLite file lengths unchanged.
 
 #### Portable backups
 
-**Export encrypted backup** in Storage prepares an app-private, consistent snapshot and writes an
-encrypted document to a location the user chooses in Android's document picker. **Restore encrypted
-backup** opens a document through the same picker. The app generates a recovery code that unlocks
-the backup on another phone. Keep the code separately. A provider receives encrypted bytes.
+**Export Google Photos backup** in Storage writes an encrypted document to a location the user
+chooses in Android's document picker. Save the generated recovery code somewhere separate. The
+app closes and reopens the document to verify it before reporting success.
 
-A versioned manifest identifies the data covered, the schema versions, file lengths and integrity
-digests. The snapshot includes supported local history and user settings, durable app-owned
-attachments and crops, and the completed Google Photos import index and metadata. Original Takeout
-archives read through the picker or streamed from Google, and originals in the shared gallery,
-remain with their original provider. Device photo IDs, document grants, pending import and send
-queues, authentication, bridge sessions, secret stores and cache files do not transfer.
-After restoring, most can re-scan the new phone's gallery. The user signs in to networks again,
-and most links existing local history only where it can establish that the account matches.
+**Restore Google Photos backup** is available from the first-launch screen before opening the
+app's local store. The document contains the Google Photos index, completed import metadata,
+linked people and saved face crops, and selected preferences. Its authenticated manifest shows
+this scope, file count and size after offline verification. Chat history, mail, other attachments,
+sessions, credentials and queues require fresh setup or remain on the old phone. Original
+archives and shared gallery files remain with their original provider. Grant photo access on the
+new phone to match its local photos to the restored index.
 
-Restore checks the format, authenticated stream, manifest, available space, allowed file names,
-and database integrity in private staging. Before replacing anything, it shows which data will
-be restored and asks for explicit confirmation. Replacement happens while writers are stopped.
-Keep the previous store available for rollback until the restored store has been opened and checked.
-Failure or cancellation before replacement keeps the current store active.
+The app verifies the entire encrypted document, manifest, disk space and database before asking
+for confirmation. An older supported database is migrated offline. After confirmation it
+activates the staged store before starting Core. Restore is unavailable when the destination
+already has a store. Cancelling before confirmation leaves the destination untouched.
 
 After manual backup and restore are supported, the user can optionally schedule encrypted backups
 to a supported folder picked through Android's document picker. This requires a persisted write
