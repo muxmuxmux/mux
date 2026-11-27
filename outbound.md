@@ -225,10 +225,12 @@ Send later schedules one message in one conversation for a time the user picks.
   and is a **Later** button beside Send in the channel view.
 - **Send later** in the hub's channel rail shows scheduled outgoing messages inline, scoped to
   the active profile. The hub overflow’s **Scheduled** shortcut and Settings → Messaging →
-  **Send later** both select that list. Each pending message shows its conversation, time and text, and can be edited (text and
-  time), sent now or cancelled. Sent, failed and cancelled messages stay listed for a week. A
-  failed message shows its error and offers **Send now** to retry. The conversation title opens
-  the exact conversation.
+  **Send later** both select that list. Rows use the Inbox conversation layout with the scheduled
+  message preview and its status. Tapping a pending, sending or failed row opens its exact
+  conversation and the scheduled message panel. The panel offers edit, reschedule, send now and
+  cancel while pending, and **Retry** after failure. A sent row opens the exact sent message
+  in its conversation, using the stored item ID. Cancelled rows open their conversation.
+  Sent, failed and cancelled messages stay listed for a week.
 - Scheduled email is sent with plain SMTP at the due time, because Gmail's native schedule-send is
   not available over IMAP and SMTP.
 

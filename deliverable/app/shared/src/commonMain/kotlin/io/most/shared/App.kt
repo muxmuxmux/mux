@@ -17,7 +17,12 @@ sealed interface Screen {
     @Serializable
     data object Hub : Screen
     @Serializable
-    data class Channel(val conversationId: Long, val title: String, val blastReply: BlastReply? = null) : Screen
+    data class Channel(
+        val conversationId: Long,
+        val title: String,
+        val blastReply: BlastReply? = null,
+        val scheduledId: Long? = null,
+    ) : Screen
     @Serializable
     data object Accounts : Screen
     @Serializable
@@ -207,6 +212,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 Screen.Hub -> HubScreen(api,
                     onOpenThread = { t, networks, accounts -> push(threadScreen(t, networks, accounts)) },
                     onOpenConversation = { push(Screen.Channel(it.id, it.title)) },
+                    onOpenScheduled = { conversation, id -> push(Screen.Channel(conversation.id, conversation.title, scheduledId = id)) },
                     onOpenPerson = { openPerson(it) },
                     onOpenContactChat = { id, networks, accounts -> push(Screen.Person(id, networks, accounts)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
@@ -298,7 +304,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
                     onOpenPerson = { openPerson(it) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })
-                is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() }, blastReply = s.blastReply,
+                is Screen.Channel -> ChannelScreen(api, s.conversationId, s.title, onBack = { pop() }, blastReply = s.blastReply, scheduledId = s.scheduledId,
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenGroup = { push(Screen.GroupProfile(it)) },
                     onOpenThreadProfile = { id, title -> push(Screen.ThreadProfile(id, title)) },

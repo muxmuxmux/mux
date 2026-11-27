@@ -177,3 +177,54 @@ func TestScheduledListFollowsActiveProfile(t *testing.T) {
 	check(store.GlobalProfile, homeRow.ID)
 	check(store.EverythingProfile, workRow.ID, homeRow.ID)
 }
+
+func TestScheduledEntryFindsExactRevisedTimelineItem(t *testing.T) {
+	core, _ := newBareCore(t)
+	ctx := core.ctx
+	account := "messenger:fixture"
+	if err := core.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "chat", Network: "messenger"}); err != nil {
+		t.Fatal(err)
+	}
+	convID, _, err := core.Store.EnsureConversation(ctx, "!fixture:most.local", account, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(it *store.Item) {
+		t.Helper()
+		it.AccountID, it.ConversationID, it.Kind, it.FromMe = account, convID, "message", true
+		if _, err := core.Store.InsertItem(ctx, it, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sent := &store.Item{NativeID: "$sent", TS: 1000, Summary: "first version"}
+	add(sent)
+	add(&store.Item{NativeID: "$other", TS: 1000, Summary: "first version"})
+	add(&store.Item{NativeID: "$edit", TS: 2000, Summary: "revised version",
+		RelatesTo: sent.NativeID, RelationType: "edit", SendStatus: "sent"})
+
+	row, err := core.scheduleAdd(convID, sent.Summary, "", "", core.now().Add(time.Hour).UnixMilli())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Store.FinishScheduled(ctx, row.ID, "sent_late", "", &sent.ID); err != nil {
+		t.Fatal(err)
+	}
+	var entry scheduledEntry
+	got := call(t, core, "scheduled.entry", map[string]any{"id": row.ID, "conversation_id": convID})
+	if err := json.Unmarshal(got, &entry); err != nil {
+		t.Fatal(err)
+	}
+	if entry.Item == nil || entry.Item.ID != sent.ID || entry.Item.TS != sent.TS {
+		t.Fatalf("scheduled anchor = %+v", entry.Item)
+	}
+	page, err := core.Store.ChannelTimeline(ctx, convID, store.TimelineQuery{
+		AfterTS: entry.Item.TS, AfterID: entry.Item.ID, Limit: 1,
+	})
+	if err != nil || len(page) != 1 || page[0].ID != sent.ID || page[0].Summary != "revised version" {
+		t.Fatalf("revised timeline page = %+v, %v", page, err)
+	}
+	wrong := call(t, core, "scheduled.entry", map[string]any{"id": row.ID, "conversation_id": convID + 1})
+	if string(wrong) != "null" {
+		t.Fatalf("cross-conversation result = %s", wrong)
+	}
+}

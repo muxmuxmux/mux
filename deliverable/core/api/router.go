@@ -424,6 +424,16 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		return c.scopedScheduledList(p.ProfileID, p.ConversationIDs...)
 
+	case "scheduled.entry":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+			ID             int64 `json:"id"`
+		}](params)
+		if err != nil {
+			return nil, err
+		}
+		return c.scheduledEntry(ctx, p.ConversationID, p.ID)
+
 	case "scheduled.update":
 		p, err := parse[struct {
 			ID    int64  `json:"id"`
