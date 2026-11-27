@@ -187,15 +187,6 @@ suspend fun Api.gphotosAvatars(personId: Long): List<GPhotosLocalPhoto> =
 /** Whether the platform can read Google Photos exports. */
 enum class GPhotosAccess { Unavailable, Available }
 
-enum class MediaScope { Unavailable, Selected, Full }
-
-data class PhotoLibraryAccess(
-    val images: MediaScope = MediaScope.Unavailable,
-    val videos: MediaScope = MediaScope.Unavailable,
-) {
-    val any: Boolean get() = images != MediaScope.Unavailable || videos != MediaScope.Unavailable
-}
-
 /** The platform's side of Google Photos. Android sets it at start; elsewhere it stays unavailable. */
 object GPhotosHook {
     val access = MutableStateFlow(GPhotosAccess.Unavailable)
@@ -206,13 +197,13 @@ object GPhotosHook {
     /** Whether most may read the phone's photos (Match photos on this phone). */
     val mediaAccess = MutableStateFlow(false)
     val libraryAccess = MutableStateFlow(PhotoLibraryAccess())
-    var requestVideoAccess: (() -> Unit)? = null
+    var requestMediaAccess: (() -> Unit)? = null
 
     /** Whether most may post notifications (the Setup wizard's third permission). */
     val notificationsAccess = MutableStateFlow(true)
 
-    /** The Setup wizard's permissions, asked one after another: photos, their locations, notifications; then [done]. */
-    var requestSetupPermissions: ((done: () -> Unit) -> Unit)? = null
+    /** The Setup wizard’s optional photo location and notification permissions, then [done]. */
+    var requestOptionalSetupPermissions: ((done: () -> Unit) -> Unit)? = null
 
     /** Whether most may read where the phone's photos were taken (ACCESS_MEDIA_LOCATION). */
     val locationAccess = MutableStateFlow(true)
@@ -396,6 +387,13 @@ fun GooglePhotosPage(api: Api) {
         }
     }
 
+    if (GPhotosHook.requestMediaAccess != null) {
+        SettingsHeader("Phone media access")
+        SettingsRow(mediaAccessAction(library),
+            "Photos · ${library.images.label()}    Videos · ${library.videos.label()}",
+            onClick = { GPhotosHook.requestMediaAccess?.invoke() })
+    }
+
     // Status: the index, the last import, the next export, and an import in progress.
     SettingsHeader("Status")
     SettingsRow("${groupThousands(s.stats.photos.toLong())} photos · ${groupThousands(s.stats.people.toLong())} people · " +
@@ -456,13 +454,6 @@ fun GooglePhotosPage(api: Api) {
         s.session != null -> SettingsRow(sessionLine(s.session), s.session.account.ifBlank { "Your Google account" },
             onClick = { act { api.gphotosSignOut() } }, value = "Sign out")
         else -> SettingsRow("Signed out", "New exports wait until you sign in again", onClick = { settingUp = true }, value = "Set up")
-    }
-
-    if (media && library.videos != MediaScope.Full && GPhotosHook.requestVideoAccess != null) {
-        SettingsRow("Allow full video access",
-            if (library.videos == MediaScope.Selected) "Most can see selected videos"
-            else "Most needs video access to find saved originals",
-            onClick = { GPhotosHook.requestVideoAccess?.invoke() })
     }
 
     // Name people (google-photos.md "People without a name"): Takeout carries only named people.

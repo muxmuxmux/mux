@@ -72,19 +72,20 @@ object GooglePhotos {
 
     private const val SELECTED_MEDIA = "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
 
-    /** Requests selected access explicitly on Android versions that offer it. */
-    fun mediaPermissions(): Array<String> = when {
-        Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO,
-            SELECTED_MEDIA, Manifest.permission.ACCESS_MEDIA_LOCATION)
-        Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO,
-            Manifest.permission.ACCESS_MEDIA_LOCATION)
-        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.ACCESS_MEDIA_LOCATION)
+    /** Requests only the media types without full access, with Android's selected-media option. */
+    fun missingMediaPermissions(c: Context): List<String> {
+        val access = libraryAccess(c)
+        if (Build.VERSION.SDK_INT < 33) {
+            return if (access.any) emptyList() else listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        return buildList {
+            if (access.images != MediaScope.Full) add(Manifest.permission.READ_MEDIA_IMAGES)
+            if (access.videos != MediaScope.Full) add(Manifest.permission.READ_MEDIA_VIDEO)
+        }
     }
 
-    fun videoPermissions(): Array<String> = if (Build.VERSION.SDK_INT >= 34)
-        arrayOf(Manifest.permission.READ_MEDIA_VIDEO, SELECTED_MEDIA)
-    else if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
-    else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    fun mediaPermissionRequest(missing: List<String>): Array<String> =
+        (if (Build.VERSION.SDK_INT >= 34) missing + SELECTED_MEDIA else missing).toTypedArray()
 
     private fun libraryAccess(c: Context): PhotoLibraryAccess {
         fun granted(permission: String) = ContextCompat.checkSelfPermission(c, permission) == PackageManager.PERMISSION_GRANTED

@@ -113,12 +113,14 @@ export.
 
 Then **Continue**.
 
-**Permissions.** Three, each explained in one line, asked one after another with one **Allow**:
-photos and videos (all, or the user's choice of them: matching exported photos to the phone's, for
-people's pictures and the Map), photo locations (`ACCESS_MEDIA_LOCATION`: where the phone's own
-photos were taken) and notifications (the download's progress). Any of them may be refused; the
-screen then says what that limits ("Without it, people get no pictures from your photos…"), and
-**Continue** goes on. A permission already granted shows a tick and is not asked again.
+**Permissions.** The first setup shows **Photos** and **Videos** separately, with the current
+scope for each. **Allow photos and videos**, **Allow photo access**, or **Allow video access**
+opens Android's permission prompt for the media that still needs full access. On Android 14+,
+the user can grant access to selected items. Setup can continue with limited access or without any
+grant. Google Photos settings shows both scopes and lets the user change phone media access later.
+Photo locations and download notifications are optional and have a separate permission action.
+Audio in a video is played through access to that video. The importer does not request access to
+the phone's separate audio library.
 
 **Continue** creates the account `gphotos:takeout` and opens the Takeout browser on Google's
 account chooser, continuing to Takeout's start page (`https://takeout.google.com/?pli=1`). Its panel
@@ -725,8 +727,8 @@ them and crop avatars from them.
 - **Opt-in.** **Match photos on this phone** asks for image and video access (Android 13+;
   shared storage on older Android). Android 14+ can grant access to selected media. Most
   distinguishes full image and video access from selected access and only scans visible items.
-  Settings offers **Allow full video access** when full video access is missing and matching
-  already has some media access. Expanding access requires a user tap.
+  Settings shows photo and video access separately, including selected access, and offers
+  the relevant permission action. Expanding access requires a user tap.
 - **Scan coverage.** Images and videos are scanned independently. A successful full collection
   scan refreshes its saved matches and removes missing items from the phone index. A selected
   scan can add visible items and new matches while preserving existing ones. An unavailable or
