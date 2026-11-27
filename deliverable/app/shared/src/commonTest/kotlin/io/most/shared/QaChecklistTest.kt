@@ -87,6 +87,17 @@ class QaChecklistTest {
         )
     }
 
+    @Test
+    fun moreIndicatorTracksPendingChecksThroughLastDismissal() {
+        val manifest = """{"buildId":"one","items":[${item("one", "inbox")},${item("two", "calendar")}]}"""
+        val checklist = QaChecklist(manifest, null) {}
+        assertEquals("2 QA checks pending", qaPendingLabel(checklist.pending.size))
+        checklist.dismiss("one")
+        assertEquals("1 QA check pending", qaPendingLabel(checklist.pending.size))
+        checklist.dismiss("two")
+        assertEquals(null, qaPendingLabel(checklist.pending.size))
+    }
+
     private fun item(id: String, target: String) =
         """{"id":"$id","description":"Check a change.","destination":"$target"}"""
 }

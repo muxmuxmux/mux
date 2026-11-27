@@ -122,6 +122,7 @@ fun HubScreen(
     onQa: (() -> Unit)? = null,
     pendingQa: Int = 0,
 ) {
+    val qaLabel = onQa?.let { qaPendingLabel(pendingQa) }
     // Until the core's first answer, the hub shows the last list it showed (views.md "Opening the app").
     // Read without observing: the snapshot only seeds the hub, and is rewritten on every refresh.
     val snapshot = remember { Snapshot.withoutReadObservation { HubSnapshot.entry } }
@@ -471,17 +472,15 @@ fun HubScreen(
             IconButton(onClick = { openSearch() }) {
                 Icon(Glyphs.Search, contentDescription = "Search calendar events")
             }
-            if (onQa != null) {
+            if (onQa != null && qaLabel != null) {
                 var overflow by remember { mutableStateOf(false) }
                 Box {
-                    IconButton(onClick = { overflow = true }) {
-                        Icon(Glyphs.More, contentDescription = "More")
-                    }
+                    HubMoreButton(qaLabel, onClick = { overflow = true })
                     DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                        DropdownMenuItem(text = { Text("QA checklist") }, onClick = {
+                        QaOverflowItem(pendingQa) {
                             overflow = false
                             leaveSearchFor(onQa)
-                        })
+                        }
                     }
                 }
             }
@@ -493,13 +492,6 @@ fun HubScreen(
                 if (c != null) RailTitle(c) else Wordmark()
             }
         }, actions = {
-            if (onQa != null && pendingQa > 0 && channel == null) {
-                IconButton(onClick = { leaveSearchFor(onQa) }) {
-                    androidx.compose.material3.BadgedBox(badge = { androidx.compose.material3.Badge() }) {
-                        Icon(Glyphs.Check, contentDescription = "QA checklist, $pendingQa pending")
-                    }
-                }
-            }
             IncognitoBadge(api)
             if (onConnect != null) IconButton(onClick = onConnect) {
                 Icon(Glyphs.PersonAdd, contentDescription = "Connect", modifier = Modifier.size(22.dp))
@@ -509,18 +501,12 @@ fun HubScreen(
             }
             var overflow by remember { mutableStateOf(false) }
             Box {
-                IconButton(onClick = { overflow = true }) {
-                    Box {
-                        Icon(Glyphs.More, contentDescription = "More", modifier = Modifier.size(22.dp))
-                        // Red for failing accounts wins over the merge suggestions' accent dot (views.md "Top bar").
-                        val dot = when (overflowDot(failingCount, suggestionCount)) {
-                            OverflowDot.Failing -> MaterialTheme.colorScheme.error
-                            OverflowDot.Suggestions -> MaterialTheme.colorScheme.primary
-                            OverflowDot.None -> null
-                        }
-                        if (dot != null) Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(dot))
-                    }
+                val dot = when (overflowDot(failingCount, suggestionCount)) {
+                    OverflowDot.Failing -> MaterialTheme.colorScheme.error
+                    OverflowDot.Suggestions -> MaterialTheme.colorScheme.primary
+                    OverflowDot.None -> null
                 }
+                HubMoreButton(qaLabel, statusDot = dot, onClick = { overflow = true })
                 // Only quick, frequent actions; everything else is in Settings (views.md "Top bar").
                 var scheduledCount by remember { mutableStateOf(0) }
                 LaunchedEffect(overflow) {
@@ -528,9 +514,11 @@ fun HubScreen(
                         catch (e: Exception) { e.rethrowCancellation(); 0 }
                 }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                    if (onQa != null) {
-                        DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Check), text = { Text("QA checklist") },
-                            onClick = { overflow = false; leaveSearchFor(onQa) })
+                    if (onQa != null && qaLabel != null) {
+                        QaOverflowItem(pendingQa) {
+                            overflow = false
+                            leaveSearchFor(onQa)
+                        }
                     }
                     for (entry in hubMenuItems(scheduledCount, suggestionCount)) when (entry) {
                         HubMenuItem.Search -> DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Search), text = { Text("Search") }, onClick = { overflow = false; openSearch() })
@@ -1039,4 +1027,34 @@ private fun CountBadge(b: MenuBadge) {
     Box(Modifier.clip(CircleShape).background(bg).padding(horizontal = 6.dp, vertical = 1.dp), contentAlignment = Alignment.Center) {
         Text("${b.count}", color = fg, style = MaterialTheme.typography.labelSmall)
     }
+}
+
+@Composable
+private fun HubMoreButton(qaLabel: String?, statusDot: Color? = null, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Box {
+            Icon(
+                Glyphs.More,
+                contentDescription = qaLabel?.let { "More, $it" } ?: "More",
+                modifier = Modifier.size(22.dp),
+            )
+            if (statusDot != null) {
+                Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(statusDot))
+            }
+            if (qaLabel != null) {
+                Box(Modifier.align(Alignment.BottomEnd).size(6.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.tertiary))
+            }
+        }
+    }
+}
+
+@Composable
+private fun QaOverflowItem(pending: Int, onClick: () -> Unit) {
+    DropdownMenuItem(
+        leadingIcon = menuIcon(Glyphs.Check),
+        text = { Text("QA checklist") },
+        trailingIcon = { Text("$pending pending", color = MaterialTheme.colorScheme.tertiary) },
+        onClick = onClick,
+    )
 }
