@@ -47,20 +47,36 @@ internal data class CalendarAudienceSelection(
 internal data class CalendarAudienceChoice(
     val selection: CalendarAudienceSelection = CalendarAudienceSelection(),
     val excluded: Map<String, Long> = emptyMap(),
-    val overrides: Map<String, String> = emptyMap(),
+    val manualPeople: Map<String, CalendarManualGuest> = emptyMap(),
 ) {
     fun selecting(next: CalendarAudienceSelection): CalendarAudienceChoice {
         val readded = next.personIds - selection.personIds
-        return copy(selection = next, excluded = excluded.filterValues { it !in readded })
+        return copy(selection = next, excluded = excluded.filterValues { it !in readded },
+            manualPeople = manualPeople.filterKeys { address -> next.manualEmails.any { it.equals(address, ignoreCase = true) } })
     }
 
     fun excluding(row: CalendarAudienceRow): CalendarAudienceChoice = copy(
         selection = selection.copy(personIds = selection.personIds - row.personId,
             manualEmails = selection.manualEmails.filterNot { it.equals(row.address, ignoreCase = true) }),
         excluded = if (row.key.isBlank()) excluded else excluded + (row.key to row.personId),
-        overrides = overrides - row.key,
+        manualPeople = manualPeople - row.address.lowercase(),
+    )
+
+    fun usingManualEmail(row: CalendarAudienceRow, address: String): CalendarAudienceChoice {
+        val next = excluding(row)
+        return next.copy(selection = next.selection.copy(
+            manualEmails = (next.selection.manualEmails + address).distinctBy(String::lowercase),
+        ), manualPeople = next.manualPeople + (address.lowercase() to CalendarManualGuest(row.name, row.avatar)))
+    }
+
+    fun removingEmail(address: String): CalendarAudienceChoice = copy(
+        selection = selection.copy(manualEmails = selection.manualEmails.filterNot { it.equals(address, ignoreCase = true) }),
+        manualPeople = manualPeople - address.lowercase(),
     )
 }
+
+@Serializable
+internal data class CalendarManualGuest(val name: String, val avatar: String = "")
 
 @Serializable
 internal data class CalendarAudienceRoute(
@@ -133,10 +149,10 @@ internal suspend fun Api.reviewCalendarAudience(
     put("calendar_id", request.calendar.id)
     put("person_ids", longs(request.choice.selection.personIds.sorted()))
     put("group_ids", longs(request.choice.selection.groupIds.sorted()))
-    val manual = (request.existing.map { it.email } + request.choice.selection.manualEmails).distinctBy(String::lowercase)
+    val manual = if (request.canInvite) (request.existing.map { it.email } + request.choice.selection.manualEmails)
+        .distinctBy(String::lowercase) else emptyList()
     put("manual_emails", JsonArray(manual.map(::JsonPrimitive)))
     put("excluded_keys", JsonArray(request.choice.excluded.keys.map(::JsonPrimitive)))
-    put("email_overrides", buildJsonObject { for ((key, address) in request.choice.overrides) put(key, address) })
     put("can_invite", request.canInvite)
     put("edit", request.edit)
     if (resolveOnly) put("resolve_only", true)

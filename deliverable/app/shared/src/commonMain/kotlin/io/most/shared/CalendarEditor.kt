@@ -267,7 +267,7 @@ internal fun CalendarEditor(
     var location by rememberSaveable { mutableStateOf(edit?.location.orEmpty()) }
     var description by rememberSaveable { mutableStateOf(edit?.description.orEmpty()) }
     var allDay by rememberSaveable { mutableStateOf(edit?.allDay ?: false) }
-    val defaultStart = if (date == today) minOf(22, zoneParts(nowMillis(), zone).hour + 1) * 60 else 9 * 60
+    val defaultStart = rememberSaveable { if (date == today) minOf(22, zoneParts(nowMillis(), zone).hour + 1) * 60 else 9 * 60 }
     val startParts = edit?.let { zoneParts(it.start, it.startZone) }
     val endParts = edit?.let { zoneParts(it.end, it.endZone) }
     val initialDayStart = startParts?.epochDay ?: date
@@ -326,6 +326,7 @@ internal fun CalendarEditor(
     val display = explicitReview ?: resolved?.takeIf { it.request == request && it.time == lookupTime }
     val visibleAudience = display?.result
     val validAudience = request == null || (visibleAudience != null && visibleAudience.rows.none { it.unresolved } &&
+        (canInvite || choice.selection.manualEmails.isEmpty()) &&
         (visibleAudience.attendeeEmails.isEmpty() || canInvite) && (!visibleAudience.hasChat || canSendNotices))
     val dirty = summary != edit?.title.orEmpty() || location != edit?.location.orEmpty() ||
         description != edit?.description.orEmpty() || allDay != (edit?.allDay ?: false) ||
@@ -407,7 +408,9 @@ internal fun CalendarEditor(
                 }
                 val direct = checked?.hasChat == true
                 val native = if (checked == null) draft else draft.copy(
-                    guests = checked.guests(guests),
+                    guests = checked.guests(draft.guests + request?.choice?.selection?.manualEmails.orEmpty().map { address ->
+                        CalendarGuest(address, request?.choice?.manualPeople?.get(address.lowercase())?.name.orEmpty())
+                    }),
                     notice = if (direct && profileId != null) CalendarNoticeSaveRequest(profileId, checked.snapshotId, checked.attendeeEmails) else null,
                     requireInvitationSupport = checked.attendeeEmails.isNotEmpty(),
                 )
@@ -460,8 +463,9 @@ internal fun CalendarEditor(
             Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (calendarError != null) CalendarFormError(calendarError)
-                OutlinedTextField(summary, { summary = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (edit == null) CalendarWritableOption(calendarId, writable, onChange = { calendarId = it })
+                OutlinedTextField(summary, { summary = it }, label = { Text("Title") }, singleLine = true, enabled = !saving,
+                    modifier = Modifier.fillMaxWidth())
+                if (edit == null) CalendarWritableOption(calendarId, writable, enabled = !saving, onChange = { calendarId = it })
                 else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         CalendarColorDot(edit.calendar)
@@ -480,17 +484,19 @@ internal fun CalendarEditor(
                 } else {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("All day", modifier = Modifier.weight(1f))
-                        Switch(allDay, { allDay = it })
+                        Switch(allDay, { allDay = it }, enabled = !saving)
                     }
                     CalendarEditorWhen("Starts", dayStart, timeStart, allDay,
-                        onDate = { input = CalendarInput.StartDate }, onTime = { input = CalendarInput.StartTime })
+                        onDate = { if (!saving) input = CalendarInput.StartDate }, onTime = { if (!saving) input = CalendarInput.StartTime })
                     CalendarEditorWhen("Ends", dayEnd, timeEnd, allDay,
-                        onDate = { input = CalendarInput.EndDate }, onTime = { input = CalendarInput.EndTime })
+                        onDate = { if (!saving) input = CalendarInput.EndDate }, onTime = { if (!saving) input = CalendarInput.EndTime })
                     if (!allDay && (startZone != zone || endZone != zone)) CalendarDetailLine("Time zone",
                         if (startZone == endZone) startZone else "$startZone → $endZone")
                 }
-                OutlinedTextField(location, { location = it }, label = { Text("Location") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(description, { description = it }, label = { Text("Description") }, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(location, { location = it }, label = { Text("Location") }, singleLine = true, enabled = !saving,
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(description, { description = it }, label = { Text("Description") }, maxLines = 4, enabled = !saving,
+                    modifier = Modifier.fillMaxWidth())
                 for (alert in alerts) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(calendarReminderLabel(alert), modifier = Modifier.weight(1f))
                     TextButton(onClick = { alerts = alerts - alert }, enabled = !saving) { Text("Remove") }
@@ -501,15 +507,19 @@ internal fun CalendarEditor(
                 Text("People", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val resolvedRows = visibleAudience?.rows.orEmpty()
                 val known = resolvedRows.mapNotNullTo(mutableSetOf()) { it.email?.lowercase() }
-                val nativeGuests = CalendarAudienceResult(attendeeEmails = visibleAudience?.attendeeEmails.orEmpty()).guests(guests)
-                val manualRows = (if (visibleAudience == null) guests else nativeGuests).filterNot { it.email.lowercase() in known }
-                for (guest in manualRows) {
-                    CalendarAudienceLine(api, CalendarAudienceRow("existing/${guest.email}", name = guest.name, address = guest.email),
+                val manualRows = (guests.map { it.email } + choice.selection.manualEmails).distinctBy(String::lowercase)
+                    .filterNot { it.lowercase() in known }
+                for (address in manualRows) {
+                    val manual = choice.manualPeople[address.lowercase()]
+                    val name = guests.firstOrNull { it.email.equals(address, ignoreCase = true) }?.name
+                        ?: manual?.name.orEmpty()
+                    val supported = canInvite || choice.selection.manualEmails.none { it.equals(address, ignoreCase = true) }
+                    CalendarAudienceLine(api, CalendarAudienceRow("existing/$address", name = name.ifBlank { address },
+                        avatar = manual?.avatar.orEmpty(), address = if (supported) address else "",
+                        reason = if (supported) "" else "This calendar cannot invite by email."),
                         onRemove = if (!saving && (edit == null || guestAccess?.allowed == true)) ({
-                            guests = guests.filterNot { it.email.equals(guest.email, ignoreCase = true) }
-                            choice = choice.copy(selection = choice.selection.copy(
-                                manualEmails = choice.selection.manualEmails.filterNot { it.equals(guest.email, ignoreCase = true) },
-                            ))
+                            guests = guests.filterNot { it.email.equals(address, ignoreCase = true) }
+                            choice = choice.removingEmail(address)
                             reviewedInline = null
                         }) else null, onEmail = null)
                 }
@@ -549,7 +559,7 @@ internal fun CalendarEditor(
     )
     visibleAudience?.rows?.firstOrNull { it.key == editingAddress }?.let { row ->
         CalendarAudienceEmail(row, organizer, onAddress = { address ->
-            choice = choice.copy(overrides = choice.overrides + (row.key to address))
+            choice = choice.usingManualEmail(row, address)
             reviewedInline = null
             message = ""
             editingAddress = null
@@ -640,12 +650,12 @@ private fun CalendarOption(
 }
 
 @Composable
-private fun CalendarWritableOption(selection: String, calendars: List<WorkspaceCalendar>, onChange: (String) -> Unit) {
+private fun CalendarWritableOption(selection: String, calendars: List<WorkspaceCalendar>, enabled: Boolean, onChange: (String) -> Unit) {
     val groups = remember(calendars) { calendarAccountGroups(calendars) }
     val selected = calendars.firstOrNull { it.id == selection }
     val account = groups.firstOrNull { group -> group.calendars.any { it.id == selection } }
     CalendarOptionMenu(
-        "Calendar", selected?.label?.ifBlank { "Calendar" } ?: "Choose", calendars.isNotEmpty(),
+        "Calendar", selected?.label?.ifBlank { "Calendar" } ?: "Choose", enabled && calendars.isNotEmpty(),
         onChange, selected, account?.label,
     ) { select ->
         for ((name, choices) in groups) {

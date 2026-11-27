@@ -37,6 +37,16 @@ class CalendarAudienceTest {
     }
 
     @Test
+    fun aManualAddressReplacesTheUnresolvedOrChatRowWithoutReusingItsRoute() {
+        val original = CalendarAudienceChoice(CalendarAudienceSelection(setOf(2), setOf(22)))
+        val next = original.usingManualEmail(chat, "bob.new@example.com")
+        assertEquals(setOf(22L), next.selection.groupIds)
+        assertEquals(listOf("bob.new@example.com"), next.selection.manualEmails)
+        assertEquals(mapOf("chat" to 2L), next.excluded)
+        assertEquals(CalendarManualGuest("Bob"), next.manualPeople["bob.new@example.com"])
+    }
+
+    @Test
     fun onlyExactPositivelySavedAudienceCanConfirm() = runTest {
         var confirms = 0
         suspend fun attempt(saved: CalendarSaveResult, verified: Boolean) =
