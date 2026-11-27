@@ -2,7 +2,9 @@ package portablebackup
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -83,7 +85,7 @@ func selectUnified(ctx context.Context, source, dest string, selection UnifiedSe
 		return manifest{}, err
 	}
 	defer tx.Rollback()
-	for _, t := range unifiedTables {
+	for _, t := range unifiedSchemaTables(original.Schema) {
 		if !includes(selection.Categories, t.category) {
 			continue
 		}
@@ -107,7 +109,7 @@ func selectUnified(ctx context.Context, source, dest string, selection UnifiedSe
 		return manifest{}, err
 	}
 	refs := map[string]bool{}
-	for _, column := range unifiedBlobColumns {
+	for _, column := range unifiedSchemaBlobColumns(unifiedVersion) {
 		values, err := unifiedBlobRefs(ctx, db, column)
 		if err != nil {
 			return manifest{}, err
@@ -147,7 +149,9 @@ func selectUnified(ctx context.Context, source, dest string, selection UnifiedSe
 			files = append(files, file)
 		}
 	}
-	return assembleUnified(ctx, dest, files, *original.Unified)
+	summary := *original.Unified
+	summary.Version = unifiedVersion
+	return assembleUnified(ctx, dest, files, summary)
 }
 
 type materialization struct{ name, sql string }
@@ -213,113 +217,129 @@ var graphMaterialization = []materialization{
   SELECT id,timestamp,kind,args FROM recovery.graph_edits WHERE kind IN ('hide_person','show_person') AND json_valid(args)`},
 }
 
-func materializeRows(ctx context.Context, db *sql.DB, recovery string, statements []materialization) (int64, error) {
+func materializeRows(ctx context.Context, db *sql.DB, recovery string, statements []materialization) error {
 	if err := attachUnified(ctx, db, "recovery", filepath.Join(recovery, unifiedDB), true); err != nil {
-		return 0, err
+		return err
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer tx.Rollback()
-	var count int64
 	for _, statement := range statements {
-		result, err := tx.ExecContext(ctx, statement.sql)
-		if err != nil {
-			return 0, fmt.Errorf("restore %s: %w", statement.name, err)
+		if _, err := tx.ExecContext(ctx, statement.sql); err != nil {
+			return fmt.Errorf("restore %s: %w", statement.name, err)
 		}
-		n, err := result.RowsAffected()
-		if err != nil {
-			return 0, err
-		}
-		count += n
 	}
 	if err = checkSQLite(ctx, tx); err != nil {
-		return 0, err
+		return err
 	}
-	return count, tx.Commit()
+	return tx.Commit()
 }
 
-func materializeStore(ctx context.Context, stage, recovery string, m manifest) (int64, error) {
+func materializeStore(ctx context.Context, stage, recovery string, m manifest) error {
 	file := filepath.Join(stage, "most.db")
 	if err := migratePreparedDB(ctx, file); err != nil {
-		return 0, err
+		return err
 	}
 	options := url.Values{"_foreign_keys": {"on"}, "_journal_mode": {"delete"}}
 	db, err := sql.Open("sqlite3", sqliteURI(file, options))
 	if err != nil {
-		return 0, err
+		return err
 	}
 	db.SetMaxOpenConns(1)
 	defer db.Close()
-	materialized, err := materializeRows(ctx, db, recovery, mainMaterialization)
-	if err != nil {
-		return 0, err
+	if err = materializeRows(ctx, db, recovery, mainMaterialization); err != nil {
+		return err
 	}
 	// This account is a local index over already-ingested photos. It has no
 	// provider session and no import work.
 	for _, row := range m.Unified.Coverage {
-		if row.Category == "photos" && row.Network == "gphotos" {
+		if row.Category == "photos" && row.Network == "gphotos" && row.Rows > row.CarriedRows {
 			if err := store.New(db).UpsertAccount(ctx, &store.Account{ID: "gphotos:takeout", Kind: "photos", Network: "gphotos", LoginID: "takeout"}); err != nil {
-				return 0, err
+				return err
 			}
 			break
 		}
 	}
 	if err = db.Close(); err != nil {
-		return 0, err
+		return err
 	}
 	for _, row := range m.Unified.Coverage {
-		if row.Category != "graph" {
+		if row.Category != "graph" || row.Rows == row.CarriedRows {
 			continue
 		}
 		g, err := graph.New(stage, nil)
 		if err != nil {
-			return 0, err
+			return err
 		}
 		g.Close()
 		graphDB, err := sql.Open("sqlite3", sqliteURI(filepath.Join(stage, "graph.db"), options))
 		if err != nil {
-			return 0, err
+			return err
 		}
 		graphDB.SetMaxOpenConns(1)
-		n, err := materializeRows(ctx, graphDB, recovery, graphMaterialization)
+		err = materializeRows(ctx, graphDB, recovery, graphMaterialization)
 		closeErr := graphDB.Close()
 		if err != nil {
-			return 0, err
+			return err
 		}
 		if closeErr != nil {
-			return 0, closeErr
+			return closeErr
 		}
-		materialized += n
 		break
 	}
 	for _, file := range m.Files {
 		switch {
 		case file.Name == "settings.json":
 			if _, err = snapshotSettings(filepath.Join(recovery, file.Name), filepath.Join(stage, file.Name)); err != nil {
-				return 0, err
+				return err
 			}
-			materialized++
+			settings, err := os.Open(filepath.Join(stage, file.Name))
+			if err != nil {
+				return err
+			}
+			syncErr := settings.Sync()
+			closeErr := settings.Close()
+			if syncErr != nil {
+				return syncErr
+			}
+			if closeErr != nil {
+				return closeErr
+			}
 		case strings.HasPrefix(file.Name, "blobs/"):
 			dest := filepath.Join(stage, file.Name)
 			if err = os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
-				return 0, err
+				return err
 			}
 			if err = os.Link(filepath.Join(recovery, file.Name), dest); err != nil {
-				return 0, err
+				return err
 			}
 		}
 	}
-	return materialized, nil
+	return nil
 }
 
-func PrepareUnified(ctx context.Context, src io.Reader, parent, scratch, code string, selection UnifiedSelection) (UnifiedRestore, error) {
-	source, original, err := verifyUnified(ctx, src, scratch, code)
+type UnifiedInputReceipt struct {
+	Digest    string
+	Bytes     int64
+	Encrypted bool
+}
+
+func PrepareUnified(ctx context.Context, src io.Reader, parent, scratch, code string, selection UnifiedSelection, expected UnifiedInputReceipt) (UnifiedRestore, error) {
+	if expected.Bytes <= 0 || expected.Bytes > maxUnifiedStream || !isDigest(expected.Digest) {
+		return UnifiedRestore{}, errInvalid
+	}
+	digest := sha256.New()
+	bounded := &io.LimitedReader{R: src, N: expected.Bytes + 1}
+	source, original, err := verifyUnified(ctx, io.TeeReader(bounded, digest), scratch, code)
 	if err != nil {
 		return UnifiedRestore{}, err
 	}
 	defer os.RemoveAll(source)
+	if bounded.N != 1 || hex.EncodeToString(digest.Sum(nil)) != expected.Digest || original.Unified.Encrypted != expected.Encrypted {
+		return UnifiedRestore{}, errInvalid
+	}
 	stage, err := os.MkdirTemp(parent, unifiedTokenPrefix)
 	if err != nil {
 		return UnifiedRestore{}, err
@@ -341,10 +361,10 @@ func PrepareUnified(ctx context.Context, src io.Reader, parent, scratch, code st
 	if err = validateUnified(ctx, recovery, selected); err != nil {
 		return UnifiedRestore{}, err
 	}
-	if err = writeUnifiedManifest(recovery, selected); err != nil {
+	if err = materializeStore(ctx, stage, recovery, selected); err != nil {
 		return UnifiedRestore{}, err
 	}
-	count, err := materializeStore(ctx, stage, recovery, selected)
+	dormant, err := foldCarried(ctx, recovery, stage, unifiedArchiveID(original), selected)
 	if err != nil {
 		return UnifiedRestore{}, err
 	}
@@ -381,7 +401,7 @@ func PrepareUnified(ctx context.Context, src io.Reader, parent, scratch, code st
 	complete = true
 	return UnifiedRestore{
 		Manifest: *selected.Unified, Token: token, SelectedRows: total,
-		MaterializedRows: count, RecoveryOnlyRows: total - count,
+		MaterializedRows: total - dormant, RecoveryOnlyRows: dormant,
 	}, nil
 }
 

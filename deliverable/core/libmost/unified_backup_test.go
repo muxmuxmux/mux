@@ -70,7 +70,7 @@ func TestUnifiedBackupDescriptorReceiptAndStartupGate(t *testing.T) {
 	}
 
 	target := t.TempDir()
-	result, err = read(backupRequest{Method: "unified.prepare", Parent: target, Code: receipt.RecoveryCode})
+	result, err = read(backupRequest{Method: "unified.prepare", Parent: target, Code: receipt.RecoveryCode, Digest: verified.Digest, Bytes: verified.Bytes, Encrypted: &verified.Manifest.Encrypted})
 	if err != nil {
 		t.Fatal(err)
 	}

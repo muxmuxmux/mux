@@ -14,10 +14,12 @@ The core library exports these functions:
 - Unified Storage uses `unified.write`, `unified.verify` and `unified.prepare` through
   `most_backup_call`. The write request takes the private `parent`, document `fd`, an explicit
   `encrypted` boolean and optional `code`. Verify and prepare take `parent`, `fd` and optional
-  `code`. Prepare also takes `selection` with optional `categories` and `networks` lists.
+  `code`. Prepare requires the preceding verify receipt's `bytes`, `digest`, and manifest
+  `encrypted` value to bind the selection to the previewed document. It also takes `selection` with optional `categories` and `networks` lists.
   Omitted lists select all, while an empty list selects no values of that dimension. Local
   rows are governed by category only. The result includes `manifest` with `version`,
-  `createdAt`, `encrypted`, and `coverage` entries with `category`, `network` and `rows`.
+  `createdAt`, `encrypted`, and `coverage` entries with `category`, `network`, `rows`, and
+  optional `carriedRows`. The carried count is included in `rows`.
   Write returns `recoveryCode` for encrypted exports. Both write and verify return `bytes`
   and `digest`, which the host compares after reopening the document. Prepare returns a token
   and the `selectedRows`, `materializedRows`, and `recoveryOnlyRows` totals.

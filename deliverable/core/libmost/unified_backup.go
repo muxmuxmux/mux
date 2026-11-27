@@ -78,7 +78,11 @@ func runUnifiedBackup(req backupRequest) (any, error) {
 		summary, err := portablebackup.VerifyUnified(ctx, io.TeeReader(file, io.MultiWriter(digest, size)), scratch, req.Code)
 		return unifiedReceipt{Manifest: summary, Bytes: size.bytes, Digest: hex.EncodeToString(digest.Sum(nil))}, err
 	case "unified.prepare":
-		return portablebackup.PrepareUnified(ctx, file, req.Parent, scratch, req.Code, req.Selection)
+		if req.Encrypted == nil {
+			return nil, os.ErrInvalid
+		}
+		expected := portablebackup.UnifiedInputReceipt{Digest: req.Digest, Bytes: req.Bytes, Encrypted: *req.Encrypted}
+		return portablebackup.PrepareUnified(ctx, file, req.Parent, scratch, req.Code, req.Selection, expected)
 	}
 	return nil, os.ErrInvalid
 }
