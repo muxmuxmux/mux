@@ -78,3 +78,86 @@ func TestEmailThreadShowsSenderPicture(t *testing.T) {
 		}
 	}
 }
+
+func TestEmailAvatarMembersUseVisibleParticipantsInExactConversation(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	if err := s.UpsertAccount(ctx, &Account{ID: "gmail:work", Kind: "email", Network: "gmail", RemoteName: "owner@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertAccount(ctx, &Account{ID: "gmail:other", Kind: "email", Network: "gmail"}); err != nil {
+		t.Fatal(err)
+	}
+	ident := func(name, address string) int64 {
+		t.Helper()
+		id, _, err := s.EnsureIdentity(ctx, "gmail", address, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetIdentityName(ctx, id, name); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	alice := ident("Alice", "alice@example.com")
+	bob := ident("Bob", "bob@example.com")
+	carol := ident("Carol", "carol@example.com")
+	bobAlias := ident("Bob", "bob.alias@example.com")
+	owner := ident("Owner", "owner@example.com")
+	blind := ident("Blind", "blind@example.com")
+	removed := ident("Removed", "removed@example.com")
+	unrelated := ident("Unrelated", "unrelated@example.com")
+	res, err := s.DB.Exec(`INSERT INTO most_person (display_name, avatar) VALUES ('Bob', 'mxc://most.local/other-profile-photo')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobPerson, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.DB.Exec(`INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto'), (?, ?, 'auto')`,
+		bobPerson, bob, bobPerson, bobAlias); err != nil {
+		t.Fatal(err)
+	}
+	conv, _, err := s.EnsureConversation(ctx, "mail-group@example.com", "gmail:work", "email_thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SetConversationTitle(ctx, conv, "Zebra subject"); err != nil {
+		t.Fatal(err)
+	}
+	item := func(account, native string, ts int64, sender int64, redacted bool) int64 {
+		t.Helper()
+		it := &Item{AccountID: account, ConversationID: conv, Kind: "email", NativeID: native, TS: ts,
+			SenderIdentityID: &sender, Redacted: redacted}
+		if _, err := s.InsertItem(ctx, it, false); err != nil {
+			t.Fatal(err)
+		}
+		return it.ID
+	}
+	mail := item("gmail:work", "visible", 10, alice, false)
+	for id, role := range map[int64]string{owner: "to", bob: "to", bobAlias: "cc", carol: "cc", blind: "bcc"} {
+		if err := s.AddItemIdentity(ctx, mail, id, role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	item("gmail:work", "deleted", 11, removed, true)
+	item("gmail:other", "wrong-account", 12, unrelated, false)
+
+	for _, profileID := range []string{EverythingProfile, GlobalProfile} {
+		threads, err := s.ListThreads(ctx, HubFilter{ProfileID: profileID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(threads) != 1 || threads[0].Title != "Zebra subject" || len(threads[0].AvatarMembers) != 3 {
+			t.Fatal("expected the email subject and three other visible participants")
+		}
+		members := threads[0].AvatarMembers
+		if members[0].Name != "Alice" || members[1].Name != "Bob" || members[2].Name != "Carol" || members[1].PersonID != bobPerson {
+			t.Fatal("expected exact From/To/Cc, with Bob's aliases represented once")
+		}
+		if (members[1].Avatar != "") != (profileID == EverythingProfile) {
+			t.Fatal("scope did not control use of canonical account-crossing avatar")
+		}
+	}
+}

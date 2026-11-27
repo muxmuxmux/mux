@@ -240,7 +240,8 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 
 	case "conversation.get":
 		p, err := parse[struct {
-			ConversationID int64 `json:"conversation_id"`
+			ConversationID int64  `json:"conversation_id"`
+			ProfileID      string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, err
@@ -251,6 +252,22 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 		}
 		if conv.Kind == store.KindStoryFeed {
 			return nil, nil
+		}
+		if conv.Kind == "email_thread" {
+			if p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
+				membership, err := c.reads.LoadMembership(ctx)
+				if err != nil {
+					return nil, err
+				}
+				if !membership.In(conv, p.ProfileID) {
+					return conv, nil
+				}
+			}
+			members, err := c.reads.EmailAvatarMembers(ctx, []int64{conv.ID}, p.ProfileID)
+			if err != nil {
+				return nil, err
+			}
+			conv.AvatarMembers = members[conv.ID]
 		}
 		// The same picture as the chat's hub row: a chosen photo wins (data-model.md "Chosen photo").
 		conv.Avatar = c.Store.ChatPicture(ctx, conv)

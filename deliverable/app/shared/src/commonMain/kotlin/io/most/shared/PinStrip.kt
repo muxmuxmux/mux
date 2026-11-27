@@ -230,7 +230,7 @@ private fun PinItem(
         ) {
             Box {
                 val networks = badgeNetworks(t)
-                GroupPicture(t.title.ifBlank { pinName(t) }, t.avatar, t.avatarMembers, api, size = PinAvatar, networks = networks)
+                ThreadPicture(t, t.title.ifBlank { pinName(t) }, api, size = PinAvatar, networks = networks)
                 if (t.unreadCount > 0) {
                     Box(Modifier.align(Alignment.TopEnd).offset(x = PinUnreadOffset, y = (-2).dp)
                         .onSizeChanged { onBadgeWidth(it.width) }.clip(CircleShape)

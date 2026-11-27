@@ -393,6 +393,21 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	if err = s.applyGroupAvatarMembers(ctx, out); err != nil {
 		return nil, err
 	}
+	var emailIDs []int64
+	for _, thread := range out {
+		if thread.PersonID == nil && thread.ConversationKind == "email_thread" {
+			emailIDs = append(emailIDs, thread.ConversationID)
+		}
+	}
+	emailMembers, err := s.EmailAvatarMembers(ctx, emailIDs, f.ProfileID)
+	if err != nil {
+		return nil, err
+	}
+	for _, thread := range out {
+		if members := emailMembers[thread.ConversationID]; len(members) > 0 {
+			thread.AvatarMembers = members
+		}
+	}
 	return out, nil
 }
 
