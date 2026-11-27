@@ -2,10 +2,22 @@ package io.most.app
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BackupRetentionTest {
     private val copies = (1..5).map { VerifiedBackup("synthetic-$it", "digest-$it", 10) }
+
+    @Test
+    fun estimatesRetainedSpaceFromTheChosenCount() {
+        assertEquals(2, DefaultBackupRetention)
+        assertEquals(200L, estimatedBackupRetentionBytes(DefaultBackupRetention, 100))
+        assertEquals(700L, estimatedBackupRetentionBytes(7, 100))
+        assertNull(estimatedBackupRetentionBytes(2, null))
+        assertNull(estimatedBackupRetentionBytes(2, 0))
+        assertNull(estimatedBackupRetentionBytes(2, Long.MAX_VALUE))
+        assertNull(estimatedBackupRetentionBytes(0, 100))
+    }
 
     @Test
     fun keepsTheNewestConfiguredCountInWriteOrder() = runBlocking {

@@ -2,6 +2,7 @@ package io.most.app
 
 import android.content.Context
 import android.net.Uri
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,7 +50,7 @@ internal object BackupSchedulePanel {
     var recovery by mutableStateOf("")
         private set
     var confirmedCode by mutableStateOf(false)
-    var keep by mutableStateOf("3")
+    var keep by mutableStateOf(DefaultBackupRetention.toString())
     var notice by mutableStateOf("")
     var askDisable by mutableStateOf(false)
 
@@ -92,6 +93,7 @@ internal object BackupSchedulePanel {
         if (busy) return
         visible = false
         state = null
+        keep = DefaultBackupRetention.toString()
         tree = null
         grantFlags = 0
         recovery = ""
@@ -111,7 +113,7 @@ internal object BackupSchedulePanel {
     fun refresh(context: Context) = run {
         ScheduledBackup.reconcileJob(context)
         state = withContext(Dispatchers.IO) { ScheduledBackup.get(context) }
-        keep = (state?.keep ?: 3).toString()
+        keep = (state?.keep ?: DefaultBackupRetention).toString()
         if (state == null && recovery.isEmpty()) {
             recovery = withContext(Dispatchers.IO) { PortableBackup.call(context, "code").jsonPrimitive.content }
         }
@@ -137,6 +139,7 @@ internal object BackupSchedulePanel {
     fun disable(context: Context) = run {
         ScheduledBackup.disable(context)
         state = null
+        keep = DefaultBackupRetention.toString()
         recovery = ""
         confirmedCode = false
         tree = null
@@ -239,6 +242,17 @@ internal fun BackupScheduleDialog(context: Context, onChooseFolder: () -> Unit) 
                 OutlinedTextField(panel.keep, { if (it.length <= 2 && it.all { ch -> ch in '0'..'9' }) panel.keep = it },
                     singleLine = true, label = { Text("Recent verified backups to keep · 1–10") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), enabled = !panel.busy)
+                if (keep != null) {
+                    val latestBytes = state?.copies?.lastOrNull()?.bytes
+                    val retainedBytes = estimatedBackupRetentionBytes(keep, latestBytes)
+                    if (latestBytes != null && retainedBytes != null) {
+                        val perCopy = Formatter.formatFileSize(context, latestBytes)
+                        val total = Formatter.formatFileSize(context, retainedBytes)
+                        Text("Estimated space for $keep copies: $total ($perCopy per copy based on the last verified backup). Sizes vary. The next backup needs extra space before cleanup.")
+                    } else {
+                        Text("A space estimate will appear after the first verified backup.")
+                    }
+                }
                 if (panel.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (panel.notice.isNotEmpty()) Text(panel.notice)
             }

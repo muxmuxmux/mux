@@ -2493,7 +2493,10 @@ already has a store. Cancelling before confirmation leaves the destination untou
 
 **Scheduled Google Photos backups** in Storage uses the same limited backup format. The user
 picks a folder, saves a recovery code separately, chooses to keep 1–10 recent verified backups,
-and explicitly turns on the daily job. Android decides when the job can run. The recovery code
+and explicitly turns on the daily job. New schedules default to two copies. Existing schedules
+keep their saved count. Storage estimates retained space from the selected count and the last
+verified backup size when available. Actual sizes vary, and writing the next backup can require
+extra space before older copies are removed. Android decides when the job can run. The recovery code
 is wrapped by Android Keystore on the current phone. Turning the schedule off keeps the documents
 already written. Changing folders starts a new schedule and leaves the previous folder's files.
 
