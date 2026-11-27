@@ -19,6 +19,8 @@ type Suggestion struct {
 	Reason string `json:"reason"`
 	// Score ranks suggestions, highest first (people.md "Tiers and directory identities").
 	Score int `json:"score"`
+	// pictureEvidence is secondary evidence on a name or handle edge.
+	pictureEvidence bool
 	// refsA and refsB are the identities of the two persons, for the dismiss op.
 	refsA, refsB []Ref
 }
@@ -175,7 +177,7 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 		sort.Ints(nonDir[w])
 	}
 
-	seen := map[[2]int]bool{}
+	evaluated := map[[2]int]*Suggestion{}
 	var out []*Suggestion
 	add := func(pair [2]int, reason string, score int) {
 		first, second := cands[pair[0]].plan, cands[pair[1]].plan
@@ -187,6 +189,7 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 			s.refsB = append(s.refsB, snap.idents[i].Ref)
 		}
 		s.ID = suggestionID(s.refsA, s.refsB)
+		evaluated[pair] = s
 		out = append(out, s)
 	}
 	for ai, a := range cands {
@@ -220,7 +223,7 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 					continue
 				}
 				pk := [2]int{min(ai, bi), max(ai, bi)}
-				if seen[pk] {
+				if _, seen := evaluated[pk]; seen {
 					continue
 				}
 				b := cands[bi]
@@ -241,7 +244,7 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 				if strict && disjoint(a.fullNames, b.fullNames) {
 					continue
 				}
-				seen[pk] = true
+				evaluated[pk] = nil
 				if g.keptApart(a.plan.members, b.plan.members) || g.wasDismissed(a.plan.members, b.plan.members) {
 					continue
 				}
@@ -275,10 +278,10 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 				for _, bi := range byHandle[key] {
 					b := cands[bi]
 					pk := [2]int{min(ai, bi), max(ai, bi)}
-					if bi == ai || seen[pk] || !b.known || !disjoint(a.keys, b.keys) {
+					if _, seen := evaluated[pk]; bi == ai || seen || !b.known || !disjoint(a.keys, b.keys) {
 						continue
 					}
-					seen[pk] = true
+					evaluated[pk] = nil
 					if g.keptApart(a.plan.members, b.plan.members) || g.wasDismissed(a.plan.members, b.plan.members) {
 						continue
 					}
@@ -302,7 +305,7 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 						continue
 					}
 					if hash := avatarBlobHash(ident.Avatar); hash != "" {
-						owners = append(owners, avatarOwner{hash: hash, person: c.plan.id})
+						owners = append(owners, avatarOwner{hash: hash, person: c.plan.id, network: ident.Ref.Network})
 						byPerson[c.plan.id] = ci
 					}
 				}
@@ -320,9 +323,13 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 			}
 			pk := [2]int{min(ai, bi), max(ai, bi)}
 			a, b := cands[ai], cands[bi]
-			if !seen[pk] && disjoint(a.networks, b.networks) && disjoint(a.keys, b.keys) &&
-				!g.keptApart(a.plan.members, b.plan.members) && !g.wasDismissed(a.plan.members, b.plan.members) {
-				add(pk, "Similar profile pictures", -1)
+			if !disjoint(a.keys, b.keys) || g.keptApart(a.plan.members, b.plan.members) || g.wasDismissed(a.plan.members, b.plan.members) {
+				continue
+			}
+			if proposal := evaluated[pk]; proposal != nil {
+				proposal.pictureEvidence = true
+			} else {
+				add(pk, similarPictureReason, -1)
 			}
 		}
 	}
@@ -335,6 +342,8 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 	})
 	return out
 }
+
+const similarPictureReason = "Similar profile pictures"
 
 // maxSuggestionsPerPerson is how many open suggestions one person shows at most.
 const maxSuggestionsPerPerson = 3
@@ -476,7 +485,8 @@ func sameSuggestions(a, b []*Suggestion) bool {
 		return false
 	}
 	for i := range a {
-		if a[i].ID != b[i].ID || a[i].PersonIDs != b[i].PersonIDs || a[i].Reason != b[i].Reason {
+		if a[i].ID != b[i].ID || a[i].PersonIDs != b[i].PersonIDs || a[i].Reason != b[i].Reason ||
+			a[i].pictureEvidence != b[i].pictureEvidence {
 			return false
 		}
 	}

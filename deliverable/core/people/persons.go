@@ -592,7 +592,11 @@ func (e *Engine) SuggestionViews(ctx context.Context, excluded ...map[int64]bool
 		if a == nil || b == nil {
 			continue
 		}
-		out = append(out, &SuggestionView{ID: s.ID, Reason: s.Reason, Persons: []*PersonSummary{a, b}})
+		reason := s.Reason
+		if s.pictureEvidence {
+			reason += " · " + similarPictureReason
+		}
+		out = append(out, &SuggestionView{ID: s.ID, Reason: reason, Persons: []*PersonSummary{a, b}})
 	}
 	score := map[string]int{}
 	for _, s := range sugg {

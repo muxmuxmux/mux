@@ -56,7 +56,7 @@ func clusterSuggestions(sugg []*Suggestion) []*Cluster {
 		r := find(s.PersonIDs[0])
 		c := byRoot[r]
 		if c == nil {
-			c = &Cluster{degree: map[int64]int{}}
+			c = &Cluster{Score: s.Score, degree: map[int64]int{}}
 			byRoot[r] = c
 		}
 		c.Pairs = append(c.Pairs, s)
@@ -78,11 +78,16 @@ func clusterSuggestions(sugg []*Suggestion) []*Cluster {
 		pairs := append([]*Suggestion(nil), c.Pairs...)
 		sort.SliceStable(pairs, func(i, j int) bool { return pairs[i].Score > pairs[j].Score })
 		seen := map[string]bool{}
+		pictures := false
 		for _, s := range pairs {
-			if s.Reason != "" && !seen[s.Reason] {
+			pictures = pictures || s.pictureEvidence || s.Reason == similarPictureReason
+			if s.Reason != "" && s.Reason != similarPictureReason && !seen[s.Reason] {
 				seen[s.Reason] = true
 				c.Reasons = append(c.Reasons, s.Reason)
 			}
+		}
+		if pictures {
+			c.Reasons = append(c.Reasons, similarPictureReason)
 		}
 		out = append(out, c)
 	}

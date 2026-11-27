@@ -40,6 +40,9 @@ func (c *Core) live() *directory.Live {
 		c.dir.live = &directory.Live{
 			Store: c.Store,
 			Fold:  people.Fold,
+			HasLocalAvatar: func(uri string) bool {
+				return c.blobs != nil && c.blobs.HasLocalAvatar(uri)
+			},
 			Emit: func(r directory.Result) {
 				c.scoreLive(&r)
 				c.publish(map[string]any{"type": "search.results", "result": r})
