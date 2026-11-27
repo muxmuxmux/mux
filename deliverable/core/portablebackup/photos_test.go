@@ -104,6 +104,33 @@ func TestPhotoSnapshotReadsWALAndDropsDeviceLocalState(t *testing.T) {
 	if err != nil || !bytes.Equal(crop, blob) {
 		t.Fatalf("crop missing or invalid: %v", err)
 	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	code, err := recoveryCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document bytes.Buffer
+	if err = writeArchive(t.Context(), &document, root, m, code); err != nil {
+		t.Fatal(err)
+	}
+	parent := t.TempDir()
+	restored, manifest, err := stageArchive(t.Context(), &document, parent, code, m.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := preparePhotoRestore(t.Context(), parent, restored, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked, err := hasGeneration(restored, prepared.id)
+	if err != nil || !marked {
+		t.Fatalf("restore stage was not prepared: %v", err)
+	}
+
 }
 
 func TestPhotoValidationRejectsExtraTablesAndQueueRows(t *testing.T) {
