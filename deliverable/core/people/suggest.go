@@ -69,12 +69,13 @@ func nameWordsAll(name string) []string {
 
 // suggest finds pairs of persons on different networks, with no shared key, whose names are similar:
 // every word of one name appears in the other. Self, split-apart and dismissed pairs are skipped.
-func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, excluded map[int64]bool) []*Suggestion {
+func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, excluded map[int64]bool, strict bool) []*Suggestion {
 	type cand struct {
-		plan     *personPlan
-		networks map[string]bool
-		names    [][]string
-		keys     map[string]bool
+		plan      *personPlan
+		networks  map[string]bool
+		names     [][]string
+		fullNames map[string]bool
+		keys      map[string]bool
 		// cardNames are the names (joined words) that come from contact cards.
 		cardNames map[string]bool
 		// hasChat is true when the person has a chat or email identity that is not directory-only.
@@ -102,6 +103,14 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 		addName := func(name string, card bool) {
 			if looksLikePhone(name) {
 				return
+			}
+			if strict {
+				if full := fullName(name); full != "" {
+					if c.fullNames == nil {
+						c.fullNames = map[string]bool{}
+					}
+					c.fullNames[full] = true
+				}
 			}
 			words := nameWords(name)
 			key := strings.Join(words, " ")
@@ -215,6 +224,9 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 				}
 				// A one-word name against a directory person must match exactly one directory person.
 				if len(words) == 1 && (a.directory || b.directory) && len(index[words[0]])-len(nonDir[words[0]]) > 1 {
+					continue
+				}
+				if strict && disjoint(a.fullNames, b.fullNames) {
 					continue
 				}
 				seen[pk] = true

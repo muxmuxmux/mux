@@ -325,6 +325,46 @@ func TestGroupMergeSuggestionsPossibleBindsExactReviewedRoomSet(t *testing.T) {
 	if review == nil || review.ExactRoster || review.Reason != "Same saved contacts" {
 		t.Fatalf("legacy possible pair lost or mistaken for exact: %+v", pairs)
 	}
+	alice, _ := f.seat(t, "matrix", "@alice:example.com", 0)
+	bob, _ := f.seat(t, "matrix", "@bob:example.com", 0)
+	x, _ := f.room(t, "matrix:@owner:example.com", "verified-x", "", event.MembershipJoin, alice, bob)
+	y, _ := f.room(t, "matrix:@owner:example.com", "verified-y", "", event.MembershipJoin, alice, bob)
+	verifiedPair := [2]int64{x, y}
+
+	set := func(includePossible bool) {
+		t.Helper()
+		want := store.SuggestionSettings{PeopleMode: store.PeopleSuggestionsStandard, IncludePossibleGroups: includePossible}
+		var got store.SuggestionSettings
+		if err := json.Unmarshal(call(t, f.c, "people.set_suggestion_settings", want), &got); err != nil || got != want {
+			t.Fatalf("settings save mismatch: %+v, %v", got, err)
+		}
+		if err := json.Unmarshal(call(t, f.c, "people.suggestion_settings", nil), &got); err != nil || got != want {
+			t.Fatalf("settings read mismatch: %+v, %v", got, err)
+		}
+	}
+	set(false)
+	if got := f.pairs(t, f.profile); len(got) != 1 || got[verifiedPair] == nil || !got[verifiedPair].ExactRoster {
+		t.Fatalf("Possible toggle removed verified matches or retained a possible one: %+v", got)
+	}
+	if msg := callErr(f.c, "groups.accept", map[string]string{"profile_id": f.profile, "suggestion_id": review.ID}); !strings.Contains(msg, "review") {
+		t.Fatalf("a disabled possible suggestion was accepted: %q", msg)
+	}
+	set(true)
+	if _, err := f.c.Store.DB.ExecContext(f.c.ctx, `DELETE FROM most_conversation_identity
+		WHERE conversation_id = ? AND identity_id = ?`, b, memberIDs["messenger"][0]); err != nil {
+		t.Fatal(err)
+	}
+	var refreshed map[string]bool
+	if err := json.Unmarshal(call(t, f.c, "people.recalculate_suggestions", map[string]string{"profile_id": f.profile}), &refreshed); err != nil || !refreshed["ok"] {
+		t.Fatalf("force recalculate did not complete: %v, %v", refreshed, err)
+	}
+	if got := f.pairs(t, f.profile); got[[2]int64{a, b}] != nil || got[verifiedPair] == nil {
+		t.Fatalf("refresh did not use current saved group membership: %+v", got)
+	}
+	if err := f.c.Store.AddConversationIdentity(f.c.ctx, b, memberIDs["messenger"][0]); err != nil {
+		t.Fatal(err)
+	}
+
 	call(t, f.c, "groups.merge", map[string]any{"conversation_ids": []int64{a, c}})
 	pairs = f.pairs(t, f.profile)
 	afterLink := pairs[[2]int64{a, b}]

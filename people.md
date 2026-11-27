@@ -424,6 +424,14 @@ persons and whose edges are the open pair suggestions, so "Tesla" (contact card)
 and "Tesla" (Messages) form one card even when two of them were never paired directly. Merging is
 always manual: a card only proposes.
 
+**Force recalculate** rebuilds suggestions from saved identities, committed people and native
+group membership. It preserves manual decisions and makes no provider request. The device-wide
+settings govern suggestions only. **Standard** compares folded name words, including shorter
+names, ranks stronger name and contact evidence first, and can match a saved GitHub social
+handle. **Stricter** keeps eligible pairs with the same full name of at least two words after
+normalization, or an exact GitHub social-handle match. **Include possible group matches** is on
+by default. Turning it off leaves verified joined-roster suggestions in the active profile.
+
 - **Header.** The card names the cluster by its most likely display name, the name of its anchor,
   with the number of possible matches: "Tesla · 4 possible matches". A compact line under it gives
   the distinct reasons ("Similar names · Name in your contacts"). The anchor is the member of the

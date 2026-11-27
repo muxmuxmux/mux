@@ -22,6 +22,7 @@ import (
 	"github.com/rs/zerolog"
 	"go.mau.fi/util/dbutil"
 	_ "go.mau.fi/util/dbutil/litestream" // registers the sqlite3-fk-wal drivers
+	"golang.org/x/sync/singleflight"
 	"maunium.net/go/mautrix/bridgev2"
 	"maunium.net/go/mautrix/bridgev2/commands"
 	"maunium.net/go/mautrix/bridgev2/database"
@@ -165,10 +166,12 @@ type Core struct {
 	people *people.Engine
 	// peopleReads answers people search over the read pool, so search never waits for a
 	// recomputation or another writer (architecture.md "The UI's reads").
-	peopleReads    *people.Engine
-	peopleDirty    chan struct{}
-	discoveryDirty chan struct{}
-	peopleWG       sync.WaitGroup
+	peopleReads          *people.Engine
+	peopleDirty          chan struct{}
+	discoveryDirty       chan struct{}
+	peopleWG             sync.WaitGroup
+	suggestionRefresh    singleflight.Group
+	suggestionSettingsMu sync.Mutex
 
 	// Native sources (email.md): credentials and the running Gmail accounts.
 	secrets       secrets.Store

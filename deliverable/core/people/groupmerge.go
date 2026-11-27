@@ -126,12 +126,8 @@ func mergedGroups(ops []Op) (sets map[string]string, apart, dismissed map[[2]str
 	return sets, apart, dismissed
 }
 
-// groupThreads writes thread_group_id for merged groups and recomputes group suggestions. It runs
-// after classify, so Marketplace threads and 1:1s are already out (only thread kind 'group' with
-// conversation kind 'group' takes part).
-func (e *Engine) groupThreads(ctx context.Context, snap *snapshot, personOf map[int64]int64, selfPersons map[int64]bool) ([]int64, []*GroupSuggestion, error) {
-	db := e.s.DB
-	rows, err := db.QueryContext(ctx, `
+func (e *Engine) loadGroupConversations(ctx context.Context) ([]*groupConv, map[int64]bool, error) {
+	rows, err := e.s.DB.QueryContext(ctx, `
 		SELECT c.id, c.native_id, COALESCE(a.network, ''), c.title, COALESCE(c.thread_group_id, 0), c.thread_kind, c.kind
 		FROM most_conversation c LEFT JOIN most_account a ON a.id = c.account_id
 		WHERE c.thread_kind = 'group' OR c.thread_group_id IS NOT NULL ORDER BY c.id`)
@@ -154,6 +150,17 @@ func (e *Engine) groupThreads(ctx context.Context, snap *snapshot, personOf map[
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	return all, eligible, nil
+}
+
+// groupThreads writes thread_group_id for merged groups and recomputes group suggestions. It runs
+// after classification, so only native group chats take part.
+func (e *Engine) groupThreads(ctx context.Context, snap *snapshot, personOf map[int64]int64, selfPersons map[int64]bool) ([]int64, []*GroupSuggestion, error) {
+	db := e.s.DB
+	all, eligible, err := e.loadGroupConversations(ctx)
+	if err != nil {
 		return nil, nil, err
 	}
 	sets, apart, dismissed := mergedGroups(snap.ops)
@@ -222,7 +229,14 @@ func (e *Engine) groupThreads(ctx context.Context, snap *snapshot, personOf map[
 		return nil, nil, err
 	}
 
-	// Suggestions: compare the other members, as persons, of eligible groups on different networks.
+	return changed, possibleGroupSuggestions(all, eligible, memberRows, personOf, selfPersons, want, apart, dismissed), nil
+}
+
+// possibleGroupSuggestions compares saved contact membership across networks. Both the
+// classifier and a read-only refresh use the same evidence and exclusions.
+func possibleGroupSuggestions(all []*groupConv, eligible map[int64]bool, memberRows map[int64][]int64,
+	personOf map[int64]int64, selfPersons map[int64]bool, anchors map[int64]int64, apart, dismissed map[[2]string]bool,
+) []*GroupSuggestion {
 	var cands []*groupConv
 	for _, g := range all {
 		if !eligible[g.id] {
@@ -235,20 +249,20 @@ func (e *Engine) groupThreads(ctx context.Context, snap *snapshot, personOf map[
 		}
 		cands = append(cands, g)
 	}
-	setOf := func(g *groupConv) string {
-		if s, ok := sets[g.nativeID]; ok && want[g.id] != 0 {
-			return s
+	anchorOf := func(g *groupConv) int64 {
+		if anchor := anchors[g.id]; anchor != 0 {
+			return anchor
 		}
-		return "c:" + g.nativeID
+		return g.id
 	}
 	var sugg []*GroupSuggestion
-	suggestedSets := map[[2]string]bool{}
+	suggestedSets := map[[2]int64]bool{}
 	for i, a := range cands {
 		for _, b := range cands[i+1:] {
 			if a.network == b.network || !membersComplete(a) || !membersComplete(b) {
 				continue
 			}
-			sa, sb := setOf(a), setOf(b)
+			sa, sb := anchorOf(a), anchorOf(b)
 			if sa == sb {
 				continue
 			}
@@ -260,16 +274,17 @@ func (e *Engine) groupThreads(ctx context.Context, snap *snapshot, personOf map[
 			if reason == "" {
 				continue
 			}
-			if suggestedSets[convPair(sa, sb)] {
+			pair := [2]int64{min(sa, sb), max(sa, sb)}
+			if suggestedSets[pair] {
 				continue
 			}
-			suggestedSets[convPair(sa, sb)] = true
+			suggestedSets[pair] = true
 			h := sha256.Sum256([]byte("group\x00" + k[0] + "\x00" + k[1]))
 			sugg = append(sugg, &GroupSuggestion{ID: "g" + hex.EncodeToString(h[:8]), ConversationIDs: [2]int64{a.id, b.id},
 				Reason: reason, natives: k})
 		}
 	}
-	return changed, sugg, nil
+	return sugg
 }
 
 // fullMemberLists are the networks whose bridges hand most a group's complete member list
