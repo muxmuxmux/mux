@@ -108,18 +108,24 @@ func (c *Core) groupSuggestionSnapshot(profileID string, hidden map[int64]bool) 
 			}
 		}
 	}
-	for _, legacy := range c.people.GroupSuggestions() {
-		reason := legacy.Reason
-		switch reason {
-		case "Same members":
-			reason = "Same saved contacts"
-		case "All but one member in common":
-			reason = "All but one saved contact in common"
-		case "Same name, most members in common":
-			reason = "Same name and most saved contacts in common"
+	settings, err := c.Store.SuggestionSettings(c.ctx)
+	if err != nil {
+		return nil, err
+	}
+	if settings.IncludePossibleGroups {
+		for _, legacy := range c.people.GroupSuggestions() {
+			reason := legacy.Reason
+			switch reason {
+			case "Same members":
+				reason = "Same saved contacts"
+			case "All but one member in common":
+				reason = "All but one saved contact in common"
+			case "Same name, most members in common":
+				reason = "Same name and most saved contacts in common"
+			}
+			add(out.groups[anchorOf[legacy.ConversationIDs[0]]], out.groups[anchorOf[legacy.ConversationIDs[1]]],
+				legacy.ID, reason, false)
 		}
-		add(out.groups[anchorOf[legacy.ConversationIDs[0]]], out.groups[anchorOf[legacy.ConversationIDs[1]]],
-			legacy.ID, reason, false)
 	}
 	slices.SortFunc(out.views, func(a, b *GroupSuggestionView) int {
 		if a.ExactRoster != b.ExactRoster {

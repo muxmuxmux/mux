@@ -766,6 +766,26 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		pref, err := c.reads.DiscoveryPreference(ctx, p.PersonID)
 		return pref, ok, err
 
+	case "people.recalculate_suggestions":
+		p, err := parse[struct {
+			ProfileID string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		if err = c.recalculateSuggestions(p.ProfileID); err != nil {
+			return nil, ok, err
+		}
+		return map[string]bool{"ok": true}, ok, nil
+
+	case "people.suggestion_settings":
+		settings, err := c.Store.SuggestionSettings(ctx)
+		return settings, ok, err
+
+	case "people.set_suggestion_settings":
+		settings, err := c.setSuggestionSettings(params)
+		return settings, ok, err
+
 	case "people.suggestions":
 		res, err := c.people.SuggestionViews(ctx, c.discoveryHidden(ctx))
 		return res, ok, err

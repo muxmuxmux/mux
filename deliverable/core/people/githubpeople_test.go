@@ -76,6 +76,15 @@ func TestGitHubSocialSuggests(t *testing.T) {
 	if !found {
 		t.Fatalf("no social suggestion: %+v", f.e.Suggestions())
 	}
+	if err := f.s.SetSuggestionSettings(f.ctx, store.SuggestionSettings{PeopleMode: store.PeopleSuggestionsStrict, IncludePossibleGroups: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.RefreshSuggestions(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.e.Suggestions(); len(got) != 1 || got[0].Reason != "Same X account on GitHub" {
+		t.Fatalf("Stricter lost exact social evidence: %+v", got)
+	}
 	if socialKey("https://www.linkedin.com/in/Bob-Example/") != "linkedin:bob-example" || socialKey("reddit.com/u/bob") != "reddit:bob" || socialKey("https://example.com/bob") != "" {
 		t.Fatal("social URLs")
 	}
