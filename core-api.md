@@ -229,6 +229,12 @@ It also offers the actions the hub, person view and merge screens need:
   with the chosen opaque recipient keys. Core verifies the exact sender, scope, identity and
   seat before creating the group. Eligible `existing_groups` can report exact joined addresses.
   `chat.start` uses its explicitly selected account when one is supplied.
+- `people.recalculate_suggestions` takes the active `profile_id` and returns `{ok:true}` after
+  refreshing proposals from local saved evidence. Concurrent refreshes share one people pass.
+  The action changes no person links, group links or merge decisions.
+  `people.suggestion_settings` returns the device-wide `people_mode` (`standard` or `strict`)
+  and `include_possible_groups` boolean. `people.set_suggestion_settings` accepts both fields
+  and returns the applied settings after refreshing suggestions.
 - `groups.suggestions` scopes group proposals by `profile_id` and returns pair IDs, the two
   canonical rooms, their evidence and a count for verified equal rosters. The reviewed
   `groups.merge_suggestions` action takes the chosen anchors and their displayed suggestion IDs,
