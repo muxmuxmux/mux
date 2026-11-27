@@ -66,8 +66,10 @@ internal class AndroidStorage private constructor(context: Context) {
     val budget = CacheBudget(
         listOf(tiles, previews, linkImages, closedLogs),
         load = {
-            prefs.getInt("unified.limit", 0).takeIf { it in CacheStepMiB..MaxCacheMiB && it % CacheStepMiB == 0 }
-                ?: initialCacheLimit(listOf("tiles", "linkpreviews", "linkimages").map { prefs.getInt("$it.limit", 0) })
+            initialCacheLimit(
+                prefs.getInt("unified.limit", 0),
+                listOf("tiles", "linkpreviews", "linkimages").map { prefs.getInt("$it.limit", 0) },
+            )
         },
         save = { prefs.edit().putInt("unified.limit", it).commit() },
     )
