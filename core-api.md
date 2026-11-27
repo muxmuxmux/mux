@@ -174,6 +174,15 @@ It also offers the actions the hub, person view and merge screens need:
   It returns the durable dispatch when there are direct notices. Queued notices keep their exact accounts,
   peers and destinations and are rechecked before sending or retrying. Organizer edits can review
   provider attendees. The new-event proof and chat notice operation do not apply to edits.
+- Calendar subscriptions: `calendar.subscription_add` accepts `profile_id`, `url`, an optional
+  `name` and an optional ARGB `color`. `calendar.subscription_update` accepts profile and
+  calendar `id` plus name or color. `calendar.subscription_refresh` and `calendar.subscription_remove`
+  take profile and calendar ID. These return the Calendar workspace with read-only entries
+  marked `source: "subscription"`, a redacted `origin`, `status`, and `refreshed_at` in epoch
+  milliseconds. Status is `ready` or `stale`. A stale subscription keeps its prior occurrences.
+  Mutations and refresh status changes emit `calendar.workspace_changed`.
+  `calendar.subscription_occurrences` takes profile, `calendar_ids`, epoch
+  milliseconds `from` and `to`, and IANA `zone`. It reads saved occurrences only.
 - Calendar direct notices: `calendar.direct_notice_record_save` records the exact saved event
   read back by the trusted device Calendar bridge. `calendar.direct_notice_preview` resolves
   selected people to exact one-to-one destinations and returns the reviewed text and routes.

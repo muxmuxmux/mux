@@ -10,9 +10,13 @@ import (
 
 type workspaceCalendar struct {
 	devicecalendar.Calendar
-	AccountID string `json:"account_id"`
-	Shown     bool   `json:"shown"`
-	Writable  bool   `json:"writable"`
+	AccountID   string `json:"account_id"`
+	Shown       bool   `json:"shown"`
+	Writable    bool   `json:"writable"`
+	Source      string `json:"source,omitempty"`
+	Origin      string `json:"origin,omitempty"`
+	Status      string `json:"status,omitempty"`
+	RefreshedAt int64  `json:"refreshed_at,omitempty"`
 }
 
 type calendarWorkspace struct {
@@ -93,10 +97,30 @@ func (c *Core) calendarWorkspace(profileID string) (*calendarWorkspace, error) {
 			shown = v == "on"
 		}
 		writable := cal.Access >= 500
-		out.Calendars = append(out.Calendars, workspaceCalendar{cal, accountID, shown, writable})
+		out.Calendars = append(out.Calendars, workspaceCalendar{Calendar: cal, AccountID: accountID, Shown: shown, Writable: writable})
 		if shown && writable && (out.DefaultID == "" || cal.ID == profilePrefs["default"]) {
 			out.DefaultID = cal.ID
 		}
+	}
+	subs, err := c.Store.ListAccountsByNetwork(ctx, store.CalendarFeedNetwork)
+	if err != nil {
+		return nil, err
+	}
+	for _, account := range subs {
+		if !all && !accounts[account.ID] {
+			continue
+		}
+		sub, ok, err := c.calendarSubscriptionState(account.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		cal := devicecalendar.Calendar{ID: account.ID, Name: sub.Name, AccountType: store.CalendarFeedNetwork, Color: sub.Color, Visible: true}
+		out.Calendars = append(out.Calendars, workspaceCalendar{Calendar: cal, AccountID: account.ID,
+			Shown: profilePrefs["show/"+cal.ID] != "off", Source: "subscription", Origin: sub.Origin,
+			Status: sub.Status, RefreshedAt: sub.RefreshedAt})
 	}
 	return out, nil
 }

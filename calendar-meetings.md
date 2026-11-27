@@ -119,6 +119,19 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   lists. MOST leaves those tasks intact. Listing them in MOST requires explicit API authorization
   with the Tasks scope.
 
+### Calendars by link
+
+Add a read-only iCalendar subscription under **Calendars** from an HTTPS or webcal link. A
+webcal link uses HTTPS. The full link stays in device secret storage. Calendar shows its origin
+and last refresh status. The active profile controls visibility in Calendar, and the subscription
+supports renaming, color, refresh and removal. While MOST is running, subscriptions refresh about
+hourly. A valid refresh replaces the saved event snapshot, including retractions. A failed refresh
+keeps the last successful snapshot. Subscribed events appear in Calendar, search and the inbox
+through the normal event projection. Recurrences are saved from one year back to two years ahead.
+The source supports IANA time zones, all-day dates, daily through yearly rules, individual
+overrides, and date additions and exclusions. An unsupported time zone or recurrence keeps the
+last good snapshot. Subscription events are read-only, with no invitation or RSVP action.
+
 ### Replying to meeting invitations
 
 An incoming meeting request in an email shows its time, location, organizer and the invited account
