@@ -664,10 +664,12 @@ var errNoReplyGroup = errors.New("no such phrase")
 func (c *Core) handleReplies(method string, params json.RawMessage) (result any, ok bool, err error) {
 	ctx := c.ctx
 	type groupParams struct {
-		GroupID int64  `json:"group_id"`
-		Text    string `json:"text"`
-		All     bool   `json:"all"`
-		ConvID  int64  `json:"conversation_id"`
+		GroupID   int64  `json:"group_id"`
+		Text      string `json:"text"`
+		All       bool   `json:"all"`
+		ConvID    int64  `json:"conversation_id"`
+		PersonID  int64  `json:"person_id"`
+		ProfileID string `json:"profile_id"`
 	}
 	ok = true
 	switch method {
@@ -707,6 +709,10 @@ func (c *Core) handleReplies(method string, params json.RawMessage) (result any,
 		empty := map[string]any{"suggestions": []replies.Suggestion{}, "lang": ""}
 		if !s.Learned {
 			return empty, ok, nil
+		}
+		if p.PersonID != 0 {
+			sugg, lang, err := c.suggestForPerson(ctx, s, p.PersonID, p.ProfileID)
+			return map[string]any{"suggestions": sugg, "lang": lang}, ok, err
 		}
 		if p.ConvID != 0 {
 			sugg, lang, err := c.suggestForConversation(ctx, s, p.ConvID, "chat")

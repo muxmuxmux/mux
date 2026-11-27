@@ -56,6 +56,8 @@ type Options struct {
 	SimilarWeight float64
 	// Blend is how Rank blends in the model's similar messages (zero for naive Bayes alone).
 	Blend Blend
+	// PersonalUses counts recent eligible outgoing replies in the active merged person scope.
+	PersonalUses map[string]int
 }
 
 // MinSimilar is how many similar answered messages make a group supported on their own.
@@ -101,13 +103,32 @@ func (m *Model) Rank(in Incoming, ctx Context, now time.Time, opt Options) []Sug
 	if m.Similar != nil && m.Similar.Len() > 0 && opt.Similar == nil {
 		if vec := m.Similar.Embedder.Embed(in.Text); len(vec) > 0 {
 			groups := map[string]bool{}
-			for _, g := range m.Candidates(now, opt.N) {
+			for _, g := range m.rankCandidates(now, opt) {
 				groups[g.Norm] = true
 			}
 			opt = SimilarOptions(m.Similar, opt.Blend, vec, ctx.Contact, feats, groups, opt)
 		}
 	}
 	return m.RankFeatures(feats, in.Lang, ctx.LastMine, now, opt)
+}
+
+// rankCandidates adds repeated contact phrases to the existing ranked bank candidates by group.
+func (m *Model) rankCandidates(now time.Time, opt Options) []*Group {
+	candidates := m.Candidates(now, opt.N)
+	if len(opt.PersonalUses) == 0 {
+		return candidates
+	}
+	seen := make(map[string]bool, len(candidates))
+	for _, g := range candidates {
+		seen[g.Norm] = true
+	}
+	for _, g := range m.Groups {
+		if opt.PersonalUses[g.Norm] >= 2 && !seen[g.Norm] && m.StateOf(g, now) == StateCandidate {
+			candidates = append(candidates, g)
+			seen[g.Norm] = true
+		}
+	}
+	return candidates
 }
 
 // LangOf is the language feature of a feature list, or "".
@@ -129,7 +150,7 @@ func (m *Model) RankFeatures(feats []string, lang, lastMine string, now time.Tim
 		lastMine = Canonical(lastMine)
 	}
 	var scored []*Group
-	for _, g := range m.Candidates(now, opt.N) {
+	for _, g := range m.rankCandidates(now, opt) {
 		if !SameLang(g.Lang, lang) {
 			continue
 		}
@@ -182,6 +203,11 @@ func (m *Model) RankFeatures(feats []string, lang, lastMine string, now time.Tim
 		l := math.Log(prior)
 		support := 0.0
 		var why []reason
+		if n := opt.PersonalUses[g.Norm]; n >= 2 {
+			boost := math.Log1p(float64(n) / 2)
+			l += boost
+			why = append(why, reason{"often used with this person", boost})
+		}
 		if g.Pairs > 0 {
 			why = append(why, reason{fmt.Sprintf("answered %d messages", g.Pairs), 0.1})
 		}

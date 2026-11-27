@@ -177,6 +177,12 @@ suspend fun Api.replyGroups(all: Boolean): List<ReplyGroup> = client.request("re
 suspend fun Api.suggestReplies(conversationId: Long): ReplySuggestions =
     client.request("replies.suggest", buildJsonObject { put("conversation_id", conversationId) })
 
+private suspend fun Api.suggestPersonReplies(personId: Long, profileId: String): ReplySuggestions =
+    client.request("replies.suggest", buildJsonObject {
+        put("person_id", personId)
+        put("profile_id", profileId)
+    })
+
 suspend fun Api.tryReplies(text: String): ReplySuggestions = client.request("replies.suggest", buildJsonObject { put("text", text) })
 
 private suspend fun Api.replyEdit(method: String, groupId: Long = 0, text: String? = null) {
@@ -211,8 +217,7 @@ fun replyChipsShown(settings: ReplySettings?, conv: Conversation?, items: List<I
 }
 
 /**
- * The conversation the chip row is for in a view with a Send dropdown (the person view, a merged
- * group): the existing chat the dropdown targets, when the chips show for it. Only that chat's
+ * The conversation the chip row is for in a view with a Send dropdown (a merged group): the existing chat the dropdown targets, when the chips show for it. Only that chat's
  * messages count, so its last message decides, and the core ranks with its language and contact.
  * Null for a new chat, an email address, or when the chips don't show.
  */
@@ -224,7 +229,7 @@ fun replyChipsTarget(settings: ReplySettings?, target: ReplyTarget?, items: List
 }
 
 /**
- * The chip row for the person and merged group views: ranked for the chat [target] names, asked for
+ * The chip row for merged group views: ranked for the chat [target] names, asked for
  * when it changes or a new message arrives there. [onSend] sends to that chat.
  */
 @Composable
@@ -235,6 +240,36 @@ fun TargetReplyChips(api: Api, target: ReplyTarget?, items: List<Item>, draft: S
     val lastId = items.lastOrNull { it.conversationId == conv }?.id
     val list = rememberReplySuggestions(api, conv ?: 0L, lastId, conv != null)
     if (conv != null) SuggestedReplyChips(list.filter { !it.hidden }, onPick) { onSend(conv, it) }
+}
+
+internal fun latestPersonReplyItem(items: List<Item>): Item? =
+    items.lastOrNull { it.kind == "message" }?.takeUnless { it.fromMe || it.redacted }
+
+@Composable
+internal fun PersonReplyChips(
+    api: Api,
+    personId: Long,
+    profileId: String,
+    items: List<Item>,
+    draft: String,
+    replying: Boolean,
+    editing: Boolean,
+    onPick: (String) -> Unit,
+) {
+    val settings = rememberReplySettings(api)
+    val latest = latestPersonReplyItem(items)
+    val enabled = settings?.let { it.learned && it.chats } == true && latest != null
+    var list by remember(personId, profileId, latest, settings) { mutableStateOf(emptyList<ReplySuggestion>()) }
+    LaunchedEffect(api, personId, profileId, latest, settings) {
+        if (!enabled) return@LaunchedEffect
+        suspend fun load() {
+            list = try { api.suggestPersonReplies(personId, profileId).suggestions.filter { !it.hidden } }
+            catch (e: Exception) { e.rethrowCancellation(); emptyList() }
+        }
+        load()
+        api.client.events.filter { it.type() in setOf("replies.changed", "people.changed", "profiles.changed") }.collect { load() }
+    }
+    if (enabled && draft.isBlank() && !replying && !editing) SuggestedReplyChips(list, onPick)
 }
 
 /** A state as the Settings page names it. */
@@ -285,7 +320,7 @@ fun notificationReplySpec(evt: JsonObject): NotificationReplySpec {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SuggestedReplyChips(suggestions: List<ReplySuggestion>, onPick: (String) -> Unit, onSend: (String) -> Unit) {
+fun SuggestedReplyChips(suggestions: List<ReplySuggestion>, onPick: (String) -> Unit, onSend: ((String) -> Unit)? = null) {
     if (suggestions.isEmpty()) return
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 3.dp),
@@ -296,8 +331,11 @@ fun SuggestedReplyChips(suggestions: List<ReplySuggestion>, onPick: (String) -> 
                 shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 color = MaterialTheme.colorScheme.background,
-                modifier = Modifier.combinedClickable(onClick = { onPick(s.text) }, onLongClick = { onSend(s.text) },
-                    onLongClickLabel = "Send"),
+                modifier = Modifier.combinedClickable(
+                    onClick = { onPick(s.text) },
+                    onLongClick = onSend?.let { send -> { send(s.text) } },
+                    onLongClickLabel = onSend?.let { "Send" },
+                ),
             ) {
                 Text(s.text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
