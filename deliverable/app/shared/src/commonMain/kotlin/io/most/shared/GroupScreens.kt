@@ -380,7 +380,7 @@ fun GroupProfileScreen(
     api: Api,
     conversationId: Long,
     onBack: () -> Unit,
-    onEdit: (Long) -> Unit,
+    onMerge: (Long) -> Unit,
     onOpenConversation: (Long, String) -> Unit,
     onOpenPerson: (Long) -> Unit,
 ) {
@@ -453,18 +453,16 @@ fun GroupProfileScreen(
                             groupMembers = avatarMembers)
                     }
                     Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(g.title.ifBlank { "Unnamed group" }, style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        if (g.conversations.any { it.id == g.id && it.kind == "group" }) {
-                            IconButton(onClick = { nameError = null; nameDraft = g.title }) {
-                                Icon(MenuGlyphs.Edit, contentDescription = "Rename group")
-                            }
-                        }
-                    }
+                    Text(g.title.ifBlank { "Unnamed group" }, style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onEdit(g.id) }) { Text("Edit") }
+                        if (g.conversations.any { it.id == g.id && it.kind == "group" }) {
+                            Button(onClick = { nameError = null; nameDraft = g.title }) {
+                                Text("Edit")
+                            }
+                        }
+                        OutlinedButton(onClick = { onMerge(g.id) }) { Text("Merge") }
                         OutlinedButton(onClick = { act { if (g.pinned) api.unpin(g.threadId) else api.pin(g.threadId) } }) {
                             Text(if (g.pinned) "Unpin" else "Pin")
                         }
@@ -522,7 +520,7 @@ fun GroupProfileScreen(
     if (g != null && name != null) {
         AlertDialog(
             onDismissRequest = { if (!savingName) nameDraft = null },
-            title = { Text("Rename group") },
+            title = { Text("Edit group name") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = name, onValueChange = { nameDraft = it }, singleLine = true,
