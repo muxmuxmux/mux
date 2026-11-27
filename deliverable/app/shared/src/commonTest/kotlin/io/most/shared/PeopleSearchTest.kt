@@ -43,6 +43,23 @@ class PeopleSearchTest {
         val r = MostJson.decodeFromJsonElement<LiveResult>(Json.parseToJsonElement(json))
         assertEquals("limited", r.state)
         assertEquals(6L, r.results[0].personId)
+        assertEquals("", r.results[0].avatar)
+    }
+
+    @Test
+    fun localNetworkResultPictureDecodes() {
+        val hit = MostJson.decodeFromString<LiveHit>("""{"identity_id":17,"avatar":"mxc://most.local/fictional-picture"}""")
+        assertEquals("mxc://most.local/fictional-picture", hit.avatar)
+    }
+
+    @Test
+    fun separateScopedPersonThreadSupportsActionsWithoutChangingNavigation() {
+        val hit = MostJson.decodeFromString<RankedResult>("""{"kind":"person","person":{"id":42},
+            "person_thread":{"id":"p:42","kind":"person","person_id":42,"conversation_id":5,"conversation_ids":[5]}}""")
+        assertNull(hit.mergedPersonChat)
+        assertEquals(listOf(5L), hit.contactActionThread?.conversationIds)
+        assertNull(hit.copy(person = PeopleRow(id = 43)).contactActionThread)
+        assertNull(hit.copy(person = PeopleRow(id = 42, isSelf = true)).contactActionThread)
     }
 
     @Test
