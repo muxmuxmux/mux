@@ -88,7 +88,8 @@ fun identityRows(all: List<IdentityInfo>): List<IdentityRow> {
 private fun rowLinkLabel(all: List<IdentityInfo>, row: IdentityRow): String? {
     if (identityRows(all).size <= 1) return null
     val labels = row.identities.mapNotNull { ident -> linkLabel(all.filter { o -> o.id == ident.id || row.identities.none { it.id == o.id } }, ident) }
-    return labels.firstOrNull { it == "Linked by you" } ?: labels.firstOrNull { it.endsWith("in your contacts") || it == "In your contacts" || it == "Linked by a contact card" } ?: labels.firstOrNull()
+    val visible = labels.filterNot { it == "Linked by you" }
+    return visible.firstOrNull { it.endsWith("in your contacts") || it == "In your contacts" || it == "Linked by a contact card" } ?: visible.firstOrNull()
 }
 
 /** Copy details (views.md "Profile menu"): the name, then every phone number and address, one per line. */
@@ -501,12 +502,13 @@ private fun ProfileHeader(
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.Top) {
             // No Message without a way to write: a person known only from Google Photos has none.
-            if (canMessage(p, emails)) {
+            val message = profileMessageLabel(p, emails, LocalAccounts.current)
+            if (message != null) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     FilledTonalIconButton(onClick = onMessage, modifier = Modifier.size(48.dp)) {
-                        Icon(Glyphs.Chat, contentDescription = "Message", modifier = Modifier.size(22.dp))
+                        Icon(Glyphs.Chat, contentDescription = message, modifier = Modifier.size(22.dp))
                     }
-                    ProfileActionLabel("Message")
+                    ProfileActionLabel(message)
                 }
             }
             val options = remember(p.identities) { callOptions(p.identities) }
@@ -602,9 +604,8 @@ private fun ChannelsAndIdentities(
     var detaching by remember(p.id, profileId) { mutableStateOf<IdentityRow?>(null) }
     fun detachable(row: IdentityRow): Boolean {
         val ids = row.identities.map { it.id }.toSet()
-        return !p.isSelf && ids.size < p.identities.size &&
-            (p.defaultRoutes.any { it.identityIds.toSet() == ids } ||
-                (ids.size == 1 && row.network in setOf("androidcontacts", "maccontacts", "qrcontacts")))
+        return ids.isNotEmpty() && ids.size < p.identities.size && ids.all { it in p.unlinkableIdentityIds } &&
+            (ids.size == 1 || p.defaultRoutes.any { it.identityIds.toSet() == ids })
     }
     fun rowRoutes(row: IdentityRow): List<PersonDefaultRoute> {
         val ids = row.identities.map { it.id }.toSet()
@@ -634,13 +635,13 @@ private fun ChannelsAndIdentities(
         val destination = row.handles.joinToString(", ").ifBlank { row.name }
         AlertDialog(
             onDismissRequest = { detaching = null },
-            title = { Text("Remove from profile") },
+            title = { Text("Unlink") },
             text = { Text("$destination will become a separate contact. Its chats and accounts stay available.") },
             confirmButton = {
                 TextButton(onClick = {
                     detaching = null
-                    act { api.split(p.id, row.identities.map { it.id }) }
-                }) { Text("Remove") }
+                    act { api.unlinkProfileIdentities(p.id, profileId, row.identities.map { it.id }) }
+                }) { Text("Unlink") }
             },
             dismissButton = { TextButton(onClick = { detaching = null }) { Text("Cancel") } },
         )
@@ -683,7 +684,7 @@ private fun IdentityRowItem(
                 if (!p.isSelf) MenuItem("This address is mine", Glyphs.Contact, onClick = { menu = false; onMarkMine(row.identities.map { it.id }) })
                 if (onSetDefault != null) MenuItem(if (isDefault) "Clear default" else "Make default", Glyphs.Contact,
                     onClick = { menu = false; onSetDefault() })
-                if (onRemove != null) MenuItem("Remove from profile", MenuGlyphs.Delete, onClick = { menu = false; onRemove() })
+                if (onRemove != null) MenuItem("Unlink", MenuGlyphs.Delete, onClick = { menu = false; onRemove() })
             }
         }
     }
@@ -709,7 +710,7 @@ private fun ProfileDefaultRouteRow(route: PersonDefaultRoute, selected: Boolean,
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 MenuItem(if (selected) "Clear default" else "Make default", Glyphs.Contact,
                     onClick = { menu = false; onSet() })
-                if (onRemove != null) MenuItem("Remove from profile", MenuGlyphs.Delete,
+                if (onRemove != null) MenuItem("Unlink", MenuGlyphs.Delete,
                     onClick = { menu = false; onRemove() })
             }
         }

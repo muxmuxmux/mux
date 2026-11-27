@@ -264,7 +264,8 @@ Everything the hub shows is stored on the device, so opening the app never waits
   channel's icon and name (see [Channel rail](#channel-rail)). A **Connect** button (a person with
   a plus) opens [Connect](#connect), followed by a plain person icon labelled **My profile** and a
   "…" overflow menu. **My profile** opens the primary [self profile](people.md#marking-yourself),
-  or **My addresses** if none exists. Search is pulled down (see [Search and filters](#search-and-filters)).
+  or **My addresses** if none exists. **Message me** opens the same existing scoped self chat as
+  **Me** in the Inbox. Search is pulled down (see [Search and filters](#search-and-filters)).
   Tapping the wordmark or channel name opens or closes the channel rail. The active profile is
   marked in the rail's [profile switcher](#switching-profile).
 - The overflow menu is short and holds only quick, frequent actions, in this order:
@@ -1559,16 +1560,17 @@ while the app runs. A section with nothing to show is not there at all.
      number, an email address, or the network's user name or ID) with why it belongs to the person
      and how it is known in small type. Identities on one network that share a phone number are one
      row; a WhatsApp phone number and the LID WhatsApp pairs with it are the same account, so they
-     show once. When the person has more than one identity, each row says why it belongs to them,
-     in plain language: "Linked by you" (a manual merge), "Linked automatically (same phone
+     show once. When the person has more than one identity, a row can explain an automatic link,
+     in plain language: "Linked automatically (same phone
      number)", "Linked automatically (same email)", "Same phone number in your contacts", "Same
      email in your contacts" or "Same name in your contacts" (linked through a contact card). The
      card itself shows "In your contacts";
    - each row's ⋮ has **Copy** (its handles) and **This address is mine** (see
      [people.md](people.md#marking-yourself));
    - exact send destinations offer **Make default** or **Clear default** in their ⋮;
-   - an identity that can be detached offers **Remove from profile**. Confirming separates
-     the identity into its own contact and preserves its original chats and accounts;
+   - an identity that can be detached offers **Unlink**. Confirming separates
+     the identity into its own contact and preserves its original chats and accounts. Signed-in
+     account identities and their verified aliases are protected;
    - the networks where the person is known but has no conversation yet, each with **Message** (see
      [directory.md](directory.md));
    - **From email signatures**: the person's signature suggestions (see

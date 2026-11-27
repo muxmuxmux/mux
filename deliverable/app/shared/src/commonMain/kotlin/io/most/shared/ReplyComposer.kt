@@ -94,8 +94,8 @@ internal fun NewChatOption.canUseComposer(accounts: List<Account>): Boolean =
     inAppReplyOption() && (network != "gmessages" || hasMessagesAccount(accounts, accountId))
 
 internal fun PersonDetail.forPersonComposer(accounts: List<Account>): PersonDetail = copy(
-    channels = channels.filter { it.canUseComposer(accounts) },
-    newChats = newChats.filter { it.canUseComposer(accounts) },
+    channels = channels.filter { it.canUseComposer(accounts) && (!isSelf || it.kind == "dm") },
+    newChats = if (isSelf) emptyList() else newChats.filter { it.canUseComposer(accounts) },
 )
 
 /**

@@ -12,6 +12,17 @@ class ProfileLayoutTest {
     )
 
     @Test
+    fun messageMeRequiresAnExistingScopedSelfChat() {
+        val self = PersonDetail(id = 1, isSelf = true)
+        val chat = PersonChannel(id = 10, network = "whatsapp", kind = "dm")
+        assertEquals("Message me", profileMessageLabel(self.copy(channels = listOf(chat)), emptyList(), emptyList()))
+        assertEquals(null, profileMessageLabel(self.copy(channels = listOf(chat.copy(kind = "event"))), emptyList(), emptyList()))
+        assertEquals(null, profileMessageLabel(self.copy(newChats = listOf(NewChatOption(network = "whatsapp", available = true))),
+            emptyList(), emptyList()))
+        assertEquals("Message", profileMessageLabel(self.copy(isSelf = false, channels = listOf(chat)), emptyList(), emptyList()))
+    }
+
+    @Test
     fun alwaysShowIsAvailableForAnIdentifiableCaller() {
         fun actions(p: DiscoveryPreference, self: Boolean = false) =
             profileMenu(ProfileMenuState(discovery = p, isSelf = self)).flatten()

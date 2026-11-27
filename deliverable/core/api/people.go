@@ -273,8 +273,9 @@ type personView struct {
 	*people.PersonDetail
 	NewChats []*NewChatOption `json:"new_chats"`
 	// DefaultChannel is the person's default send channel, when set and still there (views.md).
-	DefaultChannel *store.DefaultChannel `json:"default_channel,omitempty"`
-	DefaultRoutes  []personDefaultRoute  `json:"default_routes,omitempty"`
+	DefaultChannel        *store.DefaultChannel `json:"default_channel,omitempty"`
+	DefaultRoutes         []personDefaultRoute  `json:"default_routes,omitempty"`
+	UnlinkableIdentityIDs []int64               `json:"unlinkable_identity_ids,omitempty"`
 	// Photo is the chosen photo, absent for Automatic (views.md "Choose photo").
 	Photo *store.PhotoChoice `json:"photo,omitempty"`
 	// LogoVerified is true when the picture is a BIMI logo from a Verified Mark Certificate
@@ -453,7 +454,14 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 			}
 			d.Channels = slices.DeleteFunc(d.Channels, func(ch *people.Channel) bool { return !convs[ch.ID] })
 		}
-		return &personView{PersonDetail: d, NewChats: c.scopedNewChatOptions(ctx, d, p.ProfileID), DefaultChannel: def, DefaultRoutes: routes, Photo: photo, LogoVerified: verified}, ok, nil
+		if d.IsSelf {
+			d.Channels = slices.DeleteFunc(d.Channels, func(ch *people.Channel) bool { return ch.Request })
+		}
+		unlinkable, err := c.profileUnlinkable(ctx, d, p.ProfileID, routes)
+		if err != nil {
+			return nil, ok, err
+		}
+		return &personView{PersonDetail: d, NewChats: c.scopedNewChatOptions(ctx, d, p.ProfileID), DefaultChannel: def, DefaultRoutes: routes, UnlinkableIdentityIDs: unlinkable, Photo: photo, LogoVerified: verified}, ok, nil
 
 	case "person.set_photo":
 		p, err := parse[photoParams](params)
@@ -807,6 +815,38 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		c.publishPeopleChange(change)
 		return map[string]any{"person_id": person}, ok, nil
+
+	case "person.unlink_identities":
+		p, err := parse[struct {
+			mergeParams
+			ProfileID string `json:"profile_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		person, err := c.people.Person(ctx, p.PersonID)
+		if err != nil {
+			return nil, ok, err
+		}
+		if person == nil || p.ProfileID == "" {
+			return nil, ok, errors.New("this identity cannot be unlinked")
+		}
+		routes, err := c.personDefaultRoutes(ctx, person, p.ProfileID)
+		if err != nil {
+			return nil, ok, err
+		}
+		unlinkable, err := c.profileUnlinkable(ctx, person, p.ProfileID, routes)
+		if err != nil {
+			return nil, ok, err
+		}
+		if !exactProfileUnlink(p.IdentityIDs, unlinkable, len(person.Identities), routes) {
+			return nil, ok, errors.New("this identity cannot be unlinked")
+		}
+		_, change, err := c.people.Split(ctx, p.PersonID, p.IdentityIDs)
+		if err == nil {
+			c.publishPeopleChange(change)
+		}
+		return nil, ok, err
 
 	case "people.split":
 		p, err := parse[mergeParams](params)
