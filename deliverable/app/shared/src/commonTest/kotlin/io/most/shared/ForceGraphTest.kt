@@ -5,6 +5,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The live graph's simulation (graph.md "Graph page"). People and links are made up. */
@@ -25,6 +27,30 @@ class ForceGraphTest {
         assertNotEquals(key, key.copy(profile = "profile-b"))
         assertNotEquals(key, key.copy(links = listOf(ForceLink(1, 2, 2f))))
         assertNotEquals(key, key.copy(spacing = 1.5f))
+    }
+
+    @Test
+    fun savedGraphCoordinatesRoundTripAndRejectMalformedSnapshots() {
+        val nodes = listOf(ForceNode(1, "A"), ForceNode(2, "B"))
+        val links = listOf(ForceLink(1, 2))
+        val sim = ForceSim(nodes, links)
+        val key = ForceLayoutKey("profile-a", nodes, links, null, sim.params, sim.spacing)
+        sim.x[0] = -12.456789f
+        sim.y[1] = 0.00001234f
+        val encoded = SettledForcePositions(sim).encode(key)
+        val resumed = ForceSim(nodes.reversed(), links)
+        assertNotNull(SettledForcePositions.decode(key, encoded)).restore(resumed)
+        assertEquals(sim.x[0].toRawBits(), resumed.x[1].toRawBits())
+        assertEquals(sim.y[1].toRawBits(), resumed.y[0].toRawBits())
+        assertNull(SettledForcePositions.decode(key, encoded.drop(1)))
+        assertNull(SettledForcePositions.decode(key.copy(nodes = nodes.take(1)), encoded))
+        sim.x[0] = Float.NaN
+        assertNull(SettledForcePositions.decode(key, SettledForcePositions(sim).encode(key)))
+        assertEquals(64, key.fingerprint.length)
+        assertEquals(key.fingerprint, key.copy(nodes = nodes.map { it.copy(name = "Renamed") }).fingerprint)
+        assertNotEquals(key.fingerprint, key.copy(profile = "profile-b").fingerprint)
+        assertNotEquals(key.fingerprint, key.copy(links = links.map { it.copy(weight = 2f) }).fingerprint)
+        assertNotEquals(key.fingerprint, key.copy(params = key.params.copy(radius = 75f)).fingerprint)
     }
 
     private fun dist(s: ForceSim, a: Long, b: Long): Float {
