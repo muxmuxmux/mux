@@ -1036,18 +1036,55 @@ func (a *Account) identity(ctx context.Context, u ghUser) (int64, error) {
 	return id, nil
 }
 
-// lookupEmails reads contributors’ public profiles at most once a week to store names,
-// email addresses and pictures (github.md "Sync").
+// refreshContributorProfiles reuses stored contributors when the thread endpoints return 304.
+func (a *Account) refreshContributorProfiles(ctx context.Context, conversationID int64) {
+	st := a.opts.Store
+	ids, err := st.GitHubThreadAuthors(ctx, conversationID, a.opts.AccountID)
+	if err != nil {
+		return
+	}
+	users := make([]string, 0, len(ids))
+	repair := map[string]bool{}
+	for _, id := range ids {
+		ident, err := st.GetIdentity(ctx, id)
+		if err != nil || ident == nil {
+			continue
+		}
+		users = append(users, ident.NativeID)
+		var cached Profile
+		if err := st.IdentityExtraField(ctx, id, ProfileExtra, &cached); err == nil && cached.AvatarURL == "" && !cached.Identicon {
+			repair[ident.NativeID] = true
+		}
+	}
+	a.lookupProfiles(ctx, users, repair)
+}
+
 func (a *Account) lookupEmails(ctx context.Context, users map[string]bool) {
+	logins := make([]string, 0, len(users))
+	for login := range users {
+		logins = append(logins, login)
+	}
+	a.lookupProfiles(ctx, logins, nil)
+}
+
+// lookupProfiles keeps a separate cooldown for an explicit repair of missing profile data.
+func (a *Account) lookupProfiles(ctx context.Context, logins []string, repair map[string]bool) {
 	st := a.opts.Store
 	now := a.opts.Now()
 	n := 0
-	for login := range users {
-		if n >= usersPerPoll || a.client.Low() || strings.HasSuffix(login, "[bot]") {
+	for _, login := range logins {
+		if n >= usersPerPoll || a.client.Low() {
 			return
 		}
+		if login == a.opts.Login || !loginRe.MatchString(login) {
+			continue
+		}
 		key := "gh/user/" + login
-		if v, err := st.SourceState(ctx, a.opts.AccountID, key); err != nil {
+		cooldown := key
+		if repair[login] {
+			cooldown = "gh/profile-repair/" + login
+		}
+		if v, err := st.SourceState(ctx, a.opts.AccountID, cooldown); err != nil {
 			return
 		} else if last, _ := strconv.ParseInt(v, 10, 64); last > 0 && now.Sub(time.UnixMilli(last)) < userEvery {
 			continue
@@ -1060,7 +1097,11 @@ func (a *Account) lookupEmails(ctx context.Context, users map[string]bool) {
 			}
 			continue
 		}
-		_ = st.SetSourceState(ctx, a.opts.AccountID, key, strconv.FormatInt(now.UnixMilli(), 10))
+		timestamp := strconv.FormatInt(now.UnixMilli(), 10)
+		_ = st.SetSourceState(ctx, a.opts.AccountID, key, timestamp)
+		if cooldown != key {
+			_ = st.SetSourceState(ctx, a.opts.AccountID, cooldown, timestamp)
+		}
 		if u.Login == "" {
 			u.Login = login
 		}

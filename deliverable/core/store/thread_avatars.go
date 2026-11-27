@@ -8,6 +8,37 @@ import (
 
 const participantAvatarLimit = 4
 
+const githubVisibleContributorSQL = `it.from_me = 0 AND i.network = 'github'
+	AND i.native_id <> 'ghost' AND i.native_id NOT LIKE '%[bot]'
+	AND CASE WHEN json_valid(it.payload) THEN
+		json_extract(it.payload, '$.type') IN ('opening', 'comment', 'review', 'review_comment')
+		AND COALESCE(json_extract(it.payload, '$.review_state'), '') NOT IN ('PENDING', 'DISMISSED')
+	END`
+
+// GitHubThreadAuthors returns stored contributors in profile lookup order.
+func (s *Store) GitHubThreadAuthors(ctx context.Context, conversationID int64, account string) ([]int64, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT i.id FROM most_item it
+		JOIN most_identity i ON i.id = it.sender_identity_id
+		WHERE it.conversation_id = ? AND it.account_id = ? AND it.kind = 'github'
+		AND `+searchableItemSQL+` AND `+githubVisibleContributorSQL+`
+		GROUP BY i.id
+		ORDER BY MAX(json_extract(it.payload, '$.type') = 'opening') DESC, MAX(it.ts) DESC, i.id
+		LIMIT 100`, conversationID, account)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var identity int64
+		if err := rows.Scan(&identity); err != nil {
+			return nil, err
+		}
+		out = append(out, identity)
+	}
+	return out, rows.Err()
+}
+
 // ThreadAvatarMembers projects visible email header participants and GitHub contributors.
 // Callers select the exact conversations in the active profile.
 func (s *Store) ThreadAvatarMembers(ctx context.Context, conversationIDs []int64, profileID string) (map[int64][]AvatarMember, error) {
@@ -61,12 +92,7 @@ func (s *Store) threadParticipants(ctx context.Context, conversationIDs []int64,
 			LEFT JOIN most_person p ON p.id = pi.person_id
 			WHERE c.id IN (`+placeholders(len(batch))+`) AND `+searchableItemSQL+`
 				AND ((c.kind = 'email_thread' AND it.kind = 'email' AND NOT (it.from_me = 1 AND ii.role = 'from'))
-					OR (c.kind = 'thread' AND a.network = 'github' AND it.kind = 'github' AND it.from_me = 0
-						AND i.network = 'github' AND i.native_id <> 'ghost' AND i.native_id NOT LIKE '%[bot]'
-						AND CASE WHEN json_valid(it.payload) THEN
-							json_extract(it.payload, '$.type') IN ('opening', 'comment', 'review', 'review_comment')
-							AND COALESCE(json_extract(it.payload, '$.review_state'), '') NOT IN ('PENDING', 'DISMISSED')
-						END))
+					OR (c.kind = 'thread' AND a.network = 'github' AND it.kind = 'github' AND `+githubVisibleContributorSQL+`))
 				AND COALESCE(p.is_self, 0) = 0 AND LOWER(i.native_id) <> LOWER(TRIM(a.remote_name))
 				AND NOT EXISTS (SELECT 1 FROM most_self_identity self
 					WHERE self.network = i.network AND self.native_id = i.native_id AND self.state = 'mine')

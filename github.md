@@ -228,8 +228,9 @@ marks anything on its own.
   `#123` to the issue in the same repository.
 - Incoming posts and reviews use the standard sender avatar and name next to the bubble. A
   linked sender opens their contact profile. The thread header opens a contributor list sourced
-  from visible posts and submitted reviews on that thread. A manual thread refresh includes the
-  same bounded public profile lookup used during sync, including the local author picture.
+  from visible posts and submitted reviews on that thread. A manual thread refresh also checks
+  stored contributors for missing public profiles, starting with the opening author. This uses
+  the same capped lookup and weekly cooldown as sync, including the local author picture.
 - A review shows its decision as a chip ("Approved", "Changes requested", "Commented"); a review
   comment shows its file path and line above the body.
 - The thread's header shows the thread's state chip (Open, Draft, Merged, Closed) and, for an open

@@ -286,9 +286,8 @@ Everything the hub shows is stored on the device, so opening the app never waits
   - **Settings** (see [Settings](#settings)).
 - The overflow button shows a small dot: red (the error colour) while any account is
   [failing](#failing-accounts), otherwise green (the app's accent colour) while merge suggestions
-  are open. Red wins when both apply. Inside the menu each entry shows its own badge, in the
-  colour of the dot it explains: the red count on Accounts, the green count on Merge suggestions.
-  A separate dot marks new updates, with their count on the What's new entry.
+  or What's new updates are present. The overflow button shows one dot. Inside the menu,
+  Accounts, Merge suggestions and What's new show their own counts.
 
 #### Failing accounts
 

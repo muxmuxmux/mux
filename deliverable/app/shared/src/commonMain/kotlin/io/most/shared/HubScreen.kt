@@ -1058,12 +1058,9 @@ private fun HubMoreButton(qaLabel: String?, statusDot: Color? = null, onClick: (
                 contentDescription = qaLabel?.let { "More, $it" } ?: "More",
                 modifier = Modifier.size(22.dp),
             )
-            if (statusDot != null) {
-                Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(statusDot))
-            }
-            if (qaLabel != null) {
-                Box(Modifier.align(Alignment.BottomEnd).size(6.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.tertiary))
+            val dot = statusDot ?: MaterialTheme.colorScheme.primary.takeIf { qaLabel != null }
+            if (dot != null) {
+                Box(Modifier.align(Alignment.TopEnd).size(7.dp).clip(CircleShape).background(dot))
             }
         }
     }
