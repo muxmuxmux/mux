@@ -1,12 +1,24 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127T123720Z-email-attachments",
+  "buildId": "android-20261127T134752Z-pictures-calendar-multi-send",
   "items": [
     {
-      "id": "email-attachment-cache-preview",
-      "description": "Review on-demand email attachments and their cache",
+      "id": "profile-picture-suggestions-preview",
+      "description": "Review how similar local profile pictures inform suggestions",
       "destination": "inbox",
-      "instructions": "Open an already-read email with an unopened attachment. Check its file card without opening it, then look for Email attachments in Settings → Storage. Leave the files and cache in place."
+      "instructions": "Open Merge Suggestions, then More → How it works. Review the explanation or an existing suggestion. Leave suggestions unchanged."
+    },
+    {
+      "id": "calendar-working-location-preview",
+      "description": "Review Android working locations in Calendar",
+      "destination": "calendar",
+      "instructions": "If an Android working location is visible for a day, check its label alongside ordinary events. Leave the day unchanged."
+    },
+    {
+      "id": "multi-send-failure-notification-preview",
+      "description": "Review a contact multi-send failure notification",
+      "destination": "inbox",
+      "instructions": "If a Send failures notification already exists, check that it opens the original person in the correct profile. Leave Retry untouched."
     }
   ]
 }
