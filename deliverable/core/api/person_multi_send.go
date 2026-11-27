@@ -346,6 +346,13 @@ func (c *Core) validatePersonMultiSendLane(ctx context.Context, owner *store.Per
 			return nil
 		}
 		// A previously bound address route may be retried only in its exact original chat.
+		scope, err := c.Store.PersonMultiSendScope(ctx, owner.PersonID, owner.ProfileID)
+		if err != nil {
+			return err
+		}
+		if !scope[lane.ConversationID] {
+			return errPersonMultiSendUnavailable
+		}
 		conv, err := c.Store.GetConversation(ctx, lane.ConversationID)
 		if err != nil {
 			return err

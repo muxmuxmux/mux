@@ -451,12 +451,16 @@ func TestPersonMultiSendRejectsReassignedBoundAddressRoom(t *testing.T) {
 	c, _ := newBareCore(t)
 	ctx := c.ctx
 	person := broadcastPerson(t, c, "Alice Fixture", "alice-address", true)
-	detail, err := c.people.Person(ctx, person)
-	if err != nil || detail == nil || len(detail.Identities) == 0 {
-		t.Fatalf("person fixture missing: %v", err)
+	card, _, err := c.Store.EnsureIdentity(ctx, "androidcontacts", "alice-address-card", "Alice Fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Store.DB.ExecContext(ctx, "INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')",
+		person, card); err != nil {
+		t.Fatal(err)
 	}
 	const address = "alice@example.com"
-	if err := c.Store.AddIdentityKey(ctx, detail.Identities[0].ID, "email", address); err != nil {
+	if err := c.Store.AddIdentityKey(ctx, card, "email", address); err != nil {
 		t.Fatal(err)
 	}
 	account := &store.Account{ID: "googlechat:1", Network: "googlechat", Kind: "chat", LoginID: "1"}
@@ -480,6 +484,31 @@ func TestPersonMultiSendRejectsReassignedBoundAddressRoom(t *testing.T) {
 	if err := c.validatePersonMultiSendLane(ctx, &owner, lane); err != nil {
 		t.Fatalf("correct bound conversation failed verification: %v", err)
 	}
+	original, err := c.Store.CreateProfile(ctx, "Original profile fixture", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := c.Store.CreateProfile(ctx, "Other profile fixture", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.SetAccountMember(ctx, original.ID, account.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	owner.ProfileID, lane.ProfileID = original.ID, original.ID
+	if err := c.validatePersonMultiSendLane(ctx, &owner, lane); err != nil {
+		t.Fatalf("bound conversation within original profile was rejected: %v", err)
+	}
+	if err := c.Store.AssignThread(ctx, store.PersonThreadID(person), moved.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.validateExactBlastAddress(ctx, lane, store.PersonThreadID(person), recipient, true); err != nil {
+		t.Fatalf("fixture lost its allowed account or locally saved address: %v", err)
+	}
+	if err := c.validatePersonMultiSendLane(ctx, &owner, lane); err != errPersonMultiSendUnavailable {
+		t.Fatalf("bound room moved to another profile remained eligible: %v", err)
+	}
+	owner.ProfileID, lane.ProfileID = store.EverythingProfile, store.EverythingProfile
 	other := broadcastPerson(t, c, "Bob Fixture", "bob-address", true)
 	if err := c.Store.SetConversationThreadPerson(ctx, lane.ConversationID, other); err != nil {
 		t.Fatal(err)
