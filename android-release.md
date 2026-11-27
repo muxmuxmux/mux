@@ -7,6 +7,10 @@ and verify the version name against the release. Check the app signing
 certificate against an independent trusted record, such as Play Console's app
 integrity page or the public certificate for the approved production signer.
 
+Routine app upgrades use the existing rollback APK and skip pre-install data
+copies. Arrange a protected snapshot separately when an approved data migration
+or a requested recovery rehearsal calls for one.
+
 Prepare a flat ZIP of the exact integrated, branded source tree in a private
 location. If exporting from Git, export a tree object (`commit^{tree}`) to
 avoid embedding the private commit ID. Review the complete distributable

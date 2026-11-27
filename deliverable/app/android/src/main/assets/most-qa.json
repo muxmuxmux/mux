@@ -6,6 +6,11 @@
       "id": "mux-brand",
       "description": "The app is now mux, with a new logo.",
       "destination": "checklist"
+    },
+    {
+      "id": "message-network-receipts",
+      "description": "Multi-send receipts use a compact layout. Tap a network badge to switch the send route.",
+      "destination": "checklist"
     }
   ]
 }
