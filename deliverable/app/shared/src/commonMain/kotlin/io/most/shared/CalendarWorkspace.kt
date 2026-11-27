@@ -11,15 +11,22 @@ import kotlin.coroutines.resume
 @Serializable
 data class WorkspaceCalendar(
     val id: String,
-    val accountId: String,
-    val accountName: String,
-    val name: String,
+    val accountId: String = "",
+    val accountName: String = "",
+    val name: String = "",
     val color: Long = 0,
     val shown: Boolean = false,
     val writable: Boolean = false,
     val accountType: String = "",
+    val source: String = "",
+    val origin: String = "",
+    val status: String = "",
+    val refreshedAt: Long = 0L,
 ) {
-    val label get() = name.ifBlank { accountName }
+    val subscription get() = source == "subscription"
+    val label get() = name.ifBlank {
+        if (subscription) calendarFeedHost(origin).ifBlank { "Calendar subscription" } else accountName
+    }
 }
 
 @Serializable
@@ -28,7 +35,7 @@ data class CalendarWorkspace(
     val defaultId: String = "",
 ) {
     val shown get() = calendars.filter { it.shown }
-    val writable get() = shown.filter { it.writable }
+    val writable get() = shown.filter { it.writable && !it.subscription }
 }
 
 internal data class CalendarAccountGroup(val label: String, val calendars: List<WorkspaceCalendar>)
@@ -53,13 +60,14 @@ suspend fun Api.setCalendarWorkspaceCalendar(profileId: String?, id: String, sho
         },
     )
 
+@Serializable
 data class CalendarOccurrence(
     val eventId: String,
     val calendarId: String,
     val start: Long,
     val end: Long,
-    val allDay: Boolean,
-    val title: String,
+    val allDay: Boolean = false,
+    val title: String = "",
     val location: String = "",
     val description: String = "",
     val organizer: String = "",
@@ -70,7 +78,7 @@ data class CalendarOccurrence(
     val providerStart: Long = start,
     val providerEnd: Long = end,
 ) {
-    val key get() = "$eventId/$start"
+    val key get() = "$calendarId/$eventId/$start"
     val label get() = title.ifBlank { "Untitled event" }
     val effectiveEnd get() = maxOf(end, start + 1)
 }

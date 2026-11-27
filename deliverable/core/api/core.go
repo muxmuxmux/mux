@@ -235,6 +235,7 @@ type Core struct {
 	broadcastWake chan struct{}
 	blastReviews  blastReviews
 
+	calendarSubscriptionMu  sync.Mutex
 	calendarNoticeReviews   calendarNoticeReviews
 	calendarAudienceReviews calendarAudienceReviews
 	personMultiSendReviews  personMultiSendReviews
@@ -530,6 +531,8 @@ func (c *Core) startAll() {
 	// Reminders start once the UI listens, so ones that came due while the device was off notify.
 	c.peopleWG.Add(1)
 	go c.reminderLoop()
+	c.peopleWG.Add(1)
+	go c.calendarSubscriptionLoop()
 	c.broadcasts = outbound.NewRunner(c.Store, (*broadcastSender)(c))
 	c.peopleWG.Add(1)
 	go c.broadcastLoop()
