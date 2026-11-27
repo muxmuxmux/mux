@@ -34,14 +34,15 @@ func TestPersonMultiPayloadPersistsAndHidesSubjectWithoutVisibleEmail(t *testing
 			t.Fatal(err)
 		}
 	}
-	owner := PersonMultiSendOwner{PersonID: 7, ProfileID: EverythingProfile, Payload: &PersonMultiSendPayload{
+	person := int64(7)
+	owner := PersonMultiSendOwner{PersonID: person, ProfileID: EverythingProfile, Payload: &PersonMultiSendPayload{
 		RequestHash: "fixture-hash", Subject: "Email subject", Attachment: &PersonMultiSendAttachment{
 			Kind: "file", Mime: "application/pdf", Name: "fixture.pdf", Size: 4,
 		}, Bytes: []byte("pdf!"),
 	}}
 	lanes := []*BroadcastRecipient{
-		{AddressRoute: "phone:fixture", Network: "gmessages", FrozenAccountID: "gmessages:fixture", Name: "+16135550101", ProfileID: EverythingProfile},
-		{AddressRoute: "email:fixture", Network: "imap", FrozenAccountID: "imap:fixture", Name: "recipient@example.com", EmailAddress: "recipient@example.com", ProfileID: EverythingProfile},
+		{AddressRoute: "phone:fixture", Network: "gmessages", FrozenAccountID: "gmessages:fixture", Name: "+16135550101", ProfileID: EverythingProfile, PersonID: &person},
+		{AddressRoute: "email:fixture", Network: "imap", FrozenAccountID: "imap:fixture", Name: "recipient@example.com", EmailAddress: "recipient@example.com", ProfileID: EverythingProfile, PersonID: &person},
 	}
 	owner.ID, err = s.CreatePersonMultiSend(ctx, owner, "send:fixture", "Shared text", lanes)
 	if err != nil {
@@ -204,6 +205,21 @@ func TestDeferredPersonMultiSendUsesOneSnapshotAcrossBinding(t *testing.T) {
 	}
 	item := &Item{Kind: "message", ConversationID: conv, AccountID: account, NativeID: "snapshot-attempt", FromMe: true,
 		TS: now(), SendStatus: "pending", Summary: "A shared fixture"}
+	if _, err = db.ExecContext(ctx, `INSERT INTO most_person (id, display_name) VALUES (8, 'Bob Fixture')`); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.SetConversationThreadPerson(ctx, conv, 8); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.InsertItem(WithBlastRecipient(ctx, lane.ID), item, false); err == nil {
+		t.Fatal("the reviewed person changed after pre-check but the attempt was recorded")
+	}
+	if stored, err := s.ItemByNativeID(ctx, item.NativeID); err != nil || stored != nil {
+		t.Fatalf("rejected attempt left an item: %+v, %v", stored, err)
+	}
+	if err = s.SetConversationThreadPerson(ctx, conv, person); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = s.InsertItem(WithBlastRecipient(ctx, lane.ID), item, false); err != nil {
 		t.Fatal(err)
 	}
@@ -220,5 +236,29 @@ func TestDeferredPersonMultiSendUsesOneSnapshotAcrossBinding(t *testing.T) {
 	located, err := s.LocatePersonMultiSend(ctx, person, owner.ProfileID, item.ID, TimelineQuery{})
 	if err != nil || located == nil || located.ID != owner.ID {
 		t.Fatalf("bound source could not be located: %+v, %v", located, err)
+	}
+	if err = s.FinishSavedRecipient(ctx, lane.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.SetItemSendStatus(ctx, item.NativeID, "failed", "fixture provider failure"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RetryPersonMultiSendRecipient(ctx, owner.ID, lane.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if claimed, err := s.MarkRecipientSending(ctx, lane.ID); err != nil || !claimed {
+		t.Fatalf("retry claim: %t, %v", claimed, err)
+	}
+	alternate, _, err := s.EnsureConversation(ctx, "!alternate:most.local", account, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.BindPersonMultiSendConversation(ctx, alternate, person, account, "dm"); err != nil {
+		t.Fatal(err)
+	}
+	retry := *item
+	retry.ID, retry.ConversationID, retry.NativeID = 0, alternate, "alternate-attempt"
+	if _, err := s.InsertItem(WithBlastRecipient(ctx, lane.ID), &retry, false); err == nil {
+		t.Fatal("the already bound chat was silently replaced with another same-account chat")
 	}
 }

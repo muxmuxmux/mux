@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -325,6 +326,52 @@ func personMultiCheckAttachment(media *MediaFeatures, attachment *store.PersonMu
 		DurationMS: attachment.DurationMS}, attachment.Size, body != "")
 }
 
+var errPersonMultiChatOwnerConflict = errors.New("the direct chat is linked to a different contact")
+var errPersonMultiChatChanged = errors.New("the selected account did not return the reviewed direct chat")
+
+func (c *Core) verifiedPersonMultiAddressRoom(ctx context.Context, opened *store.Conversation, route DirectAddressRoute, lane *store.BroadcastRecipient) (*store.Conversation, error) {
+	if opened == nil || lane.PersonID == nil || (lane.ConversationID != 0 && lane.ConversationID != opened.ID) {
+		return nil, errPersonMultiChatChanged
+	}
+	read := func() (*store.Conversation, error) {
+		conv, err := c.Store.GetConversation(ctx, opened.ID)
+		if err != nil {
+			return nil, err
+		}
+		if conv == nil || conv.NativeID != opened.NativeID || conv.Network != route.Network || conv.AccountID != route.AccountID ||
+			conv.Kind != "dm" || conv.Request {
+			return nil, errPersonMultiChatChanged
+		}
+		return conv, nil
+	}
+	conv, err := read()
+	if err != nil || conv.ThreadPersonID == nil || *conv.ThreadPersonID == *lane.PersonID {
+		return conv, err
+	}
+	if route.Network != "googlechat" || lane.ConversationID != 0 {
+		return nil, errPersonMultiChatOwnerConflict
+	}
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, errPersonMultiChatOwnerConflict
+			}
+			return nil, ctx.Err()
+		case <-tick.C:
+			conv, err = read()
+			if errors.Is(err, context.DeadlineExceeded) {
+				return nil, errPersonMultiChatOwnerConflict
+			}
+			if err != nil || conv.ThreadPersonID != nil && *conv.ThreadPersonID == *lane.PersonID {
+				return conv, err
+			}
+		}
+	}
+}
+
 func (s *broadcastSender) sendPersonMultiContent(ctx context.Context, conv *store.Conversation, lane *store.BroadcastRecipient) error {
 	c := (*Core)(s)
 	payload, err := c.Store.PersonMultiSendPayload(ctx, lane.BroadcastID, true)
@@ -354,15 +401,23 @@ func (s *broadcastSender) sendPersonMultiContent(ctx context.Context, conv *stor
 		if err != nil {
 			return err
 		}
-		if conv == nil || conv.Network != route.Network || conv.AccountID != route.AccountID || conv.Kind != "dm" ||
-			conv.Request || lane.PersonID == nil || (lane.ConversationID != 0 && lane.ConversationID != conv.ID) ||
-			(conv.ThreadPersonID != nil && *conv.ThreadPersonID != *lane.PersonID) {
-			return errPersonMultiSendUnavailable
+		// Room creation can finish before the saved peer identity has settled into its person.
+		// Only verify this exact local room while that sync catches up.
+		verifyCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		conv, err = c.verifiedPersonMultiAddressRoom(verifyCtx, conv, route, lane)
+		cancel()
+		if err != nil {
+			return err
 		}
 		if err := c.validateQueuedPersonMultiSend(ctx, lane); err != nil {
 			return err
 		}
 		if err := c.Store.BindPersonMultiSendConversation(ctx, conv.ID, *lane.PersonID, route.AccountID, "dm"); err != nil {
+			return err
+		}
+		bound := *lane
+		bound.ConversationID = conv.ID
+		if err := c.validateQueuedPersonMultiSend(ctx, &bound); err != nil {
 			return err
 		}
 	}
