@@ -85,7 +85,7 @@ func validateManifest(m manifest, space int64) error {
 	if m.Version != formatVersion || (m.Scope != photoScope && m.Scope != historyScope) || m.Schema < 1 || len(m.Files) == 0 || len(m.Files) > maxEntries || m.Bytes < 0 {
 		return errInvalid
 	}
-	if m.Bytes > space {
+	if m.Bytes > space || (m.Scope == historyScope && m.Bytes > maxHistoryBytes) {
 		return errSpace
 	}
 	var sum int64
@@ -96,7 +96,8 @@ func validateManifest(m manifest, space int64) error {
 			file.Bytes < 0 || file.Bytes > m.Bytes-sum || (file.Name == historyIndexName && file.Bytes > maxHistoryIndex) {
 			return errInvalid
 		}
-		if strings.HasPrefix(file.Name, "blobs/") && path.Base(file.Name) != file.SHA256 {
+		if strings.HasPrefix(file.Name, "blobs/") &&
+			(path.Base(file.Name) != file.SHA256 || (m.Scope == historyScope && file.Bytes == 0)) {
 			return errInvalid
 		}
 		previous = file.Name

@@ -69,6 +69,8 @@ internal fun BackupHistoryScreen(
                                 TextButton(onClick = BackupHistory::openPrompt) { Text("Open a history document") }
                             }
                             BackupHistory.Screen.Export -> {
+                                Text("Up to 50,000 entries and 1 GiB, with separate limits on summary text and the index.",
+                                    style = MaterialTheme.typography.bodySmall)
                                 if (BackupHistory.code.isNotBlank()) SelectionContainer { Text(BackupHistory.code) }
                                 Button(enabled = !BackupHistory.busy && BackupHistory.code.isNotBlank(), onClick = onExport) {
                                     Text("Choose where to save")

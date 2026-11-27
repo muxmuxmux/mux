@@ -147,6 +147,7 @@ internal object PortableBackup {
         val request = buildJsonObject {
             put("method", method)
             put("parent", context.filesDir.absolutePath)
+            if (method == "history.write" || method == "history.cleanup") put("scratch", context.cacheDir.absolutePath)
             fields()
         }.toString().encodeToByteArray()
         try {

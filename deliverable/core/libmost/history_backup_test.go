@@ -56,10 +56,21 @@ func TestHistoryNativeArchiveRemainsSeparateFromLiveStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := backupRequest{Method: "history.write", Parent: parent, Code: code, FD: int(document.Fd())}
+	cache := t.TempDir()
+	abandoned := filepath.Join(cache, historyExportScratch, ".most-history-export-3456")
+	if err := os.MkdirAll(abandoned, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(abandoned, "synthetic-plaintext"), []byte("synthetic"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entry := backupRequest{Method: "history.write", Parent: parent, Scratch: cache, Code: code, FD: int(document.Fd())}
 	if _, err = runBackup(entry); err != nil {
 		document.Close()
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(cache, historyExportScratch)); !os.IsNotExist(err) {
+		t.Fatalf("export stage remained after success: %v", err)
 	}
 	name := document.Name()
 	if err = document.Close(); err != nil {
@@ -108,5 +119,42 @@ func TestHistoryNativeArchiveRemainsSeparateFromLiveStore(t *testing.T) {
 	}
 	if children, err := os.ReadDir(filepath.Join(parent, historyScratch)); err != nil || len(children) != 0 {
 		t.Fatalf("offline scratch remained after closing: %v", err)
+	}
+}
+
+func TestHistoryCleanupAfterInterruptionLeavesActiveViewerAlone(t *testing.T) {
+	parent := t.TempDir()
+	cache := t.TempDir()
+	preview := filepath.Join(parent, historyScratch, "active")
+	unrelated := filepath.Join(parent, historyExportScratch+"-unrelated")
+	for _, dir := range []string{
+		preview,
+		unrelated,
+		filepath.Join(cache, historyExportScratch, ".most-history-export-2345"),
+		filepath.Join(parent, historyExportScratch+"-1234"),
+	} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "synthetic-plaintext"), []byte("synthetic"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only the Go process state is lost after a crash. Simulate a different
+	// currently open viewer while sweeping abandoned export staging.
+	activeHistory = &historySession{parent: parent}
+	t.Cleanup(func() { activeHistory = nil })
+	if _, err := runBackup(backupRequest{Method: "history.cleanup", Parent: parent, Scratch: cache}); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{preview, unrelated} {
+		if _, err := os.Stat(filepath.Join(dir, "synthetic-plaintext")); err != nil {
+			t.Fatalf("cleanup changed an unrelated or active directory: %v", err)
+		}
+	}
+	for _, dir := range []string{filepath.Join(cache, historyExportScratch), filepath.Join(parent, historyExportScratch+"-1234")} {
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatalf("abandoned export directory remains: %v", err)
+		}
 	}
 }

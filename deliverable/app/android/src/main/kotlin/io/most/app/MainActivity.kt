@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        BackupHistory.clearAbandoned(applicationContext)
         if (!AndroidCore.hasStore(this)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             setContent {
@@ -154,7 +155,6 @@ class MainActivity : ComponentActivity() {
         if (startError == null) {
             io.most.shared.StorageBackupHook.export = { PortableBackup.requestExport(applicationContext) }
             io.most.shared.StorageBackupHook.history = BackupHistory::show
-            BackupHistory.clearAbandoned(applicationContext)
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 Notifications.appResumed = true
                 tellAppVisible(true)

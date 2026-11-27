@@ -26,9 +26,10 @@ type HistoryItem struct {
 }
 
 type historyProjection struct {
-	items       []HistoryItem
-	attachments []entry
-	unavailable int
+	items           []HistoryItem
+	attachments     []entry
+	attachmentBytes int64
+	unavailable     int
 }
 
 // projectHistory extracts the currently reviewed historical fields into an
@@ -70,13 +71,14 @@ func projectHistory(ctx context.Context, source *sql.DB, blobs *os.Root, stage s
 			hash := strings.TrimPrefix(ref, localBlobPrefix)
 			found, cached := digests[hash]
 			if !cached && isDigest(hash) && blobs != nil {
-				e, err := projectHistoryBlob(ctx, blobs, stage, hash)
+				e, err := projectHistoryBlob(ctx, blobs, stage, hash, maxHistoryBytes-result.attachmentBytes)
 				if err != nil {
 					return historyProjection{}, err
 				}
 				found = e.Name != ""
 				if found {
 					result.attachments = append(result.attachments, e)
+					result.attachmentBytes += e.Bytes
 				}
 				digests[hash] = found
 			}
@@ -92,7 +94,7 @@ func projectHistory(ctx context.Context, source *sql.DB, blobs *os.Root, stage s
 	return result, rows.Err()
 }
 
-func projectHistoryBlob(ctx context.Context, root *os.Root, stage, hash string) (entry, error) {
+func projectHistoryBlob(ctx context.Context, root *os.Root, stage, hash string, remaining int64) (entry, error) {
 	info, err := root.Lstat(filepath.Join(hash[:2], hash))
 	if os.IsNotExist(err) || err == nil && !info.Mode().IsRegular() {
 		return entry{}, nil
@@ -100,5 +102,11 @@ func projectHistoryBlob(ctx context.Context, root *os.Root, stage, hash string) 
 	if err != nil {
 		return entry{}, errors.New("could not inspect a referenced attachment")
 	}
-	return stageBlob(ctx, root, stage, hash)
+	if info.Size() == 0 {
+		return entry{}, nil
+	}
+	if info.Size() > remaining {
+		return entry{}, errSpace
+	}
+	return stageKnownBlob(ctx, root, stage, hash, info.Size())
 }

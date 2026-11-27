@@ -17,6 +17,7 @@ import (
 )
 
 const historyScratch = ".most-history-preview"
+const historyExportScratch = ".most-history-export"
 const historyPageSize = 30
 
 type historySession struct {
@@ -54,13 +55,66 @@ func closeHistory() error {
 	return nil
 }
 
-func clearHistoryScratch(parent string) error {
+func clearHistoryScratch(parent, name string) error {
 	root, err := os.OpenRoot(parent)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	return root.RemoveAll(historyScratch)
+	return root.RemoveAll(name)
+}
+
+// Called only inside the backup mutex, so an export cannot be active while
+// its scratch is swept. Viewer staging has a different root and lifetime.
+func clearHistoryExports(parent, cache string) error {
+	if !filepath.IsAbs(cache) || filepath.Clean(cache) != cache {
+		return os.ErrInvalid
+	}
+	if err := clearHistoryScratch(cache, historyExportScratch); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(parent)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err = root.RemoveAll(historyExportScratch); err != nil {
+		return err
+	}
+	dir, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	for {
+		entries, err := dir.ReadDir(128)
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+		for _, entry := range entries {
+			if entry.IsDir() && legacyHistoryExportName(entry.Name()) {
+				if err := root.RemoveAll(entry.Name()); err != nil {
+					return err
+				}
+			}
+		}
+	}
+}
+
+func legacyHistoryExportName(name string) bool {
+	digits, ok := strings.CutPrefix(name, historyExportScratch+"-")
+	if !ok || digits == "" || len(digits) > 20 {
+		return false
+	}
+	for _, char := range digits {
+		if char < '0' || char > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func historyItems(items []portablebackup.HistoryItem, pattern string, offset int) historyPage {
@@ -82,10 +136,13 @@ func historyItems(items []portablebackup.HistoryItem, pattern string, offset int
 
 func runHistoryBackup(req backupRequest) (any, error) {
 	if req.Method == "history.cleanup" {
+		if err := clearHistoryExports(req.Parent, req.Scratch); err != nil {
+			return nil, err
+		}
 		if activeHistory != nil {
 			return nil, nil
 		}
-		return nil, clearHistoryScratch(req.Parent)
+		return nil, clearHistoryScratch(req.Parent, historyScratch)
 	}
 	if req.Method == "history.write" {
 		mu.Lock()
@@ -142,6 +199,14 @@ func runHistoryBackup(req backupRequest) (any, error) {
 }
 
 func writeHistoryTo(ctx context.Context, dst io.Writer, req backupRequest) (historyReceipt, error) {
+	if err := clearHistoryExports(req.Parent, req.Scratch); err != nil {
+		return historyReceipt{}, err
+	}
+	scratch := filepath.Join(req.Scratch, historyExportScratch)
+	if err := os.Mkdir(scratch, 0o700); err != nil {
+		return historyReceipt{}, err
+	}
+	defer clearHistoryScratch(req.Scratch, historyExportScratch)
 	live := filepath.Join(req.Parent, "most")
 	dsn := (&url.URL{Scheme: "file", Path: filepath.Join(live, "most.db"), RawQuery: "mode=ro"}).String()
 	db, err := sql.Open("sqlite3", dsn)
@@ -156,7 +221,7 @@ func writeHistoryTo(ctx context.Context, dst io.Writer, req backupRequest) (hist
 	defer blobs.Close()
 	hash := sha256.New()
 	size := &countWriter{}
-	if _, err := portablebackup.WriteHistoryDocument(ctx, io.MultiWriter(dst, hash, size), db, blobs, req.Parent, req.Code); err != nil {
+	if _, err := portablebackup.WriteHistoryDocument(ctx, io.MultiWriter(dst, hash, size), db, blobs, scratch, req.Code); err != nil {
 		return historyReceipt{}, err
 	}
 	return historyReceipt{Digest: hex.EncodeToString(hash.Sum(nil)), Bytes: size.bytes}, nil
@@ -166,7 +231,7 @@ func openHistoryFrom(ctx context.Context, src io.Reader, req backupRequest) (his
 	if err := closeHistory(); err != nil {
 		return historyOpened{}, err
 	}
-	if err := clearHistoryScratch(req.Parent); err != nil {
+	if err := clearHistoryScratch(req.Parent, historyScratch); err != nil {
 		return historyOpened{}, err
 	}
 	scratch := filepath.Join(req.Parent, historyScratch)

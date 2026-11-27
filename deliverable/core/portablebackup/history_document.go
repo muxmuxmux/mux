@@ -18,6 +18,7 @@ const (
 	maxHistoryItems     = 50_000
 	maxHistoryTextBytes = 8 << 20
 	maxHistoryIndex     = 32 << 20
+	maxHistoryBytes     = 1 << 30
 )
 
 // HistoryDocumentStats reports the scope actually written or validated.
@@ -50,6 +51,9 @@ func WriteHistoryDocument(ctx context.Context, dst io.Writer, source *sql.DB, bl
 	index, err := json.Marshal(items)
 	if err != nil || len(index) > maxHistoryIndex {
 		return stats, errInvalid
+	}
+	if projected.attachmentBytes > maxHistoryBytes-int64(len(index)) {
+		return stats, errSpace
 	}
 	filename := filepath.Join(dir, historyIndexName)
 	if err = os.WriteFile(filename, index, 0o600); err != nil {
