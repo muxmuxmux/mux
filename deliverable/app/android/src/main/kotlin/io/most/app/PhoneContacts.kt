@@ -13,6 +13,8 @@ import android.util.Base64
 import android.util.Log
 import io.most.shared.ContactsAccess
 import io.most.shared.PhoneContactsHook
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -37,7 +39,7 @@ object PhoneContacts {
     // Part of the fingerprint: raising it makes the first start after an update sync in full, so cards
     // pick up what a newer core keeps of them (2: numbers that are not E.164, kept as written;
     // 3: numbers read in a country the contact's address or person hints).
-    private const val SYNC_FORMAT = 3
+    private const val SYNC_FORMAT = 4
 
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -53,6 +55,30 @@ object PhoneContacts {
     /** Publishes the access state, and syncs or clears as needed. Called at start and after the permission result. */
     fun start(context: Context) {
         app = context.applicationContext
+        refreshWriteAccess(context)
+        PhoneContactsHook.writableTargets = { lookupKey ->
+            withContext(Dispatchers.IO) {
+                if (!granted(app)) emptyList() else PhoneContactWrites(app, region()).targets(lookupKey)
+            }
+        }
+        PhoneContactsHook.addDetail = { target, kind, value, label ->
+            withContext(Dispatchers.IO) {
+                try {
+                    PhoneContactWrites(app, region()).add(target, kind, value, label)
+                } finally {
+                    if (granted(app)) schedule()
+                }
+            }
+        }
+        PhoneContactsHook.editDetail = { target, kind, oldValue, oldLabel, value, label ->
+            withContext(Dispatchers.IO) {
+                try {
+                    PhoneContactWrites(app, region()).edit(target, kind, oldValue, oldLabel, value, label)
+                } finally {
+                    if (granted(app)) schedule()
+                }
+            }
+        }
         PhoneContactsHook.resync = { if (granted(app)) syncNow(force = true) }
         val on = granted(app)
         PhoneContactsHook.access.value = if (on) ContactsAccess.On else ContactsAccess.NotGranted
@@ -76,6 +102,11 @@ object PhoneContacts {
                 }
             }
         }
+    }
+
+    internal fun refreshWriteAccess(context: Context) {
+        PhoneContactsHook.writeAccess.value = granted(context) &&
+            context.checkSelfPermission(Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED
     }
 
     /** Address-book changes come in bursts; sync once they settle. */
@@ -108,11 +139,14 @@ object PhoneContacts {
                     Log.i(TAG, "Phone contacts unchanged since the last sync; skipped")
                     return@execute
                 }
-                send(read(), region())
+                val country = region()
+                val entries = read(country)
+                if (!granted(app)) return@execute
+                send(entries, country)
                 prefs.edit().putString(FINGERPRINT, fp).putLong(LAST_SYNC, System.currentTimeMillis()).apply()
             } catch (e: Exception) {
-                Log.w(TAG, "Phone contacts sync failed", e)
-                runCatching { reportState("error", "Sync failed: " + (e.message ?: e.javaClass.simpleName)) }
+                Log.w(TAG, "Phone contacts sync failed: " + e.javaClass.simpleName)
+                runCatching { reportState("error", "Sync failed: " + e.javaClass.simpleName) }
             }
         }
     }
@@ -124,20 +158,30 @@ object PhoneContacts {
         })
     }
 
-    private class Entry(val key: String, var name: String, val phones: MutableSet<String> = linkedSetOf(),
-                        val emails: MutableSet<String> = linkedSetOf(), var photoUri: String? = null,
-                        var structured: String = "", var company: String = "", var title: String = "",
-                        val events: MutableList<CardEvent> = mutableListOf(), val addresses: MutableList<CardAddress> = mutableListOf())
+    private class Entry(
+        val key: String,
+        var name: String,
+        val phones: MutableSet<String> = linkedSetOf(),
+        val emails: MutableSet<String> = linkedSetOf(),
+        var photoUri: String? = null,
+        var legacyAddressRow: Boolean = false,
+        var structured: String = "",
+        var company: String = "",
+        var title: String = "",
+        val events: MutableList<CardEvent> = mutableListOf(),
+        val addresses: MutableList<CardAddress> = mutableListOf(),
+        val details: MutableSet<PhoneContactFieldValue> = linkedSetOf(),
+    ) {
+        fun detail(field: PhoneContactField, value: String?, label: String, region: String, providerNumber: String? = null) {
+            if (details.size < MaxDetailsPerCard) field.detail(value, label, region, providerNumber)?.let(details::add)
+        }
+    }
 
     /** A dated event on a card, for Graph (contacts.md "Graph fields"). */
     private class CardEvent(val type: String, val label: String, val date: String)
 
     /** A postal address on a card, as written there, for Graph. */
     private class CardAddress(val formatted: String, val city: String, val region: String, val country: String, val label: String)
-
-    /** Graph's extra fields of one card, collected before the card's own entry is known. */
-    private class Extra(var title: String = "", val events: MutableList<CardEvent> = mutableListOf(),
-                        val addresses: MutableList<CardAddress> = mutableListOf())
 
     private fun words(s: String) = s.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
 
@@ -155,79 +199,85 @@ object PhoneContacts {
         return name
     }
 
-    /** Reads every contact's name, phones, emails and thumbnail. */
-    private fun read(): List<Entry> {
+    /** Reads the supported contact rows in one pass before publishing the complete address book. */
+    private fun read(region: String): List<Entry> {
         val byKey = LinkedHashMap<String, Entry>()
-        val names = HashMap<String, Pair<String, String>>() // lookup key → (structured name, company)
         val cr = app.contentResolver
-        val phoneType = ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE
-        val emailType = ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE
+        val data = ContactsContract.Data.CONTENT_URI
+        val resources = app.resources
         val nameType = ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE
-        val orgType = ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE
-        val eventType = ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE
-        val postalType = ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE
-        val extras = HashMap<String, Extra>() // lookup key → Graph's fields (title, events, addresses)
+        val mimes = (PhoneContactField.entries.map { it.mime } + nameType).distinct()
+        val args = mimes.toTypedArray()
         val projection = arrayOf(
             ContactsContract.Data.LOOKUP_KEY, ContactsContract.Data.DISPLAY_NAME_PRIMARY, ContactsContract.Data.MIMETYPE,
             ContactsContract.Data.DATA1, ContactsContract.Data.PHOTO_THUMBNAIL_URI,
-            // StructuredName: DATA4 prefix, DATA2 given, DATA5 middle, DATA3 family, DATA6 suffix.
             ContactsContract.Data.DATA2, ContactsContract.Data.DATA3, ContactsContract.Data.DATA4,
             ContactsContract.Data.DATA5, ContactsContract.Data.DATA6,
-            // StructuredPostal: DATA7 city, DATA8 region, DATA10 country.
-            ContactsContract.Data.DATA7, ContactsContract.Data.DATA8, ContactsContract.Data.DATA10,
+            ContactsContract.Data.DATA7, ContactsContract.Data.DATA8, ContactsContract.Data.DATA9, ContactsContract.Data.DATA10,
         )
-        val selection = "${ContactsContract.Data.MIMETYPE} IN (?, ?, ?, ?, ?, ?)"
-        val args = arrayOf(phoneType, emailType, nameType, orgType, eventType, postalType)
-        cr.query(ContactsContract.Data.CONTENT_URI, projection, selection, args, null)?.use { c ->
+        val selection = "${ContactsContract.Data.MIMETYPE} IN (${mimes.joinToString(", ") { "?" }})"
+        val cursor = cr.query(data, projection, selection, args, "${ContactsContract.Data._ID} ASC")
+            ?: error("Android contacts are unavailable.")
+        cursor.use { c ->
             while (c.moveToNext()) {
                 val key = c.getString(0) ?: continue
-                when (c.getString(2)) {
-                    nameType -> {
-                        val parts = listOf(c.getString(7), c.getString(5), c.getString(8), c.getString(6), c.getString(9))
-                            .mapNotNull { it?.trim()?.takeIf { s -> s.isNotEmpty() } }
-                        val cur = names[key] ?: ("" to "")
-                        names[key] = parts.joinToString(" ") to cur.second
+                val e = byKey.getOrPut(key) { Entry(key, c.getString(1).orEmpty()) }
+                if (e.photoUri == null) e.photoUri = c.getString(4)
+                val value = c.getString(3)?.trim().orEmpty()
+                val type = c.getString(5)?.toIntOrNull()
+                val customLabel = c.getString(6)
+                val mime = c.getString(2)
+                val field = PhoneContactField.entries.firstOrNull { it.mime == mime }
+                if (field == null) {
+                    // StructuredName: prefix, given, middle, family, suffix.
+                    e.structured = listOf(c.getString(7), c.getString(5), c.getString(8), c.getString(6), c.getString(9))
+                        .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.joinToString(" ")
+                    continue
+                }
+                val label = field.label(resources, type, customLabel)
+                when (field) {
+                    PhoneContactField.PhoneNumber -> {
+                        e.legacyAddressRow = true
+                        if (value.isNotEmpty()) e.phones += value
+                        e.detail(field, value, label, region, c.getString(7))
                     }
-                    orgType -> {
-                        val cur = names[key] ?: ("" to "")
-                        if (cur.second.isEmpty()) names[key] = cur.first to c.getString(3)?.trim().orEmpty()
-                        // Organization: DATA4 is the job title.
-                        val x = extras.getOrPut(key) { Extra() }
-                        if (x.title.isEmpty()) x.title = c.getString(7)?.trim().orEmpty()
+                    PhoneContactField.EmailAddress -> {
+                        e.legacyAddressRow = true
+                        if (value.isNotEmpty()) e.emails += value
+                        e.detail(field, value, label, region)
                     }
-                    eventType -> {
-                        // Event: DATA1 the date, DATA2 the type (3 birthday, 1 anniversary, 2 other, 0 custom), DATA3 the label.
-                        val date = c.getString(3)?.trim().orEmpty()
-                        if (date.isNotEmpty()) {
-                            val type = when (c.getString(5)?.toIntOrNull()) { 3 -> "birthday"; 1 -> "anniversary"; else -> "other" }
-                            extras.getOrPut(key) { Extra() }.events += CardEvent(type, c.getString(6)?.trim().orEmpty(), date)
-                        }
+                    PhoneContactField.Company -> {
+                        val title = c.getString(7)?.trim().orEmpty()
+                        if (e.company.isEmpty()) e.company = value
+                        if (e.title.isEmpty()) e.title = title
+                        e.detail(field, value, label, region)
+                        e.detail(PhoneContactField.Title, title, label, region)
                     }
-                    postalType -> {
-                        // StructuredPostal: DATA1 the formatted address, DATA3 the label.
-                        val a = CardAddress(c.getString(3)?.trim().orEmpty(), c.getString(10)?.trim().orEmpty(),
-                            c.getString(11)?.trim().orEmpty(), c.getString(12)?.trim().orEmpty(), c.getString(6)?.trim().orEmpty())
-                        if (a.formatted.isNotEmpty() || a.city.isNotEmpty() || a.country.isNotEmpty()) {
-                            extras.getOrPut(key) { Extra() }.addresses += a
-                        }
-                    }
-                    else -> {
-                        val e = byKey.getOrPut(key) { Entry(key, c.getString(1).orEmpty()) }
-                        val value = c.getString(3)?.trim().orEmpty()
+                    PhoneContactField.Birthday -> {
                         if (value.isNotEmpty()) {
-                            if (c.getString(2) == phoneType) e.phones += value else e.emails += value
+                            val eventType = when (type) {
+                                ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY -> "birthday"
+                                ContactsContract.CommonDataKinds.Event.TYPE_ANNIVERSARY -> "anniversary"
+                                else -> "other"
+                            }
+                            e.events += CardEvent(eventType, customLabel?.trim().orEmpty(), value)
+                            if (eventType == "birthday") e.detail(field, value, label, region)
                         }
-                        if (e.photoUri == null) e.photoUri = c.getString(4)
                     }
+                    PhoneContactField.PostalAddress -> {
+                        val a = CardAddress(value, c.getString(10)?.trim().orEmpty(), c.getString(11)?.trim().orEmpty(),
+                            c.getString(13)?.trim().orEmpty(), customLabel?.trim().orEmpty())
+                        if (a.formatted.isNotEmpty() || a.city.isNotEmpty() || a.country.isNotEmpty()) e.addresses += a
+                        val parts = (7..13).map(c::getString)
+                        e.detail(field, contactPostalValue(value, parts), label, region)
+                    }
+                    else -> e.detail(field, value, label, region)
                 }
             }
         }
-        for (e in byKey.values) {
-            names[e.key]?.let { (structured, company) -> e.structured = structured; e.company = company }
-            e.name = fullName(e)
-            extras[e.key]?.let { x -> e.title = x.title; e.events += x.events; e.addresses += x.addresses }
+        return byKey.values.filter { it.legacyAddressRow || it.details.isNotEmpty() }.onEach {
+            it.name = fullName(it)
         }
-        return byKey.values.toList()
     }
 
     private fun photo(uri: String?): String? {
@@ -259,6 +309,14 @@ object PhoneContacts {
                     put("name", e.name)
                     put("phones", JsonArray(e.phones.map { JsonPrimitive(it) }))
                     put("emails", JsonArray(e.emails.map { JsonPrimitive(it) }))
+                    put("details", JsonArray(e.details.map { detail ->
+                        buildJsonObject {
+                            put("kind", detail.kind)
+                            if (detail.label.isNotEmpty()) put("label", detail.label)
+                            put("value", detail.value)
+                            detail.normalizedValue?.let { put("normalized_value", it) }
+                        }
+                    }))
                     photo(e.photoUri)?.let { put("photo", it) }
                     // Graph's fields (contacts.md "Graph fields"): the core discards them while Graph is off.
                     if (e.company.isNotEmpty()) put("company", e.company)

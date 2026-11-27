@@ -73,13 +73,16 @@ for the Google account in the phone's settings.
 The complete Android sync includes labelled phone numbers, email addresses, postal addresses,
 birthdays, companies, job titles, websites, nicknames and notes. The displayed phone value keeps
 its original spelling and punctuation. Country-aware phone matching remains separate. The sync
-keeps bounded values and labels and leaves other Android data kinds alone.
+keeps up to 64 detail values per contact, with up to 2,048 UTF-8 bytes per value and 80 per
+label. The legacy address and Graph reads retain their own scope.
 
 Adding a detail to a linked Android contact requires a direct user action and Android write
 permission. Most lists the writable address-book entries that make up that contact, so the user can
 choose exactly where to save it. Android may sync the updated entry to its owning account. Most checks
 the chosen entry again, avoids adding a duplicate on it, and verifies the saved field. An edit can
 update a single writable field when its original value and label identify exactly one Android row.
+Edits to structured postal components or a label shared by a company and title belong in Android
+Contacts.
 
 ## Device contacts on macOS (P2)
 
