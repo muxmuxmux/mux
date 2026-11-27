@@ -1,6 +1,6 @@
-# most
+# mux
 
-*most* (Slovak for "bridge") is a personal, on-device unified inbox for Android and macOS. Chats,
+*mux* is a personal, on-device unified inbox for Android and macOS. Chats,
 several email accounts, contacts, calendars and Zoom meetings appear in one list, grouped by person.
 There is no server and no Matrix homeserver.
 

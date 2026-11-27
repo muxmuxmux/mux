@@ -136,7 +136,7 @@ func (ic *IRCConnector) baseConn(m *UserLoginMetadata, user string, logger *zero
 		UseTLS:        m.TLS,
 		RequestCaps:   slices.Clone(requestedCaps),
 		QuitMessage:   "Leaving",
-		Version:       "most",
+		Version:       "mux",
 		Timeout:       ic.Timeout,
 		KeepAlive:     max(4*time.Minute, ic.Timeout),
 		ReconnectFreq: ic.ReconnectEvery,

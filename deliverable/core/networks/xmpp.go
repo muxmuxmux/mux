@@ -48,7 +48,7 @@ func adjustXMPPStep(step *bridgev2.LoginStep) {
 }
 
 func newXMPP(s *Settings) (bridgev2.NetworkConnector, error) {
-	connector := &xmpp.XMPPConnector{Version: "most"}
+	connector := &xmpp.XMPPConnector{Version: "mux"}
 	cfg, err := loadDefaults[xmpp.Config](connector)
 	if err != nil {
 		return nil, err
