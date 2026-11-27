@@ -151,7 +151,13 @@ func (c *Core) openDirectPerson(ctx context.Context, profileID string, personID 
 			return nil, err
 		}
 		if !visibleDirectPerson(person.PersonSummary, persons, allowed) {
-			return nil, directUnavailable
+			phones, err := c.chatPhoneRecipients(ctx, profileID, person.PersonSummary)
+			if err != nil {
+				return nil, err
+			}
+			if len(phones) == 0 {
+				return nil, directUnavailable
+			}
 		}
 	}
 	for _, channel := range person.Channels {

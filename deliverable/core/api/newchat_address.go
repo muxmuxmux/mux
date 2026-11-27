@@ -75,9 +75,13 @@ func (c *Core) directPersonAddresses(ctx context.Context, person *people.PersonD
 	if person == nil {
 		return nil, nil
 	}
+	explicit, err := c.chatPhoneRecipients(ctx, profileID, person.PersonSummary)
+	if err != nil {
+		return nil, err
+	}
 	if !all {
 		_, persons, err := c.reads.ProfileScope(ctx, profileID)
-		if err != nil || !visibleDirectPerson(person.PersonSummary, persons, allowed) {
+		if err != nil || !visibleDirectPerson(person.PersonSummary, persons, allowed) && len(explicit) == 0 {
 			return nil, err
 		}
 	}
@@ -89,6 +93,9 @@ func (c *Core) directPersonAddresses(ctx context.Context, person *people.PersonD
 			seen[key] = true
 			out = append(out, directAddress{kind, value, identity})
 		}
+	}
+	for _, phone := range explicit {
+		add(directPhone, phone, 0)
 	}
 	for _, identity := range person.Identities {
 		if !all && !identityAddressInAccounts(identity, allowed) {

@@ -36,11 +36,12 @@ type NetworkChatCaps struct {
 	CreateGroup bool   `json:"create_group"`
 	GroupReason string `json:"group_reason,omitempty"`
 	// Group limits: other members besides the user (0 = no limit), and whether a name is required.
-	GroupMinMembers   int  `json:"group_min_members,omitempty"`
-	GroupMaxMembers   int  `json:"group_max_members,omitempty"`
-	GroupNameAllowed  bool `json:"group_name_allowed"`
-	GroupNameRequired bool `json:"group_name_required,omitempty"`
-	GroupNameMaxLen   int  `json:"group_name_max_len,omitempty"`
+	GroupType         string `json:"group_type,omitempty"`
+	GroupMinMembers   int    `json:"group_min_members,omitempty"`
+	GroupMaxMembers   int    `json:"group_max_members,omitempty"`
+	GroupNameAllowed  bool   `json:"group_name_allowed"`
+	GroupNameRequired bool   `json:"group_name_required,omitempty"`
+	GroupNameMaxLen   int    `json:"group_name_max_len,omitempty"`
 	// Accounts is what each logged-in account can do, so the user can pick which one starts a chat.
 	Accounts []AccountChatCaps `json:"accounts,omitempty"`
 }
@@ -152,7 +153,8 @@ func (c *Core) chatCaps(network string) *NetworkChatCaps {
 		return caps
 	}
 	prov := h.br.Network.GetCapabilities().Provisioning
-	group, hasGroup := prov.GroupCreation["group"]
+	groupType := providerGroupType(network)
+	group, hasGroup := prov.GroupCreation[groupType]
 	var accounts []AccountChatCaps
 	for _, l := range logins {
 		ac := AccountChatCaps{AccountID: localmx.AccountID(network, l.ID)}
@@ -166,6 +168,7 @@ func (c *Core) chatCaps(network string) *NetworkChatCaps {
 	}
 	mergeChatCaps(caps, accounts)
 	if caps.CreateGroup {
+		caps.GroupType = groupType
 		caps.GroupMinMembers = max(group.Participants.MinLength, 1)
 		caps.GroupMaxMembers = group.Participants.MaxLength
 		caps.GroupNameAllowed, caps.GroupNameRequired = group.Name.Allowed, group.Name.Required
@@ -176,6 +179,13 @@ func (c *Core) chatCaps(network string) *NetworkChatCaps {
 		caps.GroupReason = fmt.Sprintf("%s can't create groups from most", caps.DisplayName)
 	}
 	return caps
+}
+
+func providerGroupType(network string) string {
+	if network == "googlechat" {
+		return "space"
+	}
+	return "group"
 }
 
 // mergeChatCaps sets a network's capabilities from its accounts' (in login ID order): any account
@@ -411,15 +421,21 @@ func (c *Core) openDMContext(ctx context.Context, network string, login *bridgev
 }
 
 // createGroup creates a group with identities on one network and returns its conversation.
-func (c *Core) createGroup(network, accountID, name string, identityIDs []int64) (*store.Conversation, error) {
-	if len(identityIDs) == 0 {
+func (c *Core) createGroup(network, accountID, name string, identityIDs []int64, phones []string) (*store.Conversation, error) {
+	if len(identityIDs)+len(phones) == 0 {
 		return nil, errors.New("pick at least one contact")
 	}
 	login, err := c.selectedChatLogin(network, accountID)
 	if err != nil {
 		return nil, err
 	}
-	params := &bridgev2.GroupCreateParams{Type: "group"}
+	params := &bridgev2.GroupCreateParams{Type: providerGroupType(network)}
+	for _, phone := range phones {
+		if network != "gmessages" || phone == "" || people.NormalizePhone(phone, "") != phone {
+			return nil, errors.New("the reviewed group phone number is unavailable")
+		}
+		params.Participants = append(params.Participants, networkid.UserID(phone))
+	}
 	for _, idn := range identityIDs {
 		ident, err := c.Store.GetIdentity(c.ctx, idn)
 		if err != nil {
@@ -436,7 +452,7 @@ func (c *Core) createGroup(network, accountID, name string, identityIDs []int64)
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 90*time.Second)
 	defer cancel()
-	c.log.Info().Str("network", network).Int("members", len(identityIDs)).Msg("Creating a group the user asked for")
+	c.log.Info().Str("network", network).Int("members", len(params.Participants)).Msg("Creating a group the user asked for")
 	resp, err := provisionutil.CreateGroup(ctx, login, params)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't create the group: %w", err)

@@ -13,6 +13,7 @@ type BlastGroup struct {
 	Revision   int64
 	CreatedTS  int64
 	SeenItemID int64
+	ProfileID  string
 	Members    []BlastMember
 }
 
@@ -28,8 +29,9 @@ type BlastTemplate struct {
 }
 
 func (s *Store) BlastGroups(ctx context.Context, id int64) ([]*BlastGroup, error) {
-	q := `SELECT g.id, g.name, g.revision, g.created_ts, g.seen_item_id, m.thread_key, m.conversation_key
-		FROM most_blast_group g LEFT JOIN most_blast_member m ON m.group_id = g.id`
+	q := `SELECT g.id, g.name, g.revision, g.created_ts, g.seen_item_id, COALESCE(scope.profile_id, ''), m.thread_key, m.conversation_key
+		FROM most_blast_group g LEFT JOIN most_blast_member m ON m.group_id = g.id
+		LEFT JOIN most_blast_group_scope scope ON scope.group_id = g.id`
 	var args []any
 	if id != 0 {
 		q += ` WHERE g.id = ?`
@@ -45,7 +47,7 @@ func (s *Store) BlastGroups(ctx context.Context, id int64) ([]*BlastGroup, error
 	for rows.Next() {
 		var row BlastGroup
 		var key, channel sql.NullString
-		if err = rows.Scan(&row.ID, &row.Name, &row.Revision, &row.CreatedTS, &row.SeenItemID, &key, &channel); err != nil {
+		if err = rows.Scan(&row.ID, &row.Name, &row.Revision, &row.CreatedTS, &row.SeenItemID, &row.ProfileID, &key, &channel); err != nil {
 			return nil, err
 		}
 		if group == nil || group.ID != row.ID {
@@ -60,6 +62,10 @@ func (s *Store) BlastGroups(ctx context.Context, id int64) ([]*BlastGroup, error
 }
 
 func (s *Store) SaveBlastGroup(ctx context.Context, id, revision int64, name string, members []BlastMember) (int64, error) {
+	return s.SaveBlastGroupInProfile(ctx, id, revision, name, "", members)
+}
+
+func (s *Store) SaveBlastGroupInProfile(ctx context.Context, id, revision int64, name, profileID string, members []BlastMember) (int64, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -73,6 +79,11 @@ func (s *Store) SaveBlastGroup(ctx context.Context, id, revision int64, name str
 		id, err = res.LastInsertId()
 		if err != nil {
 			return 0, err
+		}
+		if profileID != "" {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO most_blast_group_scope (group_id, profile_id) VALUES (?, ?)`, id, profileID); err != nil {
+				return 0, err
+			}
 		}
 	} else {
 		res, err := tx.ExecContext(ctx, `UPDATE most_blast_group SET name = ?, revision = revision + 1 WHERE id = ? AND revision = ?`, name, id, revision)
@@ -225,10 +236,14 @@ func bindBlastAttempt(ctx context.Context, tx *sql.Tx, recipientID int64, item *
 		return errors.New("the Blast attempt needs an outgoing pending item")
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE most_blast_recipient
-		SET item_native_id = ?, sent_ts = ?, updated_ts = ?
-		WHERE id = ? AND conversation_id = ? AND status = 'sending' AND item_native_id = ''
-		AND EXISTS (SELECT 1 FROM most_blast_route r WHERE r.recipient_id = ? AND r.account_id = ?)`,
-		item.NativeID, now(), now(), recipientID, item.ConversationID, recipientID, item.AccountID)
+		SET item_native_id = ?, sent_ts = ?, updated_ts = ?, conversation_id = ?
+		WHERE id = ? AND status = 'sending' AND item_native_id = ''
+		AND EXISTS (SELECT 1 FROM most_blast_route r JOIN most_conversation c
+			ON c.id = ? AND c.account_id = r.account_id
+			LEFT JOIN most_blast_route_scope scope ON scope.recipient_id = r.recipient_id
+			WHERE r.recipient_id = ? AND r.account_id = ?
+			AND (most_blast_recipient.conversation_id = c.id OR scope.address_route <> ''))`,
+		item.NativeID, now(), now(), item.ConversationID, recipientID, item.ConversationID, recipientID, item.AccountID)
 	if err != nil {
 		return err
 	}

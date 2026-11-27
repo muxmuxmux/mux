@@ -305,8 +305,10 @@ bridgev2's own provisioning paths, so every connector behaves the way its upstre
   connector that implements `GhostDMCreatingNetworkAPI` (WhatsApp) uses `CreateChatWithGhost`.
   Google Messages user IDs are per-login participant IDs, so for Google Messages the identifier is
   the identity's phone number.
-- **Groups** go through `GroupCreatingNetworkAPI.CreateGroup`, via `provisionutil.CreateGroup`,
-  with the group type `group`.
+- **Groups** go through `GroupCreatingNetworkAPI.CreateGroup`, via `provisionutil.CreateGroup`.
+  Google Chat uses its advertised named Space type. Google Messages can also create a
+  group from the selected recipients’ verified phone numbers. Each route is checked against
+  the selected account and active profile before creation.
 - The resulting portal reaches `localmx` through `CreateRoom` like any other portal, and becomes a
   conversation.
 - **Contact lists and user search** use the same provisioning paths: `provisionutil.GetContactList`
