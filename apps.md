@@ -264,8 +264,10 @@ The checklist shows only feature checks. An empty, absent or unreadable manifest
   connection keepalive (every 60 s to 10 min while a connection needs one, as the wake policy sets;
   see [battery.md](battery.md) and [chat-networks.md](chat-networks.md#telegram-keepalive)) or other due work. Polls never count (see
   [architecture.md](architecture.md#timers-and-wake-ups)). The app sets an exact alarm
-  for it with `AlarmManager.setExactAndAllowWhileIdle`, which wakes the service in Doze; the service
-  then asks the core to fire what is due. When the core marks the wake-up not exact (a stretched
+  for it with `AlarmManager.setExactAndAllowWhileIdle`. The receiver hands the timer pass to
+  Android's JobScheduler and returns promptly. It also requests the existing foreground service
+  for notifications and connections. The timer job asks Core to fire due work and re-arms the
+  next wake. Android may defer the job under resource or quota limits. When the core marks the wake-up not exact (a stretched
   connection check; see [battery.md](battery.md#alarms-on-android)), the app sets an inexact
   `setAndAllowWhileIdle` alarm instead.
 - The app holds `USE_EXACT_ALARM` (Android 13 and later) and `SCHEDULE_EXACT_ALARM` on Android 12.
@@ -275,7 +277,8 @@ The checklist shows only feature checks. An empty, absent or unreadable manifest
   exact alarms again, the app sets the alarm again as exact.
 - After a reboot or an app update, a receiver for `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` starts
   the service; the service asks the core for its next due time and sets the alarm, and the core
-  fires at once what came due while the phone was off.
+  fires what came due while the phone was off. If Android refuses to start the service, the
+  receiver hands the timer pass to the same job.
 - The alarm is set for an absolute time, so a time zone change does not move it. When the clock is
   set (`TIME_SET`) or the time zone changes, the app asks the core to fire what is now due and sets
   the alarm again for the core's next due time.

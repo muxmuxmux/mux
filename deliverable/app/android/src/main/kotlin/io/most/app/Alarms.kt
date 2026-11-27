@@ -11,9 +11,11 @@ import io.most.shared.AlarmKind
 import io.most.shared.alarmKind
 import io.most.shared.exactAlarmsLost
 import io.most.shared.long
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -66,7 +68,16 @@ object Alarms {
      * The clock was set, the time zone changed or exact alarms became allowed: fire what is now due
      * and set the alarm again, even for the same time.
      */
-    fun rearm(context: Context) = tick(context)
+    suspend fun rearm(context: Context) {
+        try {
+            tick(context)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not re-arm timer", e)
+            withContext(Dispatchers.Main) { TimerTickJob.enqueue(context) }
+        }
+    }
 
     /** The alarm last set, as (due time, exact); null after it fired or before the first one. */
     private var armed: Pair<Long, Boolean>? = null
@@ -75,16 +86,25 @@ object Alarms {
 
     private fun JsonObject.exact() = (this["exact"] as? kotlinx.serialization.json.JsonPrimitive)?.content != "false"
 
+    private val tickLock = Mutex()
+
     /** Asks the core to fire what is due and re-arms for the next time. */
-    fun tick(context: Context) {
-        try {
-            // The alarm fired: whatever comes next must be set again, even at the same time.
-            synchronized(this) { armed = null }
-            AndroidCore.ensureStarted(context)
-            val res = AndroidCore.callBlocking("timers.tick", JsonObject(emptyMap())) as? JsonObject
-            schedule(context, res?.long("due_ts") ?: 0, res?.exact() ?: true)
-        } catch (e: Exception) {
-            Log.w(TAG, "Timer tick failed", e)
+    internal suspend fun tick(context: Context) = tickLock.withLock {
+        if (!AndroidCore.hasStore(context)) return@withLock
+        // The alarm fired: whatever comes next must be set again, even at the same time.
+        synchronized(this) { armed = null }
+        AndroidCore.ensureStarted(context)
+        val res = AndroidCore.callBlocking("timers.tick", JsonObject(emptyMap())) as? JsonObject
+        schedule(context, res?.long("due_ts") ?: 0, res?.exact() ?: true)
+    }
+
+    internal fun retryHandoff(context: Context) {
+        val now = System.currentTimeMillis()
+        val retryAt = now + 60_000
+        synchronized(this) {
+            val due = armed?.first ?: 0
+            if (due > now && due <= retryAt) return
+            schedule(context, retryAt, exact = false)
         }
     }
 
@@ -105,14 +125,11 @@ object Alarms {
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!Alarms.isTick(intent)) return
-        val done = goAsync()
         try {
             MostService.start(context)
         } catch (e: Exception) {
             Log.w("most", "Could not start the service from the alarm", e)
         }
-        CoroutineScope(Dispatchers.IO).launch {
-            try { Alarms.tick(context.applicationContext) } finally { done.finish() }
-        }
+        TimerTickJob.enqueue(context)
     }
 }

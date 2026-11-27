@@ -4,9 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 /**
  * Restarts the service after a reboot or an app update, so chats keep arriving; the service then
@@ -22,10 +19,7 @@ class BootReceiver : BroadcastReceiver() {
                     MostService.start(context)
                 } catch (e: Exception) {
                     Log.w("most", "Could not start the service after a boot or update", e)
-                    val done = goAsync()
-                    CoroutineScope(Dispatchers.IO).launch {
-                        try { Alarms.tick(context.applicationContext) } finally { done.finish() }
-                    }
+                    TimerTickJob.enqueue(context)
                 }
             }
         }
