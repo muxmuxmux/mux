@@ -284,6 +284,68 @@ func TestLiveSearch(t *testing.T) {
 	}
 }
 
+func TestLiveSearchProjectsOnlyExactLocalAvatars(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	ft := &fakeTarget{network: "linkedin", account: "linkedin:work", search: true,
+		people: []string{"Alice North", "Alice West", "Alice North", "Alice East", "Alice South"}}
+	for _, account := range []string{ft.account, "linkedin:private"} {
+		if err := st.UpsertAccount(ctx, &store.Account{ID: account, Network: ft.network, Kind: "chat"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	known := "mxc://most.local/" + strings.Repeat("a", 64)
+	missing := "mxc://most.local/" + strings.Repeat("b", 64)
+	for i, saved := range []struct{ account, origin, avatar string }{
+		{ft.account, store.OriginChat, known},
+		{"linkedin:private", store.OriginDirectory, known},
+		{ft.account, store.OriginLookup, known},
+		{ft.account, store.OriginDirectory, missing},
+		{ft.account, store.OriginDirectory, "https://example.com/avatar.jpg"},
+	} {
+		e := ft.entry(i, ft.people[i]).DirectoryEntry
+		e.Avatar = saved.avatar
+		if _, err := st.ImportIdentities(ctx, saved.account, saved.origin, 0, []store.DirectoryEntry{e}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := &Live{Store: st, Now: newClock().now, HasLocalAvatar: func(uri string) bool { return uri == known }}
+	first := l.RunNow(ctx, "first", ft, "Ali", nil)
+	if first.State != "done" || len(first.Hits) != 5 || first.Hits[0].Avatar != known {
+		t.Fatalf("known account avatar missing: %+v (%v)", first, first.Hits)
+	}
+	for _, h := range first.Hits[1:] {
+		if h.Avatar != "" {
+			t.Fatalf("unavailable or out-of-account avatar: %+v", h)
+		}
+	}
+	forged := *first.Hits[0]
+	forged.UserID = "different-provider-identity"
+	if projected := l.visibleHits(ctx, ft.account, ft.network, []*Hit{&forged}, nil); projected[0].Avatar != "" {
+		t.Fatal("a stored row ID alone authorized an avatar")
+	}
+	if _, err := st.DB.ExecContext(ctx, `DELETE FROM most_identity_source WHERE account_id = ? AND origin = 'chat'`, ft.account); err != nil {
+		t.Fatal(err)
+	}
+	first.Hits[0].Score = 10
+	cached := l.RunNow(ctx, "cached", ft, "Alice N", nil)
+	if len(ft.searches) != 1 || len(cached.Hits) != 2 || cached.Hits[0].Avatar != "" || cached.Hits[0].Score != 0 {
+		t.Fatalf("cached hit retained ranking or avatar after losing source: %+v", cached)
+	}
+	convID, _, err := st.EnsureConversation(ctx, "!fixture:most.local", ft.account, "group")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = st.DB.ExecContext(ctx, `INSERT INTO most_conversation_identity (conversation_id, identity_id) VALUES (?, ?)`,
+		convID, first.Hits[0].IdentityID); err != nil {
+		t.Fatal(err)
+	}
+	cached = l.RunNow(ctx, "attached", ft, "Alice No", nil)
+	if len(ft.searches) != 1 || len(cached.Hits) != 2 || cached.Hits[0].Avatar != known {
+		t.Fatalf("cached hit omitted a newly known exact chat identity: %+v", cached)
+	}
+}
+
 // TestLiveLookup: a full phone number is a lookup, spaced and budgeted per day.
 func TestLiveLookup(t *testing.T) {
 	ctx := context.Background()
