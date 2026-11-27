@@ -65,10 +65,12 @@ func canonicalCode(code string) (string, error) {
 	return code, nil
 }
 
-func allowed(name string) bool {
+func allowed(scope, name string) bool {
 	switch name {
 	case "most.db", "settings.json":
-		return true
+		return scope == photoScope
+	case historyIndexName:
+		return scope == historyScope
 	}
 	bucket, digest, ok := strings.Cut(strings.TrimPrefix(name, "blobs/"), "/")
 	return strings.HasPrefix(name, "blobs/") && ok && isDigest(digest) && bucket == digest[:2]
@@ -80,18 +82,18 @@ func isDigest(text string) bool {
 }
 
 func validateManifest(m manifest, space int64) error {
-	if m.Version != formatVersion || m.Scope != photoScope || m.Schema < 1 || len(m.Files) == 0 || len(m.Files) > maxEntries || m.Bytes < 0 {
+	if m.Version != formatVersion || (m.Scope != photoScope && m.Scope != historyScope) || m.Schema < 1 || len(m.Files) == 0 || len(m.Files) > maxEntries || m.Bytes < 0 {
 		return errInvalid
 	}
 	if m.Bytes > space {
 		return errSpace
 	}
 	var sum int64
-	var database bool
+	var index bool
 	previous := ""
 	for _, file := range m.Files {
-		if !allowed(file.Name) || file.Name <= previous || !isDigest(file.SHA256) ||
-			file.Bytes < 0 || file.Bytes > m.Bytes-sum {
+		if !allowed(m.Scope, file.Name) || file.Name <= previous || !isDigest(file.SHA256) ||
+			file.Bytes < 0 || file.Bytes > m.Bytes-sum || (file.Name == historyIndexName && file.Bytes > maxHistoryIndex) {
 			return errInvalid
 		}
 		if strings.HasPrefix(file.Name, "blobs/") && path.Base(file.Name) != file.SHA256 {
@@ -99,9 +101,9 @@ func validateManifest(m manifest, space int64) error {
 		}
 		previous = file.Name
 		sum += file.Bytes
-		database = database || file.Name == "most.db"
+		index = index || (m.Scope == photoScope && file.Name == "most.db") || (m.Scope == historyScope && file.Name == historyIndexName)
 	}
-	if sum != m.Bytes || !database {
+	if sum != m.Bytes || !index {
 		return errInvalid
 	}
 	return nil
@@ -217,7 +219,7 @@ func endOfStream(r io.Reader) error {
 // stageArchive extracts into a newly created private sibling of the live store.
 // The returned name is usable for further validation only, never for live swap
 // until the portable database policy and lifecycle checks have also passed.
-func stageArchive(ctx context.Context, src io.Reader, parent, code string, space int64) (stage string, m manifest, err error) {
+func stageArchive(ctx context.Context, src io.Reader, parent, code string, space int64, scope string) (stage string, m manifest, err error) {
 	code, err = canonicalCode(code)
 	if err != nil {
 		return "", m, err
@@ -238,7 +240,7 @@ func stageArchive(ctx context.Context, src io.Reader, parent, code string, space
 		return "", m, errInvalid
 	}
 	reader := tar.NewReader(plain)
-	m, err = readManifest(reader, space)
+	m, err = readManifest(reader, space, scope)
 	if err != nil {
 		return "", m, err
 	}
@@ -283,7 +285,7 @@ func regularHeader(h *tar.Header, name string) bool {
 	return h != nil && h.Format == tar.FormatUSTAR && h.Typeflag == tar.TypeReg && h.Name == name
 }
 
-func readManifest(reader *tar.Reader, space int64) (m manifest, err error) {
+func readManifest(reader *tar.Reader, space int64, scope string) (m manifest, err error) {
 	h, err := reader.Next()
 	if err != nil || !regularHeader(h, manifestName) || h.Size <= 0 || h.Size > maxManifestBytes {
 		return m, errInvalid
@@ -303,7 +305,8 @@ func readManifest(reader *tar.Reader, space int64) (m manifest, err error) {
 	if err != nil || !bytes.Equal(canonical, data) {
 		return m, errInvalid
 	}
-	if !supportsPhotoSchema(m.Schema) {
+	if m.Scope != scope || (scope == photoScope && !supportsPhotoSchema(m.Schema)) ||
+		(scope == historyScope && m.Schema != historySchema) {
 		return m, errInvalid
 	}
 	return m, validateManifest(m, space)

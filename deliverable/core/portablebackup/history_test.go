@@ -1,9 +1,12 @@
 package portablebackup
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -60,13 +63,59 @@ func TestHistoryProjectionCopiesOnlyReferencedLocalMedia(t *testing.T) {
 	if len(out.items) != 5 || len(out.attachments) != 1 || out.unavailable != 1 {
 		t.Fatalf("projection counts: %d items, %d attachments, %d unavailable", len(out.items), len(out.attachments), out.unavailable)
 	}
-	if out.items[0].network != "localsend" || out.items[0].attachment != hash || out.items[1].attachment != hash ||
-		out.items[2].attachment != "" || out.items[3].kind != "email" || out.items[3].attachment != "" ||
-		!out.items[4].retained || out.items[4].attachment != hash {
+	if out.items[0].Network != "localsend" || out.items[0].Attachment != hash || out.items[1].Attachment != hash ||
+		out.items[2].Attachment != "" || out.items[3].Kind != "email" || out.items[3].Attachment != "" ||
+		!out.items[4].Retained || out.items[4].Attachment != hash {
 		t.Fatal("projection retained incorrect ownership, URI or media references")
 	}
 	data, err := os.ReadFile(filepath.Join(stage, out.attachments[0].Name))
 	if err != nil || string(data) != string(blob) {
 		t.Fatalf("staged attachment unavailable: %v", err)
 	}
+	code, err := GenerateRecoveryCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document bytes.Buffer
+	stats, err := WriteHistoryDocument(t.Context(), &document, db, root, t.TempDir(), code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(document.Bytes(), []byte("Explicitly retained text")) {
+		t.Fatal("plaintext escaped the encrypted document")
+	}
+	parent := t.TempDir()
+	if _, _, err := StagePhotoDocument(t.Context(), bytes.NewReader(document.Bytes()), parent, code, 64<<20); !errors.Is(err, errInvalid) {
+		t.Fatalf("Photos restore accepted history: %v", err)
+	}
+	restore, err := OpenHistoryDocument(t.Context(), bytes.NewReader(document.Bytes()), parent, code, 64<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restore.Close()
+	if restore.Stats != stats || len(restore.Items) != 5 {
+		t.Fatalf("incorrect restored history stats: %+v", restore.Stats)
+	}
+	if _, err = os.Stat(filepath.Join(parent, liveName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("offline open touched live store")
+	}
+	attachment, err := restore.OpenAttachment(hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied, err := io.ReadAll(attachment)
+	attachment.Close()
+	if err != nil || !bytes.Equal(copied, blob) {
+		t.Fatalf("offline attachment mismatch: %v", err)
+	}
+	if _, err = restore.OpenAttachment("../most.db"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("offline open accepted a non-attachment path")
+	}
+	if err = restore.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if children, err := os.ReadDir(parent); err != nil || len(children) != 0 {
+		t.Fatalf("offline stage was not removed: %v", err)
+	}
+
 }

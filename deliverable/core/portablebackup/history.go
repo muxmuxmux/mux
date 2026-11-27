@@ -9,23 +9,24 @@ import (
 	"strings"
 )
 
-// historicalItem is an offline record. The numeric identifiers are local to
+// HistoryItem is an offline record. The numeric identifiers are local to
 // this projection and never authorize linking to a fresh account.
-type historicalItem struct {
-	owner        int64
-	conversation int64
-	kind         string
-	network      string
-	title        string
-	summary      string
-	timestamp    int64
-	outgoing     bool
-	retained     bool
-	attachment   string
+type HistoryItem struct {
+	Owner                 int64  `json:"owner"`
+	Conversation          int64  `json:"conversation"`
+	Kind                  string `json:"kind"`
+	Network               string `json:"network"`
+	Title                 string `json:"title"`
+	Summary               string `json:"summary"`
+	Timestamp             int64  `json:"timestamp"`
+	Outgoing              bool   `json:"outgoing"`
+	Retained              bool   `json:"retained"`
+	Attachment            string `json:"attachment,omitempty"`
+	AttachmentUnavailable bool   `json:"attachment_unavailable,omitempty"`
 }
 
 type historyProjection struct {
-	items       []historicalItem
+	items       []HistoryItem
 	attachments []entry
 	unavailable int
 }
@@ -47,20 +48,22 @@ func projectHistory(ctx context.Context, source *sql.DB, blobs *os.Root, stage s
 		WHERE i.kind IN ('message', 'email') AND i.relation_type = ''
 			AND i.send_status IN ('', 'sent', 'delivered', 'read')
 			AND (coalesce(d.body, i.summary) <> '' OR (i.kind = 'message' AND coalesce(d.blob_ref, i.blob_ref) <> ''))
-		ORDER BY i.id LIMIT ?`, maxEntries+1)
+		ORDER BY i.id LIMIT ?`, maxHistoryItems+1)
 	if err != nil {
 		return result, err
 	}
 	defer rows.Close()
 	digests := make(map[string]bool)
+	textBytes := 0
 	for rows.Next() {
-		var item historicalItem
+		var item HistoryItem
 		var ref string
-		if err = rows.Scan(&item.owner, &item.conversation, &item.kind, &item.network, &item.title, &item.summary,
-			&item.timestamp, &item.outgoing, &item.retained, &ref); err != nil {
+		if err = rows.Scan(&item.Owner, &item.Conversation, &item.Kind, &item.Network, &item.Title, &item.Summary,
+			&item.Timestamp, &item.Outgoing, &item.Retained, &ref); err != nil {
 			return historyProjection{}, err
 		}
-		if len(result.items) >= maxEntries {
+		textBytes += len(item.Title) + len(item.Summary) + len(item.Network)
+		if len(result.items) >= maxHistoryItems || textBytes > maxHistoryTextBytes {
 			return historyProjection{}, errInvalid
 		}
 		if ref != "" {
@@ -78,9 +81,10 @@ func projectHistory(ctx context.Context, source *sql.DB, blobs *os.Root, stage s
 				digests[hash] = found
 			}
 			if found {
-				item.attachment = hash
+				item.Attachment = hash
 			} else {
 				result.unavailable++
+				item.AttachmentUnavailable = true
 			}
 		}
 		result.items = append(result.items, item)
