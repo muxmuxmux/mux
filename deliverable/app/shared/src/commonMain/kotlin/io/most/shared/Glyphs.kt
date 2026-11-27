@@ -782,7 +782,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "telegram" -> BrandMarks.Telegram
     "gmessages" -> BrandMarks.GoogleMessages
     "reddit" -> BrandMarks.Reddit
-    "instagram" -> BrandMarks.Instagram
+    "instagram", "igexport" -> BrandMarks.Instagram
     "signal" -> BrandMarks.Signal
     "discord" -> BrandMarks.Discord
     "x" -> BrandMarks.X

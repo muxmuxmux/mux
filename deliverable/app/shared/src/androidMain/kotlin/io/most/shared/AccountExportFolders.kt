@@ -155,7 +155,8 @@ object AccountExportFolders {
                 val name = rows.getString(1)?.lowercase() ?: continue
                 if (!name.endsWith(".zip") && when (network) {
                         "linkedin" -> name != "connections.csv"
-                        else -> name != "friends.json" && name != "your_friends.json"
+                        "messenger" -> name != "friends.json" && name != "your_friends.json"
+                        else -> true
                     }) continue
                 val size = rows.getLong(2)
                 val modified = rows.getLong(3)

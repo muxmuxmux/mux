@@ -180,7 +180,7 @@ only while exact addresses are on, the phone's geocoder.
 | **Phone calendar** (`calendar`) | Contacts and calendar | The events `mux` already holds from the phone calendar, and their attendees | Upcoming events with people | Phone calendar on (see [calendar-meetings.md](calendar-meetings.md)) | On |
 | **Find exact addresses on the map** (`geocode`) | Location | The street addresses on phone contact cards (the address text only), each sent once to the phone's geocoder (see [Exact addresses](#exact-addresses)) | People at their own address on the Map's closer zooms | **Android's Geocoder** (Google, through Google Play services) | Off, asked once |
 | **Your city** (`nearby`) | Location | The city you set (Settings → Graph), typed or from one on-demand coarse location read | In town, trips | Nothing, or location once when you tap Use my location | On |
-| **Account data exports** (`file_exports`) | Contacts and calendar | LinkedIn connection dates and work details, and Facebook friendship dates from file imports | Sourced profile About facts | Nothing | On |
+| **Account data exports** (`file_exports`) | Contacts and calendar | LinkedIn connection dates and work details, Facebook friendship dates and Instagram follow dates from file imports | Sourced profile About facts | Nothing | On |
 | **Facts from your messages** (`text.messages`) | Your messages and mail | The text of 1:1 and small-group (up to 10 people) messages people send you, read by on-device rules | Moves, new jobs, engagements and weddings, birthdays | Nothing | On |
 | **Facts from your emails** (`text.email`) | Your messages and mail | The subject and text of emails people send you, read by the same rules | The same | Nothing | On |
 | **Network emails** (`mail.networks`) | Network emails and notifications | The emails LinkedIn, Facebook and Instagram send you, already in Gmail, read by their templates | Pointers: new positions, work anniversaries, birthdays, posts and stories | Nothing | On |
@@ -223,8 +223,8 @@ only while exact addresses are on, the phone's geocoder.
 
 ## Facts from file imports
 
-With **Account data exports** enabled, the About section shows sourced Facebook friendship and
-LinkedIn connection dates and LinkedIn company and position. These facts come from the current
+With **Account data exports** enabled, the About section shows sourced Facebook friendship dates,
+Instagram follow dates, and LinkedIn connection dates, company and position. These facts come from the current
 [import](data-exports.md). The import's **Forget** action removes the data that supports the facts.
 
 ## Facts from text

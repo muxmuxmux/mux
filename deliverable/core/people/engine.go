@@ -21,7 +21,7 @@ var contactNetworks = map[string]int{"androidcontacts": 1, "maccontacts": 2, "qr
 
 // nameOnlyNetworks hold identities that are only a name, such as a face the user named in Google
 // Photos (google-photos.md "People"): they never link by rule 3's unique full name.
-var nameOnlyNetworks = map[string]bool{"gphotos": true, store.LinkedInExportNetwork: true, store.FacebookExportNetwork: true}
+var nameOnlyNetworks = map[string]bool{"gphotos": true, store.LinkedInExportNetwork: true, store.FacebookExportNetwork: true, store.InstagramExportNetwork: true}
 
 // IsContactNetwork reports whether network holds contact cards.
 func IsContactNetwork(network string) bool {
@@ -268,6 +268,7 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	}
 	addNameKeys(snap.idents)
 	addFacebookNameKeys(snap.idents)
+	addInstagramHandleKeys(snap.idents)
 	snap.members = make([]member, len(snap.idents))
 	for i := range snap.idents {
 		snap.members[i] = snap.idents[i].member
@@ -465,6 +466,36 @@ func addFacebookNameKeys(idents []identRow) {
 		key := nameKeyPrefix + "facebook/" + name
 		idents[ids[0]].Keys = append(idents[ids[0]].Keys, key)
 		idents[matches[0]].Keys = append(idents[matches[0]].Keys, key)
+	}
+}
+
+// addInstagramHandleKeys attaches export rows to a unique local Instagram identity.
+// The provider's archive does not include the bridge's numeric identity IDs.
+func addInstagramHandleKeys(idents []identRow) {
+	live := map[string][]int{}
+	imported := map[string][]int{}
+	for i, id := range idents {
+		_, username, hasHandle := strings.Cut(id.handle, ":")
+		if !hasHandle || username == "" {
+			continue
+		}
+		switch id.Ref.Network {
+		case "instagram":
+			live[username] = append(live[username], i)
+		case store.InstagramExportNetwork:
+			imported[username] = append(imported[username], i)
+		}
+	}
+	for username, rows := range imported {
+		matches := live[username]
+		if len(matches) != 1 {
+			continue
+		}
+		key := "instagram-export:" + username
+		idents[matches[0]].Keys = append(idents[matches[0]].Keys, key)
+		for _, i := range rows {
+			idents[i].Keys = append(idents[i].Keys, key)
+		}
 	}
 }
 

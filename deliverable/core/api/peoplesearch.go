@@ -326,6 +326,8 @@ func SourceText(s *store.IdentitySource, network string) string {
 		name = "LinkedIn"
 	case store.FacebookExportNetwork:
 		name = "Facebook"
+	case store.InstagramExportNetwork:
+		name = "Instagram"
 	}
 	switch s.Origin {
 	case store.OriginChat:
@@ -347,6 +349,12 @@ func SourceText(s *store.IdentitySource, network string) string {
 			return "In your " + name + " connections"
 		case "friend":
 			return name + " friend"
+		case "follower":
+			return "Follows you on Instagram"
+		case "following":
+			return "You follow on Instagram"
+		case "mutual_follow":
+			return "You follow each other on Instagram"
 		case "member":
 			return "Member of your " + name + " workspace"
 		case "address_book":

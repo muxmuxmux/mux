@@ -40,21 +40,19 @@ internal fun ImportsPage(api: Api, nav: SettingsNav) {
 
     SettingsHeader("Account exports")
     val saved = accounts
-    for ((network, label, formats) in listOf(
-        Triple("linkedin", "LinkedIn", "Connections CSV or ZIP"),
-        Triple("messenger", "Facebook", "Friends JSON or ZIP"),
+    for ((network, contents, formats) in listOf(
+        Triple("linkedin", "Connections", "CSV or ZIP"),
+        Triple("messenger", "Friends", "JSON or ZIP"),
+        Triple("instagram", "Followers and following", "JSON export ZIP"),
     )) {
-        SettingsHeader(label)
-        SettingsRow(
-            if (network == "messenger") "Friends only" else "Connections only",
-            formats,
-        )
+        SettingsHeader(if (network == "messenger") "Facebook" else networkLabel(network))
+        SettingsRow(contents, formats)
         val owners = saved.orEmpty().filter { fileImportNetwork(it.network) == network }
         for (owner in owners) {
             FileImportRow(api, owner, network) { selected = owner }
         }
         if (saved != null && owners.none { !isLegacyFileImport(it.network) }) {
-            val account = if (network == "messenger") "Messenger" else "LinkedIn"
+            val account = networkLabel(network)
             SettingsRow("Connect $account", "A saved $account account is needed for a new import",
                 onClick = { nav.go(SettingsSection.Accounts.target) })
         }

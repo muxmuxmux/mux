@@ -219,7 +219,8 @@ Starting a chat with any result goes through the existing start-chat request (se
 
 ## File imports
 
-LinkedIn connections and Facebook friends from a user's own export are directory identities with
-relation `connection` or `friend`. See [Data exports](data-exports.md) for account setup, supported
+LinkedIn connections, Facebook friends and Instagram followers and following from the user's own
+exports are directory identities. Instagram records whether an account follows the user, the user
+follows it, or both. See [Data exports](data-exports.md) for account setup, supported
 files and the data each import keeps. Google Photos names are directory identities on `gphotos`
 with relation `photo` (see [Google Photos Takeout](google-photos.md)).

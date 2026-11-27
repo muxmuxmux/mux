@@ -189,6 +189,7 @@ fun sourceLabel(source: String): String? = when (source) {
     // The names people were given in Google Photos, from a Takeout export (people.md).
     "gphotos" -> "Google Photos"
     "fbexport" -> "Facebook"
+    "igexport" -> "Instagram"
     "linkedinexport" -> "LinkedIn"
     // The details read from a sender's email signatures (people.md "Email signatures").
     "emailsig" -> "Email signature"

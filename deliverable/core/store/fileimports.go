@@ -8,8 +8,9 @@ import (
 )
 
 const (
-	LinkedInExportNetwork = "linkedinexport"
-	FacebookExportNetwork = "fbexport"
+	LinkedInExportNetwork  = "linkedinexport"
+	FacebookExportNetwork  = "fbexport"
+	InstagramExportNetwork = "igexport"
 )
 
 func FileImportAccountID(owner string) string { return "file-import/" + owner }
@@ -93,8 +94,8 @@ func (s *Store) ReplaceFileImport(ctx context.Context, owner string, entries []D
 // deleteFileImportRows removes only identities created by that file import, leaving live directory
 // identities alone. File import identities never take part in conversations.
 func deleteFileImportRows(ctx context.Context, tx *sql.Tx, id string, before int64) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM most_identity WHERE network IN (?, ?) AND id IN (
+	_, err := tx.ExecContext(ctx, `DELETE FROM most_identity WHERE network IN (?, ?, ?) AND id IN (
 		SELECT identity_id FROM most_identity_source WHERE account_id = ? AND origin = 'directory' AND sync_gen < ?
-	)`, LinkedInExportNetwork, FacebookExportNetwork, id, before)
+	)`, LinkedInExportNetwork, FacebookExportNetwork, InstagramExportNetwork, id, before)
 	return err
 }

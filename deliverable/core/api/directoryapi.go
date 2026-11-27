@@ -292,6 +292,9 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		records, err := fileimport.Read(file, kind)
 		if err != nil {
 			// Parser errors can contain field contents. Report a generic error to the client.
+			if kind == fileimport.Instagram {
+				return nil, ok, errors.New("Couldn't read this export. Pick an Instagram ZIP containing Followers and following in JSON")
+			}
 			return nil, ok, errors.New("Couldn't read this export. Pick the provider's ZIP or the extracted connections or friends file")
 		}
 		res, err := fileimport.Import(c.ctx, c.Store, kind, p.AccountID, records)
@@ -359,6 +362,8 @@ func (c *Core) fileImportKind(accountID string) (string, error) {
 			return fileimport.LinkedIn, nil
 		case "messenger", store.FacebookExportNetwork:
 			return fileimport.Facebook, nil
+		case "instagram":
+			return fileimport.Instagram, nil
 		}
 	}
 	return "", errors.New("This account does not support file imports")

@@ -40,6 +40,7 @@ internal data class FileImportStatus(val people: Int = 0, val at: Long = 0) {
 internal fun fileImportNetwork(network: String): String? = when (network) {
     "linkedin", "linkedinexport" -> "linkedin"
     "messenger", "fbexport" -> "messenger"
+    "instagram" -> "instagram"
     else -> null
 }
 
@@ -104,7 +105,6 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
         }
     }, onError = { error = it })
     val browser = LocalUriHandler.current
-    val linkedin = network == "linkedin"
     val title = "${networkLabel(network)} Import"
 
     var stopWatching: suspend () -> Unit = {}
@@ -112,7 +112,7 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
         Text(title, style = MaterialTheme.typography.titleMedium)
         if (legacy) {
             Text("This import was saved before imports belonged to individual accounts.")
-        } else if (linkedin) {
+        } else if (network == "linkedin") {
             Text("Choose Download larger data archive, then Request archive. It includes Connections. If LinkedIn asks you to use a desktop, go to Settings › Data Privacy › Download your data there.")
             Text("Mux reads Connections.csv from the archive. New LinkedIn exports may omit connection emails, companies and job titles.")
             Text("When LinkedIn emails you, download the archive within 72 hours. Save it in your export folder or choose the ZIP or Connections.csv below.")
@@ -120,6 +120,13 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
                 runCatching { browser.openUri("https://www.linkedin.com/mypreferences/m/download-my-data/") }
                     .onFailure { error = "Couldn't open the LinkedIn export page" }
             }, enabled = !busy) { Text("Open LinkedIn export page") }
+        } else if (network == "instagram") {
+            Text("In Accounts Center, open Your information and permissions › Export your information. Choose this Instagram profile and Export to device. Set the date range to All time, select JSON, and include Followers and following.")
+            Text("When Meta has prepared the export, save the ZIP in your export folder or choose it below.")
+            TextButton(onClick = {
+                runCatching { browser.openUri("https://accountscenter.instagram.com/info_and_permissions/") }
+                    .onFailure { error = "Couldn't open Instagram Accounts Center" }
+            }, enabled = !busy) { Text("Open Instagram Accounts Center") }
         } else {
             Text("In Accounts Center, open Your information and permissions › Export your information. Confirm the Facebook profile for this Messenger account. Choose a device export in JSON, with Friends and followers if offered.")
             Text("When Facebook makes the archive available, save it in your export folder or choose the ZIP or friends JSON below.")

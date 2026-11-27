@@ -180,7 +180,7 @@ fun profileLink(network: String, phone: String, username: String, nativeId: Stri
         }
         // Only the public slug makes a working link; a member URN ("ACoA…") or numeric ID does not.
         "linkedin" -> user.takeIf { it.isNotEmpty() && !it.startsWith("ACoA") && !it.startsWith("urn:") }?.let { linkedinLink(it) }
-        "instagram" -> user.takeIf { it.isNotEmpty() }?.let { instagramLink(it) }
+        "instagram", "igexport" -> user.takeIf { it.isNotEmpty() }?.let { instagramLink(it) }
         "x", "twitter" -> when {
             user.isNotEmpty() -> xLink(user)
             id.isNotEmpty() && id.all { it.isDigit() } -> xIdLink(id)

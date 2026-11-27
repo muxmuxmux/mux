@@ -1,4 +1,4 @@
-// Package fileimport reads the LinkedIn and Facebook directory exports the user picks.
+// Package fileimport reads the directory exports the user picks.
 package fileimport
 
 import (
@@ -23,8 +23,9 @@ import (
 )
 
 const (
-	LinkedIn = "linkedin_csv"
-	Facebook = "facebook_json"
+	LinkedIn  = "linkedin_csv"
+	Facebook  = "facebook_json"
+	Instagram = "instagram_zip"
 
 	LinkedInNetwork = store.LinkedInExportNetwork
 	FacebookNetwork = store.FacebookExportNetwork
@@ -32,8 +33,9 @@ const (
 
 // Record is one person in an export. Date is a calendar date without a time zone.
 type Record struct {
-	Key, Name, URL, Company, Position, Date string
-	Emails                                  []string
+	Key, Name, URL, Company, Position, Date   string
+	Emails                                    []string
+	Relation, Handle, FollowedOn, FollowingOn string
 }
 
 func NetworkOf(kind string) (network, relation string, err error) {
@@ -42,6 +44,8 @@ func NetworkOf(kind string) (network, relation string, err error) {
 		return LinkedInNetwork, "connection", nil
 	case Facebook:
 		return FacebookNetwork, "friend", nil
+	case Instagram:
+		return store.InstagramExportNetwork, "", nil
 	default:
 		return "", "", errors.New("Unknown file import")
 	}
@@ -194,6 +198,9 @@ func archive(r io.ReaderAt, size int64, kind string) ([]Record, error) {
 	if err != nil {
 		return nil, err
 	}
+	if kind == Instagram {
+		return readInstagramArchive(z)
+	}
 	var match *zip.File
 	for _, file := range z.File {
 		if file.FileInfo().IsDir() {
@@ -253,6 +260,9 @@ func Read(file io.ReadSeeker, kind string) ([]Record, error) {
 		}
 		return nil, errors.New("This ZIP can't be opened as a local file")
 	}
+	if kind == Instagram {
+		return nil, errors.New("Pick the Instagram JSON export ZIP")
+	}
 	return readDirectory(r, kind)
 }
 
@@ -268,10 +278,17 @@ func Import(ctx context.Context, st *store.Store, kind, owner string, records []
 		for _, email := range row.Emails {
 			keys = append(keys, [2]string{"email", email})
 		}
+		extra := map[string]string{"export_date": row.Date, "export_company": row.Company, "export_position": row.Position, "export_url": row.URL}
+		rowRelation := relation
+		if kind == Instagram {
+			rowRelation = row.Relation
+			extra["handle"] = row.Handle
+			extra["export_followed_on"] = row.FollowedOn
+			extra["export_following_on"] = row.FollowingOn
+		}
 		entries = append(entries, store.DirectoryEntry{
 			Network: network, NativeID: fmt.Sprintf("owner/%d:%s/%s", len(owner), owner, row.Key), Name: row.Name,
-			Keys: keys, Relation: relation,
-			Extra: map[string]string{"export_date": row.Date, "export_company": row.Company, "export_position": row.Position, "export_url": row.URL},
+			Keys: keys, Relation: rowRelation, Extra: extra,
 		})
 	}
 	return st.ReplaceFileImport(ctx, owner, entries)

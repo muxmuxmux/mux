@@ -6,8 +6,8 @@ sign-in, the user can finish setup or open Import. The import remains optional. 
 problem in Import shows there without marking an otherwise working chat account as needing
 attention.
 
-Import opens Google Photos Takeout setup and its archive picker. It lists each saved LinkedIn
-or Messenger account's file import and any earlier standalone import. On Android it also opens
+Import opens Google Photos Takeout setup and its archive picker. It lists each saved LinkedIn,
+Messenger or Instagram account's file import and any earlier standalone import. On Android it also opens
 review and restore for mux data archives.
 
 ## File imports
@@ -21,6 +21,13 @@ address, company and position. LinkedIn says it will omit those three fields sta
 names and friendship dates. Friends that share a name are kept apart. A current friend can link to
 Messenger through a unique exact full name on both sides, as described in
 [people.md](people.md#merge-rules).
+
+**Instagram Import** reads the JSON export ZIP for the selected Instagram profile. It reads the
+Followers and following lists, including numbered follower files, and records the username, profile
+link and date for each direction. An account in both lists appears once. Mux links an imported
+entry to an Instagram identity only when its username uniquely matches a locally known Instagram
+handle. The import adds directory entries and relationship dates to profiles and makes no network
+requests.
 
 The import belongs to the selected provider account. The file picker opens the archive through a
 document descriptor and reads only the entries used for the import. It never extracts an archive
@@ -46,9 +53,11 @@ Google Photos Takeout uses the shared guided flow first. On LinkedIn's Download 
 choose **Download larger data archive** and **Request archive**. The larger archive includes
 Connections. If LinkedIn directs the user to a desktop browser, use the profile menu, Settings,
 Data Privacy, then Download your data. In Facebook Accounts Center, request a device export in
-JSON and select Friends if offered. The provider controls account verification and delivers the archive.
+JSON and select Friends if offered. For Instagram, confirm the Instagram profile in Accounts
+Center and request a JSON device export for All time with Followers and following. Import the ZIP
+once Meta makes it available. The provider controls account verification and delivers the archive.
 
-On Android, each connected LinkedIn or Messenger account can watch a dedicated folder chosen by
+On Android, each connected LinkedIn, Messenger or Instagram account can watch a dedicated folder chosen by
 the user. After downloading the export, save it in that folder or move the completed file there.
 Mux checks the folder on startup, on resume, and every 15 minutes while its service runs. A completed
 archive can replace the previous imported directory only after the provider parser succeeds. Mux
