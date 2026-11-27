@@ -2476,8 +2476,8 @@ for confirmation and may leave SQLite file lengths unchanged.
 **Export data** writes a portable archive to a location chosen in Android's document picker.
 The format includes a versioned manifest with row counts by category and network and tables
 with stable archive references. **Scheduled backup** writes the same format daily when Android
-can run the job. Both
-offer encrypted or unencrypted archives and default to encrypted. When unencrypted, anyone
+can run the job. Both offer encrypted or unencrypted archives and default to encrypted. When
+unencrypted, anyone
 with access to the file can read its contents. An encrypted export displays its recovery code
 after verification. A scheduled code is saved separately by the user before enabling the job
 and is wrapped by Android Keystore on that phone. Recovery code screens block screenshots
@@ -2491,8 +2491,8 @@ that sizes vary and the next write can require extra space before cleanup.
 
 **Import data** copies the selected document to private staging and verifies that snapshot.
 It presents counts by category and network and prepares the selection against the verified
-snapshot fingerprint. The user
-selects which categories and networks to restore and confirms the selection on a fresh
+snapshot fingerprint. The user selects which categories and networks to restore and confirms
+the selection on a fresh
 installation. Network filters apply to network-scoped data. Local data follows category
 selection. Before confirming, the user sees how many records will appear in the fresh store and
 how many will be preserved in a private recovery bundle. The latter do not appear in the inbox.
@@ -2532,14 +2532,15 @@ the same schedule. It checks the identity and bytes of each direct child before 
 keeps the latest verified backup. If access or verification fails, Storage reports the outcome
 and manual export remains available.
 
-**Legacy Portable History** opens an older encrypted document in a read-only viewer. It contains settled message and email summaries, explicitly retained deleted-message text,
-and verified local message attachments. Full email bodies, remote attachments, original gallery
+**Legacy Portable History** opens an older encrypted document in a read-only viewer. It contains
+settled message and email summaries, explicitly retained deleted-message text, and verified local
+message attachments. Full email bodies, remote attachments, original gallery
 files, credentials and pending sends are outside this archive. A recovery code unlocks the
 document. The viewer shows the verified counts and lets the user search summaries and save a
 verified attachment to a location they choose. Closing the viewer removes its private staged
-copy. An interrupted export is cleaned up on the next app launch or export. History documents
+copy. History documents
 are limited to 50,000 entries, 8 MiB of summary and label text, a 32 MiB index, and 1 GiB of decoded
-contents. Larger histories cannot be exported in this format. Empty and missing attachments are
+contents. Empty and missing attachments are
 reported as unavailable. Opening a history document leaves the inbox, accounts, and sending
 unchanged.
 
