@@ -30,7 +30,12 @@ Builds:
       - deliverable/app/shared/android-standard-dependencies.gradle.kts
       - deliverable/app/gradle/wrapper/gradle-wrapper.jar
     ndk: 27.1.12297006
-    prebuild: sdkmanager "platforms;android-36" "cmake;3.22.1"
+    # Generated CC BY 4.0 TSV, embedded by the Go gazetteer. Verify the exact data before scanning.
+    scanignore:
+      - deliverable/core/graph/geo/cities.tsv.gz
+    prebuild:
+      - echo 'b24e2fb63253712e8bf14eb36abe60371d4fa6e3566f61aaa42cae1caa097c54  ../core/graph/geo/cities.tsv.gz' | sha256sum -c -
+      - sdkmanager "platforms;android-36" "cmake;3.22.1"
     build:
       - export GOROOT_BOOTSTRAP=$(go env GOROOT)
       - GO_SOURCE=$(cd $$go$$ && pwd)
