@@ -30,6 +30,7 @@ type BroadcastRecipient struct {
 	// ItemStatus is the sent item's own status as the network reported it (sent, failed, …).
 	ItemStatus                 string `json:"item_status,omitempty"`
 	ItemError                  string `json:"item_error,omitempty"`
+	CalendarNotice             bool   `json:"-"`
 	BlastGroupID               int64  `json:"-"`
 	FrozenAccountID            string `json:"-"`
 	FrozenConversationNativeID string `json:"-"`
@@ -60,14 +61,14 @@ type Broadcast struct {
 
 // CreateBroadcast stores a confirmed broadcast with every recipient queued.
 func (s *Store) CreateBroadcast(ctx context.Context, body string, recipients []*BroadcastRecipient) (int64, error) {
-	return s.createBroadcast(ctx, body, recipients, 0, 0, "")
+	return s.createBroadcast(ctx, body, recipients, 0, 0, "", nil)
 }
 
 func (s *Store) CreateSavedBlast(ctx context.Context, body string, recipients []*BroadcastRecipient, groupID, revision int64, reviewID string) (int64, error) {
-	return s.createBroadcast(ctx, body, recipients, groupID, revision, reviewID)
+	return s.createBroadcast(ctx, body, recipients, groupID, revision, reviewID, nil)
 }
 
-func (s *Store) createBroadcast(ctx context.Context, body string, recipients []*BroadcastRecipient, groupID, revision int64, reviewID string) (int64, error) {
+func (s *Store) createBroadcast(ctx context.Context, body string, recipients []*BroadcastRecipient, groupID, revision int64, reviewID string, notice *CalendarNotice) (int64, error) {
 	if len(recipients) == 0 {
 		return 0, errors.New("a broadcast needs at least one recipient")
 	}
@@ -96,6 +97,19 @@ func (s *Store) createBroadcast(ctx context.Context, body string, recipients []*
 			return 0, err
 		}
 	}
+	if notice != nil {
+		result, err := tx.ExecContext(ctx, `UPDATE most_calendar_notice
+			SET blast_id = ?, review_id = ?, group_id = ?, room_id = ?
+			WHERE event_key = ? AND profile_id = ? AND blast_id IS NULL`,
+			id, reviewID, notice.GroupID, notice.RoomID, notice.EventKey, notice.ProfileID)
+		if err != nil {
+			return 0, err
+		}
+		if updated, err := result.RowsAffected(); err != nil || updated != 1 {
+			return 0, errors.New("this Calendar event already has a dispatch or its save is unavailable")
+		}
+	}
+
 	for i, r := range recipients {
 		var person any
 		if r.PersonID != nil {
@@ -107,7 +121,7 @@ func (s *Store) createBroadcast(ctx context.Context, body string, recipients []*
 			id, i, r.ThreadKey, person, r.ConversationID, r.Network, r.Name, r.Text, ts); err != nil {
 			return 0, err
 		}
-		if groupID != 0 {
+		if groupID != 0 || notice != nil {
 			recipientID, err := res.LastInsertId()
 			if err != nil {
 				return 0, err
@@ -124,22 +138,23 @@ func (s *Store) createBroadcast(ctx context.Context, body string, recipients []*
 
 const recipientCols = `r.id, r.blast_id, r.position, r.thread_key, r.person_id, r.conversation_id, r.network, r.name, r.text,
 	r.status, r.error, r.item_native_id, r.attempts, COALESCE(r.sent_ts, 0), COALESCE(it.send_status, ''), COALESCE(it.send_error, ''),
-	COALESCE(bs.group_id, 0), COALESCE(br.account_id, ''), COALESCE(br.conversation_native_id, ''), COALESCE(br.email_address, ''), COALESCE(br.email_anchor_id, 0)`
+	COALESCE(bs.group_id, 0), COALESCE(br.account_id, ''), COALESCE(br.conversation_native_id, ''), COALESCE(br.email_address, ''), COALESCE(br.email_anchor_id, 0), cn.blast_id IS NOT NULL`
 
 const recipientFrom = ` FROM most_blast_recipient r LEFT JOIN most_item it ON r.item_native_id <> '' AND it.native_id = r.item_native_id
 	LEFT JOIN most_blast_saved_send bs ON bs.blast_id = r.blast_id
-	LEFT JOIN most_blast_route br ON br.recipient_id = r.id `
+	LEFT JOIN most_blast_route br ON br.recipient_id = r.id
+	LEFT JOIN most_calendar_notice cn ON cn.blast_id = r.blast_id `
 
 func scanRecipient(row interface{ Scan(...any) error }) (*BroadcastRecipient, error) {
 	var r BroadcastRecipient
 	var person sql.NullInt64
 	err := row.Scan(&r.ID, &r.BroadcastID, &r.Position, &r.ThreadKey, &person, &r.ConversationID, &r.Network, &r.Name, &r.Text,
 		&r.Status, &r.Error, &r.ItemNativeID, &r.Attempts, &r.SentTS, &r.ItemStatus, &r.ItemError,
-		&r.BlastGroupID, &r.FrozenAccountID, &r.FrozenConversationNativeID, &r.EmailAddress, &r.EmailAnchorID)
+		&r.BlastGroupID, &r.FrozenAccountID, &r.FrozenConversationNativeID, &r.EmailAddress, &r.EmailAnchorID, &r.CalendarNotice)
 	if person.Valid {
 		r.PersonID = &person.Int64
 	}
-	if r.BlastGroupID != 0 && r.ItemNativeID != "" {
+	if (r.BlastGroupID != 0 || r.CalendarNotice) && r.ItemNativeID != "" {
 		switch r.ItemStatus {
 		case "sent", "delivered", "read":
 			r.Status, r.Error = "sent", ""
@@ -214,7 +229,8 @@ func (s *Store) GetBroadcast(ctx context.Context, id int64) (*Broadcast, error) 
 
 // ListBroadcasts returns every broadcast, newest first, with counts but without recipients.
 func (s *Store) ListBroadcasts(ctx context.Context) ([]*Broadcast, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM most_blast WHERE id NOT IN (SELECT blast_id FROM most_blast_saved_send) ORDER BY created_ts DESC, id DESC`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM most_blast WHERE id NOT IN (SELECT blast_id FROM most_blast_saved_send)
+		AND id NOT IN (SELECT blast_id FROM most_calendar_notice WHERE blast_id IS NOT NULL) ORDER BY created_ts DESC, id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -306,7 +322,7 @@ func (s *Store) RetryFailed(ctx context.Context, broadcastID int64) (int, error)
 	}
 	n := 0
 	for _, r := range rs {
-		if r.BlastGroupID != 0 || !r.Failed() {
+		if r.BlastGroupID != 0 || r.CalendarNotice || !r.Failed() {
 			continue
 		}
 		if _, err = s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'queued', error = '', item_native_id = '', sent_ts = NULL, updated_ts = ? WHERE id = ?`,
@@ -323,7 +339,8 @@ func (s *Store) RetryFailed(ctx context.Context, broadcastID int64) (int, error)
 
 // StopBroadcast cancels every recipient still queued.
 func (s *Store) StopBroadcast(ctx context.Context, broadcastID int64) (int64, error) {
-	res, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'cancelled', updated_ts = ? WHERE blast_id = ? AND status = 'queued' AND blast_id NOT IN (SELECT blast_id FROM most_blast_saved_send)`, now(), broadcastID)
+	res, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'cancelled', updated_ts = ? WHERE blast_id = ? AND status = 'queued' AND blast_id NOT IN (SELECT blast_id FROM most_blast_saved_send)
+		AND blast_id NOT IN (SELECT blast_id FROM most_calendar_notice WHERE blast_id IS NOT NULL)`, now(), broadcastID)
 	if err != nil {
 		return 0, err
 	}

@@ -1,42 +1,36 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261126T235536Z-calendar-media-notifications-graph",
+  "buildId": "android-20261127T001125Z-calendar-storage",
   "items": [
     {
-      "id": "calendar-inbox-rich-details",
-      "description": "Compare the Calendar event details in Inbox and Calendar.",
+      "id": "calendar-review-group-members",
+      "description": "Review Calendar group members before saving a draft.",
       "destination": "calendar",
-      "instructions": "Open an existing event and check its participants, roles and responses. Compare the same event from its Inbox card."
+      "instructions": "In New event, tap Add group, choose an existing group and room, and check the member and address choices. Close without saving."
     },
     {
-      "id": "chat-photo-flush-bottom",
-      "description": "Check a chat photo with no caption or delivery details.",
-      "destination": "inbox",
-      "instructions": "Open an already-read chat. Check that the photo reaches the bottom of its bubble and a swipe still reveals the time."
+      "id": "calendar-direct-notice-routes",
+      "description": "Check the direct notice choices for eligible Calendar guests.",
+      "destination": "calendar",
+      "instructions": "In an unsaved new event on a calendar you own, review a group member’s Direct notice choices. Check the network and account labels, then cancel the draft."
     },
     {
-      "id": "chat-photo-album-actions",
-      "description": "Open message actions directly from a chat photo or album.",
-      "destination": "inbox",
-      "instructions": "Long-press a photo or album in an already-read chat. Check that the message actions open, then dismiss them."
+      "id": "storage-private-file-usage",
+      "description": "Check the measured Storage breakdown.",
+      "destination": "settings",
+      "instructions": "Open Storage and let the scan finish. Check the chart, file counts and totals, then try Refresh."
     },
     {
-      "id": "photos-collection-permissions",
-      "description": "Check the separate photo and video access options.",
-      "destination": "accounts",
-      "instructions": "Open Google Photos settings from Accounts. If full video access is missing, check for Allow full video access. Leave access as it is."
+      "id": "storage-owned-cache-controls",
+      "description": "Check the rebuildable cache controls in Storage.",
+      "destination": "settings",
+      "instructions": "Open a cache size-limit or Clear cache dialog for map tiles or link previews. Check its label and cancel without applying changes."
     },
     {
-      "id": "android-notification-summary-details",
-      "description": "Check what an Android conversation notification stack shows.",
-      "destination": "inbox",
-      "instructions": "On the next incoming notification, inspect the summary on the unlocked phone. Compare a single conversation with a stack of several if available."
-    },
-    {
-      "id": "graph-circle-name-source",
-      "description": "Check where a Graph circle’s name came from.",
-      "destination": "graph",
-      "instructions": "Tap a circle label. Check the source explanation and whether a relevant group chat or member profile link is offered."
+      "id": "storage-graph-source-counts",
+      "description": "Find Graph source counts from Storage.",
+      "destination": "settings",
+      "instructions": "Use the Graph settings link in Storage. Check for counts where available and the link back to Storage."
     }
   ]
 }

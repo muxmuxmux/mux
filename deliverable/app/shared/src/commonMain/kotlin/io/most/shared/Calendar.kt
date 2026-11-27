@@ -80,7 +80,8 @@ object CalendarHook {
     var details: (suspend (String) -> CalendarOccurrenceDetails)? = null
     var guestAccess: (suspend (WorkspaceCalendar) -> CalendarGuestAccess)? = null
     var editOptions: (suspend (CalendarOccurrence, WorkspaceCalendar, String) -> List<CalendarEditOption>)? = null
-    var write: (suspend (CalendarDraft) -> Unit)? = null
+    var write: (suspend (CalendarDraft) -> CalendarSaveResult)? = null
+    var verifyNoticeProof: (suspend (CalendarSavedNoticeProof) -> Boolean)? = null
 
     /** Reads the calendar again now (after a calendar was switched on or off). */
     var resync: (() -> Unit)? = null
