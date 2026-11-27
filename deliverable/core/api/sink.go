@@ -146,6 +146,9 @@ func (s *sink) ItemChanged(ctx context.Context, conversationID int64, nativeID s
 	}
 
 	c.publish(map[string]any{"type": "item.changed", "conversation_id": conversationID, "native_id": nativeID})
+	if found, err := c.Store.IsCurrentPersonMultiSendAttempt(ctx, nativeID); err == nil && found {
+		c.publish(map[string]any{"type": "person.multi_send_failures.changed"})
+	}
 	if c.Store.HasBlastRoute(ctx, conversationID) {
 		c.blastChanged(0, false)
 	}

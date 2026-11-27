@@ -175,6 +175,16 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 		}
 		if frozen {
 			sendErr := reviewed.SendReviewed(ctx, conv, rc)
+			if rc.PersonMultiSend && errors.Is(sendErr, ErrOffline) {
+				waiting, waitErr := r.Store.WaitPersonMultiSendBeforeSubmission(ctx, rc.ID)
+				if waitErr != nil {
+					return next, waitErr
+				}
+				if waiting {
+					later(now.Add(OfflineRetry))
+					continue
+				}
+			}
 			err = r.Store.FinishSavedRecipient(ctx, rc.ID, sendErr)
 		} else {
 			nativeID, sendErr := r.Sender.Send(ctx, conv, rc.Text)

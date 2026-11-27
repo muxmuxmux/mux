@@ -2,11 +2,12 @@ package api
 
 import (
 	"encoding/json"
-	"github.com/google/uuid"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
 	"most/core/localmx"
@@ -14,7 +15,7 @@ import (
 )
 
 func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
-	c, _ := newBareCore(t)
+	c, events := newBareCore(t)
 	ctx := c.ctx
 	person := broadcastPerson(t, c, "Alice Fixture", "alice-fixture", true)
 	chats, _, err := c.Store.PersonConversations(ctx, person)
@@ -141,6 +142,9 @@ func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
 	if err := callErr(c, "person.multi_send_retry", p); err == "" {
 		t.Fatal("retried an uncertain route")
 	}
+	if failures := sendFailureFixtures(t, c); len(failures) != 0 {
+		t.Fatalf("an uncertain or acknowledged route generated a failure notification: %v", failures)
+	}
 	timeline := func(personID int64, profileID string, q store.TimelineQuery) []*store.TimelineEntry {
 		t.Helper()
 		var got []*store.TimelineEntry
@@ -208,10 +212,37 @@ func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
 		t.Fatalf("timestamp-only paging skipped a tied row: %+v", timestampOnly)
 	}
 
+	old := time.Now().Add(-48 * time.Hour).UnixMilli()
+	if _, err := c.Store.DB.ExecContext(ctx, "UPDATE most_blast_recipient SET updated_ts = ? WHERE id = ?", old, p.RecipientID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := c.Store.SetItemSendStatus(ctx, "$multi-telegram", "failed", "Provider rejected it"); err != nil {
 		t.Fatal(err)
 	}
+	(*sink)(c).ItemChanged(ctx, tg, "$multi-telegram")
+	if !slices.ContainsFunc(events(), func(event map[string]any) bool {
+		return event["type"] == "person.multi_send_failures.changed"
+	}) {
+		t.Fatal("late definitive connector failure did not invalidate the notification snapshot")
+	}
+	failures := sendFailureFixtures(t, c)
+	if len(failures) != 1 || failures[0].ID != first.ID || failures[0].RecipientID != p.RecipientID ||
+		failures[0].PersonID != p.PersonID || failures[0].ProfileID != p.ProfileID ||
+		failures[0].Network != "telegram" || failures[0].Attempt <= 0 {
+		t.Fatalf("exact retryable failure is missing: %v", failures)
+	}
+	p.Attempt = failures[0].Attempt
+	if _, err := c.Store.SetItemSendStatus(ctx, "$multi-telegram", "failed", "Repeated connector callback"); err != nil {
+		t.Fatal(err)
+	}
+	if same := sendFailureFixtures(t, c); len(same) != 1 || same[0].Attempt != p.Attempt {
+		t.Fatalf("duplicate failure invalidated the current revision: %v", same)
+	}
 	call(t, c, "person.multi_send_retry", p)
+	if failures = sendFailureFixtures(t, c); len(failures) != 0 {
+		t.Fatalf("queued retry still appeared as a failure: %v", failures)
+	}
+	p.Attempt = 0
 	ok, err := c.Store.MarkRecipientSending(ctx, p.RecipientID)
 	if err != nil || !ok {
 		t.Fatalf("claim delayed retry: %t, %v", ok, err)
@@ -368,4 +399,194 @@ func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
 		t.Fatal("reused a stale destination token")
 	}
 
+}
+
+func TestPersonMultiSendKeepsUnaffectedLaneWhenAnotherRouteChanges(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	person := broadcastPerson(t, c, "Alice Fixture", "alice-fixture", true)
+	convs, _, err := c.Store.PersonConversations(ctx, person)
+	if err != nil || len(convs) != 1 {
+		t.Fatalf("fixture chats: %v", err)
+	}
+	room := func(network, peer string) string {
+		return localmx.RoomIDFor(network, networkid.PortalKey{ID: networkid.PortalID(peer), Receiver: "1"}).String()
+	}
+	if _, err := c.Store.DB.ExecContext(ctx, "UPDATE most_conversation SET native_id = ? WHERE id = ?",
+		room("whatsapp", "alice-fixture"), convs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: "telegram:1", Kind: "chat", Network: "telegram", LoginID: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	otherID, _, err := c.Store.EnsureConversation(ctx, room("telegram", "user:42"), "telegram:1", "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, _, err := c.Store.EnsureIdentity(ctx, "telegram", "42", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Store.DB.ExecContext(ctx, "INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')", person, peer); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.AddConversationIdentity(ctx, otherID, peer); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.SetConversationThreadPerson(ctx, otherID, person); err != nil {
+		t.Fatal(err)
+	}
+	owner := store.PersonMultiSendOwner{PersonID: person, ProfileID: store.EverythingProfile}
+	var lanes []*store.BroadcastRecipient
+	for _, id := range []int64{convs[0].ID, otherID} {
+		conv, err := c.Store.GetConversation(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lane, _, err := c.personMultiSendLane(ctx, person, conv)
+		if err != nil || lane == nil {
+			t.Fatalf("source lane missing: %v", err)
+		}
+		lane.Text = "Fixture message"
+		lanes = append(lanes, lane)
+	}
+	owner.ID, err = c.Store.CreatePersonMultiSend(ctx, owner, "fixture-lane-isolation", lanes[0].Text, lanes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatch, err := c.Store.GetBroadcast(ctx, owner.ID)
+	if err != nil || len(dispatch.Recipients) != 2 {
+		t.Fatalf("dispatch missing: %v", err)
+	}
+	if err := c.Store.RemoveConversationIdentity(ctx, otherID, peer); err != nil {
+		t.Fatal(err)
+	}
+	if intact, err := c.Store.PersonMultiSendIntact(ctx, owner.ID); err != nil || intact {
+		t.Fatalf("aggregate privacy check should still exclude changed lanes: %t, %v", intact, err)
+	}
+	if err := c.validateQueuedPersonMultiSend(ctx, dispatch.Recipients[0]); err != nil {
+		t.Fatalf("unchanged exact route was rejected because another route changed: %v", err)
+	}
+	if err := c.validateQueuedPersonMultiSend(ctx, dispatch.Recipients[1]); err != errPersonMultiSendUnavailable {
+		t.Fatalf("changed exact route was still eligible: %v", err)
+	}
+	if err := c.Store.AddConversationIdentity(ctx, otherID, peer); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.validateQueuedPersonMultiSend(ctx, dispatch.Recipients[1]); err != nil {
+		t.Fatalf("the original exact route did not recover with its original peer: %v", err)
+	}
+	lane := dispatch.Recipients[0]
+	if err := c.Store.FailRecipient(ctx, lane.ID, "Initial fixture failure"); err != nil {
+		t.Fatal(err)
+	}
+	first := sendFailureFixtures(t, c)
+	if len(first) != 1 || first[0].RecipientID != lane.ID || first[0].Attempt <= 0 {
+		t.Fatalf("pre-submission failure is missing: %v", first)
+	}
+	if err := c.Store.RetryPersonMultiSendRecipient(ctx, dispatch.ID, lane.ID, first[0].Attempt); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.FailRecipient(ctx, lane.ID, "Repeated fixture failure"); err != nil {
+		t.Fatal(err)
+	}
+	second := sendFailureFixtures(t, c)
+	if len(second) != 1 || second[0].RecipientID != lane.ID || second[0].Attempt <= first[0].Attempt {
+		t.Fatalf("repeated failure did not get a new durable revision: %v", second)
+	}
+	params := personMultiSendParams{PersonID: person, ProfileID: owner.ProfileID, ID: dispatch.ID,
+		RecipientID: lane.ID, Attempt: first[0].Attempt}
+	if err := callErr(c, "person.multi_send_retry", params); err != "this send failure is no longer current" {
+		t.Fatalf("stale failure action was accepted: %q", err)
+	}
+	if got := sendFailureFixtures(t, c); len(got) != 1 || got[0] != second[0] {
+		t.Fatalf("stale retry modified the current failure: %v", got)
+	}
+	if _, err := c.Store.DB.ExecContext(ctx, "UPDATE most_blast_recipient SET updated_ts = ? WHERE id = ?",
+		time.Now().Add(-48*time.Hour).UnixMilli(), lane.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := sendFailureFixtures(t, c); len(got) != 0 {
+		t.Fatalf("old failure was replayed as a notification: %v", got)
+	}
+}
+
+func sendFailureFixtures(t *testing.T, c *Core) []store.PersonMultiSendFailure {
+	t.Helper()
+	var out []store.PersonMultiSendFailure
+	if err := json.Unmarshal(call(t, c, "person.multi_send_failures", nil), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestPersonMultiSendRejectsReassignedBoundAddressRoom(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	person := broadcastPerson(t, c, "Alice Fixture", "alice-address", true)
+	card, _, err := c.Store.EnsureIdentity(ctx, "androidcontacts", "alice-address-card", "Alice Fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Store.DB.ExecContext(ctx, "INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')",
+		person, card); err != nil {
+		t.Fatal(err)
+	}
+	const address = "alice@example.com"
+	if err := c.Store.AddIdentityKey(ctx, card, "email", address); err != nil {
+		t.Fatal(err)
+	}
+	account := &store.Account{ID: "googlechat:1", Network: "googlechat", Kind: "chat", LoginID: "1"}
+	if err := c.Store.UpsertAccount(ctx, account); err != nil {
+		t.Fatal(err)
+	}
+	recipient := DirectAddressRoute{Network: account.Network, AccountID: account.ID, Address: address, Kind: directEmail}
+	owner := store.PersonMultiSendOwner{PersonID: person, ProfileID: store.EverythingProfile}
+	lane := &store.BroadcastRecipient{PersonID: &person, ProfileID: owner.ProfileID, Network: account.Network,
+		FrozenAccountID: account.ID, AddressRoute: blastAddressID(recipient)}
+	if err := c.validatePersonMultiSendLane(ctx, &owner, lane); err != nil {
+		t.Fatalf("unbound exact address failed verification: %v", err)
+	}
+	lane.ConversationID, _, err = c.Store.EnsureConversation(ctx, "!fixture-address", account.ID, "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.SetConversationThreadPerson(ctx, lane.ConversationID, person); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.validatePersonMultiSendLane(ctx, &owner, lane); err != nil {
+		t.Fatalf("correct bound conversation failed verification: %v", err)
+	}
+	original, err := c.Store.CreateProfile(ctx, "Original profile fixture", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := c.Store.CreateProfile(ctx, "Other profile fixture", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.SetAccountMember(ctx, original.ID, account.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	owner.ProfileID, lane.ProfileID = original.ID, original.ID
+	if err := c.validatePersonMultiSendLane(ctx, &owner, lane); err != nil {
+		t.Fatalf("bound conversation within original profile was rejected: %v", err)
+	}
+	if err := c.Store.AssignThread(ctx, store.PersonThreadID(person), moved.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.validateExactBlastAddress(ctx, lane, store.PersonThreadID(person), recipient, true); err != nil {
+		t.Fatalf("fixture lost its allowed account or locally saved address: %v", err)
+	}
+	if err := c.validatePersonMultiSendLane(ctx, &owner, lane); err != errPersonMultiSendUnavailable {
+		t.Fatalf("bound room moved to another profile remained eligible: %v", err)
+	}
+	owner.ProfileID, lane.ProfileID = store.EverythingProfile, store.EverythingProfile
+	other := broadcastPerson(t, c, "Bob Fixture", "bob-address", true)
+	if err := c.Store.SetConversationThreadPerson(ctx, lane.ConversationID, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.validatePersonMultiSendLane(ctx, &owner, lane); err != errPersonMultiSendUnavailable {
+		t.Fatalf("address retried into a reassigned room: %v", err)
+	}
 }

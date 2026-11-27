@@ -421,13 +421,13 @@ func TestPersonMultiSendUsesReviewedQueueAndRetriesOnlyDefiniteFailure(t *testin
 	if _, err := f.st.SetItemSendStatus(ctx, r.ItemNativeID, "uncertain", "no acknowledgement"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.RetryPersonMultiSendRecipient(ctx, dispatch, r.ID); err == nil || load().Status != "uncertain" {
+	if err := f.st.RetryPersonMultiSendRecipient(ctx, dispatch, r.ID, 0); err == nil || load().Status != "uncertain" {
 		t.Fatal("an uncertain notice became retryable")
 	}
 	if _, err := f.st.SetItemSendStatus(ctx, r.ItemNativeID, "failed", "provider rejected the message"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.RetryPersonMultiSendRecipient(ctx, dispatch, r.ID); err != nil {
+	if err := f.st.RetryPersonMultiSendRecipient(ctx, dispatch, r.ID, 0); err != nil {
 		t.Fatal(err)
 	}
 	f.now = f.now.Add(time.Minute)
@@ -441,5 +441,75 @@ func TestPersonMultiSendUsesReviewedQueueAndRetriesOnlyDefiniteFailure(t *testin
 	}
 	if got := load(); got.Status != "sent" || got.ItemStatus != "sent" {
 		t.Fatalf("provider acknowledgement was not reflected exactly: %+v", got)
+	}
+}
+
+type disconnectingPersonSender struct {
+	*fakeReviewedSender
+	disconnectBeforeSubmission bool
+	disconnectAfterSubmission  bool
+}
+
+func (s *disconnectingPersonSender) SendReviewed(ctx context.Context, conv *store.Conversation, lane *store.BroadcastRecipient) error {
+	if s.disconnectBeforeSubmission {
+		s.disconnectBeforeSubmission = false
+		return ErrOffline
+	}
+	if err := s.fakeReviewedSender.SendReviewed(ctx, conv, lane); err != nil {
+		return err
+	}
+	if s.disconnectAfterSubmission {
+		return ErrOffline
+	}
+	return nil
+}
+
+func TestPersonMultiSendWaitsOnlyWhenDisconnectionPrecedesAllNativeAttempts(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	id := f.conv(t, "whatsapp", "alice")
+	conv, err := f.st.GetConversation(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := store.PersonMultiSendOwner{PersonID: 1, ProfileID: "everything"}
+	lane := &store.BroadcastRecipient{
+		ConversationID: id, Network: conv.Network, FrozenAccountID: conv.AccountID,
+		FrozenConversationNativeID: conv.NativeID, Text: "Fixture message",
+	}
+	dispatch, err := f.st.CreatePersonMultiSend(ctx, owner, "fixture-before-submission", lane.Text, []*store.BroadcastRecipient{lane})
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func() *store.BroadcastRecipient {
+		t.Helper()
+		b, err := f.st.GetBroadcast(ctx, dispatch)
+		if err != nil || b == nil || len(b.Recipients) != 1 {
+			t.Fatalf("missing dispatch: %v", err)
+		}
+		return b.Recipients[0]
+	}
+	sender := &disconnectingPersonSender{
+		fakeReviewedSender:         &fakeReviewedSender{fakeSender: f.sender, st: f.st},
+		disconnectBeforeSubmission: true,
+		disconnectAfterSubmission:  true,
+	}
+	f.r.Sender = sender
+
+	f.step(t)
+	waiting := load()
+	if sender.attempts != 0 || waiting.Status != "waiting" || waiting.ItemNativeID != "" || waiting.Attempts != 0 {
+		t.Fatalf("pre-submission disconnect created a terminal or recorded send: %+v", waiting)
+	}
+	f.now = f.now.Add(OfflineRetry)
+	f.step(t)
+	accepted := load()
+	if sender.attempts != 1 || accepted.Status != "accepted" || accepted.ItemNativeID == "" || accepted.Attempts != 1 {
+		t.Fatalf("recorded submission was automatically requeued: %+v", accepted)
+	}
+	f.now = f.now.Add(time.Minute)
+	f.step(t)
+	if sender.attempts != 1 {
+		t.Fatal("an accepted route submitted again")
 	}
 }

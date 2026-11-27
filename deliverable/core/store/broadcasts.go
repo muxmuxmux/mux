@@ -308,7 +308,7 @@ func (s *Store) QueuedRecipients(ctx context.Context) ([]*BroadcastRecipient, er
 // MarkRecipientSending records that a send is starting. It reports false when the recipient is no
 // longer queued (stopped meanwhile), so it is not sent.
 func (s *Store) MarkRecipientSending(ctx context.Context, id int64) (bool, error) {
-	res, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'sending', attempts = attempts + 1, error = '', updated_ts = ?
+	res, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'sending', attempts = attempts + 1, error = '', updated_ts = MAX(updated_ts + 1, ?)
 		WHERE id = ? AND status IN ('queued', 'waiting')`, now(), id)
 	if err != nil {
 		return false, err
@@ -332,7 +332,7 @@ func (s *Store) FinishRecipient(ctx context.Context, id int64, itemNativeID stri
 
 // FailRecipient marks a queued recipient failed without sending (its chat is gone).
 func (s *Store) FailRecipient(ctx context.Context, id int64, msg string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'failed', error = ?, updated_ts = ? WHERE id = ? AND status IN ('queued', 'waiting')`, msg, now(), id)
+	_, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = 'failed', error = ?, updated_ts = MAX(updated_ts + 1, ?) WHERE id = ? AND status IN ('queued', 'waiting')`, msg, now(), id)
 	return err
 }
 
@@ -345,7 +345,7 @@ func (s *Store) RecoverInterruptedSends(ctx context.Context) (int64, error) {
 	res, err := s.DB.ExecContext(ctx, `UPDATE most_blast_recipient SET status = CASE
 			WHEN id NOT IN (SELECT recipient_id FROM most_blast_route) THEN 'failed'
 			WHEN item_native_id <> '' THEN 'accepted'
-			ELSE 'uncertain' END, error = ?, updated_ts = ? WHERE status = 'sending'`,
+			ELSE 'uncertain' END, error = ?, updated_ts = MAX(updated_ts + 1, ?) WHERE status = 'sending'`,
 		InterruptedSendError, now())
 	if err != nil {
 		return 0, err

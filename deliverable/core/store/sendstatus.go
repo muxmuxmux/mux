@@ -36,6 +36,17 @@ func (s *Store) writeSendStatus(ctx context.Context, nativeID, status, errMsg st
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	var newPersonMultiFailure bool
+	if status == "failed" {
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM most_blast_attempt a
+			JOIN most_blast_recipient r ON r.id = a.recipient_id AND r.item_native_id = a.item_native_id
+			JOIN most_person_multi_send pm ON pm.blast_id = r.blast_id
+			JOIN most_item it ON it.native_id = a.item_native_id AND it.send_status <> 'failed'
+			WHERE a.item_native_id = ?)`, nativeID).Scan(&newPersonMultiFailure)
+		if err != nil {
+			return 0, err
+		}
+	}
 	rel := Item{NativeID: nativeID, SendStatus: status}
 	// Sent, delivered and read progress in order. A retry must also leave in place a success that
 	// another callback could have saved during the wait.
@@ -51,6 +62,12 @@ func (s *Store) writeSendStatus(ctx context.Context, nativeID, status, errMsg st
 	}
 	if err != nil {
 		return 0, err
+	}
+	if newPersonMultiFailure {
+		if _, err := tx.ExecContext(ctx, `UPDATE most_blast_recipient SET updated_ts = MAX(updated_ts + 1, ?)
+			WHERE id = (SELECT recipient_id FROM most_blast_attempt WHERE item_native_id = ?)`, now(), nativeID); err != nil {
+			return 0, err
+		}
 	}
 	if err = applyMessageDeletion(ctx, tx, &rel); err != nil {
 		return 0, err
