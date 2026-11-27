@@ -265,14 +265,16 @@ fun ScheduledList(api: Api, profileId: String?, onOpenConversation: (Conversatio
         }
         val rows = list
         when {
-            rows == null && loadError == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            rows?.isEmpty() == true -> item {
+            rows == null -> {
+                if (loadError == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            }
+            rows.isEmpty() -> item {
                 Text(
                     "Nothing scheduled. Use Send later… in a conversation's Send menu to schedule a message.",
                     modifier = Modifier.padding(vertical = 12.dp),
                 )
             }
-            rows != null -> items(rows, key = { it.id }) { m ->
+            else -> items(rows, key = { it.id }) { m ->
                 val conversation = conversations[m.conversationId] ?: Conversation(m.conversationId)
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Column(Modifier.padding(12.dp)) {
