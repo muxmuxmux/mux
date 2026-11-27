@@ -435,8 +435,9 @@ picture family shared by three or more people is skipped, including resized or r
 copies. Several identities already linked to one person count once. Picture matches rank below
 name and handle evidence, preserve earlier dismissals and splits, and never link identities on
 their own. This is picture comparison, without face identification. The bounded image index
-builds in the background and **Force recalculate** can advance it. Pictures that exceed the
-index's size or work limits contribute no suggestion.
+builds in the background and **Force recalculate** can advance it. The index accepts 48–768 px
+JPEG, PNG, and WebP pictures up to 1 MiB, and checks at most 4,096 eligible picture references.
+A cohort that exceeds the comparison budget contributes no picture suggestion.
 
 **Stricter** keeps eligible pairs with the same full name of at least two words after
 normalization, or an exact GitHub social-handle match. **Include possible group matches** is on
