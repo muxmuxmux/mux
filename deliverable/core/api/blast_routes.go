@@ -16,15 +16,10 @@ import (
 	"most/core/store"
 )
 
-func (c *Core) blastRecipient(ctx context.Context, threadID string, chosen int64, missing bool) (*broadcastPreviewRecipient, error) {
-	row, err := c.broadcastRecipient(ctx, threadID, nil, "", chosen)
+func (c *Core) blastRecipient(ctx context.Context, threadID string) (*broadcastPreviewRecipient, error) {
+	row, err := c.broadcastRecipient(ctx, threadID, nil, "", 0)
 	if err != nil {
 		return nil, err
-	}
-	if missing {
-		row.ConversationID, row.Network, row.AccountID, row.Eligible = 0, "", "", false
-		row.Reason = "The preferred chat is unavailable. Choose another existing chat."
-		return row, nil
 	}
 	pid := row.PersonID
 	if pid != nil {
@@ -98,13 +93,6 @@ func (c *Core) blastLaneBlock(ctx context.Context, lane *store.BroadcastRecipien
 		(conv.ID != memberID && (conv.ThreadGroupID == nil || *conv.ThreadGroupID != memberID)) {
 		return "This is no longer one of the selected group's chats", nil
 	}
-	exists, err := c.Store.BlastHasMessages(ctx, conv.ID)
-	if err != nil {
-		return "", err
-	}
-	if !exists {
-		return "This chat has no previous messages", nil
-	}
 	if isEmailNetwork(conv.Network) {
 		if lane.EmailAnchorID == 0 || lane.EmailAddress == "" {
 			return "No unambiguous single email recipient in this thread", nil
@@ -132,6 +120,26 @@ func (c *Core) blastLaneBlock(ctx context.Context, lane *store.BroadcastRecipien
 			localmx.AccountID(bridgeID, room.Receiver) != lane.FrozenAccountID {
 			return "The sending account for this chat cannot be verified", nil
 		}
+		if kind == 'p' {
+			haveHistory, err := c.Store.BlastHasMessages(ctx, conv.ID)
+			if err != nil {
+				return "", err
+			}
+			if !haveHistory {
+				var count, matches int
+				if err = c.Store.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(
+					i.network = ? AND EXISTS(SELECT 1 FROM most_person_identity p WHERE p.identity_id = i.id AND p.person_id = ?)
+					AND (SELECT COUNT(*) FROM most_person_identity p WHERE p.identity_id = i.id) = 1), 0)
+					FROM most_conversation_identity ci JOIN most_identity i ON i.id = ci.identity_id
+					WHERE ci.conversation_id = ? AND NOT (i.network = ? AND i.native_id = ?)`,
+					conv.Network, memberID, conv.ID, conv.Network, room.Receiver).Scan(&count, &matches); err != nil {
+					return "", err
+				}
+				if count != 1 || matches != 1 {
+					return "The direct recipient for this chat cannot be verified", nil
+				}
+			}
+		}
 	}
 	return "", nil
 }
@@ -146,6 +154,17 @@ func (c *Core) validateBlastLane(ctx context.Context, lane *store.BroadcastRecip
 	thread, err := c.Store.BlastMemberThread(ctx, lane.ThreadKey)
 	if err != nil {
 		return err
+	}
+	if lane.AddressRoute != "" {
+		_, err = c.validateBlastAddress(ctx, lane, thread)
+		return err
+	}
+	scope, err := c.newChatSelectionScope(lane.ProfileID)
+	if err != nil {
+		return err
+	}
+	if !scope.conversation(lane.ConversationID) || !scope.account(lane.FrozenAccountID) {
+		return errors.New("the reviewed chat is no longer in this profile")
 	}
 	conv, err := c.Store.GetConversation(ctx, lane.ConversationID)
 	if err != nil {
@@ -162,6 +181,9 @@ func (s *broadcastSender) ReadyReviewed(ctx context.Context, conv *store.Convers
 	c := (*Core)(s)
 	if err := c.validateBlastLane(ctx, lane); err != nil {
 		return err
+	}
+	if lane.AddressRoute != "" {
+		return s.readyBlastAddress(ctx, lane)
 	}
 	if isEmailNetwork(conv.Network) {
 		account, err := c.Store.GetAccount(ctx, conv.AccountID)
@@ -181,6 +203,9 @@ func (s *broadcastSender) SendReviewed(ctx context.Context, conv *store.Conversa
 		return err
 	}
 	ctx = store.WithBlastRecipient(ctx, lane.ID)
+	if lane.AddressRoute != "" {
+		return s.sendBlastAddress(ctx, lane)
+	}
 	if isEmailNetwork(conv.Network) {
 		account := c.gmailAccount(conv)
 		if account == nil {
@@ -189,7 +214,11 @@ func (s *broadcastSender) SendReviewed(ctx context.Context, conv *store.Conversa
 		_, err := account.SendBlastReply(ctx, lane.EmailAnchorID, lane.EmailAddress, lane.Text)
 		return err
 	}
-	_, err := c.sendChatEventContext(ctx, conv, localmx.TextEvent(id.RoomID(conv.NativeID), lane.Text, ""))
+	return s.sendBlastChat(ctx, conv, lane.Text)
+}
+
+func (s *broadcastSender) sendBlastChat(ctx context.Context, conv *store.Conversation, text string) error {
+	_, err := (*Core)(s).sendChatEventContext(ctx, conv, localmx.TextEvent(id.RoomID(conv.NativeID), text, ""))
 	return err
 }
 

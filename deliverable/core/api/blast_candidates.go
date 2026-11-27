@@ -2,46 +2,57 @@ package api
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
+	"most/core/people"
 	"most/core/store"
 )
 
 type blastCandidateParams struct {
-	ThreadIDs []string         `json:"thread_ids"`
-	Channels  map[string]int64 `json:"channels"`
+	ThreadIDs []string          `json:"thread_ids"`
+	Channels  map[string]int64  `json:"channels"`
+	RouteIDs  map[string]string `json:"route_ids"`
+	ProfileID string            `json:"profile_id"`
 }
 
 // blastCandidates resolves selectable lanes without saving any membership or send review.
 func (c *Core) blastCandidates(p blastCandidateParams) (map[string]any, error) {
 	rows := []*broadcastPreviewRecipient{}
-	seen := map[string]int64{}
+	seen := map[string]blastChoice{}
+	scope, err := c.newChatSelectionScope(p.ProfileID)
+	if err != nil {
+		return nil, err
+	}
 	for _, input := range p.ThreadIDs {
 		kind, threadID, err := store.ParseThreadID(input)
 		if err != nil || threadID <= 0 {
 			return nil, errors.New("choose an existing person or group")
 		}
-		tid, chosen := input, p.Channels[input]
-		if kind == 'c' {
+		tid, chosen := input, blastChoice{conversation: p.Channels[input], route: p.RouteIDs[input]}
+		if chosen.conversation != 0 && chosen.route != "" {
+			return nil, errors.New("choose one route for each Blast destination")
+		}
+		if kind == 'c' && scope.conversation(threadID) {
 			conv, err := c.Store.GetConversation(c.ctx, threadID)
 			if err != nil {
 				return nil, err
 			}
 			if conv != nil && conv.Kind == "group" && conv.ThreadGroupID != nil {
 				tid = store.ConversationThreadID(*conv.ThreadGroupID)
-				if chosen == 0 {
-					chosen = p.Channels[tid]
+				if chosen == (blastChoice{}) {
+					chosen = blastChoice{conversation: p.Channels[tid], route: p.RouteIDs[tid]}
 				}
 			}
 		}
 		if old, duplicate := seen[tid]; duplicate {
-			if old != chosen && chosen != 0 {
+			if old != chosen && chosen != (blastChoice{}) {
 				return nil, errors.New("choose one route for each Blast destination")
 			}
 			continue
 		}
 		seen[tid] = chosen
-		row, err := c.blastRouteOptions(tid, chosen)
+		row, _, err := c.blastRouteOptions(tid, chosen, p.ProfileID, "", scope)
 		if err != nil {
 			return nil, err
 		}
@@ -50,44 +61,145 @@ func (c *Core) blastCandidates(p blastCandidateParams) (map[string]any, error) {
 	return map[string]any{"recipients": rows}, nil
 }
 
-func (c *Core) blastRouteOptions(tid string, chosen int64) (*broadcastPreviewRecipient, error) {
-	row, err := c.blastRecipient(c.ctx, tid, chosen, false)
+type blastChoice struct {
+	conversation int64
+	route        string
+	missing      bool
+}
+
+func (c *Core) blastRouteOptions(tid string, chosen blastChoice, profileID, threadKey string, scope newChatScope) (*broadcastPreviewRecipient, *store.BroadcastRecipient, error) {
+	kind, id, _ := store.ParseThreadID(tid)
+	visiblePerson := false
+	if kind == 'p' {
+		var err error
+		visiblePerson, err = c.pickerPersonVisible(c.ctx, profileID, scope, id)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	if (kind == 'p' && !visiblePerson) || (kind == 'c' && !scope.conversation(id)) {
+		// A merged group can have a canonical anchor outside this profile. Its scoped sibling
+		// rooms still provide options, checked individually below.
+		visible := false
+		if kind == 'c' {
+			groups, _, err := c.Store.GroupConversations(c.ctx, id)
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, conv := range groups {
+				visible = visible || scope.conversation(conv.ID)
+			}
+		}
+		if !visible {
+			return &broadcastPreviewRecipient{ThreadID: tid, Name: "Unavailable recipient", Reason: "This recipient is unavailable in this profile", Channels: []broadcastChannel{}}, nil, nil
+		}
+	}
+	row, err := c.blastRecipient(c.ctx, tid)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	unverified := row.Channels
 	row.Channels = []broadcastChannel{}
 	var selected broadcastChannel
+	var selectedLane *store.BroadcastRecipient
 	name, avatar := row.Name, row.Avatar
+	seenUnavailable := map[unavailableBroadcastChannel]bool{}
+	add := func(ch broadcastChannel, candidate *broadcastPreviewRecipient, lane *store.BroadcastRecipient) {
+		row.Channels = append(row.Channels, ch)
+		lane.ProfileID = profileID
+		exact := chosen.conversation != 0 && ch.ConversationID == chosen.conversation || chosen.route != "" && ch.RouteID == chosen.route
+		preferred := selectedLane == nil || ch.ConversationID != 0 && selected.ConversationID == 0 ||
+			ch.ConversationID != 0 && selected.ConversationID != 0 &&
+				(ch.LastSentTS > selected.LastSentTS || ch.LastSentTS == selected.LastSentTS && ch.LastActivityTS > selected.LastActivityTS)
+		if exact || chosen == (blastChoice{}) && preferred {
+			selected, selectedLane = ch, lane
+			name, avatar = candidate.Name, candidate.Avatar
+		}
+	}
 	for _, ch := range unverified {
+		if !scope.conversation(ch.ConversationID) || !scope.account(ch.AccountID) {
+			continue
+		}
 		candidate := *row
 		candidate.ConversationID, candidate.Network, candidate.AccountID = ch.ConversationID, ch.Network, ch.AccountID
-		lane, err := c.blastLane(c.ctx, &candidate, "")
+		lane, err := c.blastLane(c.ctx, &candidate, threadKey)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if lane == nil {
-			if ch.ConversationID == row.ConversationID {
+			if rejected := (unavailableBroadcastChannel{Network: ch.Network, Reason: candidate.Reason}); rejected.Reason != "" && !seenUnavailable[rejected] {
+				seenUnavailable[rejected] = true
+				row.UnavailableChannels = append(row.UnavailableChannels, rejected)
+			}
+			if ch.ConversationID == chosen.conversation || ch.ConversationID == row.ConversationID || row.Reason == "" {
 				row.Reason = candidate.Reason
 			}
 			continue
 		}
-		row.Channels = append(row.Channels, ch)
-		if ch.ConversationID == chosen || chosen == 0 &&
-			(selected.ConversationID == 0 || ch.LastSentTS > selected.LastSentTS ||
-				ch.LastSentTS == selected.LastSentTS && ch.LastActivityTS > selected.LastActivityTS) {
-			selected = ch
-			name, avatar = candidate.Name, candidate.Avatar
+		if account, err := c.Store.GetAccount(c.ctx, ch.AccountID); err != nil {
+			return nil, nil, err
+		} else if account != nil && ch.Network == account.Network {
+			ch.AccountLabel = personMultiSendAccountLabel(account)
+		}
+		ch.Address = lane.EmailAddress
+		add(ch, &candidate, lane)
+	}
+	if row.PersonID != nil && len(unverified) == 0 && row.Reason == "This is you" {
+		return row, nil, nil
+	}
+	if row.PersonID != nil {
+		routes, err := c.directAddressRoutes(profileID, *row.PersonID, "", "")
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, route := range routes {
+			if reason, refused := broadcastRefusal(route.Network); refused && !isEmailNetwork(route.Network) && route.Action == "" {
+				rejected := unavailableBroadcastChannel{Network: route.Network, Reason: reason}
+				if !seenUnavailable[rejected] {
+					seenUnavailable[rejected] = true
+					row.UnavailableChannels = append(row.UnavailableChannels, rejected)
+				}
+				continue
+			}
+			if !blastAddressAllowed(route) || !scope.account(route.AccountID) {
+				continue
+			}
+			if route.Kind == directEmail {
+				account := c.gmailByID(route.AccountID)
+				if account == nil || people.MatchEmail(account.Address()) == people.MatchEmail(route.Address) {
+					continue
+				}
+			}
+			key := blastAddressID(route)
+			// When an existing email thread already verifies this exact address, keep one default
+			// lane. An explicitly saved address route always stays visible.
+			if chosen.route != key && slices.ContainsFunc(row.Channels, func(ch broadcastChannel) bool {
+				return ch.AccountID == route.AccountID && ch.Address == route.Address
+			}) {
+				continue
+			}
+			channel := broadcastChannel{RouteID: key, Network: route.Network, AccountID: route.AccountID, Kind: route.Kind, Title: route.Address, Address: route.Address}
+			if account, err := c.Store.GetAccount(c.ctx, route.AccountID); err != nil {
+				return nil, nil, err
+			} else if account != nil && route.Network == account.Network {
+				channel.AccountLabel = personMultiSendAccountLabel(account)
+			}
+			lane := &store.BroadcastRecipient{ThreadKey: threadKey, PersonID: row.PersonID, Network: route.Network, Name: row.Name, FrozenAccountID: route.AccountID, AddressRoute: key}
+			add(channel, row, lane)
 		}
 	}
 	row.ConversationID, row.Network, row.AccountID = selected.ConversationID, selected.Network, selected.AccountID
-	row.Eligible = selected.ConversationID != 0
+	row.RouteID, row.Address = selected.RouteID, selected.Address
+	row.Eligible = selectedLane != nil
 	if row.Eligible {
 		row.Reason, row.Name, row.Avatar = "", name, avatar
-	} else if row.Reason == "" {
-		row.Reason = "No verified existing Blast route"
+	} else if row.Reason == "" || row.Reason == "No existing chat; a broadcast never starts a new one" {
+		row.Reason = "No verified chat or sending account for this recipient"
 	}
-	return row, nil
+	if !row.Eligible && (chosen.missing || chosen.route != "") {
+		row.Reason = "The selected route is unavailable. Choose another route."
+	}
+	return row, selectedLane, nil
 }
 
 type blastTemplateExample struct {
@@ -106,7 +218,7 @@ func (c *Core) exampleBlast(p blastPreviewParams) (*blastTemplateExample, error)
 	if err != nil {
 		return nil, err
 	}
-	rows, lanes, err := c.blastMemberRows(group, p.Channels)
+	rows, lanes, err := c.blastMemberRows(group, p.Channels, p.RouteIDs)
 	if err != nil {
 		return nil, err
 	}

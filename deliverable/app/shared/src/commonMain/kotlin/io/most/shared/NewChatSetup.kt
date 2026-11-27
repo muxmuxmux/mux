@@ -81,106 +81,27 @@ internal fun TypedEmailSetup(api: Api, address: String, profileId: String, onBac
 }
 
 @Composable
-internal fun ConversationSetup(
-    api: Api,
-    pick: ChatPick,
-    onBack: () -> Unit,
-    onOpenConversation: (Long, String) -> Unit,
-    onOpenPerson: (Long) -> Unit,
-) {
-    var detail by remember(pick.id) { mutableStateOf<PersonDetail?>(null) }
-    var error by remember(pick.id) { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(api, pick.id) {
-        try {
-            detail = api.person(pick.id)
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            error = e.message ?: "Couldn’t load conversation choices."
-        }
-    }
-
-    PlatformBackHandler(enabled = true) { if (!busy) onBack() }
-    NewChatFrame(pick.title, onBack = { if (!busy) onBack() }) {
-        error?.let { PickerReason(it, error = true) }
-        val person = detail
-        if (person == null) {
-            if (error == null) PickerReason("Loading…")
-            return@NewChatFrame
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            items(person.channels, key = { "chat:${it.id}" }) { channel ->
-                NetworkChoice(
-                    channel.network, networkWithAccount(LocalAccounts.current, channel.network, channel.accountId),
-                    description = channel.title.takeIf { it.isNotBlank() && it != person.displayName },
-                    enabled = !busy, action = "Open",
-                    onClick = { onOpenConversation(channel.id, channel.title.ifBlank { pick.title }) },
-                )
-            }
-            items(person.newChats, key = { "new:${it.accountId}:${it.network}:${it.identityId}" }) { option ->
-                NetworkChoice(
-                    option.network, networkWithAccount(LocalAccounts.current, option.network, option.accountId),
-                    description = if (option.available) option.known.ifBlank { option.handle }.ifBlank { "No conversation yet" } else option.reason,
-                    enabled = option.available && !busy, action = if (option.available) "Start chat" else null,
-                    onClick = {
-                        if (!busy) {
-                            busy = true
-                            scope.launch {
-                                try {
-                                    val conversation = api.startChat(option.identityId, option.accountId)
-                                    onOpenConversation(conversation.id, conversation.title.ifBlank { pick.title })
-                                } catch (e: Exception) {
-                                    e.rethrowCancellation()
-                                    error = e.message ?: "Couldn’t start the conversation."
-                                } finally {
-                                    busy = false
-                                }
-                            }
-                        }
-                    },
-                )
-            }
-            if (person.channels.isEmpty() && person.newChats.none { it.available }) {
-                item {
-                    TextButton(onClick = { onOpenPerson(pick.id) }, enabled = !busy, modifier = Modifier.padding(horizontal = 6.dp)) {
-                        Text("View contact")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 internal fun GroupSetup(
     api: Api,
     picks: List<ChatPick>,
+    profileId: String,
+    options: NewGroupOptions?,
+    loadError: String?,
+    onRetry: () -> Unit,
     name: String,
     onName: (String) -> Unit,
     onBack: () -> Unit,
     onOpen: (Long, String) -> Unit,
     onSwitchToBlast: () -> Unit,
 ) {
-    var options by remember(picks) { mutableStateOf<NewGroupOptions?>(null) }
     var error by remember(picks) { mutableStateOf<String?>(null) }
     var preference by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(api, picks) {
-        try {
-            options = api.newGroupOptions(picks)
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            error = e.message ?: "Couldn’t load group choices."
-        }
-    }
-
     val candidateKey: (NewGroupCandidate) -> String = { "${it.network}:${it.accountId}" }
-    val available = options?.candidates.orEmpty().filter { it.available }
-    val unavailable = options?.candidates.orEmpty().filterNot { it.available }
+    val available = options?.availableGroupRoutes().orEmpty()
+    val unavailable = options?.candidates.orEmpty() - available.toSet()
     val chosen = available.find { candidateKey(it) == preference } ?: available.singleOrNull()
     val nameSuggestion = suggestedChatName(picks, NewChatMode.Group, chosen?.groupNameMaxLen ?: 0)
     val effectiveName = name.trim().ifBlank { nameSuggestion }
@@ -190,7 +111,7 @@ internal fun GroupSetup(
 
     PlatformBackHandler(enabled = true) { if (!busy) onBack() }
     NewChatFrame(
-        title = "New group",
+        title = "Select network",
         onBack = { if (!busy) onBack() },
         action = if (busy) "Creating…" else "Create group",
         actionEnabled = canCreate,
@@ -200,7 +121,7 @@ internal fun GroupSetup(
                 busy = true
                 scope.launch {
                     try {
-                        val result = api.createSelectedGroup(route, effectiveName, picks)
+                        val result = api.createSelectedGroup(route, effectiveName, picks, profileId)
                         onOpen(result.id, result.title.ifBlank { if (route.groupNameAllowed) effectiveName else "Group" })
                     } catch (e: Exception) {
                         e.rethrowCancellation()
@@ -216,6 +137,10 @@ internal fun GroupSetup(
         if (chosen?.groupNameAllowed == false) PickerReason("This network names the group after it’s created.")
         if (invalidName) PickerReason("This name is too long for the selected network.", error = true)
         error?.let { PickerReason(it, error = true) }
+        loadError?.let {
+            PickerReason(it, error = true)
+            TextButton(onClick = onRetry) { Text("Retry") }
+        }
         options?.reason?.takeIf { it.isNotBlank() }?.let { PickerReason(it) }
         if ((options?.unresolvedMembers ?: 0) > 0 && options?.reason.isNullOrBlank()) {
             PickerReason("${options?.unresolvedMembers} group members couldn’t be resolved. Change the selection before creating the group.")
@@ -224,12 +149,12 @@ internal fun GroupSetup(
             Modifier.weight(1f).fillMaxWidth().selectableGroup(),
             contentPadding = PaddingValues(bottom = 76.dp),
         ) {
-            if (options == null && error == null) {
+            if (options == null && loadError == null) {
                 item { PickerReason("Checking group networks…") }
             } else {
                 items(available, key = { "available:${candidateKey(it)}" }) { route ->
                     NetworkChoice(
-                        route.network, networkWithAccount(LocalAccounts.current, route.network, route.accountId),
+                        route.network, groupRouteLabel(route, LocalAccounts.current),
                         enabled = !busy, selected = route == chosen, onClick = { preference = candidateKey(route) },
                     )
                 }
@@ -251,7 +176,7 @@ internal fun GroupSetup(
                 }
                 items(unavailable, key = { "unavailable:${candidateKey(it)}" }) { route ->
                     NetworkChoice(
-                        route.network, networkWithAccount(LocalAccounts.current, route.network, route.accountId),
+                        route.network, groupRouteLabel(route, LocalAccounts.current),
                         description = route.reason.ifBlank { "Unavailable for this group" },
                         enabled = false, selected = false, onClick = {},
                     )
@@ -265,31 +190,25 @@ internal fun GroupSetup(
 internal fun BlastSetup(
     api: Api,
     picks: List<ChatPick>,
+    profileId: String,
+    candidates: BlastCandidates?,
+    loadError: String?,
+    onRetry: () -> Unit,
     name: String,
     onName: (String) -> Unit,
     onBack: () -> Unit,
     onSaved: (Long) -> Unit,
 ) {
-    var candidates by remember(picks) { mutableStateOf<BlastCandidates?>(null) }
-    var overrideRoutes by rememberSaveable(stateSaver = jsonSaver(MapSerializer(String.serializer(), Long.serializer()))) {
-        mutableStateOf(emptyMap<String, Long>())
+    var overrideRoutes by rememberSaveable(stateSaver = jsonSaver(MapSerializer(String.serializer(), String.serializer()))) {
+        mutableStateOf(emptyMap<String, String>())
     }
-    var preferredRoutes by rememberSaveable(stateSaver = jsonSaver(MapSerializer(String.serializer(), Long.serializer()))) {
-        mutableStateOf(emptyMap<String, Long>())
+    var preferredRoutes by rememberSaveable(stateSaver = jsonSaver(MapSerializer(String.serializer(), String.serializer()))) {
+        mutableStateOf(emptyMap<String, String>())
     }
     var preferred by rememberSaveable { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-
-    LaunchedEffect(api, picks) {
-        try {
-            candidates = api.blastCandidates(picks)
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            error = e.message ?: "Couldn’t load the Blast routes."
-        }
-    }
 
     val recipients = candidates?.recipients.orEmpty()
     val people = recipients.filter { it.kind == "person" }
@@ -298,15 +217,15 @@ internal fun BlastSetup(
     val networks = preferredBlastNetworks(recipients)
     val routes = recipients.associate { it.threadId to blastPickerRoute(it, overrideRoutes, preferredRoutes) }
     val missing = routes.values.count { it == null }
-    val changedPicks = candidates != null && !routes.keys.containsAll(picks.map { it.threadId })
+    val changedPicks = candidates != null && !candidates.hasExactAudience(picks)
     val suggestion = suggestedChatName(picks, NewChatMode.Blast)
     val canSave = !busy && !changedPicks && recipients.isNotEmpty() && missing == 0
 
     PlatformBackHandler(enabled = true) { if (!busy) onBack() }
     NewChatFrame(
-        title = "New broadcast",
+        title = "Select network",
         onBack = { if (!busy) onBack() },
-        action = if (busy) "Creating…" else "Create Blast",
+        action = if (busy) "Creating…" else "Create blast",
         actionEnabled = canSave,
         onAction = {
             if (canSave) {
@@ -314,12 +233,11 @@ internal fun BlastSetup(
                 val members = recipients.map { recipient ->
                     val id = recipient.threadId
                     val pinned = recipient.kind != "person" || id in overrideRoutes || id in preferredRoutes
-                    val pin = if (pinned) routes[id]?.conversationId else null
-                    BlastMember(recipient.threadId, pin)
+                    if (pinned) checkNotNull(routes[id]).blastMember(id) else BlastMember(id)
                 }
                 scope.launch {
                     try {
-                        onSaved(api.saveBlast(null, name.trim().ifBlank { suggestion }, members).id)
+                        onSaved(api.saveBlast(null, name.trim().ifBlank { suggestion }, members, profileId).id)
                     } catch (e: Exception) {
                         e.rethrowCancellation()
                         error = e.message ?: "Couldn’t create the Blast."
@@ -332,14 +250,18 @@ internal fun BlastSetup(
     ) {
         NewChatName(name, onName, suggestion, enabled = !busy)
         error?.let { PickerReason(it, error = true) }
+        loadError?.let {
+            PickerReason(it, error = true)
+            TextButton(onClick = onRetry) { Text("Retry") }
+        }
         if (changedPicks) PickerReason("The selection changed. Go back and check the audience.", error = true)
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 76.dp)) {
             item(key = "preferred") {
                 SectionLabel("Preferred network")
                 when {
-                    candidates == null && error == null -> PickerReason("Checking existing chats…")
+                    candidates == null && loadError == null -> PickerReason("Checking routes…")
                     candidates != null && networks.isEmpty() -> PickerReason(
-                        if (people.isEmpty() && groups.isNotEmpty()) "Choose each existing group chat below." else "No eligible 1:1 chats.",
+                        if (people.isEmpty() && groups.isNotEmpty()) "Choose each existing group chat below." else "No eligible direct routes.",
                     )
                     networks.isNotEmpty() -> Column(Modifier.selectableGroup()) {
                         NetworkChoice(null, "Automatic", enabled = !busy, selected = preferred == null, onClick = {
@@ -381,11 +303,11 @@ private fun BlastPickerRecipient(
     recipient: BroadcastPreviewRecipient,
     picked: ChatPick?,
     selected: BroadcastChannel?,
-    explicit: Long?,
+    explicit: String?,
     preferredRoute: BroadcastChannel?,
     preferredNetwork: String?,
     enabled: Boolean,
-    onPick: (Long?) -> Unit,
+    onPick: (String?) -> Unit,
 ) {
     val person = recipient.kind == "person"
     var expanded by remember(recipient.threadId) { mutableStateOf(false) }
@@ -394,14 +316,13 @@ private fun BlastPickerRecipient(
         .ifBlank { "Unavailable recipient" }
     val avatar = if (person) recipient.avatar.ifBlank { picked?.avatar.orEmpty() }
     else picked?.avatar.orEmpty().ifBlank { recipient.avatar }
-    val label: (BroadcastChannel) -> String = { channel ->
-        val base = networkWithAccount(accounts, channel.network, channel.accountId)
-        if (!person && channel.title.isNotBlank() && channel.title != name) "$base · ${channel.title}" else base
-    }
-    val canChoose = enabled && recipient.channels.isNotEmpty()
+    val label: (BroadcastChannel) -> String = { blastPickerLabel(accounts, it, name) }
+    val hasChoices = recipient.channels.isNotEmpty()
+    val canExpand = enabled && (hasChoices || recipient.unavailableChannels.isNotEmpty())
     Box(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.fillMaxWidth().clickable(enabled = canChoose, onClickLabel = "Choose chat route") { expanded = true }
+            Modifier.fillMaxWidth().clickable(enabled = canExpand,
+                onClickLabel = if (hasChoices) "Choose chat route" else "View unavailable routes") { expanded = true }
                 .padding(start = 12.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -414,10 +335,10 @@ private fun BlastPickerRecipient(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (canChoose) Icon(SettingsGlyphs.Chevron, contentDescription = null, modifier = Modifier.size(18.dp).rotate(90f),
+            if (canExpand) Icon(SettingsGlyphs.Chevron, contentDescription = null, modifier = Modifier.size(18.dp).rotate(90f),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        DropdownMenu(expanded = expanded && canChoose, onDismissRequest = { expanded = false },
+        DropdownMenu(expanded = expanded && canExpand, onDismissRequest = { expanded = false },
             modifier = Modifier.widthIn(max = 300.dp).heightIn(max = 320.dp)) {
             if (person && preferredRoute != null) {
                 val usePreference = when {
@@ -443,12 +364,31 @@ private fun BlastPickerRecipient(
                     text = { Text(label(channel)) },
                     leadingIcon = { NetworkIcon(channel.network, 18) },
                     trailingIcon = menuCheck(channel == selected && (!person || explicit != null)),
-                    onClick = { expanded = false; onPick(channel.conversationId) },
+                    onClick = { expanded = false; onPick(channel.pickerKey) },
+                )
+            }
+            for (channel in recipient.unavailableChannels) {
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(networkLabel(channel.network))
+                            Text(channel.reason, style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    leadingIcon = { NetworkIcon(channel.network, 18) },
+                    enabled = false,
+                    onClick = {},
                 )
             }
         }
     }
     HorizontalDivider(thickness = 0.5.dp)
+}
+
+internal fun blastPickerLabel(accounts: List<Account>, channel: BroadcastChannel, recipientName: String): String {
+    val account = accountLabel(accounts, channel.accountId) ?: channel.accountLabel.ifBlank { null }
+    val destination = channel.address.ifBlank { channel.title }.takeIf { it.isNotBlank() && it != recipientName }
+    return listOfNotNull(networkLabel(channel.network), account, destination).joinToString(" · ")
 }
 
 @Composable
@@ -464,26 +404,29 @@ private fun NewChatName(name: String, onName: (String) -> Unit, suggestion: Stri
     )
 }
 
+private fun groupRouteLabel(route: NewGroupCandidate, accounts: List<Account>): String =
+    if (route.groupType == "space") {
+        "${networkLabel(route.network)} Space" + (accountLabel(accounts, route.accountId)?.let { " · $it" } ?: "")
+    } else {
+        networkWithAccount(accounts, route.network, route.accountId)
+    }
+
 @Composable
 private fun NetworkChoice(
     network: String?,
     title: String,
     description: String? = null,
     enabled: Boolean,
-    selected: Boolean? = null,
-    action: String? = null,
+    selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val target = if (selected == null) Modifier.clickable(enabled = enabled, onClickLabel = action, onClick = onClick)
-    else Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
     Row(
-        Modifier.fillMaxWidth().then(target).alpha(if (enabled) 1f else 0.48f).padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.48f).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selected != null) {
-            RadioButton(selected = selected, onClick = null, enabled = enabled)
-            Spacer(Modifier.width(8.dp))
-        }
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Spacer(Modifier.width(8.dp))
         if (network == null) Spacer(Modifier.width(20.dp)) else NetworkIcon(network, 20)
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             Text(title, fontWeight = FontWeight.Medium)
@@ -491,6 +434,5 @@ private fun NetworkChoice(
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (action != null) Text(action, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
     }
 }

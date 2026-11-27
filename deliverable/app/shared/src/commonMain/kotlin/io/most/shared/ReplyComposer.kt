@@ -77,11 +77,15 @@ fun resolveReply(p: PersonDetail, current: ReplyTarget?, emails: List<EmailAddre
     when (current) {
         is ReplyTarget.Existing -> p.channels.firstOrNull { it.id == current.channel.id && it.canSend() }?.let { return ReplyTarget.Existing(it) }
         is ReplyTarget.New -> {
-            // Once the chat exists, it replaces the "new chat" option.
-            p.channels.firstOrNull { it.network == current.network && it.canSend() }?.let { return ReplyTarget.Existing(it) }
-            p.newChats.firstOrNull { it.network == current.network && it.available }?.let { return ReplyTarget.New(it) }
+            p.newChats.firstOrNull { it.available && it.sameRoute(current.option) }?.let { return ReplyTarget.New(it) }
+            if (current.option.address.isBlank()) {
+                p.channels.firstOrNull {
+                    it.network == current.network && it.accountId == current.option.accountId && it.canSend()
+                }?.let { return ReplyTarget.Existing(it) }
+            }
         }
-        is ReplyTarget.Email -> emails.firstOrNull { it.address == current.option.address }?.let { return ReplyTarget.Email(it) }
+        is ReplyTarget.Email -> emails.firstOrNull { it.address == current.option.address }
+            ?.forAccount(current.option.defaultAccountId)?.let { return ReplyTarget.Email(it) }
         null -> {}
     }
     defaultTarget(p, emails)?.let { return it }
@@ -94,9 +98,17 @@ fun resolveReply(p: PersonDetail, current: ReplyTarget?, emails: List<EmailAddre
 /** The contact's default send channel, if it still exists; otherwise null (a silent fallback). */
 fun defaultTarget(p: PersonDetail, emails: List<EmailAddressOption>): ReplyTarget? {
     val d = p.defaultChannel ?: return null
-    if (d.address.isNotBlank()) return emails.firstOrNull { it.address.equals(d.address, ignoreCase = true) }?.let { ReplyTarget.Email(it) }
+    if (d.address.isNotBlank()) return emails.firstOrNull { it.address.equals(d.address, ignoreCase = true) }
+        ?.let { if (d.accountId.isBlank()) it else it.forAccount(d.accountId) }?.let { ReplyTarget.Email(it) }
     return p.channels.firstOrNull { it.id == d.conversationId && it.canSend() }?.let { ReplyTarget.Existing(it) }
 }
+
+private fun NewChatOption.sameRoute(other: NewChatOption): Boolean =
+    network == other.network && accountId == other.accountId && address == other.address && identityId == other.identityId
+
+private fun EmailAddressOption.forAccount(accountId: String): EmailAddressOption? =
+    accounts.firstOrNull { it.id == accountId }?.let { copy(defaultAccountId = it.id, defaultAccount = it.address) }
+        ?: takeIf { accountId == defaultAccountId && accounts.isEmpty() }
 
 /** The channel a network filter picks (views.md): that network's 1:1, or for email the first address. */
 fun filterTarget(p: PersonDetail, emails: List<EmailAddressOption>, network: String): ReplyTarget? {
@@ -423,7 +435,7 @@ private fun SendButton(
 ) {
     var menu by remember { mutableStateOf(false) }
     val onPrimary = MaterialTheme.colorScheme.onPrimary
-    val choices = p.channels.size + p.newChats.size + emails.size
+    val choices = p.channels.size + p.newChats.size + emails.sumOf { it.accounts.size.coerceAtLeast(1) }
     Row(Modifier.height(44.dp).clip(ComposerShape).background(MaterialTheme.colorScheme.primary),
         verticalAlignment = Alignment.CenterVertically) {
         val enabled = hasText && !sending
@@ -461,8 +473,9 @@ private fun SendButton(
                 fun Entry(target: ReplyTarget, label: String, detail: String?, enabled: Boolean = true) {
                     val chosen = when {
                         target is ReplyTarget.Existing && selected is ReplyTarget.Existing -> target.channel.id == selected.channel.id
-                        target is ReplyTarget.Email && selected is ReplyTarget.Email -> target.option.address == selected.option.address
-                        target is ReplyTarget.New && selected is ReplyTarget.New -> target.network == selected.network
+                        target is ReplyTarget.Email && selected is ReplyTarget.Email -> target.option.address == selected.option.address &&
+                            target.option.defaultAccountId == selected.option.defaultAccountId
+                        target is ReplyTarget.New && selected is ReplyTarget.New -> target.option.sameRoute(selected.option)
                         else -> false
                     }
                     DropdownMenuItem(
@@ -481,8 +494,11 @@ private fun SendButton(
                 // Email goes by address, not by thread (views.md "Reply channel").
                 for (c in p.channels.filter { it.canSend() && (emails.isEmpty() || it.kind != "email_thread") }) Entry(ReplyTarget.Existing(c), replyLabel(p, ReplyTarget.Existing(c)), null)
                 for (e in emails) {
-                    val t = ReplyTarget.Email(e)
-                    Entry(t, replyLabel(p, t), e.defaultAccount.takeIf { it.isNotBlank() }?.let { "from $it" })
+                    val sendingOptions = e.accounts.mapNotNull { e.forAccount(it.id) }.ifEmpty { listOf(e) }
+                    for (option in sendingOptions) {
+                        val t = ReplyTarget.Email(option)
+                        Entry(t, replyLabel(p, t), option.defaultAccount.takeIf { it.isNotBlank() }?.let { "from $it" })
+                    }
                 }
                 for (o in p.newChats) {
                     Entry(ReplyTarget.New(o), replyLabel(p, ReplyTarget.New(o)), if (o.available) o.handle else o.reason, enabled = o.available)
@@ -519,7 +535,8 @@ private fun SendIcon(state: SendIconState, description: String, tint: androidx.c
 private fun replyLabel(p: PersonDetail, t: ReplyTarget): String {
     val accounts = LocalAccounts.current
     return when (t) {
-        is ReplyTarget.New -> networkWithAccount(accounts, t.network, t.option.accountId) + " · new chat"
+        is ReplyTarget.New -> if (t.option.openUrl.isNotBlank()) "Open SMS app"
+            else networkWithAccount(accounts, t.network, t.option.accountId) + " · new chat"
         is ReplyTarget.Email -> "Email · ${t.option.address}"
         is ReplyTarget.Existing -> {
             val c = p.channels.firstOrNull { it.id == t.channel.id } ?: t.channel

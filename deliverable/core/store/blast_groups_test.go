@@ -5,6 +5,73 @@ import (
 	"testing"
 )
 
+func TestBlastDeferredAddressBindsOnlyExactAccountAndFollowsMailboxThread(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	for _, account := range []string{"gmail:sender", "gmail:other"} {
+		if err := s.UpsertAccount(ctx, &Account{ID: account, Network: "gmail", Kind: "email"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	groupID, err := s.SaveBlastGroupInProfile(ctx, 0, 0, "Address fixture", "profile:work", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatch, err := s.CreateSavedBlast(ctx, "Hello", []*BroadcastRecipient{{
+		Network: "gmail", Text: "Hello", FrozenAccountID: "gmail:sender",
+		AddressRoute: "fixture-address", ProfileID: "profile:work",
+	}}, groupID, 1, "fixture-address-review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func() *BroadcastRecipient {
+		t.Helper()
+		b, err := s.GetBroadcast(ctx, dispatch)
+		if err != nil || b == nil || len(b.Recipients) != 1 {
+			t.Fatalf("queued deferred route: %+v, %v", b, err)
+		}
+		return b.Recipients[0]
+	}
+	r := load()
+	if r.ConversationID != 0 || r.AddressRoute != "fixture-address" || r.ProfileID != "profile:work" {
+		t.Fatalf("queued route has a premature conversation or lost its scope: %+v", r)
+	}
+	if marked, err := s.MarkRecipientSending(ctx, r.ID); err != nil || !marked {
+		t.Fatalf("starting attempt: %v, %v", marked, err)
+	}
+	var wrong, provisional, synced int64
+	for _, fixture := range []struct {
+		name, account string
+		id            *int64
+	}{
+		{"wrong", "gmail:other", &wrong}, {"outgoing", "gmail:sender", &provisional}, {"thread", "gmail:sender", &synced},
+	} {
+		*fixture.id, _, err = s.EnsureConversation(ctx, fixture.name, fixture.account, "email_thread")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	send := WithBlastRecipient(ctx, r.ID)
+	outgoing := &Item{NativeID: "fixture-send", Kind: "email", FromMe: true, TS: 1, SendStatus: "pending",
+		AccountID: "gmail:other", ConversationID: wrong}
+	if _, err := s.InsertItem(send, outgoing, false); err == nil {
+		t.Fatal("wrong-account item escaped the transaction")
+	}
+	outgoing.AccountID, outgoing.ConversationID = "gmail:sender", provisional
+	if ok, err := s.InsertItem(send, outgoing, false); err != nil || !ok {
+		t.Fatalf("pending exact-address item was not bound: %v, %v", ok, err)
+	}
+	if got := load(); got.ConversationID != provisional || got.ItemNativeID != outgoing.NativeID {
+		t.Fatalf("provisional source was not retained: %+v", got)
+	}
+	if err := s.MoveItem(ctx, outgoing.ID, synced); err != nil {
+		t.Fatal(err)
+	}
+	if got := load(); got.ConversationID != synced || got.AddressRoute != "fixture-address" {
+		t.Fatalf("mailbox reconciliation lost the frozen source: %+v", got)
+	}
+}
+
 func TestBlastReviewMigrationAndAttempts(t *testing.T) {
 	ctx := context.Background()
 	s := openTest(t)

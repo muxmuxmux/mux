@@ -69,6 +69,21 @@ The call history is a network like the others, named **Phone**, with the phone g
   calls and stay separate items.
 - Google Messages does not report calls, so a cellular call never also arrives through it.
 
+## Calling and messaging a number
+
+A saved number can be used for **Call** and **Message** regardless of whether it came from a
+contact card, the call log, WhatsApp, or Google Messages. The Call action opens the device dialer
+with the number filled in. New chat offers an in-app route through a connected Google Messages
+account that can start chats by number. The connected sender must belong to the active profile.
+Google Chat is a separate service that uses email addresses, and has no phone-number route.
+
+On Android, **Open SMS app** lets the user address a new text to the number even when SMS history
+access is off. That action opens Android's SMS composer. The user sends from that app. This route
+needs neither a previous SMS nor an Android SMS account in most and cannot be used for background
+Blast dispatch. Opening or previewing a route does not send a message. The app only considers the
+SMS handoff before attempting a network action, so a failed provider operation never sends the same
+text through another network.
+
 ## In the timelines
 
 - A call shows as a compact row instead of a bubble: its call mark (a direction arrow and a phone

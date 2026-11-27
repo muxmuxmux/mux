@@ -36,6 +36,7 @@ internal fun BlastGroup.hasChangedMemberAvatar(ids: Set<Long>): Boolean =
 data class BlastMember(
     val threadId: String,
     val conversationId: Long? = null,
+    val routeId: String? = null,
 )
 
 @Serializable
@@ -84,14 +85,16 @@ suspend fun Api.blasts(): List<BlastGroup> = client.request("blast.list")
 suspend fun Api.blast(id: Long): BlastGroup =
     client.request("blast.get", buildJsonObject { put("id", id) })
 
-suspend fun Api.saveBlast(id: Long?, name: String, members: Collection<BlastMember>): BlastGroup =
+suspend fun Api.saveBlast(id: Long?, name: String, members: Collection<BlastMember>, profileId: String? = null): BlastGroup =
     client.request("blast.save", buildJsonObject {
         id?.let { put("id", it) }
+        profileId?.let { put("profile_id", it) }
         put("name", name)
         put("members", JsonArray(members.map { member ->
             buildJsonObject {
                 put("thread_id", member.threadId)
                 member.conversationId?.let { put("conversation_id", it) }
+                member.routeId?.let { put("route_id", it) }
             }
         }))
     })
@@ -142,7 +145,7 @@ internal val inlineBlastTokens = listOf("greeting_name" to "Greeting", "recipien
 
 internal fun blastReviewCanSend(review: BlastPreview): Boolean =
     review.canSend && review.reviewId.isNotBlank() && review.recipients.isNotEmpty() &&
-        review.recipients.all { it.eligible && it.conversationId != 0L && it.text.isNotBlank() }
+        review.recipients.all { it.eligible && (it.conversationId > 0L || it.routeId.isNotBlank()) && it.text.isNotBlank() }
 
 /** The source profile and network filters still belong to the underlying chats. */
 internal fun showBlastsInHub(filter: HubFilter): Boolean =

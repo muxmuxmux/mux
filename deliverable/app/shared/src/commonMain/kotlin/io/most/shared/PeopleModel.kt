@@ -228,6 +228,8 @@ data class NewChatOption(
     val accountId: String = "",
     val identityId: Long = 0,
     val handle: String = "",
+    val address: String = "",
+    val openUrl: String = "",
     val available: Boolean = false,
     val reason: String = "",
     /** How the identity is known when there is no conversation yet (directory.md). */
@@ -361,8 +363,11 @@ suspend fun Api.reorderPins(threadIds: List<String>) {
     client.call("hub.reorder_pins", buildJsonObject { put("thread_ids", strings(threadIds)) })
 }
 
-suspend fun Api.person(personId: Long): PersonDetail =
-    client.request("person.get", buildJsonObject { put("person_id", personId) })
+suspend fun Api.person(personId: Long, profileId: String = ""): PersonDetail =
+    client.request("person.get", buildJsonObject {
+        put("person_id", personId)
+        if (profileId.isNotBlank()) put("profile_id", profileId)
+    })
 
 /**
  * What a timeline page shows (views.md "Search in conversation"): only some networks, only items
@@ -474,6 +479,40 @@ suspend fun Api.splitGroup(conversationId: Long) {
 
 suspend fun Api.chatCapabilities(): List<NetworkChatCaps> = client.request("chat.capabilities")
 
+@Serializable
+data class DirectChatTarget(
+    val personId: Long? = null,
+    val groupId: Long? = null,
+    val conversationId: Long? = null,
+    val title: String = "",
+    val externalUri: String = "",
+)
+
+suspend fun Api.openDirectChat(
+    profileId: String,
+    personId: Long? = null,
+    groupId: Long? = null,
+    conversationId: Long? = null,
+    phone: String? = null,
+): DirectChatTarget = client.request("chat.direct_open", buildJsonObject {
+    put("profile_id", profileId)
+    personId?.let { put("person_id", it) }
+    groupId?.let { put("group_id", it) }
+    conversationId?.let { put("conversation_id", it) }
+    phone?.let { put("phone", it) }
+})
+
+suspend fun Api.startPersonChat(personId: Long, profileId: String, option: NewChatOption): Conversation =
+    if (option.address.isBlank()) startChat(option.identityId, option.accountId)
+    else client.request("chat.start_address", buildJsonObject {
+        put("person_id", personId)
+        put("profile_id", profileId)
+        put("account_id", option.accountId)
+        put("network", option.network)
+        put("address", option.address)
+    })
+
+
 /** Starts (or finds) the 1:1 with an identity. Call only after the user tapped to do so. */
 suspend fun Api.startChat(identityId: Long, accountId: String = ""): Conversation =
     client.request("chat.start", buildJsonObject { put("identity_id", identityId); put("account_id", accountId) })
@@ -485,11 +524,12 @@ suspend fun Api.createGroup(network: String, identityIds: List<Long>, name: Stri
     })
 
 suspend fun Api.searchPeople(query: String, limit: Int = 60, contacts: Boolean = false, profileId: String? = null,
-    forMerge: Boolean = false): List<PersonSummary> =
+    forMerge: Boolean = false, newChat: Boolean = false): List<PersonSummary> =
     client.request("people.search", buildJsonObject {
         put("query", query); put("limit", limit); if (contacts) put("contacts", true)
         profileId?.let { put("profile_id", it) }
         if (forMerge) put("for_merge", true)
+        if (newChat) put("new_chat", true)
     })
 
 @Serializable
