@@ -43,69 +43,227 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 
-/** The audience is picked once. The chosen mode determines which setup opens after Next. */
 @Composable
 internal fun NewConversationScreen(
     api: Api,
     onBack: () -> Unit,
     onOpenConversation: (Long, String) -> Unit,
     onOpenPerson: (Long) -> Unit,
+    onOpenGroup: (Long) -> Unit,
+    onOpenProfile: (Long) -> Unit,
     onOpenBlast: (Long) -> Unit,
     initialMode: NewChatMode? = null,
 ) {
     var picks by rememberSaveable(stateSaver = jsonSaver(ListSerializer(ChatPick.serializer()))) {
         mutableStateOf(emptyList<ChatPick>())
     }
-    var explicitMode by rememberSaveable { mutableStateOf(initialMode?.name) }
-    var setup by rememberSaveable { mutableStateOf(false) }
+    var addedPhones by rememberSaveable(stateSaver = jsonSaver(MapSerializer(String.serializer(), ChatPick.serializer()))) {
+        mutableStateOf(emptyMap<String, ChatPick>())
+    }
+    var manualMode by rememberSaveable { mutableStateOf(initialMode?.name) }
+    var setupMode by rememberSaveable { mutableStateOf<String?>(null) }
+    var draftEmail by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var groupName by rememberSaveable { mutableStateOf("") }
     var blastName by rememberSaveable { mutableStateOf("") }
     var showInfo by remember { mutableStateOf(false) }
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
-    val mode = explicitMode?.let { NewChatMode.valueOf(it) } ?: automaticChatMode(picks)
-    val problem = chatSelectionProblem(mode, picks)
-
-    if (setup && problem == null) {
-        val back = { setup = false }
-        when (mode) {
-            NewChatMode.Conversation -> {
-                val pick = picks.single()
-                if (pick.email.isNotBlank()) TypedEmailSetup(api, pick.email, profileId, back)
-                else ConversationSetup(api, pick, back, onOpenConversation, onOpenPerson)
-            }
-            NewChatMode.Group -> GroupSetup(api, picks, groupName, { groupName = it }, back, onOpenConversation, onSwitchToBlast = {
-                explicitMode = NewChatMode.Blast.name
-            })
-            NewChatMode.Blast -> BlastSetup(api, picks, blastName, { blastName = it }, back, onOpenBlast)
+    val availableAccounts = LocalAccounts.current.map { Triple(it.id, it.loginId, it.state) }
+    val scope = rememberCoroutineScope()
+    var progress by remember { mutableStateOf<String?>(null) }
+    val busy = progress != null
+    var checkAgain by remember { mutableStateOf(0) }
+    val audience = picks.map { it.threadId }
+    val canTryGroup = chatSelectionProblem(NewChatMode.Group, picks) == null
+    var groupOptions by remember(api, audience, profileId, availableAccounts, checkAgain) { mutableStateOf<NewGroupOptions?>(null) }
+    var groupError by remember(api, audience, profileId, availableAccounts, checkAgain) { mutableStateOf<String?>(null) }
+    LaunchedEffect(api, audience, profileId, availableAccounts, checkAgain) {
+        if (!canTryGroup) return@LaunchedEffect
+        try {
+            groupOptions = api.newGroupOptions(picks, profileId)
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            groupError = "Couldn’t check group networks."
         }
+    }
+    val groupAvailable = groupOptions?.availableGroupRoutes()?.isNotEmpty()
+    var blastOptions by remember(api, audience, profileId, availableAccounts, checkAgain) { mutableStateOf<BlastCandidates?>(null) }
+    var blastError by remember(api, audience, profileId, availableAccounts, checkAgain) { mutableStateOf<String?>(null) }
+    val blastAvailable = blastOptions?.canRouteAudience(picks)
+    val manual = manualMode?.let { NewChatMode.valueOf(it) }
+    val mode = selectedChatMode(manual, picks, groupAvailable, blastAvailable)
+    val enabledModes = NewChatMode.entries.filterTo(mutableSetOf()) { canPickChatMode(it, picks, groupAvailable, blastAvailable) }
+    LaunchedEffect(manual, mode) {
+        if (manual != null && manual != mode) manualMode = null
+    }
+    val checkBlast = (mode == NewChatMode.Blast || setupMode == NewChatMode.Blast.name) &&
+        chatSelectionProblem(NewChatMode.Blast, picks) == null
+    LaunchedEffect(api, audience, profileId, availableAccounts, checkAgain, checkBlast) {
+        if (!checkBlast || blastOptions != null) return@LaunchedEffect
+        blastError = null
+        try {
+            blastOptions = api.blastCandidates(picks, profileId)
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            blastError = "Couldn’t check Blast routes."
+        }
+    }
+    var actionError by remember(audience, mode, profileId) { mutableStateOf<String?>(null) }
+    val openUri = rememberUrlOpener { actionError = it }
+    val retry: () -> Unit = { checkAgain++ }
+    val backFromSetup = { setupMode = null }
+
+    fun addPhone(pick: ChatPick) {
+        if (progress != null || pick.phone.isBlank()) return
+        progress = "Adding…"
+        actionError = null
+        scope.launch {
+            try {
+                val recipient = api.addPhoneRecipient(pick.phone, profileId).chatPick()
+                check(recipient.id > 0) { "Couldn’t add the phone recipient." }
+                addedPhones = addedPhones + (pick.phone to recipient)
+                picks = selectAddedPhone(picks, pick, recipient)
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                actionError = e.message ?: "Couldn’t add the phone recipient."
+            } finally {
+                progress = null
+            }
+        }
+    }
+
+    draftEmail?.let { address ->
+        TypedEmailSetup(api, address, profileId) { draftEmail = null }
         return
     }
+    when (setupMode) {
+        NewChatMode.Group.name -> {
+            GroupSetup(api, picks, profileId, groupOptions, groupError, retry, groupName, { groupName = it },
+                backFromSetup, onOpenConversation, onSwitchToBlast = {
+                    manualMode = NewChatMode.Blast.name
+                    setupMode = NewChatMode.Blast.name
+                })
+            return
+        }
+        NewChatMode.Blast.name -> {
+            BlastSetup(api, picks, profileId, blastOptions, blastError, retry, blastName, { blastName = it }, backFromSetup, onOpenBlast)
+            return
+        }
+    }
+
+    val problem = chatSelectionProblem(mode, picks)
+    val groupRoute = groupOptions?.availableGroupRoutes()?.singleOrNull()
+    val blastMembers = blastOptions?.directBlastMembers(picks)
+    val routeError = when (mode) {
+        NewChatMode.Conversation -> null
+        NewChatMode.Group -> groupError
+        NewChatMode.Blast -> blastError
+    }
+    val checking = problem == null && routeError == null && when (mode) {
+        NewChatMode.Group -> groupOptions == null
+        NewChatMode.Blast -> blastOptions == null
+        NewChatMode.Conversation -> false
+    }
+    val action = progress ?: when {
+        mode == NewChatMode.Conversation -> "Open"
+        mode == NewChatMode.Group && groupRoute != null -> "Create group"
+        mode == NewChatMode.Blast && blastMembers != null -> "Create blast"
+        else -> "Next"
+    }
+    val selectedPick = picks.singleOrNull()
+    val profileFallback = selectedPick?.takeIf { actionError != null && !it.literal && !it.group }
+    PlatformBackHandler(enabled = busy) {}
 
     ChatPicker(
         api = api,
         picks = picks,
+        addedPhones = addedPhones,
         mode = mode,
+        enabledModes = enabledModes,
         query = query,
         profileId = profileId,
-        problem = problem,
-        onBack = onBack,
+        problem = problem ?: if (checking) "Checking networks…" else null,
+        routeError = routeError,
+        actionError = actionError,
+        onRetry = retry,
+        onViewContact = profileFallback?.let { { onOpenProfile(it.id) } },
+        action = action,
+        actionEnabled = !busy && problem == null && routeError == null && !checking,
+        busy = busy,
+        onBack = { if (!busy) onBack() },
         onQuery = { query = it },
-        onMode = { explicitMode = it.name },
-        onToggle = { pick -> picks = if (picks.any { it.threadId == pick.threadId }) picks.filterNot { it.threadId == pick.threadId } else picks + pick },
-        onNext = { if (problem == null) setup = true },
+        onMode = { manualMode = it.name },
+        onToggle = { pick ->
+            when {
+                picks.any { it.threadId == pick.threadId } -> picks = picks.filterNot { it.threadId == pick.threadId }
+                pick.phone.isNotBlank() && (mode != NewChatMode.Conversation || picks.isNotEmpty()) -> addPhone(pick)
+                else -> picks = picks + pick
+            }
+        },
+        onAddPhone = ::addPhone,
+        onAction = action@{
+            if (progress != null || problem != null || routeError != null || checking) return@action
+            if (mode == NewChatMode.Conversation && selectedPick != null && selectedPick.email.isNotBlank()) {
+                draftEmail = selectedPick.email
+                return@action
+            }
+            if ((mode == NewChatMode.Group && groupRoute == null) || (mode == NewChatMode.Blast && blastMembers == null)) {
+                setupMode = mode.name
+                return@action
+            }
+            progress = if (mode == NewChatMode.Conversation) "Opening…" else "Creating…"
+            actionError = null
+            scope.launch {
+                try {
+                    when (mode) {
+                        NewChatMode.Conversation -> {
+                            val pick = checkNotNull(selectedPick)
+                            val chat = api.openPickedChat(pick, profileId)
+                            when {
+                                chat.personId != null -> onOpenPerson(chat.personId)
+                                chat.groupId != null -> onOpenGroup(chat.groupId)
+                                chat.conversationId != null -> onOpenConversation(chat.conversationId, chat.title.ifBlank { pick.title })
+                                chat.externalUri.startsWith("smsto:") -> openUri(chat.externalUri)
+                                else -> actionError = "This chat is unavailable in this profile."
+                            }
+                        }
+                        NewChatMode.Group -> {
+                            val route = checkNotNull(groupRoute)
+                            val name = groupName.trim().ifBlank { suggestedChatName(picks, mode, route.groupNameMaxLen) }
+                            val result = api.createSelectedGroup(route, name, picks, profileId)
+                            onOpenConversation(result.id, result.title.ifBlank { if (route.groupNameAllowed) name else "Group" })
+                        }
+                        NewChatMode.Blast -> {
+                            val name = blastName.trim().ifBlank { suggestedChatName(picks, mode) }
+                            onOpenBlast(api.saveBlast(null, name, checkNotNull(blastMembers), profileId).id)
+                        }
+                    }
+                } catch (e: Exception) {
+                    e.rethrowCancellation()
+                    actionError = e.message ?: "Couldn’t ${if (mode == NewChatMode.Conversation) "open the chat" else "create the chat"}."
+                    if (mode != NewChatMode.Conversation) retry()
+                } finally {
+                    progress = null
+                }
+            }
+        },
         onInfo = { showInfo = true },
     )
     if (showInfo) {
@@ -113,7 +271,7 @@ internal fun NewConversationScreen(
             onDismissRequest = { showInfo = false },
             title = { Text("Group or Blast?") },
             text = { Text("A group creates a chat where members can see and reply to each other. " +
-                "A Blast sends each person a private message in their existing chat. A selected group receives one message in that group.") },
+                "A Blast sends one private message to each person. A selected group receives one message in that group.") },
             confirmButton = { TextButton(onClick = { showInfo = false }) { Text("Done") } },
         )
     }
@@ -123,21 +281,31 @@ internal fun NewConversationScreen(
 private fun ChatPicker(
     api: Api,
     picks: List<ChatPick>,
+    addedPhones: Map<String, ChatPick>,
     mode: NewChatMode,
+    enabledModes: Set<NewChatMode>,
     query: String,
     profileId: String,
     problem: String?,
+    routeError: String?,
+    actionError: String?,
+    onRetry: () -> Unit,
+    onViewContact: (() -> Unit)?,
+    action: String,
+    actionEnabled: Boolean,
+    busy: Boolean,
     onBack: () -> Unit,
     onQuery: (String) -> Unit,
     onMode: (NewChatMode) -> Unit,
     onToggle: (ChatPick) -> Unit,
-    onNext: () -> Unit,
+    onAddPhone: (ChatPick) -> Unit,
+    onAction: () -> Unit,
     onInfo: () -> Unit,
 ) {
-    var people by remember(api, query) { mutableStateOf<List<PersonSummary>?>(null) }
-    var groups by remember(api) { mutableStateOf<List<Thread>?>(null) }
-    var peopleError by remember(api, query) { mutableStateOf<String?>(null) }
-    var groupsError by remember(api) { mutableStateOf<String?>(null) }
+    var people by remember(api, profileId, query) { mutableStateOf<List<PersonSummary>?>(null) }
+    var groups by remember(api, profileId) { mutableStateOf<List<Thread>?>(null) }
+    var peopleError by remember(api, profileId, query) { mutableStateOf<String?>(null) }
+    var groupsError by remember(api, profileId) { mutableStateOf<String?>(null) }
     val emailQuery = query.trim()
     val accounts = LocalAccounts.current
     var email by remember(api, emailQuery, profileId, accounts) { mutableStateOf<EmailAddressOption?>(null) }
@@ -146,19 +314,20 @@ private fun ChatPicker(
     LaunchedEffect(api) {
         try { api.triggerDirectory("new_conversation") } catch (e: Exception) { e.rethrowCancellation() }
     }
-    LaunchedEffect(api) {
+    LaunchedEffect(api, profileId) {
         try {
-            groups = api.threads(HubFilter(kinds = listOf("group")), limit = 400)
+            groups = api.threads(HubFilter(kinds = listOf("group"), profileId = profileId.takeUnless { it == EverythingProfileId }), limit = 400)
                 .filter { it.conversationKind == "group" || it.groupId != 0L }
         } catch (e: Exception) {
             e.rethrowCancellation()
             groupsError = "Couldn’t load existing groups."
         }
     }
-    LaunchedEffect(api, query) {
+    LaunchedEffect(api, profileId, query) {
         if (query.isNotBlank()) delay(220)
         try {
-            people = api.searchPeople(query.trim(), limit = 80, contacts = query.isBlank()).filterNot { it.isSelf }
+            people = api.searchPeople(query.trim(), limit = 80, contacts = query.isBlank(), profileId = profileId, newChat = true)
+                .filterNot { it.isSelf }
         } catch (e: Exception) {
             e.rethrowCancellation()
             peopleError = "Couldn’t load people."
@@ -181,15 +350,15 @@ private fun ChatPicker(
         ChatPick(0, target.contactName.ifBlank { target.address }, email = target.address,
             avatar = target.contactAvatar, networks = listOfNotNull(network))
     }
+    val phonePick = typedChatPhone(query)?.let { addedPhones[it] ?: ChatPick(0, query.trim(), phone = it) }
     val matches = buildList {
         if (emailPick != null) add(emailPick)
-        for (person in people.orEmpty()) {
-            add(ChatPick(person.id, person.displayName.ifBlank { "Unknown" }, avatar = person.avatar, networks = person.networks))
-        }
+        for (person in people.orEmpty()) add(person.chatPick())
+        if (phonePick != null) add(phonePick)
         for (group in matchingGroups) {
             val id = group.groupId.takeIf { it > 0 } ?: group.conversationId
-            add(ChatPick(id, group.title.ifBlank { "Unnamed group" }, group = true,
-                avatar = group.avatar, networks = group.networks))
+            if (id > 0) add(ChatPick(id, group.title.ifBlank { "Unnamed group" }, group = true,
+                avatar = group.avatar, networks = group.networks, mergedGroup = group.groupId > 0))
         }
     }
     val selected = picks.mapTo(HashSet()) { it.threadId }
@@ -197,17 +366,26 @@ private fun ChatPicker(
     val listState = rememberLazyListState()
     LaunchedEffect(query) { listState.scrollToItem(0) }
 
-    NewChatFrame("New conversation", onBack, action = "Next", actionEnabled = problem == null, onAction = onNext) {
-        NewChatModes(mode, onMode, onInfo)
+    NewChatFrame("New chat", onBack, action = action, actionEnabled = actionEnabled, onAction = onAction) {
+        NewChatModes(mode, if (busy) emptySet() else enabledModes, onMode, onInfo)
         OutlinedTextField(
             value = query, onValueChange = onQuery, singleLine = true,
-            placeholder = { Text("Search people, groups, or email") },
+            enabled = !busy,
+            placeholder = { Text("Search people, groups, email, or phone") },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         )
         problem?.let { reason ->
             Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
         }
+        routeError?.let { reason ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PickerReason(reason, error = true)
+                TextButton(onClick = onRetry) { Text("Retry") }
+            }
+        }
+        actionError?.let { PickerReason(it, error = true) }
+        onViewContact?.let { view -> TextButton(onClick = view) { Text("View contact") } }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(bottom = 76.dp)) {
             items(rows, key = { it.threadId }) { pick ->
                 val checked = pick.threadId in selected
@@ -215,11 +393,15 @@ private fun ChatPicker(
                 val description = when {
                     unavailableEmail -> NoEmailAccount
                     pick.email.isNotBlank() -> pick.email.takeIf { it != pick.title } ?: "New email"
+                    pick.phone.isNotBlank() -> if (!checked && (mode != NewChatMode.Conversation || picks.isNotEmpty())) {
+                        "Add phone recipient"
+                    } else "New text message"
                     pick.group -> "Group chat"
                     else -> null
                 }
                 ChatPickRow(api, pick.title, pick.avatar, pick.networks, checked, { onToggle(pick) },
-                    description = description, enabled = !unavailableEmail || checked)
+                    description = description, enabled = !busy && (!unavailableEmail || checked),
+                    onAddPhone = if (checked && pick.phone.isNotBlank()) ({ onAddPhone(pick) }) else null)
                 HorizontalDivider(thickness = 0.5.dp)
             }
             if (emailError) item { PickerReason("Couldn’t check email options.", error = true) }
@@ -240,7 +422,7 @@ private fun ChatPicker(
 }
 
 @Composable
-private fun NewChatModes(mode: NewChatMode, onMode: (NewChatMode) -> Unit, onInfo: () -> Unit) {
+private fun NewChatModes(mode: NewChatMode, enabledModes: Set<NewChatMode>, onMode: (NewChatMode) -> Unit, onInfo: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 12.dp, vertical = 4.dp)
             .height(IntrinsicSize.Min),
@@ -249,6 +431,7 @@ private fun NewChatModes(mode: NewChatMode, onMode: (NewChatMode) -> Unit, onInf
     ) {
         for (choice in NewChatMode.entries) {
             val selected = choice == mode
+            val enabled = choice in enabledModes
             val shape = RoundedCornerShape(14.dp)
             val icon = when (choice) {
                 NewChatMode.Group -> Glyphs.Group
@@ -257,7 +440,8 @@ private fun NewChatModes(mode: NewChatMode, onMode: (NewChatMode) -> Unit, onInf
             }
             Surface(
                 modifier = Modifier.weight(1f).fillMaxHeight()
-                    .selectable(selected, role = Role.RadioButton, onClick = { onMode(choice) }),
+                    .alpha(if (enabled || selected) 1f else 0.45f)
+                    .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = { onMode(choice) }),
                 shape = shape,
                 color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                 border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -287,6 +471,7 @@ internal fun NewGroupContactRow(p: PersonSummary, api: Api, checked: Boolean, on
 internal fun ChatPickRow(
     api: Api, name: String, avatar: String, networks: List<String>, checked: Boolean, onToggle: () -> Unit,
     description: String? = null, enabled: Boolean = true,
+    onAddPhone: (() -> Unit)? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
@@ -299,6 +484,7 @@ internal fun ChatPickRow(
             Text(name, fontWeight = FontWeight.Medium, maxLines = if (description == null) 1 else 2, overflow = TextOverflow.Ellipsis)
             description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             NetworkBadges(networks)
+            onAddPhone?.let { TextButton(onClick = it, enabled = enabled) { Text("Add phone recipient") } }
         }
         Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
     }

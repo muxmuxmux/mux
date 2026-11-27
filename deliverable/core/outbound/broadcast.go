@@ -127,15 +127,16 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 		if err != nil {
 			return next, err
 		}
-		if conv == nil {
+		frozen := rc.Reviewed()
+		addressed := rc.BlastGroupID != 0 && rc.AddressRoute != ""
+		if !addressed && conv == nil {
 			if err = r.Store.FailRecipient(ctx, rc.ID, "the chat no longer exists"); err != nil {
 				return next, err
 			}
 			later(now) // the next recipient on this network can go now
 			continue
 		}
-		frozen := rc.Reviewed()
-		if frozen && (conv.AccountID != rc.FrozenAccountID || conv.NativeID != rc.FrozenConversationNativeID) {
+		if frozen && !addressed && (conv.AccountID != rc.FrozenAccountID || conv.NativeID != rc.FrozenConversationNativeID) {
 			if err = r.Store.FailRecipient(ctx, rc.ID, "the reviewed chat is no longer available"); err != nil {
 				return next, err
 			}

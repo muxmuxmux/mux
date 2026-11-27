@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 40
+const schemaVersion = 42
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -958,6 +958,43 @@ CREATE TABLE IF NOT EXISTS most_person_multi_send (
 	review_id TEXT NOT NULL UNIQUE
 );
 CREATE INDEX IF NOT EXISTS most_person_multi_send_person_profile ON most_person_multi_send(person_id, profile_id, blast_id);
+`,
+	// v41: address-backed Blast routes and the profile that owns a saved audience.
+	`
+CREATE TABLE IF NOT EXISTS most_blast_group_scope (
+	group_id INTEGER PRIMARY KEY REFERENCES most_blast_group(id) ON DELETE CASCADE,
+	profile_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_blast_route_scope (
+	recipient_id INTEGER PRIMARY KEY REFERENCES most_blast_route(recipient_id) ON DELETE CASCADE,
+	address_route TEXT NOT NULL,
+	profile_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS most_chat_phone_recipient (
+	profile_id TEXT NOT NULL,
+	phone TEXT NOT NULL,
+	identity_id INTEGER NOT NULL UNIQUE REFERENCES most_identity(id) ON DELETE CASCADE,
+	PRIMARY KEY (profile_id, phone)
+);
+CREATE TRIGGER IF NOT EXISTS most_blast_address_email_move
+AFTER UPDATE OF conversation_id ON most_item
+WHEN OLD.conversation_id <> NEW.conversation_id AND NEW.kind = 'email'
+BEGIN
+	UPDATE most_blast_recipient SET conversation_id = NEW.conversation_id
+	WHERE id = (SELECT recipient_id FROM most_blast_attempt WHERE item_native_id = NEW.native_id)
+	AND item_native_id = NEW.native_id AND conversation_id = OLD.conversation_id
+	AND EXISTS (
+		SELECT 1 FROM most_blast_route_scope scope JOIN most_blast_route route ON route.recipient_id = scope.recipient_id
+		JOIN most_conversation target ON target.id = NEW.conversation_id
+		WHERE scope.recipient_id = most_blast_recipient.id AND scope.address_route <> ''
+		AND route.account_id = NEW.account_id AND target.account_id = route.account_id
+	);
+END;
+`,
+	// v42: bind a positively read calendar save to its one inline audience snapshot.
+	`
+CREATE UNIQUE INDEX IF NOT EXISTS most_calendar_notice_snapshot
+	ON most_calendar_notice(json_extract(proof, '$.snapshot_id'));
 `,
 }
 

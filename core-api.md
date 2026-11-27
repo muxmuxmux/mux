@@ -137,6 +137,24 @@ It also offers the actions the hub, person view and merge screens need:
   view reads its date ranges, search results, and event details from the phone provider.
   `calendar.pending_reminders` returns unhandled alert notices after Android registers its event
   listener, and `calendar.reminder_ack` removes a handled notice.
+- Inline Calendar audience: `calendar.audience_review` takes the active profile, organizer
+  calendar account and calendar ID, event title and times, live organizer invitation capability,
+  and selected person and canonical group IDs. The union uses joined seats in visible rooms and
+  unambiguous saved person links. Hidden and ambiguous seats contribute aggregate counts only.
+  Each visible person has a stable key and one exact attendee address, one existing verified
+  one-to-one fallback, or an unresolved reason. Manual addresses and excluded keys are reviewed
+  with the selection. Overrides must match an eligible saved address for that person.
+  With `resolve_only`, the response contains rows and the complete `attendee_emails` set
+  without issuing a snapshot. With valid event details it also includes the exact notice text.
+  Final review returns the same information with a `snapshot_id`.
+  `calendar.audience_validate` rechecks the displayed snapshot before writing. For a new
+  organizer event the device uses the snapshot UUID as the provider operation marker and records
+  a positive read-back through `calendar.direct_notice_record_save` with the same `snapshot_id`
+  and an explicit `attendee_emails` array of non-organizer addresses. `calendar.audience_confirm`
+  takes the profile and snapshot ID and queues the frozen direct notices once after that proof.
+  It returns the durable dispatch when there are direct notices. Queued notices keep their exact accounts,
+  peers and destinations and are rechecked before sending or retrying. Organizer edits can review
+  provider attendees. The new-event proof and chat notice operation do not apply to edits.
 - Calendar direct notices: `calendar.direct_notice_record_save` records the exact saved event
   read back by the trusted device Calendar bridge. `calendar.direct_notice_preview` resolves
   selected people to exact one-to-one destinations and returns the reviewed text and routes.
@@ -156,6 +174,13 @@ It also offers the actions the hub, person view and merge screens need:
   canonical person and avatar, with the network identity picture as a fallback.
 - reply channels: a person's 1:1 channels plus the networks a 1:1 can be started on, each with
   whether it can be used and why not, and each identity's provenance
+  A phone or email address is a destination. A separate account capability determines how it
+  can be reached. Known addresses come from saved contact identities in scope. Route enumeration
+  makes no provider request. `chat.direct_open` takes one person, group, local conversation, or
+  typed phone and the active `profile_id`, then returns the existing merged person or group,
+  an eligible direct conversation, or an Android SMS composer URI. An explicit Open may prepare
+  a provider DM and never sends a message. `chat.start_address` rechecks the person, exact
+  destination, account and profile before opening an address-backed in-app chat.
 - conversation creation: `chat.group_options` takes `person_ids` and `group_ids` and returns the
   deduplicated people, the unresolved roster count and one creation candidate per available
   account, alongside unavailable options and their reasons. Existing groups contribute locally

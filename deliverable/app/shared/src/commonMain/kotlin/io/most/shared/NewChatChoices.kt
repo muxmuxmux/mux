@@ -20,33 +20,89 @@ internal data class ChatPick(
     val email: String = "",
     val avatar: String = "",
     val networks: List<String> = emptyList(),
+    val mergedGroup: Boolean = false,
+    val phone: String = "",
 ) {
+    val literal: Boolean get() = email.isNotBlank() || phone.isNotBlank()
     val threadId: String get() = when {
         email.isNotBlank() -> "email:${email.lowercase()}"
+        phone.isNotBlank() -> "phone:$phone"
         group -> "c:$id"
         else -> "p:$id"
     }
 }
 
-/** A selection remains at the top even when it falls outside the current search. */
-internal fun visibleChatPicks(picks: List<ChatPick>, matches: List<ChatPick>): List<ChatPick> =
-    (picks + matches).distinctBy { it.threadId }
+internal fun PersonSummary.chatPick(): ChatPick =
+    ChatPick(id, displayName.ifBlank { "Unknown" }, avatar = avatar, networks = networks)
 
-internal fun automaticChatMode(picks: List<ChatPick>): NewChatMode =
-    if (picks.size > 1 || picks.any { it.group }) NewChatMode.Group else NewChatMode.Conversation
+internal fun selectAddedPhone(picks: List<ChatPick>, raw: ChatPick, person: ChatPick): List<ChatPick> =
+    if (picks.any { it.threadId == raw.threadId }) {
+        picks.map { if (it.threadId == raw.threadId) person else it }.distinctBy { it.threadId }
+    } else {
+        (picks + person).distinctBy { it.threadId }
+    }
+
+internal fun visibleChatPicks(picks: List<ChatPick>, matches: List<ChatPick>): List<ChatPick> {
+    val matchedIds = matches.mapTo(HashSet()) { it.threadId }
+    return (picks.filterNot { it.threadId in matchedIds } + matches).distinctBy { it.threadId }
+}
+
+internal fun automaticChatMode(picks: List<ChatPick>, groupAvailable: Boolean? = null): NewChatMode = when {
+    picks.size < 2 -> NewChatMode.Conversation
+    groupAvailable == false -> NewChatMode.Blast
+    else -> NewChatMode.Group
+}
 
 internal fun chatSelectionProblem(mode: NewChatMode, picks: List<ChatPick>): String? {
     if (picks.isEmpty()) return "Select people or an existing group."
-    if (picks.any { it.email.isNotBlank() }) {
+    if (picks.any { it.literal }) {
         return if (mode == NewChatMode.Conversation && picks.size == 1) null
-        else "Select one email recipient by itself in Conversation."
+        else if (picks.any { it.email.isNotBlank() }) "Open a typed email address on its own."
+        else "Add the phone recipient to include it with your other selections."
     }
     return when (mode) {
-        NewChatMode.Conversation -> if (picks.size == 1 && !picks.single().group) null else "Select exactly one person for a conversation."
+        NewChatMode.Conversation -> if (picks.size == 1) null else "Select one person or group to open a conversation."
         NewChatMode.Group -> if (picks.size >= 2 || picks.any { it.group }) null else "Select at least two people or an existing group."
         NewChatMode.Blast -> null
     }
 }
+
+internal fun canPickChatMode(
+    mode: NewChatMode, picks: List<ChatPick>, groupAvailable: Boolean?, blastAvailable: Boolean? = null,
+): Boolean = picks.isEmpty() || (chatSelectionProblem(mode, picks) == null && when (mode) {
+    NewChatMode.Conversation -> true
+    NewChatMode.Group -> groupAvailable != false
+    NewChatMode.Blast -> blastAvailable != false
+})
+
+internal fun selectedChatMode(
+    manual: NewChatMode?, picks: List<ChatPick>, groupAvailable: Boolean?, blastAvailable: Boolean? = null,
+): NewChatMode = manual?.takeIf { canPickChatMode(it, picks, groupAvailable, blastAvailable) }
+    ?: automaticChatMode(picks, groupAvailable)
+
+internal fun typedChatPhone(query: String): String? {
+    val value = query.trim()
+    if (!value.matches(Regex("\\+?[0-9(][0-9(). -]*"))) return null
+    val digits = value.filter { it in '0'..'9' }
+    val national = if (value.startsWith("00")) digits.drop(2) else digits
+    if (national.length !in 7..15) return null
+    return if (value.startsWith('+') || value.startsWith("00")) "+$national" else national
+}
+
+internal suspend fun Api.openPickedChat(pick: ChatPick, profileId: String): DirectChatTarget =
+    openDirectChat(
+        profileId,
+        personId = pick.id.takeUnless { pick.group || pick.literal },
+        groupId = pick.id.takeIf { pick.mergedGroup },
+        conversationId = pick.id.takeIf { pick.group && !pick.mergedGroup },
+        phone = pick.phone.ifBlank { null },
+    )
+
+internal suspend fun Api.addPhoneRecipient(phone: String, profileId: String): PersonSummary =
+    client.request("chat.add_phone_recipient", buildJsonObject {
+        put("phone", phone)
+        put("profile_id", profileId)
+    })
 
 internal fun suggestedChatName(picks: List<ChatPick>, mode: NewChatMode, maxLength: Int = 0): String {
     val fallback = if (mode == NewChatMode.Blast) "New Blast" else "New group"
@@ -86,55 +142,86 @@ internal data class NewGroupCandidate(
     val groupNameRequired: Boolean = false,
     val groupNameMaxLen: Int = 0,
     val groupNameAllowed: Boolean = true,
+    val groupType: String = "group",
+    val participants: List<String> = emptyList(),
 )
 
-internal suspend fun Api.newGroupOptions(picks: List<ChatPick>): NewGroupOptions =
+internal fun NewGroupOptions.availableGroupRoutes(): List<NewGroupCandidate> =
+    if (unresolvedMembers > 0) emptyList() else candidates.filter { it.available }
+
+internal suspend fun Api.newGroupOptions(picks: List<ChatPick>, profileId: String = EverythingProfileId): NewGroupOptions =
     client.request("chat.group_options", buildJsonObject {
         put("person_ids", longs(picks.filterNot { it.group }.map { it.id }))
         put("group_ids", longs(picks.filter { it.group }.map { it.id }))
+        put("profile_id", profileId)
     })
 
 internal suspend fun Api.createSelectedGroup(
     choice: NewGroupCandidate,
     name: String,
     picks: List<ChatPick>,
+    profileId: String = EverythingProfileId,
 ): Conversation = client.request("chat.create_group", buildJsonObject {
     put("network", choice.network)
     put("identity_ids", longs(choice.identityIds))
+    if (choice.participants.isNotEmpty()) put("participants", JsonArray(choice.participants.map { JsonPrimitive(it) }))
     put("account_id", choice.accountId)
     put("name", name)
     put("person_ids", longs(picks.filterNot { it.group }.map { it.id }))
     put("group_ids", longs(picks.filter { it.group }.map { it.id }))
+    put("profile_id", profileId)
 })
 
 @Serializable
 internal data class BlastCandidates(val recipients: List<BroadcastPreviewRecipient> = emptyList())
 
-internal suspend fun Api.blastCandidates(picks: List<ChatPick>): BlastCandidates =
+internal suspend fun Api.blastCandidates(picks: List<ChatPick>, profileId: String = EverythingProfileId): BlastCandidates =
     client.request("blast.candidates", buildJsonObject {
         put("thread_ids", JsonArray(picks.map { JsonPrimitive(it.threadId) }))
+        put("profile_id", profileId)
     })
+
+internal val BroadcastChannel.pickerKey: String get() = routeId.ifBlank { "c:$conversationId" }
+
+private val BroadcastChannel.exact: Boolean get() = network.isNotBlank() && (routeId.isNotBlank() || conversationId > 0)
+
+internal fun BroadcastChannel.blastMember(threadId: String): BlastMember =
+    if (routeId.isNotBlank()) BlastMember(threadId, routeId = routeId)
+    else BlastMember(threadId, conversationId)
+
+internal fun BlastCandidates.hasExactAudience(picks: List<ChatPick>): Boolean =
+    picks.isNotEmpty() && recipients.size == picks.size && recipients.map { it.threadId }.toSet() == picks.map { it.threadId }.toSet()
+
+internal fun BlastCandidates.canRouteAudience(picks: List<ChatPick>): Boolean =
+    hasExactAudience(picks) && recipients.all { recipient -> recipient.channels.any { it.exact } }
+
+internal fun BlastCandidates.directBlastMembers(picks: List<ChatPick>): List<BlastMember>? {
+    if (!hasExactAudience(picks)) return null
+    val routes = recipients.map { recipient -> recipient.channels.filter { it.exact }.distinctBy { it.pickerKey }.singleOrNull() ?: return null }
+    if (routes.map { it.network }.distinct().size != 1) return null
+    return recipients.zip(routes) { recipient, route -> route.blastMember(recipient.threadId) }
+}
 
 internal fun preferredBlastNetworks(recipients: List<BroadcastPreviewRecipient>): List<String> =
     recipients.asSequence().filter { it.kind == "person" }.flatMap { it.channels.asSequence() }
-        .map { it.network }.filter { it.isNotBlank() }.distinct().sortedBy { networkLabel(it).lowercase() }.toList()
+        .filter { it.exact }.map { it.network }.distinct().sortedBy { networkLabel(it).lowercase() }.toList()
 
 internal fun preferredBlastRoutes(
     recipients: List<BroadcastPreviewRecipient>,
-    previous: Map<String, Long>,
+    previous: Map<String, String>,
     network: String?,
-): Map<String, Long> = buildMap {
+): Map<String, String> = buildMap {
     if (network == null) return@buildMap
     for (recipient in recipients.filter { it.kind == "person" }) {
-        val channels = recipient.channels.filter { it.network == network }
+        val channels = recipient.channels.filter { it.network == network && it.exact }
         val fallback = channels.maxWithOrNull(compareBy<BroadcastChannel> { it.lastSentTs }.thenBy { it.lastActivityTs })
         if (fallback != null) {
-            val previousOnNetwork = channels.find { it.conversationId == previous[recipient.threadId] }
-            val defaultOnNetwork = channels.find { it.conversationId == recipient.conversationId }
-            put(recipient.threadId, (previousOnNetwork ?: defaultOnNetwork ?: fallback).conversationId)
+            val previousOnNetwork = channels.find { it.pickerKey == previous[recipient.threadId] }
+            val defaultOnNetwork = recipient.selectedBlastRoute()?.takeIf { it.network == network }
+            put(recipient.threadId, (previousOnNetwork ?: defaultOnNetwork ?: fallback).pickerKey)
         } else {
-            recipient.channels.find { it.conversationId == previous[recipient.threadId] }?.let {
-                put(recipient.threadId, it.conversationId)
+            recipient.channels.find { it.pickerKey == previous[recipient.threadId] }?.let {
+                put(recipient.threadId, it.pickerKey)
             }
         }
     }
@@ -143,14 +230,20 @@ internal fun preferredBlastRoutes(
 /** A group with several source chats needs an explicit route choice; person defaults still work. */
 internal fun blastPickerRoute(
     recipient: BroadcastPreviewRecipient,
-    overrides: Map<String, Long>,
-    preferred: Map<String, Long> = emptyMap(),
+    overrides: Map<String, String>,
+    preferred: Map<String, String> = emptyMap(),
 ): BroadcastChannel? {
     val selected = overrides[recipient.threadId]
-    if (selected != null) return recipient.channels.find { it.conversationId == selected }
+    val channels = recipient.channels.filter { it.exact }
+    if (selected != null) return channels.find { it.pickerKey == selected }
     return if (recipient.kind == "person") {
-        recipient.channels.find { it.conversationId == preferred[recipient.threadId] }
-            ?: recipient.channels.find { it.conversationId == recipient.conversationId }
+        channels.find { it.pickerKey == preferred[recipient.threadId] }
+            ?: recipient.selectedBlastRoute()?.takeIf { it.exact }
+            ?: channels.singleOrNull()
     }
-    else recipient.channels.singleOrNull()
+    else channels.singleOrNull()
 }
+
+internal fun BroadcastPreviewRecipient.selectedBlastRoute(): BroadcastChannel? =
+    if (routeId.isNotBlank()) channels.find { it.routeId == routeId }
+    else channels.find { conversationId > 0 && it.conversationId == conversationId }

@@ -288,8 +288,10 @@ fun PeopleResultRow(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    val openUrl = rememberUrlOpener { error = it }
     LaunchedEffect(open) {
-        if (open && detail == null) detail = try { api.person(p.id) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null }
+        if (open && detail == null) detail = try { api.person(p.id, profileId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null }
     }
     Column {
         Row(Modifier.fillMaxWidth().clickable {
@@ -336,7 +338,10 @@ fun PeopleResultRow(
                             if (o.available) Button(enabled = !busy, onClick = {
                                 busy = true
                                 scope.launch {
-                                    try { onOpenChannel(api.startChat(o.identityId, o.accountId).id, d.displayName) }
+                                    try {
+                                        if (o.openUrl.isNotBlank()) openUrl(o.openUrl)
+                                        else onOpenChannel(api.startPersonChat(d.id, profileId, o).id, d.displayName)
+                                    }
                                     catch (e: Exception) { e.rethrowCancellation(); error = e.message } finally { busy = false }
                                 }
                             }) { Text(if (busy) "Starting…" else "Message") }
@@ -488,6 +493,8 @@ fun ProfileReachableChannels(api: Api, p: PersonDetail, onOpenChannel: (Long, St
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    val openUrl = rememberUrlOpener { error = it }
     LaunchedEffect(p.id) { try { api.refreshPerson(p.id) } catch (e: Exception) { e.rethrowCancellation() } }
     val open = p.newChats.filter { it.available }
     if (open.isEmpty()) return
@@ -503,7 +510,10 @@ fun ProfileReachableChannels(api: Api, p: PersonDetail, onOpenChannel: (Long, St
                 Button(enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
-                        try { onOpenChannel(api.startChat(o.identityId, o.accountId).id, p.displayName) }
+                        try {
+                            if (o.openUrl.isNotBlank()) openUrl(o.openUrl)
+                            else onOpenChannel(api.startPersonChat(p.id, profileId, o).id, p.displayName)
+                        }
                         catch (e: Exception) { e.rethrowCancellation(); error = e.message } finally { busy = false }
                     }
                 }) { Text(if (busy) "Starting…" else "Message") }

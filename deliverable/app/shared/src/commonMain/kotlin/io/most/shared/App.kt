@@ -274,13 +274,17 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 is Screen.Activity -> ActivityScreen(api, s.personId, onBack = { pop() },
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
-                Screen.NewConversation, Screen.NewBroadcast -> NewConversationScreen(
-                    api, onBack = { pop() },
-                    onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
-                    onOpenPerson = { replace(Screen.Profile(it)) },
-                    onOpenBlast = { replace(Screen.Blast(it)) },
-                    initialMode = if (s == Screen.NewBroadcast) NewChatMode.Blast else null,
-                )
+                Screen.NewConversation, Screen.NewBroadcast -> androidx.compose.runtime.key(profiles.active, s) {
+                    NewConversationScreen(
+                        api, onBack = { pop() },
+                        onOpenConversation = { id, title -> replace(Screen.Channel(id, title)) },
+                        onOpenPerson = { replace(Screen.Person(it)) },
+                        onOpenGroup = { replace(Screen.Group(it)) },
+                        onOpenProfile = { replace(Screen.Profile(it)) },
+                        onOpenBlast = { replace(Screen.Blast(it)) },
+                        initialMode = if (s == Screen.NewBroadcast) NewChatMode.Blast else null,
+                    )
+                }
                 is Screen.Merge -> MergeScreen(api, s.preselect, onBack = { pop() },
                     onDone = { openPerson(it, replaceTop = true) })
                 Screen.Suggestions -> SuggestionsScreen(api, onBack = { pop() },
