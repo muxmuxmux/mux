@@ -131,7 +131,7 @@ object GooglePhotos {
         val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val rows = try {
             c.contentResolver.query(base, columns, null, null, null)?.use { cursor ->
-                buildList { while (cursor.moveToNext()) add(read(base, cursor)) }
+                buildList<T> { while (cursor.moveToNext()) add(read(base, cursor)) }
             }
         } catch (e: Exception) {
             Log.w(TAG, "MediaStore collection scan failed: ${e.javaClass.simpleName}")
