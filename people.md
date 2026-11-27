@@ -86,7 +86,8 @@ The rules apply in this order:
    nothing else, so it is only ever suggested. Neither does a GitHub identity known only from the
    GitHub people pass (see [github.md](github.md#matching)): GitHub names are free text.
    LinkedIn connection, Facebook friends and Instagram follower exports also stay out of contact-card
-   full-name matching. An Instagram export entry can link by username to a unique known Instagram
+   full-name matching. Linking a LinkedIn connection to a live LinkedIn account can use the verified
+   archived conversation evidence described in [data-exports.md](data-exports.md#file-imports). An Instagram export entry can link by username to a unique known Instagram
    handle. A current Facebook friend may link to a Messenger identity when the
    exact full name occurs once among current imported Facebook friends and once among Messenger
    identities. This name link respects splits and dismissed suggestions like other name links.

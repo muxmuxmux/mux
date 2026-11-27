@@ -12,10 +12,25 @@ review and restore for mux data archives.
 
 ## File imports
 
-**LinkedIn Import** reads the provider's ZIP or an extracted `Connections.csv`. It keeps the first
-and last name, profile URL and connection date. Older archives can also include a shared email
-address, company and position. LinkedIn says it will omit those three fields starting December 20,
-2026. [Download your data](https://www.linkedin.com/help/linkedin/answer/a1339364)
+**LinkedIn Import** reads the provider's ZIP or an extracted `Connections.csv`. Connections belong
+to the selected LinkedIn account, with the export recorded as their source. The import keeps the name,
+profile URL and connection date. Older archives can include a shared email, company and position.
+LinkedIn says it will omit those three fields starting December 20, 2026.
+[Download your data](https://www.linkedin.com/help/linkedin/answer/a1339364)
+
+The ZIP can also contain `messages.csv` and `Invitations.csv`. **View archive** in LinkedIn Import
+shows a read-only history of exported messages and invitations, with their date, participants and text.
+A live LinkedIn chat with an exact account conversation ID match also offers **Archived messages**
+in its menu. The archive view keeps historic messages read-only and can open the imported history
+without changing the live conversation or its unread state.
+Importing an archive updates the sections it contains. A section missing from a later ZIP stays
+available. **Forget** removes the connection snapshot and archive history for that account.
+
+Mux associates an archived profile with a live LinkedIn identity when the exact account conversation ID
+and a uniquely matching message time establish who the two participants were. A qualifying
+match uses only a one-to-one conversation and consistent participant profile URLs and directions.
+Unresolved or conflicting matches stay separate. Mux makes no new requests to LinkedIn for matching,
+and compares no names.
 
 **Messenger Import** reads Facebook's JSON export ZIP or the extracted friends JSON. It keeps the
 names and friendship dates. Friends that share a name are kept apart. A current friend can link to

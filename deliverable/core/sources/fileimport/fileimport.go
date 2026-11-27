@@ -27,7 +27,7 @@ const (
 	Facebook  = "facebook_json"
 	Instagram = "instagram_zip"
 
-	LinkedInNetwork = store.LinkedInExportNetwork
+	LinkedInNetwork = "linkedin"
 	FacebookNetwork = store.FacebookExportNetwork
 )
 
@@ -268,9 +268,17 @@ func Read(file io.ReadSeeker, kind string) ([]Record, error) {
 
 // Import applies a complete parsed file to one owner's directory.
 func Import(ctx context.Context, st *store.Store, kind, owner string, records []Record) (store.FileImportStatus, error) {
-	network, relation, err := NetworkOf(kind)
+	entries, err := DirectoryEntries(kind, owner, records)
 	if err != nil {
 		return store.FileImportStatus{}, err
+	}
+	return st.ReplaceFileImport(ctx, owner, entries)
+}
+
+func DirectoryEntries(kind, owner string, records []Record) ([]store.DirectoryEntry, error) {
+	network, relation, err := NetworkOf(kind)
+	if err != nil || records == nil {
+		return nil, err
 	}
 	entries := make([]store.DirectoryEntry, 0, len(records))
 	for _, row := range records {
@@ -280,6 +288,9 @@ func Import(ctx context.Context, st *store.Store, kind, owner string, records []
 		}
 		extra := map[string]string{"export_date": row.Date, "export_company": row.Company, "export_position": row.Position, "export_url": row.URL}
 		rowRelation := relation
+		if kind == LinkedIn {
+			extra["handle"] = store.LinkedInProfileSlug(row.URL)
+		}
 		if kind == Instagram {
 			rowRelation = row.Relation
 			extra["handle"] = row.Handle
@@ -291,5 +302,5 @@ func Import(ctx context.Context, st *store.Store, kind, owner string, records []
 			Keys: keys, Relation: rowRelation, Extra: extra,
 		})
 	}
-	return st.ReplaceFileImport(ctx, owner, entries)
+	return entries, nil
 }

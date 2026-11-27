@@ -269,6 +269,9 @@ func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	addNameKeys(snap.idents)
 	addFacebookNameKeys(snap.idents)
 	addInstagramHandleKeys(snap.idents)
+	if err = addLinkedInArchiveKeys(ctx, db, snap); err != nil {
+		return nil, err
+	}
 	snap.members = make([]member, len(snap.idents))
 	for i := range snap.idents {
 		snap.members[i] = snap.idents[i].member
@@ -407,7 +410,9 @@ func addNameKeys(idents []identRow) {
 		// A name-only network (Google Photos) is a name and nothing else: only ever suggested. So is
 		// a GitHub identity known only from the people pass: GitHub names are free text
 		// (github.md "Matching").
-		if nameOnlyNetworks[idents[i].Ref.Network] || idents[i].Ref.Network == "github" && idents[i].dirOnly {
+		ref := idents[i].Ref
+		if nameOnlyNetworks[ref.Network] || store.IsLinkedInArchiveIdentity(ref.Network, ref.NativeID) ||
+			ref.Network == "github" && idents[i].dirOnly {
 			continue
 		}
 		if others[n] == nil {
@@ -514,6 +519,11 @@ func loadOps(ctx context.Context, db *sql.DB) ([]Op, error) {
 		}
 		if json.Unmarshal([]byte(args), &op.Args) != nil {
 			continue
+		}
+		for _, refs := range [][]Ref{op.Args.Identities, op.Args.Off, op.Args.From} {
+			for i := range refs {
+				refs[i] = normalizeArchiveRef(refs[i])
+			}
 		}
 		ops = append(ops, op)
 	}

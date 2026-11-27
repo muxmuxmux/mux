@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 44
+const schemaVersion = 45
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -1040,6 +1040,29 @@ BEGIN
 		AND COALESCE(item.send_status, '') NOT IN ('sent', 'delivered', 'read')
 	);
 END;
+`,
+	// v45: the LinkedIn account's read-only export history and verified participant links.
+	`
+CREATE TABLE IF NOT EXISTS most_linkedin_archive (
+	account_id TEXT NOT NULL REFERENCES most_account(id) ON DELETE CASCADE,
+	kind TEXT NOT NULL,
+	ordinal INTEGER NOT NULL,
+	ts INTEGER NOT NULL,
+	data TEXT NOT NULL,
+	PRIMARY KEY (account_id, kind, ordinal)
+);
+CREATE INDEX IF NOT EXISTS most_linkedin_archive_page ON most_linkedin_archive (account_id, kind, ts DESC, ordinal DESC);
+CREATE TABLE IF NOT EXISTS most_linkedin_archive_match (
+	account_id TEXT NOT NULL REFERENCES most_account(id) ON DELETE CASCADE,
+	slug TEXT NOT NULL,
+	identity_id INTEGER NOT NULL REFERENCES most_identity(id) ON DELETE CASCADE,
+	PRIMARY KEY (account_id, slug),
+	UNIQUE (account_id, identity_id)
+);
+UPDATE OR IGNORE most_pref SET scope='person:linkedin/' || substr(scope, length('person:` + LinkedInExportNetwork + `/') + 1)
+WHERE scope LIKE 'person:` + LinkedInExportNetwork + `/owner/%';
+UPDATE most_identity SET network='linkedin'
+WHERE network='` + LinkedInExportNetwork + `' AND native_id LIKE 'owner/%';
 `,
 }
 

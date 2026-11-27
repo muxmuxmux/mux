@@ -22,7 +22,7 @@ func (g *Graph) fileExportFacts(ctx context.Context, personID int64) ([]Fact, er
 		FROM most_person_identity pi
 		JOIN most_identity i ON i.id = pi.identity_id
 		JOIN most_identity_source s ON s.identity_id = i.id AND s.origin = 'directory'
-		WHERE pi.person_id = ? AND i.network IN (?, ?, ?)
+		WHERE pi.person_id = ? AND (i.network IN (?, ?, ?) OR (i.network = 'linkedin' AND i.native_id LIKE 'owner/%'))
 		ORDER BY s.last_seen DESC, i.id`, personID, store.FacebookExportNetwork, store.LinkedInExportNetwork, store.InstagramExportNetwork)
 	if err != nil {
 		return nil, err

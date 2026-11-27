@@ -279,7 +279,7 @@ func (c *Core) newChatOptions(d *people.PersonDetail) []*NewChatOption {
 	}
 	byNetwork := map[string]*people.IdentityInfo{}
 	for _, ii := range d.Identities {
-		if !isChatNetwork(ii.Network) || have[ii.Network] {
+		if !isChatNetwork(ii.Network) || have[ii.Network] || store.IsLinkedInArchiveIdentity(ii.Network, ii.NativeID) {
 			continue
 		}
 		if d.IsSelf {
@@ -352,6 +352,9 @@ func (c *Core) startChat(identityID int64, accountID string) (*store.Conversatio
 		return nil, err
 	} else if ident == nil {
 		return nil, errors.New("no such identity")
+	}
+	if store.IsLinkedInArchiveIdentity(ident.Network, ident.NativeID) {
+		return nil, errors.New("This LinkedIn contact is only in the archive")
 	}
 	var self bool
 	if err = c.Store.DB.QueryRowContext(c.ctx, `SELECT EXISTS(

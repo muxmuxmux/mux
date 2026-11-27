@@ -289,6 +289,10 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 			return nil, ok, err
 		}
 		defer file.Close()
+		if kind == fileimport.LinkedIn {
+			res, err := c.importLinkedInArchive(p.AccountID, file)
+			return res, ok, err
+		}
 		records, err := fileimport.Read(file, kind)
 		if err != nil {
 			// Parser errors can contain field contents. Report a generic error to the client.
@@ -303,6 +307,29 @@ func (c *Core) handleDirectory(method string, params json.RawMessage) (result an
 		}
 		c.fileImportChanged(p.AccountID)
 		return res, ok, nil
+
+	case "directory.linkedin_archive":
+		p, err := parse[struct {
+			AccountID    string `json:"account_id"`
+			Kind         string `json:"kind"`
+			Offset       int    `json:"offset"`
+			Conversation string `json:"conversation"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		rows, err := c.Store.LinkedInArchivePage(c.ctx, p.AccountID, p.Kind, p.Conversation, p.Offset)
+		return rows, ok, err
+
+	case "directory.linkedin_chat_archive":
+		p, err := parse[struct {
+			ConversationID int64 `json:"conversation_id"`
+		}](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		info, err := c.linkedInChatArchive(c.ctx, p.ConversationID)
+		return info, ok, err
 
 	case "directory.import_status", "directory.remove_import":
 		p, err := parse[struct {
@@ -370,6 +397,9 @@ func (c *Core) fileImportKind(accountID string) (string, error) {
 }
 
 func legacyFileImportID(kind string) string {
+	if kind == fileimport.LinkedIn {
+		return store.LinkedInExportNetwork + ":device"
+	}
 	network, _, _ := fileimport.NetworkOf(kind)
 	return network + ":device"
 }
@@ -392,7 +422,7 @@ func (c *Core) refreshPerson(personID int64) {
 	}
 	go func() {
 		for _, ii := range d.Identities {
-			if !isChatNetwork(ii.Network) {
+			if !isChatNetwork(ii.Network) || store.IsLinkedInArchiveIdentity(ii.Network, ii.NativeID) {
 				continue
 			}
 			key := "refresh/" + ii.Network + "/" + ii.NativeID

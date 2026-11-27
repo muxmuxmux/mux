@@ -70,8 +70,14 @@ fun identityRows(all: List<IdentityInfo>): List<IdentityRow> {
     val out = mutableListOf<IdentityRow>()
     for ((network, idents) in all.groupBy { it.network }) {
         val rows = mutableListOf<MutableList<IdentityInfo>>()
-        for (ii in idents) {
-            val joined = rows.filter { row -> row.any { o -> o.phones.any { it in ii.phones } } }
+        val linkedInAccount = if (network == "linkedin") {
+            idents.singleOrNull { !it.nativeId.startsWith("owner/") }
+        } else null
+        for (ii in idents.sortedBy { it != linkedInAccount }) {
+            val imported = linkedInAccount != null && ii.nativeId.startsWith("owner/")
+            val joined = rows.filter { row ->
+                (imported && linkedInAccount in row) || row.any { o -> o.phones.any { it in ii.phones } }
+            }
             if (joined.isEmpty()) rows += mutableListOf(ii)
             else {
                 val first = joined.first()

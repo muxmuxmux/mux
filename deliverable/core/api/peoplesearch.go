@@ -269,7 +269,8 @@ func (c *Core) peopleRows(persons []*people.PersonSummary) ([]*PeopleRow, error)
 	for _, p := range persons {
 		r := &PeopleRow{PersonSummary: p, Reach: []string{}, Known: knownLine(p, accountNetwork)}
 		for _, ii := range p.Identities {
-			if isChatNetwork(ii.Network) && loggedIn[ii.Network] && !containsStr(r.Reach, ii.Network) {
+			if isChatNetwork(ii.Network) && loggedIn[ii.Network] && !containsStr(r.Reach, ii.Network) &&
+				!store.IsLinkedInArchiveIdentity(ii.Network, ii.NativeID) {
 				r.Reach = append(r.Reach, ii.Network)
 			}
 		}

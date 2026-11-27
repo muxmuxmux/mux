@@ -45,7 +45,7 @@ Every identity records, per account, how `mux` knows it (`identity_source`, see
 | Google Messages | The paired phone's contacts | `GetContactList`, relayed through the phone in one response | 1 relayed request | `address_book` |
 | Slack | Workspace members | Slack's `users.list` through the connector's Slack client, 200 per page | 1 request per page | `member` |
 | Messenger | Friends | Live search while typing, and the user's Facebook friends export (see [File imports](#file-imports)). Active paging of the friends list is not done (see [safety.md](safety.md)) | none | `friend` (export) |
-| LinkedIn | Connections | Live typeahead search while typing, and the user's `Connections.csv` export. Active paging of connections is not done (see [safety.md](safety.md)) | none | `connection` |
+| LinkedIn | Connections | Live typeahead search while typing, and the user's `Connections.csv` export. The selected LinkedIn account owns the export's connections and archive history. See [File imports](#file-imports) and [safety.md](safety.md). | none | `connection` |
 | GitHub | Co-contributors, teammates and, optionally, organization members | The people pass (see [github.md](github.md#people-from-github)), weekly by default, paced at a tenth of GitHub's limits | REST and GraphQL, paced | `collaborator`, `team`, `org_member` |
 | Email | Frequent correspondents | Local: the addresses the user has sent mail to, counted from stored items | none | `correspondent` |
 | Phone contacts (including the Google contacts the phone syncs) | Cards | The existing source ([contacts.md](contacts.md)) | existing | `card` |

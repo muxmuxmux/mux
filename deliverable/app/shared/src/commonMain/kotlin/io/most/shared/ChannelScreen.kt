@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -265,6 +266,17 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
             api.group(conversationId)
         } catch (e: Exception) { e.rethrowCancellation(); null }
     }
+    val linkedInArchive = rememberLinkedInChatArchive(api, conversationId.takeIf { conv?.network == "linkedin" })
+    var showLinkedInArchive by remember(conversationId) { mutableStateOf(false) }
+    if (showLinkedInArchive && linkedInArchive != null) {
+        ModalBottomSheet(onDismissRequest = { showLinkedInArchive = false }) {
+            LinkedInArchivePanel(
+                api, linkedInArchive.accountId, FileImportStatus(messages = linkedInArchive.messages),
+                onBack = { showLinkedInArchive = false }, conversation = linkedInArchive.conversation,
+            )
+        }
+    }
+
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -357,6 +369,12 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                         chatActions.HeaderItems(conv, features, dismiss, opener::apply)
                         OpenInAppMenuItems(openInApp, dismiss, openUrl)
                         TrackingMenuItems(trackingCard, conv, dismiss, onError = { error = it })
+                        if (linkedInArchive != null) {
+                            MenuItem("Archived messages", Glyphs.Archive, onClick = {
+                                dismiss()
+                                showLinkedInArchive = true
+                            })
+                        }
                     })
                 EmailThreadMenu(api, conv, onBack, onMarkedUnread = opener::apply, extra = { dismiss ->
                     ThreadPinMenuItem(api, scope, conversationId = conversationId, dismiss = dismiss)

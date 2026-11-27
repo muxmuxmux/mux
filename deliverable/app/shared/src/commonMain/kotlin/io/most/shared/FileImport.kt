@@ -32,9 +32,23 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 @Serializable
-internal data class FileImportStatus(val people: Int = 0, val at: Long = 0) {
-    fun label(): String = if (at == 0L) "Set up import"
-        else "$people ${if (people == 1) "person" else "people"} · " + friendlyTime(at, MinuteClock.now)
+internal data class FileImportStatus(
+    val people: Int = 0,
+    val at: Long = 0,
+    val messages: Int = 0,
+    val invitations: Int = 0,
+) {
+    fun label(): String {
+        if (at == 0L) return "Set up import"
+        val records = buildList {
+            if (people > 0 || messages == 0 && invitations == 0) {
+                add("$people ${if (people == 1) "person" else "people"}")
+            }
+            if (messages > 0) add("$messages ${if (messages == 1) "message" else "messages"}")
+            if (invitations > 0) add("$invitations ${if (invitations == 1) "invitation" else "invitations"}")
+        }
+        return (records + friendlyTime(at, MinuteClock.now)).joinToString(" · ")
+    }
 }
 
 internal fun fileImportNetwork(network: String): String? = when (network) {
@@ -87,6 +101,7 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
     var error by remember(accountId) { mutableStateOf<String?>(null) }
     var busy by remember(accountId) { mutableStateOf(false) }
     var forgetting by remember(accountId) { mutableStateOf(false) }
+    var viewArchive by remember(accountId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(api, accountId) {
         suspend fun load() {
@@ -107,6 +122,10 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
     val browser = LocalUriHandler.current
     val title = "${networkLabel(network)} Import"
 
+    if (viewArchive) {
+        LinkedInArchivePanel(api, accountId, status, onBack = { viewArchive = false })
+        return
+    }
     var stopWatching: suspend () -> Unit = {}
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
@@ -114,7 +133,7 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
             Text("This import was saved before imports belonged to individual accounts.")
         } else if (network == "linkedin") {
             Text("Choose Download larger data archive, then Request archive. It includes Connections. If LinkedIn asks you to use a desktop, go to Settings › Data Privacy › Download your data there.")
-            Text("Mux reads Connections.csv from the archive. New LinkedIn exports may omit connection emails, companies and job titles.")
+            Text("Mux imports connections, messages and invitations from the ZIP. New exports may omit connection emails, companies and job titles.")
             Text("When LinkedIn emails you, download the archive within 72 hours. Save it in your export folder or choose the ZIP or Connections.csv below.")
             TextButton(onClick = {
                 runCatching { browser.openUri("https://www.linkedin.com/mypreferences/m/download-my-data/") }
@@ -137,6 +156,9 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
         }
         if (!legacy) stopWatching = ExportFolderControls(api, accountId, network, enabled = !busy)
         if (status.at > 0L) Text(status.label(), style = MaterialTheme.typography.bodySmall)
+        if (network == "linkedin" && (status.messages > 0 || status.invitations > 0)) {
+            TextButton(onClick = { viewArchive = true }, enabled = !busy) { Text("View archive") }
+        }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!legacy) Button(onClick = pick, enabled = !busy) { Text(if (busy) "Reading…" else "Choose file") }
@@ -147,7 +169,7 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
     if (forgetting) AlertDialog(
         onDismissRequest = { forgetting = false },
         title = { Text("Forget this import?") },
-        text = { Text("Imported people and facts will be removed. Your chats stay here.") },
+        text = { Text("Imported people, facts and archive history will be removed. Your live chats stay here.") },
         confirmButton = { TextButton(onClick = {
             forgetting = false
             busy = true

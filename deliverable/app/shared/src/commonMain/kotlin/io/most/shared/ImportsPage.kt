@@ -41,7 +41,7 @@ internal fun ImportsPage(api: Api, nav: SettingsNav) {
     SettingsHeader("Account exports")
     val saved = accounts
     for ((network, contents, formats) in listOf(
-        Triple("linkedin", "Connections", "CSV or ZIP"),
+        Triple("linkedin", "Connections, messages and invitations", "LinkedIn ZIP or Connections CSV"),
         Triple("messenger", "Friends", "JSON or ZIP"),
         Triple("instagram", "Followers and following", "JSON export ZIP"),
     )) {
