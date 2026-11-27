@@ -143,7 +143,7 @@ internal object PortableBackup {
         }
     }
 
-    private fun call(context: Context, method: String, fields: JsonObjectBuilder.() -> Unit = {}): JsonElement {
+    fun call(context: Context, method: String, fields: JsonObjectBuilder.() -> Unit = {}): JsonElement {
         val request = buildJsonObject {
             put("method", method)
             put("parent", context.filesDir.absolutePath)

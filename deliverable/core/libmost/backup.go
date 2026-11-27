@@ -88,9 +88,13 @@ func runBackup(req backupRequest) (any, error) {
 		}
 	case "write":
 		mu.Lock()
-		same := core != nil && coreDataDir == live
+		same := core == nil || coreDataDir == live
 		mu.Unlock()
 		if !same {
+			return nil, os.ErrInvalid
+		}
+		info, err := os.Lstat(live)
+		if err != nil || !info.IsDir() {
 			return nil, os.ErrInvalid
 		}
 	case "verify":

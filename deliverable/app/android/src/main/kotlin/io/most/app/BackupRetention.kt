@@ -1,0 +1,20 @@
+package io.most.app
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+internal data class VerifiedBackup(val document: String, val digest: String, val bytes: Long)
+
+/** Written order is authoritative even if the wall clock moves backwards. */
+internal suspend fun pruneVerifiedBackups(
+    copies: List<VerifiedBackup>,
+    keep: Int,
+    verify: suspend (VerifiedBackup) -> Boolean,
+    delete: suspend (VerifiedBackup) -> Boolean,
+): List<VerifiedBackup> {
+    require(keep in 1..10)
+    require(copies.map { it.document }.toSet().size == copies.size)
+    if (copies.size <= keep || !verify(copies.last())) return copies
+    val removed = copies.dropLast(keep).filter { verify(it) && delete(it) }.toSet()
+    return copies.filterNot { it in removed }
+}

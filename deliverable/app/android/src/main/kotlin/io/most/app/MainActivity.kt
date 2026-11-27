@@ -20,6 +20,10 @@ import io.most.shared.requestBatteryExemption
 
 class MainActivity : ComponentActivity() {
     private var mainOpened = false
+    private val backupFolder = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val intent = result.data
+        BackupSchedulePanel.select(intent?.data, intent?.flags ?: 0)
+    }
     private val backupExport = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
         PortableBackup.write(applicationContext, it)
     }
@@ -144,6 +148,8 @@ class MainActivity : ComponentActivity() {
         firstRunPrompts()
         if (startError == null) {
             io.most.shared.StorageBackupHook.export = { PortableBackup.requestExport(applicationContext) }
+            io.most.shared.StorageBackupHook.schedule = { BackupSchedulePanel.open(applicationContext) }
+            BackupSchedulePanel.ensureRegistration(applicationContext)
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 Notifications.appResumed = true
                 tellAppVisible(true)
@@ -265,6 +271,15 @@ class MainActivity : ComponentActivity() {
             } else {
                 App(AndroidCore, qaChecklist = qaChecklist)
                 BackupRestoredDialog()
+                BackupScheduleDialog(applicationContext) {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
+                    )
+                    runCatching { backupFolder.launch(intent) }.onFailure {
+                        BackupSchedulePanel.notice = "Android could not open a folder picker."
+                    }
+                }
                 BackupExportDialog {
                     runCatching { backupExport.launch("most-google-photos.age") }.onFailure { PortableBackup.pickerFailed() }
                 }

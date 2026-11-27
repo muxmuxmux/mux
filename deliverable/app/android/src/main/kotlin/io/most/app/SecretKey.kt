@@ -62,12 +62,32 @@ object SecretKey {
     fun dataKeyBase64(dataDir: File): String? =
         dataKey(dataDir)?.let { Base64.encodeToString(it, Base64.NO_WRAP).also { _ -> it.fill(0) } }
 
-    private fun keystoreKey(): SecretKey {
+    fun wrapBackupRecoveryCode(code: String): String {
+        val bytes = code.encodeToByteArray()
+        return try {
+            Base64.encodeToString(wrap(keystoreKey("most_backup_wrap"), bytes), Base64.NO_WRAP)
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
+    fun unwrapBackupRecoveryCode(wrapped: String): String {
         val ks = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val key = ks.getKey("most_backup_wrap", null) as? SecretKey ?: error("Backup key unavailable")
+        val bytes = unwrap(key, Base64.decode(wrapped, Base64.NO_WRAP))
+        return try {
+            bytes.decodeToString()
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
+    private fun keystoreKey(alias: String = ALIAS): SecretKey {
+        val ks = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
         gen.init(
-            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)

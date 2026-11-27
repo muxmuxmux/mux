@@ -111,6 +111,10 @@
             </intent-filter>
         </activity>
 
+        <service
+            android:name=".ScheduledBackupJob"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- Holds every network connection. specialUse, never dataSync (capped at 6 h/day on Android 15). -->
         <service
             android:name=".MostService"
