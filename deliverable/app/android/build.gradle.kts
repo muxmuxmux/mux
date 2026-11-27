@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     kotlin("android")
+    kotlin("plugin.serialization")
     kotlin("plugin.compose")
     id("com.mikepenz.aboutlibraries.plugin")
 }
