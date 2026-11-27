@@ -442,7 +442,8 @@ private fun BlastIncomingBubble(
                     MessageWithStatus(item, network, account) {
                         Column(Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
                             val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload()
-                            EmailMetadataHeader(api, item, email, rememberEmailDisplay(api, item), onReport)
+                            EmailMetadataHeader(api, item, email, rememberEmailDisplay(api, item),
+                                subject = email.subject.trim(), onReport = onReport)
                             val text = email.text.ifBlank { item.summary }
                             LinkText(remember(text) { linkify(text) }, itemId = item.id)
                         }
