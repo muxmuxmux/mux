@@ -213,7 +213,7 @@ internal fun CalendarPeoplePicker(
         value = null
         if (term.isNotEmpty()) delay(190)
         value = try {
-            api.searchPeople(term, limit = 80, contacts = true, profileId = profileId, forMerge = true)
+            api.searchPeople(term, limit = 80, contacts = true, profileId = profileId, forMerge = true, newChat = true)
         } catch (e: Exception) {
             e.rethrowCancellation()
             peopleError = true
