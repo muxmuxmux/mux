@@ -136,8 +136,10 @@ hourly. A valid refresh replaces the saved event snapshot, including retractions
 keeps the last successful snapshot. Subscribed events appear in Calendar, search and the inbox
 through the normal event projection. Recurrences are saved from one year back to two years ahead.
 The source supports IANA time zones, all-day dates, daily through yearly rules, individual
-overrides, and date additions and exclusions. An unsupported time zone or recurrence keeps the
-last good snapshot. Subscription events are read-only, with no invitation or RSVP action.
+overrides, and date additions and exclusions. Rules support COUNT or UNTIL, INTERVAL, WKST,
+BYDAY, BYMONTH, BYMONTHDAY, yearly BYYEARDAY, and BYSETPOS. Sub-day rules, BYWEEKNO, and
+rules exceeding the feed's expansion limit keep the last good snapshot, as do unsupported time zones
+and content lines over 64 KiB after unfolding. Subscription events are read-only, with no invitation or RSVP action.
 
 ### Replying to meeting invitations
 

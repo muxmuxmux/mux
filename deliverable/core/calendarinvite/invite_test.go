@@ -62,3 +62,17 @@ func TestCalendarInviteDSTResolvesFirstRepeatedHour(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestCalendarInviteUnfoldBoundsLogicalLines(t *testing.T) {
+	prefix := "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:fixture\r\nDESCRIPTION:"
+	tail := "\r\nDTSTART:20260301T090000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	bad := []byte(prefix + strings.Repeat("\r\n x", maxCalendarLine) + tail)
+	if _, err := ParseFeed(bad); err == nil || unfold(bad, 1<<20) != nil {
+		t.Fatal("oversized logical line was accepted")
+	}
+	ok := []byte(prefix + "long\r\n\t description" + tail)
+	events, err := ParseFeed(ok)
+	if err != nil || len(events) != 1 || events[0].Description != "long description" {
+		t.Fatalf("ordinary folding failed: %+v, %v", events, err)
+	}
+}

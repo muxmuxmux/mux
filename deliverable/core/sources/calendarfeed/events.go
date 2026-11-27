@@ -1,6 +1,7 @@
 package calendarfeed
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -8,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/teambition/rrule-go"
 
 	"most/core/calendarinvite"
 )
@@ -60,7 +59,10 @@ func instant(d calendarinvite.Date, local *time.Location) time.Time {
 	return t
 }
 
-func Parse(raw []byte, now time.Time, loc *time.Location) ([]Occurrence, error) {
+func Parse(ctx context.Context, raw []byte, now time.Time, loc *time.Location) ([]Occurrence, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	events, err := calendarinvite.ParseFeed(raw)
 	if err != nil {
 		return nil, err
@@ -86,12 +88,15 @@ func Parse(raw []byte, now time.Time, loc *time.Location) ([]Occurrence, error) 
 	}
 	from, to := now.AddDate(-1, 0, 0), now.AddDate(2, 0, 0)
 	out := []Occurrence{}
-	budget := 300000
+	budget := 600000
 	for uid, group := range groups {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if group.master != nil && group.master.Method == "CANCEL" {
 			continue
 		}
-		if err := group.appendOccurrences(uid, loc, from, to, &budget, &out); err != nil {
+		if err := group.appendOccurrences(ctx, uid, loc, from, to, &budget, &out); err != nil {
 			return nil, err
 		}
 	}
@@ -114,7 +119,7 @@ func newer(a, b calendarinvite.FeedEvent) bool {
 	return a.Method == "CANCEL"
 }
 
-func (g *series) appendOccurrences(uid string, loc *time.Location, from, to time.Time, budget *int, out *[]Occurrence) error {
+func (g *series) appendOccurrences(ctx context.Context, uid string, loc *time.Location, from, to time.Time, budget *int, out *[]Occurrence) error {
 	seriesKey := digest(uid)
 	add := func(e calendarinvite.FeedEvent, start time.Time, original int64, repeats bool) error {
 		if e.Method == "CANCEL" {
@@ -200,26 +205,13 @@ func (g *series) appendOccurrences(uid string, loc *time.Location, from, to time
 			}
 		}
 		if m.Rule != "" {
-			rule, err := recurrence(m.Rule, start, to)
-			if err != nil {
-				return err
-			}
-			next := rule.Iterator()
-			for {
-				at, ok := next()
-				if !ok || !at.Before(to) {
-					break
-				}
-				*budget -= 1
-				if *budget < 0 {
-					return errRecurrence
-				}
+			if err := walkRecurrence(ctx, m.Rule, start, to, budget, func(at time.Time) error {
 				if at.Equal(start) {
-					continue
+					return nil
 				}
-				if err := addMaster(at); err != nil {
-					return err
-				}
+				return addMaster(at)
+			}); err != nil {
+				return err
 			}
 		}
 	}
@@ -293,36 +285,6 @@ func occurrenceEnd(e calendarinvite.FeedEvent, at time.Time, loc *time.Location)
 		return at.AddDate(0, 0, 1), nil
 	}
 	return at, nil
-}
-
-func recurrence(raw string, at, to time.Time) (*rrule.RRule, error) {
-	seen := map[string]bool{}
-	for _, part := range strings.Split(raw, ";") {
-		key, _, ok := strings.Cut(part, "=")
-		if !ok || seen[key] {
-			return nil, errRecurrence
-		}
-		seen[key] = true
-		switch key {
-		case "FREQ", "UNTIL", "COUNT", "INTERVAL", "BYDAY", "BYMONTH", "BYMONTHDAY", "BYYEARDAY", "BYWEEKNO", "BYSETPOS", "WKST":
-		default:
-			return nil, errRecurrence
-		}
-	}
-	opts, err := rrule.StrToROptionInLocation(raw, at.Location())
-	if err != nil || opts.Freq > rrule.DAILY || opts.Interval < 0 || opts.Interval > 10000 || opts.Count < 0 || seen["COUNT"] && opts.Count == 0 ||
-		seen["COUNT"] && seen["UNTIL"] || (!opts.Until.IsZero() && opts.Until.Before(at)) {
-		return nil, errRecurrence
-	}
-	opts.Dtstart = at
-	if opts.Until.IsZero() || opts.Until.After(to) {
-		opts.Until = to
-	}
-	rule, err := rrule.NewRRule(*opts)
-	if err != nil {
-		return nil, errRecurrence
-	}
-	return rule, nil
 }
 
 func digest(s string) string {
