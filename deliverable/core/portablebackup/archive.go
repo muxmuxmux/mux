@@ -303,6 +303,9 @@ func readManifest(reader *tar.Reader, space int64) (m manifest, err error) {
 	if err != nil || !bytes.Equal(canonical, data) {
 		return m, errInvalid
 	}
+	if !supportsPhotoSchema(m.Schema) {
+		return m, errInvalid
+	}
 	return m, validateManifest(m, space)
 }
 

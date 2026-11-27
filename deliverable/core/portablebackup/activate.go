@@ -36,8 +36,15 @@ func preparePhotoRestore(ctx context.Context, parent, stage string, m manifest) 
 	if err := validatePhotoStage(ctx, stage, m); err != nil {
 		return preparedRestore{}, err
 	}
-	if m.Schema == 38 {
+	if m.Schema < store.CurrentSchemaVersion() {
 		if err := migratePreparedDB(ctx, filepath.Join(stage, "most.db")); err != nil {
+			return preparedRestore{}, err
+		}
+		// The authenticated manifest describes the original document. Validate
+		// the derived database against the current schema and the same scope.
+		current := m
+		current.Schema = store.CurrentSchemaVersion()
+		if err := validatePhotoStage(ctx, stage, current); err != nil {
 			return preparedRestore{}, err
 		}
 	}
@@ -224,9 +231,6 @@ func migratePreparedDB(ctx context.Context, filename string) error {
 	}
 	defer db.Close()
 	if err = store.New(db).Upgrade(ctx); err != nil {
-		return err
-	}
-	if err = checkSQLite(ctx, db); err != nil {
 		return err
 	}
 	if err = db.Close(); err != nil {

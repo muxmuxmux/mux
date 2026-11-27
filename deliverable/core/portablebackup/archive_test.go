@@ -25,7 +25,7 @@ func fixtureArchive(t *testing.T, data []byte) ([]byte, string) {
 	hash := sha256.Sum256(data)
 	m := manifest{
 		Version: formatVersion,
-		Schema:  1,
+		Schema:  minimumPhotoSchema,
 		Scope:   photoScope,
 		Bytes:   int64(len(data)),
 		Files:   []entry{{"most.db", int64(len(data)), hex.EncodeToString(hash[:])}},
@@ -101,7 +101,7 @@ func TestManifestRejectsCredentialAndTraversalPaths(t *testing.T) {
 	sum := sha256.Sum256(nil)
 	digest := hex.EncodeToString(sum[:])
 	for _, name := range []string{"secrets.key", "most.db-wal", "graph.db", "../most.db", "blobs/../../most.db", "blobs/ff/" + digest, "/most.db"} {
-		m := manifest{Version: formatVersion, Schema: 1, Scope: photoScope, Files: []entry{{name, 0, digest}, {"most.db", 0, digest}}}
+		m := manifest{Version: formatVersion, Schema: minimumPhotoSchema, Scope: photoScope, Files: []entry{{name, 0, digest}, {"most.db", 0, digest}}}
 		if err := validateManifest(m, 0); err == nil {
 			t.Errorf("accepted %q", name)
 		}

@@ -12,30 +12,23 @@ import (
 	"most/core/store"
 )
 
-// validatePhotoStage runs offline after the complete encrypted document has
-// been authenticated. Its scope is the photo projection. It neither migrates
-// arbitrary input databases nor starts Core or a network connector.
+const minimumPhotoSchema = 38
+
+func supportsPhotoSchema(version int) bool {
+	return version >= minimumPhotoSchema && version <= store.CurrentSchemaVersion()
+}
+
+// validatePhotoStage runs offline after the entire document is authenticated.
+// It compares against trusted migrations, never SQL from the input file.
 func validatePhotoStage(ctx context.Context, dir string, m manifest) error {
-	template, err := sql.Open("sqlite3", ":memory:")
+	if !supportsPhotoSchema(m.Schema) {
+		return errInvalid
+	}
+	template, err := store.SchemaTemplate(ctx, m.Schema)
 	if err != nil {
 		return err
 	}
 	defer template.Close()
-	template.SetMaxOpenConns(1)
-	if err = store.New(template).Upgrade(ctx); err != nil {
-		return err
-	}
-	var schema int
-	if err = template.QueryRowContext(ctx, "SELECT version FROM most_version").Scan(&schema); err != nil {
-		return err
-	}
-	if m.Schema == 38 && schema == 39 {
-		if _, err = template.ExecContext(ctx, "DROP TABLE most_calendar_notice"); err != nil {
-			return err
-		}
-	} else if m.Schema != schema {
-		return errInvalid
-	}
 	templateSchema, err := schemaObjects(ctx, template)
 	if err != nil {
 		return err
