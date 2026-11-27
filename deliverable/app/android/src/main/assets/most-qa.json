@@ -60,7 +60,7 @@
       "id": "group-profile-local-name-preview",
       "description": "Check the separate Edit and Merge actions for a group.",
       "destination": "inbox",
-      "instructions": "On a group profile, open Edit group name via Edit and cancel. Open Merge to review its linking screen, then go back before changing links. In Inbox, long-press a group row and check for Merge…; dismiss the menu."
+      "instructions": "In a group profile, tap Edit and review the local name field. Cancel. Tap Merge, inspect the linking screen, and go back before changing links. Long-press a group row in Inbox and check that its menu offers Merge, then dismiss it."
     },
     {
       "id": "new-chat-exact-group-reuse-and-name",
