@@ -119,6 +119,10 @@
             android:name=".TimerTickJob"
             android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
+            android:name=".MultiSendRetryJob"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- Holds every network connection. specialUse, never dataSync (capped at 6 h/day on Android 15). -->
         <service
             android:name=".MostService"
@@ -158,6 +162,10 @@
 
         <receiver
             android:name=".ReplyReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".MultiSendRetryReceiver"
             android:exported="false" />
 
         <receiver

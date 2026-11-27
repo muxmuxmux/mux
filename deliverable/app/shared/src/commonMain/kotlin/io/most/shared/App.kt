@@ -166,9 +166,17 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
         onDispose { GPhotosHook.showOnMap = null }
     }
     // Notification taps arrive here whether the app was open, in the background or starting.
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    androidx.compose.runtime.LaunchedEffect(profiles.loaded) {
         AppNavigation.requests.collect { r ->
             if (r == null) return@collect
+            if (r is NavRequest.Person && r.profileId != null) {
+                if (!profiles.loaded) return@collect
+                if (r.profileId != GlobalProfileId && r.profileId != EverythingProfileId && profiles.profile(r.profileId) == null) {
+                    AppNavigation.consumed(r)
+                    return@collect
+                }
+                profiles.select(r.profileId)
+            }
             applyNavRequest(stack, r)
             if (r is NavRequest.Hub) profiles.select(r.profileId)
             // A request's notification: the hub on the Requests filter (requests.md "Notifications").
