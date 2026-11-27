@@ -67,6 +67,10 @@ internal actual fun StorageSettings(onGraph: () -> Unit) {
     }
 
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        StorageBackupHook.export?.let { export ->
+            SettingsRow("Export Google Photos backup", "Encrypted photo index, saved face crops and selected preferences",
+                onClick = export)
+        }
         val result = inventory
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

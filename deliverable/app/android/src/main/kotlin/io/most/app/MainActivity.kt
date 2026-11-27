@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -18,6 +19,14 @@ import io.most.shared.CallHistoryHook
 import io.most.shared.requestBatteryExemption
 
 class MainActivity : ComponentActivity() {
+    private var mainOpened = false
+    private val backupExport = registerForActivityResult(ActivityResultContracts.CreateDocument(PortableBackup.Mime)) {
+        PortableBackup.write(applicationContext, it)
+    }
+    private val backupImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
+        PortableBackup.read(applicationContext, it)
+    }
+
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     // Asked only after a "Use phone contacts" tap (contacts.md).
     private val contactsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { PhoneContacts.start(this) }
@@ -105,8 +114,28 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (!AndroidCore.hasStore(this)) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            setContent {
+                BackupFirstLaunch(
+                    onOpen = { startMain(savedInstanceState) },
+                    onRestore = { runCatching { backupImport.launch(arrayOf("*/*")) }.onFailure { PortableBackup.pickerFailed() } },
+                    onDiscard = { PortableBackup.discard(applicationContext) },
+                    onConfirm = { PortableBackup.activate(applicationContext) },
+                )
+            }
+            return
+        }
+        startMain(savedInstanceState)
+    }
+
+    private fun startMain(savedInstanceState: Bundle?) {
+        if (mainOpened) return
+        mainOpened = true
+        PortableBackup.code = ""
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val startError = try {
-            AndroidCore.ensureStarted(this)
+            AndroidCore.ensureStarted(this, allowFresh = true)
             null
         } catch (e: Exception) {
             e.message ?: "core failed to start"
@@ -114,6 +143,11 @@ class MainActivity : ComponentActivity() {
         MostService.start(this)
         firstRunPrompts()
         if (startError == null) {
+            io.most.shared.StorageBackupHook.export = { PortableBackup.requestExport(applicationContext) }
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                Notifications.appResumed = true
+                tellAppVisible(true)
+            }
             io.most.shared.PhoneContactsHook.request = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) }
             PhoneContacts.start(this)
             io.most.shared.CallHistoryHook.request = {
@@ -226,12 +260,21 @@ class MainActivity : ComponentActivity() {
         if (startError == null && savedInstanceState == null) LocalSendAndroid.onShareIntent(this, intent)
         val qaChecklist = if (startError == null) loadQaChecklist(this) else null
         setContent {
-            if (startError != null) Text("most could not start: $startError") else App(AndroidCore, qaChecklist = qaChecklist)
+            if (startError != null) {
+                Text("most could not start: $startError")
+            } else {
+                App(AndroidCore, qaChecklist = qaChecklist)
+                BackupRestoredDialog()
+                BackupExportDialog {
+                    runCatching { backupExport.launch("most-google-photos.age") }.onFailure { PortableBackup.pickerFailed() }
+                }
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        if (!mainOpened) return
         Notifications.appResumed = true
         tellAppVisible(true)
         // Back from Settings (restricted settings, Call logs permission): pick up a change of access.
@@ -245,7 +288,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         Notifications.appResumed = false
-        tellAppVisible(false)
+        if (mainOpened) tellAppVisible(false)
         super.onPause()
     }
 
@@ -267,6 +310,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (!mainOpened) return
         if (LocalSendAndroid.onShareIntent(this, intent)) return
         route(intent)
     }

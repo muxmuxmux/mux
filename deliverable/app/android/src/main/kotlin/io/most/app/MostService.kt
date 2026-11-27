@@ -56,6 +56,10 @@ class MostService : Service() {
             Log.w("most", "connectedDevice refused; running as specialUse only", e)
             ServiceCompat.startForeground(this, Notifications.ONGOING_ID, ongoing(), base)
         }
+        if (!AndroidCore.hasStore(this)) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         try {
             AndroidCore.ensureStarted(this)
         } catch (e: Exception) {
