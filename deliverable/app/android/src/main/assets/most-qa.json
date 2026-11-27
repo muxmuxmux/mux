@@ -1,24 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127T055103Z-storage-schedule-email-header",
+  "buildId": "android-20261127T061326Z-merge-suggestion-recalc",
   "items": [
     {
-      "id": "storage-graph-usage-preview",
-      "description": "Graph usage stays visible in Storage",
-      "destination": "settings",
-      "instructions": "Open Storage and check that Graph shows its size without a settings shortcut."
-    },
-    {
-      "id": "scheduled-backup-first-run-preview",
-      "description": "Review the scheduled backup controls",
-      "destination": "settings",
-      "instructions": "Open Storage and inspect Scheduled backups. Exit without choosing a folder, saving, or starting a backup."
-    },
-    {
-      "id": "email-shared-header-preview",
-      "description": "Check the same header in an email bubble and reader",
+      "id": "merge-suggestion-recalc-preview",
+      "description": "Preview recalculation and merge suggestion settings",
       "destination": "inbox",
-      "instructions": "Compare an already-read email in both views. Confirm the sender name and address stack when both are known."
+      "instructions": "Open Merge suggestions and tap More. Use Force recalculate, then inspect Suggestion settings. Exit without saving or applying a merge."
     }
   ]
 }
