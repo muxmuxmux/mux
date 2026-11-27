@@ -42,9 +42,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** "Link 2, unlink 1": the change an Edit screen is about to save (views.md "Edit screen"). */
-fun editSummary(link: Int, unlink: Int): String = listOfNotNull(
-    if (link > 0) "Link $link" else null,
+/** The pending changes on the contact Edit or Merge groups screen. */
+fun editSummary(link: Int, unlink: Int, forGroups: Boolean = false): String = listOfNotNull(
+    if (link > 0) "${if (forGroups) "Merge" else "Link"} $link" else null,
     if (unlink > 0) "unlink $unlink".replaceFirstChar { if (link > 0) it else it.uppercaseChar() } else null,
 ).joinToString(", ")
 
@@ -64,17 +64,26 @@ private fun EditLayout(
     error: String?,
     onBack: () -> Unit,
     onSave: () -> Unit,
+    forGroups: Boolean = false,
     pinned: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
     others: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
     val changed = link + unlink > 0
+    val action = when {
+        forGroups && link > 0 -> "Merge"
+        forGroups && unlink > 0 -> "Unlink"
+        else -> "Save"
+    }
+    val summary = editSummary(link, unlink, forGroups)
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
             actions = {
-                TextButton(enabled = changed && canSave && !busy, onClick = { confirm = true }) { Text(if (busy) "Saving…" else "Save") }
+                TextButton(enabled = changed && canSave && !busy, onClick = { confirm = true }) {
+                    Text(if (busy) "Saving…" else action)
+                }
             },
         )
     }) { padding ->
@@ -96,7 +105,7 @@ private fun EditLayout(
             }
             if (changed) {
                 Button(enabled = canSave && !busy, onClick = { confirm = true }, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                    Text(editSummary(link, unlink))
+                    Text(summary)
                 }
             }
         }
@@ -104,9 +113,17 @@ private fun EditLayout(
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Save changes?") },
-            text = { Text(editSummary(link, unlink) + ".") },
-            confirmButton = { TextButton(onClick = { confirm = false; onSave() }) { Text("Save") } },
+            title = {
+                Text(when {
+                    !forGroups -> "Save changes?"
+                    link > 0 -> "Merge groups?"
+                    else -> "Unlink conversations?"
+                })
+            },
+            text = {
+                Text(if (forGroups) "$summary. This changes how the conversations appear in most." else "$summary.")
+            },
+            confirmButton = { TextButton(onClick = { confirm = false; onSave() }) { Text(action) } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )
     }
@@ -197,7 +214,7 @@ fun EditPersonScreen(api: Api, personId: Long, onBack: () -> Unit, onDone: (Long
 }
 
 /**
- * Edit a group (views.md "Edit screen"): the merged group's conversations are checked at the top;
+ * Merge groups (views.md "Edit screen"): the group's conversations are checked at the top;
  * unchecking splits one off. Checking another group thread merges it in.
  */
 @Composable
@@ -223,15 +240,15 @@ fun EditGroupScreen(api: Api, conversationId: Long, onBack: () -> Unit, onDone: 
             error = e.message
         }
     }
-    val g = group
-    val convs = g?.conversations ?: emptyList()
+    val convs = group?.conversations.orEmpty()
     EditLayout(
-        title = "Edit ${g?.title?.ifBlank { null } ?: "group"}",
+        title = "Merge groups",
         pinnedLabel = "In this group",
-        query = query, onQuery = { query = it }, searchHint = "Search groups to link",
+        query = query, onQuery = { query = it }, searchHint = "Search groups to merge",
         link = added.size, unlink = unlinked.size,
         canSave = convs.isEmpty() || unlinked.size < convs.size || added.isNotEmpty(),
         busy = busy, error = error, onBack = onBack,
+        forGroups = true,
         onSave = {
             busy = true
             scope.launch {

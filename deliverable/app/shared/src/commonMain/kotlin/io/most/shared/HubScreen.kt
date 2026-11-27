@@ -321,7 +321,7 @@ fun HubScreen(
     // while the hub is narrowed by network, account or label, the row's own networks, which the core
     // computed from only the matching conversations. Works the same for chips, the rail and labels.
     fun scopeOf(t: Thread): List<String> = hubScope(effectiveFilter.copy(profileId = profileId), t)
-    // Edit… on a row or a pin: the person's or the merged group's edit screen.
+    // Edit… for a contact and Merge… for a group, on both rows and pins.
     fun rowEdit(thread: Thread): (() -> Unit)? = when {
         thread.kind == "person" && thread.personId != null -> { { onEditPerson(thread.personId) } }
         thread.kind == "group" && thread.conversationKind == "group" -> { { onEditGroup(thread.groupId.takeIf { it != 0L } ?: thread.conversationId) } }
@@ -652,7 +652,7 @@ fun HubScreen(
                                     if (at in 0 until pinnedIds.lastIndex) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ArrowRight),
                                         text = { Text("Move right") }, onClick = { dismiss(); movePin(thread, 1) })
                                     rowEdit(thread)?.let { edit ->
-                                        DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Edit), text = { Text("Edit…") }, onClick = { dismiss(); edit() })
+                                        ThreadEditMenuItem(thread, onClick = { dismiss(); edit() })
                                     }
                                     threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss)
                                     chatActions.RowItems(thread, dismiss)
@@ -959,10 +959,17 @@ private fun ThreadRow(
             } else {
                 DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Pin), text = { Text(if (showPinMark) "Pin to top" else "Pin") }, onClick = { menu = false; onPin() })
             }
-            if (onMerge != null) DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Edit), text = { Text("Edit…") }, onClick = { menu = false; onMerge() })
+            if (onMerge != null) ThreadEditMenuItem(thread, onClick = { menu = false; onMerge() })
             menuExtras { menu = false }
         }
     }
+}
+
+@Composable
+private fun ThreadEditMenuItem(thread: Thread, onClick: () -> Unit) {
+    val group = thread.kind == "group"
+    DropdownMenuItem(leadingIcon = menuIcon(if (group) MenuGlyphs.Merge else MenuGlyphs.Edit),
+        text = { Text(if (group) "Merge…" else "Edit…") }, onClick = onClick)
 }
 
 /** A person with their identities, for search results and the merge screens. */

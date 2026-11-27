@@ -726,8 +726,8 @@ Long-pressing a hub row opens its menu:
 
 - **Pin to top** or **Unpin**, and **Move left** and **Move right** for pinned chats (see
   [Pinning](#pinning)).
-- **Edit…** on a person row or a group row opens the [Edit screen](#edit-screen) for that person or
-  group. Standalone and Marketplace rows have no Edit action.
+- **Edit…** on a person row opens the contact [Edit screen](#edit-screen). **Merge…** on a group row
+  opens [Merge groups](#edit-screen). Standalone and Marketplace rows omit these actions.
 - **Snooze…** (see [Reminders and snooze](#reminders-and-snooze)). While a snooze is pending the
   menu offers **Unsnooze** and labels Snooze… as **Change snooze time…**; once the snooze has come
   due it offers **Clear**.
