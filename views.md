@@ -1366,7 +1366,7 @@ The composer sends on one of the person's channels. The **Send** button carries 
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier. The same holds for a photo,
   file, location or voice note: the 1:1 starts when the user taps Send in its preview or dialog.
-- After a send, the channel used is the default for the next message.
+- After a single-channel send, the channel used is the default for the next message.
 - For email, the dropdown lists one **Email · <address>** entry per email address of the person. It
   composes a new email with a Subject field, from the address's default sending account (see
   [email.md](email.md)); it replaces listing each email thread separately.
