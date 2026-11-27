@@ -135,6 +135,7 @@ internal fun ProfileScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember(personId, profileId) { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var choosingPhoto by remember(personId, profileId) { mutableStateOf(false) }
     var translating by remember(personId) { mutableStateOf(false) }
     var showingRemoteImages by remember { mutableStateOf(false) }
     var loadsRemoteImages by remember(personId) { mutableStateOf(false) }
@@ -279,6 +280,7 @@ internal fun ProfileScreen(
                             ProfileAction.Unpin -> act { api.unpin(p.threadId) }
                             ProfileAction.AllActivity -> onAllActivity(p.id)
                             ProfileAction.Rename -> renaming = true
+                            ProfileAction.ChoosePhoto -> choosingPhoto = true
                             // Linking and unlinking happen on the Edit screen (views.md "Edit screen").
                             ProfileAction.Merge -> onEdit(p.id)
                             ProfileAction.Mute -> act { api.muteChats(chatIds, true) }
@@ -313,6 +315,9 @@ internal fun ProfileScreen(
             Text("Loading…", modifier = Modifier.padding(padding).padding(16.dp))
             return@Scaffold
         }
+        if (choosingPhoto) {
+            ProfileChoosePhoto(api, p, onReload = { scope.launch { load() } }, onDismiss = { choosingPhoto = false })
+        }
         // Graph's stories and statuses (graph.md "Stories and statuses"): a ring on the picture and a strip.
         val stories = rememberPersonStories(api, p.id)
         var storyAt by remember(p.id) { mutableStateOf<String?>(null) }
@@ -334,7 +339,15 @@ internal fun ProfileScreen(
             item(key = "header") {
                 Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
                     ProfileHeader(
-                        api, p, emails, summary, stories, onStory = { storyAt = stories.getOrNull(it)?.key }, onReload = { scope.launch { load() } },
+                        api, p, emails, summary, stories, onStory = { storyAt = stories.getOrNull(it)?.key },
+                        onPhoto = {
+                            if (p.avatar.isBlank()) choosingPhoto = true
+                            else scope.launch {
+                                val path = api.mediaPath(p.avatar)
+                                if (path.isNullOrBlank()) snackbar.showSnackbar("Photo unavailable")
+                                else MediaViewerState.openFile(path, "image/*", "Profile photo", sender = p.displayName)
+                            }
+                        },
                         onMessage = { onMessage(p.id) }, starred = keep?.starred, starEnabled = !changingKeep,
                         onStar = { on -> changeKeep { api.graphStar(p.id, on) } },
                     )
@@ -473,25 +486,24 @@ private fun ProfileHeader(
     summary: String,
     stories: List<GraphStory>,
     onStory: (Int) -> Unit,
-    onReload: () -> Unit,
+    onPhoto: () -> Unit,
     onMessage: () -> Unit,
     starred: Boolean?,
     starEnabled: Boolean,
     onStar: (Boolean) -> Unit,
 ) {
-    var choosingPhoto by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.then(if (stories.isNotEmpty())
             Modifier.clickable(onClickLabel = "View stories") { onStory(firstNewStory(stories)) }
                 .storyRing(true, stories.any { !it.viewed })
             else Modifier)) {
-            Box(Modifier.clip(CircleShape).clickable(onClickLabel = "Choose photo") { choosingPhoto = true },
+            val photoAction = if (p.avatar.isBlank()) "Choose photo" else "View profile photo"
+            Box(Modifier.clip(CircleShape).clickable(onClickLabel = photoAction, onClick = onPhoto),
                 contentAlignment = Alignment.BottomEnd) {
                 Avatar(p.displayName, "", p.avatar, api, size = 88)
                 if (p.logoVerified) VerifiedBadge(24)
             }
         }
-        if (choosingPhoto) ProfileChoosePhoto(api, p, onReload, onDismiss = { choosingPhoto = false })
         Spacer(Modifier.height(10.dp))
         Text(p.displayName.ifBlank { "Unknown" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
