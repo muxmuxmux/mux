@@ -230,6 +230,8 @@ type NewChatOption struct {
 	AccountID   string `json:"account_id,omitempty"`
 	IdentityID  int64  `json:"identity_id"`
 	Handle      string `json:"handle"`
+	Address     string `json:"address,omitempty"`
+	OpenURL     string `json:"open_url,omitempty"`
 	Available   bool   `json:"available"`
 	Reason      string `json:"reason,omitempty"`
 	// Known says how the identity is known when there is no conversation yet ("In your LinkedIn
@@ -393,7 +395,11 @@ func (c *Core) startChatByEmail(network, accountID, email string) (*store.Conver
 // openDM resolves identifier through the login's connector with createChat and returns the DM's
 // conversation.
 func (c *Core) openDM(network string, login *bridgev2.UserLogin, identifier string) (*store.Conversation, error) {
-	ctx, cancel := context.WithTimeout(c.ctx, 90*time.Second)
+	return c.openDMContext(c.ctx, network, login, identifier)
+}
+
+func (c *Core) openDMContext(ctx context.Context, network string, login *bridgev2.UserLogin, identifier string) (*store.Conversation, error) {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	resp, err := provisionutil.ResolveIdentifier(ctx, login, identifier, true)
 	if err != nil {

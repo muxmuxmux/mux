@@ -154,13 +154,14 @@ internal fun ProfileScreen(
     var facts by remember { mutableStateOf<List<GraphFact>>(emptyList()) }
     val scope = rememberCoroutineScope()
 
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     suspend fun load() {
-        val p = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
+        val p = try { api.person(personId, profileId) } catch (e: CoreError) { gone = true; return }
         person = p
         discovery = if (p.identities.any { it.network == "androidcalllog" }) {
             try { api.discoveryPreference(personId) } catch (e: Exception) { e.rethrowCancellation(); discovery }
         } else DiscoveryPreference()
-        emails = try { api.emailAddresses(personId) } catch (e: Exception) { e.rethrowCancellation(); emails }
+        emails = try { api.emailAddresses(personId, profileId) } catch (e: Exception) { e.rethrowCancellation(); emails }
         thread = if (p.isSelf || p.threadId.isBlank()) null
         else try { api.threadState(p.threadId) } catch (e: Exception) { e.rethrowCancellation(); thread }
         val chats = p.channels.filter { it.network !in EmailNetworks }
