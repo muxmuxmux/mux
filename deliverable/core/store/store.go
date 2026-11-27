@@ -1352,7 +1352,7 @@ func (s *Store) fillReplies(ctx context.Context, items []*Item) error {
 		target := it.Reply.NativeID
 		var fromMe, redacted bool
 		var sender, summary string
-		err := s.DB.QueryRowContext(ctx, `
+		err := s.queryer().QueryRowContext(ctx, `
 			SELECT q.from_me, COALESCE(si.display_name, ''),
 				COALESCE((SELECT e.summary FROM most_item e WHERE e.relates_to = q.native_id AND e.relation_type = 'edit'
 					AND e.send_status <> 'failed' ORDER BY e.ts DESC, e.id DESC LIMIT 1), q.summary),
