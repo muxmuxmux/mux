@@ -17,19 +17,22 @@ import (
 )
 
 type blastGroupParams struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	Members []struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	ProfileID string `json:"profile_id"`
+	Members   []struct {
 		ThreadID       string `json:"thread_id"`
 		ConversationID *int64 `json:"conversation_id"`
+		RouteID        string `json:"route_id"`
 	} `json:"members"`
 }
 
 type blastPreviewParams struct {
-	ID          int64            `json:"id"`
-	Body        string           `json:"body"`
-	Channels    map[string]int64 `json:"channels"`
-	ExampleOnly bool             `json:"example_only"`
+	ID          int64             `json:"id"`
+	Body        string            `json:"body"`
+	Channels    map[string]int64  `json:"channels"`
+	RouteIDs    map[string]string `json:"route_ids"`
+	ExampleOnly bool              `json:"example_only"`
 }
 
 type blastActionParams struct {
@@ -125,12 +128,21 @@ func (c *Core) saveBlastGroup(p blastGroupParams) (*blastGroup, error) {
 	var previous *store.BlastGroup
 	var revision int64
 	var err error
+	profileID := p.ProfileID
 	if p.ID != 0 {
 		previous, err = c.readBlastGroup(p.ID)
 		if err != nil {
 			return nil, err
 		}
 		revision = previous.Revision
+		if p.ProfileID != "" && previous.ProfileID != "" && p.ProfileID != previous.ProfileID {
+			return nil, errors.New("this Blast belongs to another profile")
+		}
+		profileID = previous.ProfileID
+	}
+	scope, err := c.newChatSelectionScope(profileID)
+	if err != nil {
+		return nil, err
 	}
 	members := make([]store.BlastMember, 0, len(p.Members))
 	seenKeys, seenThreads := map[string]bool{}, map[string]bool{}
@@ -138,7 +150,7 @@ func (c *Core) saveBlastGroup(p blastGroupParams) (*blastGroup, error) {
 		var row store.BlastMember
 		if index, ok := strings.CutPrefix(m.ThreadID, "missing:"); ok {
 			i, parseErr := strconv.Atoi(index)
-			if parseErr != nil || previous == nil || i < 0 || i >= len(previous.Members) || m.ConversationID != nil && *m.ConversationID != 0 {
+			if parseErr != nil || previous == nil || i < 0 || i >= len(previous.Members) || m.RouteID != "" || m.ConversationID != nil && *m.ConversationID != 0 {
 				return nil, errors.New("that member is no longer available")
 			}
 			row = previous.Members[i]
@@ -193,29 +205,32 @@ func (c *Core) saveBlastGroup(p blastGroupParams) (*blastGroup, error) {
 					}
 				}
 			}
+			choice := blastChoice{route: m.RouteID}
 			if m.ConversationID != nil {
-				if *m.ConversationID == 0 {
-					row.ConversationKey = ""
-				} else {
-					entry, err := c.blastRecipient(c.ctx, canonical, *m.ConversationID, false)
-					if err != nil {
-						return nil, err
-					}
-					if !entry.Eligible {
-						return nil, errors.New(entry.Reason)
-					}
-					lane, err := c.blastLane(c.ctx, entry, row.ThreadKey)
-					if err != nil {
-						return nil, err
-					}
-					if lane == nil {
-						return nil, errors.New(entry.Reason)
-					}
-					row.ConversationKey, err = c.Store.ConversationKey(c.ctx, *m.ConversationID)
-					if err != nil {
-						return nil, err
-					}
+				choice.conversation = *m.ConversationID
+			}
+			if choice.route != "" && choice.conversation != 0 {
+				return nil, errors.New("choose one route for each Blast destination")
+			}
+			if choice != (blastChoice{}) || !scope.all {
+				entry, lane, err := c.blastRouteOptions(canonical, choice, profileID, row.ThreadKey, scope)
+				if err != nil {
+					return nil, err
 				}
+				if entry.Kind == "" || choice != (blastChoice{}) && lane == nil {
+					return nil, errors.New(entry.Reason)
+				}
+			}
+			switch {
+			case choice.route != "":
+				row.ConversationKey = choice.route
+			case choice.conversation != 0:
+				row.ConversationKey, err = c.Store.ConversationKey(c.ctx, choice.conversation)
+				if err != nil {
+					return nil, err
+				}
+			case m.ConversationID != nil:
+				row.ConversationKey = ""
 			}
 		}
 		if !seenKeys[row.ThreadKey] {
@@ -223,7 +238,7 @@ func (c *Core) saveBlastGroup(p blastGroupParams) (*blastGroup, error) {
 			seenKeys[row.ThreadKey] = true
 		}
 	}
-	id, err := c.Store.SaveBlastGroup(c.ctx, p.ID, revision, name, members)
+	id, err := c.Store.SaveBlastGroupInProfile(c.ctx, p.ID, revision, name, profileID, members)
 	if err != nil {
 		return nil, err
 	}
@@ -235,15 +250,23 @@ func (c *Core) saveBlastGroup(p blastGroupParams) (*blastGroup, error) {
 	return c.describeBlastGroup(group, true)
 }
 
-func (c *Core) blastPreferred(ctx context.Context, member store.BlastMember) (int64, bool, error) {
+func (c *Core) blastPreferred(ctx context.Context, member store.BlastMember) (blastChoice, error) {
+	if strings.HasPrefix(member.ConversationKey, blastAddressPrefix) {
+		return blastChoice{route: member.ConversationKey}, nil
+	}
 	id, err := c.Store.BlastMemberConversation(ctx, member.ConversationKey)
-	return id, member.ConversationKey != "" && id == 0, err
+	return blastChoice{conversation: id, missing: member.ConversationKey != "" && id == 0}, err
 }
 
-func (c *Core) blastMemberRows(group *store.BlastGroup, channels map[string]int64) ([]*broadcastPreviewRecipient, []*store.BroadcastRecipient, error) {
+func (c *Core) blastMemberRows(group *store.BlastGroup, channels map[string]int64, routeIDs map[string]string) ([]*broadcastPreviewRecipient, []*store.BroadcastRecipient, error) {
 	rows := []*broadcastPreviewRecipient{}
 	lanes := []*store.BroadcastRecipient{}
 	seenThreads, seenConversations := map[string]bool{}, map[int64]bool{}
+	seenAddresses := map[[2]string]bool{}
+	scope, err := c.newChatSelectionScope(group.ProfileID)
+	if err != nil {
+		return nil, nil, err
+	}
 	for i, saved := range group.Members {
 		tid, err := c.Store.BlastMemberThread(c.ctx, saved.ThreadKey)
 		if err != nil {
@@ -259,26 +282,32 @@ func (c *Core) blastMemberRows(group *store.BlastGroup, channels map[string]int6
 			continue
 		}
 		seenThreads[tid] = true
-		preferred, missing, err := c.blastPreferred(c.ctx, saved)
+		preferred, err := c.blastPreferred(c.ctx, saved)
 		if err != nil {
 			return nil, nil, err
 		}
 		chosen := preferred
-		if id, ok := channels[tid]; ok {
-			chosen, missing = id, false
+		id, haveConversation := channels[tid]
+		routeID, haveRoute := routeIDs[tid]
+		if haveConversation || haveRoute {
+			if id != 0 && routeID != "" {
+				return nil, nil, errors.New("choose one route for each Blast destination")
+			}
+			chosen = blastChoice{conversation: id, route: routeID}
 		}
-		row, err := c.blastRecipient(c.ctx, tid, chosen, missing)
+		row, lane, err := c.blastRouteOptions(tid, chosen, group.ProfileID, saved.ThreadKey, scope)
 		if err != nil {
 			return nil, nil, err
 		}
-		row.PreferredConversationID = preferred
-		var lane *store.BroadcastRecipient
-		if row.Eligible {
-			lane, err = c.blastLane(c.ctx, row, saved.ThreadKey)
-			if err != nil {
-				return nil, nil, err
-			}
-			if lane != nil {
+		row.PreferredConversationID, row.PreferredRouteID = preferred.conversation, preferred.route
+		if lane != nil {
+			if lane.AddressRoute != "" {
+				key := [2]string{lane.Network, row.Address}
+				if seenAddresses[key] {
+					continue
+				}
+				seenAddresses[key] = true
+			} else {
 				if seenConversations[lane.ConversationID] {
 					continue
 				}
@@ -299,7 +328,7 @@ func (c *Core) describeBlastGroup(group *store.BlastGroup, members bool) (*blast
 			return nil, err
 		}
 		result.AvatarMembers = audiences[group.ID]
-		result.Members, _, err = c.blastMemberRows(group, nil)
+		result.Members, _, err = c.blastMemberRows(group, nil, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -362,7 +391,7 @@ func (c *Core) previewBlast(p blastPreviewParams) (*blastPreview, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, lanes, err := c.blastMemberRows(group, p.Channels)
+	rows, lanes, err := c.blastMemberRows(group, p.Channels, p.RouteIDs)
 	if err != nil {
 		return nil, err
 	}

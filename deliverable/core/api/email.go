@@ -607,12 +607,17 @@ func (c *Core) handleEmail(method string, params json.RawMessage) (any, bool, er
 
 	case "email.addresses":
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
+			PersonID  int64  `json:"person_id"`
+			ProfileID string `json:"profile_id"`
 		}](params)
 		if err != nil {
 			return nil, true, err
 		}
-		out, err := c.personEmailAddresses(p.PersonID)
+		person, err := c.people.Person(c.ctx, p.PersonID)
+		if err != nil || person == nil {
+			return []emailAddress{}, true, err
+		}
+		out, err := c.scopedPersonEmailAddresses(c.ctx, person, p.ProfileID)
 		return out, true, err
 
 	case "email.remote_images":
@@ -888,39 +893,6 @@ type emailAddress struct {
 	DefaultAccountID string             `json:"default_account_id"`
 	DefaultAccount   string             `json:"default_account"`
 	Accounts         []emailAccountInfo `json:"accounts"`
-}
-
-// personEmailAddresses lists a person's email addresses for the composer's "Email · <address>" entries.
-func (c *Core) personEmailAddresses(personID int64) ([]emailAddress, error) {
-	rows, err := c.Store.DB.QueryContext(c.ctx, `
-		SELECT DISTINCT k.value FROM most_person_identity pi
-		JOIN most_identity_key k ON k.identity_id = pi.identity_id
-		WHERE pi.person_id = ? AND k.type = 'email' ORDER BY k.value`, personID)
-	if err != nil {
-		return nil, err
-	}
-	var addrs []string
-	for rows.Next() {
-		var a string
-		if err = rows.Scan(&a); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		addrs = append(addrs, a)
-	}
-	rows.Close()
-	connected := c.connectedGmail()
-	out := []emailAddress{}
-	for _, a := range addrs {
-		e := emailAddress{Address: a, Accounts: connected, DefaultAccountID: c.defaultEmailAccountFrom(a, connected)}
-		for _, acc := range connected {
-			if acc.ID == e.DefaultAccountID {
-				e.DefaultAccount = acc.Address
-			}
-		}
-		out = append(out, e)
-	}
-	return out, nil
 }
 
 func remoteImagesMetaKey(network, nativeID string) string {

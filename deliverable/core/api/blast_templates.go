@@ -104,6 +104,14 @@ func (c *Core) blastFields(lane *store.BroadcastRecipient) (map[string]string, e
 	if lane.PersonID == nil {
 		return vals, nil
 	}
+	if route, ok := parseBlastAddress(lane.AddressRoute); ok {
+		if route.Kind == directPhone {
+			vals["recipient_phone"] = route.Address
+		} else if route.Kind == directEmail {
+			vals["recipient_email"] = route.Address
+		}
+		return vals, nil
+	}
 	phone, err := c.blastIdentityField(c.ctx, *lane.PersonID, lane.ConversationID, "phone")
 	if err != nil {
 		return nil, err

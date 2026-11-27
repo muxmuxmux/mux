@@ -55,8 +55,11 @@ data class EmailAddressOption(
 }
 
 /** The Send dropdown's "Email · <address>" entries for a person (views.md "Reply channel"). */
-suspend fun Api.emailAddresses(personId: Long): List<EmailAddressOption> =
-    client.request("email.addresses", buildJsonObject { put("person_id", personId) })
+suspend fun Api.emailAddresses(personId: Long, profileId: String = ""): List<EmailAddressOption> =
+    client.request("email.addresses", buildJsonObject {
+        put("person_id", personId)
+        if (profileId.isNotBlank()) put("profile_id", profileId)
+    })
 
 internal suspend fun Api.emailComposeOptions(address: String, profileId: String): EmailAddressOption? =
     client.request("email.compose_options", buildJsonObject {

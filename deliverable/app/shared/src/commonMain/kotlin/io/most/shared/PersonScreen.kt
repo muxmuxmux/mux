@@ -116,12 +116,12 @@ fun PersonScreen(
     val newEmailTo = (reply as? ReplyTarget.Email)?.option?.takeIf { emailReply == null && multiRoutes.isEmpty() }
     var standaloneId by remember { mutableStateOf("") }
     var standaloneReady by remember { mutableStateOf(false) }
-    LaunchedEffect(newEmailTo?.address) {
+    LaunchedEffect(newEmailTo?.address, newEmailTo?.defaultAccountId) {
         standaloneReady = false
         standaloneId = ""
         val addr = newEmailTo?.address ?: return@LaunchedEffect
         val existing = try { api.emailDrafts() } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
-            .filter { it.to.size == 1 && it.to[0].equals(addr, ignoreCase = true) && it.cc.isEmpty() }
+            .filter { it.accountId == newEmailTo.defaultAccountId && it.to.size == 1 && it.to[0].equals(addr, ignoreCase = true) && it.cc.isEmpty() }
             .maxByOrNull { it.updatedTs }
         if (existing != null) {
             standaloneId = existing.id
@@ -132,7 +132,7 @@ fun PersonScreen(
         }
         standaloneReady = true
     }
-    LaunchedEffect(newEmailTo?.address, standaloneReady, draftParts.subject, draftParts.body) {
+    LaunchedEffect(newEmailTo?.address, newEmailTo?.defaultAccountId, standaloneReady, draftParts.subject, draftParts.body) {
         val to = newEmailTo ?: return@LaunchedEffect
         if (!standaloneReady) return@LaunchedEffect
         delay(800)
@@ -148,7 +148,7 @@ fun PersonScreen(
         }
         try {
             standaloneId = api.emailDraftSet(EmailDraft(id = standaloneId, accountId = to.defaultAccountId,
-                to = listOf(to.address), subject = subj, body = body)).id
+                to = listOf(to.address), subject = subj, body = body), profileId).id
         } catch (e: Exception) { e.rethrowCancellation() }
     }
     var error by remember { mutableStateOf<String?>(null) }
@@ -185,9 +185,9 @@ fun PersonScreen(
         changedSources.clear()
         val refreshAll = refreshAllDispatches.value
         refreshAllDispatches.value = false
-        val p = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
+        val p = try { api.person(personId, profileId) } catch (e: CoreError) { gone = true; return }
         person = p
-        emails = try { api.emailAddresses(personId) } catch (e: CoreError) { emptyList() }
+        emails = try { api.emailAddresses(personId, profileId) } catch (e: CoreError) { emptyList() }
         // Opening: a network filter wins, then the contact's default, then the last used (views.md).
         reply = if (reply == null) network?.let { filterTarget(p, emails, it) } ?: resolveReply(p, null, emails)
             else resolveReply(p, reply, emails)
@@ -457,13 +457,20 @@ fun PersonScreen(
                 }
             } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-            val onlyPhoneSms = shownChannels.isNotEmpty() && shownChannels.all { it.network == PhoneSmsNetwork }
-            val target = reply.takeUnless { onlyPhoneSms }
-            if (onlyPhoneSms) {
-                val sms = rememberOpenInApp(api, shownChannels).singleOrNull()
-                if (sms != null) {
-                    val open = rememberUrlOpener { error = it }
-                    TextButton(onClick = { open(sms.url) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            val smsOption = (reply as? ReplyTarget.New)?.option?.takeIf { it.openUrl.isNotBlank() }
+            val target = reply.takeUnless { smsOption != null }
+            val openSms = rememberUrlOpener { error = it }
+            if (target == null) {
+                val smsOptions = p?.newChats.orEmpty().filter { it.openUrl.isNotBlank() }
+                val existingSms = if (smsOptions.isEmpty())
+                    rememberOpenInApp(api, shownChannels.filter { it.network == PhoneSmsNetwork }).singleOrNull()
+                else null
+                for (option in smsOptions) {
+                    val label = if (smsOptions.size > 1) "Open SMS app · ${option.handle}" else "Open SMS app"
+                    TextButton(onClick = { openSms(option.openUrl) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text(label) }
+                }
+                if (existingSms != null) {
+                    TextButton(onClick = { openSms(existingSms.url) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                         Text("Open SMS app")
                     }
                 }
@@ -486,7 +493,7 @@ fun PersonScreen(
                     val draftId = standaloneId
                     standaloneId = ""
                     val sent = try {
-                        api.emailCompose(t.option.defaultAccountId, listOf(t.option.address), emptyList(), subject, text, draftId)
+                        api.emailCompose(t.option.defaultAccountId, listOf(t.option.address), emptyList(), subject, text, draftId, profileId)
                     } catch (e: Exception) { standaloneId = draftId; throw e }
                     subject = ""
                     error = null
@@ -496,7 +503,7 @@ fun PersonScreen(
                 }
                 val conv = when (t) {
                     is ReplyTarget.Existing -> t.channel.id
-                    is ReplyTarget.New -> api.startChat(t.option.identityId, t.option.accountId).id
+                    is ReplyTarget.New -> api.startPersonChat(personId, profileId, t.option).id
                     is ReplyTarget.Email -> return null
                 }
                 // A reply or an edit in progress goes with it (views.md "Person view").
@@ -536,7 +543,17 @@ fun PersonScreen(
                 )
             } else if (p != null && target != null) {
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
-                ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
+                ReplyComposer(p, target, sending, onPick = { next ->
+                    val url = (next as? ReplyTarget.New)?.option?.openUrl.orEmpty()
+                    if (url.isNotBlank()) openSms(url) else {
+                        val nextEmail = (next as? ReplyTarget.Email)?.option
+                        if (newEmailTo?.address != nextEmail?.address || newEmailTo?.defaultAccountId != nextEmail?.defaultAccountId) {
+                            standaloneReady = false
+                            standaloneId = ""
+                        }
+                        reply = next
+                    }
+                }, draft = draft, onDraft = { draft = it },
                     extraEntries = if (target is ReplyTarget.Existing && target.network !in EmailNetworks &&
                         multiAvailable && !sending && emailReply == null && timeline.replyingTo == null &&
                         timeline.editing == null && pendingSends.editing == null
@@ -561,7 +578,7 @@ fun PersonScreen(
                         ComposerMediaButtons(api, targetConv, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
                             replyTo = { timeline.replyingTo?.takeIf { it.conversationId == targetConv }?.nativeId },
                             onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it },
-                            startConversation = newChat?.let { o -> { api.startChat(o.identityId, o.accountId).id } })
+                            startConversation = newChat?.let { o -> { api.startPersonChat(personId, profileId, o).id } })
                     },
                     // Send later… and Translate… are modes in the Send dropdown (views.md "Composer"); only an
                     // existing chat can be scheduled to.
