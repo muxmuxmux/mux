@@ -825,8 +825,10 @@ Selecting and clearing a row keeps the search controls and results in place.
   linked to one contact cannot be silently omitted. With one verified creation route and no
   exact existing match, **Create group** goes directly from the picker. **Next** opens **Select
   network** when there are exact existing groups or multiple creation routes. It lists existing
-  groups with the full same membership first. **Open** opens the selected exact chat. Creating a
-  fresh group is a separate choice, with compatible network accounts before faded unavailable
+  groups with the exact joined membership besides the user first. A matching room has an
+  unambiguous provider roster in the active profile. **Open** checks the roster again and opens
+  that exact room, including when it belongs to a linked group. Creating a fresh group is a
+  separate choice, with compatible network accounts before faded unavailable
   accounts. A blank **Group name** uses the short suggestion, which starts with the user's
   verified name when available. The field becomes unavailable when the network sets the name.
 - **Blast** takes multiple recipients or one eligible existing group. A single person, email
