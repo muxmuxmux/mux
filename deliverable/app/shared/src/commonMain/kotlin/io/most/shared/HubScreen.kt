@@ -95,6 +95,7 @@ fun HubScreen(
     onOpenThread: (Thread, List<String>, List<String>) -> Unit,
     onOpenConversation: (Conversation) -> Unit,
     onOpenPerson: (Long) -> Unit,
+    onOpenContactChat: (Long, List<String>, List<String>) -> Unit,
     onAccounts: () -> Unit,
     /** The rail's + in edit mode: New label opens the Labels screen (views.md "Channel rail"). */
     onLabels: () -> Unit = {},
@@ -584,20 +585,30 @@ fun HubScreen(
             } else emptyMap()
             val pullable = Modifier.fillMaxSize()
             when {
-                // One ranked list of people, chats, content and live results (SearchResultsUi.kt), in
+                // Search results are sectioned by source (SearchResultsUi.kt), in
                 // the active profile (Everything searches everything), and in the rail's channel
                 // (views.md "Hub search"). Scrolling the results hides the keyboard.
                 session.searching -> Crossfade(session.showsResults, label = "search") { results ->
                     if (!results) SearchStart(Modifier.nestedScroll(hideKeyboardOnScroll))
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
+                        val searchScope = railSearchFilter(channel)
                         UnifiedSearchResults(api, query, profileId = profileId, type = session.type,
-                            rail = railSearchFilter(channel),
-                            onOpenThread = { onOpenThread(it, railSearchFilter(channel)?.networks.orEmpty(), railSearchFilter(channel)?.accountIds.orEmpty()) },
+                            rail = searchScope,
+                            onOpenThread = { onOpenThread(it, searchScope?.networks.orEmpty(), searchScope?.accountIds.orEmpty()) },
                             onOpenPerson = onOpenPerson,
+                            onOpenContactChat = { onOpenContactChat(it, searchScope?.networks.orEmpty(), searchScope?.accountIds.orEmpty()) },
                             onOpenProfile = onOpenProfile,
+                            savedContactMenu = { person, thread, dismiss ->
+                                MenuItem("Open profile", Glyphs.Contact, { dismiss(); onOpenProfile(person.id) })
+                                MenuItem("Edit contact", MenuGlyphs.Edit, { dismiss(); onEditPerson(person.id) })
+                                if (thread != null) {
+                                    ThreadPinMenuItem(api, scope, threadId = thread.id, dismiss = dismiss)
+                                    threadActions.MenuItems(thread.id, 0, thread.archived, thread.reminder, dismiss)
+                                    chatActions.RowItems(thread, dismiss)
+                                }
+                            },
                             onOpenConversation = onOpenConversation,
-                            onOpenChannel = { id, _ -> scope.launch { api.conversation(id)?.let(onOpenConversation) } },
-                            onAddTo = onEditPerson)
+                            onOpenChannel = { id, _ -> scope.launch { api.conversation(id)?.let(onOpenConversation) } })
                     }
                 }
                 // The Requests filter shows the pending requests in place of the threads (requests.md).

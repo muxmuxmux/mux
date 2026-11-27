@@ -173,4 +173,29 @@ fun blendSearchRows(results: List<RankedResult>, live: List<LiveHit>, type: Stri
     return out
 }
 
+internal enum class SearchSection(val label: String) {
+    Contacts("Your contacts"),
+    Local("On this device"),
+    Network("Network results"),
+}
+
+internal val PeopleRow.isSavedSearchContact: Boolean
+    get() = !isSelf && identities.any { identity ->
+        identity.network in savedContactNetworks || identity.sources.any { source ->
+            source.origin == "card" || source.origin == "directory" && source.relation in savedDirectoryRelations
+        }
+    }
+
+private val savedContactNetworks = setOf("androidcontacts", "maccontacts", "qrcontacts")
+private val savedDirectoryRelations = setOf("address_book", "contact")
+
+/** Section boundaries are presentation only. The row order inside each source stays ranked. */
+internal fun searchSections(rows: List<SearchRow>): Map<SearchSection, List<SearchRow>> = rows.groupBy { row ->
+    when {
+        row is SearchRow.Live -> SearchSection.Network
+        row is SearchRow.Local && row.result.person?.isSavedSearchContact == true -> SearchSection.Contacts
+        else -> SearchSection.Local
+    }
+}
+
 internal fun isVisualSearchType(type: String?) = type == "photo" || type == "video" || type == "media"

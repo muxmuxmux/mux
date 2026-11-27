@@ -1,6 +1,8 @@
 package io.most.shared
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -97,9 +100,17 @@ data class RankedResult(
     val conversationTitle: String = "",
     /** A delivery, flight, booking or trip (tracking.md "In search"). */
     val tracking: TrackingHit? = null,
+    /** Scoped conversation data for a person without a merged navigation target. */
+    val personThread: Thread? = null,
 ) {
     val mergedPersonChat: Thread?
-        get() = chat?.takeIf { person != null && !person.isSelf && it.kind == "person" && it.personId == person.id }
+        get() = chat?.takeIf(::isPersonThread)
+
+    val contactActionThread: Thread?
+        get() = mergedPersonChat ?: personThread?.takeIf(::isPersonThread)
+
+    private fun isPersonThread(thread: Thread): Boolean =
+        person != null && !person.isSelf && thread.kind == "person" && thread.personId == person.id
 }
 
 /** A tracking item or trip in search: its chat and the status card's one line. */
@@ -161,6 +172,8 @@ data class LiveHit(
     val accountId: String = "",
     /** Its rank in hub search, on the local results' scale (views.md "Ranking"). */
     val score: Double = 0.0,
+    /** A saved picture of this exact network identity, when available locally. */
+    val avatar: String = "",
 )
 
 /** One account's answer to a live search: done, limited, backoff or error. */
@@ -231,15 +244,18 @@ class LiveSearchState {
     }
 }
 
+private data class PeopleSearchScope(val scope: String, val profileId: String?, val types: List<String>, val rail: HubFilter?)
+
 /**
  * Runs a people search for [query] (debounced) and keeps its sections and live results current.
- * Returns the local response (null while the first one loads) and the live state.
+ * The local response is null until results for the current scope arrive.
  */
 @Composable
 fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: String? = null,
     types: List<String> = emptyList(), rail: HubFilter? = null): Pair<SearchResponse?, LiveSearchState> {
-    var response by remember { mutableStateOf<SearchResponse?>(null) }
-    val live = remember { LiveSearchState() }
+    val criteria = PeopleSearchScope(scope, profileId, types, rail)
+    var scopedResponse by remember(api) { mutableStateOf<Pair<PeopleSearchScope, SearchResponse>?>(null) }
+    val live = remember(api) { LiveSearchState() }
     LaunchedEffect(api) {
         api.client.events.collect { evt ->
             if (evt.type() != "search.results") return@collect
@@ -250,18 +266,22 @@ fun rememberPeopleSearch(api: Api, query: String, scope: String, profileId: Stri
             }
         }
     }
-    LaunchedEffect(query, profileId, types, rail) {
+    LaunchedEffect(api, query, criteria) {
         val q = query.trim()
         if (live.searchId.isNotBlank()) try { api.searchCancel(live.searchId) } catch (e: Exception) { e.rethrowCancellation() }
-        if (q.isEmpty() && types.isEmpty()) { response = null; live.reset("", "", emptyList()); return@LaunchedEffect }
+        if (q.isEmpty() && types.isEmpty()) {
+            scopedResponse = null
+            live.reset("", "", emptyList())
+            return@LaunchedEffect
+        }
         delay(200)
         // Type chips find messages only, so no network is asked.
         val res = try { api.searchQuery(q, scope, live = types.isEmpty(), profileId = profileId, types = types, rail = rail) }
             catch (e: Exception) { e.rethrowCancellation(); null } ?: return@LaunchedEffect
         live.reset(res.searchId, q, res.live)
-        response = res
+        scopedResponse = criteria to res
     }
-    return response to live
+    return scopedResponse?.takeIf { it.first == criteria }?.second to live
 }
 
 /** The People section: each person with how they are known and where they can be reached. */
@@ -274,7 +294,7 @@ fun LazyListScope.peopleSection(api: Api, people: List<PeopleRow>, onOpenPerson:
     }
 }
 
-/** A person row that opens its reachable channels, or opens the profile directly when requested. */
+/** A person result that opens directly or expands to show reachable channels. */
 @Composable
 fun PeopleResultRow(
     api: Api,
@@ -282,7 +302,9 @@ fun PeopleResultRow(
     onOpenPerson: (Long) -> Unit,
     onOpenChannel: (Long, String) -> Unit,
     openDirectly: Boolean = false,
+    menuItems: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
 ) {
+    var menuOpen by remember(p.id) { mutableStateOf(false) }
     var open by remember(p.id) { mutableStateOf(false) }
     var detail by remember(p.id) { mutableStateOf<PersonDetail?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -290,30 +312,40 @@ fun PeopleResultRow(
     val scope = rememberCoroutineScope()
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     val openUrl = rememberUrlOpener { error = it }
-    LaunchedEffect(open) {
-        if (open && detail == null) detail = try { api.person(p.id, profileId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null }
+    LaunchedEffect(open, openDirectly) {
+        if (open && !openDirectly && detail == null) detail = try { api.person(p.id, profileId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null }
+    }
+    val onTap = { if (openDirectly) onOpenPerson(p.id) else open = !open }
+    val rowActions = if (menuItems == null) {
+        Modifier.clickable(onClick = onTap)
+    } else {
+        Modifier.combinedClickable(onClick = onTap, onLongClickLabel = "Contact actions", onLongClick = { menuOpen = true })
     }
     Column {
-        Row(Modifier.fillMaxWidth().clickable {
-            if (openDirectly) onOpenPerson(p.id) else open = !open
-        }.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Avatar(p.displayName, p.reach.firstOrNull() ?: "", p.avatar, api, size = 40, networks = p.reach)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(p.displayName.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    NetworkBadges(p.reach)
-                    if (p.known.isNotBlank()) {
-                        if (p.reach.isNotEmpty()) Spacer(Modifier.width(6.dp))
-                        Text(p.known, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box {
+            Row(Modifier.fillMaxWidth().then(rowActions).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Avatar(p.displayName, p.reach.firstOrNull() ?: "", p.avatar, api, size = 40, networks = p.reach)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(p.displayName.ifBlank { "Unknown" }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        NetworkBadges(p.reach)
+                        if (p.known.isNotBlank()) {
+                            if (p.reach.isNotEmpty()) Spacer(Modifier.width(6.dp))
+                            Text(p.known, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
+                if (p.suggestions > 0) Text("${p.suggestions} suggested", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
-            if (p.suggestions > 0) Text("${p.suggestions} suggested", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            if (menuItems != null) {
+                val dismiss = { menuOpen = false }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = dismiss) { menuItems(dismiss) }
+            }
         }
-        if (open) {
+        if (open && !openDirectly) {
             val d = detail
             Column(Modifier.fillMaxWidth().padding(start = 64.dp, end = 12.dp, bottom = 8.dp)) {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -413,15 +445,22 @@ internal fun LiveLimitRow(api: Api, live: LiveSearchState, r: LiveResult, onDone
     }
 }
 
-/** One live result: Message starts a chat after the tap; Add to… links it into another person. */
+/** A live identity with the exact account it can be messaged through. */
 @Composable
-internal fun LiveHitRow(api: Api, h: LiveHit, onOpenChannel: (Long, String) -> Unit, onOpenPerson: (Long) -> Unit, onAddTo: (Long) -> Unit) {
+internal fun LiveHitRow(
+    api: Api,
+    h: LiveHit,
+    onOpenChannel: (Long, String) -> Unit,
+    onOpenPerson: (Long) -> Unit,
+    onAddTo: ((Long) -> Unit)? = null,
+) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val title = h.name.ifBlank { h.handle.ifBlank { "Unknown" } }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(h.name, h.network, "", api, size = 36)
+            Avatar(title, h.network, h.avatar, api, size = 36)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f).clickable(enabled = h.personId != 0L) {
                 scope.launch {
@@ -429,11 +468,11 @@ internal fun LiveHitRow(api: Api, h: LiveHit, onOpenChannel: (Long, String) -> U
                     onOpenPerson(h.personId)
                 }
             }) {
-                Text(h.name.ifBlank { h.handle.ifBlank { "Unknown" } }, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOf(networkLabel(h.network), h.handle).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(enabled = !busy && h.personId != 0L, onClick = {
+            if (onAddTo != null) TextButton(enabled = !busy && h.personId != 0L, onClick = {
                 scope.launch {
                     try { api.useSearchResult(h.accountId, h.userId) } catch (e: Exception) { e.rethrowCancellation() }
                     onAddTo(h.personId)

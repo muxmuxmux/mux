@@ -583,9 +583,9 @@ scrolling page.
   it. Each filter chip is turned off by tapping it again; there is no Clear chip.
 - The search field searches people (including people with no chat, people found by where they
   live, where they work, their groups and circles, and live results from the networks), chats and
-  messages, in one ranked list (see [Search](#search)). Networks, accounts, Gmail and user labels
-  (see [Labels](#labels)), GitHub repositories, Muted, Drafts, Snoozed and Archived are filtered
-  from the channel rail, not from chips. Marketplace chats have no filter of their own; they show
+  messages, ranked within their result sections (see [Search](#search)). The channel rail filters
+  networks, accounts, Gmail and user labels (see [Labels](#labels)), GitHub repositories, Muted,
+  Drafts, Snoozed and Archived. Marketplace chats have no filter of their own; they show
   under Messenger and under the rail's Shopping group.
 - **One chip row**, the same before and while searching. People and groups are always searched,
   so there is no people or groups chip. Instead, **type chips**, each with its glyph, pick what kind
@@ -2264,9 +2264,14 @@ ranking below.
 
 ### Hub search
 
-Hub search shows **one list**, ranked by relevance, not separate sections. It mixes people, chats,
-messages, files, media, shared locations, links, events and calls, so a strong person match comes
-before a weak message match.
+With **All**, the result list has small headings for the sections that have results.
+**Your contacts** shows people linked to a local contact card or saved account contact.
+Tapping them opens their contact conversation directly, with the active profile and network
+scope. Long-press a saved contact to open its profile or edit the contact. When a scoped chat is
+available, the same menu also offers that chat's inbox actions. **On this device** keeps other
+local people, chats, messages and content together by relevance. **Network results** shows live
+network matches and account search status.
+Content-specific searches keep their own layout.
 
 - **People** are found by name, handle, email address or phone number, and, while Graph is on, by
   what Graph knows (see [graph.md](graph.md#connections)): the city, region or country they live
@@ -2309,13 +2314,12 @@ before a weak message match.
     or "📦 Example Shop: Wool socks · Out for delivery", with the code that matched when it is not
     in that line. Tapping one opens its tracking chat, and a trip opens its trip chat. Under the
     rail's Tracking entry, search covers the tracking chats.
-- **Live network results** (people the networks return as the user types, see
-  [directory.md](directory.md#live-search)) are mixed across networks into the same list as they
-  arrive, not grouped per network. Each shows its network's glyph and **Message** and **Add to…**.
-  They are ranked with the same match and closeness weights (a contact or friend on that network
-  above a stranger), but a live result never ranks above a decent local person or group match: see
-  [Ranking](#ranking). A network still searching, one whose budget is spent (**Search <network> for
-  "<query>"**) and one backing off each have a one-line note under the list.
+- **Network results** (people the networks return as the user types, see
+  [directory.md](directory.md#live-search)) are ranked together across accounts as they arrive.
+  Each shows its network's glyph and **Message** for the exact network account. Tapping its name
+  opens the available person. A result can show its verified picture already saved on this device.
+  A network still searching, one whose budget is spent (**Search <network> for "<query>"**) and
+  one backing off each have a one-line note in this section.
 - Results stay scoped to the active profile as described in
   [Search and filters](#search-and-filters); **All** searches across profiles.
 - A typical query answers in under 100 ms on a device with about 15,000 items and 1,600 people.
@@ -2367,10 +2371,8 @@ score = 100 × type × match × field × (1 + 0.6 × closeness + 0.5 × recency)
   the list. A person found several ways is listed once, with their best reason.
 - Ties go to the most recent, then the name. The list holds at most 60 results.
 - **Live results** score half of what the same match would score locally (`0.5 × score`, with
-  closeness from how the person is known on that network), and never more than **45**. A local
-  person or group whose name matches at least at the start of a word scores 66 or more, so local
-  friends and groups always come first; a live result can rank above weak local matches such as
-  messages, a substring or a typo.
+  closeness from how the person is known on that network), and never more than **45**. These
+  scores rank the mixed accounts within **Network results**.
 
 ### Search in other screens
 

@@ -26,8 +26,10 @@ type RankedResult struct {
 	Reason string     `json:"reason,omitempty"`
 	Person *PeopleRow `json:"person,omitempty"`
 	// Chat is a chat hit or the full thread to open for a merged person hit.
-	Chat    *store.Thread `json:"chat,omitempty"`
-	Message *searchResult `json:"message,omitempty"`
+	Chat *store.Thread `json:"chat,omitempty"`
+	// PersonThread supplies the exact in-scope action target when Chat is not used for navigation.
+	PersonThread *store.Thread `json:"person_thread,omitempty"`
+	Message      *searchResult `json:"message,omitempty"`
 	// Tracking is a delivery, flight, booking or trip (tracking.md "In search").
 	Tracking *TrackingHit `json:"tracking,omitempty"`
 	// ConversationTitle is a message's conversation, for the row.
@@ -114,17 +116,15 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 			offer(n.PersonID, personHit{match: nameMatch(people.Fold(n.Name), fq), field: fieldHandle, reason: photoSearchReason})
 		}
 		personThreads := map[int64]*store.Thread{}
-		if !in.scoped {
-			for _, t := range in.threads {
-				if t.PersonID == nil {
-					continue
-				}
-				id := *t.PersonID
-				personThreads[id] = t
-				if len(t.ConversationIDs) > 1 {
-					for _, title := range t.SearchAliases {
-						offer(id, personHit{match: nameMatch(people.Fold(title), fq), field: fieldHandle, reason: title})
-					}
+		for _, t := range in.threads {
+			if t.Kind != "person" || t.PersonID == nil {
+				continue
+			}
+			id := *t.PersonID
+			personThreads[id] = t
+			if !in.scoped && len(t.ConversationIDs) > 1 {
+				for _, title := range t.SearchAliases {
+					offer(id, personHit{match: nameMatch(people.Fold(title), fq), field: fieldHandle, reason: title})
 				}
 			}
 		}
@@ -189,11 +189,13 @@ func (c *Core) hubSearch(in hubSearchIn) ([]*RankedResult, error) {
 				}
 			}
 			var chat *store.Thread
-			if t := personThreads[r.ID]; t != nil && (len(t.ConversationIDs) > 1 || len(r.Identities) > 1) {
-				chat = t
+			personThread := personThreads[r.ID]
+			if !in.scoped && personThread != nil && (len(personThread.ConversationIDs) > 1 || len(r.Identities) > 1) {
+				chat, personThread = personThread, nil
 			}
 			rs = append(rs, &ranked{
-				res:  &RankedResult{Kind: "person", Score: score("person", h.match, h.field, cl, 0), Reason: reason, Person: r, Chat: chat},
+				res: &RankedResult{Kind: "person", Score: score("person", h.match, h.field, cl, 0),
+					Reason: reason, Person: r, Chat: chat, PersonThread: personThread},
 				ts:   r.LastActivityTS,
 				name: r.DisplayName,
 			})
