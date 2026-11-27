@@ -1,0 +1,198 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"runtime"
+	"slices"
+	"strings"
+
+	"maunium.net/go/mautrix/bridgev2"
+
+	"most/core/localmx"
+	"most/core/networks"
+	"most/core/people"
+	"most/core/sources/androidsms"
+	"most/core/store"
+)
+
+const (
+	directPhone   = "phone"
+	directEmail   = "email"
+	directHandoff = "handoff"
+)
+
+// DirectAddressRoute is the exact new-chat destination a locally available account can prepare.
+type DirectAddressRoute struct {
+	Network    string
+	AccountID  string
+	Address    string
+	Kind       string
+	IdentityID int64
+	Action     string
+}
+
+type directAddress struct {
+	kind, value string
+	identityID  int64
+}
+
+// directAddressRoutes enumerates routes without querying or modifying any provider. A caller
+// supplies either a canonical person, or the destination explicitly entered in the chooser.
+func (c *Core) directAddressRoutes(profileID string, personID int64, phone, email string) ([]DirectAddressRoute, error) {
+	if personID != 0 && (phone != "" || email != "") || phone != "" && email != "" {
+		return nil, errors.New("choose one direct recipient")
+	}
+	ctx := c.ctx
+	allowed, all, err := c.reads.ProfileAccounts(ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+	var addresses []directAddress
+	switch {
+	case personID != 0:
+		person, err := c.people.Person(ctx, personID)
+		if err != nil || person == nil {
+			return nil, err
+		}
+		addresses, err = c.directPersonAddresses(ctx, person, profileID, allowed, all)
+		if err != nil {
+			return nil, err
+		}
+	case phone != "":
+		if n := people.NormalizePhone(phone, ""); n != "" {
+			addresses = []directAddress{{kind: directPhone, value: n}}
+		}
+	case email != "":
+		if a := composeAddress(email); a != "" {
+			addresses = []directAddress{{kind: directEmail, value: a}}
+		}
+	}
+	return c.addressRoutesFor(profileID, allowed, all, addresses)
+}
+
+func (c *Core) directPersonAddresses(ctx context.Context, person *people.PersonDetail, profileID string, allowed map[string]bool, all bool) ([]directAddress, error) {
+	if !all {
+		_, persons, err := c.reads.ProfileScope(ctx, profileID)
+		if err != nil || !persons[person.ID] {
+			return nil, err
+		}
+	}
+	var out []directAddress
+	seen := map[[2]string]bool{}
+	add := func(kind, value string, identity int64) {
+		key := [2]string{kind, value}
+		if value != "" && !seen[key] {
+			seen[key] = true
+			out = append(out, directAddress{kind, value, identity})
+		}
+	}
+	for _, identity := range person.Identities {
+		if !all && !identityAddressInAccounts(identity, allowed) {
+			continue
+		}
+		for _, phone := range identity.Phones {
+			add(directPhone, people.NormalizePhone(phone, ""), identity.ID)
+		}
+		for _, key := range people.KeysFromNativeID(identity.Network, identity.NativeID) {
+			if key[0] == directPhone {
+				add(directPhone, key[1], identity.ID)
+			}
+		}
+		for _, email := range identity.Emails {
+			add(directEmail, composeAddress(email), identity.ID)
+		}
+	}
+	return out, nil
+}
+
+func identityAddressInAccounts(identity *people.IdentityInfo, accounts map[string]bool) bool {
+	// Device contacts are local address-book entries. Other networks must be known to an
+	// account in this profile before providing addresses.
+	if identity.Network == "android" || identity.Network == "macos" {
+		return true
+	}
+	return slices.ContainsFunc(identity.Sources, func(source *store.IdentitySource) bool {
+		return accounts[source.AccountID]
+	})
+}
+
+func (c *Core) addressRoutesFor(profileID string, allowed map[string]bool, all bool, addresses []directAddress) ([]DirectAddressRoute, error) {
+	var routes []DirectAddressRoute
+	havePhone := slices.ContainsFunc(addresses, func(a directAddress) bool { return a.kind == directPhone })
+	haveEmail := slices.ContainsFunc(addresses, func(a directAddress) bool { return a.kind == directEmail })
+	add := func(address directAddress, network, account, action string) {
+		routes = append(routes, DirectAddressRoute{Network: network, AccountID: account,
+			Address: address.value, Kind: address.kind, IdentityID: address.identityID, Action: action})
+	}
+	bridgeAccounts := func(network, kind string) {
+		for _, account := range c.chatCaps(network).Accounts {
+			if !account.StartChat || (!all && !allowed[account.AccountID]) {
+				continue
+			}
+			for _, address := range addresses {
+				if address.kind == kind {
+					add(address, network, account.AccountID, "")
+				}
+			}
+		}
+	}
+	if havePhone {
+		bridgeAccounts("gmessages", directPhone)
+		if runtime.GOOS == "android" && (all || profileID == store.GlobalProfile || allowed[androidsms.AccountID]) {
+			for _, address := range addresses {
+				if address.kind == directPhone {
+					add(address, androidsms.Network, androidsms.AccountID, directHandoff)
+				}
+			}
+		}
+	}
+	if haveEmail {
+		bridgeAccounts("googlechat", directEmail)
+		accounts, err := c.emailComposeAccounts(profileID)
+		if err != nil {
+			return nil, err
+		}
+		for _, account := range accounts {
+			network, _, _ := strings.Cut(account.ID, ":")
+			for _, address := range addresses {
+				if address.kind == directEmail {
+					add(address, network, account.ID, "")
+				}
+			}
+		}
+	}
+	return routes, nil
+}
+
+func supportedDirectAddress(network, kind string) bool {
+	if network == "gmessages" {
+		return kind == directPhone
+	}
+	return kind == directEmail && networks.StartsByEmail(network)
+}
+
+// openAddressRoute opens the reviewed DM through exactly the listed provider login. A failure
+// from this operation is never a signal to substitute another destination or sending account.
+func (c *Core) openAddressRoute(ctx context.Context, route DirectAddressRoute) (*store.Conversation, error) {
+	if route.Action != "" || route.AccountID == "" || !supportedDirectAddress(route.Network, route.Kind) {
+		return nil, errors.New("this route can't open an in-app chat")
+	}
+	if route.Kind == directPhone && (route.Address == "" || people.NormalizePhone(route.Address, "") != route.Address) ||
+		route.Kind == directEmail && (route.Address == "" || composeAddress(route.Address) != route.Address) {
+		return nil, errors.New("invalid chat destination")
+	}
+	h, logins, err := c.chatLogins(route.Network)
+	if err != nil {
+		return nil, err
+	}
+	for _, login := range logins {
+		if localmx.AccountID(route.Network, login.ID) == route.AccountID {
+			if _, ok := login.Client.(bridgev2.IdentifierResolvingNetworkAPI); ok && h.br.Network.GetCapabilities().Provisioning.ResolveIdentifier.CreateDM {
+				return c.openDMContext(ctx, route.Network, login, route.Address)
+			}
+			break
+		}
+	}
+	return nil, errors.New("the selected account can't start this chat")
+}
