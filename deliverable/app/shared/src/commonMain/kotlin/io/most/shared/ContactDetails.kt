@@ -242,6 +242,9 @@ private fun EditContactFieldDialog(
     val writeAccess by PhoneContactsHook.writeAccess.collectAsState()
     val phoneSupported = PhoneContactsHook.addDetail != null && phoneCards.isNotEmpty() && initial.local == null && draft.kind != "custom"
     val phoneOnly = initial.phoneOriginal != null
+    var checkingTargets by remember(phoneCards, writeAccess, phoneSupported) {
+        mutableStateOf(writeAccess && phoneSupported)
+    }
     LaunchedEffect(phoneCards, writeAccess, phoneSupported) {
         targets = if (writeAccess && phoneSupported) {
             val list = PhoneContactsHook.writableTargets
@@ -250,7 +253,9 @@ private fun EditContactFieldDialog(
             }.distinctBy { it.id }
         } else emptyList()
         target = if (manualTarget) targets.firstOrNull { it.id == target?.id } else targets.singleOrNull()
+        checkingTargets = false
     }
+    val needsDestination = phoneOnly || (!manualTarget && targets.size > 1)
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(if (initial.local == null && !phoneOnly) "Save detail" else "Edit detail") },
@@ -272,7 +277,12 @@ private fun EditContactFieldDialog(
                     label = { Text(if (draft.kind == "birthday") "Date · YYYY-MM-DD" else "Value") },
                     singleLine = draft.kind !in setOf("postal", "note"), enabled = !busy)
                 TextButton(onClick = { targetMenu = true }, enabled = !busy) {
-                    Text(target?.let { "Phone contacts · ${it.label}" } ?: if (phoneOnly) "Choose phone card" else "Save in Most")
+                    Text(target?.let { "Phone contacts · ${it.label}" } ?: when {
+                        checkingTargets -> "Checking phone contacts…"
+                        phoneOnly -> "Choose phone card"
+                        needsDestination -> "Choose storage"
+                        else -> "Save in Most"
+                    })
                 }
                 DropdownMenu(expanded = targetMenu, onDismissRequest = { targetMenu = false }) {
                     if (!phoneOnly) DropdownMenuItem(text = { Text("Most") }, onClick = {
@@ -291,8 +301,8 @@ private fun EditContactFieldDialog(
                 failure?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { TextButton(enabled = !busy && draft.value.isNotBlank() &&
-            (draft.kind != "custom" || draft.label.isNotBlank()) && (!phoneOnly || target != null),
+        confirmButton = { TextButton(enabled = !busy && !checkingTargets && draft.value.isNotBlank() &&
+            (draft.kind != "custom" || draft.label.isNotBlank()) && (!needsDestination || target != null),
             onClick = { onSave(draft, target) }) { Text("Save") } },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } },
     )
