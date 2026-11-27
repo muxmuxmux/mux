@@ -891,7 +891,11 @@ private fun ThreadRow(
             // Not clipped, so the network badge past the circle's edge stays whole. A ring while the
             // person has a new status or story: a visual cue only (graph.md "Stories and statuses").
             Box(Modifier.storyRing(thread.kind == "person" && hasStory(thread.personId)).clickable(onClick = onToggle)) {
-                GroupPicture(title, thread.avatar, thread.avatarMembers, api, networks = networks)
+                if (thread.kind == "standalone" && thread.conversationKind == "event") {
+                    CalendarEventPicture(thread.avatarMembers, api, networks = networks)
+                } else {
+                    GroupPicture(title, thread.avatar, thread.avatarMembers, api, networks = networks)
+                }
                 if (selected) SelectedMark()
             }
             Spacer(Modifier.width(12.dp))

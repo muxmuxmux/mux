@@ -393,6 +393,9 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	if err = s.applyGroupAvatarMembers(ctx, out); err != nil {
 		return nil, err
 	}
+	if err = s.applyCalendarAvatarMembers(ctx, out, f.ProfileID); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 

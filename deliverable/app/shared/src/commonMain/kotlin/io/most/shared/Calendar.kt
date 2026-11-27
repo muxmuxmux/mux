@@ -202,8 +202,28 @@ fun CalendarEventCard(api: Api, item: Item, onOpenConversation: ((Long, String) 
         return
     }
     val open = rememberUrlOpener {}
-    val profile = LocalProfiles.current?.activeProfile?.id
+    val profile = LocalProfiles.current?.takeIf { it.loaded }?.activeProfile?.id
     var details by remember(item.id, profile) { mutableStateOf(false) }
+    var avatars by remember(api, item.id, profile, p.organizer, p.attendees) { mutableStateOf<List<AvatarMember>?>(null) }
+    val initials = remember(p.organizer, p.attendees) {
+        calendarParticipants("", CalendarOccurrenceDetails(p.attendees, emptyList(), p.organizer))
+            .filterNot { it.role == "resource" }.take(4).mapIndexed { index, person ->
+                AvatarMember(-index.toLong() - 1, person.name.ifBlank { person.email })
+            }
+    }
+    LaunchedEffect(api, item.id, profile, p.organizer, p.attendees) {
+        if (profile != null && initials.isNotEmpty()) {
+            avatars = try {
+                api.client.request<List<AvatarMember>>("calendar.event_avatars", buildJsonObject {
+                    put("item_id", item.id)
+                    put("profile_id", profile)
+                })
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                null
+            }
+        }
+    }
     val sources by produceState(emptyList<ActivitySource>(), item.id) {
         value = try { api.activitySources(item.id) } catch (e: Exception) { e.rethrowCancellation(); emptyList() }
     }
@@ -213,12 +233,17 @@ fun CalendarEventCard(api: Api, item: Item, onOpenConversation: ((Long, String) 
         .background(MaterialTheme.colorScheme.surfaceVariant)) {
         Box(Modifier.width(4.dp).height(64.dp).background(accent))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            if (p.cancelled) {
-                Text("Cancelled", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
-                Text(p.title, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.LineThrough, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis)
-            } else {
-                EventCardContent(p.calEvent(item.ts))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                CalendarEventPicture(avatars ?: initials, api, size = 38)
+                Column(Modifier.weight(1f, fill = false)) {
+                    if (p.cancelled) {
+                        Text("Cancelled", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                        Text(p.title, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.LineThrough, maxLines = 2,
+                            overflow = TextOverflow.Ellipsis)
+                    } else {
+                        EventCardContent(p.calEvent(item.ts), showCalendarMark = false)
+                    }
+                }
             }
             if (p.calendar.isNotBlank()) {
                 Text(p.calendar, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -250,6 +275,22 @@ fun CalendarEventCard(api: Api, item: Item, onOpenConversation: ((Long, String) 
     if (details) InboxCalendarDetails(api, item, p,
         response = if (!p.organizedByMe && !p.cancelled) rsvpLabel(p.selfStatus) else null,
         onDismiss = { details = false })
+}
+
+@Composable
+internal fun CalendarEventPicture(members: List<AvatarMember>, api: Api, size: Int = 44, networks: List<String> = emptyList()) {
+    Box {
+        if (members.isNotEmpty()) {
+            MemberAvatarCollage("Event participants", members, api, size)
+        } else {
+            Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center) {
+                Icon(Glyphs.Event, contentDescription = "Calendar event",
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size((size / 2).dp))
+            }
+        }
+        AvatarBadges(networks, size)
+    }
 }
 
 private fun sourceLabel(s: ActivitySource): String = when (s.kind) {
