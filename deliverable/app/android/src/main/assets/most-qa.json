@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-weekly-backup-receipts",
+  "buildId": "android-20261127-mux-inline-scheduled",
   "items": [
     {
       "id": "mux-brand",
@@ -20,6 +20,11 @@
     {
       "id": "scheduled-backups-weekly",
       "description": "Scheduled backups now run weekly.",
+      "destination": "qa"
+    },
+    {
+      "id": "scheduled-inline",
+      "description": "Scheduled messages appear in the inbox’s Send later view.",
       "destination": "qa"
     }
   ]
