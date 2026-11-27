@@ -147,13 +147,47 @@ class PersonMultiSendTest {
         assertEquals(DeliveryLabel.Delivered, personMultiRouteLabel(delivered))
         assertEquals(DeliveryLabel.Seen, personMultiRouteLabel(delivered.copy(itemStatus = "read")))
         assertFalse(failed.canRetry)
-        assertEquals("Sending · 1 of 3 sent · 1 failed", personMultiSendSummary(listOf(accepted, delivered, failed)))
+        assertEquals("1 of 3 delivered · 1 failed", personMultiSendSummary(listOf(accepted, delivered, failed)))
         assertEquals(listOf(delivered), PersonMultiSend(8, "Hello", 9, listOf(accepted, delivered)).filtered(listOf("matrix"), emptyList()).routes)
         val gmail = delivered.copy(id = 4, network = "gmail", accountId = "gmail:fixture", itemStatus = "read")
         assertEquals(DeliveryLabel.Sent, personMultiRouteLabel(gmail))
         val mixed = PersonMultiSend(8, "Hello", 9, listOf(delivered, gmail), subject = "Email only")
         assertEquals("", mixed.filtered(listOf("matrix"), emptyList()).subject)
         assertEquals("Email only", mixed.filtered(listOf("gmail"), emptyList()).subject)
+    }
+
+    @Test
+    fun summaryCountsOnlyTheHighestAcknowledgedStage() {
+        val sent = PersonMultiSendRoute(1, 4, "signal", signal.accountId, status = "sent", itemStatus = "sent")
+        val delivered = sent.copy(id = 2, itemStatus = "delivered")
+        val seen = sent.copy(id = 3, itemStatus = "read")
+        val seven = listOf(sent, delivered, seen) + (4L..7L).map { sent.copy(id = it) }
+        assertEquals("1 of 7 seen", personMultiSendSummary(seven))
+        assertEquals("5 of 5 sent", personMultiSendSummary(seven.filter { it.itemStatus == "sent" }))
+        assertEquals("2 of 7 seen · 1 failed · 1 unconfirmed", personMultiSendSummary(listOf(
+            seen, delivered.copy(itemStatus = "read"), sent,
+            sent.copy(id = 4, status = "failed"), sent.copy(id = 5, status = "uncertain"),
+            sent.copy(id = 6, status = "accepted", itemStatus = ""), sent.copy(id = 7),
+        )))
+        assertEquals("Sending · 0 of 2 sent · 1 failed", personMultiSendSummary(listOf(
+            sent.copy(status = "accepted", itemStatus = ""), sent.copy(id = 2, status = "failed"),
+        )))
+    }
+
+    @Test
+    fun compactDeliveryRowsKeepAtMostThreeExactRoutesAtEachStatus() {
+        val sent = PersonMultiSendRoute(1, 4, "signal", signal.accountId, status = "sent", itemStatus = "sent")
+        val seen = sent.copy(id = 5, network = "matrix", itemStatus = "read")
+        val failed = sent.copy(id = 6, network = "telegram", status = "failed", canRetry = true)
+        val routes = listOf(sent, seen, sent.copy(id = 2, network = "whatsapp"), failed,
+            sent.copy(id = 3, network = "sms"), sent.copy(id = 4, network = "email"))
+        val groups = personMultiDeliveryRows(routes)
+        assertEquals(
+            listOf(DeliveryLabel.Seen to listOf(5L), DeliveryLabel.Sent to listOf(1L, 2L, 3L),
+                DeliveryLabel.Sent to listOf(4L), DeliveryLabel.Failed to listOf(6L)),
+            groups.map { (status, entries) -> status to entries.map { it.id } },
+        )
+        assertEquals(failed, groups.last().second.single())
     }
 
     @Test
