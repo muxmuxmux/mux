@@ -39,11 +39,13 @@ const POP3Network = "pop3"
 var IMAPProvider = Provider{Network: IMAPNetwork, Name: "IMAP"}
 var POP3Provider = Provider{Network: POP3Network, Name: "POP3"}
 
-func IsReceiveOnlyNetwork(network string) bool {
+func IsGenericMailNetwork(network string) bool {
 	return network == IMAPNetwork || network == POP3Network
 }
 
-func (a *Account) CanSend() bool { return !IsReceiveOnlyNetwork(a.opts.Provider.Network) }
+func (a *Account) CanSend() bool {
+	return !IsGenericMailNetwork(a.opts.Provider.Network) || a.outgoingSMTP.Load() != nil
+}
 
 // ErrNoDraftSync is returned by draft calls on an account whose drafts stay on the device.
 var ErrNoDraftSync = errors.New("this account's drafts stay on the device")
@@ -111,7 +113,7 @@ func (a *Account) SyncsDrafts() bool { return a.opts.Provider.SyncsDrafts }
 
 // Actions lists the actions the account offers, in menu order (email.md, Actions).
 func (a *Account) Actions() []string {
-	if !a.CanSend() {
+	if IsGenericMailNetwork(a.opts.Provider.Network) {
 		return []string{ActionRead, ActionUnread, ActionStar, ActionUnstar}
 	}
 	if a.opts.Provider.GmailExtensions {

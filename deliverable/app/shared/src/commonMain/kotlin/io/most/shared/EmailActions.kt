@@ -90,6 +90,7 @@ fun EmailActionsMenu(
     openState: androidx.compose.runtime.MutableState<Boolean>? = null,
     modifier: Modifier = Modifier,
     receiveOnly: Boolean = false,
+    canReply: Boolean = !receiveOnly,
     onMarkedUnread: (UnreadAction) -> Unit = {},
     /** More items for the message or thread (views.md "Message actions" and "Open in app"). */
     extra: @Composable ((dismiss: () -> Unit) -> Unit)? = null,
@@ -139,7 +140,7 @@ fun EmailActionsMenu(
         if (thread) MoreIconButton({ open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val what = if (thread) "thread" else "message"
-            if (onReply != null && !receiveOnly) {
+            if (onReply != null && canReply) {
                 DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.Reply), text = { Text("Reply") }, onClick = { open = false; onReply(false) })
                 DropdownMenuItem(leadingIcon = menuIcon(MenuGlyphs.ReplyAll), text = { Text("Reply all") }, onClick = { open = false; onReply(true) })
             }

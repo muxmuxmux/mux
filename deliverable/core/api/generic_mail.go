@@ -24,6 +24,7 @@ import (
 )
 
 const incomingMailFlow = "incoming_tls"
+const incomingMailOnly = "Incoming mail only"
 
 func genericMailSecretKey(id string) string { return id + "/incoming_tls" }
 
@@ -31,6 +32,7 @@ type incomingMailCredential struct {
 	Server   string
 	Username string
 	Password string
+	SMTP     *gmail.SMTPSettings `json:",omitempty"`
 }
 
 func genericMailProvider(network string) (gmail.Provider, string) {
@@ -57,8 +59,9 @@ func (c *Core) genericMailOptions(id, address, network string, cred incomingMail
 	provider, _ := genericMailProvider(network)
 	opts := gmail.Options{
 		AccountID: id, Address: address, Provider: provider,
-		Auth:  gmail.AppPassword{Username: cred.Username, Password: cred.Password},
-		Store: c.Store, Blobs: c.blobs, Sink: (*sink)(c), Log: c.log,
+		OutgoingSMTP: cred.SMTP,
+		Auth:         gmail.AppPassword{Username: cred.Username, Password: cred.Password},
+		Store:        c.Store, Blobs: c.blobs, Sink: (*sink)(c), Log: c.log,
 	}
 	if network == gmail.POP3Network {
 		opts.POP3Addr = cred.Server
@@ -69,6 +72,8 @@ func (c *Core) genericMailOptions(id, address, network string, cred incomingMail
 }
 
 func (c *Core) startGenericMailAccounts() {
+	c.genericMailMu.Lock()
+	defer c.genericMailMu.Unlock()
 	for _, network := range []string{gmail.IMAPNetwork, gmail.POP3Network} {
 		accounts, err := c.Store.ListAccountsByNetwork(c.ctx, network)
 		if err != nil {
@@ -76,10 +81,8 @@ func (c *Core) startGenericMailAccounts() {
 			continue
 		}
 		for _, a := range accounts {
-			saved, err := c.secrets.Get(genericMailSecretKey(a.ID))
-			var cred incomingMailCredential
-			if err != nil || json.Unmarshal([]byte(saved), &cred) != nil || cred.Server == "" ||
-				!gmail.ValidMailCredential(cred.Username) || !gmail.ValidMailCredential(cred.Password) {
+			cred, err := c.readIncomingMailCredential(a.ID)
+			if err != nil {
 				(*sink)(c).AccountState(c.ctx, a.ID, sources.StateBadCreds, "No usable saved login. Add this account again.")
 				continue
 			}
@@ -101,7 +104,7 @@ func (l *genericMailLogin) Cancel() {}
 func (l *genericMailLogin) step(problem string) *bridgev2.LoginStep {
 	provider, port := genericMailProvider(l.network)
 	text := "Enter your provider’s incoming mail settings for " + provider.Name +
-		" over TLS. This account receives mail and leaves it on the server."
+		" over TLS. To send mail, choose an SMTP security mode and enter your provider’s outgoing settings."
 	if problem != "" {
 		text = problem + "\n\n" + text
 	}
@@ -113,6 +116,11 @@ func (l *genericMailLogin) step(problem string) *bridgev2.LoginStep {
 			{Type: bridgev2.LoginInputFieldTypeToken, ID: "port", Name: "TLS port", DefaultValue: port},
 			{Type: bridgev2.LoginInputFieldTypeUsername, ID: "username", Name: "Username", Optional: true, Description: "Uses your email address if blank"},
 			{Type: bridgev2.LoginInputFieldTypePassword, ID: "password", Name: "Password or app password", Validate: validateMailPassword},
+			{Type: bridgev2.LoginInputFieldTypeToken, ID: "smtp_host", Name: "SMTP hostname", Optional: true},
+			{Type: bridgev2.LoginInputFieldTypeToken, ID: "smtp_port", Name: "SMTP port", Optional: true},
+			{Type: bridgev2.LoginInputFieldTypeSelect, ID: "smtp_mode", Name: "SMTP security", Optional: true, DefaultValue: incomingMailOnly, Options: []string{incomingMailOnly, "Implicit TLS", "STARTTLS"}},
+			{Type: bridgev2.LoginInputFieldTypeUsername, ID: "smtp_username", Name: "SMTP username", Optional: true},
+			{Type: bridgev2.LoginInputFieldTypePassword, ID: "smtp_password", Name: "SMTP password or app password", Optional: true, Validate: validateMailPassword},
 		}},
 	}
 }
@@ -169,6 +177,23 @@ func (l *genericMailLogin) SubmitUserInput(ctx context.Context, values map[strin
 	if !gmail.ValidMailCredential(cred.Username) || !gmail.ValidMailCredential(cred.Password) {
 		return l.step("Enter a valid username and password."), nil
 	}
+	mode := values["smtp_mode"]
+	switch mode {
+	case incomingMailOnly:
+		mode = ""
+	case "Implicit TLS":
+		mode = "tls"
+	case "STARTTLS":
+		mode = "starttls"
+	}
+	smtpInput := outgoingMailInput{Host: values["smtp_host"], Port: values["smtp_port"], Mode: mode,
+		Username: values["smtp_username"], Password: values["smtp_password"]}
+	if (smtpInput != outgoingMailInput{}) {
+		cred.SMTP, err = smtpInput.settings()
+		if err != nil {
+			return l.step(err.Error()), nil
+		}
+	}
 	key := sha256.Sum256([]byte(server + "\x00" + addr + "\x00" + username))
 	id := l.network + ":" + hex.EncodeToString(key[:16])
 	c := l.c
@@ -185,13 +210,34 @@ func (l *genericMailLogin) SubmitUserInput(ctx context.Context, values map[strin
 		}
 		return l.step("Could not verify the incoming server over TLS. Check the hostname, port and protocol."), nil
 	}
-	raw, err := json.Marshal(cred)
-	if err != nil {
-		return nil, err
+	if cred.SMTP != nil {
+		err = gmail.VerifySMTP(cred.SMTP)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			return l.step(err.Error()), nil
+		}
+	}
+	c.genericMailMu.Lock()
+	defer c.genericMailMu.Unlock()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	secretKey := genericMailSecretKey(id)
 	previous, err := c.secrets.Get(secretKey)
 	if err != nil && !errors.Is(err, secrets.ErrNotFound) {
+		return nil, err
+	}
+	if cred.SMTP == nil && previous != "" {
+		var saved incomingMailCredential
+		if json.Unmarshal([]byte(previous), &saved) == nil {
+			cred.SMTP = saved.SMTP
+			opts.OutgoingSMTP = saved.SMTP
+		}
+	}
+	raw, err := json.Marshal(cred)
+	if err != nil {
 		return nil, err
 	}
 	if err = c.secrets.Put(secretKey, string(raw)); err != nil {
@@ -209,7 +255,7 @@ func (l *genericMailLogin) SubmitUserInput(ctx context.Context, values map[strin
 	c.publishAccount(id)
 	return &bridgev2.LoginStep{
 		Type: bridgev2.LoginStepTypeComplete, StepID: "most." + l.network + ".complete",
-		Instructions:   "Connected. Your incoming mail will sync on this device.",
+		Instructions:   "Connected. Your mail will sync on this device.",
 		CompleteParams: &bridgev2.LoginCompleteParams{UserLoginID: networkid.UserLoginID(id)},
 	}, nil
 }
