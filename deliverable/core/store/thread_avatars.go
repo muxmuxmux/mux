@@ -39,7 +39,9 @@ func (s *Store) ThreadAvatarMembers(ctx context.Context, conversationIDs []int64
 							SELECT 1 FROM most_identity_source src JOIN json_each(?) acc ON acc.key = src.account_id
 							WHERE src.identity_id = card.id AND src.origin NOT IN ('search', 'lookup')
 						))
-					 ORDER BY card.network NOT IN ('androidcontacts', 'maccontacts', 'qrcontacts'), card.id LIMIT 1), '')
+					 ORDER BY card.network NOT IN ('androidcontacts', 'maccontacts', 'qrcontacts'), card.id LIMIT 1),
+					MAX(CASE WHEN it.kind = 'email' AND it.from_me = 0 AND ii.role = 'from'
+						AND it.sender_identity_id = i.id THEN `+selectedEmailSenderLogoSQL+` END), '')
 			FROM most_conversation c
 			JOIN most_item it ON it.conversation_id = c.id AND it.account_id = c.account_id
 			LEFT JOIN most_item_identity ii ON it.kind = 'email' AND ii.item_id = it.id AND ii.role IN ('from', 'to', 'cc')

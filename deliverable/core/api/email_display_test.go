@@ -157,3 +157,97 @@ func TestEmailDisplayMatchesExactVisibleHeaderContacts(t *testing.T) {
 		t.Fatalf("header details escaped profile: %+v, %v", got, err)
 	}
 }
+
+func TestScopedEmailPicturesCarryOnlyExactSelectedSenderLogo(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	const address = "notices@brand.example"
+	const domain = "brand.example"
+	account := gmail.AccountID("alice@example.com")
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: account, Kind: "email", Network: gmail.Network}); err != nil {
+		t.Fatal(err)
+	}
+	conv, _, err := c.Store.EnsureConversation(ctx, "scoped-logo-mail", account, "email_thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender, _, err := c.Store.EnsureIdentity(ctx, gmail.Network, address, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Store.AddIdentityKey(ctx, sender, "email", address); err != nil {
+		t.Fatal(err)
+	}
+	picture := func(body string) string {
+		t.Helper()
+		hash, err := c.blobs.Put([]byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(c.blobs.URI(hash))
+	}
+	logo := picture("cached public logo fixture")
+	private := picture("private combined person picture fixture")
+	res, err := c.Store.DB.Exec(`INSERT INTO most_person (display_name, avatar) VALUES ('Example Notices', ?)`, logo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	person, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Store.DB.Exec(`INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, person, sender); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Store.RecordSenderAuth(ctx, address, domain, domain, "pass", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Store.SetSenderLogo(ctx, &store.SenderLogo{OrgDomain: domain, Kind: store.LogoFavicon, Status: store.LogoOK, Blob: logo}); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(gmail.Payload{From: gmail.Address{Name: "Example Notices", Addr: address}, Subject: "An example notice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := &store.Item{AccountID: account, ConversationID: conv, Kind: "email", NativeID: "example-notice",
+		SenderIdentityID: &sender, Payload: payload, TS: 1}
+	if _, err = c.Store.InsertItem(ctx, item, false); err != nil {
+		t.Fatal(err)
+	}
+	check := func(label, want string) {
+		t.Helper()
+		display, err := c.emailDisplayFor(item.ID, store.GlobalProfile)
+		if err != nil || display.Contacts[address].PersonID != person || display.Contacts[address].Avatar != want {
+			t.Fatalf("%s: unexpected scoped From picture, error %v", label, err)
+		}
+		members, err := c.reads.ThreadAvatarMembers(ctx, []int64{conv}, store.GlobalProfile)
+		if err != nil || len(members[conv]) != 1 || members[conv][0].Avatar != want {
+			t.Fatalf("%s: unexpected scoped thread picture, error %v", label, err)
+		}
+	}
+	set := func(enabled bool) {
+		t.Helper()
+		if err := c.Store.SetLogoSettings(ctx, store.LogoSettings{BIMI: true, Favicon: enabled}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(true)
+	check("enabled exact authenticated logo", logo)
+	set(false)
+	check("disabled automatic logo", "")
+	if err = c.Store.SetPersonPhoto(ctx, person, &store.PhotoChoice{Logo: store.LogoFavicon}); err != nil {
+		t.Fatal(err)
+	}
+	check("explicitly chosen website icon", logo)
+	if _, err = c.Store.DB.Exec(`UPDATE most_person SET avatar = ? WHERE id = ?`, private, person); err != nil {
+		t.Fatal(err)
+	}
+	check("private canonical picture is out of scope", "")
+	if _, err = c.Store.DB.Exec(`UPDATE most_person SET avatar = ? WHERE id = ?`, logo, person); err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Store.RecordSenderAuth(ctx, "other@brand.example", domain, domain, "fail", 2); err != nil {
+		t.Fatal(err)
+	}
+	check("domain no longer safe", "")
+}
