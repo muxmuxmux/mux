@@ -3,6 +3,7 @@ package io.most.shared
 import androidx.compose.foundation.background
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -26,21 +26,19 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
@@ -49,13 +47,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.style.TextOverflow
 
-/**
- * Accounts has one folding row per available network, with its accounts, setup and settings
- * actions. A network with a red or amber account opens when the page loads.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountsScreen(
@@ -63,10 +56,7 @@ fun AccountsScreen(
     onBack: () -> Unit,
     onLogin: (String, LoginFlow) -> Unit,
     onTelegramSetup: () -> Unit,
-    onLogs: () -> Unit = {},
-    onNetworkLogs: (String) -> Unit = {},
     onAccount: (String) -> Unit = {},
-    onNetworkSettings: (String) -> Unit = {},
 ) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var nets by remember { mutableStateOf<List<NetworkInfo>>(emptyList()) }
@@ -124,20 +114,7 @@ fun AccountsScreen(
         }
     }
 
-    // Which networks the user opened or closed: saved for the next visit, and this visit's taps,
-    // which also fold a network with a problem (login-and-health.md "Accounts page").
-    var saved by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
-    var session by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
-    LaunchedEffect(api) {
-        saved = try { decodeAccountSections(api.prefs()[AccountSectionsPref]) } catch (e: Exception) { e.rethrowCancellation(); emptyMap() }
-    }
-    fun toggle(section: NetworkSection) {
-        val open = !section.expanded
-        session = session + (section.network to open)
-        saved = saved + (section.network to open)
-        val value = encodeAccountSections(saved)
-        scope.launch { try { api.setPref(0, AccountSectionsPref, value) } catch (e: Exception) { e.rethrowCancellation() } }
-    }
+    var pickingNetwork by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val netById = nets.associateBy { it.id }
     // Google Photos opens its settings page; every other account its account settings.
@@ -172,14 +149,6 @@ fun AccountsScreen(
         }
         for (source in phoneSetup) put(source) { addingPhoneSource = source }
     }
-    fun networkSettings(network: String) {
-        when (network) {
-            GPhotosNetwork -> AppNavigation.request(NavRequest.Settings(SettingsSection.GooglePhotos.key))
-            TrackingNetwork -> AppNavigation.request(NavRequest.Settings(SettingsSection.Tracking.key))
-            else -> onNetworkSettings(network)
-        }
-    }
-
     importing?.let { owner ->
         val network = fileImportNetwork(owner.network)
         if (network != null) {
@@ -188,63 +157,68 @@ fun AccountsScreen(
             }
         }
     }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("Accounts") }, navigationIcon = { BackIconButton(onBack) },
-            actions = { TextButton(onClick = onLogs) { Text("Logs") } })
-    }) { padding ->
-        val layout = accountsLayout(accounts, saved, query, session, available = netById.keys + sourceSetup.keys)
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            // The phone's background checks, only those that fail (login-and-health.md "Background checks").
+    val visibleAccounts = accountsInDisplayOrder(accounts, query)
+    val configured = configuredAccounts(accounts)
+    val choices = accountSetupChoices(accounts, netById.keys + sourceSetup.keys, sourceSetup.keys, phoneSetup)
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("Accounts") }, navigationIcon = { BackIconButton(onBack) }) },
+        floatingActionButton = {
+            FloatingActionButton(onClick = { pickingNetwork = true }) {
+                Icon(Glyphs.Add, contentDescription = "Add account")
+            }
+        },
+    ) { padding ->
+        LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
             item(key = "background") { BackgroundIssues() }
             error?.let { e -> item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) } }
             if (nets.isEmpty()) item(key = "starting") { Text("Starting networks…", modifier = Modifier.padding(16.dp)) }
-            if (accounts.size > AccountsSearchAfter) item(key = "search") {
+            if (configured.size > AccountsSearchAfter || query.isNotBlank()) item(key = "search") {
                 OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search accounts") },
                     leadingIcon = { Icon(Glyphs.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             }
-            // Networks that failed to start, with their logs.
             for (net in nets.filter { it.startError.isNotBlank() }) item(key = "start:${net.id}") {
-                IssueRow("${net.displayName.ifBlank { networkLabel(net.id) }} failed to start: ${net.startError}",
-                    AccountFix("View logs") { onNetworkLogs(net.id) })
+                IssueRow("${net.displayName.ifBlank { accountNetworkLabel(net.id) }} failed to start", null)
             }
-            for (section in layout) {
-                item(key = "net:${section.network}") { NetworkRow(section, onClick = { toggle(section) }) }
-                if (section.expanded) {
-                    items(section.accounts, key = { "acct:${it.id}" }) { acc ->
-                        val network = fileImportNetwork(acc.network)
-                        if (network != null && isLegacyFileImport(acc.network)) {
-                            FileImportRow(api, acc, network) { importing = acc }
-                        } else {
-                            AccountListRow(acc, fixFor(acc, netById[acc.network]), onClick = { open(acc) })
-                            if (network != null) FileImportRow(api, acc, network) { importing = acc }
-                        }
-                    }
-                    val network = section.network
-                    val net = netById[network]
-                    if (section.accountCount > 0 && (net != null || network == GPhotosNetwork || network == TrackingNetwork)) {
-                        item(key = "settings:$network") {
-                            NetworkActionRow("Network settings", MenuGlyphs.Settings, onClick = { networkSettings(network) })
-                        }
-                    }
-                    val setup = sourceSetup[network]
-                    if (setup != null && (section.accountCount == 0 || network in phoneSetup)) {
-                        item(key = "add:$network") {
-                            val label = if (section.accountCount == 0) "Add" else "Restore access"
-                            NetworkActionRow(label, Glyphs.Add, onClick = setup)
-                        }
-                    } else if (net != null && network !in sourceSetup) {
-                        item(key = "add:$network") {
-                            NetworkActionRow("Add", Glyphs.Add, enabled = net.running || net.needsConfig.isNotBlank(),
-                                onClick = { add(net) })
-                        }
-                    }
+            for (acc in visibleAccounts) {
+                val importNetwork = fileImportNetwork(acc.network)
+                if (!isLegacyFileImport(acc.network)) item(key = "acct:${acc.id}") {
+                    AccountListRow(acc, fixFor(acc, netById[acc.network]), onClick = { open(acc) })
+                }
+                if (importNetwork != null) item(key = "import:${acc.id}") {
+                    FileImportRow(api, acc, importNetwork) { importing = acc }
                 }
             }
-            if (query.isNotBlank() && layout.isEmpty()) item(key = "nomatch") {
-                Text("No account matches", modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (visibleAccounts.isEmpty() && nets.isNotEmpty()) item(key = "empty") {
+                Text(if (query.isBlank()) "No saved accounts" else "No account matches",
+                    modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            item(key = "bottom") { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+    if (pickingNetwork) ModalBottomSheet(onDismissRequest = { pickingNetwork = false }) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.heightIn(max = 520.dp)) {
+            item { Text("Add account", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp)) }
+            items(choices, key = { it.network }) { choice ->
+                val net = netById[choice.network]
+                val setup = sourceSetup[choice.network]
+                val enabled = setup != null || net?.let { it.running || it.needsConfig.isNotBlank() } == true
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = enabled) {
+                    pickingNetwork = false
+                    if (setup != null) setup() else if (net != null) add(net)
+                }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    NetworkIcon(choice.network, 24)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(accountNetworkLabel(choice.network),
+                            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (choice.network in phoneSetup && choice.accountCount > 0) {
+                            Text("Restore access", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Text(choice.accountCount.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (choices.isEmpty()) item { Text("No networks available", modifier = Modifier.padding(16.dp)) }
         }
     }
     addingPhoneSource?.takeIf { it in phoneSetup }?.let { network ->
@@ -276,33 +250,6 @@ private class AccountFix(val label: String, val run: () -> Unit)
 /** An indicator's colour: red or amber. */
 private fun indicatorColor(level: HealthLevel): Color = Health(level, "").color
 
-/** One folding network: its logo, "Gmail · 3", the worst red or amber among them, and a chevron. */
-@Composable
-private fun NetworkRow(section: NetworkSection, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        NetworkIcon(section.network, 28)
-        Spacer(Modifier.width(14.dp))
-        Text(section.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        section.indicator?.let { Spacer(Modifier.padding(end = 10.dp).size(10.dp).clip(CircleShape).background(indicatorColor(it))) }
-        Icon(SettingsGlyphs.Chevron, contentDescription = if (section.expanded) "Collapse" else "Expand",
-            modifier = Modifier.size(20.dp).rotate(if (section.expanded) 90f else 0f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** One action inside an expanded network. */
-@Composable
-private fun NetworkActionRow(label: String, icon: ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
-    val color = MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = 0.38f) }
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, onClick = onClick)
-        .padding(start = 32.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = color)
-        Spacer(Modifier.width(10.dp))
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = color)
-    }
-}
-
 /** One account in one 56 dp row: its network's logo, its name, its status in a few words (a dot only for red or amber), and a chevron or its fix. */
 @Composable
 private fun AccountListRow(acc: Account, fix: AccountFix?, onClick: () -> Unit) {
@@ -310,6 +257,7 @@ private fun AccountListRow(acc: Account, fix: AccountFix?, onClick: () -> Unit) 
     // An address book shows what it last synced (contacts.md), not "Connected".
     val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
     val status = buildList {
+        add(accountNetworkLabel(acc.network))
         add(if (synced) acc.stateMessage else health.label)
         if (acc.prefs.muted) add("muted")
     }.joinToString(" · ")
@@ -319,14 +267,14 @@ private fun AccountListRow(acc: Account, fix: AccountFix?, onClick: () -> Unit) 
         acc.network == PhoneSmsNetwork && acc.prefs.label.isBlank() -> "On this phone"
         else -> accountDisplayName(acc)
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(start = 32.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         NetworkIcon(acc.network, 20)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                accountIndicator(acc)?.let {
+                health.level.takeIf { it == HealthLevel.Bad || it == HealthLevel.Busy }?.let {
                     Spacer(Modifier.size(8.dp).clip(CircleShape).background(indicatorColor(it)))
                     Spacer(Modifier.width(6.dp))
                 }

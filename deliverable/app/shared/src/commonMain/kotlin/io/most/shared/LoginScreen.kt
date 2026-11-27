@@ -58,7 +58,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onDone: () -> Unit, onLogs: (String) -> Unit = {},
+fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onDone: () -> Unit,
     onSwitchFlow: (LoginFallback) -> Unit = {}) {
     var current by remember { mutableStateOf<LoginStepResponse?>(null) }
     var problem by remember { mutableStateOf<LoginProblem?>(null) }
@@ -209,13 +209,12 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
             val resp = current
             val step = resp?.step
             problem?.let {
-                LoginErrorBlock(it, onLogs = { onLogs(network) })
+                LoginErrorBlock(it)
                 Spacer(Modifier.height(8.dp))
             }
             if (slow && busy && problem == null) {
                 Text("This is taking longer than usual. ${networkLabel(network)} may still answer.",
                     style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { onLogs(network) }) { Text("View logs") }
             }
             when {
                 ended -> OutlinedButton(onClick = onDone) { Text("Back") }
@@ -413,10 +412,10 @@ data class LoginProblem(val message: String, val details: String = "") {
 
 /**
  * Every login problem is shown (login-and-health.md "Login errors"): selectable and copyable, with
- * the raw text under Details and a link to the network's logs.
+ * the raw text under Details.
  */
 @Composable
-fun LoginErrorBlock(p: LoginProblem, onLogs: () -> Unit) {
+fun LoginErrorBlock(p: LoginProblem) {
     var open by remember(p) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     androidx.compose.material3.Card(
@@ -440,7 +439,6 @@ fun LoginErrorBlock(p: LoginProblem, onLogs: () -> Unit) {
                 TextButton(onClick = {
                     clipboard.setText(AnnotatedString(listOf(p.message, p.details).filter { it.isNotBlank() }.distinct().joinToString("\n\n")))
                 }) { Text("Copy") }
-                TextButton(onClick = onLogs) { Text("View logs") }
             }
         }
     }

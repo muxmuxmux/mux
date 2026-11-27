@@ -56,11 +56,9 @@ sealed interface Screen {
     @Serializable
     data object Logs : Screen
     @Serializable
-    data class LogsFor(val network: String) : Screen
     @Serializable
     data class AccountSettings(val accountId: String) : Screen
     @Serializable
-    data class NetworkSettings(val network: String) : Screen
     @Serializable
     data object Scheduled : Screen
     @Serializable
@@ -298,20 +296,12 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
                     onTelegramSetup = { push(Screen.TelegramSetup) },
-                    onLogs = { push(Screen.Logs) },
-                    onNetworkLogs = { push(Screen.LogsFor(it)) },
-                    onAccount = { push(Screen.AccountSettings(it)) },
-                    onNetworkSettings = { push(Screen.NetworkSettings(it)) })
+                    onAccount = { push(Screen.AccountSettings(it)) })
                 is Screen.AccountSettings -> AccountSettingsScreen(api, s.accountId, onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
-                    onLogs = { push(Screen.LogsFor(it)) },
                     onTrackingSettings = { push(settingsRouteScreen("tracking")) },
-                    onNetworkSettings = { push(Screen.NetworkSettings(it)) })
-                is Screen.NetworkSettings -> NetworkSettingsScreen(api, s.network, onBack = { pop() },
                     onTelegramSetup = { push(Screen.TelegramSetup) })
-                is Screen.LogsFor -> LogsScreen(api, onBack = { pop() }, initialFilter = s.network)
                 is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() },
-                    onLogs = { push(Screen.LogsFor(it)) },
                     onSwitchFlow = { replace(Screen.Login(s.network, it.id, it.name)) })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
