@@ -2,11 +2,26 @@ package io.most.app
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BackupRetentionTest {
     private val copies = (1..5).map { VerifiedBackup("synthetic-$it", "digest-$it", 10) }
+
+    @Test
+    fun initialAndDailyTriggersShareOneFirstAttempt() {
+        val finished = 10_000L
+        assertTrue(acceptBackupTrigger(true, true, 0, finished))
+        assertTrue(acceptBackupTrigger(false, true, 0, finished))
+        assertFalse(acceptBackupTrigger(true, false, finished, finished + 1))
+        assertFalse(acceptBackupTrigger(false, false, finished, finished - 1))
+        assertFalse(acceptBackupTrigger(false, false, finished, finished + 1000))
+        assertTrue(acceptBackupTrigger(false, false, finished, finished + 86_400_000))
+        assertTrue(acceptBackupTrigger(false, false, 0, finished))
+        assertFalse(acceptBackupTrigger(true, false, 0, finished))
+    }
 
     @Test
     fun estimatesRetainedSpaceFromTheChosenCount() {

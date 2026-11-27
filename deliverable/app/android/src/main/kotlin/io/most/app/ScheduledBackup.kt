@@ -25,7 +25,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 internal object ScheduledBackup {
-    private const val JobId = 117824
+    internal const val PeriodicJobId = 117824
+    internal const val FirstJobId = 117825
     private const val AccessFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     private const val MaxLedger = 20
     private val jobMutex = Mutex()
@@ -47,6 +48,8 @@ internal object ScheduledBackup {
         val needsAttention: Boolean = false,
         val pendingWrite: Boolean = false,
         val unified: Boolean = false,
+        val firstRunPending: Boolean = false,
+        val firstRunFinishedAt: Long = 0,
     )
 
     fun get(context: Context): Schedule? = prefs(context).getString("schedule", null)?.let { encoded ->
@@ -71,44 +74,63 @@ internal object ScheduledBackup {
             context.contentResolver.takePersistableUriPermission(tree, AccessFlags)
             folder(context, tree)
             val schedule = Schedule(UUID.randomUUID().toString(), tree.toString(),
-                code?.let(SecretKey::wrapBackupRecoveryCode).orEmpty(), keep, unified = true)
+                code?.let(SecretKey::wrapBackupRecoveryCode).orEmpty(), keep, unified = true, firstRunPending = true,
+                status = "First backup queued.")
             save(context, schedule)
             try {
-                register(context, schedule.id)
+                register(context, schedule.id, PeriodicJobId)
+                register(context, schedule.id, FirstJobId)
             } catch (error: Exception) {
                 save(context, previous)
+                cancelJobs(context, schedule.id)
                 throw error
             }
         }
     }
 
-    private fun pendingOwnJob(context: Context): JobInfo? {
-        val pending = scheduler(context).getPendingJob(JobId)
+    private fun pendingOwnJob(context: Context, jobId: Int): JobInfo? {
+        val pending = scheduler(context).getPendingJob(jobId)
         check(pending == null || pending.service == ComponentName(context, ScheduledBackupJob::class.java))
         return pending
     }
 
-    private fun register(context: Context, id: String) {
-        pendingOwnJob(context)
-        val info = JobInfo.Builder(JobId, ComponentName(context, ScheduledBackupJob::class.java))
-            .setPeriodic(TimeUnit.DAYS.toMillis(1))
-            .setExtras(PersistableBundle().apply { putString("schedule_id", id) })
-            .setPersisted(true)
-            .build()
-        check(scheduler(context).schedule(info) == JobScheduler.RESULT_SUCCESS)
+    private fun cancelJobs(context: Context, generation: String? = null) {
+        for (jobId in listOf(PeriodicJobId, FirstJobId)) {
+            val pending = pendingOwnJob(context, jobId) ?: continue
+            if (generation == null || pending.extras.getString("schedule_id") == generation) {
+                scheduler(context).cancel(jobId)
+            }
+        }
     }
 
-    // The settings commit and Android's job registration are separate writes.
-    // Repair either interrupted order at the next normal app launch or refresh.
+    private fun register(context: Context, id: String, jobId: Int) {
+        pendingOwnJob(context, jobId)
+        val builder = JobInfo.Builder(jobId, ComponentName(context, ScheduledBackupJob::class.java))
+            .setExtras(PersistableBundle().apply { putString("schedule_id", id) })
+            .setPersisted(true)
+        if (jobId == PeriodicJobId) builder.setPeriodic(TimeUnit.DAYS.toMillis(1))
+        check(scheduler(context).schedule(builder.build()) == JobScheduler.RESULT_SUCCESS)
+    }
+
+    // Repair interrupted registration without creating a first run for an existing schedule.
     suspend fun reconcileJob(context: Context) = withContext(Dispatchers.IO) {
         control.withLock {
-            val saved = get(context)
-            val pending = pendingOwnJob(context)
+            var saved = get(context)
             if (saved?.unified != true) {
-                if (pending != null) scheduler(context).cancel(JobId)
+                cancelJobs(context)
             } else {
-                if (saved.pendingWrite && writingSchedule != saved.id) markInterrupted(context, saved)
-                if (pending?.extras?.getString("schedule_id") != saved.id) register(context, saved.id)
+                if (saved.pendingWrite && writingSchedule != saved.id) {
+                    markInterrupted(context, saved)
+                    saved = checkNotNull(get(context))
+                }
+                if (pendingOwnJob(context, PeriodicJobId)?.extras?.getString("schedule_id") != saved.id) {
+                    register(context, saved.id, PeriodicJobId)
+                }
+                if (saved.firstRunPending && !saved.needsAttention && writingSchedule != saved.id &&
+                    pendingOwnJob(context, FirstJobId)?.extras?.getString("schedule_id") != saved.id
+                ) {
+                    register(context, saved.id, FirstJobId)
+                }
             }
         }
     }
@@ -117,7 +139,7 @@ internal object ScheduledBackup {
         control.withLock {
             writingSchedule = null
             save(context, null)
-            if (pendingOwnJob(context) != null) scheduler(context).cancel(JobId)
+            cancelJobs(context)
             // The grant belongs to the whole app and may be shared by another feature.
         }
     }
@@ -183,39 +205,36 @@ internal object ScheduledBackup {
         SecretKey.unwrapBackupRecoveryCode(checkNotNull(get(context)).wrappedCode)
     }
 
-    suspend fun run(context: Context, registeredId: String?) = withContext(Dispatchers.IO) {
+    suspend fun run(context: Context, registeredId: String?, firstJob: Boolean) = withContext(Dispatchers.IO) {
+        val requestedAt = System.currentTimeMillis()
         jobMutex.withLock {
-            val saved = get(context) ?: return@withLock
-            if (!saved.unified || saved.id != registeredId || saved.needsAttention) return@withLock
-            if (saved.pendingWrite) {
-                control.withLock {
-                    val current = get(context)
-                    if (current?.id == saved.id) {
-                        markInterrupted(context, current)
-                    }
+            val saved = control.withLock admission@{
+                val current = get(context) ?: return@admission null
+                if (!current.unified || current.id != registeredId || current.needsAttention) return@admission null
+                if (current.pendingWrite) {
+                    markInterrupted(context, current)
+                    return@admission null
                 }
-                return@withLock
-            }
-            val accepted = control.withLock {
-                val current = get(context)
-                if (current?.id != saved.id) false else {
-                    writingSchedule = saved.id
-                    true
+                if (!acceptBackupTrigger(firstJob, current.firstRunPending, current.firstRunFinishedAt, requestedAt)) {
+                    return@admission null
                 }
-            }
-            if (accepted) {
-                try {
-                    perform(context, saved)
-                } finally {
-                    writingSchedule = null
-                }
+                writingSchedule = current.id
+                current
+            } ?: return@withLock
+            try {
+                perform(context, saved)
+            } finally {
+                writingSchedule = null
             }
         }
     }
 
+    private fun Schedule.finishFirstRun(): Schedule =
+        if (firstRunPending) copy(firstRunPending = false, firstRunFinishedAt = System.currentTimeMillis()) else this
+
     private fun markInterrupted(context: Context, saved: Schedule) {
         save(context, saved.copy(needsAttention = true, pendingWrite = false,
-            status = "The last write was interrupted. Check the destination, then review backup tracking."))
+            status = "The last write was interrupted. Check the destination, then review backup tracking.").finishFirstRun())
     }
 
     private suspend fun perform(context: Context, saved: Schedule) {
@@ -290,7 +309,7 @@ internal object ScheduledBackup {
                 val current = checkNotNull(get(context))
                 check(current.id == saved.id && current.copies.none { it.document == copy.document })
                 val next = current.copy(copies = current.copies + copy, lastSuccess = System.currentTimeMillis(),
-                    status = "Latest backup verified.", pendingWrite = false)
+                    status = "Latest backup verified.", pendingWrite = false).finishFirstRun()
                 save(context, next)
                 recorded = true
                 next
@@ -322,7 +341,8 @@ internal object ScheduledBackup {
                             wroteDocument -> "The backup could not be verified. Check the destination, then review backup tracking."
                             else -> "Backup was not written. Check folder access, recovery code and available space."
                         }
-                        save(context, current.copy(status = status, needsAttention = wroteDocument && !recorded, pendingWrite = false))
+                        val updated = current.copy(status = status, needsAttention = wroteDocument && !recorded, pendingWrite = false)
+                        save(context, if (failure is CancellationException && !wroteDocument) updated else updated.finishFirstRun())
                     }
                 }
             }

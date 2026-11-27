@@ -2507,7 +2507,9 @@ for confirmation and may leave SQLite file lengths unchanged.
 **Export data** writes a portable archive to a location chosen in Android's document picker.
 The format includes a versioned manifest with row counts by category and network and tables
 with stable archive references. **Scheduled backup** writes the same format daily when Android
-can run the job. Both offer encrypted or unencrypted archives and default to encrypted. When
+can run the job. Turning on a new schedule also queues a first backup as soon as Android
+allows. The first backup and daily run share one write lease. Changing retention keeps the
+existing cadence. Both offer encrypted or unencrypted archives and default to encrypted. When
 unencrypted, anyone
 with access to the file can read its contents. An encrypted export displays its recovery code
 after verification. A scheduled code is saved separately by the user before enabling the job
