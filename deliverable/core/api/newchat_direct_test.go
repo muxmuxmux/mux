@@ -78,13 +78,8 @@ func TestNewChatSearchIncludesScopedAddressBookWithoutHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, _, err := c.Store.EnsureIdentity(ctx, "androidcontacts", "contact-example", "Alice Example")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = c.Store.AddIdentityKey(ctx, identity, "phone", "+16135550102"); err != nil {
-		t.Fatal(err)
-	}
+	call(t, c, "contacts.device_sync", map[string]any{"network": "androidcontacts", "region": "CA",
+		"contacts": []map[string]any{{"key": "alice", "name": "Alice Example", "phones": []string{"+16135550102"}}}})
 	if _, err = c.people.Recompute(ctx); err != nil {
 		t.Fatal(err)
 	}
