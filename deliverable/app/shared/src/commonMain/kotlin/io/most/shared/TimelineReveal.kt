@@ -1,5 +1,6 @@
 package io.most.shared
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,12 +11,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -57,11 +60,14 @@ internal fun inlineMessageNetworkLabel(network: String, account: String?): Strin
     listOfNotNull(networkLabel(network), account?.takeIf { it.isNotBlank() }).joinToString(" · ")
 
 @Composable
-internal fun MessageSourceIcon(network: String, account: String?, onOpen: (() -> Unit)? = null) {
+internal fun MessageSourceIcon(
+    network: String, account: String?, onOpen: (() -> Unit)? = null, badge: Boolean = false,
+) {
     if (network.isBlank()) return
     val label = inlineMessageNetworkLabel(network, account)
     val click = if (onOpen != null) Modifier.clickable(onClickLabel = "Open source conversation", onClick = onOpen) else Modifier
-    Box(click.padding(1.dp)) {
+    val shape = if (badge) Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface) else Modifier
+    Box(shape.then(click).padding(if (badge) 2.dp else 1.dp)) {
         Box(Modifier.clearAndSetSemantics { contentDescription = label }) {
             NetworkIcon(network, 12)
         }
