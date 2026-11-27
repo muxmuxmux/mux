@@ -29,9 +29,12 @@ acknowledgement and is never retried automatically.
   A saved group channel choice limits that part of the collage to the chosen channel. Each
   canonical person appears once. Unavailable members do not add placeholder people.
   **Edit Blast** shows the contact avatar or group picture beside each selected route.
-- At each send, a person gets a separate message in one existing 1:1 chat even when several people
-  are on one network. A selected existing group gets one message in one exact group chat. Saving
-  individual people never forms a new remote group. Each member can keep a preferred conversation.
+- A send uses one exact route per person. A verified direct chat can receive a Blast before
+  its first message. Google Messages can start an individual chat from a reviewed phone number,
+  and sending mail accounts can address a new message to a reviewed email address. A selected
+  existing group gets one message in one exact group chat. Saving the audience and previewing
+  messages leave provider chats untouched. Only the confirmed queue starts a new chat or message.
+  Each member can keep a preferred route.
   The same concrete destination appears once in Preview. The review can warn when a person is
   also in a selected group. A missing or ineligible route is named so the user can fix it.
 - **Preview** opens a popup showing every destination, route, resolved text and relevant warning.
@@ -125,8 +128,8 @@ Ban safety is mandatory, because Meta's WhatsApp and Messenger detect bulk sends
 - A hard cap limits broadcast sends per network per hour: 30 on Meta networks (WhatsApp, Messenger,
   Instagram) and 60 on every other network. Sends over the cap wait for the next hour.
 - A warning appears when a broadcast has more than 20 recipients on Meta networks.
-- A broadcast never sends to an identity the user has no prior conversation with: the recipient's
-  conversation must already hold at least one message.
+- Saved Blasts may use an exact verified chat or a reviewed phone or email route on a supported
+  account. Existing one-off broadcast history keeps its original recipient behavior.
 - A broadcast never sends on Discord, which treats bulk messages from a user account as self-bot use
   (see [safety.md](safety.md)). The default channel of a recipient is then another network's, and
   a recipient reachable only on Discord is shown as not eligible: "Discord chats never get broadcasts".
