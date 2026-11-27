@@ -496,7 +496,7 @@ decides.
     that hides its members, and `most` cannot tell which case it has; Slack caps channel member
     lists; Discord channels, IRC channels and XMPP rooms list who is present rather than who is a
     member; LINE does not say. Their groups are never suggested, and the user merges them by hand
-    with **Edit**.
+    with **Merge** in the group profile.
 - **Group suggestions** compare the members of group chats on different networks, resolved to
   persons through person grouping and leaving out the user's own identities:
   - the same set of at least 2 other members ("Same members");

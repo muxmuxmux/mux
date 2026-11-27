@@ -47,19 +47,21 @@ own.
   the one the user last sent in, otherwise the most recently active one.
 - Its **group profile**, opened by tapping the header, lists the member conversations per network,
   each labelled "Linked by you", and the group's members (tapping one opens their contact profile).
-  It offers **Edit** (see [Edit screen](#edit-screen)) and **Pin** or **Unpin**.
-- On the profile of a single group or a linked group, **Rename group** beside its name sets the
-  name shown in most. The Inbox, group timeline and profile use the chosen name. **Use network
-  name** restores the current automatic title. Other members see the original network names, which
-  also stay visible on the linked group's original conversation rows.
+  It offers **Edit** for the name, **Merge** for linking or unlinking conversations, and **Pin** or
+  **Unpin**.
+- On the profile of a single group or a linked group, **Edit** opens **Edit group name**. The Inbox,
+  group timeline and profile use the chosen name. **Use network name** restores the current
+  automatic title. Other members see the original network names, which also stay visible on the
+  linked group's original conversation rows.
 - A single WhatsApp group's profile counts the joined participants in its saved network roster,
   including **You**, and omits the bridge's support account. Distinct WhatsApp recipients remain
   separate in this list even when both lead to the same linked contact profile. A joined
   participant whose contact is unavailable still has a row. A departed participant's old
   messages do not put them back in the roster. If the roster has not synced, the profile labels
   its fallback as known members.
-- Groups are merged and split with **Edit…** on a group row's long-press menu, **Edit** in a group
-  profile, or by accepting a group suggestion with one tap.
+- **Merge** in the group profile and **Merge…** on a group row's long-press menu open
+  [Merge groups](#edit-screen). Select other groups to combine or uncheck conversations to unlink
+  them. A group suggestion also offers **Merge**.
 - Every merge and split is recorded in the merge-op log (see [people.md](people.md#group-merging)).
 - Only group chats take part. 1:1 chats, email threads, events and Marketplace threads are never
   merged into a group.
@@ -1669,21 +1671,21 @@ All activity is everything the person did or took part in, across 1:1s and group
 
 ## Edit screen
 
-One **Edit** screen links and unlinks a contact's identities, and likewise a merged group's
-conversations. It replaces separate merge and split flows.
+The contact **Edit** screen links and unlinks identities. **Merge groups** manages the conversations
+of a group using the same layout.
 
-- It opens from **Merge with…** on a contact profile, **Edit** on a group profile, and **Edit…**
-  on a hub row's long-press menu.
+- Open the contact screen from **Merge with…** on its profile or **Edit…** on its hub row.
+  Open **Merge groups** from **Merge** on a group profile or **Merge…** on its hub row.
 - At the top, a pinned section **In this contact** (for a group: **In this group**) lists what is
   linked now: the person's identities, one row per account as in the contact profile, or the merged
   group's member conversations. Each is checked; unchecking one splits it off.
 - Below, a search field lists other local people (with their identities) or other group threads.
   Checking an item merges it in.
-- **Save** first shows a summary of the change, such as "Link 2, unlink 1", and applies it only after
-  the user confirms. The change is written to the merge-op log as merges and splits (see
-  [people.md](people.md#the-merge-op-log)): one merge of everything checked, then one split of what
-  was unchecked. Unlinked identities stay together as a person of their own; each unlinked group
-  conversation goes back to being a group of its own.
+- A contact's **Save** shows a summary such as "Link 2, unlink 1". A group's **Merge** or **Unlink**
+  shows the requested changes and applies them after confirmation. Group membership on each
+  network stays intact. The change is written to the merge-op log (see
+  [people.md](people.md#the-merge-op-log)). Unlinked contact identities stay together as a person of
+  their own, and each unlinked group conversation goes back to being a group of its own.
 - Suggestions are not edited here. Everything that looks like the same person (or group) shows as
   one suggestion card on the [Merge suggestions page](#merge-suggestions-page), where the user ticks the members to merge
   (see [people.md](people.md#suggestions-1)).
