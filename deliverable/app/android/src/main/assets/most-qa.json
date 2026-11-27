@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-inline-scheduled",
+  "buildId": "android-20261127-mux-map-startup-sender-avatars",
   "items": [
     {
       "id": "mux-brand",
@@ -25,6 +25,16 @@
     {
       "id": "scheduled-inline",
       "description": "Scheduled messages appear in the inbox’s Send later view.",
+      "destination": "qa"
+    },
+    {
+      "id": "progressive-map",
+      "description": "The Map shows people sooner and continues loading in the background.",
+      "destination": "qa"
+    },
+    {
+      "id": "scoped-email-sender-logo",
+      "description": "Email sender logos show in scoped inboxes when the sender is verified.",
       "destination": "qa"
     }
   ]
