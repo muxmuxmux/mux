@@ -142,7 +142,7 @@ internal fun SearchFilterRow(
  * Hub search results use source sections, or lay out a selected content type on its own.
  */
 @Composable
-fun UnifiedSearchResults(
+internal fun UnifiedSearchResults(
     api: Api,
     query: String,
     /** The active profile, or null to search everywhere (views.md "Search and filters"). */
@@ -150,6 +150,8 @@ fun UnifiedSearchResults(
     type: String? = null,
     /** The channel rail's filter, which search follows. */
     rail: HubFilter? = null,
+    destinations: List<HubSearchDestination>,
+    onOpenDestination: (SettingsTarget) -> Unit,
     onOpenThread: (Thread) -> Unit,
     onOpenPerson: (Long) -> Unit,
     onOpenContactChat: (Long) -> Unit,
@@ -162,21 +164,21 @@ fun UnifiedSearchResults(
     val (res, live) = rememberPeopleSearch(api, query, "hub", profileId, listOfNotNull(type), rail)
     val scope = rememberCoroutineScope()
     val openItem: (Item) -> Unit = { item -> scope.launch { api.conversation(item.conversationId)?.let(onOpenConversation) } }
-    if (res == null) {
+    if (res == null && destinations.isEmpty()) {
         SearchNote("Searching…", modifier)
         return
     }
-    val liveHits = live.results.values.flatMap { it.results }
-    val rows = blendSearchRows(res.results, liveHits, type)
-    val networkStatuses = if (type == null) live.results.values.filter { it.state != "done" }.sortedBy { it.accountId }
+    val liveHits = if (res != null) live.results.values.flatMap { it.results } else emptyList()
+    val rows = blendSearchRows(res?.results.orEmpty(), liveHits, type)
+    val networkStatuses = if (res != null && type == null) live.results.values.filter { it.state != "done" }.sortedBy { it.accountId }
         else emptyList()
-    val networkPending = type == null && live.pending.isNotEmpty()
-    if (rows.isEmpty() && !networkPending && networkStatuses.isEmpty()) {
+    val networkPending = res != null && type == null && live.pending.isNotEmpty()
+    if (destinations.isEmpty() && rows.isEmpty() && !networkPending && networkStatuses.isEmpty()) {
         SearchEmpty(query, type, modifier)
         return
     }
     if (isVisualSearchType(type)) {
-        val media = res.results.mapNotNull { it.message?.item }
+        val media = res?.results.orEmpty().mapNotNull { it.message?.item }
         LazyVerticalGrid(GridCells.Adaptive(108.dp), modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(media, key = { _, it -> it.id }) { i, item ->
@@ -187,6 +189,10 @@ fun UnifiedSearchResults(
     }
     val sections = if (type == null) searchSections(rows) else mapOf(SearchSection.Local to rows)
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+        items(destinations, key = { "destination-${it.key}" }) { destination ->
+            HubSearchDestinationRow(destination) { onOpenDestination(destination.target) }
+        }
+        if (res == null) item(key = "search-loading") { SearchNote("Searching…") }
         for (section in SearchSection.entries) {
             val entries = sections[section].orEmpty()
             val hasNetworkStatus = section == SearchSection.Network && (networkPending || networkStatuses.isNotEmpty())
@@ -207,6 +213,27 @@ fun UnifiedSearchResults(
                 listItemsIndexed(networkStatuses, key = { _, r -> "live-limit-${r.accountId}" }) { _, r ->
                     LiveLimitRow(api, live, r, onDone = { done -> live.results[r.accountId] = done })
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HubSearchDestinationRow(destination: HubSearchDestination, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (destination.accountNetwork != null) {
+            NetworkIcon(destination.accountNetwork, 20)
+        } else {
+            Icon(destination.section?.let(::settingsIcon) ?: MenuGlyphs.Settings, contentDescription = null,
+                modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(destination.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (destination.subtitle.isNotBlank()) {
+                Text(destination.subtitle, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

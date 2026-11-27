@@ -81,6 +81,40 @@ class SettingsRoutesTest {
         assertEquals(SettingsTarget.Page(SettingsSection.Codes), settingItemTarget("codes-privacy"))
     }
 
+    @Test
+    fun hubSearchFindsSettingsAndReusesDirectDestinations() {
+        fun destinations(query: String) = hubSearchDestinations(query, emptyList(), null, emptyList())
+        assertEquals(Screen.Settings, destinations("settings").first().target.screen())
+        assertEquals(Screen.Accounts, destinations("Accounts").first().target.screen())
+        assertEquals(ScheduledChannel, destinations("send later").first().target.hubChannel())
+        assertEquals(Screen.SettingsPage(SettingsSection.Codes), destinations("otp").first().target.screen())
+        val notifications = destinations("notifications")
+        assertEquals("Notifications", notifications.first().label)
+        assertEquals(notifications.size, notifications.map { it.target }.toSet().size)
+        assertTrue(destinations("count").isEmpty())
+        assertTrue(destinations("me").isEmpty())
+    }
+
+    @Test
+    fun hubSearchFindsExactAccountPagesWithinTheProfile() {
+        val work = Account("gmail:one", network = "gmail", remoteName = "alex@example.test",
+            prefs = AccountPrefs(label = "Office mailbox"))
+        val personal = Account("gmail:two", network = "gmail", remoteName = "birgit@example.test", state = "DISCONNECTED")
+        val placeholder = Account("gmail:three", network = "gmail", remoteName = "placeholder@example.test", state = "UNCONFIGURED")
+        val profile = Profile("work", members = listOf(ProfileMember(mode = "include", accountId = work.id)))
+        val accounts = listOf(work, personal, placeholder)
+        fun accountIds(query: String, profileId: String?, custom: List<Profile>? = listOf(profile)) =
+            hubSearchDestinations(query, accounts, profileId, custom)
+                .mapNotNull { (it.target.screen() as? Screen.AccountSettings)?.accountId }
+
+        assertEquals(listOf(work.id), accountIds("office", "work"))
+        assertEquals(listOf(work.id), accountIds("gmail alex", "work"))
+        assertTrue(accountIds("alex@example.test", GlobalProfileId).isEmpty())
+        assertEquals(listOf(personal.id), accountIds("gmail", GlobalProfileId))
+        assertEquals(setOf(work.id, personal.id), accountIds("gmail", null).toSet())
+        assertTrue(accountIds("gmail", null, null).isEmpty())
+    }
+
     private fun settingItemTarget(key: String) = settingsItem(key).destination()
 
     @Test

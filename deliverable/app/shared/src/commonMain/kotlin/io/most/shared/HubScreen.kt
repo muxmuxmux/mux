@@ -122,6 +122,7 @@ fun HubScreen(
     onOpenBlast: (Long) -> Unit = {},
     onQa: (() -> Unit)? = null,
     pendingQa: Int = 0,
+    onOpenSearchDestination: ((SettingsTarget) -> Unit)? = null,
 ) {
     val qaLabel = onQa?.let { qaPendingLabel(pendingQa) }
     // Until the core's first answer, the hub shows the last list it showed (views.md "Opening the app").
@@ -594,8 +595,25 @@ fun HubScreen(
                     if (!results) SearchStart(Modifier.nestedScroll(hideKeyboardOnScroll))
                     else Column(Modifier.nestedScroll(hideKeyboardOnScroll)) {
                         val searchScope = railSearchFilter(channel)
+                        val destinations = if (channel == null && filter == HubFilter() && session.type == null &&
+                            onOpenSearchDestination != null
+                        ) {
+                            val memberships = profiles?.custom.orEmpty().takeIf { profiles?.loaded != false }
+                            remember(query, accounts, profileId, memberships) {
+                                hubSearchDestinations(query, accounts, profileId, memberships)
+                            }
+                        } else emptyList()
                         UnifiedSearchResults(api, query, profileId = profileId, type = session.type,
                             rail = searchScope,
+                            destinations = destinations,
+                            onOpenDestination = { target ->
+                                if (target.hubChannel() != null) {
+                                    leaveSearchFor { onOpenSearchDestination?.invoke(target) }
+                                } else {
+                                    hideKeyboard()
+                                    onOpenSearchDestination?.invoke(target)
+                                }
+                            },
                             onOpenThread = { onOpenThread(it, searchScope?.networks.orEmpty(), searchScope?.accountIds.orEmpty()) },
                             onOpenPerson = onOpenPerson,
                             onOpenContactChat = { onOpenContactChat(it, searchScope?.networks.orEmpty(), searchScope?.accountIds.orEmpty()) },

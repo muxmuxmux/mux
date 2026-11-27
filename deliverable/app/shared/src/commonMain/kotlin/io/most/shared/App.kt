@@ -216,6 +216,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onNewConversation = { push(Screen.NewConversation) },
                     onEditGroup = { push(Screen.EditGroup(it)) },
                     onSettings = { push(Screen.Settings) },
+                    onOpenSearchDestination = settingsNav::go,
                     onQa = qaChecklist?.let { { push(Screen.Qa) } },
                     pendingQa = qaChecklist?.pending?.size ?: 0,
                     onSuggestions = { push(Screen.Suggestions) },
