@@ -2484,6 +2484,11 @@ already written. Changing folders starts a new schedule and leaves the previous 
 A folder must grant persistent read and write access and support creating and reopening documents.
 Drive works only when its Android document provider supplies these capabilities. Verification
 checks the provider's reopened bytes. It cannot establish when a provider finishes remote sync.
+Before opening a write descriptor, the app compares the returned document ID with its tracked
+files and the folder's complete prior listing. An unknown or reused target pauses the schedule.
+A record is considered missing only when both the folder listing and an exact document query
+agree. Turning the schedule off stops its use of the folder. Android grants belong to the app
+and may also be in use by another feature.
 After a new document verifies and is recorded locally, pruning considers only older records from
 the same schedule. It checks each document's identity and bytes before deleting it and always
 keeps the latest verified backup. If access or verification fails, Storage reports the outcome
