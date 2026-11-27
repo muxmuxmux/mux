@@ -23,13 +23,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -271,18 +271,31 @@ internal fun personMultiRouteLabel(route: PersonMultiSendRoute): DeliveryLabel =
     else -> DeliveryLabel.Waiting
 }
 
+private val personMultiAcknowledged = listOf(DeliveryLabel.Seen, DeliveryLabel.Delivered, DeliveryLabel.Sent)
+
 internal fun personMultiSendSummary(routes: List<PersonMultiSendRoute>): String {
     val labels = routes.map(::personMultiRouteLabel)
-    val sent = labels.count { it in listOf(DeliveryLabel.Sent, DeliveryLabel.Delivered, DeliveryLabel.Seen) }
+    val highest = personMultiAcknowledged.firstOrNull { it in labels }
     val failed = labels.count { it == DeliveryLabel.Failed }
     val pending = labels.any { it == DeliveryLabel.Sending || it == DeliveryLabel.Waiting || it == DeliveryLabel.Retrying }
     val unconfirmed = labels.count { it == DeliveryLabel.Unconfirmed }
     return buildString {
-        if (pending) append("Sending · ")
-        append("$sent of ${routes.size} sent")
+        if (highest == null && pending) append("Sending · ")
+        val count = if (highest == null) 0 else labels.count { it == highest }
+        val status = highest?.text?.lowercase() ?: "sent"
+        append("$count of ${routes.size} $status")
         if (failed > 0) append(" · $failed failed")
         if (unconfirmed > 0) append(" · $unconfirmed unconfirmed")
     }
+}
+
+internal fun personMultiDeliveryRows(routes: List<PersonMultiSendRoute>): List<Pair<DeliveryLabel, List<PersonMultiSendRoute>>> {
+    val groups = routes.groupBy(::personMultiRouteLabel)
+    val statuses = personMultiAcknowledged + listOf(
+        DeliveryLabel.Failed, DeliveryLabel.Unconfirmed, DeliveryLabel.Retrying,
+        DeliveryLabel.Sending, DeliveryLabel.Waiting, DeliveryLabel.Stopped,
+    )
+    return statuses.flatMap { status -> groups[status].orEmpty().chunked(3).map { status to it } }
 }
 
 internal data class PersonMultiMenu(
@@ -458,6 +471,7 @@ internal fun PersonMultiSendBubble(
 ) {
     var expanded by rememberSaveable(dispatch.id) { mutableStateOf(false) }
     var menu by remember(dispatch.id) { mutableStateOf(false) }
+    var openRouteId by remember(dispatch.id, expanded) { mutableStateOf<Long?>(null) }
     val clipboard = LocalClipboardManager.current
     RevealRow(reveal, dispatch.ts, null, null) {
         BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
@@ -494,7 +508,7 @@ internal fun PersonMultiSendBubble(
                     Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
                 ) {
-                    for (route in dispatch.routes) {
+                    if (!expanded) for (route in dispatch.routes) {
                         Box(Modifier.align(Alignment.CenterVertically)) { NetworkIcon(route.network, 12) }
                     }
                     Text(
@@ -510,33 +524,78 @@ internal fun PersonMultiSendBubble(
                     )
                 }
                 if (expanded) {
-                    Column(Modifier.widthIn(max = 300.dp.coerceAtMost(bubbleMax)).padding(horizontal = 6.dp)) {
-                        for (route in dispatch.routes) {
-                            HorizontalDivider()
-                            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(networkLabel(route.network), fontWeight = FontWeight.Medium)
-                                    val chat = listOf(route.label, route.accountLabel).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-                                    if (chat.isNotBlank()) Text(chat, style = MaterialTheme.typography.bodySmall)
-                                    val status = personMultiRouteLabel(route)
-                                    Text(status.text, style = MaterialTheme.typography.labelSmall, color = status.tone.color())
-                                    route.error.takeIf { it.isNotBlank() }?.let {
-                                        Text(it, style = MaterialTheme.typography.bodySmall, color = status.tone.color())
-                                    }
-                                    FlowRow {
-                                        if (route.conversationId > 0) TextButton(onClick = { onOpenSource(route.conversationId, route.label) }) {
-                                            Text("Open chat")
-                                        }
-                                        if (route.canRetry) {
-                                            TextButton(onClick = { onRetry(route) }) { Text("Retry") }
-                                            TextButton(onClick = { onDiscard(route) }) { Text("Discard") }
-                                        }
-                                    }
+                    Column(
+                        Modifier.widthIn(max = 300.dp.coerceAtMost(bubbleMax)).padding(horizontal = 4.dp),
+                        horizontalAlignment = Alignment.End,
+                    ) {
+                        for ((status, routes) in personMultiDeliveryRows(dispatch.routes)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                                maxItemsInEachRow = 4,
+                            ) {
+                                for (route in routes) {
+                                    PersonMultiDeliveryRouteIcon(
+                                        route, status, openRouteId == route.id, Modifier.align(Alignment.CenterVertically),
+                                        onShow = { openRouteId = route.id },
+                                        onDismiss = { openRouteId = null },
+                                        onOpenSource = { onOpenSource(route.conversationId, route.label) },
+                                        onRetry = { onRetry(route) },
+                                        onDiscard = { onDiscard(route) },
+                                    )
                                 }
+                                Text(
+                                    status.text,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = status.tone.color(),
+                                    fontWeight = status.tone.weight,
+                                    modifier = Modifier.align(Alignment.CenterVertically).padding(start = 4.dp),
+                                )
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonMultiDeliveryRouteIcon(
+    route: PersonMultiSendRoute,
+    status: DeliveryLabel,
+    expanded: Boolean,
+    modifier: Modifier,
+    onShow: () -> Unit,
+    onDismiss: () -> Unit,
+    onOpenSource: () -> Unit,
+    onRetry: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    val network = networkLabel(route.network)
+    val source = listOf(route.label, route.accountLabel).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    Box(modifier) {
+        Box(
+            Modifier.size(36.dp)
+                .clickable(role = Role.Button, onClickLabel = "Delivery details", onClick = onShow)
+                .semantics { contentDescription = listOf(network, source, status.text).filter { it.isNotEmpty() }.joinToString(", ") },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.clearAndSetSemantics {}) { NetworkIcon(route.network, 12) }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, modifier = Modifier.widthIn(max = 280.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(network, style = MaterialTheme.typography.titleSmall)
+                if (source.isNotEmpty()) Text(source, style = MaterialTheme.typography.bodySmall)
+                Text(status.text, style = MaterialTheme.typography.labelSmall, color = status.tone.color())
+                if (route.error.isNotBlank()) Text(route.error, style = MaterialTheme.typography.bodySmall, color = status.tone.color())
+            }
+            if (route.conversationId > 0) DropdownMenuItem(
+                text = { Text("Open chat") },
+                onClick = { onDismiss(); onOpenSource() },
+            )
+            if (route.canRetry) {
+                DropdownMenuItem(text = { Text("Retry") }, onClick = { onDismiss(); onRetry() })
+                DropdownMenuItem(text = { Text("Discard") }, onClick = { onDismiss(); onDiscard() })
             }
         }
     }
