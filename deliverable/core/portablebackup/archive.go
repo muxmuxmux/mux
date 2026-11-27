@@ -1,0 +1,327 @@
+// Package portablebackup handles the private staging and encrypted document
+// format for a portable snapshot. Live-store replacement belongs to the host.
+package portablebackup
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"strings"
+
+	"filippo.io/age"
+)
+
+const (
+	formatVersion    = 1
+	manifestName     = "manifest.json"
+	maxManifestBytes = 32 << 20
+	maxEntries       = 200_000
+	workFactor       = 15 // The code has 256 bits of randomness. Bound phone memory and untrusted input.
+)
+
+var errInvalid = errors.New("invalid portable backup")
+var errCode = errors.New("invalid backup recovery code")
+var errSpace = errors.New("insufficient space for a portable backup")
+
+type entry struct {
+	Name   string `json:"name"`
+	Bytes  int64  `json:"bytes"`
+	SHA256 string `json:"sha256"`
+}
+
+type manifest struct {
+	Version int     `json:"version"`
+	Schema  int     `json:"schema"`
+	Bytes   int64   `json:"bytes"`
+	Files   []entry `json:"files"`
+}
+
+func recoveryCode() (string, error) {
+	var secret [32]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(secret[:]), nil
+}
+
+func canonicalCode(code string) (string, error) {
+	code = strings.TrimSpace(code)
+	key, err := base64.RawURLEncoding.Strict().DecodeString(code)
+	if err != nil || len(key) != 32 || base64.RawURLEncoding.EncodeToString(key) != code {
+		return "", errCode
+	}
+	return code, nil
+}
+
+func allowed(name string) bool {
+	switch name {
+	case "most.db", "graph.db", "settings.json":
+		return true
+	}
+	bucket, digest, ok := strings.Cut(strings.TrimPrefix(name, "blobs/"), "/")
+	return strings.HasPrefix(name, "blobs/") && ok && isDigest(digest) && bucket == digest[:2]
+}
+
+func isDigest(text string) bool {
+	raw, err := hex.DecodeString(text)
+	return err == nil && len(raw) == sha256.Size && hex.EncodeToString(raw) == text
+}
+
+func validateManifest(m manifest, space int64) error {
+	if m.Version != formatVersion || m.Schema < 1 || len(m.Files) == 0 || len(m.Files) > maxEntries || m.Bytes < 0 {
+		return errInvalid
+	}
+	if m.Bytes > space {
+		return errSpace
+	}
+	var sum int64
+	var database bool
+	previous := ""
+	for _, file := range m.Files {
+		if !allowed(file.Name) || file.Name <= previous || !isDigest(file.SHA256) ||
+			file.Bytes < 0 || file.Bytes > m.Bytes-sum {
+			return errInvalid
+		}
+		if strings.HasPrefix(file.Name, "blobs/") && path.Base(file.Name) != file.SHA256 {
+			return errInvalid
+		}
+		previous = file.Name
+		sum += file.Bytes
+		database = database || file.Name == "most.db"
+	}
+	if sum != m.Bytes || !database {
+		return errInvalid
+	}
+	return nil
+}
+
+type cancelReader struct {
+	ctx context.Context
+	src io.Reader
+}
+
+func (r cancelReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.src.Read(p)
+}
+
+// writeArchive takes only a private, already prepared snapshot. The caller
+// publishes success after closing and verifying its destination document.
+func writeArchive(ctx context.Context, dst io.Writer, root *os.Root, m manifest, code string) error {
+	code, err := canonicalCode(code)
+	if err != nil {
+		return err
+	}
+	if err := validateManifest(m, m.Bytes); err != nil {
+		return err
+	}
+	metadata, err := json.Marshal(m)
+	if err != nil || len(metadata) > maxManifestBytes {
+		return errInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	recipient, err := age.NewScryptRecipient(code)
+	if err != nil {
+		return errCode
+	}
+	recipient.SetWorkFactor(workFactor)
+	encrypted, err := age.Encrypt(dst, recipient)
+	if err != nil {
+		return err
+	}
+	tw := tar.NewWriter(encrypted)
+	header := func(name string, size int64) error {
+		return tw.WriteHeader(&tar.Header{Name: name, Size: size, Mode: 0o600, Format: tar.FormatUSTAR, Typeflag: tar.TypeReg})
+	}
+	if err = header(manifestName, int64(len(metadata))); err != nil {
+		return err
+	}
+	if _, err = tw.Write(metadata); err != nil {
+		return err
+	}
+	for _, file := range m.Files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err = header(file.Name, file.Bytes); err != nil {
+			return err
+		}
+		if err = writeEntry(ctx, tw, root, file); err != nil {
+			return err
+		}
+	}
+	if err = tw.Close(); err != nil {
+		return err
+	}
+	return encrypted.Close()
+}
+
+func writeEntry(ctx context.Context, dst io.Writer, root *os.Root, entry entry) error {
+	info, err := root.Lstat(entry.Name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != entry.Bytes {
+		return errInvalid
+	}
+	file, err := root.Open(entry.Name)
+	if err != nil {
+		return errInvalid
+	}
+	defer file.Close()
+	return copyEntry(ctx, dst, file, entry, true)
+}
+
+func copyEntry(ctx context.Context, dst io.Writer, src io.Reader, entry entry, requireEOF bool) error {
+	digest := sha256.New()
+	input := cancelReader{ctx, src}
+	if _, err := io.CopyN(io.MultiWriter(dst, digest), input, entry.Bytes); err != nil {
+		return err
+	}
+	if requireEOF {
+		if err := endOfStream(input); err != nil {
+			return err
+		}
+	}
+	if hex.EncodeToString(digest.Sum(nil)) != entry.SHA256 {
+		return errInvalid
+	}
+	return nil
+}
+
+func endOfStream(r io.Reader) error {
+	var extra [1]byte
+	n, err := io.ReadFull(r, extra[:])
+	if n == 0 && errors.Is(err, io.EOF) {
+		return nil
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	return errInvalid
+}
+
+// stageArchive extracts into a newly created private sibling of the live store.
+// The returned name is usable for further validation only, never for live swap
+// until the portable database policy and lifecycle checks have also passed.
+func stageArchive(ctx context.Context, src io.Reader, parent, code string, space int64) (stage string, m manifest, err error) {
+	code, err = canonicalCode(code)
+	if err != nil {
+		return "", m, err
+	}
+	if err := ctx.Err(); err != nil {
+		return "", m, err
+	}
+	identity, err := age.NewScryptIdentity(code)
+	if err != nil {
+		return "", m, errCode
+	}
+	identity.SetMaxWorkFactor(workFactor)
+	plain, err := age.Decrypt(cancelReader{ctx, src}, identity)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", m, ctx.Err()
+		}
+		return "", m, errInvalid
+	}
+	reader := tar.NewReader(plain)
+	m, err = readManifest(reader, space)
+	if err != nil {
+		return "", m, err
+	}
+	dir, err := os.MkdirTemp(parent, ".most-restore-")
+	if err != nil {
+		return "", m, err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(dir)
+		}
+	}()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", m, err
+	}
+	defer root.Close()
+	for _, file := range m.Files {
+		if err := ctx.Err(); err != nil {
+			return "", m, err
+		}
+		h, err := reader.Next()
+		if err != nil || !regularHeader(h, file.Name) || h.Size != file.Bytes {
+			return "", m, errInvalid
+		}
+		if err = stageEntry(ctx, root, reader, file); err != nil {
+			return "", m, err
+		}
+	}
+	if _, err = reader.Next(); !errors.Is(err, io.EOF) {
+		return "", m, errInvalid
+	}
+	// Reading to the encrypted stream's EOF authenticates its final chunk,
+	// even if the tar reader reached its own end marker earlier.
+	if err = endOfStream(cancelReader{ctx, plain}); err != nil {
+		return "", m, err
+	}
+	return dir, m, nil
+}
+
+func regularHeader(h *tar.Header, name string) bool {
+	return h != nil && h.Format == tar.FormatUSTAR && h.Typeflag == tar.TypeReg && h.Name == name
+}
+
+func readManifest(reader *tar.Reader, space int64) (m manifest, err error) {
+	h, err := reader.Next()
+	if err != nil || !regularHeader(h, manifestName) || h.Size <= 0 || h.Size > maxManifestBytes {
+		return m, errInvalid
+	}
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		return m, errInvalid
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&m); err != nil {
+		return m, errInvalid
+	}
+	// Only the canonical encoding emitted by most is valid. This also rejects
+	// duplicate JSON keys and trailing data.
+	canonical, err := json.Marshal(m)
+	if err != nil || !bytes.Equal(canonical, data) {
+		return m, errInvalid
+	}
+	return m, validateManifest(m, space)
+}
+
+func stageEntry(ctx context.Context, root *os.Root, reader io.Reader, entry entry) error {
+	if parent := path.Dir(entry.Name); parent != "." {
+		for _, dir := range []string{"blobs", parent} {
+			if err := root.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+				return err
+			}
+		}
+	}
+	file, err := root.OpenFile(entry.Name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if err = copyEntry(ctx, file, reader, entry, false); err != nil {
+		return err
+	}
+	if err = file.Sync(); err != nil {
+		return err
+	}
+	return file.Close()
+}
