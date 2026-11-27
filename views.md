@@ -607,7 +607,8 @@ scrolling page.
   network or account, also everyone with an identity on it); live network results ask only that
   network's or account's accounts, and none for a channel that is not a network or account.
 - While a custom profile or Global is active, message search covers only that profile's
-  conversations, person results only persons with a conversation in it, and live network results
+  conversations, person results cover persons with a conversation in it and eligible Google Photos
+  people without a conversation, and live network results
   only the profile's accounts (see [Search](#search)). Search always covers the active profile,
   as the hub does; there is no choice of scope in search. To search everything, the user switches
   to **All**.
@@ -2245,6 +2246,11 @@ before a weak message match.
   in ("Bratislava", "Slovakia"), their employer ("Initech"), the title of a group chat they are in,
   and the name of a circle they belong to. This answers "Who do I know at…" questions in the main
   search.
+- Imported Google Photos names are searchable as local people, including people with no chat or
+  contact card. Search uses the identities already linked to the person and labels a match from
+  Photos. People without a chat are eligible when the Photos account is in the active scope.
+  A Photos-only result opens the person's profile and its gallery. An existing merged conversation
+  follows the same opening rules as other person results.
 - Each person result says **why it matched** under the name: "Lives in Bratislava", "Works at
   Initech", "In the group 'Climbing'", "In the circle 'Climbing'", a handle or email address that
   matched, or, for a name match, how the person is known ("In your LinkedIn connections"). It

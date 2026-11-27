@@ -749,6 +749,8 @@ them and crop avatars from them.
   `directory` tier like other directory people, but Graph treats it as known: it takes part in
   links and has Graph sections. Its badge is the Google Photos network's. Merging later works as
   usual.
+- Their indexed display names are available in [hub search](views.md#hub-search) even before
+  there is a conversation. Searching does not link identities or ask Google for people.
 - **Its picture.** A Google Photos person with no picture at all gets one from the photos of them
   on this phone, so a person with any such photo never stays a letter. On-device face detection
   (no recognition, no embedding) looks at the photos, and the first rule that applies picks one:
