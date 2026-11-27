@@ -655,7 +655,7 @@ class ForceGraphController {
 
     /**
      * Whether the camera keeps the whole picture in view while it settles; the user's own pan or
-     * zoom turns it off, Fit all turns it back on.
+     * zoom turns it off.
      */
     var follow = true
 
@@ -687,6 +687,15 @@ class ForceGraphController {
         easeToFit(1f)
     }
 
+    val canZoomIn: Boolean get() = scale < 4f
+    val canZoomOut: Boolean get() = scale > 0.05f
+
+    fun zoom(inward: Boolean) {
+        val centre = Offset(viewSize.width / 2f, viewSize.height / 2f)
+        val visibleCentre = centre - Offset(insetEnd / 2f, insetBottom / 2f)
+        backgroundGesture(Offset.Zero, if (inward) 1.35f else 1f / 1.35f, visibleCentre, centre, 0f)
+    }
+
     /** Moves the camera [t] of the way to showing everyone. */
     internal fun easeToFit(t: Float) {
         val s = sim ?: return
@@ -711,6 +720,53 @@ class ForceGraphController {
         follow = false
         scale = max(scale, zoom)
         pan = Offset(-s.x[i] * scale, -s.y[i] * scale)
+    }
+}
+
+internal data class ForceLayoutKey(
+    val profile: String, val nodes: List<ForceNode>, val links: List<ForceLink>, val pinnedId: Long?,
+    val params: ForceParams, val spacing: Float,
+)
+
+internal class SettledForcePositions(sim: ForceSim) {
+    private val byId = sim.nodes.mapIndexed { i, node -> node.id to Offset(sim.x[i], sim.y[i]) }.toMap()
+
+    fun restore(sim: ForceSim) {
+        for ((i, node) in sim.nodes.withIndex()) {
+            val point = byId.getValue(node.id)
+            sim.x[i] = point.x; sim.px[i] = point.x
+            sim.y[i] = point.y; sim.py[i] = point.y
+        }
+        sim.alpha = 0f
+    }
+}
+
+internal object GraphLayouts {
+    private var owner: Api? = null
+    private val layouts = LinkedHashMap<ForceLayoutKey, SettledForcePositions>()
+
+    private fun forOwner(api: Api) {
+        if (owner !== api) {
+            layouts.clear()
+            owner = api
+        }
+    }
+
+    fun find(api: Api, key: ForceLayoutKey): SettledForcePositions? {
+        forOwner(api)
+        return layouts.remove(key)?.also { layouts[key] = it }
+    }
+
+    fun save(api: Api, key: ForceLayoutKey, sim: ForceSim) {
+        if (sim.n == 0 || sim.active || sim.x.any { !it.isFinite() } || sim.y.any { !it.isFinite() }) return
+        forOwner(api)
+        layouts.remove(key)
+        layouts[key] = SettledForcePositions(sim)
+        if (layouts.size > 4) layouts.remove(layouts.keys.first())
+    }
+
+    fun clear(api: Api) {
+        if (owner === api) layouts.clear()
     }
 }
 
@@ -867,17 +923,28 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     hideNames: Boolean = false, matchIds: Set<Long>? = null, overrides: ForceOverrides = ForceOverrides(), pannable: Boolean = true,
     circleNames: Map<Long, String> = emptyMap(), auto: ForceParams = ForceParams.auto(nodes.size),
     highlightCircle: Set<Long> = emptySet(), onCircleTap: ((Long) -> Unit)? = null,
-    onBackground: () -> Unit = {}, onReady: () -> Unit = {}, onTap: (ForceNode) -> Unit) {
+    onBackground: () -> Unit = {}, onReady: () -> Unit = {}, layoutProfile: String? = null, onTap: (ForceNode) -> Unit) {
     // The Advanced sliders apply their changes on top of the view's automatic sizes and forces.
     val onCurrentReady by androidx.compose.runtime.rememberUpdatedState(onReady)
     val active = LocalScreenActive.current
     val currentActive by rememberUpdatedState(active)
     val params = remember(auto, overrides) { overrides.applyTo(auto) }
     // A new set of people (a filter change) continues from the last picture.
-    val last = remember { arrayOfNulls<ForceSim>(1) }
+    val last = remember(api, layoutProfile) { arrayOfNulls<ForceSim>(1) }
     val layoutNodes = remember(nodes) { forceLayoutNodes(nodes) }
-    val sim = remember(layoutNodes, links, pinnedId) {
-        ForceSim(layoutNodes, links, pinnedId, from = last[0], params = params).also { last[0] = it }
+    val topology = remember(layoutNodes) { layoutNodes.map { it.copy(name = "") }.sortedBy { it.id } }
+    val topologyLinks = remember(links) {
+        links.map { if (it.a <= it.b) it else it.copy(a = it.b, b = it.a) }
+            .sortedWith(compareBy(ForceLink::a, ForceLink::b, ForceLink::weight))
+    }
+    fun layoutKey(params: ForceParams, spacing: Float) = layoutProfile?.let {
+        ForceLayoutKey(it, topology, topologyLinks, pinnedId, params, spacing)
+    }
+    val sim = remember(api, layoutProfile, layoutNodes, links, pinnedId) {
+        ForceSim(layoutNodes, links, pinnedId, from = last[0], params = params).also { next ->
+            if (last[0] == null) layoutKey(params, spacing)?.let { GraphLayouts.find(api, it)?.restore(next) }
+            last[0] = next
+        }
     }
     val currentNodes by rememberUpdatedState(nodes)
     val onCurrentTap by rememberUpdatedState(onTap)
@@ -949,11 +1016,13 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
         if (sim.warm) controller.follow = true else controller.fitAll()
         onCurrentReady()
         frame++
+        var saved = false
         while (true) {
             waitUntilActive()
             withFrameNanos { }
             if (!currentActive) continue
             if (sim.active) {
+                saved = false
                 // The first untangle runs slowly, a step every FramesPerTick frames, drawn in
                 // between; a grab or a later settle runs a step a frame.
                 if (slow && sim.held >= 0) slow = false
@@ -965,9 +1034,15 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
                 }
                 if (controller.follow && sim.held < 0) controller.easeToFit(0.08f)
                 frame++
-            } else if (phase < 1f) {
-                // Finish drawing the last step, then stop drawing.
-                phase = 1f; slow = false; frame++
+            } else {
+                if (!saved) {
+                    layoutKey(sim.params, sim.spacing)?.let { GraphLayouts.save(api, it, sim) }
+                    saved = true
+                }
+                if (phase < 1f) {
+                    // Finish drawing the last step, then stop drawing.
+                    phase = 1f; slow = false; frame++
+                }
             }
         }
     }

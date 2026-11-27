@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -220,7 +221,7 @@ val NetworkGlyph: ImageVector = ImageVector.Builder("graph_network", 24.dp, 24.d
     }
 }.build()
 
-/** The Graph page: everyone linked, live; search, filters, share and fit all; tap a person to highlight them. */
+/** The Graph page: everyone linked, live; search, filters, share and zoom. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit,
@@ -257,7 +258,10 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     suspend fun reload() {
         try {
             val fresh = api.graphNetwork(profileId = networkScope)
-            if (fresh.state == "on") GraphNetworkPrefetch.put(api, networkScope, fresh) else GraphNetworkPrefetch.clear()
+            if (fresh.state == "on") GraphNetworkPrefetch.put(api, networkScope, fresh) else {
+                GraphNetworkPrefetch.clear()
+                GraphLayouts.clear(api)
+            }
             net = fresh
             failed = false
         } catch (e: Exception) {
@@ -319,6 +323,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
             when {
                 n == null -> Text(if (failed) "Couldn't load the graph." else "Loading…", modifier = Modifier.padding(16.dp))
                 n.state != "on" -> Text("Graph is off.", modifier = Modifier.padding(16.dp))
+                !overridesLoaded -> Text("Loading…", modifier = Modifier.padding(16.dp))
                 else -> {
                     // Who is drawn depends on every filter but spacing, which only spreads the picture
                     // (so moving Spacing keeps the same people and simulation).
@@ -349,7 +354,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                         ForceGraphView(api, nodes, links, Modifier.fillMaxSize(), highlightId = picked?.id, controller = controller,
                             spacing = filters.spacing, hideNames = shareState.namesHidden, matchIds = matches, overrides = overrides,
-                            circleNames = circleNames, auto = auto, highlightCircle = circleMembers,
+                            circleNames = circleNames, auto = auto, highlightCircle = circleMembers, layoutProfile = networkScope,
                             onCircleTap = if (shareState.framing) null else { id ->
                                 pickedId = null
                                 pickedCircleId = id
@@ -417,7 +422,8 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                                 tint = if (filters.narrowing) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current)
                         }
                         MapControlButton("Share", enabled = true, onClick = { searchOpen = false; searchText = ""; shareState.start() }) { Icon(MenuGlyphs.Share, null, Modifier.size(22.dp)) }
-                        MapControlButton("Fit all", enabled = true, onClick = { controller.fitAll() }) { Icon(FitGlyph, null, Modifier.size(22.dp)) }
+                        MapControlButton("Zoom in", enabled = controller.canZoomIn, onClick = { controller.zoom(true) }) { Text("+", fontSize = 22.sp) }
+                        MapControlButton("Zoom out", enabled = controller.canZoomOut, onClick = { controller.zoom(false) }) { Text("−", fontSize = 22.sp) }
                     }
                     if (!shareState.framing && (showWarning || picked != null || circleSelected)) Column(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -737,7 +743,7 @@ val FilterGlyph: ImageVector = ImageVector.Builder("graph_filter", 24.dp, 24.dp,
     }
 }.build()
 
-/** Fit all: four corners. */
+/** Fit to the selected person on the Map. */
 val FitGlyph: ImageVector = ImageVector.Builder("graph_fit", 24.dp, 24.dp, 24f, 24f).apply {
     path(stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round,
         strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round) {

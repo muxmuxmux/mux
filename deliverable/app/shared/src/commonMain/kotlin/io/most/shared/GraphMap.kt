@@ -67,6 +67,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -296,20 +297,21 @@ internal fun WorldPeopleMap(api: Api, data: GraphMapData, camera: GeoCamera, onC
         }
         val thumb = with(density) { (photoThumbDp(camera.zoom) * if (focusedPhotos) 1.2f else 1f).dp.toPx() }
         val orderedPhotos = remember(photos) { photos.sortedBy { it.key } }
-        val photoMarkers = remember(orderedPhotos, people, camera, w, h, density, focusedPhotos, placePins) {
+        val photoMarkers = remember(orderedPhotos, people, camera, w, h, density, focusedPhotos, placePins, interactive) {
             if (orderedPhotos.isEmpty()) return@remember emptyList()
             val items = orderedPhotos.map { p ->
                 val (x, y) = proj.point(p.lat, p.lon)
                 MapPhotoItem(Offset(x.toFloat(), y.toFloat()), p)
             }
             val groups = groupMapPhotos(items, w, h, density.density, proj.left, proj.top)
-            val pins = positionedPlacePins(placePins, proj, density.density)
-            val slots = photoSlots(groups, people, face, thumb, pins.map { it.second }, PlacePinTargetDp * density.density / 2)
+            val pins = positionedPlacePins(placePins, proj, density.density, compact = !interactive)
+            val slots = photoSlots(groups, people, face, thumb, pins.map { it.second }, PlacePinTargetDp * density.density / 2,
+                frame = if (interactive) null else Size(w, h))
             groups.mapIndexed { i, group -> MapPhotoVisual(group, thumb, density.density, slots[i]) }
         }
         val motion = remember(exactHomes, density.density) { MapMarkerMotion(density.density) }
-        val bodies = remember(people, photoMarkers, exactHomes, face, density.density) {
-            if (people.size + photoMarkers.size > MaxAnimatedMarkers || !exactHomes) emptyList() else {
+        val bodies = remember(people, photoMarkers, exactHomes, face, density.density, interactive) {
+            if (!interactive || people.size + photoMarkers.size > MaxAnimatedMarkers || !exactHomes) emptyList() else {
                 val tails = 7f * density.density
                 people.map { p ->
                     val anchor = if (p.exact) p.anchor - Offset(0f, face / 2f + tails) else p.anchor
@@ -509,6 +511,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     var savedCamera by rememberSaveable(stateSaver = GeoCameraSaver) { mutableStateOf<GeoCamera?>(null) }
     // Keep a device-centred view out of the saved navigation state.
     var locationCamera by remember { mutableStateOf<GeoCamera?>(null) }
+    var deviceFix by remember { mutableStateOf<MapPoint?>(null) }
     val camera by remember { derivedStateOf { locationCamera ?: savedCamera } }
     fun setCamera(next: GeoCamera) {
         if (locationCamera == null) savedCamera = next else locationCamera = next
@@ -707,11 +710,12 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
     }
     fun selectPerson(id: Long, initial: MapPersonCard? = null) {
         if (pickFor != 0L || id <= 0) return
+        takeCameraControl()
+        moving?.cancel()
+        heading = null
+        if (camera == null) setCamera(visibleCamera)
         dismissDetail()
-        if (selectedPerson != id) {
-            selectedPerson = id
-            pendingFit = id
-        }
+        selectedPerson = id
         personCard = initial
         if (searchOpen) closeSearch()
     }
@@ -780,17 +784,22 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             moveTo(target)
         }
     }
-    LaunchedEffect(focused, mapSize, cardHeight, pendingFit, searchOpen) {
-        val focus = focused ?: return@LaunchedEffect
-        if (pendingFit != focus.personId) return@LaunchedEffect
-        if (focus.points.isEmpty()) {
-            pendingFit = null
+    val exactFitAllowed = data?.geocode?.enabled == true
+    val fitFallback = personCard?.takeIf { it.live }?.target
+        ?: data?.people?.get(selectedPerson.toString())?.let { homeMarkerCard(it, exactFitAllowed).target }
+        ?: personCard?.target?.takeIf { it.approximate || exactFitAllowed }
+    LaunchedEffect(focused, fitFallback, mapSize, cardHeight, pendingFit, searchOpen) {
+        if (pendingFit != selectedPerson) return@LaunchedEffect
+        val points = focused?.points.orEmpty().ifEmpty { fitFallback?.mapPoint()?.let { listOf(it) }.orEmpty() }
+        if (points.isEmpty()) {
+            if (focused != null) pendingFit = null
             return@LaunchedEffect
         }
         if (cardHeight <= 0 || searchOpen) return@LaunchedEffect
-        val target = fitPersonMap(focus.points, mapSize.width.toDouble(), mapSize.height.toDouble(), tilePx, fitPadding,
-            bottomInset = cardHeight.toDouble(), singleZoom = if (focus.places.any { !it.approximate }) 15.0 else 11.0,
-            photoBounds = focus.photoBounds)
+        val exact = focused?.places?.any { !it.approximate } ?: (fitFallback?.approximate == false)
+        val target = fitPersonMap(points, mapSize.width.toDouble(), mapSize.height.toDouble(), tilePx, fitPadding,
+            bottomInset = cardHeight.toDouble(), singleZoom = if (exact) 15.0 else 11.0,
+            photoBounds = focused?.photoBounds)
         if (target != null) {
             if (camera == null) setCamera(target.capped()) else moveTo(target)
         }
@@ -904,6 +913,7 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                 if (isActive && !shareState.framing) {
                     val zoom = heading?.zoom ?: visibleCamera.zoom
                     locationCamera = visibleCamera
+                    deviceFix = MapPoint(lat, lng)
                     moveTo(currentLocationCamera(lat, lng, zoom))
                 }
             }
@@ -976,6 +986,9 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                             onVisiblePinDrawn = if (contactFramePassed) null else {
                                 { initialPhotos.reportContactPass(visibleContact = true, peoplePending = false) }
                             })
+                    }
+                    if (!shareState.framing) deviceFix?.let { fix ->
+                        CurrentLocationDot(fix, cam, Modifier.matchParentSize())
                     }
                     val loading = opening || refreshing || focusLoading
                     if (peopleError && !loading) Text("Couldn't load all people", color = MaterialTheme.colorScheme.error,
@@ -1061,6 +1074,9 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
                                         onProfile = { if (profile != null) onOpenProfile(profile.personId) },
                                         onPhotos = { if (profile != null) onOpenPhotos(profile.personId, profile.name) },
                                         onSelectPlace = { selectDetail(MapCardSelection.Place(it.id)) },
+                                        onFit = if (focused?.points?.isNotEmpty() == true || fitFallback?.mapPoint() != null) {
+                                            { pendingFit = selectedPerson }
+                                        } else null,
                                         onClose = if (selectedPerson > 0) ::clearPerson else ::dismissDetail,
                                         onExternal = { mapsNote = maps.show(it) },
                                         modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth()
@@ -1131,6 +1147,19 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
             text = { Text(ExactAddressesText) },
             confirmButton = { TextButton(onClick = { answer(true) }) { Text(ExactAddressesYes) } },
             dismissButton = { TextButton(onClick = { answer(false) }) { Text(ExactAddressesNo) } })
+    }
+}
+
+@Composable
+private fun CurrentLocationDot(fix: MapPoint, camera: GeoCamera, modifier: Modifier = Modifier) {
+    val outline = MaterialTheme.colorScheme.surface
+    val fill = MaterialTheme.colorScheme.primary
+    Canvas(modifier.clipToBounds().clearAndSetSemantics { contentDescription = "Your current location" }) {
+        val projection = MapProjection(camera, 256.dp.toPx().toDouble(), size.width.toDouble(), size.height.toDouble())
+        val (x, y) = projection.point(fix.lat, fix.lon)
+        val centre = Offset(x.toFloat(), y.toFloat())
+        drawCircle(outline, 9.dp.toPx(), centre)
+        drawCircle(fill, 6.5.dp.toPx(), centre)
     }
 }
 

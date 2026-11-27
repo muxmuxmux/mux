@@ -140,8 +140,11 @@ data class GraphFact(
 )
 
 suspend fun Api.graphStatus(): GraphStatus = client.request("graph.status")
-suspend fun Api.graphSetState(state: String): GraphStatus =
-    client.request("graph.set_state", buildJsonObject { put("state", state) })
+suspend fun Api.graphSetState(state: String): GraphStatus {
+    val status = client.request<GraphStatus>("graph.set_state", buildJsonObject { put("state", state) })
+    if (status.state != "on") GraphLayouts.clear(this)
+    return status
+}
 suspend fun Api.graphSetSource(id: String, on: Boolean): GraphStatus =
     client.request("graph.source.set", buildJsonObject { put("id", id); put("on", on) })
 suspend fun Api.graphForget(source: String): GraphStatus =

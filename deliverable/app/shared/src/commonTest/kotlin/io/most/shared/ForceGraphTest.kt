@@ -3,10 +3,30 @@ package io.most.shared
 import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /** The live graph's simulation (graph.md "Graph page"). People and links are made up. */
 class ForceGraphTest {
+    @Test
+    fun settledPositionsReopenWithoutMotionAndLayoutChangesRequireAnotherKey() {
+        val nodes = listOf(ForceNode(1, "A"), ForceNode(2, "B"))
+        val links = listOf(ForceLink(1, 2))
+        val first = ForceSim(nodes, links)
+        first.settle(600)
+        val positions = SettledForcePositions(first)
+        val reopened = ForceSim(nodes.reversed(), links)
+        positions.restore(reopened)
+        assertFalse(reopened.active)
+        assertEquals(first.x.reversed(), reopened.x.toList())
+        assertEquals(first.y.reversed(), reopened.py.toList())
+        val key = ForceLayoutKey("profile-a", nodes, links, null, first.params, first.spacing)
+        assertNotEquals(key, key.copy(profile = "profile-b"))
+        assertNotEquals(key, key.copy(links = listOf(ForceLink(1, 2, 2f))))
+        assertNotEquals(key, key.copy(spacing = 1.5f))
+    }
+
     private fun dist(s: ForceSim, a: Long, b: Long): Float {
         val i = s.indexOf(a)
         val j = s.indexOf(b)

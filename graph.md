@@ -587,9 +587,9 @@ A world map of where people live.
     the map to the place or selects the person. The back arrow and system Back close the field;
   - **Share**: see [Sharing a picture](#sharing-a-picture).
   - **My location**: on tap, reads the device position once using the existing location permission.
-    It centres on the result at neighbourhood zoom (16) or keeps a closer zoom. If permission is
-    denied or the current position is unavailable, the map reports it and keeps its view. This
-    action leaves the saved city alone.
+    It shows a distinct marker at the result and centres at neighbourhood zoom (16) or keeps a
+    closer zoom. If permission is denied or the current position is unavailable, the map reports
+    it and keeps its view. This action leaves the saved city alone.
   - **Zoom in** (+) and **Zoom out** (−), one whole level each tap, disabled at 19 and at 1. From
     a fractional zoom (after a pinch) a tap goes to the next whole level that way, and a tap while
     the map is still gliding steps on from where the glide is heading, so quick taps add up. A
@@ -600,8 +600,11 @@ A world map of where people live.
   off the map without a notice.
 - **On the map**, from a profile's city row, opens the map centred on that city at city zoom.
   **Open Map**, below Connections, opens the Map focused on the profile's person. A selected
-  person shows their known home and alternative locations and linked map photos. The camera fits
-  those points in the space above the detail card. Other people stay visible but subdued.
+  person shows their known home and alternative locations and linked map photos. Selecting a
+  person while browsing preserves the camera. The card's **Fit person on map** button fits their
+  points above the card. Opening the Map from a profile also starts with that fit. Other people
+  stay visible but subdued. The compact profile preview frames its displayed places and photo
+  sample. Its photo stacks stay within the preview and close to their coordinates.
   Place pins keep accessible touch targets around compact symbols. The contact's photo markers
   have a visible outline. The Map omits a broad marker when a more specific location has the same
   verified administrative hierarchy. Both pins and the contact summary omit those broad places.
@@ -861,16 +864,17 @@ picture, for fun and for seeing one's circles at a glance.
   circle's colour, name and size, each a filter; nothing over the picture labels the colours.
 - **It is alive.** The picture is a force simulation: people push each other apart and links pull
   them together like springs, a stronger link shorter and stiffer, with a soft pull to the middle
-  so separate circles stay in view. Everyone **starts at a random place**, a tangle, and the page
-  shows the picture **untangling** into its circles on its own (no tug needed). The motion is
+  so separate circles stay in view. A new layout **starts at a random place**, a tangle, and the
+  page shows the picture **untangling** into its circles on its own (no tug needed). Reopening
+  the same graph during the app session uses its settled positions when the profile, people,
+  links and layout settings still match. The motion is
   liquid: speed is mostly kept from step to step and the simulation cools slowly (about 500
   steps). The first untangle is shown slowly so it can be enjoyed: one step every 2.5 frames, with
   the picture drawn smoothly between steps, so it lasts about 20 seconds at 60 frames a second; a
   settle after a drag runs a step a frame. There is no hidden warm-up, except a short one (20
   steps) for more than 1,500 people. It always cools to a
   stop and then draws nothing new, so a settled picture costs no battery. While it settles the
-  view follows it so everyone stays on screen, until the user pans or zooms (**Fit all** follows
-  again). Dragging a person pulls
+  view follows it so everyone stays on screen, until the user pans or zooms. Dragging a person pulls
   them and, through their links, their neighbours along; letting go lets the picture settle again.
   Dragging the background pans, and a pinch zooms around the fingers (on this page; the small
   graph on a profile neither pans nor zooms, see [On the profile](#on-the-profile)). With the system's
@@ -974,8 +978,7 @@ picture, for fun and for seeing one's circles at a glance.
     closes the search. Clearing the text or closing the search restores the picture;
   - **Filters**: opens or closes the filter panel (below);
   - **Share**: see [Sharing a picture](#sharing-a-picture);
-  - **Fit all**: shows the whole picture again, in the part of the page the filter panel leaves
-    free.
+  - **Zoom in** and **Zoom out** change magnification around the visible graph's centre.
 - **The filter panel** keeps the picture in view while filters change. It is not modal: there is
   no scrim, and the picture stays fully interactive (drag, pan, pinch, tap) beside it. On a phone
   it is docked at the bottom, at most 40% of the page's height; on a window at least 600 dp wide it
