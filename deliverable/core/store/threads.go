@@ -408,11 +408,13 @@ func (s *Store) GetThread(ctx context.Context, threadID string) (*Thread, error)
 // TimelineEntry is one row of the person view: an item of the person thread, or a group the person
 // is in, collapsed into one row at its latest activity (views.md).
 type TimelineEntry struct {
-	Type    string        `json:"type"` // "item" or "group"
-	TS      int64         `json:"ts"`
-	Network string        `json:"network"`
-	Item    *Item         `json:"item,omitempty"`
-	Group   *Conversation `json:"group,omitempty"`
+	Type      string           `json:"type"` // "item", "group" or "multi_send"
+	TS        int64            `json:"ts"`
+	Network   string           `json:"network"`
+	Item      *Item            `json:"item,omitempty"`
+	Group     *Conversation    `json:"group,omitempty"`
+	MultiSend *PersonMultiSend `json:"multi_send,omitempty"`
+	CursorID  int64            `json:"cursor_id,omitempty"`
 }
 
 // PersonConversations lists the person thread's conversations (the person's 1:1 channels), most

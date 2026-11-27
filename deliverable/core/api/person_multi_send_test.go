@@ -1,0 +1,201 @@
+package api
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"maunium.net/go/mautrix/bridgev2/networkid"
+
+	"most/core/localmx"
+	"most/core/store"
+)
+
+func TestPersonMultiSendScopedReviewAndTimeline(t *testing.T) {
+	c, _ := newBareCore(t)
+	ctx := c.ctx
+	person := broadcastPerson(t, c, "Alice Fixture", "alice-fixture", true)
+	chats, _, err := c.Store.PersonConversations(ctx, person)
+	if err != nil || len(chats) != 1 {
+		t.Fatalf("fixture chats: %v, %v", chats, err)
+	}
+	wa := chats[0].ID
+	room := func(network, peer string) string {
+		return localmx.RoomIDFor(network, networkid.PortalKey{ID: networkid.PortalID(peer), Receiver: "1"}).String()
+	}
+	if _, err := c.Store.DB.ExecContext(ctx, `UPDATE most_conversation SET native_id = ? WHERE id = ?`, room("whatsapp", "alice-fixture"), wa); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.UpsertAccount(ctx, &store.Account{ID: "telegram:1", Kind: "chat", Network: "telegram", LoginID: "1", RemoteName: "Fixture account"}); err != nil {
+		t.Fatal(err)
+	}
+	tg, _, err := c.Store.EnsureConversation(ctx, room("telegram", "user:42"), "telegram:1", "dm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, _, err := c.Store.EnsureIdentity(ctx, "telegram", "42", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Store.DB.ExecContext(ctx, `INSERT INTO most_person_identity (person_id, identity_id, source) VALUES (?, ?, 'auto')`, person, identity); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.AddConversationIdentity(ctx, tg, identity); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.SetConversationThreadPerson(ctx, tg, person); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Store.InsertItem(ctx, &store.Item{AccountID: "telegram:1", ConversationID: tg, Kind: "message",
+		NativeID: "$earlier-telegram", TS: time.Now().Add(-time.Hour).UnixMilli(), Summary: "Earlier hello"}, false); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := c.Store.CreateProfile(ctx, "Fixture profile", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Store.SetAccountMember(ctx, profile.ID, "whatsapp:1", true); err != nil {
+		t.Fatal(err)
+	}
+	p := personMultiSendParams{PersonID: person, ProfileID: store.EverythingProfile, Text: "Book club", ConversationIDs: []int64{wa, tg}}
+	var routed personMultiSendPreview
+	if err := json.Unmarshal(call(t, c, "person.multi_send_routes", p), &routed); err != nil || len(routed.Routes) != 2 {
+		t.Fatalf("exact routes: %+v, %v", routed, err)
+	}
+	wrong := p
+	wrong.ProfileID = profile.ID
+	if err := callErr(c, "person.multi_send_preview", wrong); err == "" {
+		t.Fatal("accepted a route outside the active profile")
+	}
+	wrong = p
+	wrong.ConversationIDs = []int64{wa, wa}
+	if err := callErr(c, "person.multi_send_preview", wrong); err == "" {
+		t.Fatal("accepted two copies on one network")
+	}
+	var preview personMultiSendPreview
+	if err := json.Unmarshal(call(t, c, "person.multi_send_preview", p), &preview); err != nil || preview.ReviewID == "" ||
+		preview.Text != p.Text || len(preview.Routes) != 2 {
+		t.Fatalf("review: %+v, %v", preview, err)
+	}
+	p.ReviewID = preview.ReviewID
+	wrong = p
+	wrong.ProfileID = profile.ID
+	if err := callErr(c, "person.multi_send_confirm", wrong); err != errPersonMultiSendUnavailable.Error() {
+		t.Fatalf("cross-profile confirmation: %q", err)
+	}
+	var count int
+	if err := c.Store.DB.QueryRowContext(ctx, `SELECT count(*) FROM most_person_multi_send`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("review or denied confirmation queued a dispatch: %d, %v", count, err)
+	}
+	if err := c.Store.RemoveConversationIdentity(ctx, tg, identity); err != nil {
+		t.Fatal(err)
+	}
+	if err := callErr(c, "person.multi_send_confirm", p); err != errPersonMultiSendUnavailable.Error() {
+		t.Fatalf("confirmed a stale reviewed peer: %q", err)
+	}
+	if err := c.Store.AddConversationIdentity(ctx, tg, identity); err != nil {
+		t.Fatal(err)
+	}
+	var first, replay store.PersonMultiSend
+	if err := json.Unmarshal(call(t, c, "person.multi_send_confirm", p), &first); err != nil || first.ID == 0 || len(first.Routes) != 2 {
+		t.Fatalf("confirmation: %+v, %v", first, err)
+	}
+	c.personMultiSendReviews.Lock()
+	c.personMultiSendReviews.reviews = nil
+	c.personMultiSendReviews.Unlock()
+	if err := json.Unmarshal(call(t, c, "person.multi_send_confirm", p), &replay); err != nil || replay.ID != first.ID {
+		t.Fatalf("durable replay: %+v, %v", replay, err)
+	}
+	if err := callErr(c, "person.multi_send_confirm", wrong); err != errPersonMultiSendUnavailable.Error() {
+		t.Fatalf("cross-profile replay: %q", err)
+	}
+	if err := callErr(c, "broadcast.get", map[string]any{"broadcast_id": first.ID}); err == "" {
+		t.Fatal("ordinary broadcast exposed a person dispatch")
+	}
+
+	var sourceIDs []int64
+	for _, route := range first.Routes {
+		ok, err := c.Store.MarkRecipientSending(ctx, route.ID)
+		if err != nil || !ok {
+			t.Fatalf("claim fixture send: %t, %v", ok, err)
+		}
+		item := &store.Item{Kind: "message", FromMe: true, NativeID: "$multi-" + route.Network, ConversationID: route.ConversationID,
+			AccountID: route.AccountID, SendStatus: "pending", Summary: p.Text, TS: first.TS + 10}
+		if _, err := c.Store.InsertItem(store.WithBlastRecipient(ctx, route.ID), item, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Store.FinishSavedRecipient(ctx, route.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		sourceIDs = append(sourceIDs, item.ID)
+	}
+	if _, err := c.Store.SetItemSendStatus(ctx, "$multi-whatsapp", "sent", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Store.SetItemSendStatus(ctx, "$multi-telegram", "uncertain", "No acknowledgement"); err != nil {
+		t.Fatal(err)
+	}
+	p.ID, p.RecipientID = first.ID, first.Routes[1].ID
+	if err := callErr(c, "person.multi_send_retry", p); err == "" {
+		t.Fatal("retried an uncertain route")
+	}
+	timeline := func(personID int64, profileID string, q store.TimelineQuery) []*store.TimelineEntry {
+		t.Helper()
+		var got []*store.TimelineEntry
+		params := struct {
+			PersonID  int64  `json:"person_id"`
+			ProfileID string `json:"profile_id"`
+			store.TimelineQuery
+		}{personID, profileID, q}
+		if err := json.Unmarshal(call(t, c, "person.timeline", params), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := timeline(person, p.ProfileID, store.TimelineQuery{Limit: 1})
+	if len(got) != 1 || got[0].MultiSend == nil || got[0].MultiSend.ID != first.ID ||
+		got[0].MultiSend.Routes[0].Status != "sent" || got[0].MultiSend.Routes[0].ItemStatus != "sent" ||
+		got[0].MultiSend.Routes[1].Status != "uncertain" ||
+		len(got[0].MultiSend.Routes[0].SourceItemIDs) != 1 || got[0].MultiSend.Routes[0].SourceItemIDs[0] != sourceIDs[0] {
+		t.Fatalf("incorrect combined bubble: %+v", got)
+	}
+	more := timeline(person, p.ProfileID, store.TimelineQuery{BeforeTS: got[0].TS, BeforeID: got[0].CursorID})
+	if len(more) != 2 || more[0].Item == nil || more[1].Item == nil {
+		t.Fatalf("exact source attempts duplicated into history: %+v", more)
+	}
+	filtered := timeline(person, p.ProfileID, store.TimelineQuery{Networks: []string{"whatsapp"}, Limit: 1})
+	if len(filtered) != 1 || filtered[0].MultiSend == nil || len(filtered[0].MultiSend.Routes) != 1 || filtered[0].MultiSend.Routes[0].Network != "whatsapp" {
+		t.Fatalf("network filter exposed other routes: %+v", filtered)
+	}
+	hidden := timeline(person, profile.ID, store.TimelineQuery{Limit: 1})
+	if len(hidden) != 1 || hidden[0].MultiSend != nil || hidden[0].Item == nil || hidden[0].Item.ConversationID != wa {
+		t.Fatalf("another profile saw a hidden aggregate: %+v", hidden)
+	}
+	items, err := c.Store.ChannelTimeline(ctx, wa, store.TimelineQuery{Limit: 1})
+	if err != nil || len(items) != 1 || items[0].ID != sourceIDs[0] {
+		t.Fatalf("source chat did not retain its copy: %+v, %v", items, err)
+	}
+	tied := &store.Item{Kind: "message", NativeID: "$same-timestamp", ConversationID: wa,
+		AccountID: "whatsapp:1", Summary: "Same time", TS: first.TS}
+	if _, err := c.Store.InsertItem(ctx, tied, false); err != nil {
+		t.Fatal(err)
+	}
+	newest := timeline(person, p.ProfileID, store.TimelineQuery{Limit: 1})
+	if len(newest) != 1 || newest[0].CursorID != tied.ID {
+		t.Fatalf("wrong newest equal-timestamp row: %+v", newest)
+	}
+	sameTime := timeline(person, p.ProfileID, store.TimelineQuery{BeforeTS: newest[0].TS, BeforeID: newest[0].CursorID, Limit: 1})
+	if len(sameTime) != 1 || sameTime[0].MultiSend == nil || sameTime[0].MultiSend.ID != first.ID {
+		t.Fatalf("paging dropped an equal-timestamp aggregate: %+v", sameTime)
+	}
+	other := broadcastPerson(t, c, "Other Fixture", "fixture-other", false)
+	if err := c.Store.SetConversationThreadPerson(ctx, tg, other); err != nil {
+		t.Fatal(err)
+	}
+	for personID, itemID := range map[int64]int64{person: sourceIDs[0], other: sourceIDs[1]} {
+		rows := timeline(personID, p.ProfileID, store.TimelineQuery{Limit: 1})
+		if len(rows) != 1 || rows[0].MultiSend != nil || rows[0].Item == nil || rows[0].Item.ID != itemID {
+			t.Fatalf("split did not restore the source route: %+v", rows)
+		}
+	}
+}

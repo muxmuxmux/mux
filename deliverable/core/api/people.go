@@ -477,6 +477,10 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		return nil, ok, c.Store.SetPersonDefaultChannel(ctx, p.PersonID, ch)
 
+	case "person.multi_send_routes", "person.multi_send_preview", "person.multi_send_confirm", "person.multi_send_retry":
+		res, err := c.handlePersonMultiSend(method, params)
+		return res, ok, err
+
 	case "person.activity_networks":
 		p, err := parse[mergeParams](params)
 		if err != nil {
@@ -488,14 +492,17 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 	case "person.timeline", "person.activity":
 		// Networks, accounts and a full-text query narrow the page (views.md "Search in conversation").
 		p, err := parse[struct {
-			PersonID int64 `json:"person_id"`
+			PersonID  int64  `json:"person_id"`
+			ProfileID string `json:"profile_id"`
 			store.TimelineQuery
 		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
 		var entries []*store.TimelineEntry
-		if method == "person.timeline" {
+		if method == "person.timeline" && p.ProfileID != "" {
+			entries, err = c.Store.ScopedPersonTimeline(ctx, p.PersonID, p.ProfileID, p.TimelineQuery)
+		} else if method == "person.timeline" {
 			entries, err = c.Store.PersonTimeline(ctx, p.PersonID, p.TimelineQuery)
 		} else {
 			entries, err = c.Store.PersonActivity(ctx, p.PersonID, p.TimelineQuery)

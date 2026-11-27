@@ -107,6 +107,12 @@ It also offers the actions the hub, person view and merge screens need:
   profile; get and set quiet hours; and the phone's time zone. Each incoming message's event says
   how it is delivered (loud, silent, held or not at all) and which profile owns it, and the core
   pushes each summary it announces
+- Person multi-send: `person.multi_send_routes` returns exact eligible direct-chat routes
+  for a person and active profile. `person.multi_send_preview` reviews text and selected
+  conversation IDs. `person.multi_send_confirm` confirms a review once for that person and
+  profile. `person.multi_send_retry` retries an explicitly selected definite failure on its
+  original route. The profile-scoped `person.timeline` may return a `multi_send` row with
+  per-route states and the original source item IDs.
 - Calendar view settings: `calendar.workspace` takes the active profile and returns its phone
   calendars with account, visibility, and writability, and the saved default when valid.
   `calendar.workspace_visibility` changes one calendar's visibility in this profile.
