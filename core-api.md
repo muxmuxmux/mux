@@ -210,7 +210,8 @@ It also offers the actions the hub, person view and merge screens need:
   Google Messages `participants` phone numbers. The chooser sends the same selection, account,
   and reviewed recipients to `chat.create_group`. If the account or roster changes, the
   chooser must review again. `existing_groups` contains each exact visible room with an
-  equal joined roster and an opaque match key. `chat.open_group_match` takes the selection,
+  equal joined roster backed by the saved provider evidence used for verified group suggestions,
+  and an opaque match key. `chat.open_group_match` takes the selection,
   profile, exact conversation ID and match key. It rechecks the saved room, account and joined
   roster and returns the exact conversation ID. The options and creation candidates include
   bounded `suggested_group_name` values for blank new group names. WhatsApp candidates include

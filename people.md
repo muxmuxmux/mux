@@ -501,7 +501,10 @@ decides.
   active profile. Rooms can use the same network. At least two other canonical people must
   match, after excluding the local owner and collapsing only verified provider aliases.
   An already-linked group qualifies only when every source room's roster is complete and equal.
-  The review rechecks every chosen pair and its source rooms before linking.
+  Complete evidence comes from an observed ordinary WhatsApp join snapshot with every provider seat
+  accounted for, or a full Matrix room-state read from normal sync. The saved roster must still
+  match the snapshot. Provider evidence that omits seats or conflates invitations with joins
+  does not qualify. The review rechecks every chosen pair and its source rooms before linking.
 - **Possible group suggestions** retain the cross-network comparison of saved contact membership.
   The reasons describe their evidence: the same saved members, all but one in common, or the
   same title with most saved members shared. A verified suggestion takes precedence for its
@@ -509,8 +512,9 @@ decides.
 - Group suggestions appear among the same suggestion cards as person suggestions, clustered into
   one card per set of groups that look alike (see [Suggestions](#suggestions-1)), with the reasons.
   **Merge** merges the ticked groups; **Dismiss** hides the rest of the card for good.
-- Pairs the user dismissed, or split apart, are never suggested again. A suggestion's ID derives
-  from its conversations' native IDs, so it survives recomputation.
+- Pairs the user dismissed, or split apart, are never suggested again. A suggestion's ID binds its
+  scope, both groups' native rooms, and, for a verified match, their joined seats. The same
+  evidence survives recomputation.
 - Suggestions are re-evaluated whenever group membership, person grouping or the group ops change.
 
 ## Profiles
