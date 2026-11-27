@@ -428,9 +428,10 @@ always manual: a card only proposes.
 group membership. It preserves manual decisions and makes no provider request. The device-wide
 settings govern suggestions only. **Standard** compares folded name words, including shorter
 names, ranks stronger name and contact evidence first, and can match a saved GitHub social
-handle. Standard can also suggest **Similar profile pictures** for two known people with
-different chat or email networks. This compares only their saved identity avatars in the app's
-local media store. Blank, transparent, tiny, and low-detail pictures are skipped. A matching
+handle. Standard can also suggest **Similar profile pictures** for two known people when
+their matching pictures come from different chat or email networks. Other linked identities on
+a shared network do not rule out a match. This compares only saved identity avatars in the
+app's local media store. Blank, transparent, tiny, and low-detail pictures are skipped. A matching
 picture family shared by three or more people is skipped, including resized or recompressed
 copies. Several identities already linked to one person count once. An existing name or handle
 suggestion shows matching picture evidence as an additional reason and keeps its rank. Picture-only
