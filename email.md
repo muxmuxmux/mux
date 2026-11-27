@@ -387,11 +387,12 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   HTML tags count as markup: plain text keeps its angle brackets, and `<https://…>` links and
   `<name@host>` addresses lose only their brackets. Stored summaries that still hold markup or
   bracketed links are cleaned once when the core starts.
-- The bubble header and full-screen reader show the subject and stored From, To and Cc addresses.
+- The bubble and full-screen reader use the same header layout, with From, Subject and any
+  stored To and Cc addresses. Both place **Report email** beside From.
   Bcc appears only for the user's own outgoing mail when its exact cached message headers retain
   the Bcc list. Each address with one exact visible contact match shows that contact's name and
-  local avatar and opens their conversation view when tapped. Addresses stay visible and can be
-  copied. Matches use the stored, normalized email address and respect the active profile and
+  local avatar and opens their conversation view when tapped. The address has its own line
+  below the name and can be tapped to copy. Matches use the stored, normalized email address and respect the active profile and
   hidden contacts. Unmatched or ambiguous addresses retain the message's original name and address.
   See [views.md](views.md#bubbles) for the header layout.
 - **Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an
