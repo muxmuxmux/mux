@@ -2489,6 +2489,14 @@ the private recovery SQLite file. The archive retains provider account identifie
 exact match after authentication. Provider history, directory provenance and account-specific
 sending choices remain in the recovery SQLite file until the app supports matching and deduplication.
 
+The decoded archive is a USTAR stream containing `manifest.json`, `storage.sqlite`, optional
+`settings.json`, and verified files under `blobs/`. Plaintext documents prefix the stream with
+`MOST-PORTABLE-PLAIN/1` followed by a newline. Encrypted documents wrap the stream in age.
+The manifest names each file with its size and SHA-256 hash. The SQLite schema uses ordinary
+typed tables. Its source record IDs and provider identifiers are scoped to the archive. Partial
+selections retain reference values even if a referenced record belongs to an unselected section.
+Version 1 supports up to 1 GiB of decoded file contents.
+
 The Photos restore and History reader below still accept their original documents.
 
 **Export Google Photos backup** in Storage writes an encrypted document to a location the user

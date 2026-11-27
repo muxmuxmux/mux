@@ -1,5 +1,5 @@
-// Package portablebackup handles the private staging and encrypted document
-// format for a portable snapshot. Live-store replacement belongs to the host.
+// Package portablebackup handles private staging and the portable snapshot
+// document formats. Live-store replacement belongs to the host.
 package portablebackup
 
 import (
