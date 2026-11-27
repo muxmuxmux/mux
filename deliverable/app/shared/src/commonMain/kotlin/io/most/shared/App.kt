@@ -58,7 +58,6 @@ sealed interface Screen {
     @Serializable
     data class AccountSettings(val accountId: String) : Screen
     @Serializable
-    @Serializable
     data object Labels : Screen
     @Serializable
     data object Broadcasts : Screen
