@@ -83,6 +83,12 @@ fun profileSections(c: ProfileContent): List<ProfileSection> = ProfileSection.en
 fun canMessage(p: PersonDetail, emails: List<EmailAddressOption>): Boolean =
     !p.isSelf && (p.channels.isNotEmpty() || emails.isNotEmpty() || p.newChats.any { it.available })
 
+internal fun profileMessageLabel(p: PersonDetail, emails: List<EmailAddressOption>, accounts: List<Account>): String? = when {
+    p.isSelf && p.forPersonComposer(accounts).channels.isNotEmpty() -> "Message me"
+    canMessage(p, emails) -> "Message"
+    else -> null
+}
+
 /**
  * Where opening a person lands (views.md "Opening a person"): the person view while there is a way
  * to message them, else their contact profile, so nobody lands on an empty chat.

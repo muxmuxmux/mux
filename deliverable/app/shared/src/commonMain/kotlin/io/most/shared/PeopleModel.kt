@@ -163,6 +163,7 @@ data class PersonDetail(
     val selfMarked: List<Long> = emptyList(),
     val defaultChannel: DefaultChannel? = null,
     val defaultRoutes: List<PersonDefaultRoute> = emptyList(),
+    val unlinkableIdentityIds: List<Long> = emptyList(),
     /** The chosen photo; null for Automatic (views.md "Choose photo"). */
     val photo: PhotoChoice? = null,
     /** The picture is a BIMI logo from a Verified Mark Certificate (views.md "Contact profile"). */
@@ -604,6 +605,14 @@ suspend fun Api.dismissCluster(personIds: List<Long>) {
 
 suspend fun Api.merge(personIds: List<Long>, identityIds: List<Long> = emptyList()): MergeResult =
     client.request("people.merge", buildJsonObject { put("person_ids", longs(personIds)); put("identity_ids", longs(identityIds)) })
+
+suspend fun Api.unlinkProfileIdentities(personId: Long, profileId: String, identityIds: List<Long>) {
+    client.call("person.unlink_identities", buildJsonObject {
+        put("person_id", personId)
+        put("profile_id", profileId)
+        put("identity_ids", longs(identityIds))
+    })
+}
 
 suspend fun Api.split(personId: Long, identityIds: List<Long>): MergeResult =
     client.request("people.split", buildJsonObject { put("person_id", personId); put("identity_ids", longs(identityIds)) })

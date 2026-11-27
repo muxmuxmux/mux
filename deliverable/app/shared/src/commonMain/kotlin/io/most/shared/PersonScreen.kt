@@ -199,7 +199,7 @@ fun PersonScreen(
         refreshAllDispatches.value = false
         val p = try { api.person(personId, profileId) } catch (e: CoreError) { gone = true; return }
         person = p
-        emails = try { api.emailAddresses(personId, profileId) } catch (e: CoreError) { emptyList() }
+        emails = if (p.isSelf) emptyList() else try { api.emailAddresses(personId, profileId) } catch (e: CoreError) { emptyList() }
         // Opening: a network filter wins, then the contact's default, then the last used (views.md).
         val composerPerson = p.forPersonComposer(accountsNow)
         reply = if (reply == null) network?.let { filterTarget(composerPerson, emails, it) } ?: resolveReply(composerPerson, null, emails)
