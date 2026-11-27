@@ -479,3 +479,38 @@ func TestPlainTextSummary(t *testing.T) {
 		t.Errorf("review summary = %q", s)
 	}
 }
+
+func TestRefreshRepairsMissingStoredContributorProfile(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.gh.Users["author"] = "author@example.com"
+	past := f.now.Add(-time.Hour)
+	f.gh.Add(&githubtest.Thread{Repo: "example/repo", Number: 1, Type: "Issue", Title: "Example issue", User: "author",
+		Body: "Example body", Created: past, Updated: past, Reason: "mention", Unread: true})
+	f.poll(t)
+	conv := f.conv(t, store.GitHubThreadRef{AccountID: f.acc.opts.AccountID, Owner: "example", Repo: "repo", Type: "issue", Number: 1})
+	ids, err := f.s.GitHubThreadAuthors(ctx, conv.ID, conv.AccountID)
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("contributors = %v, err = %v", ids, err)
+	}
+	if err := f.s.SetIdentityExtraField(ctx, ids[0], ProfileExtra, nil); err != nil {
+		t.Fatal(err)
+	}
+	before := f.gh.Count("GET /users/author")
+	if before == 0 {
+		t.Fatal("initial poll did not fetch the profile")
+	}
+	if err := f.acc.ThreadAction(ctx, conv, "refresh"); err != nil {
+		t.Fatal(err)
+	}
+	var profile Profile
+	if err := f.s.IdentityExtraField(ctx, ids[0], ProfileExtra, &profile); err != nil || profile.Login != "author" {
+		t.Fatalf("repaired profile = %+v, err = %v", profile, err)
+	}
+	if err := f.acc.ThreadAction(ctx, conv, "refresh"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.gh.Count("GET /users/author"); got != before+1 {
+		t.Fatalf("public profile reads = %d, want %d", got, before+1)
+	}
+}
