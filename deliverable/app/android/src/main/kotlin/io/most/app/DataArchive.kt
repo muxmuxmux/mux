@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.InputStream
+import java.io.OutputStream
 import java.security.MessageDigest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -37,6 +38,23 @@ internal object DataArchive {
             prefix.contentEquals(PlainHeader) -> Protection.Plain
             else -> null
         }
+    }
+
+    fun stageInput(source: InputStream, destination: OutputStream): Protection {
+        val input = source.buffered()
+        input.mark(EncryptedHeader.size)
+        val envelope = checkNotNull(protection(input))
+        input.reset()
+        val buffer = ByteArray(64 * 1024)
+        var bytes = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            bytes += count
+            check(bytes <= MaxInputBytes)
+            destination.write(buffer, 0, count)
+        }
+        return envelope
     }
 
     data class Coverage(val category: String, val network: String, val rows: Long, val carriedRows: Long = 0)

@@ -114,23 +114,8 @@ internal object DataArchivePanel {
             val (file, protection) = withContext(Dispatchers.IO) {
                 val draft = File.createTempFile("import-", ".tmp", directory(context))
                 try {
-                    val protection = checkNotNull(context.contentResolver.openInputStream(uri)).buffered().use { source ->
-                        source.mark(64)
-                        val envelope = checkNotNull(DataArchive.protection(source))
-                        source.reset()
-                        draft.outputStream().use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            var bytes = 0L
-                            while (true) {
-                                val count = source.read(buffer)
-                                if (count < 0) break
-                                bytes += count
-                                check(bytes <= DataArchive.MaxInputBytes)
-                                output.write(buffer, 0, count)
-                            }
-                            check(bytes > 0)
-                        }
-                        envelope
+                    val protection = checkNotNull(context.contentResolver.openInputStream(uri)).use { source ->
+                        draft.outputStream().use { output -> DataArchive.stageInput(source, output) }
                     }
                     draft to protection
                 } catch (error: Exception) {

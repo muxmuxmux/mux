@@ -1,9 +1,12 @@
 package io.most.app
 
+import java.io.ByteArrayOutputStream
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class DataArchiveTest {
@@ -27,6 +30,20 @@ class DataArchiveTest {
             DataArchive.protection("age-encryption.org/v1\nfixture".byteInputStream()))
         assertNull(DataArchive.protection("unrecognized fixture".byteInputStream()))
         assertNull(DataArchive.protection("age-encryption.org".byteInputStream()))
+    }
+
+    @Test
+    fun snapshotsTheExactEnvelopeAndRejectsUnrecognizedInputBeforeWriting() {
+        val source = "age-encryption.org/v1\nsynthetic archive bytes".encodeToByteArray()
+        val snapshot = ByteArrayOutputStream()
+        assertEquals(DataArchive.Protection.Encrypted, DataArchive.stageInput(source.inputStream(), snapshot))
+        assertArrayEquals(source, snapshot.toByteArray())
+
+        snapshot.reset()
+        assertThrows(IllegalStateException::class.java) {
+            DataArchive.stageInput("not an archive".byteInputStream(), snapshot)
+        }
+        assertEquals(0, snapshot.size())
     }
 
     @Test
