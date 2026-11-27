@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-import-people-and-map",
+  "buildId": "android-20261127-mux-search-and-scheduled",
   "items": [
     {
       "id": "mux-brand",
@@ -60,6 +60,16 @@
     {
       "id": "import-settings",
       "description": "Google Photos, Facebook friends, LinkedIn connections and mux archives are under Settings → Import.",
+      "destination": "qa"
+    },
+    {
+      "id": "search-settings-accounts",
+      "description": "Find settings pages and connected accounts from Inbox search.",
+      "destination": "qa"
+    },
+    {
+      "id": "scheduled-conversation-jump",
+      "description": "Send later uses Inbox rows and opens the exact scheduled or sent message in its conversation.",
       "destination": "qa"
     }
   ]
