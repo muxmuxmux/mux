@@ -84,7 +84,30 @@ func TestCalendarDirectNoticeRequiresSavedEventAndReplaysConfirmation(t *testing
 
 	hide := map[string]any{"profile_id": e.ProfileID, "id": calendar.ID, "on": false}
 	call(t, c, "calendar.workspace_visibility", hide)
-	action := calendarNoticeAction{ReviewID: preview.ReviewID}
+	action := calendarNoticeAction{ReviewID: preview.ReviewID, ProfileID: e.ProfileID}
+	assertDenied := func(wantRows int) {
+		t.Helper()
+		for _, profile := range []string{"", store.GlobalProfile} {
+			raw, err := json.Marshal(map[string]any{"method": "calendar.direct_notice_confirm", "params": calendarNoticeAction{
+				ReviewID: preview.ReviewID, ProfileID: profile,
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var denied Response
+			if err := json.Unmarshal(c.Call(raw), &denied); err != nil {
+				t.Fatal(err)
+			}
+			if denied.OK || denied.Error != errCalendarNoticeUnavailable.Error() ||
+				denied.Result != nil {
+				t.Fatalf("confirmation exposed a result to another profile: %+v", denied)
+			}
+		}
+		if err := c.Store.DB.QueryRowContext(c.ctx, `SELECT count(*) FROM most_blast_recipient`).Scan(&count); err != nil || count != wantRows {
+			t.Fatalf("denied confirmation changed the queue: count=%d, err=%v", count, err)
+		}
+	}
+	assertDenied(0)
 	if err := callErr(c, "calendar.direct_notice_confirm", action); err == "" {
 		t.Fatal("confirmed a notice after the calendar was hidden")
 	}
@@ -108,6 +131,7 @@ func TestCalendarDirectNoticeRequiresSavedEventAndReplaysConfirmation(t *testing
 	c.calendarNoticeReviews.Lock()
 	c.calendarNoticeReviews.reviews = nil // Simulate loss of the process-local review cache.
 	c.calendarNoticeReviews.Unlock()
+	assertDenied(1)
 	if err := json.Unmarshal(call(t, c, "calendar.direct_notice_confirm", action), &replay); err != nil {
 		t.Fatal(err)
 	}
