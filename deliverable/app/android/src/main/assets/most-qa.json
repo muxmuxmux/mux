@@ -73,6 +73,18 @@
       "description": "Check that a new search starts at the top.",
       "destination": "new-conversation",
       "instructions": "In New Chat, scroll a long result list, then change the query. Check that its fresh results start at the top. Select or clear a result to check that the list stays in place. Back out from the picker."
+    },
+    {
+      "id": "group-exact-recipient-address-choice-preview",
+      "description": "Review a choice between two eligible WhatsApp recipient addresses.",
+      "destination": "new-conversation",
+      "instructions": "Start a group preview with a person who has two eligible WhatsApp addresses. In Select network, inspect the recipient choices for that sender and pick an address in the preview. Back out before creating or opening a group."
+    },
+    {
+      "id": "profile-default-and-remove-menu-preview",
+      "description": "Review the contact address Default and Remove menus.",
+      "destination": "inbox",
+      "instructions": "In a contact profile, open the menu on an eligible Channels and identities row. Inspect Make default or Clear default without choosing it. If Remove from profile is offered, open its confirmation and cancel."
     }
   ]
 }
