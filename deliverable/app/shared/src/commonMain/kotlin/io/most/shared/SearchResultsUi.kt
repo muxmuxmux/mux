@@ -196,7 +196,7 @@ fun UnifiedSearchResults(
                 when (row) {
                     is SearchRow.MediaStrip -> MediaStrip(api, row.results.mapNotNull { it.message?.item })
                     is SearchRow.Live -> LiveHitRow(api, row.hit, onOpenChannel, onOpenPerson)
-                    is SearchRow.Local -> LocalRow(api, row.result, onOpenThread, onOpenPerson,
+                    is SearchRow.Local -> LocalRow(api, row.result, onOpenThread,
                         onOpenContactChat, onOpenProfile, onOpenChannel, openItem, savedContactMenu)
                 }
             }
@@ -214,7 +214,7 @@ fun UnifiedSearchResults(
 
 @Composable
 private fun LocalRow(
-    api: Api, r: RankedResult, onOpenThread: (Thread) -> Unit, onOpenPerson: (Long) -> Unit,
+    api: Api, r: RankedResult, onOpenThread: (Thread) -> Unit,
     onOpenContactChat: (Long) -> Unit, onOpenProfile: (Long) -> Unit, onOpenChannel: (Long, String) -> Unit,
     openItem: (Item) -> Unit,
     savedContactMenu: @Composable (PeopleRow, Thread?, () -> Unit) -> Unit,
@@ -231,15 +231,14 @@ private fun LocalRow(
             val photosOnly = person.identities.isNotEmpty() && person.identities.all { it.network == GPhotosNetwork }
             val open = when {
                 person.isSelf || photosOnly -> onOpenProfile
-                saved -> onOpenContactChat
                 merged != null -> { _: Long -> onOpenThread(merged) }
-                else -> onOpenPerson
+                else -> onOpenContactChat
             }
             val menu: (@Composable (() -> Unit) -> Unit)? = if (saved) {
                 { dismiss -> savedContactMenu(person, r.contactActionThread, dismiss) }
             } else null
             PeopleResultRow(api, person.copy(known = r.reason.ifBlank { person.known }), open, onOpenChannel,
-                openDirectly = person.isSelf || photosOnly || saved || merged != null, menuItems = menu)
+                openDirectly = true, menuItems = menu)
         }
         chat != null -> Row(Modifier.fillMaxWidth().clickable { onOpenThread(chat) }.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {

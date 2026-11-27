@@ -1557,7 +1557,10 @@ while the app runs. A section with nothing to show is not there at all.
 3. **About**: the [contact language](#per-conversation-translation-settings), Graph's facts including
    inferred ones with **Accept** and **Not right**, then **Life events** and **Keep in touch**
    (see [graph.md](graph.md#on-the-profile)).
-4. **Channels and identities**:
+4. **Details**: the contact's typed values and storage badges. **Add detail** creates a field in
+   Phone contacts or Most. Opening its badges shows source-specific labels, edits, and the
+   supported places to copy that value. See [Contact details](contacts.md#contact-details).
+5. **Channels and identities**:
    - one compact row per identity: the network glyph, the display name, and the handle (a phone
      number, an email address, or the network's user name or ID) with why it belongs to the person
      and how it is known in small type. Identities on one network that share a phone number are one
@@ -1581,13 +1584,13 @@ while the app runs. A section with nothing to show is not there at all.
      emails · 92 % sure" (or "· linked"); a phone or email has **Link** and **Not right** (only
      **Not right** once linked), other fields **Correct** and **Not right**, and a confirmed one
      **Undo**. Not on the user's own profile.
-5. **Photos**: the strip of photos with the person (see
+6. **Photos**: the strip of photos with the person (see
    [google-photos.md](google-photos.md#photos-with-a-person)).
-6. **Places**: the places together, each with **On the map** and **Directions** (see
+7. **Places**: the places together, each with **On the map** and **Directions** (see
    [graph.md](graph.md#from-google-photos) and [graph.md](graph.md#directions)). The address row
    in About has **Directions** too; the Lives in row's says "Approximate" unless it is a card
    address (see [graph.md](graph.md#where-people-live)).
-7. **Recent**: the person's three newest items across their channels, each with its network glyph,
+8. **Recent**: the person's three newest items across their channels, each with its network glyph,
    "You: " for the user's own, one line of text and its time. Tapping one opens the person view.
    **All activity** opens [All activity](#all-activity).
 
@@ -2269,8 +2272,9 @@ ranking below.
 
 With **All**, the result list has small headings for the sections that have results.
 **Your contacts** shows people linked to a local contact card or saved account contact.
-Tapping them opens their contact conversation directly, with the active profile and network
-scope. Long-press a saved contact to open its profile or edit the contact. When a scoped chat is
+Tapping a local person result opens their contact conversation directly, with the active profile
+and network scope. An own-profile or Photos-only result opens its profile. Long-press a saved
+contact to open its profile or edit the contact. When a scoped chat is
 available, the same menu also offers that chat's inbox actions. **On this device** keeps other
 local people, chats, messages and content together by relevance. **Network results** shows live
 network matches and account search status.
