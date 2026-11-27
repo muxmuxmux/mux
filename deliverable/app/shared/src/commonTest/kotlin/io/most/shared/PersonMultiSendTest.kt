@@ -23,6 +23,43 @@ class PersonMultiSendTest {
         email = true, address = "alice@example.com")
 
     @Test
+    fun deliveryBadgeSelectsOnlyTheExactChatAndSendingAccount() {
+        val first = PersonChannel(id = 10, accountId = "whatsapp:first", network = "whatsapp", kind = "dm")
+        val second = first.copy(id = 11, accountId = "whatsapp:second")
+        val person = PersonDetail(id = 1, channels = listOf(first, second))
+        val route = PersonMultiSendRoute(id = 5, conversationId = second.id, network = second.network, accountId = second.accountId)
+
+        assertEquals(ReplyTarget.Existing(second), person.multiSendReplyTarget(route, emptyList(), emptyList()))
+        assertNull(person.multiSendReplyTarget(route.copy(accountId = first.accountId), emptyList(), emptyList()))
+        assertNull(person.copy(channels = listOf(first)).multiSendReplyTarget(route, emptyList(), emptyList()))
+    }
+
+    @Test
+    fun deliveryBadgeUsesTheReviewedAddressEvenWhenTheChatDoesNotExist() {
+        val exact = NewChatOption(network = "googlechat", accountId = "googlechat:fixture",
+            address = "alice@example.com", available = true)
+        val person = PersonDetail(id = 1, newChats = listOf(exact.copy(address = "other@example.com"), exact))
+        val route = PersonMultiSendRoute(id = 5, conversationId = 0, network = exact.network,
+            accountId = exact.accountId, address = exact.address)
+        assertEquals(ReplyTarget.New(exact), person.multiSendReplyTarget(route, emptyList(), emptyList()))
+        assertNull(person.multiSendReplyTarget(route.copy(address = ""), emptyList(), emptyList()))
+    }
+
+    @Test
+    fun emailDeliveryBadgeKeepsTheReviewedSenderAndRecipient() {
+        val first = EmailAccountOption("gmail:first")
+        val second = EmailAccountOption("gmail:second")
+        val email = EmailAddressOption("alice@example.com", defaultAccountId = first.id, accounts = listOf(first, second))
+        val person = PersonDetail(id = 1)
+        val route = PersonMultiSendRoute(id = 5, conversationId = 0, network = "gmail", accountId = second.id,
+            email = true, address = "Alice@example.com")
+
+        assertEquals(ReplyTarget.Email(email.copy(defaultAccountId = second.id)),
+            person.multiSendReplyTarget(route, listOf(email), emptyList()))
+        assertNull(person.multiSendReplyTarget(route, listOf(email.copy(accounts = listOf(first))), emptyList()))
+    }
+
+    @Test
     fun sendSubmitsExactScopedRoutesSubjectAndFileInOneReplayableRequest() = runTest {
         val calls = mutableListOf<Pair<String, JsonObject>>()
         val api = Api(object : CoreClient {

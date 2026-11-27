@@ -311,6 +311,31 @@ fun PersonScreen(
     // Pending scheduled messages of the shown channels (views.md "Pending scheduled messages").
     val shownChannels = p?.channels?.filter { nets.isEmpty() || it.network in nets }.orEmpty()
     val pendingSends = rememberPendingSends(api, shownChannels.map { it.id }.toSet())
+    fun pickReply(next: ReplyTarget) {
+        val nextEmail = (next as? ReplyTarget.Email)?.option
+        if (newEmailTo?.address != nextEmail?.address || newEmailTo?.defaultAccountId != nextEmail?.defaultAccountId) {
+            standaloneReady = false
+            standaloneId = ""
+        }
+        reply = next
+    }
+
+    fun canSelectSource() =
+        profileNow == profileId && !sending && !multiSending && timeline.editing == null && pendingSends.editing == null
+
+    fun sourceSelection(resolve: () -> ReplyTarget?): (() -> Unit)? {
+        if (!canSelectSource() || resolve() == null) return null
+        return select@{
+            if (!canSelectSource()) return@select
+            val target = resolve() ?: return@select
+            val conversation = (target as? ReplyTarget.Existing)?.channel?.id
+            if (timeline.replyingTo?.conversationId != conversation) timeline.replyingTo = null
+            multiMode = false
+            if (emailReply?.conversationId != conversation) emailReply = null
+            pickReply(target)
+        }
+    }
+
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -406,7 +431,8 @@ fun PersonScreen(
                     e.multiSend?.let { dispatch ->
                         Column {
                             Box(highlightModifier) {
-                                PersonMultiSendBubble(dispatch, reveal, onOpenConversation,
+                                PersonMultiSendBubble(dispatch, reveal,
+                                    selectRoute = { route -> sourceSelection { person?.multiSendReplyTarget(route, emails, accountsNow) } },
                                     onRetry = { route -> retryRoute = dispatch to route },
                                     onDiscard = { route -> discardRoute = dispatch.id to route })
                             }
@@ -417,10 +443,15 @@ fun PersonScreen(
                     val item = e.item ?: return@items
                     if (albums.hides(item)) return@items
                     val channel = p?.channels?.firstOrNull { it.id == item.conversationId }
-                    val onBadge = { onOpenConversation(item.conversationId, channel?.title ?: "") }
                     val sourceNetwork = e.network.ifBlank { item.accountId.substringBefore(':') }
                     val sourceAccount = accountLabel(LocalAccounts.current, item.accountId)
-                    val openSource = onBadge.takeIf { item.conversationId > 0 }
+                    val selectSource = sourceSelection {
+                        val current = person
+                        current?.channels?.firstOrNull {
+                            it.id == item.conversationId && it.accountId == item.accountId &&
+                                it.canUseComposer(accountsNow) && (!current.isSelf || it.kind == "dm")
+                        }?.let { ReplyTarget.Existing(it) }
+                    }
                     // The unread divider sits above the first unread message (views.md).
                     Column {
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
@@ -435,13 +466,13 @@ fun PersonScreen(
                                     onEdit = { multiMode = false; draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = {}),
-                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource,
+                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onSelectSource = selectSource,
                                 canRevealDeleted = true)
                         } else if (item.kind == "email") {
                             // Reply and Reply all put the composer in email reply mode (views.md).
                             CompositionLocalProvider(LocalEmailReply provides { r -> multiMode = false; emailReply = r }) {
                                 EmailBubble(api, item, reveal, channel?.title.orEmpty(), images = emailImages,
-                                    onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource,
+                                    onReport = { emailReport = item.reportTarget() }, onSelectSource = selectSource,
                                     onMarkedUnread = opener::apply)
                             }
                         } else if (item.kind == "event") {
@@ -449,7 +480,7 @@ fun PersonScreen(
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
                         } else RevealRow(reveal, item.ts, sourceNetwork, sourceAccount, showNetworkIcon = !showSources) {
-                            PersonBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, openSource)
+                            PersonBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, selectSource)
                         }
                     }
                     if (i > 0) MomentLines(api, momentsBetween(moments, item.ts, reversed[i - 1].ts))
@@ -534,14 +565,8 @@ fun PersonScreen(
             val canSendMulti = multi?.canSend == true && attachmentError == null && (draft.isNotBlank() || attachment != null)
             if (p != null && target != null) {
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
-                ReplyComposer(p.forPersonComposer(accounts), target, sending || multiSending, onPick = { next ->
-                    val nextEmail = (next as? ReplyTarget.Email)?.option
-                    if (newEmailTo?.address != nextEmail?.address || newEmailTo?.defaultAccountId != nextEmail?.defaultAccountId) {
-                        standaloneReady = false
-                        standaloneId = ""
-                    }
-                    reply = next
-                }, draft = draft, onDraft = { draft = it },
+                ReplyComposer(p.forPersonComposer(accounts), target, sending || multiSending, onPick = ::pickReply,
+                    draft = draft, onDraft = { draft = it },
                     multi = multi,
                     multiHasContent = canSendMulti,
                     contextBar = {
@@ -644,7 +669,12 @@ fun PersonScreen(
         AlertDialog(
             onDismissRequest = { if (!multiRetrying) retryRoute = null },
             title = { Text("Retry on ${networkLabel(route.network)}?") },
-            text = { Text("Send this message again on the selected chat.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Send this message again on the selected chat.")
+                    if (route.error.isNotBlank()) Text(route.error)
+                }
+            },
             confirmButton = {
                 TextButton(enabled = !multiRetrying && route.canRetry, onClick = {
                     if (multiRetrying || profileNow != profileId) return@TextButton
@@ -705,10 +735,10 @@ fun PersonScreen(
 }
 
 @Composable
-private fun PersonBubble(api: Api, item: Item, source: String, account: String?, onOpenSource: (() -> Unit)?) {
+private fun PersonBubble(api: Api, item: Item, source: String, account: String?, onSelectSource: (() -> Unit)?) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        MessageWithStatus(item, source, account, onOpenSource, reactions = {
+        MessageWithStatus(item, source, account, onSelectSource, reactions = {
             if (item.reactions.isNotEmpty()) {
                 Text(item.reactions.joinToString("  ") { if (it.count > 1) "${it.key} ${it.count}" else it.key },
                     style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))

@@ -69,12 +69,12 @@ internal fun messageStatus(item: Item, source: String): MessageStatus? {
 
 @Composable
 internal fun MessageWithStatus(
-    item: Item, source: String, account: String?, onOpenSource: (() -> Unit)? = null,
+    item: Item, source: String, account: String?, onSelectSource: (() -> Unit)? = null,
     reactions: @Composable () -> Unit = {}, reactionOverlap: Dp = 0.dp, bubble: @Composable () -> Unit,
 ) {
     MessageWithStatus(
         fromMe = item.fromMe,
-        sourceBadge = { MessageSourceIcon(source, account, onOpenSource, badge = true) },
+        sourceBadge = { MessageSourceIcon(source, account, onSelectSource, badge = true) },
         statusFooter = { MessageStatusBelow(item) },
         reactions = reactions,
         reactionOverlap = reactionOverlap,

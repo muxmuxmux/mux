@@ -378,7 +378,6 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             val emailThread = conv?.takeIf { it.id == item.conversationId && it.kind == "email_thread" }
                             EmailBubble(api, item, reveal, emailThread?.title.orEmpty(),
                                 onLeave = onBack, images = emailImages, onReport = { emailReport = item.reportTarget() },
-                                onOpenSource = if (item.conversationId != conversationId) ({ onOpenConversation(item.conversationId) }) else null,
                                 onMarkedUnread = opener::apply)
                         }
                         else if (item.kind == "event") CalendarEventCard(api, item)

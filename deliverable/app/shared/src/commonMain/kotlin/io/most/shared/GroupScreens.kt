@@ -169,9 +169,19 @@ fun GroupScreen(
 
 
     val g = group
+    val accounts = LocalAccounts.current
+    val accountsNow by rememberUpdatedState(accounts)
     // Pending scheduled messages of the group's conversations (views.md "Pending scheduled messages").
     val senderAvatars = rememberGroupSenderAvatars(api, remember(entries) { entries.mapNotNull { it.item } })
     val pendingSends = rememberPendingSends(api, g?.conversations?.map { it.id }?.toSet().orEmpty())
+    fun badgeChannel(item: Item): PersonChannel? {
+        if (sending || pendingSends.editing != null || timeline.editing?.let { it.conversationId != item.conversationId } == true) return null
+        return group?.conversations?.singleOrNull { channel ->
+            channel.id == item.conversationId && channel.accountId == item.accountId &&
+                (initialAccountIds.isEmpty() || channel.accountId in initialAccountIds) &&
+                (netsNow.isEmpty() || channel.network in netsNow) && channel.canUseComposer(accountsNow)
+        }
+    }
     Scaffold(topBar = {
         TopAppBar(
             title = {
@@ -250,10 +260,17 @@ fun GroupScreen(
                     val e = reversed[i]
                     val item = e.item ?: return@items
                     if (albums.hides(item)) return@items
-                    val onBadge = { onOpenConversation(item.conversationId, "") }
                     val sourceNetwork = e.network.ifBlank { item.accountId.substringBefore(':') }
-                    val sourceAccount = accountLabel(LocalAccounts.current, item.accountId)
-                    val openSource = onBadge.takeIf { item.conversationId > 0 }
+                    val sourceAccount = accountLabel(accounts, item.accountId)
+                    val selectSource = if (badgeChannel(item) != null) {
+                        {
+                            badgeChannel(item)?.let { channel ->
+                                if (timeline.replyingTo?.conversationId != channel.id) timeline.replyingTo = null
+                                reply = ReplyTarget.Existing(channel)
+                            }
+                            Unit
+                        }
+                    } else null
                     val onSender = { ident: Long -> scope.launch { try { onOpenPerson(api.personOfIdentity(ident)) } catch (ex: Exception) { ex.rethrowCancellation(); error = ex.message } }; Unit }
                     // The unread divider sits above the first unread message (views.md).
                     Column {
@@ -270,25 +287,24 @@ fun GroupScreen(
                                     onEdit = { draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = onSender),
-                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource,
+                                network = sourceNetwork, account = sourceAccount, showSource = showSources, onSelectSource = selectSource,
                                 senderAvatar = item.senderIdentityId?.let(senderAvatars::get), canRevealDeleted = true)
                         } else if (item.kind == "email") {
                             EmailBubble(api, item, reveal, images = emailImages,
-                                onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource,
+                                onReport = { emailReport = item.reportTarget() }, onSelectSource = selectSource,
                                 onMarkedUnread = opener::apply)
                         } else if (item.kind == "event") {
                             CalendarEventCard(api, item, onOpenConversation)
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
                         } else RevealRow(reveal, item.ts, sourceNetwork, sourceAccount, showNetworkIcon = !showSources) {
-                            GroupBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, openSource, onSender)
+                            GroupBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, selectSource, onSender)
                         }
                     }
                     }
                 }
             } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-            val accounts = LocalAccounts.current
             val target = (reply as? ReplyTarget.Existing)?.takeIf { it.channel.canUseComposer(accounts) }
             val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.item?.id)
             val translateSend = rememberTranslateSend(api, target?.channel?.id, draft, { draft = it }) { text ->
@@ -345,11 +361,11 @@ fun GroupScreen(
 
 @Composable
 private fun GroupBubble(
-    api: Api, item: Item, source: String, account: String?, onOpenSource: (() -> Unit)?, onSender: (Long) -> Unit,
+    api: Api, item: Item, source: String, account: String?, onSelectSource: (() -> Unit)?, onSender: (Long) -> Unit,
 ) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        MessageWithStatus(item, source, account, onOpenSource) {
+        MessageWithStatus(item, source, account, onSelectSource = onSelectSource) {
             Column(
                 Modifier.sizeIn(maxWidth = 320.dp).clip(RoundedCornerShape(14.dp))
                     .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)

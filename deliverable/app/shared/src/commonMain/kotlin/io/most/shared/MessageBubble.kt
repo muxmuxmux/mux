@@ -146,7 +146,7 @@ internal fun MessageRow(
     network: String? = null,
     account: String? = null,
     showSource: Boolean = false,
-    onOpenSource: (() -> Unit)? = null,
+    onSelectSource: (() -> Unit)? = null,
     senderAvatar: SenderAvatar? = null,
     showGroupAvatar: Boolean = isGroup,
     canRevealDeleted: Boolean = false,
@@ -162,7 +162,7 @@ internal fun MessageRow(
     val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
         .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
     val body: @Composable () -> Unit = {
-        MessageWithStatus(item, statusNetwork, account, onOpenSource.takeIf { showSource }, reactions = {
+        MessageWithStatus(item, statusNetwork, account, onSelectSource.takeIf { showSource }, reactions = {
             if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
         }, reactionOverlap = 8.dp) {
             MessageBubble(api, shown, actions, album, canRevealDeleted)

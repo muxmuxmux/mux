@@ -1307,8 +1307,8 @@ that places it. `most` never places a call itself and never dials on its own.
 - A merged person or group timeline shows a compact source network badge slightly overlapping
   the lower trailing edge of each message bubble. Reactions have their own space and wrap
   without moving the badge. When the bubble is too narrow, reactions start below the badge.
-  Delivery and edit status stay below the bubble decorations. Tapping the badge opens the
-  source conversation where available. Email also shows its badge in single-source timelines.
+  Delivery and edit status stay below the bubble decorations. Tapping the badge selects its exact
+  send route in the current composer when available. Email also shows its badge in single-source timelines.
   The badge has an accessible network label. Swipe left for time,
   date, network and account details, or press **Info** for the complete message details.
 - Email messages use one bubble for the header, body and attachments. A compact two-column header
@@ -1372,8 +1372,9 @@ eligible in-app account such as paired Google Messages.
   label in the same position below. The summary counts routes at the highest acknowledged stage
   and shows failures and unconfirmed sends. Tapping it reveals a tight, right-aligned block
   directly below the bubble. Each row shows up to three network icons followed by their status,
-  with **Seen**, **Delivered**, and **Sent** in descending order. Each icon opens the exact
-  route's details and available actions. Tapping the first status label collapses the block.
+  with **Seen**, **Delivered**, and **Sent** in descending order. Tapping a network icon in
+  either state selects its exact account and destination in the current composer. Long-press
+  the bubble for failed-route actions. Tapping the first status label collapses the block.
   Each source chat keeps its own
   message and replies. If a contact split
   separates the routes, their source messages appear in their respective timelines. Editing,
@@ -1745,8 +1746,8 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   that timeline, **Edited** when applicable, and outgoing delivery status. The row follows the
   bubble's alignment and leaves the reaction chips at its edge. An incoming message's source
   icon sits at the right edge beneath its own bubble. An item without any status information
-  takes up no status space. The network icon keeps its accessible name and source
-  conversation action where available.
+  takes up no status space. The network icon has its accessible name and selects the exact
+  send route where the current composer supports it.
 - **Sending**, **Retrying**, **Sent**, **Delivered**, **Seen**, **Failed** and **Unconfirmed** follow
   the recorded send state. A synced outgoing message without a receipt shows **Sent**.
   Delivery and seen labels require a network receipt. Email shows the sending result. A scheduled
