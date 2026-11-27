@@ -414,8 +414,10 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 }
             }
             translateSend.Sheet()
-            if (conv == null || conv.network == PhoneSmsNetwork || conv.network == PhoneNetwork ||
-                conv.network == "gmessages" && !hasMessagesAccount(LocalAccounts.current, conv.accountId)) return@Column
+            val composeConversation = conv ?: return@Column
+            if (composeConversation.network == PhoneSmsNetwork || composeConversation.network == PhoneNetwork ||
+                composeConversation.network == "gmessages" && !hasMessagesAccount(LocalAccounts.current, composeConversation.accountId)
+            ) return@Column
             // The shared composer (views.md "Composer"): toolbar above, rounded field, Send on the right.
             // A calendar event has nothing to send to (calendar-meetings.md).
             if (conv?.kind == "event") return@Column
