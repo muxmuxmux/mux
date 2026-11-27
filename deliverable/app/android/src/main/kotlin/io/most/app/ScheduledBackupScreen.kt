@@ -81,7 +81,7 @@ internal object BackupSchedulePanel {
         trackingReview = null
         notice = when {
             number > 0 -> "Forgot $number tracking records. Backup files stay in the folder."
-            review.resume -> "The daily schedule was resumed. Existing backup files were kept."
+            review.resume -> "The weekly schedule was resumed. Existing backup files were kept."
             else -> "No records were forgotten."
         }
     }
@@ -222,7 +222,7 @@ internal fun BackupScheduleDialog(context: Context, onChooseFolder: () -> Unit) 
                     if (review.candidates.isNotEmpty()) {
                         Text("Forget up to ${review.candidates.size} records for files the app can no longer verify. Any files that still exist stay in the folder and will no longer be eligible for automatic cleanup.")
                     }
-                    if (review.resume) Text("Resume the daily schedule after an interrupted or unverified attempt.")
+                    if (review.resume) Text("Resume the weekly schedule after an interrupted or unverified attempt.")
                     if (panel.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (panel.notice.isNotEmpty()) Text(panel.notice)
                 }
@@ -250,7 +250,7 @@ internal fun BackupScheduleDialog(context: Context, onChooseFolder: () -> Unit) 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state == null) {
-                    Text("Back up once a day when Android can run the job.")
+                    Text("Back up once a week when Android can run the job.")
                     if (saved != null) {
                         Text("Your Photos-only schedule is paused. Set up a data schedule to continue. Existing files stay in their folder. Save your previous recovery code before starting the new schedule.")
                         if (panel.recovery.isEmpty()) {
@@ -271,7 +271,7 @@ internal fun BackupScheduleDialog(context: Context, onChooseFolder: () -> Unit) 
                     }
                     if (panel.tree != null) Text("Destination folder selected")
                 } else {
-                    Text(if (state.needsAttention) "Paused after a verification failure" else "Daily schedule enabled")
+                    Text(if (state.needsAttention) "Paused after a verification failure" else "Weekly schedule enabled")
                     if (state.lastSuccess > 0) Text("Last verified · " + DateFormat.getDateTimeInstance().format(Date(state.lastSuccess)))
                     Text("${state.copies.size} tracked copies · " + if (state.wrappedCode.isNotEmpty()) "Encrypted" else "Unencrypted")
                     if (state.status.isNotEmpty()) Text(state.status)

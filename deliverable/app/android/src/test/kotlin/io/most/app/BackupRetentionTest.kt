@@ -11,16 +11,29 @@ class BackupRetentionTest {
     private val copies = (1..5).map { VerifiedBackup("synthetic-$it", "digest-$it", 10) }
 
     @Test
-    fun initialAndDailyTriggersShareOneFirstAttempt() {
+    fun initialAndWeeklyTriggersShareOneFirstAttempt() {
         val finished = 10_000L
         assertTrue(acceptBackupTrigger(true, true, 0, finished))
         assertTrue(acceptBackupTrigger(false, true, 0, finished))
         assertFalse(acceptBackupTrigger(true, false, finished, finished + 1))
         assertFalse(acceptBackupTrigger(false, false, finished, finished - 1))
         assertFalse(acceptBackupTrigger(false, false, finished, finished + 1000))
-        assertTrue(acceptBackupTrigger(false, false, finished, finished + 86_400_000))
+        assertTrue(acceptBackupTrigger(false, false, finished, finished + BackupIntervalMillis))
         assertTrue(acceptBackupTrigger(false, false, 0, finished))
         assertFalse(acceptBackupTrigger(true, false, 0, finished))
+    }
+
+    @Test
+    fun replacesLegacyDailyJobsAndKeepsHealthyWeeklyRegistration() {
+        val generation = "schedule"
+        assertEquals(604_800_000L, BackupIntervalMillis)
+        assertEquals(43_200_000L, BackupFlexMillis)
+        assertTrue(needsWeeklyBackupRegistration(generation, generation, 86_400_000L, 7_200_000L, 0))
+        assertTrue(needsWeeklyBackupRegistration(generation, generation, BackupIntervalMillis, BackupFlexMillis, 0))
+        assertTrue(needsWeeklyBackupRegistration(generation, generation, BackupIntervalMillis, BackupIntervalMillis, BackupIntervalMillis))
+        assertTrue(needsWeeklyBackupRegistration(generation, "old", BackupIntervalMillis, BackupFlexMillis, BackupIntervalMillis))
+        assertTrue(needsWeeklyBackupRegistration(generation, null, null, null, null))
+        assertFalse(needsWeeklyBackupRegistration(generation, generation, BackupIntervalMillis, BackupFlexMillis, BackupIntervalMillis))
     }
 
     @Test
