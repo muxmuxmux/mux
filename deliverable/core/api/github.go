@@ -31,9 +31,10 @@ type githubHandle struct {
 
 // githubRuntime is the core's GitHub state.
 type githubRuntime struct {
-	mu         sync.Mutex
-	accounts   map[string]*githubHandle
-	foreground bool
+	pollSettingsMu sync.Mutex
+	mu             sync.Mutex
+	accounts       map[string]*githubHandle
+	foreground     bool
 }
 
 // testGitHub, when set by a test before New, points GitHub at a fake server.
@@ -82,8 +83,14 @@ func (c *Core) startGitHub(accountID, login, token string) {
 		<-old.done
 	}
 	ctx, cancel := context.WithCancel(c.ctx)
+	g.pollSettingsMu.Lock()
+	_, mode, settingsErr := c.githubInboxMode(accountID)
+	if settingsErr != nil {
+		mode = github.PollOff
+		c.log.Warn().Msg("Could not load GitHub inbox sync settings")
+	}
 	acc := github.New(github.Options{AccountID: accountID, Login: login, Token: token, Store: c.Store, Sink: (*sink)(c), Log: c.log, API: testGitHub.api,
-		Polled: c.publishNextTimer, Hold: func() bool { return !c.pollsAllowed() },
+		Polled: c.publishNextTimer, Hold: func() bool { return !c.pollsAllowed() }, PollCadence: mode,
 		Avatar: func(_ context.Context, data []byte) (string, error) {
 			hash, err := c.blobs.Put(data)
 			if err != nil {
@@ -97,6 +104,7 @@ func (c *Core) startGitHub(accountID, login, token string) {
 	g.mu.Lock()
 	g.accounts[accountID] = h
 	g.mu.Unlock()
+	g.pollSettingsMu.Unlock()
 	c.sourcesWG.Add(2)
 	people := make(chan struct{})
 	go func() {
@@ -451,6 +459,10 @@ func (c *Core) handleGitHub(method string, params json.RawMessage) (any, bool, e
 			c.requestsOnOpen()
 		}
 		return map[string]bool{"visible": p.Visible}, true, nil
+
+	case "github.inbox_sync", "github.inbox_sync.set", "github.inbox_sync.now":
+		result, err := c.handleGitHubInboxSync(method, params)
+		return result, true, err
 
 	case "github.thread":
 		p, err := parse[struct {

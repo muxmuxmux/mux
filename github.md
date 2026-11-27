@@ -108,6 +108,14 @@ each inbox poll:
   device waking from Doze, and the app coming on screen, poll once at once, still within
   `X-Poll-Interval`; a keepalive pass does not. **Refresh** in a thread's menu
   fetches that thread at once.
+- **Inbox sync settings:** Accounts sets a default for GitHub notification polling. Each GitHub
+  account can inherit it or choose **Provider default**, **Weekly**, **On demand**, or **Off**.
+  Provider default keeps the opening and wake behavior above. Weekly waits at least seven days
+  between automatic polls and uses the ordinary wake policy. On demand runs only on **Sync now**.
+  Off prevents new inbox polls. A pass already running can finish. Scheduled polls and Sync now
+  share one worker and honor GitHub's poll interval and rate-limit backoff. Sync now is available
+  in every mode except Off. A request waiting in this process can be made again after restart.
+  These settings leave stored threads, thread Refresh, and the separate people pass available.
 - **Across restarts:** the time of the last poll and `X-Poll-Interval` are kept with the inbox
   cursor, so the cadence continues from the last poll. A start polls at once only when a poll came
   due while `mux` was off; otherwise it waits as above.
