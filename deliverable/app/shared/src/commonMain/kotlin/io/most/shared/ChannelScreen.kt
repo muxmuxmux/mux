@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
@@ -199,55 +200,50 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     Scaffold(topBar = {
         TopAppBar(
             title = {
-                // In a 1:1, the header opens the other person's contact profile (views.md).
-                val dmPerson = conv?.takeIf { it.kind == "dm" }?.threadPersonId
-                // A tracking chat shows its picture as its hub row does: the product pictures, the
-                // store's logo, else the same fallback (shopping.md "Chat pictures").
+                val channel = conv
+                val dmPerson = channel?.takeIf { it.kind == "dm" }?.threadPersonId
+                val market = channel?.takeIf { it.threadKind == "marketplace" }?.let { marketplaceParts(it.title) }
+                val chatTitle = market?.listing ?: channel?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }
+                val sourceOnAvatar = channel?.let(::channelUsesChatHeader) == true
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                conv?.let { c ->
-                    val groupPhoto = group
-                    val chatTitle = c.title.ifBlank { title }
-                    if (groupPhoto != null) {
-                        val members = remember(groupPhoto.members) { groupPhoto.members.map { it.avatarMember() } }
-                        GroupPicture(chatTitle, groupPhoto.avatar, members, api, size = 34, networks = listOf(c.network))
-                        Spacer(Modifier.width(8.dp))
-                    } else if (dmPerson != null) {
-                        ChatStoryAvatar(api, dmPerson, chatTitle, c.avatar, c.network) { onOpenProfile(dmPerson) }
-                        Spacer(Modifier.width(8.dp))
-                    } else chatHeaderPicture(c)?.let { uri ->
-                        Avatar(chatTitle, c.network, uri, api, size = 34)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                }
-                Column(when {
-                    dmPerson != null -> Modifier.clickable { onOpenProfile(dmPerson) }
-                    isGroup -> Modifier.clickable { onOpenGroup(conversationId) }
-                    else -> Modifier
-                }) {
-                    val market = conv?.takeIf { it.threadKind == "marketplace" }?.let { marketplaceParts(it.title) }
-                    Text(market?.listing ?: conv?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }, maxLines = 1)
-                    val profileNetwork = conv?.takeIf { it.kind == "dm" }?.network
-                    if (profileNetwork in setOf("whatsapp", "telegram", "signal", "slack")) {
-                        ProfileAboutLine(api, conversationId = conversationId, refreshProvider = when (profileNetwork) {
-                            "telegram" -> "Telegram bio"
-                            "slack" -> "Slack status"
-                            else -> null
-                        })
-                    }
-                    if (market != null) MarketplaceLabel(market.party)
-                    githubThread?.let { GitHubStateChips(it) }
-                    conv?.let {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            NetworkIcon(it.network, 12)
-                            Text(" " + networkWithAccount(LocalAccounts.current, it.network, it.accountId), style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            // Bitchat's Nearby indicator (bitchat.md).
-                            if (it.network == "bitchat") { Text(" "); BitchatNearbyChip(api) }
+                    if (channel != null && sourceOnAvatar) {
+                        when {
+                            channel.kind == "group" -> {
+                                val members = remember(group?.members) { group?.members.orEmpty().map { it.avatarMember() } }
+                                GroupPicture(chatTitle, group?.avatar ?: channel.avatar, members, api,
+                                    size = 34, networks = listOf(channel.network))
+                            }
+                            dmPerson != null -> ChatStoryAvatar(api, dmPerson, chatTitle, channel.avatar, channel.network) {
+                                onOpenProfile(dmPerson)
+                            }
+                            else -> Avatar(chatTitle, channel.network, channel.avatar, api, size = 34)
                         }
-                        // LocalSend: visible as <alias>, and a send in progress (localsend.md).
-                        if (it.network == "localsend") LocalSendHeaderChip(api, it.id, it.nativeId)
+                        Spacer(Modifier.width(8.dp))
+                    } else if (channel != null) {
+                        // Tracking uses the same product picture as its hub row (shopping.md).
+                        chatHeaderPicture(channel)?.let { uri ->
+                            Avatar(chatTitle, channel.network, uri, api, size = 34)
+                            Spacer(Modifier.width(8.dp))
+                        }
                     }
-                }
+                    Column(when {
+                        dmPerson != null -> Modifier.clickable(onClickLabel = "Open contact profile") { onOpenProfile(dmPerson) }
+                        isGroup -> Modifier.clickable(onClickLabel = "Open group profile") { onOpenGroup(conversationId) }
+                        else -> Modifier
+                    }) {
+                        Text(chatTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val profileNetwork = channel?.takeIf { it.kind == "dm" }?.network
+                        if (profileNetwork in setOf("whatsapp", "telegram", "signal", "slack")) {
+                            ProfileAboutLine(api, conversationId = conversationId, refreshProvider = when (profileNetwork) {
+                                "telegram" -> "Telegram bio"
+                                "slack" -> "Slack status"
+                                else -> null
+                            })
+                        }
+                        if (market != null) MarketplaceLabel(market.party)
+                        githubThread?.let { GitHubStateChips(it) }
+                        if (channel != null) ChannelSourceSubtitle(api, channel, sourceOnAvatar)
+                    }
                 }
             },
             navigationIcon = { BackIconButton(onBack) },
@@ -503,9 +499,26 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     }
 }
 
-/**
- * The picture a chat's top bar shows, the one its hub row shows: for a tracking chat its picture
- * (the product pictures, else the store's logo, else "" for the fallback); null for a chat whose
- * top bar shows none.
- */
+internal fun channelUsesChatHeader(c: Conversation): Boolean =
+    (c.kind == "dm" || c.kind == "group") && c.threadKind != "marketplace" && c.network != TrackingNetwork
+
+internal fun channelHeaderSourceLabel(c: Conversation, accounts: List<Account>): String? =
+    if (channelUsesChatHeader(c)) accountLabel(accounts, c.accountId)
+    else networkWithAccount(accounts, c.network, c.accountId)
+
+@Composable
+private fun ChannelSourceSubtitle(api: Api, c: Conversation, sourceOnAvatar: Boolean) {
+    val label = channelHeaderSourceLabel(c, LocalAccounts.current)
+    val nearby = c.network == "bitchat"
+    if (label != null || nearby) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!sourceOnAvatar) NetworkIcon(c.network, 12)
+            if (label != null) Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (nearby) BitchatNearbyChip(api)
+        }
+    }
+    if (c.network == "localsend") LocalSendHeaderChip(api, c.id, c.nativeId)
+}
+
+/** Tracking uses its hub picture or the same fallback avatar. */
 fun chatHeaderPicture(c: Conversation): String? = if (c.network == TrackingNetwork) c.avatar else null
