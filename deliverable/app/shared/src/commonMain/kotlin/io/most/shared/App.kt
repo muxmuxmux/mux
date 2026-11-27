@@ -56,9 +56,7 @@ sealed interface Screen {
     @Serializable
     data object Logs : Screen
     @Serializable
-    @Serializable
     data class AccountSettings(val accountId: String) : Screen
-    @Serializable
     @Serializable
     data object Scheduled : Screen
     @Serializable
