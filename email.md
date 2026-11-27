@@ -140,8 +140,8 @@ effect in `most` at once and is applied to Gmail over IMAP, queued until the con
 
 ### Report an email
 
-The email bubble opens reporting from an outlined octagon with an exclamation mark and the
-accessible name **Report email**. The full-screen reader offers **Report**. The popup checks the
+The email bubble and full-screen reader offer the same outlined octagon with an exclamation
+mark and the accessible name **Report email**. The popup checks the
 selected message and its receiving account. The choices start unchecked. **Apply** runs only the
 selected actions and reports their outcomes separately.
 

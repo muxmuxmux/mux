@@ -269,7 +269,7 @@ private fun EmailReader(
                     CloseIconButton(onClose)
                     Text(subject, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f))
-                    EmailReportButton(onReport)
+                    EmailReportIconButton(onReport)
                 }
                 val rendered = prepared?.response?.rendered
                 if (prepared != null && rendered?.plain == false) {
