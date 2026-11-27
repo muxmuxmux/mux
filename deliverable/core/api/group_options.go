@@ -26,19 +26,21 @@ type groupSelection struct {
 }
 
 type groupCreationCandidate struct {
-	Network            string   `json:"network"`
-	DisplayName        string   `json:"display_name"`
-	AccountID          string   `json:"account_id,omitempty"`
-	AccountLabel       string   `json:"account_label,omitempty"`
-	GroupType          string   `json:"group_type,omitempty"`
-	Participants       []string `json:"participants,omitempty"`
-	IdentityIDs        []int64  `json:"identity_ids"`
-	Available          bool     `json:"available"`
-	Reason             string   `json:"reason,omitempty"`
-	GroupNameAllowed   bool     `json:"group_name_allowed"`
-	GroupNameRequired  bool     `json:"group_name_required"`
-	GroupNameMaxLen    int      `json:"group_name_max_len"`
-	SuggestedGroupName string   `json:"suggested_group_name,omitempty"`
+	Network                 string                  `json:"network"`
+	DisplayName             string                  `json:"display_name"`
+	AccountID               string                  `json:"account_id,omitempty"`
+	AccountLabel            string                  `json:"account_label,omitempty"`
+	GroupType               string                  `json:"group_type,omitempty"`
+	Participants            []string                `json:"participants,omitempty"`
+	IdentityIDs             []int64                 `json:"identity_ids"`
+	Available               bool                    `json:"available"`
+	Reason                  string                  `json:"reason,omitempty"`
+	GroupNameAllowed        bool                    `json:"group_name_allowed"`
+	GroupNameRequired       bool                    `json:"group_name_required"`
+	GroupNameMaxLen         int                     `json:"group_name_max_len"`
+	SuggestedGroupName      string                  `json:"suggested_group_name,omitempty"`
+	RecipientOptions        []groupRecipientChoices `json:"recipient_options,omitempty"`
+	RequiresRecipientChoice bool                    `json:"requires_recipient_choice,omitempty"`
 }
 
 type groupCreationOptions struct {
@@ -225,7 +227,16 @@ func (c *Core) groupOptions(p groupSelection) (*groupCreationOptions, error) {
 			if !scope.account(account) {
 				continue
 			}
-			row := groupCandidate(opts, caps, account, canCreate, groupIdentityValidator(c.ctx, h, login))
+			valid := groupIdentityValidator(c.ctx, h, login)
+			var row groupCreationCandidate
+			if caps.Network == "whatsapp" {
+				row, err = c.whatsappGroupCandidate(p, scope, opts, caps, account, canCreate, valid)
+				if err != nil {
+					return nil, err
+				}
+			} else {
+				row = groupCandidate(opts, caps, account, canCreate, valid)
+			}
 			if row.Available && row.GroupNameAllowed {
 				row.SuggestedGroupName = suggestedNewGroupName(self, opts.Members, row.GroupNameMaxLen)
 			}
@@ -270,7 +281,7 @@ func groupIdentityValidator(ctx context.Context, h *bridgeHandle, login *bridgev
 	}
 }
 
-func groupCandidate(s *groupCreationOptions, caps *NetworkChatCaps, account string, canCreate bool, valid func(*people.IdentityInfo) bool) groupCreationCandidate {
+func groupCandidateBase(s *groupCreationOptions, caps *NetworkChatCaps, account string, canCreate bool) groupCreationCandidate {
 	out := groupCreationCandidate{Network: caps.Network, DisplayName: caps.DisplayName, AccountID: account, IdentityIDs: []int64{},
 		GroupType: caps.GroupType, GroupNameAllowed: caps.GroupNameAllowed, GroupNameRequired: caps.GroupNameRequired, GroupNameMaxLen: caps.GroupNameMaxLen}
 	switch {
@@ -285,23 +296,32 @@ func groupCandidate(s *groupCreationOptions, caps *NetworkChatCaps, account stri
 		out.Reason = fmt.Sprintf("At least %d other members required", caps.GroupMinMembers)
 	case caps.GroupMaxMembers > 0 && len(s.Members) > caps.GroupMaxMembers:
 		out.Reason = fmt.Sprintf("At most %d other members allowed", caps.GroupMaxMembers)
-	case caps.Network == "gmessages":
+	}
+	return out
+}
+
+func groupCandidate(s *groupCreationOptions, caps *NetworkChatCaps, account string, canCreate bool, valid func(*people.IdentityInfo) bool) groupCreationCandidate {
+	out := groupCandidateBase(s, caps, account, canCreate)
+	if out.Reason != "" {
+		return out
+	}
+	if caps.Network == "gmessages" {
 		out.Available = true
-	default:
-		ids := make([]int64, 0, len(s.Members))
-		missing := 0
-		for _, member := range s.Members {
-			if id := chooseGroupIdentity(member, caps.Network, account, valid); id == 0 {
-				missing++
-			} else {
-				ids = append(ids, id)
-			}
-		}
-		if missing != 0 {
-			out.Reason = fmt.Sprintf("No verified identity on this account for %d selected members", missing)
+		return out
+	}
+	ids := make([]int64, 0, len(s.Members))
+	missing := 0
+	for _, member := range s.Members {
+		if id := chooseGroupIdentity(member, caps.Network, account, valid); id == 0 {
+			missing++
 		} else {
-			out.IdentityIDs, out.Available = ids, true
+			ids = append(ids, id)
 		}
+	}
+	if missing != 0 {
+		out.Reason = fmt.Sprintf("No verified identity on this account for %d selected members", missing)
+	} else {
+		out.IdentityIDs, out.Available = ids, true
 	}
 	return out
 }
@@ -354,38 +374,50 @@ func chooseGroupIdentity(member *people.PersonSummary, network, account string, 
 	return best
 }
 
-func (c *Core) reviewGroupCreation(selection groupSelection, network, account, name string, reviewed []int64, phones []string) (string, error) {
+func (c *Core) reviewGroupCreation(selection groupSelection, network, account, name string, reviewed []int64, phones []string, choices map[int64]string) (string, []int64, error) {
 	opts, err := c.groupOptions(selection)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if opts.Reason != "" {
-		return "", errors.New(opts.Reason)
+		return "", nil, errors.New(opts.Reason)
 	}
 	for _, v := range opts.Candidates {
 		if v.Network != network || v.AccountID != account || account == "" {
 			continue
 		}
 		if !v.Available {
-			return "", errors.New(v.Reason)
+			return "", nil, errors.New(v.Reason)
 		}
-		if !slices.Equal(v.IdentityIDs, reviewed) || !slices.Equal(v.Participants, phones) {
-			return "", errors.New("Group members or routes changed. Review the group again.")
+		if !slices.Equal(v.Participants, phones) {
+			return "", nil, errors.New("Group members or routes changed. Review the group again.")
+		}
+		switch {
+		case v.RequiresRecipientChoice || len(choices) != 0:
+			if len(reviewed) != 0 {
+				return "", nil, errors.New("Choose one verified address for each group recipient")
+			}
+			reviewed, err = reviewGroupRecipientChoices(v, choices)
+			if err != nil {
+				return "", nil, err
+			}
+		case !slices.Equal(v.IdentityIDs, reviewed):
+			return "", nil, errors.New("Group members or routes changed. Review the group again.")
 		}
 		if !v.GroupNameAllowed {
-			return "", nil
+			return "", reviewed, nil
 		}
 		name = strings.TrimSpace(name)
 		if name == "" {
 			name = v.SuggestedGroupName
 		}
 		if v.GroupNameRequired && name == "" {
-			return "", errors.New("A group name is required on this network")
+			return "", nil, errors.New("A group name is required on this network")
 		}
 		if v.GroupNameMaxLen > 0 && len(name) > v.GroupNameMaxLen {
-			return "", fmt.Errorf("Group name is longer than %d bytes", v.GroupNameMaxLen)
+			return "", nil, fmt.Errorf("Group name is longer than %d bytes", v.GroupNameMaxLen)
 		}
-		return name, nil
+		return name, reviewed, nil
 	}
-	return "", errors.New("The selected group account is no longer available")
+	return "", nil, errors.New("The selected group account is no longer available")
 }

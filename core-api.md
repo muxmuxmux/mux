@@ -210,7 +210,11 @@ It also offers the actions the hub, person view and merge screens need:
   equal joined roster and an opaque match key. `chat.open_group_match` takes the selection,
   profile, exact conversation ID and match key. It rechecks the saved room, account and joined
   roster and returns the exact conversation ID. The options and creation candidates include
-  bounded `suggested_group_name` values for blank new group names.
+  bounded `suggested_group_name` values for blank new group names. WhatsApp candidates include
+  each person's eligible `recipient_options` and set `requires_recipient_choice` when one person
+  has several distinct provider seats. The chooser passes `recipient_choices` keyed by person ID
+  with the chosen opaque recipient keys. Core verifies the exact sender, scope, identity and
+  seat before creating the group. Eligible `existing_groups` can report exact joined addresses.
   `chat.start` uses its explicitly selected account when one is supplied.
 - `group.get` includes an exact joined roster for a single WhatsApp room when saved membership
   is available. The roster counts actual joined participants, including the authenticated owner,
