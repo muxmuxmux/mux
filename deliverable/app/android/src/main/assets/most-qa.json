@@ -1,21 +1,26 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-rebrand",
+  "buildId": "android-20261127-mux-weekly-backup-receipts",
   "items": [
     {
       "id": "mux-brand",
-      "description": "The app is now mux, with a new logo.",
-      "destination": "checklist"
+      "description": "The app is now mux, with a new launcher icon and wordmark.",
+      "destination": "qa"
     },
     {
       "id": "message-network-receipts",
-      "description": "Multi-send receipts use a compact layout. Tap a network badge to switch the send route.",
-      "destination": "checklist"
+      "description": "Expanded multi-send shows each status once, followed by its network icons. Tap a badge to switch the send route.",
+      "destination": "qa"
     },
     {
       "id": "github-contributor-avatars",
       "description": "GitHub threads show the people who took part.",
-      "destination": "checklist"
+      "destination": "qa"
+    },
+    {
+      "id": "scheduled-backups-weekly",
+      "description": "Scheduled backups now run weekly.",
+      "destination": "qa"
     }
   ]
 }
