@@ -196,6 +196,9 @@ such cases are rare, and the user can pin initials on the person.
 An email bubble uses the sender's locally cached person or identity picture when one is available.
 Rendering the bubble only reads stored pictures. The existing authentication, logo settings and
 picture choice govern the logos that become sender pictures.
+A scoped profile can also show the selected cached logo in the email From row and its thread
+collage when the exact sender is authenticated for that logo's domain. The same profile checks
+continue to govern contact and identity pictures.
 
 A person's picture is the first of:
 

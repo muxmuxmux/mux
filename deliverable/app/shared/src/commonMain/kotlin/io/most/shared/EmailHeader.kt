@@ -73,10 +73,16 @@ internal fun rememberEmailDisplay(api: Api, item: Item): EmailDisplay {
                     }
                 }
                 load()
-                api.client.events.collect {
-                    if (it.type() == "profiles.changed" || it.type() == "graph.changed") {
-                        value = EmailDisplay()
-                        load()
+                api.client.events.collect { event ->
+                    when (event.type()) {
+                        "profiles.changed", "graph.changed" -> {
+                            value = EmailDisplay()
+                            load()
+                        }
+                        "person.avatars_changed" -> {
+                            val changed = event.changedAvatarPeople()
+                            if (value.contacts.values.any { it.personId in changed }) load()
+                        }
                     }
                 }
             }

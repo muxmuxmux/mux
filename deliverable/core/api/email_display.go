@@ -59,7 +59,23 @@ func (c *Core) emailDisplayFor(itemID int64, profileID string) (emailDisplay, er
 		}
 	}
 	display.Contacts, err = c.emailHeaderContacts(item, keys, accounts, all)
-	return display, err
+	if err != nil || all || item.FromMe || item.SenderIdentityID == nil {
+		return display, err
+	}
+	from := people.NormalizeEmail(payload.From.Addr)
+	if contact, ok := display.Contacts[from]; ok && contact.Avatar == "" {
+		personID, avatar, err := c.reads.ScopedEmailSenderLogo(c.ctx, *item.SenderIdentityID, from)
+		if err != nil {
+			return display, err
+		}
+		if personID == contact.PersonID && avatar != "" {
+			if _, err := c.blobs.PathFor(id.ContentURIString(avatar)); err == nil {
+				contact.Avatar = avatar
+				display.Contacts[from] = contact
+			}
+		}
+	}
+	return display, nil
 }
 
 func (c *Core) emailHeaderContacts(item *store.Item, keys, accounts map[string]bool, all bool) (map[string]emailHeaderContact, error) {
