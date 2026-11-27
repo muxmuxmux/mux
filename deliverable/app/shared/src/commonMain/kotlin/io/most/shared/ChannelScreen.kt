@@ -192,7 +192,7 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val isGroup = conv?.kind == "group" && conv?.threadKind == "group"
     val groupMessages = conv?.kind == "group"
     val senderAvatars = rememberGroupSenderAvatars(api, items, enabled = groupMessages)
-    val group by produceState<GroupDetail?>(null, conversationId, isGroup, conv?.avatar) {
+    val group by produceState<GroupDetail?>(null, conversationId, isGroup, conv?.avatar, active) {
         if (isGroup) value = try {
             api.group(conversationId)
         } catch (e: Exception) { e.rethrowCancellation(); null }
@@ -203,7 +203,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                 val channel = conv
                 val dmPerson = channel?.takeIf { it.kind == "dm" }?.threadPersonId
                 val market = channel?.takeIf { it.threadKind == "marketplace" }?.let { marketplaceParts(it.title) }
-                val chatTitle = market?.listing ?: channel?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }
+                val groupName = group?.takeIf { g -> g.conversations.count { it.kind == "group" } == 1 }
+                    ?.customName?.ifBlank { null }
+                val chatTitle = market?.listing ?: groupName ?: channel?.title?.ifBlank { null } ?: title.ifBlank { "Chat" }
                 val sourceOnAvatar = channel?.let(::channelUsesChatHeader) == true
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (channel != null && sourceOnAvatar) {

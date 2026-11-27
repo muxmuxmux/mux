@@ -24,6 +24,7 @@ type GroupDetail struct {
 	ID                  int64                   `json:"id"`
 	ThreadID            string                  `json:"thread_id"`
 	Title               string                  `json:"title"`
+	CustomName          string                  `json:"custom_name,omitempty"`
 	Avatar              string                  `json:"avatar,omitempty"`
 	Merged              bool                    `json:"merged"`
 	Pinned              bool                    `json:"pinned"`
@@ -67,6 +68,15 @@ func (c *Core) groupDetail(convID int64) (*GroupDetail, error) {
 	for _, cv := range convs {
 		if cv.ID == d.ID {
 			d.Title, d.Avatar = cv.Title, cv.Avatar
+			if cv.Kind == "group" && cv.ThreadKind == "group" {
+				d.CustomName, err = c.Store.GroupName(ctx, cv.NativeID)
+				if err != nil {
+					return nil, err
+				}
+				if d.CustomName != "" {
+					d.Title = d.CustomName
+				}
+			}
 		}
 		d.Conversations = append(d.Conversations, &GroupChannel{Conversation: cv, LastSentTS: lastSent[cv.ID]})
 		if lastSent[cv.ID] > best {
@@ -171,6 +181,7 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 		ConversationID  int64   `json:"conversation_id"`
 		ConversationIDs []int64 `json:"conversation_ids"`
 		SuggestionID    string  `json:"suggestion_id"`
+		Name            *string `json:"name"`
 		// group.set_photo: a conversation's picture by native ID, or the app's cropped image file.
 		Conversation string `json:"conversation"`
 		Path         string `json:"path"`
@@ -185,6 +196,15 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 	case "group.get":
 		d, err := c.groupDetail(p.ConversationID)
 		return d, ok, err
+	case "group.set_name":
+		if p.Name == nil {
+			return nil, ok, errors.New("name is required")
+		}
+		if err = c.Store.SetGroupName(c.ctx, p.ConversationID, *p.Name); err != nil {
+			return nil, ok, err
+		}
+		c.publishHubChanged()
+		return nil, ok, nil
 	case "group.set_photo":
 		convs, _, err := c.Store.GroupConversations(c.ctx, p.ConversationID)
 		if err != nil {
