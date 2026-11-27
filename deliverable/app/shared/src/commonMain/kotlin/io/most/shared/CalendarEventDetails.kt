@@ -81,16 +81,14 @@ internal fun InboxCalendarDetails(api: Api, item: Item, payload: EventPayload, r
         }
     }
     val accountEvent = live
-    var edit by remember(profile, item.id) { mutableStateOf<CalendarEditOption?>(null) }
-    val chosen = edit
-    if (chosen == null) {
-        CalendarDetails(api, accountEvent?.event ?: snapshot, accountEvent?.calendar, zone, version,
-            onEdit = { edit = it }, onDismiss = onDismiss, fallback = fallback, providerAvailable = accountEvent != null)
-    } else {
-        val today = calendarDay(MinuteClock.now, zone)
-        CalendarEditor(api, profile, accountEvent?.settings ?: CalendarWorkspace(), calendarDay(snapshot.start, zone),
-            today, zone, edit = chosen, onDismiss = onDismiss)
-    }
+    val editor = LocalCalendarEventEditor.current
+    CalendarDetails(api, accountEvent?.event ?: snapshot, accountEvent?.calendar, zone, version,
+        onEdit = { option ->
+            if (accountEvent != null && editor != null) {
+                onDismiss()
+                editor(calendarEventForm(profile, accountEvent.settings, calendarDay(snapshot.start, zone), zone, option))
+            }
+        }, onDismiss = onDismiss, fallback = fallback, providerAvailable = accountEvent != null)
 }
 
 internal fun calendarParticipants(organizerAddress: String, details: CalendarOccurrenceDetails?): List<EventPerson> {

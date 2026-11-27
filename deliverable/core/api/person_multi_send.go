@@ -15,20 +15,25 @@ import (
 	"maunium.net/go/mautrix/id"
 
 	"most/core/localmx"
+	"most/core/networks"
 	"most/core/store"
 )
 
 type personMultiSendParams struct {
-	PersonID        int64    `json:"person_id"`
-	ProfileID       string   `json:"profile_id"`
-	Text            string   `json:"text"`
-	ConversationIDs []int64  `json:"conversation_ids"`
-	ReviewID        string   `json:"review_id"`
-	ID              int64    `json:"id"`
-	RecipientID     int64    `json:"recipient_id"`
-	SourceItemID    int64    `json:"source_item_id"`
-	Networks        []string `json:"networks"`
-	AccountIDs      []string `json:"account_ids"`
+	PersonID        int64        `json:"person_id"`
+	ProfileID       string       `json:"profile_id"`
+	Text            string       `json:"text"`
+	ConversationIDs []int64      `json:"conversation_ids"`
+	ReviewID        string       `json:"review_id"`
+	ID              int64        `json:"id"`
+	RecipientID     int64        `json:"recipient_id"`
+	SourceItemID    int64        `json:"source_item_id"`
+	Networks        []string     `json:"networks"`
+	AccountIDs      []string     `json:"account_ids"`
+	RequestID       string       `json:"request_id"`
+	RouteIDs        []string     `json:"route_ids"`
+	Subject         string       `json:"subject"`
+	Attachment      *mediaParams `json:"attachment"`
 }
 
 type personMultiSendReview struct {
@@ -60,6 +65,11 @@ func (c *Core) handlePersonMultiSend(method string, params json.RawMessage) (any
 		return nil, errPersonMultiSendUnavailable
 	}
 	switch method {
+	case "person.multi_send_send":
+		return c.sendPersonMultiPayload(p)
+	case "person.multi_send_routes":
+		_, routes, err := c.personMultiPayloadRoutes(p)
+		return &personMultiSendPreview{Routes: routes}, err
 	case "person.multi_send_locate":
 		return c.Store.LocatePersonMultiSend(c.ctx, p.PersonID, p.ProfileID, p.SourceItemID,
 			store.TimelineQuery{Networks: p.Networks, AccountIDs: p.AccountIDs})
@@ -89,13 +99,7 @@ func (c *Core) handlePersonMultiSend(method string, params json.RawMessage) (any
 		}
 		if lane != nil {
 			lanes[cv.ID], routes[cv.ID] = lane, route
-			if method == "person.multi_send_routes" {
-				out.Routes = append(out.Routes, route)
-			}
 		}
-	}
-	if method == "person.multi_send_routes" {
-		return out, nil
 	}
 	out.Text = strings.TrimSpace(p.Text)
 	if out.Text == "" || len(p.ConversationIDs) < 2 {
@@ -143,14 +147,31 @@ func (c *Core) personMultiSendLane(ctx context.Context, personID int64, conv *st
 	if conv.Kind != "dm" || isEmailNetwork(conv.Network) {
 		return nil, empty, nil
 	}
-	preview := &broadcastPreviewRecipient{PersonID: &personID, ThreadID: store.PersonThreadID(personID), ConversationID: conv.ID}
-	lane, err := c.blastLane(ctx, preview, "")
-	if err != nil || lane == nil {
+	if conv.Request || conv.ThreadKind != "person" || conv.ThreadPersonID == nil || *conv.ThreadPersonID != personID {
+		return nil, empty, nil
+	}
+	if _, err := networks.Get(conv.Network); err != nil {
+		return nil, empty, nil
+	}
+	bridge, portal, ok := localmx.ParseRoomID(id.RoomID(conv.NativeID))
+	receiver := portal.Receiver
+	if receiver == "" && bridge == "googlechat" {
+		receiver = localmx.LoginOfAccount(bridge, conv.AccountID)
+	}
+	if !ok || bridge != conv.Network || receiver == "" || localmx.AccountID(bridge, receiver) != conv.AccountID {
+		return nil, empty, nil
+	}
+	var self bool
+	if err := c.Store.DB.QueryRowContext(ctx, `SELECT is_self FROM most_person WHERE id = ?`, personID).Scan(&self); err != nil || self {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, empty, nil
+		}
 		return nil, empty, err
 	}
-	// The canonical conversation join proves which person owns the DM. Also pin the exact
-	// peer identity, so an updated membership or ambiguous merge cannot redirect the send.
-	_, portal, _ := localmx.ParseRoomID(id.RoomID(conv.NativeID))
+	lane := &store.BroadcastRecipient{PersonID: &personID, ConversationID: conv.ID, Network: conv.Network,
+		FrozenAccountID: conv.AccountID, FrozenConversationNativeID: conv.NativeID}
+	// The canonical join identifies the person. An unambiguous peer identity also protects
+	// the exact route against later membership changes.
 	rows, err := c.Store.DB.QueryContext(ctx, `
 		SELECT i.id, (SELECT COUNT(*) FROM most_person_identity pi WHERE pi.identity_id = i.id),
 			EXISTS (SELECT 1 FROM most_person_identity pi WHERE pi.identity_id = i.id AND pi.person_id = ?),
@@ -170,7 +191,7 @@ func (c *Core) personMultiSendLane(ctx context.Context, personID int64, conv *st
 		if err := rows.Scan(&identityID, &links, &linked, &network, &native); err != nil {
 			return nil, empty, err
 		}
-		if network == conv.Network && native == string(portal.Receiver) {
+		if network == conv.Network && native == string(receiver) {
 			continue
 		}
 		if peer != 0 || network != conv.Network || links != 1 || !linked {
@@ -318,6 +339,14 @@ func (c *Core) validateQueuedPersonMultiSend(ctx context.Context, lane *store.Br
 }
 
 func (c *Core) validatePersonMultiSendLane(ctx context.Context, owner *store.PersonMultiSendOwner, lane *store.BroadcastRecipient) error {
+	if lane.AddressRoute != "" {
+		if lane.ProfileID != owner.ProfileID {
+			return errPersonMultiSendUnavailable
+		}
+		route, ok := parsePersonMultiAddress(lane.AddressRoute)
+		_, err := c.validateExactBlastAddress(ctx, lane, store.PersonThreadID(owner.PersonID), route, ok)
+		return err
+	}
 	scope, err := c.Store.PersonMultiSendScope(ctx, owner.PersonID, owner.ProfileID)
 	if err != nil {
 		return err

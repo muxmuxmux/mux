@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -60,6 +61,9 @@ import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -92,13 +96,19 @@ fun PersonScreen(
     var loadingOlder by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf<ReplyTarget?>(null) }
     var sending by remember { mutableStateOf(false) }
-    var multiAvailable by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
-    var multiRoutes by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(emptyList<PersonMultiSendOption>()) }
-    var chooseMultiRoutes by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
-    var multiReview by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf<PersonMultiSendReview?>(null) }
-    var multiReviewError by remember { mutableStateOf<String?>(null) }
-    var multiPreviewing by remember { mutableStateOf(false) }
-    var multiSending by remember { mutableStateOf(false) }
+    var multiOffered by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(emptyList<PersonMultiSendOption>()) }
+    var multiMode by rememberSaveable(personId, profileId) { mutableStateOf(false) }
+    var multiChecked by rememberSaveable(personId, profileId, stateSaver = jsonSaver(MapSerializer(String.serializer(), String.serializer()))) {
+        mutableStateOf(emptyMap<String, String>())
+    }
+    var multiAttachment by rememberSaveable(personId, profileId, stateSaver = jsonSaver(PersonMultiAttachment.serializer().nullable)) {
+        mutableStateOf<PersonMultiAttachment?>(null)
+    }
+    var multiOperation by rememberSaveable(personId, profileId, stateSaver = jsonSaver(PersonMultiOperation.serializer().nullable)) {
+        mutableStateOf<PersonMultiOperation?>(null)
+    }
+    var multiSending by remember(personId, profileId) { mutableStateOf(false) }
+    var multiError by remember(personId, profileId) { mutableStateOf<String?>(null) }
     var retryRoute by remember(personId, profileId) { mutableStateOf<Pair<PersonMultiSend, PersonMultiSendRoute>?>(null) }
     var multiRetrying by remember { mutableStateOf(false) }
     // The draft keeps an email's subject too (views.md "Composer").
@@ -113,7 +123,7 @@ fun PersonScreen(
     var subject by draftParts::subject
     // While the target is "Email · <address>", the new email is also a standalone Gmail draft
     // (email.md, Drafts): continued on return, sent with its ID so Gmail drops it.
-    val newEmailTo = (reply as? ReplyTarget.Email)?.option?.takeIf { emailReply == null && multiRoutes.isEmpty() }
+    val newEmailTo = (reply as? ReplyTarget.Email)?.option?.takeIf { emailReply == null && !multiMode }
     var standaloneId by remember { mutableStateOf("") }
     var standaloneReady by remember { mutableStateOf(false) }
     LaunchedEffect(newEmailTo?.address, newEmailTo?.defaultAccountId) {
@@ -189,8 +199,9 @@ fun PersonScreen(
         person = p
         emails = try { api.emailAddresses(personId, profileId) } catch (e: CoreError) { emptyList() }
         // Opening: a network filter wins, then the contact's default, then the last used (views.md).
-        reply = if (reply == null) network?.let { filterTarget(p, emails, it) } ?: resolveReply(p, null, emails)
-            else resolveReply(p, reply, emails)
+        val composerPerson = p.forPersonComposer()
+        reply = if (reply == null) network?.let { filterTarget(composerPerson, emails, it) } ?: resolveReply(composerPerson, null, emails)
+            else resolveReply(composerPerson, reply, emails)
         val latest = fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = nets, limit = 60))
         val oldest = latest.firstOrNull()
         val latestKeys = latest.mapTo(HashSet(), ::personTimelineKey)
@@ -209,14 +220,9 @@ fun PersonScreen(
             } catch (e: Exception) { e.rethrowCancellation(); entry }
         }
         entries = older + latest
-        val possible = p.channels.asSequence().filter {
-            it.canSend() && it.network !in EmailNetworks && it.network.isNotBlank() &&
-                (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds)
-        }.map { it.network }.distinct().take(2).count() == 2
-        multiAvailable = possible && try {
-            visiblePersonMultiRoutes(api.personMultiSendOptions(personId, profileId), nets, initialAccountIds)
-                .map { it.network }.distinct().size >= 2
-        } catch (e: Exception) { e.rethrowCancellation(); false }
+        try {
+            multiOffered = visiblePersonMultiRoutes(api.personMultiSendOptions(personId, profileId), nets, initialAccountIds)
+        } catch (e: Exception) { e.rethrowCancellation() }
         // Open at the unread divider before marking read (views.md "Message bubbles").
         val counts = p.channels.associate { it.id to it.unreadCount }
         opener.onLoaded(listState, counts, { entries.mapNotNull { it.item } },
@@ -380,7 +386,7 @@ fun PersonScreen(
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
                     PendingSendBubbles(pendingSends, shownChannels.associate { it.id to it.network }) { m ->
                         // Edit: back in the composer, on its conversation, in send-later mode at its time.
-                        multiRoutes = emptyList()
+                        multiMode = false
                         shownChannels.firstOrNull { it.id == m.conversationId }?.let { reply = ReplyTarget.Existing(it) }
                         draft = m.text
                         pendingSends.startEdit(m)
@@ -418,15 +424,15 @@ fun PersonScreen(
                         } else if (item.kind == "message") {
                             MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = false, reveal = reveal, album = albums.albumOf(item),
                                 actions = timeline.actionsFor(item,
-                                    onReply = { multiRoutes = emptyList(); if (channel != null) reply = ReplyTarget.Existing(channel) },
-                                    onEdit = { multiRoutes = emptyList(); draft = it.editableText().orEmpty() },
+                                    onReply = { multiMode = false; if (channel != null) reply = ReplyTarget.Existing(channel) },
+                                    onEdit = { multiMode = false; draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = {}),
                                 network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource,
                                 canRevealDeleted = true)
                         } else if (item.kind == "email") {
                             // Reply and Reply all put the composer in email reply mode (views.md).
-                            CompositionLocalProvider(LocalEmailReply provides { r -> multiRoutes = emptyList(); emailReply = r }) {
+                            CompositionLocalProvider(LocalEmailReply provides { r -> multiMode = false; emailReply = r }) {
                                 EmailBubble(api, item, reveal, channel?.title.orEmpty(), images = emailImages,
                                     onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource,
                                     onMarkedUnread = opener::apply)
@@ -443,7 +449,7 @@ fun PersonScreen(
                     }
                 }
                 if (entries.isEmpty() && p != null) {
-                    if (canMessage(p, emails)) {
+                    if (canMessage(p.forPersonComposer(), emails)) {
                         item { Text("No messages with ${p.displayName.ifBlank { "this person" }} yet.", modifier = Modifier.padding(16.dp)) }
                     } else item(key = "no-chats") {
                         // No way to write (a person known only from Google Photos): no composer, the
@@ -457,8 +463,7 @@ fun PersonScreen(
                 }
             } }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-            val smsOption = (reply as? ReplyTarget.New)?.option?.takeIf { it.openUrl.isNotBlank() }
-            val target = reply.takeUnless { smsOption != null }
+            val target = reply
             val openSms = rememberUrlOpener { error = it }
             if (target == null) {
                 val smsOptions = p?.newChats.orEmpty().filter { it.openUrl.isNotBlank() }
@@ -514,36 +519,21 @@ fun PersonScreen(
                 toNewest()
                 return sent
             }
-            val translateSend = rememberTranslateSend(api, (target as? ReplyTarget.Existing)?.channel?.id, draft, { draft = it }) { text ->
-                target?.let { sendOn(it, text) }
-            }
-            if (multiRoutes.isNotEmpty()) {
-                PersonMultiSendComposer(
-                    draft, { draft = it }, multiRoutes, multiPreviewing,
-                    onRoutes = { chooseMultiRoutes = true },
-                    onCancel = { multiRoutes = emptyList() },
-                    onPreview = {
-                        val text = draft.trim()
-                        val selection = multiRoutes
-                        multiPreviewing = true
-                        scope.launch {
-                            try {
-                                val next = api.previewPersonMultiSend(personId, profileId, text, selection)
-                                if (activeNow && profileNow == profileId && multiRoutes == selection && draft.trim() == text) {
-                                    multiReview = next
-                                    multiReviewError = null
-                                    error = null
-                                }
-                            } catch (e: Exception) {
-                                e.rethrowCancellation()
-                                error = e.message ?: "Couldn’t prepare the review."
-                            } finally { multiPreviewing = false }
-                        }
-                    },
-                )
-            } else if (p != null && target != null) {
+            val translateSend = rememberTranslateSend(api, (target as? ReplyTarget.Existing)?.channel?.id.takeUnless { multiMode },
+                draft, { draft = it }) { text -> target?.let { sendOn(it, text) } }
+            val multiReady = multiOffered.map { it.group }.distinct().size >= 2 && emailReply == null &&
+                timeline.replyingTo == null && timeline.editing == null && pendingSends.editing == null
+            val multi = if (multiMode || multiReady) PersonMultiMenu(multiMode, multiOffered, multiChecked,
+                onToggle = { checked -> multiMode = checked; multiError = null },
+                onChecked = { checked -> multiChecked = checked; multiError = null }) else null
+            val selectedRoutes = multi?.selected.orEmpty()
+            val media = if (multiMode && multi?.canSend == true) personMultiMedia(selectedRoutes) else emptyMap()
+            val attachment = multiAttachment
+            val attachmentError = attachment?.let { personMultiAttachmentError(it, media, draft) }
+            val canSendMulti = multi?.canSend == true && attachmentError == null && (draft.isNotBlank() || attachment != null)
+            if (p != null && target != null) {
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
-                ReplyComposer(p, target, sending, onPick = { next ->
+                ReplyComposer(p.forPersonComposer(), target, sending || multiSending, onPick = { next ->
                     val url = (next as? ReplyTarget.New)?.option?.openUrl.orEmpty()
                     if (url.isNotBlank()) openSms(url) else {
                         val nextEmail = (next as? ReplyTarget.Email)?.option
@@ -554,89 +544,103 @@ fun PersonScreen(
                         reply = next
                     }
                 }, draft = draft, onDraft = { draft = it },
-                    extraEntries = if (target is ReplyTarget.Existing && target.network !in EmailNetworks &&
-                        multiAvailable && !sending && emailReply == null && timeline.replyingTo == null &&
-                        timeline.editing == null && pendingSends.editing == null
-                    ) listOf(ComposerEntry("Select multiple", Glyphs.Group) { chooseMultiRoutes = true }) else emptyList(),
+                    multi = multi,
+                    multiHasContent = canSendMulti,
                     contextBar = {
-                        // Suggested replies for the chat the Send dropdown targets (views.md "Composer").
-                        TargetReplyChips(api, target, entries.mapNotNull { it.item }, draft, timeline.replyingTo != null, timeline.editing != null,
-                            onPick = { draft = it }, onSend = { conv, text ->
-                                // A long-press is the user's explicit send of that chip.
-                                scope.launch {
-                                    try { timeline.send(conv, text); error = null; refresh.trySend(Unit); toNewest() }
-                                    catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                                }
-                            })
-                        timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = p.channels.map { it.id to it.unreadCount }) },
+                        if (multiMode) {
+                            multiError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 8.dp)) }
+                            if (multiChecked.size >= 2 && multi?.canSend != true) {
+                                Text("Choose a route for each selected network.", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
+                            }
+                            if (attachment != null) {
+                                ComposeContextBar("Attachment", attachment.name, onClose = {
+                                    if (!multiSending) { multiAttachment = null; multiError = null }
+                                })
+                            }
+                            attachmentError?.let { Text(it, color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp)) }
+                        } else {
+                            // A long-press is an explicit send of the suggested reply.
+                            TargetReplyChips(api, target, entries.mapNotNull { it.item }, draft, timeline.replyingTo != null, timeline.editing != null,
+                                onPick = { draft = it }, onSend = { conv, text ->
+                                    scope.launch {
+                                        try { timeline.send(conv, text); error = null; refresh.trySend(Unit); toNewest() }
+                                        catch (e: Exception) { e.rethrowCancellation(); error = e.message }
+                                    }
+                                })
+                            timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = p.channels.map { it.id to it.unreadCount })
+                        }
+                    },
                     emails = emails, subject = subject, onSubject = { subject = it },
                     emailReply = emailReply, onCancelEmailReply = { emailReply = null },
                     leading = {
-                        // The toolbar follows the Send dropdown's channel; a "new chat" one offers its
-                        // network's 1:1 media and starts the chat on Send (views.md "Composer").
-                        val newChat = (target as? ReplyTarget.New)?.option
-                        ComposerMediaButtons(api, targetConv, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
-                            replyTo = { timeline.replyingTo?.takeIf { it.conversationId == targetConv }?.nativeId },
-                            onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it },
-                            startConversation = newChat?.let { o -> { api.startPersonChat(personId, profileId, o).id } })
+                        if (multiMode) {
+                            PersonMultiMediaButtons(media.filterValues { draft.isBlank() || it.caption }, multiSending,
+                                onAttach = { multiAttachment = it; multiError = null }, onEmoji = { draft += it }, onError = { multiError = it })
+                        } else {
+                            val newChat = (target as? ReplyTarget.New)?.option
+                            ComposerMediaButtons(api, targetConv, composerMedia(target, timeline::featuresFor), onInsertText = { draft += it },
+                                replyTo = { timeline.replyingTo?.takeIf { it.conversationId == targetConv }?.nativeId },
+                                onSent = { timeline.replyingTo = null; refresh.trySend(Unit) }, onError = { error = it },
+                                startConversation = newChat?.let { o -> { api.startPersonChat(personId, profileId, o).id } })
+                        }
                     },
                     // Send later… and Translate… are modes in the Send dropdown (views.md "Composer"); only an
                     // existing chat can be scheduled to.
-                    onSchedule = if (targetConv != null && emailReply == null) { text, due, original -> pendingSends.schedule(targetConv, text, due, original) } else null,
-                    pending = pendingSends,
-                    translate = translateSend.takeIf { targetConv != null && emailReply == null },
+                    onSchedule = if (!multiMode && targetConv != null && emailReply == null) { text, due, original -> pendingSends.schedule(targetConv, text, due, original) } else null,
+                    pending = pendingSends.takeUnless { multiMode },
+                    translate = translateSend.takeIf { !multiMode && targetConv != null && emailReply == null },
                     api = api, onSentInMode = { toNewest(); refresh.trySend(Unit) },
-                    onSend = {
-                    if (emailReply == null && translateSend.interceptSend()) return@ReplyComposer
-                    val text = draft.trim()
-                    draft = ""
-                    sending = true
-                    scope.launch {
-                        try {
-                            sendOn(target, text)
-                        } catch (e: Exception) { e.rethrowCancellation()
-                            error = e.message
-                            draft = text
-                        } finally {
-                            sending = false
-                        }
-                    }
-                })
-            }
-            if (active && multiReview != null) {
-                val review = requireNotNull(multiReview)
-                PersonMultiSendReviewDialog(review, multiSending, multiReviewError, onBack = {
-                    multiReview = null
-                    multiReviewError = null
-                }) {
-                    if (multiSending || profileNow != profileId) return@PersonMultiSendReviewDialog
-                    multiSending = true
-                    scope.launch {
-                        try {
-                            api.confirmPersonMultiSend(personId, profileId, review.reviewId)
-                            if (profileNow == profileId) {
-                                if (draft.trim() == review.text) draft = ""
-                                multiReview = null
-                                multiRoutes = emptyList()
-                                error = null
+                    onSend = send@{
+                        if (multiMode) {
+                            if (multiSending || !canSendMulti || !activeNow || profileNow != profileId) return@send
+                            val payload = PersonMultiDraft(selectedRoutes.map { it.routeId }.sorted(), draft.trim(),
+                                subject.trim().takeIf { selectedRoutes.any { it.email } }.orEmpty(), attachment)
+                            val operation = personMultiOperation(multiOperation, payload)
+                            multiOperation = operation
+                            multiSending = true
+                            multiError = null
+                            scope.launch {
+                                try {
+                                    api.sendPersonMultiSend(personId, profileId, operation)
+                                    if (profileNow == profileId) {
+                                        if (draft.trim() == payload.text) draft = ""
+                                        if (payload.subject.isNotBlank() && subject.trim() == payload.subject) subject = ""
+                                        if (multiAttachment == payload.attachment) multiAttachment = null
+                                        multiOperation = null
+                                        refresh.trySend(Unit)
+                                        toNewest()
+                                    }
+                                } catch (e: Exception) {
+                                    e.rethrowCancellation()
+                                    if (profileNow == profileId) {
+                                        multiError = e.message ?: "Couldn’t confirm sending. Tap Send again to check the same submission."
+                                        refresh.trySend(Unit)
+                                    }
+                                } finally { multiSending = false }
                             }
-                            refresh.trySend(Unit)
-                            toNewest()
-                        } catch (e: Exception) {
-                            e.rethrowCancellation()
-                            multiReviewError = e.message ?: "Couldn’t confirm sending. Check the timeline before trying again."
-                            refresh.trySend(Unit)
-                        } finally { multiSending = false }
-                    }
-                }
+                            return@send
+                        }
+                        if (emailReply == null && translateSend.interceptSend()) return@send
+                        val text = draft.trim()
+                        draft = ""
+                        sending = true
+                        scope.launch {
+                            try {
+                                sendOn(target, text)
+                            } catch (e: Exception) { e.rethrowCancellation()
+                                error = e.message
+                                draft = text
+                            } finally {
+                                sending = false
+                            }
+                        }
+                    },
+                )
             }
             translateSend.Sheet()
         }
-    }
-    if (active && chooseMultiRoutes) {
-        PersonMultiRoutePicker(api, personId, profileId, nets, initialAccountIds, multiRoutes,
-            onClose = { chooseMultiRoutes = false },
-            onPick = { multiRoutes = it; chooseMultiRoutes = false })
     }
     retryRoute?.takeIf { active }?.let { (dispatch, route) ->
         AlertDialog(

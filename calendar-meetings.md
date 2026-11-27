@@ -88,32 +88,32 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
   Move rechecks the event, calendar and edit scope before saving once through the same native
   editor write path. A stale or failed move is reported without applying the proposed position
   locally. The event stays in its existing calendar and profile.
-- The floating **New event** plus opens the editor when a writable calendar is visible. It uses
+- The floating **New event** plus opens a full event page when a writable calendar is visible.
+  **Edit** opens the same page with the event's current details. Back from the people picker or
+  a field editor returns to the event draft. Back from an event page with unsaved changes asks
+  before discarding the draft. A new event uses
   the selected date and the profile's default writable calendar. The calendar picker groups the
   profile's visible writable calendars by account and uses the same colours as **Calendars**. The editor
   can change the calendar for a new event, title, start and end, all-day state, location, description
-  and alerts. When the calendar supports guests, **Add guests** searches local contacts in the
-  active profile. Choose a contact's email when they have several, or type an exact email address.
-  Each address appears once and can be removed before saving.
-- **Add group** uses the local roster of an existing group visible in the active profile. When a
-  merged group has several distinct rooms, choose the room. Choose the delivery method for each
-  available member, change their address, or leave them out. An included member with no chosen
-  destination needs a choice before saving. Members outside the active profile appear as a count.
-  A person selected from several groups or added separately gets one calendar guest entry per
-  exact email address.
+  and alerts.
+- **Add people** searches existing people and groups in the active profile. Select several and
+  add them together. A group contributes its available members to the same guest list as people
+  chosen individually. The editor displays each guest with their chosen destination. Calendar uses
+  a known eligible email address when possible, then an eligible one-to-one chat. A guest without
+  a usable destination stays visible until the user supplies an exact email or removes the guest.
+  Members outside the active profile appear as a count. Each exact destination appears once.
 - Save asks for Android calendar write permission if needed, then writes through the phone calendar
   provider. The editor explains that the calendar service may notify guests when the event is saved.
   Delivery depends on the provider and its sync. Edits keep existing guest responses, organizer,
   recurrence, times and alerts unless the form changes the applicable field. If the event changes
   elsewhere, permission is lost or the provider rejects the write, the editor shows an error and
   keeps the draft.
-- For a new event on a calendar the user owns, eligible people from one group room can receive a
-  direct notice through their selected one-to-one chat. After the event is saved, the review shows
-  the exact text and recipient routes. The message contains the event title and time. It is separate
-  from calendar invitations and RSVP. Opening the review and confirming each check the exact saved
-  provider event, including events outside the regular sync window. **Send notices** queues one
-  durable dispatch. The status shows each recipient's delivery evidence. The user can retry one
-  confirmed failure at a time. An unconfirmed save or send pauses the corresponding action.
+- **Save and invite** reviews the exact guests and destinations before saving. Email guests are
+  attendees on the organizer's calendar. The calendar service handles invitations and responses.
+  A direct chat receives an event title and time after the exact provider event is positively
+  saved and read back, including events outside the regular sync window. The reviewed destinations
+  stay fixed. An unconfirmed save or send pauses delivery. A confirmed failure can be reviewed
+  and retried one recipient at a time.
 - Google Tasks has its own API and authorization, separate from Google Calendar and the Android
   calendar provider. The **Google Tasks** entry hands off to Google Tasks to access existing task
   lists. MOST leaves those tasks intact. Listing them in MOST requires explicit API authorization

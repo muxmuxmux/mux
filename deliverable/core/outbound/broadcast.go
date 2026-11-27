@@ -128,7 +128,7 @@ func (r *Runner) Step(ctx context.Context) (time.Time, error) {
 			return next, err
 		}
 		frozen := rc.Reviewed()
-		addressed := rc.BlastGroupID != 0 && rc.AddressRoute != ""
+		addressed := (rc.BlastGroupID != 0 || rc.PersonMultiSend) && rc.AddressRoute != ""
 		if !addressed && conv == nil {
 			if err = r.Store.FailRecipient(ctx, rc.ID, "the chat no longer exists"); err != nil {
 				return next, err

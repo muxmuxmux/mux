@@ -27,10 +27,12 @@ import (
 type MediaKind struct {
 	// MimeTypes maps each accepted file type ("image/jpeg", "image/*") to its support level: 2 full,
 	// 1 converted; rejected types are left out.
-	MimeTypes    map[string]int `json:"mime_types"`
-	Caption      bool           `json:"caption"`
-	MaxSize      int64          `json:"max_size,omitempty"`
-	MaxDurationS int64          `json:"max_duration_s,omitempty"`
+	MimeTypes         map[string]int `json:"mime_types"`
+	Caption           bool           `json:"caption"`
+	MaxCaptionLength  int            `json:"max_caption_length,omitempty"`
+	RejectedMimeTypes []string       `json:"rejected_mime_types,omitempty"`
+	MaxSize           int64          `json:"max_size,omitempty"`
+	MaxDurationS      int64          `json:"max_duration_s,omitempty"`
 	// rejected are the file types bridgev2 would refuse.
 	rejected map[string]bool
 }
@@ -76,7 +78,7 @@ func mediaFeatures(caps *event.RoomFeatures) *MediaFeatures {
 		if ff == nil {
 			continue
 		}
-		k := &MediaKind{MimeTypes: map[string]int{}, rejected: map[string]bool{}, Caption: !ff.Caption.Reject() && ff.Caption > event.CapLevelUnsupported, MaxSize: ff.MaxSize}
+		k := &MediaKind{MimeTypes: map[string]int{}, rejected: map[string]bool{}, Caption: !ff.Caption.Reject() && ff.Caption > event.CapLevelUnsupported, MaxSize: ff.MaxSize, MaxCaptionLength: ff.MaxCaptionLength}
 		if ff.MaxDuration != nil {
 			k.MaxDurationS = int64(ff.MaxDuration.Seconds())
 		}

@@ -114,14 +114,13 @@ It also offers the actions the hub, person view and merge screens need:
   profile; get and set quiet hours; and the phone's time zone. Each incoming message's event says
   how it is delivered (loud, silent, held or not at all) and which profile owns it, and the core
   pushes each summary it announces
-- Person multi-send: `person.multi_send_routes` returns exact eligible direct-chat routes
-  for a person and active profile. `person.multi_send_preview` reviews text and selected
-  conversation IDs. `person.multi_send_confirm` confirms a review once for that person and
-  profile. `person.multi_send_retry` retries an explicitly selected definite failure on its
-  original route. The profile-scoped `person.timeline` may return a `multi_send` row with
-  per-route states and the original source item IDs. `person.multi_send_locate` maps one visible
-  source item ID to the aggregate's timestamp and signed cursor, including a delayed retry.
-  An explicit `after_id` of zero is a cursor boundary in the scoped timeline.
+- Person multi-send: `person.multi_send_routes` returns exact profile-scoped choices, with
+  route IDs, Email/address and attachment capability metadata. `person.multi_send_send`
+  validates the exact route IDs, shared text, optional Email subject and optional shared
+  attachment, and queues the request once. An identical request ID replays its dispatch.
+  Existing review/confirm callers remain compatible. `person.multi_send_retry` retries an
+  explicitly selected definite failure. The scoped timeline and source locator project only
+  currently visible routes. Aggregate attachment metadata omits any local draft file path.
 - Calendar view settings: `calendar.workspace` takes the active profile and returns its phone
   calendars with account, visibility, and writability, and the saved default when valid.
   `calendar.workspace_visibility` changes one calendar's visibility in this profile.
@@ -137,6 +136,24 @@ It also offers the actions the hub, person view and merge screens need:
   view reads its date ranges, search results, and event details from the phone provider.
   `calendar.pending_reminders` returns unhandled alert notices after Android registers its event
   listener, and `calendar.reminder_ack` removes a handled notice.
+- Inline Calendar audience: `calendar.audience_review` takes the active profile, organizer
+  calendar account and calendar ID, event title and times, live organizer invitation capability,
+  and selected person and canonical group IDs. The union uses joined seats in visible rooms and
+  unambiguous saved person links. Hidden and ambiguous seats contribute aggregate counts only.
+  Each visible person has a stable key and one exact attendee address, one existing verified
+  one-to-one fallback, or an unresolved reason. Manual addresses and excluded keys are reviewed
+  with the selection. Overrides must match an eligible saved address for that person.
+  With `resolve_only`, the response contains rows and the complete `attendee_emails` set
+  without issuing a snapshot. With valid event details it also includes the exact notice text.
+  Final review returns the same information with a `snapshot_id`.
+  `calendar.audience_validate` rechecks the displayed snapshot before writing. For a new
+  organizer event the device uses the snapshot UUID as the provider operation marker and records
+  a positive read-back through `calendar.direct_notice_record_save` with the same `snapshot_id`
+  and an explicit `attendee_emails` array of non-organizer addresses. `calendar.audience_confirm`
+  takes the profile and snapshot ID and queues the frozen direct notices once after that proof.
+  It returns the durable dispatch when there are direct notices. Queued notices keep their exact accounts,
+  peers and destinations and are rechecked before sending or retrying. Organizer edits can review
+  provider attendees. The new-event proof and chat notice operation do not apply to edits.
 - Calendar direct notices: `calendar.direct_notice_record_save` records the exact saved event
   read back by the trusted device Calendar bridge. `calendar.direct_notice_preview` resolves
   selected people to exact one-to-one destinations and returns the reviewed text and routes.

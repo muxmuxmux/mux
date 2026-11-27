@@ -3,9 +3,11 @@ package store
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -15,6 +17,66 @@ type PersonMultiSendOwner struct {
 	ID        int64
 	PersonID  int64
 	ProfileID string
+	Payload   *PersonMultiSendPayload
+}
+
+type PersonMultiSendAttachment struct {
+	Kind       string `json:"kind"`
+	Mime       string `json:"mime"`
+	Name       string `json:"name"`
+	Size       int64  `json:"size"`
+	Width      int    `json:"width,omitempty"`
+	Height     int    `json:"height,omitempty"`
+	DurationMS int    `json:"duration_ms,omitempty"`
+}
+
+type PersonMultiSendPayload struct {
+	RequestHash string
+	Subject     string
+	Attachment  *PersonMultiSendAttachment
+	Bytes       []byte
+}
+
+func (s *Store) PersonMultiSendPayload(ctx context.Context, id int64, includeBytes bool) (*PersonMultiSendPayload, error) {
+	var payload PersonMultiSendPayload
+	var attachment string
+	bytes := "NULL"
+	if includeBytes {
+		bytes = "attachment_bytes"
+	}
+	err := s.DB.QueryRowContext(ctx, `SELECT request_hash, subject, attachment, `+bytes+`
+		FROM most_person_multi_payload WHERE blast_id = ?`, id).
+		Scan(&payload.RequestHash, &payload.Subject, &attachment, &payload.Bytes)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(attachment), &payload.Attachment); err != nil {
+		return nil, err
+	}
+	return &payload, nil
+}
+
+// BindPersonMultiSendConversation seeds an exact new address conversation before the first
+// source item is inserted. It cannot overwrite a thread belonging to another person.
+func (s *Store) BindPersonMultiSendConversation(ctx context.Context, id, personID int64, accountID, kind string) error {
+	if kind != "dm" && kind != "email_thread" {
+		return errors.New("a direct source conversation is required")
+	}
+	result, err := s.DB.ExecContext(ctx, `UPDATE most_conversation SET thread_kind = 'person', thread_person_id = ?
+		WHERE id = ? AND account_id = ? AND kind = ? AND NOT EXISTS (SELECT 1 FROM most_request_chat WHERE conversation_id = most_conversation.id)
+		AND (thread_person_id IS NULL OR thread_person_id = ?)
+		AND EXISTS (SELECT 1 FROM most_person WHERE id = ? AND is_self = 0)`,
+		personID, id, accountID, kind, personID, personID)
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err != nil || count != 1 {
+		return errors.New("the exact direct source conversation is no longer available")
+	}
+	return nil
 }
 
 func (s *Store) CreatePersonMultiSend(ctx context.Context, owner PersonMultiSendOwner, reviewID, text string, lanes []*BroadcastRecipient) (int64, error) {
@@ -58,8 +120,18 @@ func (s *Store) RetryPersonMultiSendRecipient(ctx context.Context, dispatchID, r
 	return nil
 }
 
+// PersonMultiSendRouteID changes whenever the exact destination behind a picker row changes.
+func PersonMultiSendRouteID(lane *BroadcastRecipient) string {
+	data, _ := json.Marshal([5]any{lane.ConversationID, lane.Network, lane.FrozenAccountID, lane.FrozenConversationNativeID, lane.ThreadKey})
+	return fmt.Sprintf("conversation:%x", sha256.Sum256(data))
+}
+
 type PersonMultiSendRoute struct {
 	ID             int64   `json:"id,omitempty"`
+	RouteID        string  `json:"route_id,omitempty"`
+	Address        string  `json:"address,omitempty"`
+	Email          bool    `json:"email"`
+	Media          any     `json:"media,omitempty"`
 	ConversationID int64   `json:"conversation_id"`
 	Network        string  `json:"network"`
 	AccountID      string  `json:"account_id"`
@@ -74,10 +146,12 @@ type PersonMultiSendRoute struct {
 }
 
 type PersonMultiSend struct {
-	ID     int64                  `json:"id"`
-	Text   string                 `json:"text"`
-	TS     int64                  `json:"ts"`
-	Routes []PersonMultiSendRoute `json:"routes"`
+	ID         int64                      `json:"id"`
+	Text       string                     `json:"text"`
+	TS         int64                      `json:"ts"`
+	Subject    string                     `json:"subject,omitempty"`
+	Attachment *PersonMultiSendAttachment `json:"attachment,omitempty"`
+	Routes     []PersonMultiSendRoute     `json:"routes"`
 }
 
 // PersonMultiSendScope is the intersection of the profile's chats and accounts for the
@@ -114,9 +188,17 @@ func (s *Store) PersonMultiSendScope(ctx context.Context, personID int64, profil
 const personMultiSendIntact = `NOT EXISTS (
 	SELECT 1 FROM most_blast_recipient pr
 	LEFT JOIN most_blast_route route ON route.recipient_id = pr.id
+	LEFT JOIN most_blast_route_scope addressed ON addressed.recipient_id = pr.id
 	LEFT JOIN most_conversation cv ON cv.id = pr.conversation_id
 	LEFT JOIN most_account account ON account.id = cv.account_id
 	WHERE pr.blast_id = pm.blast_id AND (
+		(COALESCE(addressed.address_route, '') <> '' AND pr.conversation_id <> 0 AND (
+			cv.id IS NULL OR cv.thread_kind <> 'person' OR cv.thread_person_id IS NOT pm.person_id
+			OR cv.account_id IS NOT route.account_id OR account.network IS NOT pr.network
+			OR (route.email_address <> '' AND cv.kind <> 'email_thread')
+			OR (route.email_address = '' AND cv.kind <> 'dm')
+		))
+		OR (COALESCE(addressed.address_route, '') = '' AND (
 		cv.id IS NULL OR cv.thread_kind <> 'person' OR cv.thread_person_id IS NOT pm.person_id
 		OR cv.kind <> 'dm' OR account.network IS NOT pr.network
 		OR cv.account_id IS NOT route.account_id OR cv.native_id IS NOT route.conversation_native_id
@@ -126,6 +208,7 @@ const personMultiSendIntact = `NOT EXISTS (
 				AND pi.person_id = pm.person_id AND (SELECT COUNT(*) FROM most_person_identity links
 					WHERE links.identity_id = ci.identity_id) = 1
 		)
+		))
 	)
 )`
 
@@ -138,7 +221,7 @@ func (s *Store) PersonMultiSendIntact(ctx context.Context, id int64) (bool, erro
 
 func (s *Store) GetPersonMultiSend(ctx context.Context, owner PersonMultiSendOwner, q TimelineQuery) (*PersonMultiSend, error) {
 	scope, err := s.PersonMultiSendScope(ctx, owner.PersonID, owner.ProfileID)
-	if err != nil || len(scope) == 0 {
+	if err != nil {
 		return nil, err
 	}
 	intact, err := s.PersonMultiSendIntact(ctx, owner.ID)
@@ -149,7 +232,7 @@ func (s *Store) GetPersonMultiSend(ctx context.Context, owner PersonMultiSendOwn
 	if err != nil || b == nil {
 		return nil, err
 	}
-	return s.projectPersonMultiSend(ctx, b, scope, q)
+	return s.projectPersonMultiSend(ctx, b, owner.ProfileID, scope, q)
 }
 
 type PersonMultiSendLocation struct {
@@ -208,15 +291,65 @@ func (s *Store) PersonMultiSendLaneDisplayable(ctx context.Context, id int64) (b
 	return displayable, err
 }
 
-func (s *Store) projectPersonMultiSend(ctx context.Context, b *Broadcast, scope map[int64]bool, q TimelineQuery) (*PersonMultiSend, error) {
+// A deferred address is visible only while it still belongs to the person and is known
+// from this profile or the device address book. The current account is checked separately.
+const personMultiPendingAddressVisible = `(
+	EXISTS (SELECT 1 FROM most_person_identity pi JOIN most_identity i ON i.id = pi.identity_id
+		WHERE pi.person_id = pm.person_id AND (
+			EXISTS (SELECT 1 FROM most_identity_key k WHERE k.identity_id = i.id
+				AND k.type = CASE WHEN (route.email_address <> '' OR r.thread_key = 'email') THEN 'email' ELSE 'phone' END
+				AND k.value = lower(r.name))
+			OR (route.email_address = '' AND r.thread_key <> 'email' AND i.network = 'whatsapp' AND '+' || i.native_id = r.name)
+		) AND (
+			pm.profile_id = 'everything' OR i.network IN ('androidcontacts', 'maccontacts', 'qrcontacts')
+			OR EXISTS (SELECT 1 FROM most_identity_source src WHERE src.identity_id = i.id
+				AND src.origin NOT IN ('search', 'lookup') AND src.account_id IN (SELECT value FROM json_each(?)))
+		))
+	OR (route.email_address = '' AND r.thread_key <> 'email' AND EXISTS (
+		SELECT 1 FROM most_chat_phone_recipient phone JOIN most_person_identity pi ON pi.identity_id = phone.identity_id
+		WHERE phone.profile_id = pm.profile_id AND phone.phone = r.name AND pi.person_id = pm.person_id
+	))
+)`
+
+func personMultiAccountJSON(allowed map[string]bool) (string, error) {
+	ids := make([]string, 0, len(allowed))
+	for id := range allowed {
+		ids = append(ids, id)
+	}
+	encoded, err := json.Marshal(ids)
+	return string(encoded), err
+}
+
+func (s *Store) projectPersonMultiSend(ctx context.Context, b *Broadcast, profileID string, scope map[int64]bool, q TimelineQuery) (*PersonMultiSend, error) {
 	out := &PersonMultiSend{ID: b.ID, TS: b.CreatedTS, Routes: []PersonMultiSendRoute{}}
+	allowed, all, err := s.ProfileAccounts(ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+
+	accountJSON, err := personMultiAccountJSON(allowed)
+	if err != nil {
+		return nil, err
+	}
 	for _, lane := range b.Recipients {
-		if !scope[lane.ConversationID] || (len(q.Networks) > 0 && !slices.Contains(q.Networks, lane.Network)) ||
+		if (len(q.Networks) > 0 && !slices.Contains(q.Networks, lane.Network)) ||
 			(len(q.AccountIDs) > 0 && !slices.Contains(q.AccountIDs, lane.FrozenAccountID)) {
 			continue
 		}
+		visible := scope[lane.ConversationID]
+		if lane.ConversationID == 0 && lane.AddressRoute != "" && (all || allowed[lane.FrozenAccountID]) {
+			if err := s.DB.QueryRowContext(ctx, `SELECT `+personMultiPendingAddressVisible+`
+				FROM most_blast_recipient r JOIN most_person_multi_send pm ON pm.blast_id = r.blast_id
+				JOIN most_blast_route route ON route.recipient_id = r.id WHERE r.id = ?`,
+				accountJSON, lane.ID).Scan(&visible); err != nil {
+				return nil, err
+			}
+		}
+		if !visible {
+			continue
+		}
 		route := PersonMultiSendRoute{ID: lane.ID, ConversationID: lane.ConversationID, Network: lane.Network, AccountID: lane.FrozenAccountID,
-			Label: lane.Name, Status: lane.Status, ItemStatus: lane.ItemStatus, Error: lane.Error, AttemptedTS: lane.SentTS}
+			Label: lane.Name, Email: lane.EmailAddress != "", Status: lane.Status, ItemStatus: lane.ItemStatus, Error: lane.Error, AttemptedTS: lane.SentTS}
 		rows, err := s.DB.QueryContext(ctx, `SELECT it.id, it.native_id FROM most_blast_recipient r
 			LEFT JOIN most_blast_attempt a ON a.recipient_id = r.id
 			LEFT JOIN most_item it ON it.native_id = a.item_native_id AND it.conversation_id = ? AND it.account_id = ?
@@ -254,11 +387,17 @@ func (s *Store) projectPersonMultiSend(ctx context.Context, b *Broadcast, scope 
 		if err != nil {
 			return nil, err
 		}
-		if account != nil {
-			route.AccountLabel = account.RemoteName
-			if route.AccountLabel == "" {
-				route.AccountLabel = account.LoginID
-			}
+		if account == nil {
+			continue
+		}
+		if lane.AddressRoute != "" {
+			route.RouteID, route.Address = lane.AddressRoute, lane.Name
+		} else {
+			route.RouteID = PersonMultiSendRouteID(lane)
+		}
+		route.AccountLabel = account.RemoteName
+		if route.AccountLabel == "" {
+			route.AccountLabel = account.LoginID
 		}
 		out.Routes = append(out.Routes, route)
 	}
@@ -266,6 +405,16 @@ func (s *Store) projectPersonMultiSend(ctx context.Context, b *Broadcast, scope 
 		return nil, nil
 	}
 	out.Text = b.BodyTemplate
+	payload, err := s.PersonMultiSendPayload(ctx, b.ID, false)
+	if err != nil {
+		return nil, err
+	}
+	if payload != nil {
+		out.Attachment = payload.Attachment
+		if slices.ContainsFunc(out.Routes, func(r PersonMultiSendRoute) bool { return r.Email }) {
+			out.Subject = payload.Subject
+		}
+	}
 	return out, nil
 }
 
@@ -275,9 +424,7 @@ func (s *Store) ScopedPersonTimeline(ctx context.Context, personID int64, profil
 		return nil, err
 	}
 	out := []*TimelineEntry{}
-	if len(scope) == 0 {
-		return out, nil
-	}
+
 	chatIDs := make([]int64, 0, len(scope))
 	for id := range scope {
 		chatIDs = append(chatIDs, id)
@@ -332,7 +479,7 @@ func (s *Store) ScopedPersonTimeline(ctx context.Context, personID int64, profil
 		if b == nil {
 			continue
 		}
-		parent, err := s.projectPersonMultiSend(ctx, b, scope, q)
+		parent, err := s.projectPersonMultiSend(ctx, b, profileID, scope, q)
 		if err != nil {
 			return nil, err
 		}
@@ -360,9 +507,22 @@ func (s *Store) personMultiSendPage(ctx context.Context, personID int64, profile
 	query := `SELECT pm.blast_id FROM most_person_multi_send pm JOIN most_blast b ON b.id = pm.blast_id
 		WHERE pm.person_id = ? AND pm.profile_id = ? AND ` + personMultiSendIntact + `
 		AND EXISTS (SELECT 1 FROM most_blast_recipient r JOIN most_blast_route route ON route.recipient_id = r.id
-			WHERE r.blast_id = pm.blast_id AND r.conversation_id IN (SELECT value FROM json_each(?))
+			LEFT JOIN most_blast_route_scope addressed ON addressed.recipient_id = r.id
+			WHERE r.blast_id = pm.blast_id AND (
+				r.conversation_id IN (SELECT value FROM json_each(?)) OR
+				(r.conversation_id = 0 AND addressed.address_route <> '' AND
+					(? OR route.account_id IN (SELECT value FROM json_each(?))) AND ` + personMultiPendingAddressVisible + `)
+			)
 			AND ` + personMultiSendDisplayableLane
-	args := []any{personID, profileID, chatIDs}
+	allowed, all, err := s.ProfileAccounts(ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := personMultiAccountJSON(allowed)
+	if err != nil {
+		return nil, err
+	}
+	args := []any{personID, profileID, chatIDs, all, accounts, accounts}
 	for _, filter := range []struct {
 		column string
 		values []string

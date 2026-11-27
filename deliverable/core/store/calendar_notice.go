@@ -36,6 +36,10 @@ func (s *Store) CalendarNoticeByKey(ctx context.Context, key string) (*CalendarN
 	return s.calendarNotice(ctx, `event_key = ?`, key)
 }
 
+func (s *Store) CalendarNoticeBySnapshot(ctx context.Context, snapshotID string) (*CalendarNotice, error) {
+	return s.calendarNotice(ctx, `json_extract(proof, '$.snapshot_id') = ?`, snapshotID)
+}
+
 func (s *Store) CalendarNoticeByReview(ctx context.Context, reviewID string) (*CalendarNotice, error) {
 	return s.calendarNotice(ctx, `review_id = ?`, reviewID)
 }

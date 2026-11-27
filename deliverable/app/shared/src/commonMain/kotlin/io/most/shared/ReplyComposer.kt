@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,8 +48,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
@@ -67,6 +72,18 @@ sealed interface ReplyTarget {
         override val network get() = emailNetworkOf(option.defaultAccountId)
     }
 }
+
+internal fun isPersonComposeNetwork(network: String): Boolean =
+    network !in ReceiveOnlyEmailNetworks && network != PhoneSmsNetwork && when (networkSpec(network)?.kind) {
+        NetworkKind.Chat, NetworkKind.Email, NetworkKind.Code -> true
+        NetworkKind.Nearby -> network != ArrivalsNetwork
+        else -> false
+    }
+
+internal fun PersonDetail.forPersonComposer(): PersonDetail = copy(
+    channels = channels.filter { it.canSend() && isPersonComposeNetwork(it.network) },
+    newChats = newChats.filter { it.available && it.openUrl.isBlank() && isPersonComposeNetwork(it.network) },
+)
 
 /**
  * Keeps the user's current reply choice while it is still offered; otherwise the default (views.md
@@ -168,7 +185,7 @@ data class ComposerEntry(
 
 /** The person view's composer: [ReplyComposer] over the person's channels and email addresses. */
 @Composable
-fun ReplyComposer(
+internal fun ReplyComposer(
     p: PersonDetail,
     selected: ReplyTarget,
     sending: Boolean,
@@ -189,9 +206,11 @@ fun ReplyComposer(
     onSentInMode: () -> Unit = {},
     api: Api? = null,
     pending: PendingSends? = null,
+    multi: PersonMultiMenu? = null,
+    multiHasContent: Boolean = false,
 ) = ReplyComposer(p.channels, p.newChats, selected, sending, onPick, draft, onDraft, onSend, extraEntries, leading,
     emails, subject, onSubject, emailReply, onCancelEmailReply, p.defaultChannel, contextBar,
-    onSchedule, translate, onSentInMode, api, pending)
+    onSchedule, translate, onSentInMode, api, pending, multi, multiHasContent)
 
 /**
  * The composer (views.md "Composer"): a context bar, a slim toolbar of extra buttons, an optional
@@ -199,7 +218,7 @@ fun ReplyComposer(
  * channel dropdown to the right. Used by the channel, person and merged group views.
  */
 @Composable
-fun ReplyComposer(
+internal fun ReplyComposer(
     channels: List<PersonChannel>,
     newChats: List<NewChatOption>,
     selected: ReplyTarget,
@@ -233,6 +252,8 @@ fun ReplyComposer(
     api: Api? = null,
     /** The chat's pending scheduled messages; Edit on one puts it here in send-later mode. */
     pending: PendingSends? = null,
+    multi: PersonMultiMenu? = null,
+    multiHasContent: Boolean = false,
 ) {
     val p = PersonDetail(id = 0, channels = channels, newChats = newChats, defaultChannel = defaultChannel)
     val scope = rememberCoroutineScope()
@@ -372,15 +393,27 @@ fun ReplyComposer(
                 Modifier.fillMaxWidth().heightIn(min = 32.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) { leading() }
-            if (selected is ReplyTarget.Email && emailReply == null) {
+            val multiple = multi?.active == true
+            if (multi?.active == true && multi.selected.any { it.email }) {
+                Text("Email subject", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp, bottom = 2.dp))
+                RoundedField(subject, onSubject, "Subject", Modifier.fillMaxWidth().padding(bottom = 4.dp), singleLine = true)
+            } else if (!multiple && selected is ReplyTarget.Email && emailReply == null) {
                 RoundedField(subject, onSubject, "Subject", Modifier.fillMaxWidth().padding(bottom = 4.dp), singleLine = true)
             }
             // The field and Send share one shape, the same radius on every corner, with a small gap.
             Row(verticalAlignment = Alignment.Bottom) {
                 RoundedField(draft, onDraft, "Message", Modifier.weight(1f), shape = ComposerShape)
                 Spacer(Modifier.width(4.dp))
-                SendButton(p, emails, selected, sending || modeBusy, (if (translateTo != null) preview is TranslatePreview.Ready else draft.isNotBlank()), emailReply != null, ::sendNow, onPick,
-                    modeEntries, otherEntries, state = SendIconState(translate = translateTo != null, later = laterAt != null))
+                val canSend = when {
+                    multiple -> multiHasContent
+                    translateTo != null -> preview is TranslatePreview.Ready
+                    else -> draft.isNotBlank()
+                }
+                SendButton(p, emails, selected, sending || modeBusy, canSend, emailReply != null,
+                    if (multiple) onSend else ::sendNow, onPick,
+                    modeEntries, otherEntries, state = SendIconState(translate = translateTo != null, later = laterAt != null),
+                    multi = multi?.takeIf { it.active || (translateTo == null && laterAt == null) })
             }
         }
     }
@@ -432,31 +465,44 @@ private fun SendButton(
     modeEntries: List<ComposerEntry> = emptyList(),
     otherEntries: List<ComposerEntry> = emptyList(),
     state: SendIconState = SendIconState(translate = false, later = false),
+    multi: PersonMultiMenu? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     val onPrimary = MaterialTheme.colorScheme.onPrimary
     val choices = p.channels.size + p.newChats.size + emails.sumOf { it.accounts.size.coerceAtLeast(1) }
-    Row(Modifier.height(44.dp).clip(ComposerShape).background(MaterialTheme.colorScheme.primary),
+    val multiple = multi?.active == true
+    val selectedNetworks = multi?.selected.orEmpty().map { it.network }.distinct()
+    Row(Modifier.height(44.dp).then(if (multiple) Modifier else Modifier.clip(ComposerShape).background(MaterialTheme.colorScheme.primary)),
         verticalAlignment = Alignment.CenterVertically) {
         val enabled = hasText && !sending
-        val label = if (sending) "Sending" else state.description
-        Box(Modifier.size(width = 44.dp, height = 44.dp).clickable(enabled = enabled, onClickLabel = label, onClick = onSend),
-            contentAlignment = Alignment.Center) {
-            SendIcon(state, label, onPrimary.copy(alpha = if (enabled) 1f else 0.55f))
+        val label = when {
+            sending -> "Sending"
+            multiple && selectedNetworks.isNotEmpty() -> "Send on " + selectedNetworks.joinToString(", ") { networkLabel(it) }
+            else -> state.description
         }
-        if (choices < 2 && modeEntries.isEmpty() && otherEntries.isEmpty()) return@Row
+        val buttonSurface = if (multiple) Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary) else Modifier
+        val networkMarks = multiple && selectedNetworks.isNotEmpty()
+        Box(Modifier.size(44.dp).then(buttonSurface).clickable(enabled = enabled, onClickLabel = label, onClick = onSend)
+            .then(if (networkMarks) Modifier.semantics { contentDescription = label } else Modifier),
+            contentAlignment = Alignment.Center) {
+            if (networkMarks) MultiSendNetworkMarks(selectedNetworks)
+            else SendIcon(state, label, onPrimary.copy(alpha = if (enabled) 1f else 0.55f))
+        }
+        if (choices < 2 && modeEntries.isEmpty() && otherEntries.isEmpty() && multi == null) return@Row
         Box {
             // Just the network icon: compact, no chevron, still opening the menu (views.md "Composer").
             val network = if (replyingToEmail) selected.network.takeIf { it in EmailNetworks } ?: "gmail" else selected.network
             val channelName = if (replyingToEmail) "Email" else replyLabel(p, selected)
-            Box(Modifier.size(width = 34.dp, height = 44.dp)
-                .clickable(onClickLabel = "Change channel") { menu = true }
-                .semantics { contentDescription = "Send via $channelName, change" }
-                .padding(end = 6.dp),
+            Box(Modifier.size(width = if (multiple) 38.dp else 34.dp, height = 44.dp)
+                .clickable(enabled = !multiple || !sending, onClickLabel = "Change channels") { menu = true }
+                .semantics { contentDescription = if (multiple) "Change sending networks" else "Send via $channelName, change" }
+                .padding(end = if (multiple) 0.dp else 6.dp),
                 contentAlignment = Alignment.Center) {
-                NetworkIconChip(network, 20)
+                if (multiple) Icon(Glyphs.Group, contentDescription = null, modifier = Modifier.size(20.dp))
+                else NetworkIconChip(network, 20)
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false },
+                modifier = if (multi == null) Modifier else Modifier.widthIn(min = 228.dp, max = 320.dp)) {
                 @Composable
                 fun Feature(x: ComposerEntry) = DropdownMenuItem(
                     enabled = x.enabled,
@@ -467,8 +513,25 @@ private fun SendButton(
                 // Send later… and Translate… first, then a divider (views.md "Composer").
                 for (x in modeEntries) Feature(x)
                 if (modeEntries.isNotEmpty()) HorizontalDivider()
-                Text("Send on", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                val headingPadding = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                @Composable
+                fun RouteHeading(modifier: Modifier) {
+                    Text("Send on", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
+                }
+                if (multi == null) RouteHeading(headingPadding)
+                else {
+                    Row(Modifier.fillMaxWidth().then(headingPadding), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RouteHeading(Modifier.weight(1f))
+                        Row(Modifier.toggleable(multiple, enabled = !sending, role = Role.Checkbox, onValueChange = multi.onToggle)
+                            .heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Checkbox(multiple, onCheckedChange = null, enabled = !sending)
+                            Text("Select multiple", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
                 @Composable
                 fun Entry(target: ReplyTarget, label: String, detail: String?, enabled: Boolean = true) {
                     val chosen = when {
@@ -491,23 +554,44 @@ private fun SendButton(
                         onClick = { menu = false; onPick(target) },
                     )
                 }
-                // Email goes by address, not by thread (views.md "Reply channel").
-                for (c in p.channels.filter { it.canSend() && (emails.isEmpty() || it.kind != "email_thread") }) Entry(ReplyTarget.Existing(c), replyLabel(p, ReplyTarget.Existing(c)), null)
-                for (e in emails) {
-                    val sendingOptions = e.accounts.mapNotNull { e.forAccount(it.id) }.ifEmpty { listOf(e) }
-                    for (option in sendingOptions) {
-                        val t = ReplyTarget.Email(option)
-                        Entry(t, replyLabel(p, t), option.defaultAccount.takeIf { it.isNotBlank() }?.let { "from $it" })
+                if (multiple && multi != null) {
+                    PersonMultiRouteChoices(multi, enabled = !sending)
+                } else {
+                    // Email goes by address, not by thread (views.md "Reply channel").
+                    for (c in p.channels.filter { it.canSend() && (emails.isEmpty() || it.kind != "email_thread") }) Entry(ReplyTarget.Existing(c), replyLabel(p, ReplyTarget.Existing(c)), null)
+                    for (e in emails) {
+                        val sendingOptions = e.accounts.mapNotNull { e.forAccount(it.id) }.ifEmpty { listOf(e) }
+                        for (option in sendingOptions) {
+                            val t = ReplyTarget.Email(option)
+                            Entry(t, replyLabel(p, t), option.defaultAccount.takeIf { it.isNotBlank() }?.let { "from $it" })
+                        }
                     }
-                }
-                for (o in p.newChats) {
-                    Entry(ReplyTarget.New(o), replyLabel(p, ReplyTarget.New(o)), if (o.available) o.handle else o.reason, enabled = o.available)
+                    for (o in p.newChats) {
+                        Entry(ReplyTarget.New(o), replyLabel(p, ReplyTarget.New(o)), if (o.available) o.handle else o.reason, enabled = o.available)
+                    }
                 }
                 // The other features' entries (views.md "Composer").
                 if (otherEntries.isNotEmpty()) HorizontalDivider()
                 for (x in otherEntries) Feature(x)
             }
         }
+    }
+}
+
+@Composable
+private fun MultiSendNetworkMarks(networks: List<String>) {
+    Box(Modifier.size(38.dp).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        val marks = networks.take(3)
+        val positions = when (marks.size) {
+            1 -> listOf(Alignment.Center)
+            2 -> listOf(Alignment.TopStart, Alignment.BottomEnd)
+            else -> listOf(Alignment.TopStart, Alignment.TopEnd, Alignment.BottomStart)
+        }
+        marks.forEachIndexed { index, network ->
+            Box(Modifier.align(positions[index]).padding(2.dp)) { NetworkIconChip(network, 17) }
+        }
+        if (networks.size > marks.size) Text("+${networks.size - marks.size}", Modifier.align(Alignment.BottomEnd).padding(3.dp),
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary)
     }
 }
 

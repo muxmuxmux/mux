@@ -552,7 +552,7 @@ The sidebar's **Calendar** icon opens Calendar in the existing content area. The
 month picker. The bottom-centre date controls go to the previous period, today, or the next
 period. **Search** opens the app's search field for calendar events. Back closes search and returns to the same Calendar view and date. Calendar
 supports Schedule, Day, 3 days, Week and Month. **Calendars** provides profile-specific visibility
-and a default writable calendar. The **New event** plus opens the in-app editor. See
+and a default writable calendar. The **New event** plus and **Edit** open a full event page. See
 [Calendar view](calendar-meetings.md#calendar-view) for the provider and reminder rules.
 
 ### Search and filters
@@ -1329,31 +1329,26 @@ that places it. `most` never places a call itself and never dials on its own.
 
 ### Reply channel
 
-The composer sends on one of the person's channels. The **Send** button carries a channel dropdown.
+The composer sends through the eligible routes for the open person and profile. The **Send**
+button carries a network dropdown listing existing conversations, accounts that can start a chat,
+and verified email addresses. Network and account labels identify the actual sending route.
 
-- The dropdown shows the chosen channel's network glyph next to Send. Tapping it lists every channel
-  the person is reachable on:
-  - every 1:1 conversation of the person thread, labelled by network, and by account when the user
-    has several accounts on one network;
-  - every chat network where the person has an identity, the user has a logged-in account, and the
-    connector can start chats, but no 1:1 conversation exists yet. It is labelled
-    "<network> · new chat", and with several accounts that can start it, one entry per account,
-    "<network> · <account> · new chat".
-- A network that cannot be used is listed disabled with its reason, as in
-  [New conversation](#new-conversation).
-- **Select multiple** opens unchecked network choices when at least two networks have eligible
-  existing direct chats for this person in the active profile. Choose one exact account and chat
-  for each selected network. Review shows the exact plain text and destinations. Only the explicit
-  confirmation queues the message. Selection stays with the active draft while reviewing and
-  clears when leaving the mode, changing person or profile, or confirming the send.
-- The merged timeline shows one outgoing message with a badge per visible route and a written
-  delivery summary. Expanding it shows exact routes and their reported states. Each source chat
-  keeps its own message and replies. If a contact split separates the routes, their source
-  messages appear in their respective timelines. Editing, deleting, reacting, and quoting use
-  the individual source message. Multi-send accepts plain text.
-  A route whose recorded copies have all been deleted drops out of the combined bubble.
-  If no visible route still has a live copy or has yet to submit, only the source chats'
-  normal deletion markers remain.
+- **Select multiple** at the top of **Send on** changes the available network rows to checkboxes.
+  Choose one exact account and chat or address for each network. Eligible routes include direct
+  chats, configured email, paired Google Messages, and exact Google Chat email addresses. The
+  round Send button shows the selected network marks. One tap on Send queues the draft on the selected routes. The
+  checkboxes keep their selections after a successful send and reset when the person or profile
+  changes.
+- The composer offers attachments and actions available on every selected route. The optional
+  **Subject** field appears when email is selected and applies to email only. The message body
+  goes to every selected route. The user adds an attachment to the draft before tapping Send.
+- The merged timeline shows one outgoing bubble fitted to the content, with small network badges
+  and a delivery summary below it. Tapping the summary opens or closes per-route delivery details
+  and safe retries. Each source chat keeps its own message and replies. If a contact split
+  separates the routes, their source messages appear in their respective timelines. Editing,
+  deleting, reacting, and quoting use the individual source message. A route whose recorded copies
+  have all been deleted drops out of the combined bubble. The subject appears when an email route
+  remains visible. When all copies are gone, the source chats retain their normal deletion markers.
 - The channel chosen when the view opens, in order:
   1. when opened from a network-filtered hub, that network's 1:1 (filtered to
      Email means email);

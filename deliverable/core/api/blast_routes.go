@@ -203,6 +203,9 @@ func (s *broadcastSender) SendReviewed(ctx context.Context, conv *store.Conversa
 		return err
 	}
 	ctx = store.WithBlastRecipient(ctx, lane.ID)
+	if lane.PersonMultiSend {
+		return s.sendPersonMultiContent(ctx, conv, lane)
+	}
 	if lane.AddressRoute != "" {
 		return s.sendBlastAddress(ctx, lane)
 	}

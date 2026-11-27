@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -122,6 +123,18 @@ func (s *Store) createBroadcast(ctx context.Context, body string, recipients []*
 		if _, err = tx.ExecContext(ctx, `INSERT INTO most_person_multi_send
 			(blast_id, person_id, profile_id, review_id) VALUES (?, ?, ?, ?)`,
 			id, multi.PersonID, multi.ProfileID, reviewID); err != nil {
+			return 0, err
+		}
+	}
+
+	if multi != nil && multi.Payload != nil {
+		meta, err := json.Marshal(multi.Payload.Attachment)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO most_person_multi_payload
+			(blast_id, request_hash, subject, attachment, attachment_bytes) VALUES (?, ?, ?, ?, ?)`,
+			id, multi.Payload.RequestHash, multi.Payload.Subject, string(meta), multi.Payload.Bytes); err != nil {
 			return 0, err
 		}
 	}

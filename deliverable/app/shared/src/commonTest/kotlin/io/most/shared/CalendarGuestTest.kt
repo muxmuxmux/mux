@@ -16,17 +16,6 @@ class CalendarGuestTest {
     }
 
     @Test
-    fun aMergedContactOffersEveryDistinctValidAddress() {
-        val person = PersonSummary(1, "Alice", identities = listOf(
-            IdentityInfo(1, emails = listOf("Alice@example.com", "broken")),
-            IdentityInfo(2, emails = listOf("alice@example.com", "alicesmith@example.com")),
-        ))
-        assertEquals(listOf(CalendarGuest("Alice@example.com", "Alice"), CalendarGuest("alicesmith@example.com", "Alice")),
-            calendarContactAddresses(person))
-        assertEquals(emptyList(), calendarContactAddresses(PersonSummary(2, "Bob")))
-    }
-
-    @Test
     fun editOnlyAddsAndRemovesExplicitGuests() {
         val before = listOf(CalendarGuest("Alice@example.com", "Alice"), CalendarGuest("bob@example.com", "Bob"))
         val after = listOf(CalendarGuest("alice@example.com", "Alice Smith"), CalendarGuest("carol@example.com", "Carol"))

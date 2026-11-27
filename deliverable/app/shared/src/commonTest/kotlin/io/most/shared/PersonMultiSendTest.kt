@@ -12,28 +12,25 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PersonMultiSendTest {
-    private val signal = PersonMultiSendOption(4, "signal", "signal:fixture", "Alice")
-    private val matrix = PersonMultiSendOption(5, "matrix", "matrix:fixture", "Alice")
+    private val signal = PersonMultiSendOption(4, "signal", "signal:fixture", "Alice", routeId = "fixture-signal")
+    private val matrix = PersonMultiSendOption(5, "matrix", "matrix:fixture", "Alice", routeId = "fixture-matrix")
+    private val mail = PersonMultiSendOption(0, "gmail", "gmail:fixture", "Alice", routeId = "fixture-email",
+        email = true, address = "alice@example.com")
 
     @Test
-    fun previewPassesExactScopedRoutesAndUsesItsTokenForExplicitConfirm() = runTest {
+    fun sendSubmitsExactScopedRoutesSubjectAndFileInOneReplayableRequest() = runTest {
         val calls = mutableListOf<Pair<String, JsonObject>>()
         val api = Api(object : CoreClient {
             override val events: SharedFlow<JsonObject> = MutableSharedFlow()
             override suspend fun call(method: String, params: JsonObject): JsonElement {
                 calls += method to params
                 return when (method) {
-                    "person.multi_send_preview" -> MostJson.parseToJsonElement("""
-                        {"review_id":"fixture-review","text":"Hello","routes":[
-                            {"conversation_id":4,"network":"signal","account_id":"signal:fixture","label":"Alice"},
-                            {"conversation_id":5,"network":"matrix","account_id":"matrix:fixture","label":"Alice"}
-                        ]}
-                    """.trimIndent())
-                    "person.multi_send_confirm", "person.multi_send_retry" -> MostJson.parseToJsonElement("""
+                    "person.multi_send_send", "person.multi_send_retry" -> MostJson.parseToJsonElement("""
                         {"id":8,"text":"Hello","ts":9,"routes":[
                             {"id":9,"conversation_id":4,"network":"signal","account_id":"signal:fixture","label":"Alice",
                              "status":"failed","can_retry":true,"source_item_ids":[21]}
@@ -44,12 +41,20 @@ class PersonMultiSendTest {
                 }
             }
         })
-        val preview = api.previewPersonMultiSend(3, "fixture-profile", "Hello", listOf(signal, matrix))
-        assertEquals(listOf("person.multi_send_preview"), calls.map { it.first })
-        assertEquals(JsonArray(listOf(JsonPrimitive(4), JsonPrimitive(5))), calls.single().second["conversation_ids"])
+        val attachment = PersonMultiAttachment("/fixture/test.png", "image", "image/png", "Test.png", width = 20, height = 20)
+        val draft = PersonMultiDraft(listOf(signal.routeId, mail.routeId), "Hello", "Meeting", attachment)
+        val operation = personMultiOperation(null, draft)
+        assertEquals(operation, personMultiOperation(operation, draft))
+        assertNotEquals(operation.requestId, personMultiOperation(operation, draft.copy(subject = "Changed")).requestId)
+        assertNotEquals(operation.requestId, personMultiOperation(null, draft).requestId)
+        val dispatch = api.sendPersonMultiSend(3, "fixture-profile", operation)
+        assertEquals(listOf("person.multi_send_send"), calls.map { it.first })
+        assertEquals(JsonArray(draft.routeIds.map { JsonPrimitive(it) }), calls.single().second["route_ids"])
         assertEquals(JsonPrimitive("fixture-profile"), calls.single().second["profile_id"])
-        val dispatch = api.confirmPersonMultiSend(3, "fixture-profile", preview.reviewId)
-        assertEquals(JsonPrimitive("fixture-review"), calls.last().second["review_id"])
+        assertEquals(JsonPrimitive(operation.requestId), calls.single().second["request_id"])
+        assertEquals(JsonPrimitive("Meeting"), calls.single().second["subject"])
+        assertEquals(JsonPrimitive("image/png"), (calls.single().second["attachment"] as JsonObject)["mime"])
+        assertEquals(JsonPrimitive(20), (calls.single().second["attachment"] as JsonObject)["width"])
         assertTrue(dispatch.routes.single().canRetry)
         assertTrue(dispatch.containsSource(21))
         api.retryPersonMultiSend(3, "fixture-profile", dispatch.id, dispatch.routes.single().id)
@@ -62,6 +67,72 @@ class PersonMultiSendTest {
     fun eligibleRoutesFollowTheCurrentNetworkAndAccountFilters() {
         assertEquals(listOf(signal), visiblePersonMultiRoutes(listOf(signal, matrix, signal), listOf("signal"), emptyList()))
         assertEquals(listOf(matrix), visiblePersonMultiRoutes(listOf(signal, matrix), emptyList(), listOf(matrix.accountId)))
+        val badRoute = signal.copy(routeId = "bad", network = "androidcalendar")
+        assertEquals(listOf(mail), visiblePersonMultiRoutes(listOf(mail, badRoute), emptyList(), emptyList()))
+    }
+
+    @Test
+    fun singleComposerOffersOnlyRealSendingRoutes() {
+        val channels = listOf(
+            PersonChannel(1, network = "androidcalendar"), PersonChannel(2, network = PhoneNetwork),
+            PersonChannel(3, network = PhoneSmsNetwork), PersonChannel(4, network = "signal"),
+            PersonChannel(5, network = "imap"), PersonChannel(6, network = "github"),
+        )
+        val options = listOf(
+            NewChatOption("gmessages", available = true), NewChatOption("matrix", available = false),
+            NewChatOption(PhoneSmsNetwork, openUrl = "smsto:+16135550101", available = true),
+        )
+        val actual = PersonDetail(1, channels = channels, newChats = options).forPersonComposer()
+        assertEquals(listOf(4L, 6L), actual.channels.map { it.id })
+        assertEquals(listOf("gmessages"), actual.newChats.map { it.network })
+    }
+
+    @Test
+    fun exactSelectionsPersistAfterDeferredRouteBindsAndEmailUsesOneCheckbox() {
+        val outlook = mail.copy(network = "outlook", accountId = "outlook:fixture", routeId = "fixture-outlook")
+        val issued = PersonMultiMenu(true, listOf(signal, mail, outlook),
+            mapOf(signal.group to signal.routeId, mail.group to mail.routeId), {}, {})
+        assertEquals(outlook.group, mail.group)
+        assertTrue(issued.canSend)
+        val boundMail = mail.copy(conversationId = 10)
+        val after = issued.copy(offered = listOf(signal, boundMail, outlook))
+        assertEquals(listOf(signal, boundMail), after.selected)
+        assertTrue(after.canSend)
+        assertFalse(after.copy(offered = listOf(signal, outlook)).canSend)
+    }
+
+    @Test
+    fun attachmentCapabilitiesIntersectMimesLimitsAndBodySupport() {
+        val permissive = MediaFeatures(kinds = mapOf(
+            "image" to MediaKind(mapOf("image/*" to 1), caption = true, maxSize = 1000),
+            "file" to MediaKind(mapOf("text/plain" to 1)), "voice" to MediaKind(),
+        ), location = true)
+        val restrictive = MediaFeatures(kinds = mapOf(
+            "image" to MediaKind(mapOf("image/png" to 1), caption = false, maxSize = 500, maxDurationS = 10),
+            "file" to MediaKind(mapOf("application/pdf" to 1)), "voice" to MediaKind(),
+        ), location = true)
+        val common = personMultiMedia(listOf(signal.copy(media = permissive), mail.copy(media = restrictive)))
+        assertEquals(setOf("image"), common.keys)
+        assertEquals(setOf("image/png"), common.getValue("image").mimeTypes.keys)
+        assertFalse(common.getValue("image").caption)
+        assertEquals(500L, common.getValue("image").maxSize)
+        assertEquals(10L, common.getValue("image").maxDurationS)
+        assertTrue(personMultiMedia(listOf(signal.copy(media = permissive), mail)).isEmpty())
+        val unknown = MediaFeatures(kinds = mapOf("image" to MediaKind()))
+        assertTrue(personMultiMedia(listOf(signal.copy(media = permissive), mail.copy(media = unknown))).isEmpty())
+        val file = PersonMultiAttachment("/fixture/test.png", "image", "image/png", "Test.png", durationMs = 500)
+        assertNull(personMultiAttachmentError(file, common, ""))
+        assertTrue(personMultiAttachmentError(file, common, "Caption") != null)
+        assertTrue(personMultiAttachmentError(file.copy(mime = "image/jpeg"), common, "") != null)
+        assertTrue(personMultiAttachmentError(file.copy(durationMs = 0), common, "") != null)
+        assertTrue(personMultiAttachmentError(file.copy(durationMs = 11_000), common, "") != null)
+        val limitedCaption = mapOf("image" to common.getValue("image").copy(caption = true, maxCaptionLength = 1))
+        assertNull(personMultiAttachmentError(file, limitedCaption, "🙂"))
+        assertTrue(personMultiAttachmentError(file, limitedCaption, "🙂X") != null)
+        val skipJpeg = MediaFeatures(kinds = mapOf("image" to MediaKind(mapOf("image/*" to 1), rejectedMimeTypes = listOf("image/jpeg"))))
+        val wildcard = personMultiMedia(listOf(signal.copy(media = permissive), mail.copy(media = skipJpeg)))
+        assertNull(personMultiAttachmentError(file.copy(durationMs = 0), wildcard, ""))
+        assertTrue(personMultiAttachmentError(file.copy(mime = "image/jpeg"), wildcard, "") != null)
     }
 
     @Test
@@ -76,6 +147,11 @@ class PersonMultiSendTest {
         assertFalse(failed.canRetry)
         assertEquals("Sending · 1 of 3 sent · 1 failed", personMultiSendSummary(listOf(accepted, delivered, failed)))
         assertEquals(listOf(delivered), PersonMultiSend(8, "Hello", 9, listOf(accepted, delivered)).filtered(listOf("matrix"), emptyList()).routes)
+        val gmail = delivered.copy(id = 4, network = "gmail", accountId = "gmail:fixture", itemStatus = "read")
+        assertEquals(DeliveryLabel.Sent, personMultiRouteLabel(gmail))
+        val mixed = PersonMultiSend(8, "Hello", 9, listOf(delivered, gmail), subject = "Email only")
+        assertEquals("", mixed.filtered(listOf("matrix"), emptyList()).subject)
+        assertEquals("Email only", mixed.filtered(listOf("gmail"), emptyList()).subject)
     }
 
     @Test
