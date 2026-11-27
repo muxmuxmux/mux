@@ -69,20 +69,39 @@ internal fun messageStatus(item: Item, source: String): MessageStatus? {
 
 @Composable
 internal fun MessageWithStatus(
-    item: Item, source: String, account: String?, onOpenSource: (() -> Unit)? = null,
+    item: Item, source: String, account: String?, onSelectSource: (() -> Unit)? = null,
     reactions: @Composable () -> Unit = {}, reactionOverlap: Dp = 0.dp, bubble: @Composable () -> Unit,
+) {
+    MessageWithStatus(
+        fromMe = item.fromMe,
+        sourceBadge = { MessageSourceIcon(source, account, onSelectSource, badge = true) },
+        statusFooter = { MessageStatusBelow(item) },
+        reactions = reactions,
+        reactionOverlap = reactionOverlap,
+        bubble = bubble,
+    )
+}
+
+@Composable
+internal fun MessageWithStatus(
+    fromMe: Boolean,
+    sourceBadge: @Composable () -> Unit,
+    statusFooter: @Composable () -> Unit,
+    reactions: @Composable () -> Unit = {},
+    reactionOverlap: Dp = 0.dp,
+    bubble: @Composable () -> Unit,
 ) {
     Layout(
         contents = listOf(
             { Box { bubble() } },
-            { Box { MessageSourceIcon(source, account, onOpenSource, badge = true) } },
+            { Box { sourceBadge() } },
             { Box { reactions() } },
-            { Box { MessageStatusBelow(item) } },
+            { Box { statusFooter() } },
         ),
     ) { (body, badge, chips, status), constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val surface = body.single().measure(loose)
-        val icon = badge.single().measure(loose.copy(maxWidth = surface.width))
+        val icon = badge.single().measure(if (fromMe) loose else loose.copy(maxWidth = surface.width))
         val footer = status.single().measure(loose)
         val reactionLane = (surface.width - icon.width - 16.dp.roundToPx()).coerceAtLeast(0)
         val besideBadge = icon.width > 0 && reactionLane >= 64.dp.roundToPx()
@@ -94,20 +113,21 @@ internal fun MessageWithStatus(
             surface.height - minOf(surface.height, reactionRow.height, reactionOverlap.roundToPx())
         }
         val footerY = maxOf(surface.height, badgeBottom, reactionsY + reactionRow.height)
-        val width = maxOf(surface.width, reactionRow.width, footer.width).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val width = maxOf(surface.width, icon.width, reactionRow.width, footer.width)
+            .coerceIn(constraints.minWidth, constraints.maxWidth)
         val height = (footerY + footer.height).coerceIn(constraints.minHeight, constraints.maxHeight)
 
         layout(width, height) {
-            val bubbleStart = if (item.fromMe) width - surface.width else 0
+            val bubbleStart = if (fromMe) width - surface.width else 0
             val reactionsStart = when {
-                !item.fromMe -> 0
+                !fromMe -> 0
                 besideBadge -> bubbleStart + reactionLane - reactionRow.width
                 else -> width - reactionRow.width
             }
             surface.placeRelative(bubbleStart, 0)
             reactionRow.placeRelative(reactionsStart, reactionsY)
             icon.placeRelative(bubbleStart + surface.width - icon.width, badgeY)
-            footer.placeRelative(if (item.fromMe) width - footer.width else 0, footerY)
+            footer.placeRelative(if (fromMe) width - footer.width else 0, footerY)
         }
     }
 }
@@ -116,17 +136,28 @@ internal fun MessageWithStatus(
 private fun MessageStatusBelow(item: Item) {
     val status = messageStatus(item, "") ?: return
     val style = MaterialTheme.typography.labelSmall
-    Column(
-        Modifier.sizeIn(maxWidth = 300.dp).padding(start = 8.dp, end = 8.dp, top = 2.dp),
-        horizontalAlignment = if (item.fromMe) Alignment.End else Alignment.Start,
-    ) {
+    MessageStatusFooter(item.fromMe) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (status.edited) Text("Edited", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            status.delivery?.let { Text(it.text, style = style, color = it.tone.color(), fontWeight = it.tone.weight) }
+            status.delivery?.let { MessageDeliveryText(it.text, it.tone) }
         }
         if (status.error.isNotBlank()) {
             Text(status.error, style = style, color = MaterialTheme.colorScheme.error,
                 textAlign = if (item.fromMe) TextAlign.End else TextAlign.Start)
         }
     }
+}
+
+@Composable
+internal fun MessageStatusFooter(fromMe: Boolean, content: @Composable () -> Unit) {
+    Column(
+        Modifier.sizeIn(maxWidth = 300.dp).padding(start = 8.dp, end = 8.dp, top = 2.dp),
+        horizontalAlignment = if (fromMe) Alignment.End else Alignment.Start,
+    ) { content() }
+}
+
+@Composable
+internal fun MessageDeliveryText(text: String, tone: DeliveryTone, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier, style = MaterialTheme.typography.labelSmall,
+        color = tone.color(), fontWeight = tone.weight)
 }

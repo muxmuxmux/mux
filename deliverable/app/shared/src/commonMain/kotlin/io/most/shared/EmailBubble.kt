@@ -102,7 +102,7 @@ fun EmailBubble(
     onLeave: () -> Unit = {},
     images: RemoteImagesScope? = null,
     onReport: () -> Unit,
-    onOpenSource: (() -> Unit)? = null,
+    onSelectSource: (() -> Unit)? = null,
     onMarkedUnread: (UnreadAction) -> Unit = {},
 ) {
     val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload(text = item.summary)
@@ -146,7 +146,7 @@ fun EmailBubble(
 
     RevealRow(reveal, item.ts, network, account, showNetworkIcon = false) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = if (item.fromMe) Alignment.End else Alignment.Start) {
-            MessageWithStatus(item, network, account, onOpenSource) {
+            MessageWithStatus(item, network, account, onSelectSource) {
                 Box {
                     Column(
                         (if (hasHtml) Modifier.fillMaxWidth() else Modifier.sizeIn(maxWidth = 300.dp))

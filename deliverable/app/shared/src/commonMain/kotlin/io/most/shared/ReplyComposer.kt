@@ -140,6 +140,27 @@ private fun EmailAddressOption.forAccount(accountId: String): EmailAddressOption
     accounts.firstOrNull { it.id == accountId }?.let { copy(defaultAccountId = it.id, defaultAccount = it.address) }
         ?: takeIf { accountId == defaultAccountId && accounts.isEmpty() }
 
+internal fun PersonDetail.multiSendReplyTarget(
+    route: PersonMultiSendRoute, emails: List<EmailAddressOption>, accounts: List<Account>,
+): ReplyTarget? {
+    if (route.accountId.isBlank()) return null
+    if (route.isEmail && route.address.isNotBlank()) {
+        return emails.firstOrNull { it.address.equals(route.address, ignoreCase = true) }
+            ?.forAccount(route.accountId)?.let { ReplyTarget.Email(it) }
+    }
+    if (route.conversationId > 0) {
+        return channels.firstOrNull {
+            it.id == route.conversationId && it.accountId == route.accountId && it.network == route.network &&
+                it.canUseComposer(accounts) && (!isSelf || it.kind == "dm")
+        }?.let { ReplyTarget.Existing(it) }
+    }
+    if (isSelf || route.address.isBlank()) return null
+    return newChats.firstOrNull {
+        it.network == route.network && it.accountId == route.accountId &&
+            it.address.equals(route.address, ignoreCase = true) && it.canUseComposer(accounts)
+    }?.let { ReplyTarget.New(it) }
+}
+
 /** The channel a network filter picks (views.md): that network's 1:1, or for email the first address. */
 fun filterTarget(p: PersonDetail, emails: List<EmailAddressOption>, network: String): ReplyTarget? {
     p.channels.firstOrNull { it.network == network && it.kind == "dm" && it.inAppReplyChannel() }?.let { return ReplyTarget.Existing(it) }

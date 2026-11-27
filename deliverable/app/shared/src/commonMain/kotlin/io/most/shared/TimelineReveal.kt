@@ -61,11 +61,11 @@ internal fun inlineMessageNetworkLabel(network: String, account: String?): Strin
 
 @Composable
 internal fun MessageSourceIcon(
-    network: String, account: String?, onOpen: (() -> Unit)? = null, badge: Boolean = false,
+    network: String, account: String?, onSelect: (() -> Unit)? = null, badge: Boolean = false,
 ) {
     if (network.isBlank()) return
     val label = inlineMessageNetworkLabel(network, account)
-    val click = if (onOpen != null) Modifier.clickable(onClickLabel = "Open source conversation", onClick = onOpen) else Modifier
+    val click = if (onSelect != null) Modifier.clickable(onClickLabel = "Select send route", onClick = onSelect) else Modifier
     val shape = if (badge) Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface) else Modifier
     Box(shape.then(click).padding(if (badge) 2.dp else 1.dp)) {
         Box(Modifier.clearAndSetSemantics { contentDescription = label }) {
