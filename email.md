@@ -140,8 +140,8 @@ effect in `most` at once and is applied to Gmail over IMAP, queued until the con
 
 ### Report an email
 
-The email bubble opens reporting from an outlined octagon with an exclamation mark and the
-accessible name **Report email**. The full-screen reader offers **Report**. The popup checks the
+The email bubble and full-screen reader offer the same outlined octagon with an exclamation
+mark and the accessible name **Report email**. The popup checks the
 selected message and its receiving account. The choices start unchecked. **Apply** runs only the
 selected actions and reports their outcomes separately.
 
@@ -387,10 +387,13 @@ handled in the order above; the snackbar says how many were unsubscribed and how
   HTML tags count as markup: plain text keeps its angle brackets, and `<https://…>` links and
   `<name@host>` addresses lose only their brackets. Stored summaries that still hold markup or
   bracketed links are cleaned once when the core starts.
-- The email header shows the stored sender name and address, the subject, and CC addresses when
-  present. BCC appears only for the user's own outgoing mail when its exact cached message
-  headers retain the BCC list. An email without that stored evidence omits BCC. See
-  [views.md](views.md#bubbles) for the header layout.
+- The bubble header and full-screen reader show the subject and stored From, To and Cc addresses.
+  Bcc appears only for the user's own outgoing mail when its exact cached message headers retain
+  the Bcc list. Each address with one exact visible contact match shows that contact's name and
+  local avatar and opens their conversation view when tapped. Addresses stay visible and can be
+  copied. Matches use the stored, normalized email address and respect the active profile and
+  hidden contacts. Unmatched or ambiguous addresses retain the message's original name and address.
+  See [views.md](views.md#bubbles) for the header layout.
 - **Plain-text emails** show as a text bubble with quoted text and signatures stripped, using an
   email_reply_parser port (`Teamwork/mailstrip`). URLs in the text are links.
 - **HTML emails** render in the same bubble as the subject, through the platform's web engine.

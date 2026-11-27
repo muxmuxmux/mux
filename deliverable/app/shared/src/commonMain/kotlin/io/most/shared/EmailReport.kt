@@ -114,11 +114,6 @@ internal fun emailReportChoices(options: EmailReportOptions): List<EmailReportCh
 }
 
 @Composable
-internal fun EmailReportButton(onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text("Report", style = MaterialTheme.typography.labelMedium) }
-}
-
-@Composable
 internal fun EmailReportIconButton(onClick: () -> Unit) {
     IconButton(onClick = onClick) {
         Icon(MenuGlyphs.Report, contentDescription = "Report email", modifier = Modifier.size(20.dp),

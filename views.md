@@ -1291,9 +1291,11 @@ that places it. `most` never places a call itself and never dials on its own.
   in single-source timelines. The icon has an accessible network label. Swipe left for time,
   date, network and account details, or press **Info** for the complete message details.
 - Email messages use one bubble for the header, body and attachments. A compact two-column header
-  shows **From** and **Subject**, with **CC** and **BCC** when available. Muted labels sit on the
-  right edge of their column, followed by a colon. Values wrap in the remaining space. A local
-  sender picture can sit beside the name. The header includes the **Report email** icon.
+  shows **From** and **Subject**, with **To**, **Cc** and **Bcc** when available. Labels align on
+  the right and values wrap in the remaining space. The bubble and full-screen reader show each
+  uniquely matched contact's name and local avatar with the email address alongside it. Tapping
+  the contact opens their conversation view. Each address can be copied. The header includes the
+  **Report email** icon.
 - HTML mail fills the timeline width with a fixed-height preview of 60% of the screen, up to 480 dp.
   Pinching, tapping **Show more** on an overflowing email, or choosing **Open email** opens the
   full-screen reader. Plain-text email uses a text bubble. See [email.md](email.md#rendering).
@@ -1684,8 +1686,7 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   archive or move to Inbox, delete, mark read or unread, star or unstar, label, move to label and
   report spam. Long-press an email bubble for these actions on its individual message. A starred
   message displays a star.
-- The email bubble’s **Report email** icon and the full-screen reader’s **Report** action open
-  the same popup. When Gmail Spam also removes the email from Inbox, the checked Archive row
+- The **Report email** icon on the email bubble and full-screen reader opens the same popup. When Gmail Spam also removes the email from Inbox, the checked Archive row
   explains that the move covers it. **Apply** confirms the selection for that email
   (see [email.md](email.md#report-an-email)).
 - When the latest email from the thread's sender offers it and passed the authentication gate (see

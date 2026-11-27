@@ -1,9 +1,11 @@
 package io.most.shared
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -16,6 +18,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.Serializable
@@ -23,7 +27,13 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 @Serializable
-internal data class EmailDisplay(val avatar: String = "", val bcc: List<EmailAddress> = emptyList())
+internal data class EmailHeaderContact(val personId: Long, val name: String, val avatar: String = "")
+
+@Serializable
+internal data class EmailDisplay(
+    val bcc: List<EmailAddress> = emptyList(),
+    val contacts: Map<String, EmailHeaderContact> = emptyMap(),
+)
 
 internal fun EmailAddress.displayAddress(): String = when {
     name.isBlank() -> addr
@@ -31,33 +41,46 @@ internal fun EmailAddress.displayAddress(): String = when {
     else -> "${name.trim()} <${addr.trim()}>"
 }
 
-internal fun emailHeaderFields(item: Item, email: EmailPayload, bcc: List<EmailAddress>): List<Pair<String, String>> = buildList {
-    val sender = email.from.displayAddress().ifBlank { item.senderName }.ifBlank { "Unknown sender" }
-    add("From" to sender)
-    add("Subject" to email.subject.trim().ifBlank { "No subject" })
-    val cc = email.cc.map { it.displayAddress() }.filter { it.isNotBlank() }
-    if (cc.isNotEmpty()) add("CC" to cc.joinToString(", "))
-    if (item.fromMe) {
-        val addresses = bcc.map { it.displayAddress() }.filter { it.isNotBlank() }
-        if (addresses.isNotEmpty()) add("BCC" to addresses.joinToString(", "))
+internal fun emailHeaderAddresses(item: Item, email: EmailPayload, bcc: List<EmailAddress>) = buildList {
+    val sender = email.from.takeIf { it.displayAddress().isNotBlank() }
+        ?: EmailAddress(name = item.senderName.ifBlank { "Unknown sender" })
+    add("From" to listOf(sender))
+    for ((label, addresses) in listOf("To" to email.to, "Cc" to email.cc, "Bcc" to bcc)) {
+        if (label == "Bcc" && !item.fromMe) continue
+        val present = addresses.filter { it.displayAddress().isNotBlank() }
+        if (present.isNotEmpty()) add(label to present)
     }
 }
 
 @Composable
-internal fun rememberEmailDisplay(api: Api, item: Item): EmailDisplay =
-    key(api, item.id, item.fromMe, item.senderIdentityId, item.blobRef) {
+internal fun rememberEmailDisplay(api: Api, item: Item): EmailDisplay {
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    return key(api, profileId, item.id, item.fromMe, item.payload, item.blobRef, item.redacted) {
         val display by produceState(EmailDisplay()) {
-            value = if (item.fromMe || item.senderIdentityId != null) {
-                try {
-                    api.client.request("email.display", buildJsonObject { put("item_id", item.id) })
-                } catch (e: Exception) {
-                    e.rethrowCancellation()
-                    EmailDisplay()
+            if (!item.redacted) {
+                suspend fun load() {
+                    value = try {
+                        api.client.request("email.display", buildJsonObject {
+                            put("item_id", item.id)
+                            put("profile_id", profileId)
+                        })
+                    } catch (e: Exception) {
+                        e.rethrowCancellation()
+                        EmailDisplay()
+                    }
                 }
-            } else EmailDisplay()
+                load()
+                api.client.events.collect {
+                    if (it.type() == "profiles.changed" || it.type() == "graph.changed") {
+                        value = EmailDisplay()
+                        load()
+                    }
+                }
+            }
         }
         display
     }
+}
 
 @Composable
 internal fun EmailMetadataHeader(
@@ -65,28 +88,70 @@ internal fun EmailMetadataHeader(
     item: Item,
     email: EmailPayload,
     display: EmailDisplay,
-    onReport: () -> Unit,
+    onReport: (() -> Unit)?,
+    showSubject: Boolean = true,
+    onOpenContact: (Long) -> Unit = { AppNavigation.request(NavRequest.Person(it)) },
 ) {
     Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 6.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        for ((label, value) in emailHeaderFields(item, email, display.bcc)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = if (label == "From") Alignment.CenterVertically else Alignment.Top) {
-                Text(
-                    "$label:",
-                    modifier = Modifier.width(54.dp).padding(end = 6.dp),
-                    textAlign = TextAlign.End,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (label == "From" && !item.fromMe && item.senderIdentityId != null) {
-                    Avatar(email.from.label.ifBlank { value }, "", display.avatar, api, size = 22)
-                    Spacer(Modifier.width(5.dp))
+        for ((label, addresses) in emailHeaderAddresses(item, email, display.bcc)) {
+            EmailHeaderRow(label) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for (address in addresses) {
+                        val contact = display.contacts[address.addr.trim().lowercase()]
+                        EmailHeaderAddress(api, address, contact, onOpenContact)
+                    }
                 }
-                Text(value, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                if (label == "From") EmailReportIconButton(onReport)
-                if (label == "Subject" && email.starred) {
+                if (label == "From" && onReport != null) EmailReportIconButton(onReport)
+            }
+            if (label == "From" && showSubject) EmailHeaderRow("Subject") {
+                Text(email.subject.trim().ifBlank { "No subject" }, modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall)
+                if (email.starred) {
                     Text("★", color = Color(0xFFE0A100), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 5.dp))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EmailHeaderRow(label: String, content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth()) {
+        Text("$label:", modifier = Modifier.width(54.dp).padding(end = 6.dp), textAlign = TextAlign.End,
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        content()
+    }
+}
+
+@Composable
+private fun EmailHeaderAddress(
+    api: Api,
+    address: EmailAddress,
+    contact: EmailHeaderContact?,
+    onOpenContact: (Long) -> Unit,
+) {
+    val clipboard = LocalClipboardManager.current
+    val email = address.addr.trim()
+    val copyAddress = { clipboard.setText(AnnotatedString(email)) }
+    val copy = if (email.isNotEmpty()) Modifier.clickable(onClickLabel = "Copy email address", onClick = copyAddress) else Modifier
+    if (contact == null) {
+        Text(address.displayAddress(), modifier = copy, style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    val showAddress = !contact.name.equals(email, ignoreCase = true)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(
+            Modifier.weight(1f, fill = false).combinedClickable(
+                onClickLabel = "Open contact", onClick = { onOpenContact(contact.personId) },
+                onLongClickLabel = "Copy email address", onLongClick = copyAddress,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Avatar(contact.name, "", contact.avatar, api, size = 22)
+            Text(contact.name, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+        }
+        if (showAddress) Text(email, modifier = copy.weight(1f, fill = false), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall)
     }
 }
