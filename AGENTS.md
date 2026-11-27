@@ -42,6 +42,119 @@ AGENTS.md is agent guidance, not part of the document set.
   plans or commit messages. That covers names, phone numbers, emails, account and chat IDs, message
   text and employers. Use fictional data instead: Alice/Bob, +1 613 555 01xx, example.com.
 
+## Coordination and handoffs
+
+- The user's default request is for the lead to coordinate and delegate implementation, testing,
+  and releases. Give independent work separate owners and reuse the relevant owner for follow-ups.
+  If the user asks for a plan, delegate the plan and relay it for approval. Follow an explicit
+  instruction for the lead to do a task directly.
+- Work in isolated worktrees from a verified remote base when a shared checkout is in use. The
+  primary checkout can lag well behind the released branch. Read the actual refs and coordinate
+  ownership before writing, merging, using the shared Android build lane, or touching the phone.
+  A handoff should include the exact branch and signed commit, checks run, known gaps, and any
+  overlapping files or migrations. Clean up regenerable files only when their owner and purpose
+  are known.
+- Keep a user's investigation separate from a behavior change. Use private temporary copies for
+  approved device samples, keep real values out of terminal reports, and report aggregate counts
+  and error classes. A plausible diagnosis, passing synthetic tests, a built APK, an installed APK,
+  and a verified push are distinct milestones.
+
+## Android build and release
+
+- Use [the full build script](deliverable/scripts/build-all.sh) in the designated release worktree.
+  Go or isolated Kotlin checks are useful before integration. The actual Android build still
+  verifies the final Compose, Gradle, native, dependency, and JNI combination. Use the existing
+  Android signing identity and verify the exact APK digest. Check capacity before building. Repo,
+  home, and temporary files may share one volume. Preserve verified rollback APKs, protected
+  backups, source, and any native build configuration needed to regenerate intermediates.
+- State exactly what is going to the phone before installing it. Verify the installed base and
+  wait for the app to be naturally quiet with Takeout closed. Give advance notice before stopping
+  the app for a protected cold snapshot. Preserve the main and Graph databases with their SQLite
+  sidecars and required settings. Work on copies for rehearsals. If the app becomes active during
+  the attempt, discard the incomplete copy and wait for another quiet window.
+- [The Store schema](deliverable/core/store/schema.go) migrations are positional. Preserve all
+  shipped upgrade bodies and append new ones in release order, including when two branches chose
+  the same next version. Test the exact migration and its repeat on an isolated copy of a verified
+  prior database. Check integrity, expected schema changes, and representative data fingerprints
+  without starting Core or connectors on that copy. Use queue state and delivery evidence to tell
+  settled receipts from pending sends before interrupting the live app.
+- After installation, verify the on-device APK hash, app startup, bridge and mail readiness,
+  existing QA state, and any relevant job or migration status. Use read-only checks and synthetic
+  behavior tests. Publication should identify the exact verified installed commit and preserve the
+  rollback artifact. Report any phone or provider interaction that still needs live verification.
+- Each delivered APK gets a fresh `buildId` and short feature checks in
+  [the QA manifest](deliverable/app/android/src/main/assets/most-qa.json). Use stable item IDs and
+  existing safe destinations. Preserve user dismissals and prior pending feature checks. Skip
+  generic Inbox startup tasks. The QA checklist belongs in **More** while checks are pending, with
+  indicators on the menu and checklist item. QA shortcuts must leave the action to the user.
+
+## Product boundaries that recur in changes
+
+- **People, addresses, and routing.** A person, a phone number or email address, and the account
+  that can send to that address are distinct. Look up the current profile's exact eligible
+  routes. Identity links and display names alone establish neither permission nor sending
+  capability. Search should prefer existing canonical conversations where available and open a
+  contact-only result without provisioning a chat. Preserve separate same-name people. Google
+  Chat uses Google Chat accounts and supports named Spaces. Paired Google Messages is the
+  phone-number SMS/RCS path. Phone log and Calendar entries are history. An Android system SMS
+  handoff provides no in-app sending capability. POP3 and IMAP receive mail. A configured and
+  verified SMTP submission account supplies their outgoing mail. See [chat networks](chat-networks.md),
+  [contacts](contacts.md), [phone](phone.md), and [email](email.md).
+- **Sending and invitations.** Saved Blasts deliver independently to the selected chats and can
+  span networks. Contact multi-send uses the same body on explicitly selected routes to one
+  person. Keep each route exact, preserve the native source copies, and use provider evidence for
+  delivery labels. Never silently substitute a route or retry a send whose result is uncertain.
+  For Calendar, expand people and groups locally in the active profile, show the chosen attendee
+  or direct-chat route in the editor, and verify the organizer's event and guests before queuing
+  fallback notices. Provider results and exact capabilities determine what each action can claim.
+  See [outbound](outbound.md), [Calendar](calendar-meetings.md), and [the Core API](core-api.md).
+- **Google Photos.** Takeout stores person and photo metadata independently from phone originals.
+  Original matching uses a normalized filename with capture time or size and rejects ambiguous
+  claims. Treat Android full and selected grants, and image and video grants, independently.
+  Preserve saved links for collections a scan cannot fully read. A missing saved link, an
+  unreadable saved URI, and a failed video thumbnail are different cases. Named face labels
+  currently key by normalized name, so capitalization alone cannot preserve separate upstream
+  people. A new import can update tags on an older known photo if the provider includes its
+  sidecar. Whether a differential export includes a label-only edit needs live evidence. See
+  [Google Photos](google-photos.md) and the [differential QA checklist](plan/data-exports.md).
+- **Storage and portable data.** Count app storage by bytes as well as items. Only regenerate-safe
+  files belong in cache eviction. Keep retained media, live logs, databases, and models separate
+  from disposable files. A portable backup needs a versioned allowlisted projection. Raw app
+  databases may contain sessions, device identities, grants, and queued work. Preserve curated data,
+  provenance, and referenced durable assets without transferring those live credentials or jobs.
+  Bind a selective restore to the exact archive the user reviewed. Validate offline before atomic
+  fresh-store activation. Treat future live-account matching and deduplication as separate,
+  explicitly verified work. For scheduled Android document-provider backups, reopen and verify the
+  new artifact before pruning owned older copies. A read-back verifies provider-visible bytes.
+  See [data model](data-model.md), [data exports](data-exports.md), and [views](views.md).
+
+## Jazyk compile handoff
+
+- Start or resume a compiler only when authorized. The serial release worktree used for this is
+  `.claude/worktrees/jazyk-compile2`. Verify its base and fast-forward from `origin/main` before
+  each chunk. Keep one Claude session at a time and keep the worktree-local
+  `.jazyk/jazyk.toml` override out of commits. One known capped invocation is
+  `MCP_TOOL_TIMEOUT=240000 jazyk compile --set most --agent claude --sessions 6`. Preserve the
+  known-working binary and configuration for a run. Check the actual CLI version if a command
+  rejects the existing document set.
+- Let a capped run end normally. Interrupts may be ignored, and killing during a commit can leave
+  zero-byte records. Before integrating a completed generation, compare its journal with tracked
+  graph files, verify the signed diff is graph-only, and keep separate diagnostic worktrees and
+  expired open records available to their owners. Compile permission does not release bind or
+  generate work. Report reconciliation as pending when a tool rejects the set.
+
+## Release checkpoint observed November 26, 2026
+
+- Verified `bc98ca29` on the phone and remote main with Store v41. It includes New Chat routing
+  and optional SMTP for IMAP and POP3. The full build, 894 shared Android tests, and cold-copy
+  migration rehearsal passed.
+- Signed local `45404dcd` integrates the next Storage and data archive changes, email header and
+  Report treatment, Photos access and preview fixes, Photos people search, contact multi-send
+  v42, and Calendar v43. As of this checkpoint Android packaging and phone verification are
+  pending. The Mac had approximately 2.52 GiB free after scoped cleanup, below the current release
+  build gate. Verify refs and current capacity before relying on this checkpoint. Check for the
+  signed New Chat and QA menu follow-ups before starting the next build.
+
 <!-- JAZYK:BEGIN -->
 <!-- Automatically updated by Jazyk. To opt out, set [agents] block = false in .jazyk/jazyk.toml. -->
 ## Jazyk project
