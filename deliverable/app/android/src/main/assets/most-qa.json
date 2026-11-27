@@ -91,6 +91,12 @@
       "description": "Check the source badge on an incoming bubble with reactions.",
       "destination": "inbox",
       "instructions": "In a merged timeline, find an incoming message that already has reactions. Check that the badge stays on the lower trailing edge and that the reactions have their own space. Use the reactions already shown."
+    },
+    {
+      "id": "group-suggestion-evidence-review-preview",
+      "description": "Review the evidence on a group merge suggestion.",
+      "destination": "inbox",
+      "instructions": "Open Merge suggestions from More. If a group suggestion is available, check whether it shows verified members or a possible match. Open Review merge to inspect the listed chats and accounts, then cancel."
     }
   ]
 }
