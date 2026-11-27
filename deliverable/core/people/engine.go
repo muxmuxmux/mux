@@ -53,6 +53,7 @@ type Engine struct {
 	// DiscoveryExcluded is supplied by the core after opening the store and Graph. It filters
 	// automatic person suggestions without changing grouping or deliberate searches.
 	DiscoveryExcluded func(context.Context) map[int64]bool
+	AvatarIndex       *AvatarIndex
 	s                 *store.Store
 	mu                sync.Mutex
 

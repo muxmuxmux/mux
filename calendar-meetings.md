@@ -30,6 +30,11 @@ Exchange, Samsung and local calendars) with no sign-in and no cloud setup.
 - **Window.** Each sync reads every event instance from 30 days ago to 14 days ahead. Instances in
   that window that are no longer on the phone are removed; older instances stay as history. A
   calendar switched off, or an account removed from the phone, loses all its events.
+- **Working locations.** When Android supplies the exact working-location extended property,
+  the inbox sync, Calendar views and event picker omit the matching entry. A recurring exception
+  also inherits a marker from its original event. Titles, times and locations do not classify
+  entries, so an ordinary appointment named Home still appears. Previously imported entries in
+  the sync window clear after the next successful sync. Older history stays outside this cleanup.
 - **When it syncs.** At start, when the calendar provider reports a change (after a 5-second settle),
   and every 30 minutes while the service runs. A read identical to the last one is not sent to the
   core again.
