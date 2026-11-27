@@ -186,8 +186,15 @@ internal fun TimelineEntry.matchesPersonItem(itemId: Long): Boolean =
 
 internal suspend fun refreshPersonDispatchRow(
     row: TimelineEntry, scope: TimelineQuery, fetch: suspend (TimelineQuery) -> List<TimelineEntry>,
-): TimelineEntry? = fetch(scope.copy(afterTs = row.ts, afterId = row.personCursor(), includeAfterId = true, limit = 1))
-    .firstOrNull { personTimelineKey(it) == personTimelineKey(row) }
+): TimelineEntry? {
+    val cursor = row.personCursor()
+    if (cursor >= 0 || row.ts <= 0) return row
+    val first = fetch(scope.copy(afterTs = row.ts, afterId = cursor, includeAfterId = true, limit = 1)).firstOrNull()
+        ?: return null
+    if (personTimelineKey(first) == personTimelineKey(row)) return first
+    if (first.ts > row.ts || first.ts == row.ts && first.personCursor() > cursor) return null
+    return row
+}
 
 internal fun personMultiRouteLabel(route: PersonMultiSendRoute): DeliveryLabel = when {
     route.status == "failed" || route.itemStatus == "failed" -> DeliveryLabel.Failed

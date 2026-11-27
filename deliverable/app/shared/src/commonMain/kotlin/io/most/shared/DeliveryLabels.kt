@@ -1,8 +1,11 @@
 package io.most.shared
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.MaterialTheme
@@ -11,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -64,19 +68,60 @@ internal fun messageStatus(item: Item, source: String): MessageStatus? {
     return MessageStatus(source, edited, delivery, if (delivery == DeliveryLabel.Failed) item.sendError else "")
 }
 
-/** Draw next to the bubble in its row's aligned column, outside the bubble's surface. */
 @Composable
-internal fun MessageStatusBelow(item: Item, source: String = "", account: String? = null, onOpenSource: (() -> Unit)? = null) {
+internal fun MessageWithStatus(
+    item: Item, source: String, account: String?, onOpenSource: (() -> Unit)? = null,
+    reactions: @Composable () -> Unit = {}, bubble: @Composable () -> Unit,
+) {
+    if (item.fromMe || source.isBlank()) {
+        bubble()
+        reactions()
+        MessageStatusBelow(item, source, account, onOpenSource)
+        return
+    }
+    // Measure the bubble first so the trailing icon follows its edge without widening it.
+    Layout(
+        contents = listOf(
+            { Box { bubble() } },
+            { Box { reactions() } },
+            { MessageStatusBelow(item, source, account, onOpenSource, sourceAtEnd = true) },
+        ),
+    ) { (body, chips, status), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val surface = body.single().measure(loose)
+        val reactionRow = chips.single().measure(loose)
+        val footer = status.single().measure(loose.copy(minWidth = surface.width, maxWidth = surface.width))
+        val width = maxOf(surface.width, reactionRow.width).coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = (surface.height + reactionRow.height + footer.height).coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(width, height) {
+            surface.placeRelative(0, 0)
+            reactionRow.placeRelative(0, surface.height)
+            footer.placeRelative(0, surface.height + reactionRow.height)
+        }
+    }
+}
+
+@Composable
+private fun MessageStatusBelow(
+    item: Item, source: String, account: String?, onOpenSource: (() -> Unit)?, sourceAtEnd: Boolean = false,
+) {
     val status = messageStatus(item, source) ?: return
     val style = MaterialTheme.typography.labelSmall
     Column(
         Modifier.sizeIn(maxWidth = 300.dp).padding(start = 8.dp, end = 8.dp, top = 2.dp),
         horizontalAlignment = if (item.fromMe) Alignment.End else Alignment.Start,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            MessageSourceIcon(status.source, account, onOpenSource)
+        Row(
+            if (sourceAtEnd) Modifier.fillMaxWidth() else Modifier,
+            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!sourceAtEnd) MessageSourceIcon(status.source, account, onOpenSource)
             if (status.edited) Text("Edited", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
             status.delivery?.let { Text(it.text, style = style, color = it.tone.color(), fontWeight = it.tone.weight) }
+            if (sourceAtEnd) {
+                Spacer(Modifier.weight(1f))
+                MessageSourceIcon(status.source, account, onOpenSource)
+            }
         }
         if (status.error.isNotBlank()) {
             Text(status.error, style = style, color = MaterialTheme.colorScheme.error,

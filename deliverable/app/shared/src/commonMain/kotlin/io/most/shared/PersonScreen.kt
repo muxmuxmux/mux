@@ -659,24 +659,26 @@ fun PersonScreen(
 private fun PersonBubble(api: Api, item: Item, source: String, account: String?, onOpenSource: (() -> Unit)?) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        Column(
-            Modifier.sizeIn(maxWidth = 320.dp).clip(RoundedCornerShape(14.dp))
-                .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-            when {
-                item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic)
-                item.summary.isNotBlank() -> MessageText(api, item)
-                item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
-                else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
+        MessageWithStatus(item, source, account, onOpenSource, reactions = {
+            if (item.reactions.isNotEmpty()) {
+                Text(item.reactions.joinToString("  ") { if (it.count > 1) "${it.key} ${it.count}" else it.key },
+                    style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
             }
-            if (item.isArrival() && !item.redacted) ArrivalActions(item)
+        }) {
+            Column(
+                Modifier.sizeIn(maxWidth = 320.dp).clip(RoundedCornerShape(14.dp))
+                    .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                when {
+                    item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic)
+                    item.summary.isNotBlank() -> MessageText(api, item)
+                    item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
+                    else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
+                }
+                if (item.isArrival() && !item.redacted) ArrivalActions(item)
+            }
         }
-        if (item.reactions.isNotEmpty()) {
-            Text(item.reactions.joinToString("  ") { if (it.count > 1) "${it.key} ${it.count}" else it.key },
-                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
-        }
-        MessageStatusBelow(item, source, account, onOpenSource)
     }
 }
 

@@ -113,5 +113,6 @@ class PersonMultiSendTest {
             assertEquals(scope.accountIds, q.accountIds)
             listOf(replacement)
         })
+        assertEquals(old, refreshPersonDispatchRow(old, scope) { listOf(replacement.copy(ts = 8)) })
     }
 }

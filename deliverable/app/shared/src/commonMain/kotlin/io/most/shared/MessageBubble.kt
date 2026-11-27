@@ -160,9 +160,11 @@ internal fun MessageRow(
     val shown = if (album == null) item else item.copy(reactions = album.items.flatMap { it.reactions }.groupBy { it.key }
         .map { (key, rs) -> Reaction(key, rs.sumOf { it.count }, rs.any { it.fromMe }, rs.firstOrNull { it.fromMe }?.myEventId.orEmpty()) })
     val body: @Composable () -> Unit = {
-        MessageBubble(api, shown, actions, album, canRevealDeleted)
-        if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
-        MessageStatusBelow(item, statusNetwork, account, onOpenSource.takeIf { showSource })
+        MessageWithStatus(item, statusNetwork, account, onOpenSource.takeIf { showSource }, reactions = {
+            if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
+        }) {
+            MessageBubble(api, shown, actions, album, canRevealDeleted)
+        }
     }
     RevealRow(reveal, item.ts, source, account, showNetworkIcon = statusNetwork.isBlank()) {
         if (useAvatar) {

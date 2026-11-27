@@ -1718,8 +1718,9 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   album uses one avatar and name above the album stack. Sent messages keep their usual layout.
 - A compact row outside and directly below each bubble shows its source icon when available for
   that timeline, **Edited** when applicable, and outgoing delivery status. The row follows the
-  bubble's alignment and leaves the reaction chips at its edge. An item without any of this
-  information takes up no status space. The network icon keeps its accessible name and source
+  bubble's alignment and leaves the reaction chips at its edge. An incoming message's source
+  icon sits at the right edge beneath its own bubble. An item without any status information
+  takes up no status space. The network icon keeps its accessible name and source
   conversation action where available.
 - **Sending**, **Retrying**, **Sent**, **Delivered**, **Seen**, **Failed** and **Unconfirmed** follow
   the recorded send state. A synced outgoing message without a receipt shows **Sent**.

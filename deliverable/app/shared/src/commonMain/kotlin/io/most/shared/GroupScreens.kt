@@ -347,26 +347,27 @@ private fun GroupBubble(
 ) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        Column(
-            Modifier.sizeIn(maxWidth = 320.dp).clip(RoundedCornerShape(14.dp))
-                .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-            val sender = item.senderIdentityId
-            if (!mine && item.senderName.isNotBlank()) {
-                Text(item.senderName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = if (sender != null) Modifier.clickable { onSender(sender) } else Modifier)
+        MessageWithStatus(item, source, account, onOpenSource) {
+            Column(
+                Modifier.sizeIn(maxWidth = 320.dp).clip(RoundedCornerShape(14.dp))
+                    .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                val sender = item.senderIdentityId
+                if (!mine && item.senderName.isNotBlank()) {
+                    Text(item.senderName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = if (sender != null) Modifier.clickable { onSender(sender) } else Modifier)
+                }
+                when {
+                    item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic)
+                    item.summary.isNotBlank() -> MessageText(api, item)
+                    item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
+                    else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
+                }
+                if (item.isArrival() && !item.redacted) ArrivalActions(item)
             }
-            when {
-                item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic)
-                item.summary.isNotBlank() -> MessageText(api, item)
-                item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
-                else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
-            }
-            if (item.isArrival() && !item.redacted) ArrivalActions(item)
         }
-        MessageStatusBelow(item, source, account, onOpenSource)
     }
 }
 
