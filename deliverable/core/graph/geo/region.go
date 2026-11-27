@@ -1,6 +1,9 @@
 package geo
 
-import "strings"
+import (
+	"strings"
+	"sync"
+)
 
 // Regions and countries as places (graph.md "Where people live"): a place coarser than a city.
 
@@ -57,38 +60,52 @@ func Region(name, country string) (Place, bool) {
 	if want == "" {
 		return Place{}, false
 	}
+	regionOnce.Do(indexRegions)
+	p, ok := regions[regionKey{want, cc}]
+	return p, ok
+}
+
+type regionKey struct{ name, country string }
+
+var (
+	regionOnce sync.Once
+	regions    map[regionKey]Place
+)
+
+// indexRegions aggregates the bundled cities once in gazetteer order.
+func indexRegions() {
 	type acc struct {
 		lat, lon, pop float64
 		region        string
 	}
-	byCountry := map[string]*acc{}
-	for i := range places {
-		p := &places[i]
-		if (cc != "" && p.Country != cc) || Fold(p.Region) != want {
+	byRegion := map[regionKey]acc{}
+	for _, p := range places {
+		name := Fold(p.Region)
+		if name == "" {
 			continue
 		}
-		a := byCountry[p.Country]
-		if a == nil {
-			a = &acc{region: p.Region}
-			byCountry[p.Country] = a
+		key := regionKey{name, p.Country}
+		a := byRegion[key]
+		if a.region == "" {
+			a.region = p.Region
 		}
 		w := float64(max(p.Population, 1))
 		a.lat += p.Lat * w
 		a.lon += p.Lon * w
 		a.pop += w
+		byRegion[key] = a
 	}
-	best := ""
-	for c, a := range byCountry {
-		if best == "" || a.pop > byCountry[best].pop || (a.pop == byCountry[best].pop && c < best) {
-			best = c
+	regions = make(map[regionKey]Place, len(byRegion))
+	for key, a := range byRegion {
+		p := Place{ID: -1, Name: a.region, Lat: a.lat / a.pop, Lon: a.lon / a.pop,
+			Country: key.country, Region: a.region, Population: int(a.pop)}
+		regions[key] = p
+		anyCountry := regionKey{name: key.name}
+		best, ok := regions[anyCountry]
+		if !ok || p.Population > best.Population || (p.Population == best.Population && p.Country < best.Country) {
+			regions[anyCountry] = p
 		}
 	}
-	if best == "" {
-		return Place{}, false
-	}
-	a := byCountry[best]
-	return Place{ID: -1, Name: a.region, Lat: a.lat / a.pop, Lon: a.lon / a.pop, Country: best, Region: a.region,
-		Population: int(a.pop)}, true
 }
 
 // Country is a country as a place: at its most populous gazetteer place, named after the country.

@@ -224,10 +224,15 @@ func (g *Graph) locations(ctx context.Context, hidden map[string]bool) (map[int6
 	if err != nil {
 		return nil, nil, err
 	}
+	out, err := g.resolveLocations(ctx, in)
+	return out, in, err
+}
+
+func (g *Graph) resolveLocations(ctx context.Context, in *LocationInput) (map[int64]*PersonLocation, error) {
 	cands := g.locationCandidates(ctx, in)
 	choices, err := g.locationChoices(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	order := g.choiceOrder(ctx, choices)
 	out := map[int64]*PersonLocation{}
@@ -237,7 +242,7 @@ func (g *Graph) locations(ctx context.Context, hidden map[string]bool) (map[int6
 			out[id] = loc
 		}
 	}
-	return out, in, nil
+	return out, nil
 }
 
 // choiceOrder ranks choices by their op's position in the log, newest highest.

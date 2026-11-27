@@ -545,9 +545,10 @@ A world map of where people live.
 - **Map loading.** The base map and controls open while the app loads the visible tiles and enabled
   layers. A thin progress line leaves the map usable. Opening from a profile uses the available
   preview places and photos to start the view while the world people layer loads. The Map reads
-  settings separately from people, tiles, photos and live positions. Once the core has resolved
-  eligible locations, the first people batch favours the opening viewport and further batches fill
-  in the rest. Marker packing runs in the background and completed layouts replace one another
+  settings separately from people, tiles, photos and live positions. On a cold open with many
+  contacts, the core can resolve a first batch for the opening viewport while leaving the rest
+  for later. It uses the same location and visibility rules for every batch. Marker packing
+  runs in the background and completed layouts replace one another
   without clearing the map. On opening the Map, optional photos start after the first visible
   contact marker has drawn, or once the people layer has finished with no visible marker. Explicit
   photo requests can start immediately. Tiles and live positions load independently. Refreshes
