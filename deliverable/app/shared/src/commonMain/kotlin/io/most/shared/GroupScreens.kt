@@ -280,10 +280,7 @@ fun GroupScreen(
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
                         } else RevealRow(reveal, item.ts, sourceNetwork, sourceAccount, showNetworkIcon = !showSources) {
-                            Column {
-                                if (showSources) InlineMessageNetwork(sourceNetwork, sourceAccount, openSource)
-                                GroupBubble(api, item, onSender = onSender)
-                            }
+                            GroupBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, openSource, onSender)
                         }
                     }
                     }
@@ -345,7 +342,9 @@ fun GroupScreen(
 }
 
 @Composable
-private fun GroupBubble(api: Api, item: Item, onSender: (Long) -> Unit) {
+private fun GroupBubble(
+    api: Api, item: Item, source: String, account: String?, onOpenSource: (() -> Unit)?, onSender: (Long) -> Unit,
+) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Column(
@@ -366,9 +365,8 @@ private fun GroupBubble(api: Api, item: Item, onSender: (Long) -> Unit) {
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }
             if (item.isArrival() && !item.redacted) ArrivalActions(item)
-            Text(friendlyTime(item.ts, MinuteClock.now), style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        MessageStatusBelow(item, source, account, onOpenSource)
     }
 }
 

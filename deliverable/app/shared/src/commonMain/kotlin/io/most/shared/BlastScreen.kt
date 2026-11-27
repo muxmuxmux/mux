@@ -40,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -427,27 +428,29 @@ private fun BlastIncomingBubble(
         else Modifier,
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!hasSenderBadge && network.isNotBlank()) NetworkIcon(network, 14)
             Text(
                 source?.title ?: "Source unavailable",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = if (hasSenderBadge) 0.dp else 6.dp),
+                modifier = Modifier.weight(1f),
             )
             if (source != null) TextButton(onClick = { onOpenSource(source.id, source.title, quote) }) { Text("Reply directly") }
         }
         if (item.kind == "email") {
             RevealRow(reveal, item.ts, network, account, showNetworkIcon = false) {
-                Column(Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
-                    val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload()
-                    EmailMetadataHeader(api, item, email, rememberEmailDisplay(api, item), onReport)
-                    val text = email.text.ifBlank { item.summary }
-                    LinkText(remember(text) { linkify(text) }, itemId = item.id)
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (item.fromMe) Alignment.End else Alignment.Start) {
+                    Column(Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
+                        val email = remember(item.id, item.payload) { item.emailPayload() } ?: EmailPayload()
+                        EmailMetadataHeader(api, item, email, rememberEmailDisplay(api, item), onReport)
+                        val text = email.text.ifBlank { item.summary }
+                        LinkText(remember(text) { linkify(text) }, itemId = item.id)
+                    }
+                    MessageStatusBelow(item, network, account)
                 }
             }
         } else {
             MessageRow(api, item, older = null, isGroup = true, reveal, interaction, network = network, account = account,
-                senderAvatar = senderAvatar)
+                showSource = !hasSenderBadge, senderAvatar = senderAvatar)
         }
     }
 }
@@ -462,38 +465,48 @@ private fun BlastSendBubble(
     var expanded by rememberSaveable(broadcast.id) { mutableStateOf(false) }
     RevealRow(reveal, broadcast.createdTs, null, null) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            Column(
-                Modifier.fillMaxWidth(0.92f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-                Text(broadcast.bodyTemplate)
+            Column(Modifier.fillMaxWidth(0.92f), horizontalAlignment = Alignment.End) {
+                Text(
+                    broadcast.bodyTemplate,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 10.dp, vertical = 6.dp),
+                )
                 val status = blastSendStatus(broadcast)
                 val tone = when {
                     broadcast.failed > 0 -> DeliveryTone.Error
                     blastSending(broadcast) || broadcast.recipients.any { it.status == "uncertain" } -> DeliveryTone.Active
                     else -> DeliveryTone.Quiet
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(status, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f),
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(status, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f, fill = false),
                         color = tone.color(), fontWeight = tone.weight)
-                    if (broadcast.recipients.isNotEmpty()) TextButton(onClick = { expanded = !expanded }) {
-                        Text(if (expanded) "Hide details" else "Details")
+                    if (broadcast.recipients.isNotEmpty()) {
+                        Text(
+                            if (expanded) "Hide details" else "Details",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable(role = Role.Button) { expanded = !expanded }.padding(vertical = 4.dp),
+                        )
                     }
                 }
                 if (expanded) {
-                    for (route in broadcast.recipients) {
-                        HorizontalDivider()
-                        Text(route.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
-                        val label = blastRouteLabel(route)
-                        Text(blastRouteStatus(route), style = MaterialTheme.typography.labelMedium,
-                            color = label.tone.color(), fontWeight = label.tone.weight)
-                        if (route.text.isNotEmpty() && route.text != broadcast.bodyTemplate) Text(route.text)
-                        if (route.status == "uncertain" && route.conversationId > 0L) {
-                            TextButton(onClick = { onOpenSource(route.conversationId, route.name, null) }) { Text("Check source chat") }
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                        for (route in broadcast.recipients) {
+                            HorizontalDivider()
+                            Text(route.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+                            val label = blastRouteLabel(route)
+                            Text(blastRouteStatus(route), style = MaterialTheme.typography.labelMedium,
+                                color = label.tone.color(), fontWeight = label.tone.weight)
+                            if (route.text.isNotEmpty() && route.text != broadcast.bodyTemplate) Text(route.text)
+                            if (route.status == "uncertain" && route.conversationId > 0L) {
+                                TextButton(onClick = { onOpenSource(route.conversationId, route.name, null) }) { Text("Check source chat") }
+                            }
                         }
-                    }
-                    if (broadcast.recipients.any { it.status == "failed" }) {
-                        TextButton(onClick = onRetry) { Text("Retry failed") }
+                        if (broadcast.recipients.any { it.status == "failed" }) {
+                            TextButton(onClick = onRetry) { Text("Retry failed") }
+                        }
                     }
                 }
             }

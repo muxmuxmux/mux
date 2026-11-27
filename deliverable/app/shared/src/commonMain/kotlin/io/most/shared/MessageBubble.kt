@@ -13,7 +13,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -154,6 +153,7 @@ internal fun MessageRow(
     val receivedGroup = isGroup && !mine
     val useAvatar = isGroup && showGroupAvatar && usesGroupSenderAvatar(item)
     val source = if (useAvatar) groupSenderNetwork(item, network) else network
+    val statusNetwork = source.orEmpty().takeIf { showSource || useAvatar }.orEmpty()
     val startsRun = older == null || older.fromMe || older.kind == "email" ||
         older.senderIdentityId != item.senderIdentityId || (useAvatar && older.conversationId != item.conversationId)
     // An album shows the reactions of all its items; toggling one acts on its first item.
@@ -162,14 +162,13 @@ internal fun MessageRow(
     val body: @Composable () -> Unit = {
         MessageBubble(api, shown, actions, album, canRevealDeleted)
         if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
+        MessageStatusBelow(item, statusNetwork, account, onOpenSource.takeIf { showSource })
     }
-    RevealRow(reveal, item.ts, source, account, showNetworkIcon = !showSource && !useAvatar) {
+    RevealRow(reveal, item.ts, source, account, showNetworkIcon = statusNetwork.isBlank()) {
         if (useAvatar) {
-            GroupSenderRow(api, item, senderAvatar, source.orEmpty(), account, showSource, startsRun,
-                actions.onSender, onOpenSource, body)
+            GroupSenderRow(api, item, senderAvatar, startsRun, actions.onSender, body)
         } else {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                if (showSource) InlineMessageNetwork(network.orEmpty(), account, onOpenSource)
                 if (receivedGroup && startsRun && item.senderName.isNotBlank()) {
                     val sender = item.senderIdentityId
                     val openSender = actions.onSender
@@ -182,6 +181,9 @@ internal fun MessageRow(
         }
     }
 }
+
+internal fun messageBubbleHasBody(hasMedia: Boolean, caption: String, hasCardLink: Boolean, showDeleted: Boolean): Boolean =
+    !hasMedia || caption.isNotBlank() || hasCardLink || showDeleted
 
 internal fun regularTextBubbleMinWidth(item: Item): Dp {
     if (item.kind != "message" || item.redacted || item.isPicture() || item.isCard() || item.systemLine() != null) return 0.dp
@@ -226,14 +228,13 @@ private fun MessageBubble(api: Api, item: Item, actions: MessageActions, album: 
             // An arrival's file stays in its folder, so it keeps the plain file chip (nearby-share.md).
             if (item.hasFileChip()) { if (item.isArrival()) FileChip(api, item) else DocumentCard(api, item) }
             if (item.isArrival() && !item.redacted) ArrivalActions(item)
-            if (!photoHandlesPress || photoBubbleHasFooter(item, captionItem.caption()) || cardUrl != null || showDeleted) {
+            if (messageBubbleHasBody(hasMedia, captionItem.caption(), cardUrl != null, showDeleted)) {
                 val footerPress = if (photoHandlesPress) Modifier.fillMaxWidth().then(messagePress) else Modifier
                 Column(footerPress.padding(horizontal = 10.dp, vertical = 6.dp)) {
                     BubbleText(captionItem, hasMedia || item.hasFileChip() || item.isEventFile() || item.geoPoint() != null, api)
                     if (showDeleted) DeletedMessageAction(api, item)
                     if (!item.redacted && !hasMedia) LinkPreviewCard(api, item, actions.features)
                     if (cardUrl != null) CardLink(item, cardUrl)
-                    BubbleMeta(item)
                 }
             }
         }
@@ -309,31 +310,6 @@ private fun ReplyQuote(reply: ReplyPreview, mine: Boolean, onTap: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-    }
-}
-
-private fun Item.showsBubbleEdit(): Boolean = edited && !redacted
-
-internal fun photoBubbleHasFooter(item: Item, caption: String): Boolean =
-    caption.isNotBlank() || item.showsBubbleEdit() || messageDeliveryLabel(item) != null
-
-/** The bubble's foot shows edits and outgoing delivery. A swipe reveals the time. */
-@Composable
-internal fun BubbleMeta(item: Item) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val edited = item.showsBubbleEdit()
-    val delivery = messageDeliveryLabel(item)
-    if (!edited && delivery == null) return
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (edited) Text("edited", style = MaterialTheme.typography.labelSmall, color = muted)
-        if (delivery != null) {
-            if (edited) Spacer(Modifier.width(4.dp))
-            Text(delivery.text, style = MaterialTheme.typography.labelSmall, color = delivery.tone.color(),
-                fontWeight = delivery.tone.weight)
-        }
-    }
-    if (delivery == DeliveryLabel.Failed && item.sendError.isNotBlank()) {
-        Text(item.sendError, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
     }
 }
 

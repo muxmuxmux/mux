@@ -364,10 +364,7 @@ fun PersonScreen(
                         } else if (item.kind == "call") {
                             CallRow(item, e.network)
                         } else RevealRow(reveal, item.ts, sourceNetwork, sourceAccount, showNetworkIcon = !showSources) {
-                            Column {
-                                if (showSources) InlineMessageNetwork(sourceNetwork, sourceAccount, openSource)
-                                PersonBubble(api, item)
-                            }
+                            PersonBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, openSource)
                         }
                     }
                     if (i > 0) MomentLines(api, momentsBetween(moments, item.ts, reversed[i - 1].item?.ts))
@@ -496,7 +493,7 @@ fun PersonScreen(
 }
 
 @Composable
-private fun PersonBubble(api: Api, item: Item) {
+private fun PersonBubble(api: Api, item: Item, source: String, account: String?, onOpenSource: (() -> Unit)?) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         Column(
@@ -511,20 +508,12 @@ private fun PersonBubble(api: Api, item: Item) {
                 else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
             }
             if (item.isArrival() && !item.redacted) ArrivalActions(item)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val meta = buildString {
-                    append(friendlyTime(item.ts, MinuteClock.now))
-                    if (item.edited) append(" · edited")
-                    if (mine && item.sendStatus == "failed") append(" · failed")
-                    if (mine && item.sendStatus == "pending") append(" · sending")
-                }
-                Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
         }
         if (item.reactions.isNotEmpty()) {
             Text(item.reactions.joinToString("  ") { if (it.count > 1) "${it.key} ${it.count}" else it.key },
                 style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
         }
+        MessageStatusBelow(item, source, account, onOpenSource)
     }
 }
 

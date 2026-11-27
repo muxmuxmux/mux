@@ -186,39 +186,38 @@ private fun PendingSendBubble(state: PendingSends, b: PendingBubble, onEdit: (Sc
     val shape = RoundedCornerShape(18.dp)
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        Box {
-            Column(
-                Modifier.widthIn(max = 300.dp).clip(shape)
+        Column(Modifier.widthIn(max = 300.dp), horizontalAlignment = Alignment.End) {
+            Box {
+                Text(b.message.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.clip(shape)
                     .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                     .combinedClickable(enabled = b.actions.isNotEmpty(), onClickLabel = "Scheduled message actions",
                         onClick = { menu = true }, onLongClick = { menu = true })
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Text(b.message.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.alpha(0.7f))
-                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Glyphs.Clock, contentDescription = null, tint = color, modifier = Modifier.size(12.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(b.label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (b.translated) {
-                        Spacer(Modifier.width(6.dp))
-                        Icon(Glyphs.Translate, contentDescription = "Translated", tint = color, modifier = Modifier.size(12.dp))
-                    }
-                    b.network?.let {
-                        Spacer(Modifier.width(6.dp))
-                        NetworkIcon(it, 12)
-                    }
+                    .padding(horizontal = 12.dp, vertical = 8.dp).alpha(0.7f))
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    for (a in b.actions) DropdownMenuItem(text = { Text(a.label) }, onClick = {
+                        menu = false
+                        when (a) {
+                            PendingAction.SendNow -> state.sendNow(b.message)
+                            PendingAction.Edit -> onEdit(b.message)
+                            PendingAction.ChangeTime -> changingTime = true
+                            PendingAction.Cancel -> confirmCancel = true
+                        }
+                    })
                 }
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                for (a in b.actions) DropdownMenuItem(text = { Text(a.label) }, onClick = {
-                    menu = false
-                    when (a) {
-                        PendingAction.SendNow -> state.sendNow(b.message)
-                        PendingAction.Edit -> onEdit(b.message)
-                        PendingAction.ChangeTime -> changingTime = true
-                        PendingAction.Cancel -> confirmCancel = true
-                    }
-                })
+            Row(Modifier.padding(start = 8.dp, end = 8.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Glyphs.Clock, contentDescription = null, tint = color, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(b.label, style = MaterialTheme.typography.labelSmall, color = color,
+                    modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (b.translated) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(Glyphs.Translate, contentDescription = "Translated", tint = color, modifier = Modifier.size(12.dp))
+                }
+                b.network?.let {
+                    Spacer(Modifier.width(6.dp))
+                    MessageSourceIcon(it, null)
+                }
             }
         }
     }

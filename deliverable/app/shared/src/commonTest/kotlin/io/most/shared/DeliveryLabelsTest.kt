@@ -6,6 +6,22 @@ import kotlin.test.assertNull
 
 class DeliveryLabelsTest {
     @Test
+    fun belowBubbleStatusExistsOnlyForMeaningfulInformation() {
+        val incoming = Item(id = 1, conversationId = 2, ts = 3)
+        assertNull(messageStatus(incoming, ""))
+        assertEquals(MessageStatus("signal", false, null, ""), messageStatus(incoming, "signal"))
+        assertEquals(MessageStatus("", true, null, ""), messageStatus(incoming.copy(edited = true), ""))
+        assertNull(messageStatus(incoming.copy(edited = true, redacted = true), ""))
+
+        val failed = incoming.copy(fromMe = true, sendStatus = "failed", sendError = "Network unavailable")
+        assertEquals(MessageStatus("telegram", false, DeliveryLabel.Failed, "Network unavailable"),
+            messageStatus(failed, "telegram"))
+        assertEquals(MessageStatus("", false, DeliveryLabel.Retrying, ""), messageStatus(failed.copy(sendStatus = "retrying"), ""))
+        val email = failed.copy(kind = "email", sendStatus = "read")
+        assertEquals(MessageStatus("gmail", false, DeliveryLabel.Sent, ""), messageStatus(email, "gmail"))
+    }
+
+    @Test
     fun labelsOnlyRecordedOutgoingChatStates() {
         val outgoing = Item(1, fromMe = true)
         val expected = mapOf(

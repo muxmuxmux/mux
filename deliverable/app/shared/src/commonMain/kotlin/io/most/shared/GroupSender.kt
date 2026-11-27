@@ -81,12 +81,8 @@ internal fun GroupSenderRow(
     api: Api,
     item: Item,
     senderAvatar: SenderAvatar?,
-    network: String,
-    account: String?,
-    sourceLabel: Boolean,
     startsRun: Boolean,
     onSender: ((Long) -> Unit)?,
-    onOpenSource: (() -> Unit)?,
     content: @Composable () -> Unit,
 ) {
     val name = item.senderName.ifBlank { "Unknown sender" }
@@ -94,10 +90,9 @@ internal fun GroupSenderRow(
     val openPerson = if (sender != null && senderAvatar?.personId?.let { it > 0 } == true && onSender != null) {
         Modifier.clickable(onClickLabel = "View sender profile") { onSender(sender) }
     } else Modifier
-    val showSourceIcon = sourceLabel && network.isNotBlank()
     Row(Modifier.fillMaxWidth().padding(top = if (startsRun) 4.dp else 0.dp), verticalAlignment = Alignment.Top) {
         Box(openPerson) {
-            Avatar(name, if (showSourceIcon) "" else network, senderAvatar?.avatar.orEmpty(), api, size = 32)
+            Avatar(name, "", senderAvatar?.avatar.orEmpty(), api, size = 32)
         }
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
@@ -105,7 +100,6 @@ internal fun GroupSenderRow(
                 Text(name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false).then(openPerson))
-                if (showSourceIcon) InlineMessageNetwork(network, account, onOpenSource)
             }
             content()
         }
