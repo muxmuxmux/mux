@@ -4,33 +4,33 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,25 +41,37 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 @Serializable
 internal data class PersonMultiSendOption(
-    val conversationId: Long,
+    val conversationId: Long = 0,
     val network: String,
     val accountId: String,
-    val label: String,
+    val label: String = "",
     val accountLabel: String = "",
+    val routeId: String = "",
+    val email: Boolean = false,
+    val address: String = "",
+    val media: MediaFeatures? = null,
 ) {
+    val group: String get() = if (email) "email" else network
+
     fun displayName(accounts: List<Account>): String {
         val login = accounts.firstOrNull { it.id == accountId }
         return listOfNotNull(
             label.takeIf { it.isNotBlank() && it != networkLabel(network) },
+            address.ifBlank { null },
             accountLabel.ifBlank { login?.remoteName.orEmpty().ifBlank { login?.loginId.orEmpty() } }.ifBlank { null },
         ).distinct().joinToString(" · ").ifBlank { networkLabel(network) }
     }
@@ -69,7 +81,33 @@ internal data class PersonMultiSendOption(
 private data class PersonMultiSendOptions(val routes: List<PersonMultiSendOption> = emptyList())
 
 @Serializable
-internal data class PersonMultiSendReview(val reviewId: String, val text: String, val routes: List<PersonMultiSendOption>)
+internal data class PersonMultiAttachment(
+    val path: String,
+    val kind: String,
+    val mime: String,
+    val name: String,
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationMs: Int = 0,
+)
+
+@Serializable
+internal data class PersonMultiDraft(
+    val routeIds: List<String>,
+    val text: String,
+    val subject: String,
+    val attachment: PersonMultiAttachment?,
+)
+
+@Serializable
+internal data class PersonMultiOperation(val requestId: String, val draft: PersonMultiDraft)
+
+@OptIn(ExperimentalUuidApi::class)
+internal fun personMultiOperation(previous: PersonMultiOperation?, draft: PersonMultiDraft): PersonMultiOperation =
+    previous?.takeIf { it.draft == draft } ?: PersonMultiOperation(Uuid.random().toString(), draft)
+
+@Serializable
+data class PersonMultiAttachmentSummary(val kind: String = "", val mime: String = "", val name: String = "", val size: Long = 0)
 
 @Serializable
 data class PersonMultiSend(
@@ -77,12 +115,17 @@ data class PersonMultiSend(
     val text: String,
     val ts: Long,
     val routes: List<PersonMultiSendRoute> = emptyList(),
+    val subject: String = "",
+    val attachment: PersonMultiAttachmentSummary? = null,
 ) {
     internal fun containsSource(itemId: Long): Boolean = routes.any { itemId in it.sourceItemIds }
 
-    internal fun filtered(networks: List<String>, accountIds: List<String>): PersonMultiSend = copy(routes = routes.filter {
-        (networks.isEmpty() || it.network in networks) && (accountIds.isEmpty() || it.accountId in accountIds)
-    })
+    internal fun filtered(networks: List<String>, accountIds: List<String>): PersonMultiSend {
+        val visible = routes.filter {
+            (networks.isEmpty() || it.network in networks) && (accountIds.isEmpty() || it.accountId in accountIds)
+        }
+        return copy(routes = visible, subject = subject.takeIf { visible.any { it.isEmail } }.orEmpty())
+    }
 }
 
 @Serializable
@@ -99,7 +142,10 @@ data class PersonMultiSendRoute(
     val attemptedTs: Long = 0,
     val canRetry: Boolean = false,
     val sourceItemIds: List<Long> = emptyList(),
-)
+    val email: Boolean = false,
+) {
+    internal val isEmail: Boolean get() = email || network in EmailNetworks || network == "smtp"
+}
 
 internal suspend fun Api.personMultiSendOptions(personId: Long, profileId: String): List<PersonMultiSendOption> =
     client.request<PersonMultiSendOptions>("person.multi_send_routes", buildJsonObject {
@@ -107,20 +153,26 @@ internal suspend fun Api.personMultiSendOptions(personId: Long, profileId: Strin
         put("profile_id", profileId)
     }).routes
 
-internal suspend fun Api.previewPersonMultiSend(
-    personId: Long, profileId: String, text: String, routes: List<PersonMultiSendOption>,
-): PersonMultiSendReview = client.request("person.multi_send_preview", buildJsonObject {
-    put("person_id", personId)
-    put("profile_id", profileId)
-    put("text", text)
-    put("conversation_ids", longs(routes.map { it.conversationId }))
-})
-
-internal suspend fun Api.confirmPersonMultiSend(personId: Long, profileId: String, reviewId: String): PersonMultiSend =
-    client.request("person.multi_send_confirm", buildJsonObject {
+internal suspend fun Api.sendPersonMultiSend(personId: Long, profileId: String, operation: PersonMultiOperation): PersonMultiSend =
+    client.request("person.multi_send_send", buildJsonObject {
         put("person_id", personId)
         put("profile_id", profileId)
-        put("review_id", reviewId)
+        put("request_id", operation.requestId)
+        val draft = operation.draft
+        put("route_ids", strings(draft.routeIds))
+        put("text", draft.text)
+        if (draft.subject.isNotBlank()) put("subject", draft.subject)
+        draft.attachment?.let { file ->
+            put("attachment", buildJsonObject {
+                put("path", file.path)
+                put("kind", file.kind)
+                put("mime", file.mime)
+                put("name", file.name)
+                if (file.width > 0) put("width", file.width)
+                if (file.height > 0) put("height", file.height)
+                if (file.durationMs > 0) put("duration_ms", file.durationMs)
+            })
+        }
     })
 
 internal suspend fun Api.retryPersonMultiSend(personId: Long, profileId: String, id: Long, recipientId: Long): PersonMultiSend =
@@ -167,9 +219,10 @@ internal suspend fun personPageAround(
 internal fun visiblePersonMultiRoutes(
     routes: List<PersonMultiSendOption>, networks: List<String>, accountIds: List<String>,
 ): List<PersonMultiSendOption> = routes.filter {
-    it.conversationId > 0 && it.network.isNotBlank() && (networks.isEmpty() || it.network in networks) &&
+    it.routeId.isNotBlank() && (if (it.email) it.network.isNotBlank() && it.address.isNotBlank() else isPersonComposeNetwork(it.network)) &&
+        (networks.isEmpty() || it.network in networks) &&
         (accountIds.isEmpty() || it.accountId in accountIds)
-}.distinctBy { it.conversationId }
+}.distinctBy { it.routeId }
 
 internal fun personTimelineKey(entry: TimelineEntry): String = when {
     entry.multiSend != null -> "multi-send:${entry.multiSend.id}"
@@ -201,6 +254,7 @@ internal fun personMultiRouteLabel(route: PersonMultiSendRoute): DeliveryLabel =
     route.status == "uncertain" -> DeliveryLabel.Unconfirmed
     route.status == "cancelled" -> DeliveryLabel.Stopped
     route.itemStatus == "retrying" -> DeliveryLabel.Retrying
+    route.isEmail && route.itemStatus in setOf("read", "delivered") -> DeliveryLabel.Sent
     route.itemStatus == "read" -> DeliveryLabel.Seen
     route.itemStatus == "delivered" -> DeliveryLabel.Delivered
     route.itemStatus == "sent" -> DeliveryLabel.Sent
@@ -222,128 +276,168 @@ internal fun personMultiSendSummary(routes: List<PersonMultiSendRoute>): String 
     }
 }
 
-@Composable
-internal fun PersonMultiRoutePicker(
-    api: Api, personId: Long, profileId: String, networks: List<String>, accountIds: List<String>,
-    current: List<PersonMultiSendOption>, onClose: () -> Unit, onPick: (List<PersonMultiSendOption>) -> Unit,
+internal data class PersonMultiMenu(
+    val active: Boolean,
+    val offered: List<PersonMultiSendOption>,
+    val checked: Map<String, String>,
+    val onToggle: (Boolean) -> Unit,
+    val onChecked: (Map<String, String>) -> Unit,
 ) {
-    var routes by remember { mutableStateOf<List<PersonMultiSendOption>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var selection by remember { mutableStateOf(current.associate { it.network to it.conversationId }) }
-    var chooseAccount by remember { mutableStateOf<String?>(null) }
-    val accounts = LocalAccounts.current
-    LaunchedEffect(api, personId, profileId, networks, accountIds) {
-        try {
-            val offered = visiblePersonMultiRoutes(api.personMultiSendOptions(personId, profileId), networks, accountIds)
-            routes = offered
-            selection = selection.filter { (network, id) -> offered.any { it.network == network && it.conversationId == id } }
-        } catch (e: Exception) {
-            e.rethrowCancellation()
-            error = e.message ?: "Couldn’t load chat routes."
-        }
-    }
-    val byNetwork = routes.orEmpty().groupBy { it.network }
-    val picked = routes.orEmpty().filter { selection[it.network] == it.conversationId }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Select multiple networks") },
-        text = {
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                Text(error ?: when {
-                    routes == null -> "Checking existing chats…"
-                    byNetwork.size < 2 -> "This view has fewer than two eligible networks."
-                    else -> "Choose one existing chat on each selected network."
-                })
-                for ((network, choices) in byNetwork) {
-                    val selected = choices.firstOrNull { it.conversationId == selection[network] }
-                    Row(
-                        Modifier.fillMaxWidth().toggleable(selected != null, role = Role.Checkbox, onValueChange = { checked ->
-                            if (!checked) selection = selection - network
-                            else if (choices.size == 1) selection = selection + (network to choices.single().conversationId)
-                            else chooseAccount = network
-                        }).padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(selected != null, onCheckedChange = null)
-                        NetworkIcon(network, 18)
-                        Column(Modifier.weight(1f)) {
-                            Text(networkLabel(network))
-                            if (selected != null) Text(selected.displayName(accounts), style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    if (selected != null && choices.size > 1) {
-                        TextButton(onClick = { chooseAccount = network }) { Text("Change chat") }
-                    }
-                    if (chooseAccount == network) {
-                        for (choice in choices) {
-                            val chosen = choice == selected
-                            Row(
-                                Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = {
-                                    selection = selection + (network to choice.conversationId)
-                                    chooseAccount = null
-                                }).padding(start = 24.dp, top = 10.dp, bottom = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(chosen, onClick = null)
-                                Text(choice.displayName(accounts))
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(enabled = picked.size >= 2, onClick = { onPick(picked) }) { Text("Use selected") } },
-        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
-    )
+    val selected: List<PersonMultiSendOption> get() = offered.filter { checked[it.group] == it.routeId }
+    val canSend: Boolean get() = checked.size >= 2 && selected.size == checked.size
 }
 
 @Composable
-internal fun PersonMultiSendComposer(
-    draft: String, onDraft: (String) -> Unit, routes: List<PersonMultiSendOption>, busy: Boolean,
-    onRoutes: () -> Unit, onCancel: () -> Unit, onPreview: () -> Unit,
-) {
-    Surface(color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 3.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("${routes.size} networks", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                TextButton(enabled = !busy, onClick = onRoutes) { Text("Edit routes") }
-                CloseIconButton(onCancel, description = "Use one network")
+internal fun PersonMultiRouteChoices(menu: PersonMultiMenu, enabled: Boolean) {
+    var openAccounts by remember { mutableStateOf<String?>(null) }
+    val accounts = LocalAccounts.current
+    for ((group, choices) in menu.offered.groupBy { it.group }) {
+        val selected = choices.firstOrNull { it.routeId == menu.checked[group] }
+        val label = if (group == "email") "Email" else networkLabel(group)
+        Row(
+            Modifier.fillMaxWidth().toggleable(selected != null, enabled = enabled, role = Role.Checkbox,
+                onValueChange = { checked ->
+                    when {
+                        !checked -> { menu.onChecked(menu.checked - group); openAccounts = null }
+                        choices.size == 1 -> menu.onChecked(menu.checked + (group to choices.single().routeId))
+                        else -> openAccounts = group
+                    }
+                }).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Checkbox(selected != null, onCheckedChange = null, enabled = enabled)
+            NetworkIcon(selected?.network ?: choices.first().network, 18)
+            Column(Modifier.weight(1f)) {
+                Text(label)
+                selected?.let { Text(it.displayName(accounts), style = MaterialTheme.typography.bodySmall) }
             }
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                RoundedField(draft, onDraft, "Message", Modifier.weight(1f))
-                Button(enabled = draft.isNotBlank() && !busy, onClick = onPreview) { Text(if (busy) "Checking…" else "Preview") }
+            if (selected != null && choices.size > 1) {
+                IconButton(onClick = { openAccounts = group }, enabled = enabled, modifier = Modifier.size(36.dp)) {
+                    Icon(SettingsGlyphs.Chevron, contentDescription = "Change $label route", modifier = Modifier.size(17.dp))
+                }
             }
         }
+        if (openAccounts == group) {
+            for (choice in choices) {
+                Row(
+                    Modifier.fillMaxWidth().selectable(choice == selected, enabled = enabled, role = Role.RadioButton,
+                        onClick = { menu.onChecked(menu.checked + (group to choice.routeId)); openAccounts = null })
+                        .padding(start = 30.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadioButton(choice == selected, onClick = null, enabled = enabled)
+                    NetworkIcon(choice.network, 15)
+                    Text(choice.displayName(accounts), modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+    val missing = menu.checked.filter { (group, id) -> menu.offered.none { it.group == group && it.routeId == id } }
+    for ((group, _) in missing) {
+        val label = if (group == "email") "Email" else networkLabel(group)
+        DropdownMenuItem(
+            text = { Text("Remove unavailable $label route") },
+            enabled = enabled,
+            onClick = { menu.onChecked(menu.checked - group) },
+        )
+    }
+}
+
+private val multiAttachmentKinds = setOf("image", "video", "gif", "audio", "file")
+
+internal fun personMultiMedia(routes: List<PersonMultiSendOption>): Map<String, MediaKind> {
+    if (routes.size < 2) return emptyMap()
+    return multiAttachmentKinds.mapNotNull { kind ->
+        val specs = routes.map { it.media?.kinds?.get(kind) ?: return@mapNotNull null }
+        val shared = specs.flatMap { it.mimeTypes.keys }.filter { mime -> specs.all { it.acceptsMultiMime(mime) } }.toSet()
+        if (shared.isEmpty()) return@mapNotNull null
+        kind to MediaKind(
+            mimeTypes = shared.associateWith { mime -> specs.mapNotNull { it.mimeTypes[mime] }.minOrNull() ?: 1 },
+            caption = specs.all { it.caption },
+            maxSize = specs.map { it.maxSize }.filter { it > 0 }.minOrNull() ?: 0,
+            maxDurationS = specs.map { it.maxDurationS }.filter { it > 0 }.minOrNull() ?: 0,
+            maxCaptionLength = specs.map { it.maxCaptionLength }.filter { it > 0 }.minOrNull() ?: 0,
+            rejectedMimeTypes = specs.flatMap { it.rejectedMimeTypes }.distinct(),
+        )
+    }.toMap()
+}
+
+private fun MediaKind.acceptsMultiMime(mime: String): Boolean {
+    val plain = mime.substringBefore(';').trim()
+    val rejected = listOf(mime, plain, plain.substringBefore('/') + "/*").firstNotNullOfOrNull { match ->
+        when {
+            match in mimeTypes -> false
+            match in rejectedMimeTypes -> true
+            else -> null
+        }
+    }
+    return rejected != true && ("*/*" in mimeTypes || takes(mime))
+}
+
+internal fun personMultiAttachmentError(attachment: PersonMultiAttachment, media: Map<String, MediaKind>, body: String): String? {
+    val kind = media[attachment.kind]
+    val caption = body.trim()
+    return when {
+        kind == null || !kind.acceptsMultiMime(attachment.mime) -> "This attachment isn’t supported by all selected routes."
+        caption.isNotEmpty() && !kind.caption -> "Some selected routes can’t send text with this attachment."
+        kind.maxCaptionLength > 0 && caption.indices.count { i ->
+            i == 0 || !caption[i].isLowSurrogate() || !caption[i - 1].isHighSurrogate()
+        } > kind.maxCaptionLength -> "This caption is too long for the selected routes."
+        kind.maxDurationS > 0 && attachment.durationMs <= 0 -> "This attachment needs a known duration."
+        kind.maxDurationS > 0 && attachment.durationMs > kind.maxDurationS * 1000 -> "This attachment exceeds the selected routes’ duration limit."
+        else -> null
     }
 }
 
 @Composable
-internal fun PersonMultiSendReviewDialog(
-    review: PersonMultiSendReview, sending: Boolean, error: String?, onBack: () -> Unit, onSend: () -> Unit,
+internal fun PersonMultiMediaButtons(
+    media: Map<String, MediaKind>, busy: Boolean, onAttach: (PersonMultiAttachment) -> Unit,
+    onEmoji: (String) -> Unit, onError: (String) -> Unit,
 ) {
-    val accounts = LocalAccounts.current
-    AlertDialog(
-        onDismissRequest = { if (!sending) onBack() },
-        title = { Text("Review message") },
-        text = {
-            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(review.text)
-                HorizontalDivider()
-                for (route in review.routes) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        NetworkIcon(route.network, 18)
-                        Column {
-                            Text(networkLabel(route.network), fontWeight = FontWeight.Medium)
-                            Text(route.displayName(accounts), style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    var emoji by remember { mutableStateOf(false) }
+    var event by remember { mutableStateOf(false) }
+    fun attach(source: PickSource, file: PickedFile) {
+        val candidates = when (source) {
+            PickSource.Camera -> listOf("image")
+            PickSource.Contact, PickSource.Event -> listOf("file")
+            PickSource.File -> listOf("file", "audio", "image", "gif", "video")
+            PickSource.Gallery -> listOf("gif", "image", "video", "file")
+        }
+        val kind = candidates.firstOrNull { kind ->
+            (kind != "gif" || file.mime == "image/gif") &&
+                (kind !in setOf("audio", "image", "video") || file.mime.startsWith("$kind/")) &&
+                media[kind]?.acceptsMultiMime(file.mime) == true
+        }
+        if (kind == null) onError("This attachment isn’t supported by all selected routes.")
+        else onAttach(PersonMultiAttachment(file.path, kind, file.mime, file.name, file.width, file.height, file.durationMs))
+    }
+    val picker = rememberPicker(onPicked = { source, file -> if (!busy && file != null) attach(source, file) }, onError = onError)
+    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        @Composable
+        fun Tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+            IconButton(onClick = onClick, enabled = !busy, modifier = Modifier.size(40.dp)) {
+                Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        },
-        confirmButton = { TextButton(enabled = !sending && error == null, onClick = onSend) { Text(if (sending) "Sending…" else "Send") } },
-        dismissButton = { TextButton(enabled = !sending, onClick = onBack) { Text("Back") } },
-    )
+        }
+        if (media["image"]?.acceptsMultiMime("image/jpeg") == true) Tool(Glyphs.Camera, "Camera") { picker(PickSource.Camera) }
+        if (media.keys.any { it in setOf("image", "video", "gif") }) Tool(Glyphs.Gallery, "Gallery") { picker(PickSource.Gallery) }
+        if (media.isNotEmpty()) Tool(Glyphs.Attach, "File") { picker(PickSource.File) }
+        if (media["file"]?.let { it.acceptsMultiMime("text/vcard") || it.acceptsMultiMime("text/x-vcard") } == true) {
+            Tool(Glyphs.Contact, "Contact") { picker(PickSource.Contact) }
+        }
+        if (media["file"]?.acceptsMultiMime("text/calendar") == true) Tool(Glyphs.Event, "Event") { event = true }
+        Tool(Glyphs.Smiley, "Emoji") { emoji = true }
+    }
+    if (emoji) EmojiPickerDialog(emptyList(), onPick = onEmoji, onDismiss = { emoji = false })
+    if (event) {
+        val services = rememberDeviceServices()
+        EventPicker(services, onPicked = { picked ->
+            event = false
+            val name = picked.title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifBlank { "event" } + ".ics"
+            val path = services.writeTempFile(name, buildIcs(picked, "${nowMillis()}-${picked.startMs}@most"))
+            attach(PickSource.Event, PickedFile(path, "text/calendar", name))
+        }, onError = onError, onDismiss = { event = false })
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -355,60 +449,76 @@ internal fun PersonMultiSendBubble(
     var expanded by rememberSaveable(dispatch.id) { mutableStateOf(false) }
     var menu by remember(dispatch.id) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
-    val accounts = LocalAccounts.current
     RevealRow(reveal, dispatch.ts, null, null) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-            Box {
-                Text(
-                    dispatch.text,
-                    modifier = Modifier.fillMaxWidth(0.92f).clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer)
-                        .combinedClickable(onClick = {}, onLongClickLabel = "Message actions", onLongClick = { menu = true })
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                )
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Copy") }, onClick = {
-                        clipboard.setText(AnnotatedString(dispatch.text))
-                        menu = false
-                    })
-                    DropdownMenuItem(text = { Text(if (expanded) "Hide details" else "Details") }, onClick = {
-                        expanded = !expanded
-                        menu = false
-                    })
-                }
-            }
-            Column(Modifier.fillMaxWidth(0.92f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.End) {
-                FlowRow(
-                    Modifier.padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                ) {
-                    for (route in dispatch.routes) {
-                        MessageSourceIcon(route.network, route.accountLabel.ifBlank { accountLabel(accounts, route.accountId) }) {
-                            onOpenSource(route.conversationId, route.label)
+        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+            val bubbleMax = (maxWidth * 0.92f).coerceAtMost(460.dp)
+            Column(Modifier.widthIn(max = bubbleMax), horizontalAlignment = Alignment.End) {
+                Box {
+                    Column(
+                        Modifier.widthIn(min = 76.dp.coerceAtMost(bubbleMax)).clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .combinedClickable(onClick = {}, onLongClickLabel = "Message actions",
+                                onLongClick = { if (dispatch.text.isNotBlank()) menu = true })
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        dispatch.subject.takeIf { it.isNotBlank() && dispatch.routes.any { route -> route.isEmail } }?.let {
+                            Text(it, fontWeight = FontWeight.Medium)
+                        }
+                        if (dispatch.text.isNotBlank()) Text(dispatch.text)
+                        dispatch.attachment?.let { file ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Glyphs.Attach, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Text(file.name.ifBlank { "Attachment" }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
-                    Text(personMultiSendSummary(dispatch.routes), style = MaterialTheme.typography.labelSmall,
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Copy") }, onClick = {
+                            clipboard.setText(AnnotatedString(dispatch.text))
+                            menu = false
+                        })
+                    }
+                }
+                FlowRow(
+                    Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
+                ) {
+                    for (route in dispatch.routes) {
+                        Box(Modifier.align(Alignment.CenterVertically)) { NetworkIcon(route.network, 12) }
+                    }
+                    Text(
+                        personMultiSendSummary(dispatch.routes),
+                        style = MaterialTheme.typography.labelSmall,
                         color = if (dispatch.routes.any { personMultiRouteLabel(it) == DeliveryLabel.Failed }) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically))
-                    Text(if (expanded) "Hide details" else "Details", style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.clickable(role = Role.Button) { expanded = !expanded }.padding(vertical = 4.dp))
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                            .clickable(role = Role.Button, onClickLabel = if (expanded) "Collapse delivery details" else "Expand delivery details") {
+                                expanded = !expanded
+                            }.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                            .padding(vertical = 5.dp),
+                    )
                 }
                 if (expanded) {
-                    for (route in dispatch.routes) {
-                        HorizontalDivider()
-                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(networkLabel(route.network), fontWeight = FontWeight.Medium)
-                                val chat = listOf(route.label, route.accountLabel).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-                                if (chat.isNotBlank()) Text(chat, style = MaterialTheme.typography.bodySmall)
-                                val status = personMultiRouteLabel(route)
-                                Text(status.text, style = MaterialTheme.typography.labelSmall, color = status.tone.color())
-                                route.error.takeIf { it.isNotBlank() }?.let {
-                                    Text(it, style = MaterialTheme.typography.bodySmall, color = status.tone.color())
+                    Column(Modifier.widthIn(max = 300.dp.coerceAtMost(bubbleMax)).padding(horizontal = 6.dp)) {
+                        for (route in dispatch.routes) {
+                            HorizontalDivider()
+                            Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(networkLabel(route.network), fontWeight = FontWeight.Medium)
+                                    val chat = listOf(route.label, route.accountLabel).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                                    if (chat.isNotBlank()) Text(chat, style = MaterialTheme.typography.bodySmall)
+                                    val status = personMultiRouteLabel(route)
+                                    Text(status.text, style = MaterialTheme.typography.labelSmall, color = status.tone.color())
+                                    route.error.takeIf { it.isNotBlank() }?.let {
+                                        Text(it, style = MaterialTheme.typography.bodySmall, color = status.tone.color())
+                                    }
+                                    if (route.conversationId > 0) TextButton(onClick = { onOpenSource(route.conversationId, route.label) }) {
+                                        Text("Open chat")
+                                    }
                                 }
+                                if (route.canRetry) TextButton(onClick = { onRetry(route) }) { Text("Retry") }
                             }
-                            if (route.canRetry) TextButton(onClick = { onRetry(route) }) { Text("Retry") }
                         }
                     }
                 }

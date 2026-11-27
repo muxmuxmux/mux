@@ -72,6 +72,8 @@ data class MediaKind(
     val caption: Boolean = false,
     val maxSize: Long = 0,
     val maxDurationS: Long = 0,
+    val maxCaptionLength: Int = 0,
+    val rejectedMimeTypes: List<String> = emptyList(),
 ) {
     /** Whether a file of [mime] is taken: exactly, without parameters, or by its general type ("image/" plus any). */
     fun takes(mime: String): Boolean {
