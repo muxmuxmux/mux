@@ -1,12 +1,24 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127T054041Z-cache-slider",
+  "buildId": "android-20261127T055103Z-storage-schedule-email-header",
   "items": [
     {
-      "id": "storage-cache-slider-gib-preview",
-      "description": "Review the 1\u201330 GiB Storage cache slider.",
+      "id": "storage-graph-usage-preview",
+      "description": "Graph usage stays visible in Storage",
       "destination": "settings",
-      "instructions": "Open Storage and inspect the current cache limit. With no saved cap or finite legacy limits, the default is 5 GiB. Keep the current slider position and close the page without clearing cache."
+      "instructions": "Open Storage and check that Graph shows its size without a settings shortcut."
+    },
+    {
+      "id": "scheduled-backup-first-run-preview",
+      "description": "Review the scheduled backup controls",
+      "destination": "settings",
+      "instructions": "Open Storage and inspect Scheduled backups. Exit without choosing a folder, saving, or starting a backup."
+    },
+    {
+      "id": "email-shared-header-preview",
+      "description": "Check the same header in an email bubble and reader",
+      "destination": "inbox",
+      "instructions": "Compare an already-read email in both views. Confirm the sender name and address stack when both are known."
     }
   ]
 }
