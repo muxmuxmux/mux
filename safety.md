@@ -392,3 +392,13 @@ Beeper keeps running in parallel until the user decides to switch.
 | The XMPP connector is a young community project | A bump or a server quirk breaks XMPP in `most` | mautrix-xmpp v0.2.1 is pinned and rebuilt with every release set; moving it is a deliberate step with its own build and tests, and a connector of `most`'s own on mellium.im/xmpp is the fallback |
 | XMPP messages are not end-to-end encrypted in `most` | Contacts who use OMEMO can't be read in `most` | The login step says so; encrypted messages show a notice; OMEMO waits for a maintained Go library (see [xmpp.md](xmpp.md#encryption-omemo)) |
 | Maintenance | Ongoing time | Connectors stay upstream; `most` owns only `localmx`, sources, store and UI |
+
+
+## Portable backups
+
+Stream portable backups using authenticated age encryption and a randomly generated recovery code.
+Never write a plaintext archive to a document provider. Store any staging data privately and
+discard an incomplete staging tree. Backup logs and diagnostics contain no recovery secrets,
+provider paths or per-file names. A manifest can only name the portable format's allowlisted
+files. Exclude credentials, bridge state, real device grants and outstanding outbound/import work.
+Apply the same portable schema policy to imported documents before accepting them as a live store.

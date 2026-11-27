@@ -2451,6 +2451,36 @@ sources share SQLite pages. Source rows can show the number of stored Graph obse
 available, separate from source data that lives in the main database. Forgetting a source asks
 for confirmation and may leave SQLite file lengths unchanged.
 
+#### Portable backups
+
+**Export encrypted backup** in Storage prepares an app-private, consistent snapshot and writes an
+encrypted document to a location the user chooses in Android's document picker. **Restore encrypted
+backup** opens a document through the same picker. The app generates a recovery code that unlocks
+the backup on another phone. Keep the code separately. A provider receives encrypted bytes.
+
+A versioned manifest identifies the data covered, the schema versions, file lengths and integrity
+digests. The snapshot includes supported local history and user settings, durable app-owned
+attachments and crops, and the completed Google Photos import index and metadata. Original Takeout
+archives read through the picker or streamed from Google, and originals in the shared gallery,
+remain with their original provider. Device photo IDs, document grants, pending import and send
+queues, authentication, bridge sessions, secret stores and cache files do not transfer.
+After restoring, most can re-scan the new phone's gallery. The user signs in to networks again,
+and most links existing local history only where it can establish that the account matches.
+
+Restore checks the format, authenticated stream, manifest, available space, allowed file names,
+and database integrity in private staging. Before replacing anything, it shows which data will
+be restored and asks for explicit confirmation. Replacement happens while writers are stopped.
+Keep the previous store available for rollback until the restored store has been opened and checked.
+Failure or cancellation before replacement keeps the current store active.
+
+After manual backup and restore are supported, the user can optionally schedule encrypted backups
+to a supported folder picked through Android's document picker. This requires a persisted write
+grant and provider support for creating, reopening and verifying documents. A Drive folder is
+eligible if its document provider supports those operations. The user chooses how many recent
+verified backups to keep. Pruning is restricted to this schedule's tracked backups and runs
+after a new document has been reopened and verified. The newest recoverable backup is retained.
+If the provider loses access, report the failure and offer manual export.
+
 ### Rows and search
 
 Every page uses the same kinds of row:
