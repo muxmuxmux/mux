@@ -54,6 +54,28 @@ neither is built.
 No other import exists. A search for vCard, `.mbox`, WhatsApp `_chat.txt`, Telegram `result.json`,
 `.csv` and `archive` import paths finds only attachment previews and the ICS parsers.
 
+### QA after the next completed differential Google Photos import
+
+- Before the next **Only new and updated items** import finishes, choose a few people the user
+  recently named in Google Photos. Use older photos already indexed in Most and privately note
+  which tags and counts are present. Include an unchanged photo as a control if available.
+- After all parts of that export finish, check the **Photos** rail and the relevant photo details.
+  Compare the number of newly visible names, the number of sampled photos tagged as expected,
+  and the corresponding per-person photo counts. A details-only entry is enough to check its
+  tags. Opening or downloading an original is unnecessary.
+- Record only aggregate results and whether coverage was complete. If an expected tag is absent,
+  check its sidecar only if the completed export's metadata is already available. Distinguish
+  a missing sidecar, a sidecar with no edited tag, and a delivered changed tag that Most did
+  not show. If the metadata is unavailable, leave the cause undetermined.
+
+Most keys a photo by normalized title and capture time in seconds. It has no capture-date
+watermark for accepting sidecars in a new part. If Google delivers an older capture with the
+same key and changed people, the importer replaces that photo's tags. Part completion and
+resume offsets govern archive progress. A changed title or capture time can produce a different
+key. The synthetic overlapping-import test verifies the same-key tag update without media
+bytes. Whether Google includes old captures after a face-label-only edit is a provider-delivery
+question for this QA check.
+
 ### 1.2 Rough edges of the two file imports
 
 These were added on 2026-11-23 (`6725d9e4`). They work, but they are hidden and thinner than the
