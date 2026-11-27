@@ -1375,8 +1375,11 @@ eligible in-app account such as paired Google Messages.
   **Subject** field appears when email is selected and applies to email only. The message body
   goes to every selected route. The user adds an attachment to the draft before tapping Send.
 - The merged timeline shows one outgoing bubble fitted to the content, with small network badges
-  and a delivery summary below it. Tapping the summary opens or closes per-route delivery details
-  and safe retries. Each source chat keeps its own message and replies. If a contact split
+  and a delivery summary below it. The summary counts the routes at the highest acknowledged stage,
+  in order of **Seen**, **Delivered**, and **Sent**, and shows failures and unconfirmed sends.
+  Tapping it shows compact rows of up to three network icons with one status label per row. Each
+  icon opens the exact route's details and available actions. Each source chat keeps its own
+  message and replies. If a contact split
   separates the routes, their source messages appear in their respective timelines. Editing,
   deleting, reacting, and quoting use the individual source message. A route whose recorded copies
   have all been deleted drops out of the combined bubble. The subject appears when an email route
