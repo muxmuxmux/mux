@@ -2751,15 +2751,19 @@ all people** opens the People directory.
 
 ## Merge suggestions page
 
-Settings → People & contacts → **Merge suggestions** opens the **Merge suggestions** page, which
-is about merging, not finding:
+Settings → People & contacts → **Merge suggestions** opens the **Merge suggestions** page.
 
-- At the top, a **Search everyone** row ("Find anyone across your networks and contacts") opens the
-  [People directory](#people-directory) on its own page. A search icon in the top bar does the same.
-- Below it, the open merge suggestions as suggestion cards (see
-  [people.md](people.md#suggestions-1)), one card per cluster of persons or groups that look alike,
-  under a header that says how many ("3 suggested merges"). The cards fill the page; there is no
-  directory list or search field under them.
+- The top bar's **More** menu has **Force recalculate**, **Suggestion settings**, and **How it
+  works**. **Force recalculate** uses local data, shows progress during the refresh, and reloads
+  both the person and group cards when complete. A failure is shown on the page and can be retried.
+- **Suggestion settings** applies across profiles. It defaults to **Standard** people suggestions
+  and includes **Possible** group matches. The user can choose **Stricter** people suggestions
+  and hide **Possible** matches while keeping verified group matches. Saving refreshes the lists.
+  **How it works** explains the evidence for people, verified groups, and possible group matches.
+  Recalculating and changing settings preserve prior merge, split, and dismiss decisions.
+- The page shows the open merge suggestions as cards (see [people.md](people.md#suggestions-1)),
+  one card per cluster of persons or groups that look alike, under a header that says how many
+  ("3 suggested merges").
 - Cards only hold people the user knows (see [people.md](people.md#suggestions)). Searching in
   Search everyone, or opening a search result, never makes a suggestion.
 - Group suggestions use the active profile and show the title, network, and account of each
@@ -2770,15 +2774,14 @@ is about merging, not finding:
   The merge changes how those conversations appear in most. Each original chat stays on its
   network. Canceling review keeps the selection. Confirmation checks the suggestion again and
   dismisses pair suggestions between the groups being merged and the groups left unchecked.
-- With no open suggestions, the page says "No suggested merges right now." under the Search everyone
-  row.
-- The standalone Suggestions route (the same cards on their own) still opens from links.
+- With no open suggestions, the page says "No suggested merges right now."
+- The standalone Suggestions route still opens from links with the same cards and More menu.
 
 ## People directory
 
 The **Search everyone** page (the People directory) lists everyone `most` knows, across every
-network, chat or no chat. It opens from the People page's **Search everyone** and from New
-conversation's **Browse all people**. It shows no suggestion cards.
+network, chat or no chat. It opens from Settings → People & contacts → **Search everyone** and
+from New conversation's **Browse all people**. It shows no suggestion cards.
 
 - A search field at the top searches like hub search, with live network results under **More on
   <network>**.

@@ -1,5 +1,6 @@
 package io.most.shared
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -593,6 +594,36 @@ suspend fun Api.dismissSuggestion(id: String) {
 
 /** The open suggestions as clusters, one suggestion card each (people.md "Suggestions"). */
 suspend fun Api.suggestionClusters(): List<ClusterView> = client.request("people.clusters")
+
+@Serializable
+private data class RecalculateSuggestionsResult(val ok: Boolean)
+
+internal suspend fun Api.recalculateSuggestions(profileId: String) {
+    val result = client.request<RecalculateSuggestionsResult>(
+        "people.recalculate_suggestions", buildJsonObject { put("profile_id", profileId) },
+    )
+    if (!result.ok) throw CoreError("Couldn’t recalculate suggestions.")
+}
+
+@Serializable
+internal enum class PeopleSuggestionMode(val wireValue: String) {
+    @SerialName("standard")
+    Standard("standard"),
+
+    @SerialName("strict")
+    Strict("strict"),
+}
+
+@Serializable
+internal data class SuggestionSettings(val peopleMode: PeopleSuggestionMode, val includePossibleGroups: Boolean)
+
+internal suspend fun Api.suggestionSettings(): SuggestionSettings = client.request("people.suggestion_settings")
+
+internal suspend fun Api.setSuggestionSettings(settings: SuggestionSettings): SuggestionSettings =
+    client.request("people.set_suggestion_settings", buildJsonObject {
+        put("people_mode", settings.peopleMode.wireValue)
+        put("include_possible_groups", settings.includePossibleGroups)
+    })
 
 /** Merges the ticked members of a card and dismisses each of them against the unticked [rest]. */
 suspend fun Api.mergeCluster(chosen: List<Long>, rest: List<Long>): MergeResult =

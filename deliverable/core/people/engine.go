@@ -200,6 +200,23 @@ func (e *Engine) loadMarketplaceOnly(ctx context.Context) (map[int64]bool, error
 }
 
 func (e *Engine) load(ctx context.Context) (*snapshot, error) {
+	snap, err := e.loadSuggestionInputs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if snap.photos, err = e.s.PhotoChoices(ctx); err != nil {
+		return nil, err
+	}
+	if snap.logos, err = loadLogoState(ctx, e.s); err != nil {
+		return nil, err
+	}
+	if snap.emailed, err = loadEmailed(ctx, e.s.DB); err != nil {
+		return nil, err
+	}
+	return snap, nil
+}
+
+func (e *Engine) loadSuggestionInputs(ctx context.Context) (*snapshot, error) {
 	db := e.s.DB
 	snap := &snapshot{byID: map[int64]int{}, selfRefs: map[Ref]bool{}}
 	rows, err := db.QueryContext(ctx, `SELECT id, network, native_id, display_name, avatar FROM most_identity ORDER BY network, native_id`)
@@ -243,15 +260,6 @@ func (e *Engine) load(ctx context.Context) (*snapshot, error) {
 		return nil, err
 	}
 	if err = loadProvenance(ctx, db, snap); err != nil {
-		return nil, err
-	}
-	if snap.photos, err = e.s.PhotoChoices(ctx); err != nil {
-		return nil, err
-	}
-	if snap.logos, err = loadLogoState(ctx, e.s); err != nil {
-		return nil, err
-	}
-	if snap.emailed, err = loadEmailed(ctx, db); err != nil {
 		return nil, err
 	}
 	if err = loadSocial(ctx, db, snap); err != nil {
@@ -524,6 +532,10 @@ func (e *Engine) Recompute(ctx context.Context) (*Change, error) {
 
 func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	t0 := time.Now()
+	settings, err := e.s.SuggestionSettings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("suggestion settings: %w", err)
+	}
 	snap, err := e.load(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load people: %w", err)
@@ -583,7 +595,7 @@ func (e *Engine) recomputeLocked(ctx context.Context) (*Change, error) {
 	if e.DiscoveryExcluded != nil {
 		excluded = e.DiscoveryExcluded(ctx)
 	}
-	sugg := e.suggest(snap, g, plans, excluded)
+	sugg := e.suggest(snap, g, plans, excluded, settings.PeopleMode == store.PeopleSuggestionsStrict)
 	change.Suggest = time.Since(t1)
 	change.Load = tLoad
 	change.SuggestionsChanged = !sameSuggestions(e.suggestions, sugg) || !sameGroupSuggestions(e.groupSuggestions, groupSugg)

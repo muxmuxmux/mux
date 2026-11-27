@@ -312,9 +312,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onOpenSource = { id, title, reply -> push(Screen.Channel(id, title, blastReply = reply)) })
                 is Screen.Broadcast -> BroadcastScreen(api, s.broadcastId, onBack = { pop() }, onOpenConversation = { id, title -> push(Screen.Channel(id, title)) })
                 Screen.VoiceSettings -> VoiceSettingsScreen(api, onBack = { pop() })
-                // The People page: suggestions, with Search everyone on its own page (views.md "People page").
                 Screen.People -> PeoplePage(api, onBack = { pop() },
-                    onSearchEveryone = { push(Screen.PeopleDirectory) },
                     onOpenPerson = { push(Screen.Profile(it)) },
                     onOpenGroup = { push(Screen.Channel(it, "")) })
                 Screen.PeopleDirectory -> PeopleDirectoryScreen(api, onBack = { pop() },
