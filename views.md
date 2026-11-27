@@ -48,6 +48,10 @@ own.
 - Its **group profile**, opened by tapping the header, lists the member conversations per network,
   each labelled "Linked by you", and the group's members (tapping one opens their contact profile).
   It offers **Edit** (see [Edit screen](#edit-screen)) and **Pin** or **Unpin**.
+- On the profile of a single group or a linked group, **Rename group** beside its name sets the
+  name shown in most. The Inbox, group timeline and profile use the chosen name. **Use network
+  name** restores the current automatic title. Other members see the original network names, which
+  also stay visible on the linked group's original conversation rows.
 - A single WhatsApp group's profile counts the joined participants in its saved network roster,
   including **You**, and omits the bridge's support account. Distinct WhatsApp recipients remain
   separate in this list even when both lead to the same linked contact profile. A joined
@@ -1681,7 +1685,9 @@ conversations. It replaces separate merge and split flows.
 The channel view shows a single conversation (one network chat, one email thread or one event),
 exactly like a normal chat app. It opens from a network divider in a person or group view, a group row or a standalone row.
 
-- The header shows the conversation's title and its network as a glyph and plain label.
+- A direct chat and a group chat share the same avatar-and-name header. The avatar carries the
+  network badge. When the same network has multiple accounts, a separate line identifies this
+  chat's account. Email, events, and other standalone channels can show their source below the title.
 - In a 1:1 chat, tapping the header opens the other person's [contact profile](#contact-profile),
   and a **Call** button sits next to the "…" menu (see [Call](#call)).
 - The "…" menu (an email thread's "⋯") ends with **Open in <Network>** where the conversation has

@@ -237,6 +237,13 @@ a photo of the user's own in the local blob store, and `{"logo":"bimi"}`, `{"log
 members’ collage. No value means Automatic. The people engine applies a person's choice when it
 computes `person.avatar`. The hub applies a group's choice.
 
+## Local group name
+
+A group's chosen name is a preference in `most_pref`, scope `conv:<native_id>` of the anchor
+conversation, key `group_name`. An absent preference uses the automatic title. The original
+conversation title remains available for network updates and in the original channel of a linked
+group.
+
 ## Pins
 
 Hub pins (see [views.md](views.md)) are stored in `pin(thread_key, pinned, position, updated_ts)`,

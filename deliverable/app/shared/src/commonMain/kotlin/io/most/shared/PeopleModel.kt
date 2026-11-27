@@ -435,6 +435,7 @@ data class GroupDetail(
     val roster: GroupRoster? = null,
     /** The chosen photo; null for Automatic (views.md "Choose photo"). */
     val photo: PhotoChoice? = null,
+    val customName: String = "",
 )
 
 @Serializable
@@ -457,6 +458,10 @@ data class GroupMergeResult(val conversationId: Long = 0)
 
 suspend fun Api.group(conversationId: Long): GroupDetail =
     client.request("group.get", buildJsonObject { put("conversation_id", conversationId) })
+
+suspend fun Api.setGroupName(conversationId: Long, name: String) {
+    client.call("group.set_name", buildJsonObject { put("conversation_id", conversationId); put("name", name) })
+}
 
 suspend fun Api.groupTimeline(conversationId: Long, q: TimelineQuery = TimelineQuery()): List<TimelineEntry> =
     client.request("group.timeline", buildJsonObject { put("conversation_id", conversationId); putQuery(q) })

@@ -331,6 +331,11 @@ func (s *Store) ListThreads(ctx context.Context, f HubFilter) ([]*Thread, error)
 	if err = s.applyGroupPhotos(ctx, byID, groupConvs); err != nil {
 		return nil, err
 	}
+	if len(groupConvs) > 0 {
+		if err = s.applyGroupNames(ctx, byID, f.SearchTitles); err != nil {
+			return nil, err
+		}
+	}
 
 	if err = s.decorateThreads(ctx, order); err != nil {
 		return nil, err

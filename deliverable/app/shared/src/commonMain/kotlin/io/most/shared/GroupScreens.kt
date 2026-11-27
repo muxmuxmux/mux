@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -386,6 +387,9 @@ fun GroupProfileScreen(
     var group by remember { mutableStateOf<GroupDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var choosingPhoto by remember { mutableStateOf(false) }
+    var nameDraft by remember(conversationId) { mutableStateOf<String?>(null) }
+    var nameError by remember(conversationId) { mutableStateOf<String?>(null) }
+    var savingName by remember(conversationId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     suspend fun load() { group = try { api.group(conversationId) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; null } }
     LaunchedEffect(conversationId) {
@@ -398,6 +402,22 @@ fun GroupProfileScreen(
     }
     fun act(block: suspend () -> Unit) {
         scope.launch { try { block(); error = null; load() } catch (e: Exception) { e.rethrowCancellation(); error = e.message } }
+    }
+    fun saveName(id: Long, name: String) {
+        savingName = true
+        nameError = null
+        scope.launch {
+            try {
+                api.setGroupName(id, name)
+                nameDraft = null
+                load()
+            } catch (e: Exception) {
+                e.rethrowCancellation()
+                nameError = e.message ?: "Couldn't rename the group."
+            } finally {
+                savingName = false
+            }
+        }
     }
     Scaffold(topBar = {
         TopAppBar(
@@ -433,7 +453,15 @@ fun GroupProfileScreen(
                             groupMembers = avatarMembers)
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text(g.title.ifBlank { "Unnamed group" }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(g.title.ifBlank { "Unnamed group" }, style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (g.conversations.any { it.id == g.id && it.kind == "group" }) {
+                            IconButton(onClick = { nameError = null; nameDraft = g.title }) {
+                                Icon(MenuGlyphs.Edit, contentDescription = "Rename group")
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { onEdit(g.id) }) { Text("Edit") }
@@ -488,5 +516,33 @@ fun GroupProfileScreen(
                 }
             }
         }
+    }
+    val g = group
+    val name = nameDraft
+    if (g != null && name != null) {
+        AlertDialog(
+            onDismissRequest = { if (!savingName) nameDraft = null },
+            title = { Text("Rename group") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { nameDraft = it }, singleLine = true,
+                        enabled = !savingName, label = { Text("Group name") })
+                    Text("This name is shown only in most.", style = MaterialTheme.typography.bodySmall)
+                    nameError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !savingName && name.isNotBlank() && name.trim() != g.title,
+                    onClick = { saveName(g.id, name.trim()) }) { Text("Save") }
+            },
+            dismissButton = {
+                Row {
+                    if (g.customName.isNotEmpty()) {
+                        TextButton(enabled = !savingName, onClick = { saveName(g.id, "") }) { Text("Use network name") }
+                    }
+                    TextButton(enabled = !savingName, onClick = { nameDraft = null }) { Text("Cancel") }
+                }
+            },
+        )
     }
 }
