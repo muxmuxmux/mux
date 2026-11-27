@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-participant-profiles-map-replies",
+  "buildId": "android-20261127-mux-import-people-and-map",
   "items": [
     {
       "id": "mux-brand",
@@ -55,6 +55,11 @@
     {
       "id": "merged-suggested-replies",
       "description": "Suggested replies follow the merged chat and learn short replies you use often with that contact.",
+      "destination": "qa"
+    },
+    {
+      "id": "import-settings",
+      "description": "Google Photos, Facebook friends, LinkedIn connections and mux archives are under Settings → Import.",
       "destination": "qa"
     }
   ]
