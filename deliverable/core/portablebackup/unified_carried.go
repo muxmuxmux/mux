@@ -17,7 +17,7 @@ type restoredKey struct{ table, match string }
 // where an unrelated record could have reused an archive ID.
 var restoredKeys = map[string]restoredKey{
 	"people":               {"live.most_person", "d.id=s.id"},
-	"identities":           {"live.most_identity", "d.id=s.id"},
+	"identities":           {"live.most_identity", "d.id=s.id AND s.face_photo IS json_extract(d.extra,'$.face_photo')"},
 	"identity_keys":        {"live.most_identity_key", "d.identity_id=s.identity_id AND d.type=s.kind AND d.value=s.value"},
 	"person_identities":    {"live.most_person_identity", "d.person_id=s.person_id AND d.identity_id=s.identity_id"},
 	"google_photos":        {"live.most_gphotos_photo", "d.id=s.id"},
@@ -25,7 +25,7 @@ var restoredKeys = map[string]restoredKey{
 	"google_photo_media":   {"live.most_gphotos_media", "d.path=s.path"},
 	"google_photo_imports": {"live.most_gphotos_part", "d.id=s.id"},
 	"google_photo_faces":   {"live.most_identity", "d.id=s.identity_id AND s.photo_id IS json_extract(d.extra,'$.face_photo') AND s.person_id IS (SELECT min(p.person_id) FROM live.most_person_identity p WHERE p.identity_id=d.id)"},
-	"photo_choices":        {"live.most_pref", "d.scope=s.scope AND d.key='photo'"},
+	"photo_choices":        {"live.most_pref", "d.scope=s.scope AND d.key='photo' AND s.conversation='' AND s.members=0"},
 	"default_channels":     {"live.most_pref", "d.scope=s.scope AND d.key='default_channel'"},
 	"pins":                 {"live.most_pin", "d.thread_key=s.thread_key"},
 	"archived_threads":     {"live.most_archive", "d.thread_key=s.thread_key"},
@@ -35,8 +35,8 @@ var restoredKeys = map[string]restoredKey{
 	"blast_groups":         {"live.most_blast_group", "d.id=s.id"},
 	"blast_templates":      {"live.most_blast_template", "d.id=s.id"},
 	"graph_entities":       {"graph.g_entity", "d.id=s.id"},
-	"graph_observations":   {"graph.g_observation", "d.id=s.id"},
-	"graph_claims":         {"graph.g_claim", "d.id=s.id"},
+	"graph_observations":   {"graph.g_observation", "d.id=s.id AND d.source_ref=s.source_ref AND d.account_id=s.account_id"},
+	"graph_claims":         {"graph.g_claim", "d.id=s.id AND d.object IS s.object"},
 	"graph_evidence":       {"graph.g_claim_evidence", "d.claim_id=s.claim_id AND d.observation_id=s.observation_id"},
 	"graph_claim_links":    {"graph.g_claim_link", "d.from_claim=s.from_claim AND d.to_claim=s.to_claim AND d.kind=s.kind"},
 	"graph_edits":          {"graph.g_user_op", "d.op_id=s.id"},
@@ -75,6 +75,11 @@ func foldCarried(ctx context.Context, recovery, stage, archiveID string, selecte
 		if _, err = tx.ExecContext(ctx, query, archiveID); err != nil {
 			return 0, err
 		}
+	}
+	if err = recordIdentityRefs(ctx, tx, archiveID); err != nil {
+		return 0, err
+	}
+	for _, table := range unifiedTables {
 		if _, err = tx.ExecContext(ctx, "DELETE FROM "+table.name); err != nil {
 			return 0, err
 		}
@@ -183,13 +188,14 @@ func carryUnified(ctx context.Context, db *sql.DB, live, scratch string) (string
 	if err != nil {
 		return "", err
 	}
-	if m.Schema == unifiedVersion {
+	if m.Schema >= 2 {
 		for _, row := range m.Unified.Coverage {
 			if row.Rows != row.CarriedRows {
 				return "", errInvalid
 			}
 		}
 	}
+	hasIdentityRefs := m.Schema >= 3
 	if m.Schema == 1 {
 		stage, err := os.MkdirTemp(scratch, "legacy-recovery-")
 		if err != nil {
@@ -210,6 +216,7 @@ func carryUnified(ctx context.Context, db *sql.DB, live, scratch string) (string
 			return "", err
 		}
 		recovery = upgraded
+		hasIdentityRefs = true
 	}
 	if err = attachUnified(ctx, db, "saved", filepath.Join(recovery, unifiedDB), true); err != nil {
 		return "", err
@@ -222,6 +229,11 @@ func carryUnified(ctx context.Context, db *sql.DB, live, scratch string) (string
 	for _, t := range unifiedTables {
 		table := t.carried()
 		if _, err = tx.ExecContext(ctx, "INSERT INTO "+table.name+" SELECT "+table.columnNames()+" FROM saved."+table.name); err != nil {
+			return "", err
+		}
+	}
+	if hasIdentityRefs {
+		if _, err = tx.ExecContext(ctx, "INSERT INTO "+carriedIdentityRefs+" SELECT * FROM saved."+carriedIdentityRefs); err != nil {
 			return "", err
 		}
 	}

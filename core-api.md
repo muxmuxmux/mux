@@ -22,7 +22,9 @@ The core library exports these functions:
   optional `carriedRows`. The carried count is included in `rows`.
   Write returns `recoveryCode` for encrypted exports. Both write and verify return `bytes`
   and `digest`, which the host compares after reopening the document. Prepare returns a token
-  and the `selectedRows`, `materializedRows`, and `recoveryOnlyRows` totals.
+  and the `selectedRows`, `materializedRows`, and `recoveryOnlyRows` totals. When a live
+  projection omits a portable field, the original counts toward `recoveryOnlyRows`. Identity
+  lookup metadata is outside all three row totals.
   `unified.activate` and `unified.discard` take `parent` and `token`. Activation requires a
   fresh destination and no running Core. `unified.cleanup` takes `parent` and an optional token
   to retain while removing expired stages and interrupted scratch.

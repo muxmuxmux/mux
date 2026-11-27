@@ -58,15 +58,17 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
   INSERT INTO most_identity_source(identity_id,account_id,origin,relation,first_seen,last_seen,sync_gen)
     VALUES(2,'a','directory','friend',1,2,7);
   INSERT INTO most_conversation(id,account_id,native_id,title) VALUES(5,'a','sample-room','Sample Room');
-  INSERT INTO most_item(id,account_id,conversation_id,kind,native_id,ts,summary,payload,send_status,blob_ref)
-    VALUES(6,'a',5,'message','settled-message',10,'Hello','{"private":"synthetic-secret"}','sent',?),
-          (7,'a',5,'message','queued-message',11,'Never export this','{}','queued','');
+  INSERT INTO most_conversation_identity(conversation_id,identity_id) VALUES(5,3);
+  INSERT INTO most_item(id,account_id,conversation_id,kind,native_id,ts,summary,payload,send_status,blob_ref,sender_identity_id)
+    VALUES(6,'a',5,'message','settled-message',10,'Hello','{"private":"synthetic-secret"}','sent',?,2),
+          (7,'a',5,'message','queued-message',11,'Never export this','{}','queued','',NULL);
   INSERT INTO most_gphotos_photo(id,photo_key,title,taken_ts,local_uri,updated_ts)
     VALUES(8,'photo-key','Example',10,'content://private-device/grant',10);
   INSERT INTO most_blast_group(id,name,created_ts) VALUES(9,'Book Club',10);
   INSERT INTO most_blast_member(group_id,position,thread_key,conversation_key)
     VALUES(9,0,'person:messenger/friend','conv:sample-room');
   INSERT INTO most_pref(scope,key,value,updated_ts) VALUES('person:messenger/friend','default_channel','{"address":"alice@example.com","account":"a"}',10);
+  INSERT INTO most_pref(scope,key,value,updated_ts) VALUES('person:messenger/friend','photo','{"conversation":"sample-room","members":true,"logo":"initials"}',10);
   CREATE TABLE connector_session(secret TEXT);
   INSERT INTO connector_session VALUES('synthetic-secret');
  `, localBlobPrefix+hash, localBlobPrefix+attachmentHash)
@@ -83,6 +85,18 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 	if err = g.HidePerson(ctx, 4); err != nil {
 		t.Fatal(err)
 	}
+	graphSource, err := sql.Open("sqlite3", filepath.Join(live, "graph.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = graphSource.ExecContext(ctx, `INSERT INTO g_observation(id,source,account_id,source_ref,observed_ts,extractor,extractor_version,raw_hash)
+  VALUES(1,'synthetic','a','message:sample-ref',10,'synthetic',1,'observation-hash')`); err != nil {
+		t.Fatal(err)
+	}
+	if err = graphSource.Close(); err != nil {
+		t.Fatal(err)
+	}
+
 	defer g.Close()
 
 	plaintext := new(bytes.Buffer)
@@ -121,7 +135,7 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 		t.Fatalf("reuse generated code: %v", err)
 	}
 	target := t.TempDir()
-	selection := UnifiedSelection{Categories: []string{"contacts", "history", "graph", "preferences", "blasts"}, Networks: []string{"messenger"}}
+	selection := UnifiedSelection{Categories: []string{"contacts", "history", "graph", "photos", "preferences", "blasts"}, Networks: []string{"messenger"}}
 	// A different valid document with identical coverage and encoded size
 	// cannot substitute for the verified input used in the preview.
 	if _, err = main.ExecContext(ctx, "UPDATE most_item SET summary='Howdy' WHERE id=6"); err != nil {
@@ -203,6 +217,12 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 	defer graphDB.Close()
 	assertCount(graphDB, "SELECT count(*) FROM g_user_op WHERE kind='hide_person'", 1)
 	assertCount(archive, "SELECT count(*) FROM carried_identities", 0)
+	assertCount(archive, "SELECT count(*) FROM carried_identity_refs WHERE network='messenger' AND native_id='friend'", 1)
+	assertCount(archive, "SELECT count(*) FROM carried_identity_refs WHERE network='signal'", 0)
+	assertCount(archive, "SELECT count(*) FROM carried_graph_observations WHERE account_id='a' AND source_ref='message:sample-ref'", 1)
+	assertCount(archive, "SELECT count(*) FROM carried_photo_choices WHERE conversation='sample-room' AND members=1", 1)
+	assertCount(restored, `SELECT count(*) FROM most_pref WHERE key='photo' AND json_extract(value,'$.logo')='initials' AND json_extract(value,'$.conversation') IS NULL`, 1)
+	assertCount(graphDB, "SELECT count(*) FROM g_observation WHERE id=1 AND source_ref='portable:1' AND account_id=''", 1)
 	if err = os.Remove(filepath.Join(destination, "blobs", attachmentHash[:2], attachmentHash)); err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +277,7 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if selectedAgain.MaterializedRows != 0 || selectedAgain.RecoveryOnlyRows != 2 {
+	if selectedAgain.MaterializedRows != 0 || selectedAgain.RecoveryOnlyRows != 3 {
 		t.Fatalf("carried-only history activated live rows: %+v", selectedAgain)
 	}
 	if err = ActivateUnified(secondTarget, selectedAgain.Token); err != nil {
@@ -271,6 +291,43 @@ func TestUnifiedRoundTripAndFreshActivation(t *testing.T) {
 	if len(againManifest.Coverage) != 1 || againManifest.Coverage[0].CarriedRows != selectedAgain.RecoveryOnlyRows {
 		t.Fatalf("second re-export lost carried rows: %+v", againManifest.Coverage)
 	}
+
+	secondArchive, err := openUnified(filepath.Join(secondTarget, liveName, unifiedRecoveryDir, unifiedDB), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer secondArchive.Close()
+	assertCount(secondArchive, "SELECT count(*) FROM carried_identity_refs", 0)
+
+	fullTarget := t.TempDir()
+	full, err := PrepareUnified(ctx, bytes.NewReader(next.Bytes()), fullTarget, scratch, code,
+		UnifiedSelection{Categories: []string{"contacts", "history", "graph", "photos"}, Networks: []string{"messenger"}}, inputReceipt(next.Bytes(), true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = ActivateUnified(fullTarget, full.Token); err != nil {
+		t.Fatal(err)
+	}
+	fullExport := new(bytes.Buffer)
+	if _, _, err = WriteUnified(ctx, fullExport, filepath.Join(fullTarget, liveName), scratch, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	fullStage, _, err := verifyUnified(ctx, bytes.NewReader(fullExport.Bytes()), scratch, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(fullStage)
+	fullArchive, err := openUnified(filepath.Join(fullStage, unifiedDB), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fullArchive.Close()
+	assertCount(fullArchive, "SELECT count(*) FROM carried_photo_choices WHERE conversation='sample-room' AND members=1", 1)
+	assertCount(fullArchive, "SELECT count(*) FROM carried_photo_choices", 1)
+	assertCount(fullArchive, "SELECT count(*) FROM carried_graph_observations WHERE account_id='a' AND source_ref='message:sample-ref'", 1)
+	assertCount(fullArchive, "SELECT count(*) FROM carried_graph_observations", 1)
+	assertCount(fullArchive, "SELECT count(*) FROM carried_identity_refs", 1)
+	assertCount(fullArchive, "SELECT count(*) FROM carried_messages m JOIN carried_identity_refs r ON r.archive_id=m.archive_id AND r.identity_id=m.sender_id AND r.native_id='friend'", 1)
 
 }
 

@@ -2495,10 +2495,14 @@ The decoded archive is a USTAR stream containing `manifest.json`, `storage.sqlit
 The manifest names each file with its size and SHA-256 hash. The SQLite schema uses ordinary
 typed tables. Its source record IDs and provider identifiers are scoped to the archive. Partial
 selections retain reference values even if a referenced record belongs to an unselected section.
-Documents support up to 1 GiB of decoded file contents. Version 2 carries recovery-only rows
+Documents support up to 1 GiB of decoded file contents. Version 3 carries recovery-only rows
 and their verified files forward on later exports. Carried rows retain their original archive
 namespace and remain available under the same category and network filters. The manifest reports
 how many rows in each selection came from recovery. Fresh activation keeps carried rows dormant.
+When activation changes a portable field, the original row stays in recovery and counts as
+recovery-only. A carried reference can retain an archive-scoped identity lookup containing the
+original network and native ID when the corresponding contact was selected. These lookups
+follow the Contacts and network selections and are metadata rather than restored contact rows.
 
 The Photos restore and History reader below still accept their original documents.
 
