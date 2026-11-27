@@ -21,8 +21,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +50,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
-// The suggestion cards (people.md "Suggestions") and the People page (views.md "People page").
+// The person and group suggestion cards (views.md "Merge suggestions page").
 
 /** The person cards of the core's clusters. */
 fun personCards(clusters: List<ClusterView>): List<SuggestionCard<PersonSummary>> =
@@ -83,6 +83,10 @@ class SuggestionsState internal constructor(private val scope: CoroutineScope, p
         private set
     internal var groupReviewError by mutableStateOf<String?>(null)
         private set
+    internal var recalculating by mutableStateOf(false)
+        private set
+    internal var recalculationError by mutableStateOf<String?>(null)
+        private set
     internal val refresh = Channel<Unit>(CONFLATED)
 
     val personCardList: List<SuggestionCard<PersonSummary>>
@@ -99,6 +103,27 @@ class SuggestionsState internal constructor(private val scope: CoroutineScope, p
         error = null
         val keepP = pruneLeftovers(personCards(c), personLeftovers.toList(), { it.id })
         personLeftovers.clear(); personLeftovers.addAll(keepP)
+    }
+
+    internal fun requestRecalculation() {
+        if (recalculating) return
+        recalculating = true
+        recalculationError = null
+        refresh.trySend(Unit)
+    }
+
+    internal suspend fun reload(api: Api) {
+        val force = recalculating
+        try {
+            if (force) api.recalculateSuggestions(profileId)
+            loaded(api.suggestionClusters(), api.groupSuggestions(profileId))
+        } catch (e: Exception) {
+            e.rethrowCancellation()
+            if (force) recalculationError = e.message ?: "Couldn’t recalculate suggestions."
+            else error = e.message ?: "Couldn’t load suggestions."
+        } finally {
+            if (force) recalculating = false
+        }
     }
 
     internal fun act(block: suspend () -> Unit) {
@@ -152,6 +177,8 @@ class SuggestionsState internal constructor(private val scope: CoroutineScope, p
     }
 }
 
+private val suggestionRefreshEvents = setOf("account.changed", "conversation.changed", "profiles.changed", "core.ready")
+
 @Composable
 fun rememberSuggestions(api: Api): SuggestionsState {
     val scope = rememberCoroutineScope()
@@ -163,7 +190,7 @@ fun rememberSuggestions(api: Api): SuggestionsState {
         if (!profileReady) return@LaunchedEffect
         launch {
             api.client.events.collect {
-                if (it.isPeopleEvent() || it.type() == "account.changed") s.refresh.trySend(Unit)
+                if (it.isPeopleEvent() || it.type() in suggestionRefreshEvents) s.refresh.trySend(Unit)
             }
         }
         launch {
@@ -171,7 +198,7 @@ fun rememberSuggestions(api: Api): SuggestionsState {
         }
         s.refresh.trySend(Unit)
         s.refresh.receiveAsFlow().collect {
-            try { s.loaded(api.suggestionClusters(), api.groupSuggestions(profileId)) } catch (e: Exception) { e.rethrowCancellation(); s.error = e.message }
+            s.reload(api)
             delay(300)
         }
     }
@@ -190,10 +217,15 @@ fun SuggestionsScreen(
     val s = rememberSuggestions(api)
     GroupMergeReviewDialog(s, api)
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Suggestions") }, navigationIcon = { BackIconButton(onBack) })
+        TopAppBar(
+            title = { Text("Merge suggestions") },
+            navigationIcon = { BackIconButton(onBack) },
+            actions = { SuggestionActions(s, api) },
+        )
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             PhoneContactsCard(showWhenOn = false)
+            SuggestionRecalculationStatus(s)
             s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp)) }
             when {
                 s.clusters == null -> Text("Loading…", modifier = Modifier.padding(16.dp))
@@ -206,16 +238,12 @@ fun SuggestionsScreen(
     }
 }
 
-/**
- * The People page (views.md "People page"): Search everyone at the top, then the suggestion cards
- * filling the page.
- */
+/** Merge suggestions opened from Settings and the inbox. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PeoplePage(
     api: Api,
     onBack: () -> Unit,
-    onSearchEveryone: () -> Unit,
     onOpenPerson: (Long) -> Unit,
     onOpenGroup: (Long) -> Unit,
 ) {
@@ -225,24 +253,12 @@ fun PeoplePage(
         TopAppBar(
             title = { Text("Merge suggestions") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
-            actions = {
-                IconButton(onClick = onSearchEveryone) { Icon(Glyphs.Search, contentDescription = "Search everyone", modifier = Modifier.size(22.dp)) }
-            },
+            actions = { SuggestionActions(s, api) },
         )
     }) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item(key = "search-everyone") {
-                Row(Modifier.fillMaxWidth().clickable(onClick = onSearchEveryone).padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Glyphs.Search, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Search everyone", fontWeight = FontWeight.Medium)
-                        Text("Find anyone across your networks and contacts", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                HorizontalDivider()
+            if (s.recalculating || s.recalculationError != null) {
+                item(key = "recalculation") { SuggestionRecalculationStatus(s) }
             }
             s.error?.let { e -> item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) } }
             val n = s.count
@@ -264,6 +280,23 @@ fun PeoplePage(
             suggestionCards(s, api, onOpenPerson, onOpenGroup)
             item(key = "end") { Spacer(Modifier.size(16.dp)) }
         }
+    }
+}
+
+@Composable
+private fun SuggestionRecalculationStatus(state: SuggestionsState) {
+    if (state.recalculating) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text("Recalculating suggestions…", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    state.recalculationError?.let {
+        Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
     }
 }
 
