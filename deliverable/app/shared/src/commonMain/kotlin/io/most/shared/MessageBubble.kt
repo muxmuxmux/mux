@@ -10,13 +10,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
@@ -162,7 +164,7 @@ internal fun MessageRow(
     val body: @Composable () -> Unit = {
         MessageWithStatus(item, statusNetwork, account, onOpenSource.takeIf { showSource }, reactions = {
             if (shown.reactions.isNotEmpty() && !item.redacted) ReactionChips(shown, actions)
-        }) {
+        }, reactionOverlap = 8.dp) {
             MessageBubble(api, shown, actions, album, canRevealDeleted)
         }
     }
@@ -316,9 +318,10 @@ private fun ReplyQuote(reply: ReplyPreview, mine: Boolean, onTap: () -> Unit) {
 }
 
 /** Reaction chips overlapping the bubble's bottom edge; tapping one toggles that reaction. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReactionChips(item: Item, actions: MessageActions) {
-    Row(Modifier.padding(horizontal = 10.dp).offset(y = (-8).dp)) {
+    FlowRow(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         for (r in item.reactions) {
             val own = r.fromMe
             Row(

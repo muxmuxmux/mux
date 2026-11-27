@@ -1309,9 +1309,12 @@ that places it. `most` never places a call itself and never dials on its own.
 
 ### Bubbles
 
-- A merged person or group timeline shows a compact source network icon beside or above each
-  message. Tapping it opens the source conversation where available. Email also shows its icon
-  in single-source timelines. The icon has an accessible network label. Swipe left for time,
+- A merged person or group timeline shows a compact source network badge slightly overlapping
+  the lower trailing edge of each message bubble. Reactions have their own space and wrap
+  without moving the badge. When the bubble is too narrow, reactions start below the badge.
+  Delivery and edit status stay below the bubble decorations. Tapping the badge opens the
+  source conversation where available. Email also shows its badge in single-source timelines.
+  The badge has an accessible network label. Swipe left for time,
   date, network and account details, or press **Info** for the complete message details.
 - Email messages use one bubble for the header, body and attachments. A compact two-column header
   shows **From** and **Subject**, with **To**, **Cc** and **Bcc** when available. Labels align on
