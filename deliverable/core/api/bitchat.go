@@ -136,7 +136,7 @@ func (c *Core) bitchatRunLocked() error {
 		return err
 	}
 	if b.cfg.Nickname == "" {
-		b.cfg.Nickname = "most-" + id.PeerID().String()[:4]
+		b.cfg.Nickname = "mux-" + id.PeerID().String()[:4]
 		_ = c.bitchatSaveConfig()
 	}
 	accountID := bitchat.AccountID(id.PeerID())

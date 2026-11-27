@@ -41,7 +41,7 @@ func main() {
 	quietEvents := flag.Bool("quiet-events", false, "do not print events")
 	flag.Parse()
 
-	cfg := api.Config{DataDir: *dataDir, LogLevel: *logLevel, LogStderr: true, DeviceName: "most (mostd)"}
+	cfg := api.Config{DataDir: *dataDir, LogLevel: *logLevel, LogStderr: true, DeviceName: "mux development"}
 	if *nets != "" {
 		cfg.Networks = strings.Split(*nets, ",")
 	}

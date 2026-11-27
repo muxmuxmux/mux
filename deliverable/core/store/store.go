@@ -159,7 +159,7 @@ func (s *Store) upgradeTo(ctx context.Context, target int) error {
 		}
 		if _, err = tx.ExecContext(ctx, fill.Replace(migration)); err != nil {
 			_ = tx.Rollback()
-			return fmt.Errorf("upgrade most schema to v%d: %w", v+1, err)
+			return fmt.Errorf("upgrade mux schema to v%d: %w", v+1, err)
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE most_version SET version = ?`, v+1); err != nil {
 			_ = tx.Rollback()

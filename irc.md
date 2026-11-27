@@ -37,7 +37,7 @@ The sign-in methods, each one user input step in the generic login UI (see
 
 - **Recommended:** the bouncer, "Keeps history while the phone sleeps". Without one the method list
   still offers every server.
-- **Channels** are typed comma- or space-separated (`#libera, #most`); a missing `#` is added.
+- **Channels** are typed comma- or space-separated (`#libera, #mux`); a missing `#` is added.
   `mux` joins only these and the channels the user later joins from New conversation. On a bouncer
   the bouncer's own channels are used and none are joined.
 - **Client certificates** (SASL EXTERNAL, and OFTC's and other servers' CertFP) are pasted as one PEM
@@ -149,7 +149,7 @@ its time, sender, target and text, so a replay never adds a message twice.
 
 ## Conversations
 
-- **Channels** are group conversations, named by the channel (`#most`), with the topic as their
+- **Channels** are group conversations, named by the channel (`#mux`), with the topic as their
   description. They **start muted** on this device, like Slack's channels; the user unmutes the ones
   they want notifications from. Members are added as they speak, not from the full member list,
   so a large channel does not create thousands of identities; the member count is the server's.

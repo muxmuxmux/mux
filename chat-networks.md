@@ -515,7 +515,7 @@ for changes while the service runs. Imported copies are quiet and do not repeat 
 They keep the phone’s timestamp and are grouped with people by a normalized phone number when
 available. A phone copy is removed only when an existing Google Messages item matches its number,
 exact timestamp, direction and text unambiguously. Other copies stay on this device. Remove Phone
-SMS from Accounts to stop the import and remove its most copies. It leaves the phone’s SMS
+SMS from Accounts to stop the import and remove its copies in mux. It leaves the phone’s SMS
 provider alone.
 
 The Phone SMS timeline is read-only. **Open SMS app** opens a compose window in the default SMS
