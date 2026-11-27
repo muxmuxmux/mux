@@ -2289,6 +2289,11 @@ local people, chats, messages and content together by relevance. **Network resul
 network matches and account search status.
 Content-specific searches keep their own layout.
 
+- In the unfiltered Inbox, Hub search also finds Settings pages and named accounts. A search
+  for **Accounts** opens the Accounts page. An account name, label, or network can open that
+  account's settings directly. Account results follow the active profile and show their
+  network. Settings results use the same destinations and keywords as Settings search,
+  with one result per destination. Matching shortcuts appear above the content results.
 - **People** are found by name, handle, email address or phone number, and, while Graph is on, by
   what Graph knows (see [graph.md](graph.md#connections)): the city, region or country they live
   in ("Bratislava", "Slovakia"), their employer ("Initech"), the title of a group chat they are in,
