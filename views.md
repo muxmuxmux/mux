@@ -1350,6 +1350,19 @@ The composer sends on one of the person's channels. The **Send** button carries 
     "<network> · <account> · new chat".
 - A network that cannot be used is listed disabled with its reason, as in
   [New conversation](#new-conversation).
+- **Select multiple** opens unchecked network choices when at least two networks have eligible
+  existing direct chats for this person in the active profile. Choose one exact account and chat
+  for each selected network. Review shows the exact plain text and destinations. Only the explicit
+  confirmation queues the message. Selection stays with the active draft while reviewing and
+  clears when leaving the mode, changing person or profile, or confirming the send.
+- The merged timeline shows one outgoing message with a badge per visible route and a written
+  delivery summary. Expanding it shows exact routes and their reported states. Each source chat
+  keeps its own message and replies. If a contact split separates the routes, their source
+  messages appear in their respective timelines. Editing, deleting, reacting, and quoting use
+  the individual source message. Multi-send accepts plain text.
+  A route whose recorded copies have all been deleted drops out of the combined bubble.
+  If no visible route still has a live copy or has yet to submit, only the source chats'
+  normal deletion markers remain.
 - The channel chosen when the view opens, in order:
   1. when opened from a network-filtered hub, that network's 1:1 (filtered to
      Email means email);
@@ -1366,7 +1379,7 @@ The composer sends on one of the person's channels. The **Send** button carries 
   [chat-networks.md](chat-networks.md#starting-chats-and-groups)), then sends the message there.
   The tap on Send is the explicit action; nothing is started earlier. The same holds for a photo,
   file, location or voice note: the 1:1 starts when the user taps Send in its preview or dialog.
-- After a send, the channel used is the default for the next message.
+- After a single-channel send, the channel used is the default for the next message.
 - For email, the dropdown lists one **Email · <address>** entry per email address of the person. It
   composes a new email with a Subject field, from the address's default sending account (see
   [email.md](email.md)); it replaces listing each email thread separately.
@@ -1708,8 +1721,9 @@ exactly like a normal chat app. It opens from a network divider in a person or g
   album uses one avatar and name above the album stack. Sent messages keep their usual layout.
 - A compact row outside and directly below each bubble shows its source icon when available for
   that timeline, **Edited** when applicable, and outgoing delivery status. The row follows the
-  bubble's alignment and leaves the reaction chips at its edge. An item without any of this
-  information takes up no status space. The network icon keeps its accessible name and source
+  bubble's alignment and leaves the reaction chips at its edge. An incoming message's source
+  icon sits at the right edge beneath its own bubble. An item without any status information
+  takes up no status space. The network icon keeps its accessible name and source
   conversation action where available.
 - **Sending**, **Retrying**, **Sent**, **Delivered**, **Seen**, **Failed** and **Unconfirmed** follow
   the recorded send state. A synced outgoing message without a receipt shows **Sent**.

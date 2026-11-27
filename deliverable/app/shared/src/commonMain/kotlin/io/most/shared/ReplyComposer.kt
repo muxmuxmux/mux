@@ -379,7 +379,7 @@ private val ComposerShape = RoundedCornerShape(22.dp)
 
 /** A rounded, borderless text field on a raised container. */
 @Composable
-private fun RoundedField(
+internal fun RoundedField(
     value: String,
     onValue: (String) -> Unit,
     placeholder: String,

@@ -57,7 +57,7 @@ func (s *Store) calendarNotice(ctx context.Context, where string, arg any) (*Cal
 }
 
 func (s *Store) CreateCalendarNoticeDispatch(ctx context.Context, n *CalendarNotice, reviewID, body string, recipients []*BroadcastRecipient) (int64, error) {
-	return s.createBroadcast(ctx, body, recipients, 0, 0, reviewID, n)
+	return s.createBroadcast(ctx, body, recipients, 0, 0, reviewID, n, nil)
 }
 
 func (s *Store) RetryCalendarNoticeRecipient(ctx context.Context, dispatchID, recipientID int64) error {

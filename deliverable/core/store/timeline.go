@@ -11,10 +11,12 @@ import (
 type TimelineQuery struct {
 	// BeforeTS ends the page before this time (0 = now); the page is the newest items before it.
 	BeforeTS int64 `json:"before_ts,omitempty"`
+	BeforeID int64 `json:"before_id,omitempty"`
 	// AfterTS, when set, starts the page at this time instead: the oldest items at or after it.
-	AfterTS int64 `json:"after_ts,omitempty"`
-	AfterID int64 `json:"after_id,omitempty"`
-	Limit   int   `json:"limit,omitempty"`
+	AfterTS    int64 `json:"after_ts,omitempty"`
+	AfterID    int64 `json:"after_id,omitempty"`
+	AfterIDSet bool  `json:"-"`
+	Limit      int   `json:"limit,omitempty"`
 	// Networks and AccountIDs keep only items of those networks or accounts.
 	Networks   []string `json:"networks,omitempty"`
 	AccountIDs []string `json:"account_ids,omitempty"`
@@ -86,8 +88,13 @@ func (s *Store) timelineItems(ctx context.Context, scope string, scopeArgs []any
 		if before <= 0 {
 			before = 1<<62 - 1
 		}
-		where = append(where, `it.ts < ?`)
-		args = append(args, before)
+		if q.BeforeTS > 0 && q.BeforeID != 0 {
+			where = append(where, `(it.ts, it.id) < (?, ?)`)
+			args = append(args, before, q.BeforeID)
+		} else {
+			where = append(where, `it.ts < ?`)
+			args = append(args, before)
+		}
 	}
 	args = append(args, q.Limit)
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+itemCols+itemFrom+` WHERE `+strings.Join(where, ` AND `)+` `+order+` LIMIT ?`, args...)

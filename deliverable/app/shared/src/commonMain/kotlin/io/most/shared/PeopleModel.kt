@@ -267,6 +267,8 @@ data class TimelineEntry(
     val item: Item? = null,
     val group: Conversation? = null,
     val broadcast: Broadcast? = null,
+    val multiSend: PersonMultiSend? = null,
+    val cursorId: Long = 0,
 )
 
 @Serializable
@@ -322,7 +324,7 @@ data class HubFilter(
 )
 
 internal fun longs(values: List<Long>) = JsonArray(values.map { JsonPrimitive(it) })
-private fun strings(values: List<String>) = JsonArray(values.map { JsonPrimitive(it) })
+internal fun strings(values: List<String>) = JsonArray(values.map { JsonPrimitive(it) })
 
 suspend fun Api.threads(filter: HubFilter = HubFilter(), limit: Int = 400): List<Thread> =
     client.request("hub.threads", buildJsonObject {
@@ -376,13 +378,16 @@ data class TimelineQuery(
     val accountIds: List<String> = emptyList(),
     val search: Boolean = false,
     val afterId: Long = 0,
+    val beforeId: Long = 0,
+    val includeAfterId: Boolean = false,
 )
 
 internal fun kotlinx.serialization.json.JsonObjectBuilder.putQuery(q: TimelineQuery) {
     put("limit", q.limit)
     if (q.beforeTs > 0) put("before_ts", q.beforeTs)
+    if (q.beforeId != 0L) put("before_id", q.beforeId)
     if (q.afterTs > 0) put("after_ts", q.afterTs)
-    if (q.afterId > 0) put("after_id", q.afterId)
+    if (q.afterId != 0L || q.includeAfterId) put("after_id", q.afterId)
     if (q.search) put("search", true)
     if (q.networks.isNotEmpty()) put("networks", strings(q.networks))
     if (q.query.isNotBlank()) put("query", q.query)
@@ -390,8 +395,12 @@ internal fun kotlinx.serialization.json.JsonObjectBuilder.putQuery(q: TimelineQu
     if (q.accountIds.isNotEmpty()) put("account_ids", strings(q.accountIds))
 }
 
-suspend fun Api.timeline(personId: Long, q: TimelineQuery = TimelineQuery()): List<TimelineEntry> =
-    client.request("person.timeline", buildJsonObject { put("person_id", personId); putQuery(q) })
+suspend fun Api.timeline(personId: Long, q: TimelineQuery = TimelineQuery(), profileId: String? = null): List<TimelineEntry> =
+    client.request("person.timeline", buildJsonObject {
+        put("person_id", personId)
+        profileId?.let { put("profile_id", it) }
+        putQuery(q)
+    })
 
 suspend fun Api.timeline(personId: Long, beforeTs: Long = 0, limit: Int = 50): List<TimelineEntry> =
     timeline(personId, TimelineQuery(beforeTs = beforeTs, limit = limit))

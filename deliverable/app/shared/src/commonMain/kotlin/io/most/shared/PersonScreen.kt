@@ -82,14 +82,25 @@ fun PersonScreen(
     val nets = initialNetworks
     val network = nets.singleOrNull()
     val netsNow by rememberUpdatedState(nets)
+    val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
+    val profileNow by rememberUpdatedState(profileId)
     val chatSearch = rememberChatSearch(personId)
-    var highlight by remember { mutableStateOf<Long?>(null) }
+    var highlight by remember { mutableStateOf<String?>(null) }
     var person by remember { mutableStateOf<PersonDetail?>(null) }
     var entries by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
     var loadingOlder by remember { mutableStateOf(false) }
     var reply by remember { mutableStateOf<ReplyTarget?>(null) }
     var sending by remember { mutableStateOf(false) }
+    var multiAvailable by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
+    var multiRoutes by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(emptyList<PersonMultiSendOption>()) }
+    var chooseMultiRoutes by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(false) }
+    var multiReview by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf<PersonMultiSendReview?>(null) }
+    var multiReviewError by remember { mutableStateOf<String?>(null) }
+    var multiPreviewing by remember { mutableStateOf(false) }
+    var multiSending by remember { mutableStateOf(false) }
+    var retryRoute by remember(personId, profileId) { mutableStateOf<Pair<PersonMultiSend, PersonMultiSendRoute>?>(null) }
+    var multiRetrying by remember { mutableStateOf(false) }
     // The draft keeps an email's subject too (views.md "Composer").
     val draftParts = SubjectDraft(rememberDraft(api, threadId = "p:$personId"))
     var emails by remember { mutableStateOf<List<EmailAddressOption>>(emptyList()) }
@@ -102,7 +113,7 @@ fun PersonScreen(
     var subject by draftParts::subject
     // While the target is "Email · <address>", the new email is also a standalone Gmail draft
     // (email.md, Drafts): continued on return, sent with its ID so Gmail drops it.
-    val newEmailTo = (reply as? ReplyTarget.Email)?.option?.takeIf { emailReply == null }
+    val newEmailTo = (reply as? ReplyTarget.Email)?.option?.takeIf { emailReply == null && multiRoutes.isEmpty() }
     var standaloneId by remember { mutableStateOf("") }
     var standaloneReady by remember { mutableStateOf(false) }
     LaunchedEffect(newEmailTo?.address) {
@@ -150,23 +161,62 @@ fun PersonScreen(
     val timeline = rememberTimelineActions(api) { error = it }
     val reveal = rememberTimeReveal()
     val refresh = remember { Channel<Unit>(CONFLATED) }
+    val changedSources = remember(personId, profileId) { mutableSetOf<Long>() }
+    val refreshAllDispatches = remember(personId, profileId) { mutableStateOf(false) }
     val opener = rememberUnreadOpener(personId, scope)
     val reading = rememberReadOpening()
     val active = LocalScreenActive.current
     val activeNow by rememberUpdatedState(active)
-    LaunchedEffect(active) { if (active) refresh.trySend(Unit) }
+    LaunchedEffect(active) {
+        if (active) {
+            refreshAllDispatches.value = true
+            refresh.trySend(Unit)
+        }
+    }
+
+    suspend fun fetchTimeline(q: TimelineQuery): List<TimelineEntry> = api.timeline(personId, q, profileId)
+
+    suspend fun fetchOlder(first: TimelineEntry, networks: List<String>): List<TimelineEntry> =
+        fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = networks, beforeTs = first.ts,
+            beforeId = first.personCursor(), limit = 60))
 
     suspend fun reload() {
+        val changed = changedSources.toSet()
+        changedSources.clear()
+        val refreshAll = refreshAllDispatches.value
+        refreshAllDispatches.value = false
         val p = try { api.person(personId) } catch (e: CoreError) { gone = true; return }
         person = p
         emails = try { api.emailAddresses(personId) } catch (e: CoreError) { emptyList() }
         // Opening: a network filter wins, then the contact's default, then the last used (views.md).
         reply = if (reply == null) network?.let { filterTarget(p, emails, it) } ?: resolveReply(p, null, emails)
             else resolveReply(p, reply, emails)
-        val latest = api.timeline(personId, TimelineQuery(accountIds = initialAccountIds, networks = nets, limit = 60))
-        val oldest = latest.firstOrNull()?.ts ?: Long.MAX_VALUE
-        val older = entries.filter { it.ts < oldest && it.type == "item" && latest.none { l -> l.item?.id == it.item?.id } }
+        val latest = fetchTimeline(TimelineQuery(accountIds = initialAccountIds, networks = nets, limit = 60))
+        val oldest = latest.firstOrNull()
+        val latestKeys = latest.mapTo(HashSet(), ::personTimelineKey)
+        val older = entries.filter {
+            (it.item != null || it.multiSend != null) && personTimelineKey(it) !in latestKeys &&
+                (oldest == null || it.ts < oldest.ts || it.ts == oldest.ts && it.personCursor() < oldest.personCursor())
+        }.mapNotNull { entry ->
+            val dispatch = entry.multiSend ?: return@mapNotNull entry
+            val activeRoute = dispatch.routes.any { route ->
+                route.conversationId in changed || personMultiRouteLabel(route) in
+                    setOf(DeliveryLabel.Waiting, DeliveryLabel.Sending, DeliveryLabel.Retrying)
+            }
+            if (!refreshAll && !activeRoute) return@mapNotNull entry
+            try {
+                refreshPersonDispatchRow(entry, TimelineQuery(accountIds = initialAccountIds, networks = nets), ::fetchTimeline)
+            } catch (e: Exception) { e.rethrowCancellation(); entry }
+        }
         entries = older + latest
+        val possible = p.channels.asSequence().filter {
+            it.canSend() && it.network !in EmailNetworks && it.network.isNotBlank() &&
+                (nets.isEmpty() || it.network in nets) && (initialAccountIds.isEmpty() || it.accountId in initialAccountIds)
+        }.map { it.network }.distinct().take(2).count() == 2
+        multiAvailable = possible && try {
+            visiblePersonMultiRoutes(api.personMultiSendOptions(personId, profileId), nets, initialAccountIds)
+                .map { it.network }.distinct().size >= 2
+        } catch (e: Exception) { e.rethrowCancellation(); false }
         // Open at the unread divider before marking read (views.md "Message bubbles").
         val counts = p.channels.associate { it.id to it.unreadCount }
         opener.onLoaded(listState, counts, { entries.mapNotNull { it.item } },
@@ -174,7 +224,7 @@ fun PersonScreen(
             loadOlder = {
                 val first = entries.firstOrNull() ?: return@onLoaded false
                 val asked = netsNow
-                val older = api.timeline(personId, TimelineQuery(accountIds = initialAccountIds, networks = asked, beforeTs = first.ts, limit = 60))
+                val older = fetchOlder(first, asked)
                 if (older.isEmpty()) hasOlder = false
                 // A page asked under another network filter never mixes in; paging stops then.
                 val merged = if (older.isEmpty()) null else prependOlder(entries, older, asked, netsNow)
@@ -185,16 +235,20 @@ fun PersonScreen(
         if (activeNow) for (c in p.channels) if (c.unreadCount > 0) reading.read(api, c.id) { activeNow }
     }
 
-    LaunchedEffect(personId, nets) {
+    LaunchedEffect(personId, nets, initialAccountIds, profileId) {
         entries = emptyList(); hasOlder = true
         launch {
             api.client.events.collect { evt ->
                 val t = evt.type()
-                if (t == "hub.changed" || t == "people.changed") refresh.trySend(Unit)
+                if (t == "hub.changed" || t == "people.changed") refreshAllDispatches.value = true
+                if (t == "hub.changed" || t == "people.changed" || t == "broadcasts.changed") refresh.trySend(Unit)
                 if (t == "item.added" || t == "item.changed" || t == "conversation.changed") {
                     val conv = evt.long("conversation_id") ?: (evt["conversation"] as? JsonObject)?.long("id")
                     val p = person
-                    if (conv == null || p == null || p.channels.any { it.id == conv }) refresh.trySend(Unit)
+                    if (conv == null || p == null || p.channels.any { it.id == conv }) {
+                        if (conv != null) changedSources.add(conv)
+                        refresh.trySend(Unit)
+                    }
                 }
             }
         }
@@ -205,13 +259,13 @@ fun PersonScreen(
         }
     }
 
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, personId, profileId, initialAccountIds) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
             if (hasOlder && !loadingOlder && entries.isNotEmpty() && last >= entries.size - 5) {
                 loadingOlder = true
                 try {
                     val asked = netsNow
-                    val older = api.timeline(personId, TimelineQuery(accountIds = initialAccountIds, networks = asked, beforeTs = entries.first().ts, limit = 60))
+                    val older = fetchOlder(entries.first(), asked)
                     if (older.isEmpty()) hasOlder = false
                     // A page asked under another network filter never mixes into this one.
                     else prependOlder(entries, older, asked, netsNow)?.let { entries = it }
@@ -284,21 +338,27 @@ fun PersonScreen(
             if (chatSearch.open && ChatSearchPanel(
                     api, chatSearch, "Search this conversation", p?.channels.orEmpty().filter { initialAccountIds.isEmpty() || it.accountId in initialAccountIds }
                         .map { it.network }, nets, accountIds = initialAccountIds,
-                    modifier = Modifier.weight(1f).fillMaxWidth(), fetch = { q -> api.timeline(personId, q) },
+                    modifier = Modifier.weight(1f).fillMaxWidth(), fetch = { q -> fetchTimeline(q) },
                 ) { result ->
                     val hit = result.item ?: return@ChatSearchPanel
                     val isCurrent = chatSearch.claimPick()
                     scope.launch {
                         try {
                             val since = rowKeys.version
-                            val page = entries.takeIf { rows -> rows.any { it.item?.id == hit.id } } ?: jumpPage(hit, { q -> api.timeline(personId, q) }, nets, initialAccountIds)
-                            if (!isCurrent() || page.none { it.item?.let { item -> item.id == hit.id && !item.redacted } == true }) return@launch
+                            val page = entries.takeIf { rows -> rows.any { it.matchesPersonItem(hit.id) } }
+                                ?: run {
+                                    val parent = api.locatePersonMultiSend(personId, profileId, hit.id, nets, initialAccountIds)
+                                    personPageAround(parent?.ts ?: hit.ts, parent?.cursorId ?: hit.id, nets, initialAccountIds, ::fetchTimeline)
+                                }
+                            val match = page.firstOrNull { it.matchesPersonItem(hit.id) } ?: return@launch
+                            if (!isCurrent() || profileNow != profileId) return@launch
                             entries = page
                             hasOlder = true
-                            val target = groupAlbums(page.mapNotNull { it.item }).visibleRowId(hit)
+                            val target = if (match.multiSend != null) personTimelineKey(match)
+                                else personRowKey(groupAlbums(page.mapNotNull { it.item }).visibleRowId(hit))
                             highlight = target
                             chatSearch.close()
-                            rowKeys.awaitIndex(personRowKey(target), since)?.let { listState.scrollToItem(it) }
+                            rowKeys.awaitIndex(target, since)?.let { listState.scrollToItem(it) }
                         } catch (e: Exception) { e.rethrowCancellation(); error = e.message }
                     }
                 }) return@Column
@@ -316,18 +376,31 @@ fun PersonScreen(
                 val albums = groupAlbums(entries.mapNotNull { it.item }) // views.md "Albums"
                 val showSources = showTimelineSources(shownChannels.map { it.id }, entries)
                 // Graph's moments newer than the last message sit just above the composer (graph.md "Moments in threads").
-                val newestTs = reversed.firstOrNull()?.item?.ts ?: 0L
+                val newestTs = reversed.firstOrNull()?.ts ?: 0L
                 if (pendingSends.list.isNotEmpty()) item(key = "pending-sends") {
                     PendingSendBubbles(pendingSends, shownChannels.associate { it.id to it.network }) { m ->
                         // Edit: back in the composer, on its conversation, in send-later mode at its time.
+                        multiRoutes = emptyList()
                         shownChannels.firstOrNull { it.id == m.conversationId }?.let { reply = ReplyTarget.Existing(it) }
                         draft = m.text
                         pendingSends.startEdit(m)
                     }
                 }
                 if (moments.any { it.ts > newestTs }) item(key = "moments-now") { MomentLines(api, momentsBetween(moments, newestTs, null)) }
-                items(reversed.size, key = { i -> personRowKey(reversed[i].item?.id) }) { i ->
+                items(reversed.size, key = { i -> personTimelineKey(reversed[i]) }) { i ->
                     val e = reversed[i]
+                    val rowKey = personTimelineKey(e)
+                    val highlightModifier = if (rowKey == highlight) Modifier.clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier
+                    e.multiSend?.let { dispatch ->
+                        Column {
+                            Box(highlightModifier) {
+                                PersonMultiSendBubble(dispatch, reveal, onOpenConversation) { route -> retryRoute = dispatch to route }
+                            }
+                            if (i > 0) MomentLines(api, momentsBetween(moments, e.ts, reversed[i - 1].ts))
+                        }
+                        return@items
+                    }
                     val item = e.item ?: return@items
                     if (albums.hides(item)) return@items
                     val channel = p?.channels?.firstOrNull { it.id == item.conversationId }
@@ -338,23 +411,22 @@ fun PersonScreen(
                     // The unread divider sits above the first unread message (views.md).
                     Column {
                     if (opener.mark?.firstUnreadId == item.id) UnreadDivider(opener.mark?.count ?: 0)
-                    Box(if (item.id == highlight) Modifier.clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)).padding(4.dp) else Modifier) {
+                    Box(highlightModifier) {
                         val system = item.systemLine()
                         if (system != null) {
                             SystemLine(system)
                         } else if (item.kind == "message") {
                             MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = false, reveal = reveal, album = albums.albumOf(item),
                                 actions = timeline.actionsFor(item,
-                                    onReply = { if (channel != null) reply = ReplyTarget.Existing(channel) },
-                                    onEdit = { draft = it.editableText().orEmpty() },
+                                    onReply = { multiRoutes = emptyList(); if (channel != null) reply = ReplyTarget.Existing(channel) },
+                                    onEdit = { multiRoutes = emptyList(); draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = {}),
                                 network = sourceNetwork, account = sourceAccount, showSource = showSources, onOpenSource = openSource,
                                 canRevealDeleted = true)
                         } else if (item.kind == "email") {
                             // Reply and Reply all put the composer in email reply mode (views.md).
-                            CompositionLocalProvider(LocalEmailReply provides { r -> emailReply = r }) {
+                            CompositionLocalProvider(LocalEmailReply provides { r -> multiRoutes = emptyList(); emailReply = r }) {
                                 EmailBubble(api, item, reveal, channel?.title.orEmpty(), images = emailImages,
                                     onReport = { emailReport = item.reportTarget() }, onOpenSource = openSource,
                                     onMarkedUnread = opener::apply)
@@ -367,7 +439,7 @@ fun PersonScreen(
                             PersonBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, openSource)
                         }
                     }
-                    if (i > 0) MomentLines(api, momentsBetween(moments, item.ts, reversed[i - 1].item?.ts))
+                    if (i > 0) MomentLines(api, momentsBetween(moments, item.ts, reversed[i - 1].ts))
                     }
                 }
                 if (entries.isEmpty() && p != null) {
@@ -397,7 +469,7 @@ fun PersonScreen(
                 }
             }
             // After every send the newest message comes into view, also once it arrives (views.md "Composer").
-            val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.item?.id)
+            val toNewest = rememberScrollToNewest(listState, entries.lastOrNull()?.personCursor())
             // Sends on a reply channel; a "new chat" channel starts the 1:1 first. The tap is the explicit action.
             suspend fun sendOn(t: ReplyTarget, text: String): Item? {
                 // Email: a reply to the chosen email, or a new email to the chosen address (views.md).
@@ -438,9 +510,37 @@ fun PersonScreen(
             val translateSend = rememberTranslateSend(api, (target as? ReplyTarget.Existing)?.channel?.id, draft, { draft = it }) { text ->
                 target?.let { sendOn(it, text) }
             }
-            if (p != null && target != null) {
+            if (multiRoutes.isNotEmpty()) {
+                PersonMultiSendComposer(
+                    draft, { draft = it }, multiRoutes, multiPreviewing,
+                    onRoutes = { chooseMultiRoutes = true },
+                    onCancel = { multiRoutes = emptyList() },
+                    onPreview = {
+                        val text = draft.trim()
+                        val selection = multiRoutes
+                        multiPreviewing = true
+                        scope.launch {
+                            try {
+                                val next = api.previewPersonMultiSend(personId, profileId, text, selection)
+                                if (activeNow && profileNow == profileId && multiRoutes == selection && draft.trim() == text) {
+                                    multiReview = next
+                                    multiReviewError = null
+                                    error = null
+                                }
+                            } catch (e: Exception) {
+                                e.rethrowCancellation()
+                                error = e.message ?: "Couldn’t prepare the review."
+                            } finally { multiPreviewing = false }
+                        }
+                    },
+                )
+            } else if (p != null && target != null) {
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
                 ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
+                    extraEntries = if (target is ReplyTarget.Existing && target.network !in EmailNetworks &&
+                        multiAvailable && !sending && emailReply == null && timeline.replyingTo == null &&
+                        timeline.editing == null && pendingSends.editing == null
+                    ) listOf(ComposerEntry("Select multiple", Glyphs.Group) { chooseMultiRoutes = true }) else emptyList(),
                     contextBar = {
                         // Suggested replies for the chat the Send dropdown targets (views.md "Composer").
                         TargetReplyChips(api, target, entries.mapNotNull { it.item }, draft, timeline.replyingTo != null, timeline.editing != null,
@@ -486,8 +586,71 @@ fun PersonScreen(
                     }
                 })
             }
+            if (active && multiReview != null) {
+                val review = requireNotNull(multiReview)
+                PersonMultiSendReviewDialog(review, multiSending, multiReviewError, onBack = {
+                    multiReview = null
+                    multiReviewError = null
+                }) {
+                    if (multiSending || profileNow != profileId) return@PersonMultiSendReviewDialog
+                    multiSending = true
+                    scope.launch {
+                        try {
+                            api.confirmPersonMultiSend(personId, profileId, review.reviewId)
+                            if (profileNow == profileId) {
+                                if (draft.trim() == review.text) draft = ""
+                                multiReview = null
+                                multiRoutes = emptyList()
+                                error = null
+                            }
+                            refresh.trySend(Unit)
+                            toNewest()
+                        } catch (e: Exception) {
+                            e.rethrowCancellation()
+                            multiReviewError = e.message ?: "Couldn’t confirm sending. Check the timeline before trying again."
+                            refresh.trySend(Unit)
+                        } finally { multiSending = false }
+                    }
+                }
+            }
             translateSend.Sheet()
         }
+    }
+    if (active && chooseMultiRoutes) {
+        PersonMultiRoutePicker(api, personId, profileId, nets, initialAccountIds, multiRoutes,
+            onClose = { chooseMultiRoutes = false },
+            onPick = { multiRoutes = it; chooseMultiRoutes = false })
+    }
+    retryRoute?.takeIf { active }?.let { (dispatch, route) ->
+        AlertDialog(
+            onDismissRequest = { if (!multiRetrying) retryRoute = null },
+            title = { Text("Retry on ${networkLabel(route.network)}?") },
+            text = { Text("Send this message again on the selected chat.") },
+            confirmButton = {
+                TextButton(enabled = !multiRetrying && route.canRetry, onClick = {
+                    if (multiRetrying || profileNow != profileId) return@TextButton
+                    multiRetrying = true
+                    scope.launch {
+                        try {
+                            val updated = api.retryPersonMultiSend(personId, profileId, dispatch.id, route.id)
+                            if (profileNow == profileId) {
+                                val projection = updated.filtered(nets, initialAccountIds)
+                                entries = entries.map { if (it.multiSend?.id == updated.id) it.copy(multiSend = projection) else it }
+                                error = null
+                            }
+                            refresh.trySend(Unit)
+                        } catch (e: Exception) {
+                            e.rethrowCancellation()
+                            error = e.message ?: "Couldn’t retry the message."
+                        } finally {
+                            retryRoute = null
+                            multiRetrying = false
+                        }
+                    }
+                }) { Text(if (multiRetrying) "Retrying…" else "Retry") }
+            },
+            dismissButton = { TextButton(enabled = !multiRetrying, onClick = { retryRoute = null }) { Text("Cancel") } },
+        )
     }
     emailReport?.let { target -> EmailReportDialog(api, target, onDismiss = { emailReport = null }) }
 }
@@ -496,24 +659,26 @@ fun PersonScreen(
 private fun PersonBubble(api: Api, item: Item, source: String, account: String?, onOpenSource: (() -> Unit)?) {
     val mine = item.fromMe
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        Column(
-            Modifier.sizeIn(maxWidth = 320.dp).clip(RoundedCornerShape(14.dp))
-                .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-        ) {
-            when {
-                item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic)
-                item.summary.isNotBlank() -> MessageText(api, item)
-                item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
-                else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
+        MessageWithStatus(item, source, account, onOpenSource, reactions = {
+            if (item.reactions.isNotEmpty()) {
+                Text(item.reactions.joinToString("  ") { if (it.count > 1) "${it.key} ${it.count}" else it.key },
+                    style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
             }
-            if (item.isArrival() && !item.redacted) ArrivalActions(item)
+        }) {
+            Column(
+                Modifier.sizeIn(maxWidth = 320.dp).clip(RoundedCornerShape(14.dp))
+                    .background(if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                when {
+                    item.redacted -> Text("Message deleted", fontStyle = FontStyle.Italic)
+                    item.summary.isNotBlank() -> MessageText(api, item)
+                    item.blobRef.isNotBlank() -> Text("(media)", fontStyle = FontStyle.Italic)
+                    else -> Text("(unsupported message)", fontStyle = FontStyle.Italic)
+                }
+                if (item.isArrival() && !item.redacted) ArrivalActions(item)
+            }
         }
-        if (item.reactions.isNotEmpty()) {
-            Text(item.reactions.joinToString("  ") { if (it.count > 1) "${it.key} ${it.count}" else it.key },
-                style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
-        }
-        MessageStatusBelow(item, source, account, onOpenSource)
     }
 }
 

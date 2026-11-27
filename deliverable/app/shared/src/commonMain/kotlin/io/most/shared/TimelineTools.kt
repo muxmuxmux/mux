@@ -48,7 +48,8 @@ fun rememberScrollToNewest(listState: androidx.compose.foundation.lazy.LazyListS
  */
 fun prependOlder(entries: List<TimelineEntry>, older: List<TimelineEntry>, requested: List<String>, current: List<String>): List<TimelineEntry>? {
     if (requested != current) return null
-    return older.filter { o -> entries.none { it.item?.id == o.item?.id } } + entries
+    val existing = entries.mapTo(HashSet(), ::personTimelineKey)
+    return older.filter { personTimelineKey(it) !in existing } + entries
 }
 
 /** Search results as snippets, newest first; tapping one jumps to it in the timeline. */

@@ -1,0 +1,343 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"maunium.net/go/mautrix/id"
+
+	"most/core/localmx"
+	"most/core/store"
+)
+
+type personMultiSendParams struct {
+	PersonID        int64    `json:"person_id"`
+	ProfileID       string   `json:"profile_id"`
+	Text            string   `json:"text"`
+	ConversationIDs []int64  `json:"conversation_ids"`
+	ReviewID        string   `json:"review_id"`
+	ID              int64    `json:"id"`
+	RecipientID     int64    `json:"recipient_id"`
+	SourceItemID    int64    `json:"source_item_id"`
+	Networks        []string `json:"networks"`
+	AccountIDs      []string `json:"account_ids"`
+}
+
+type personMultiSendReview struct {
+	owner   store.PersonMultiSendOwner
+	text    string
+	lanes   []*store.BroadcastRecipient
+	expires time.Time
+}
+
+type personMultiSendReviews struct {
+	sync.Mutex
+	reviews map[string]personMultiSendReview
+}
+
+type personMultiSendPreview struct {
+	ReviewID string                       `json:"review_id,omitempty"`
+	Text     string                       `json:"text,omitempty"`
+	Routes   []store.PersonMultiSendRoute `json:"routes"`
+}
+
+var errPersonMultiSendUnavailable = errors.New("this person or multi-send is unavailable in the active profile")
+
+func (c *Core) handlePersonMultiSend(method string, params json.RawMessage) (any, error) {
+	p, err := parse[personMultiSendParams](params)
+	if err != nil {
+		return nil, err
+	}
+	if p.PersonID <= 0 || p.ProfileID == "" {
+		return nil, errPersonMultiSendUnavailable
+	}
+	switch method {
+	case "person.multi_send_locate":
+		return c.Store.LocatePersonMultiSend(c.ctx, p.PersonID, p.ProfileID, p.SourceItemID,
+			store.TimelineQuery{Networks: p.Networks, AccountIDs: p.AccountIDs})
+	case "person.multi_send_confirm":
+		return c.confirmPersonMultiSend(p)
+	case "person.multi_send_retry":
+		return c.retryPersonMultiSend(p)
+	}
+	scope, err := c.Store.PersonMultiSendScope(c.ctx, p.PersonID, p.ProfileID)
+	if err != nil {
+		return nil, err
+	}
+	convs, _, err := c.Store.PersonConversations(c.ctx, p.PersonID)
+	if err != nil {
+		return nil, err
+	}
+	out := &personMultiSendPreview{Routes: []store.PersonMultiSendRoute{}}
+	lanes := map[int64]*store.BroadcastRecipient{}
+	routes := map[int64]store.PersonMultiSendRoute{}
+	for _, cv := range convs {
+		if !scope[cv.ID] {
+			continue
+		}
+		lane, route, err := c.personMultiSendLane(c.ctx, p.PersonID, cv)
+		if err != nil {
+			return nil, err
+		}
+		if lane != nil {
+			lanes[cv.ID], routes[cv.ID] = lane, route
+			if method == "person.multi_send_routes" {
+				out.Routes = append(out.Routes, route)
+			}
+		}
+	}
+	if method == "person.multi_send_routes" {
+		return out, nil
+	}
+	out.Text = strings.TrimSpace(p.Text)
+	if out.Text == "" || len(p.ConversationIDs) < 2 {
+		return nil, errors.New("enter a message and choose at least two different networks")
+	}
+	review := personMultiSendReview{
+		owner: store.PersonMultiSendOwner{PersonID: p.PersonID, ProfileID: p.ProfileID},
+		text:  out.Text, expires: time.Now().Add(blastReviewLifetime),
+	}
+	seen := map[string]bool{}
+	for _, selected := range p.ConversationIDs {
+		lane := lanes[selected]
+		if lane == nil || seen[lane.Network] {
+			return nil, errors.New("choose one exact eligible chat per network")
+		}
+		if strings.HasPrefix(out.Text, "!"+lane.Network) {
+			return nil, errors.New("a multi-send cannot send a bridge command")
+		}
+		seen[lane.Network] = true
+		lane.Text = out.Text
+		review.lanes = append(review.lanes, lane)
+		out.Routes = append(out.Routes, routes[selected])
+	}
+	cache := &c.personMultiSendReviews
+	cache.Lock()
+	defer cache.Unlock()
+	if cache.reviews == nil {
+		cache.reviews = map[string]personMultiSendReview{}
+	}
+	for key, cached := range cache.reviews {
+		if time.Now().After(cached.expires) {
+			delete(cache.reviews, key)
+		}
+	}
+	if len(cache.reviews) >= 64 {
+		return nil, errors.New("too many unconfirmed multi-send reviews; try again later")
+	}
+	out.ReviewID = uuid.NewString()
+	cache.reviews[out.ReviewID] = review
+	return out, nil
+}
+
+func (c *Core) personMultiSendLane(ctx context.Context, personID int64, conv *store.Conversation) (*store.BroadcastRecipient, store.PersonMultiSendRoute, error) {
+	empty := store.PersonMultiSendRoute{}
+	if conv.Kind != "dm" || isEmailNetwork(conv.Network) {
+		return nil, empty, nil
+	}
+	preview := &broadcastPreviewRecipient{PersonID: &personID, ThreadID: store.PersonThreadID(personID), ConversationID: conv.ID}
+	lane, err := c.blastLane(ctx, preview, "")
+	if err != nil || lane == nil {
+		return nil, empty, err
+	}
+	// The canonical conversation join proves which person owns the DM. Also pin the exact
+	// peer identity, so an updated membership or ambiguous merge cannot redirect the send.
+	_, portal, _ := localmx.ParseRoomID(id.RoomID(conv.NativeID))
+	rows, err := c.Store.DB.QueryContext(ctx, `
+		SELECT i.id, (SELECT COUNT(*) FROM most_person_identity pi WHERE pi.identity_id = i.id),
+			EXISTS (SELECT 1 FROM most_person_identity pi WHERE pi.identity_id = i.id AND pi.person_id = ?),
+			i.network, i.native_id
+		FROM most_conversation_identity ci JOIN most_identity i ON i.id = ci.identity_id
+		WHERE ci.conversation_id = ?`, personID, conv.ID)
+	if err != nil {
+		return nil, empty, err
+	}
+	defer rows.Close()
+	var peer int64
+	for rows.Next() {
+		var identityID int64
+		var links int
+		var linked bool
+		var network, native string
+		if err := rows.Scan(&identityID, &links, &linked, &network, &native); err != nil {
+			return nil, empty, err
+		}
+		if network == conv.Network && native == string(portal.Receiver) {
+			continue
+		}
+		if peer != 0 || network != conv.Network || links != 1 || !linked {
+			return nil, empty, nil
+		}
+		peer = identityID
+	}
+	if err := rows.Err(); err != nil || peer == 0 {
+		return nil, empty, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, empty, err
+	}
+	account, err := c.Store.GetAccount(ctx, conv.AccountID)
+	if err != nil || account == nil {
+		return nil, empty, err
+	}
+	lane.ThreadKey = strconv.FormatInt(peer, 10)
+	lane.PersonMultiSend = true
+	label := conv.Title
+	if label == "" {
+		err := c.Store.DB.QueryRowContext(ctx, `SELECT display_name FROM most_identity WHERE id = ?`, peer).Scan(&label)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, empty, err
+		}
+	}
+	if label == "" {
+		label = conv.Network
+	}
+	lane.Name = label
+	route := store.PersonMultiSendRoute{ConversationID: conv.ID, Network: conv.Network, AccountID: conv.AccountID, Label: label, AccountLabel: personMultiSendAccountLabel(account)}
+	return lane, route, nil
+}
+
+func personMultiSendAccountLabel(account *store.Account) string {
+	if account.RemoteName != "" {
+		return account.RemoteName
+	}
+	return account.LoginID
+}
+
+func (c *Core) confirmPersonMultiSend(p personMultiSendParams) (*store.PersonMultiSend, error) {
+	cache := &c.personMultiSendReviews
+	cache.Lock()
+	defer cache.Unlock()
+	owner, err := c.Store.PersonMultiSendByReview(c.ctx, p.ReviewID)
+	if err != nil {
+		return nil, err
+	}
+	if owner != nil {
+		return c.personMultiSendResult(p, owner)
+	}
+	review, ok := cache.reviews[p.ReviewID]
+	if !ok || review.owner.PersonID != p.PersonID || review.owner.ProfileID != p.ProfileID || time.Now().After(review.expires) {
+		return nil, errPersonMultiSendUnavailable
+	}
+	for _, lane := range review.lanes {
+		if err := c.validatePersonMultiSendLane(c.ctx, &review.owner, lane); err != nil {
+			return nil, err
+		}
+	}
+	review.owner.ID, err = c.Store.CreatePersonMultiSend(c.ctx, review.owner, p.ReviewID, review.text, review.lanes)
+	if err != nil {
+		if existing, lookupErr := c.Store.PersonMultiSendByReview(c.ctx, p.ReviewID); lookupErr == nil && existing != nil {
+			return c.personMultiSendResult(p, existing)
+		}
+		return nil, err
+	}
+	delete(cache.reviews, p.ReviewID)
+	c.wakeBroadcasts()
+	c.publish(map[string]any{"type": "broadcasts.changed"})
+	return c.personMultiSendResult(p, &review.owner)
+}
+
+func (c *Core) retryPersonMultiSend(p personMultiSendParams) (*store.PersonMultiSend, error) {
+	owner, err := c.Store.PersonMultiSendByID(c.ctx, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	current, err := c.personMultiSendResult(p, owner)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(current.Routes, func(r store.PersonMultiSendRoute) bool { return r.ID == p.RecipientID }) {
+		return nil, errPersonMultiSendUnavailable
+	}
+	b, err := c.Store.GetBroadcast(c.ctx, owner.ID)
+	if err != nil {
+		return nil, err
+	}
+	if b == nil {
+		return nil, errPersonMultiSendUnavailable
+	}
+	for _, lane := range b.Recipients {
+		if lane.ID != p.RecipientID {
+			continue
+		}
+		if err := c.validatePersonMultiSendLane(c.ctx, owner, lane); err != nil {
+			return nil, err
+		}
+		if err := c.Store.RetryPersonMultiSendRecipient(c.ctx, owner.ID, lane.ID); err != nil {
+			return nil, err
+		}
+		c.wakeBroadcasts()
+		c.publish(map[string]any{"type": "broadcasts.changed"})
+		return c.personMultiSendResult(p, owner)
+	}
+	return nil, errPersonMultiSendUnavailable
+}
+
+func (c *Core) personMultiSendResult(p personMultiSendParams, owner *store.PersonMultiSendOwner) (*store.PersonMultiSend, error) {
+	if owner == nil || owner.PersonID != p.PersonID || owner.ProfileID != p.ProfileID {
+		return nil, errPersonMultiSendUnavailable
+	}
+	out, err := c.Store.GetPersonMultiSend(c.ctx, *owner, store.TimelineQuery{})
+	if err == nil && out == nil {
+		err = errPersonMultiSendUnavailable
+	}
+	return out, err
+}
+
+func (c *Core) validateQueuedPersonMultiSend(ctx context.Context, lane *store.BroadcastRecipient) error {
+	owner, err := c.Store.PersonMultiSendByID(ctx, lane.BroadcastID)
+	if err != nil {
+		return err
+	}
+	if owner == nil {
+		return errPersonMultiSendUnavailable
+	}
+	intact, err := c.Store.PersonMultiSendIntact(ctx, owner.ID)
+	if err != nil {
+		return err
+	}
+	if !intact {
+		return errPersonMultiSendUnavailable
+	}
+	displayable, err := c.Store.PersonMultiSendLaneDisplayable(ctx, lane.ID)
+	if err != nil {
+		return err
+	}
+	if !displayable {
+		return errPersonMultiSendUnavailable
+	}
+	return c.validatePersonMultiSendLane(ctx, owner, lane)
+}
+
+func (c *Core) validatePersonMultiSendLane(ctx context.Context, owner *store.PersonMultiSendOwner, lane *store.BroadcastRecipient) error {
+	scope, err := c.Store.PersonMultiSendScope(ctx, owner.PersonID, owner.ProfileID)
+	if err != nil {
+		return err
+	}
+	if !scope[lane.ConversationID] {
+		return errPersonMultiSendUnavailable
+	}
+	conv, err := c.Store.GetConversation(ctx, lane.ConversationID)
+	if err != nil {
+		return err
+	}
+	if conv == nil || conv.AccountID != lane.FrozenAccountID || conv.NativeID != lane.FrozenConversationNativeID || conv.Network != lane.Network {
+		return errPersonMultiSendUnavailable
+	}
+	fresh, _, err := c.personMultiSendLane(ctx, owner.PersonID, conv)
+	if err != nil {
+		return err
+	}
+	if fresh == nil || fresh.ThreadKey != lane.ThreadKey {
+		return errPersonMultiSendUnavailable
+	}
+	return nil
+}

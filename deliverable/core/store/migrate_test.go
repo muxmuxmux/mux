@@ -85,3 +85,35 @@ func TestUpgradeFromV1(t *testing.T) {
 		t.Fatalf("second upgrade: %v", err)
 	}
 }
+
+func TestUpgradeFromV39PreservesCalendarNoticeOwnership(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "most.db")+"?_foreign_keys=on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE most_version (version INTEGER NOT NULL); INSERT INTO most_version VALUES (39)`); err != nil {
+		t.Fatal(err)
+	}
+	fill := strings.NewReplacer("{{FTS}}", ftsFour, "{{IDFTS}}", idFTSFour)
+	for i, migration := range upgrades[:39] {
+		if _, err := db.Exec(fill.Replace(migration)); err != nil {
+			t.Fatalf("fixture upgrade v%d: %v", i+1, err)
+		}
+	}
+	s := New(db)
+	proof := CalendarNotice{EventKey: "fixture", ProfileID: EverythingProfile, Proof: "{}", RecordedTS: 42}
+	if err := s.RecordCalendarNoticeSave(ctx, proof); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Upgrade(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.CalendarNoticeByKey(ctx, proof.EventKey); err != nil || got == nil || *got != proof {
+		t.Fatalf("v40 changed v39 proof: %+v, %v", got, err)
+	}
+	if _, err := s.PersonMultiSendByID(ctx, 1); err != nil {
+		t.Fatalf("v40 did not create multi-send ownership: %v", err)
+	}
+}

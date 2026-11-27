@@ -233,7 +233,8 @@ type Core struct {
 	broadcastWake chan struct{}
 	blastReviews  blastReviews
 
-	calendarNoticeReviews calendarNoticeReviews
+	calendarNoticeReviews  calendarNoticeReviews
+	personMultiSendReviews personMultiSendReviews
 }
 
 // New opens the store and starts every configured network in the background.

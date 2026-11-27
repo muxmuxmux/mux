@@ -8,6 +8,16 @@ are P2. Their tables are listed in [data-model.md](data-model.md).
 A broadcast composes one message once and sends it to a list of persons or groups. These rules are
 mandatory; no feature overrides them.
 
+### One person on multiple networks
+
+The person's composer reviews one plain-text message for at least two distinct networks, one
+eligible existing direct chat per network. The review freezes the person, profile, exact routes,
+and text. Confirmation creates one durable dispatch and repeating it returns that dispatch.
+An unavailable reviewed route never substitutes another chat. Provider acknowledgement is
+required for Sent; a network receipt is required for Delivered or Seen. A definite failure can
+be explicitly retried on its original route. An uncertain attempt can reconcile from a later
+acknowledgement and is never retried automatically.
+
 ### Saved Blast groups
 
 - **New broadcast** uses the [unified picker](views.md#new-conversation) for people and existing
