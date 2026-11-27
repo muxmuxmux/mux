@@ -584,14 +584,8 @@ fun PersonScreen(
                             attachmentError?.let { Text(it, color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp)) }
                         } else {
-                            // A long-press is an explicit send of the suggested reply.
-                            TargetReplyChips(api, target, entries.mapNotNull { it.item }, draft, timeline.replyingTo != null, timeline.editing != null,
-                                onPick = { draft = it }, onSend = { conv, text ->
-                                    scope.launch {
-                                        try { timeline.send(conv, text); error = null; refresh.trySend(Unit); toNewest() }
-                                        catch (e: Exception) { e.rethrowCancellation(); error = e.message }
-                                    }
-                                })
+                            PersonReplyChips(api, personId, profileId, entries.mapNotNull { it.item }, draft,
+                                timeline.replyingTo != null, timeline.editing != null, onPick = { draft = it })
                             timeline.ContextBar(onCancelEdit = { draft = "" }, receiptChats = p.channels.map { it.id to it.unreadCount })
                         }
                     },

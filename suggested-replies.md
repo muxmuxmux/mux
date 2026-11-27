@@ -49,6 +49,19 @@ action as typed text.
 
 ## Learned suggestions
 
+### Merged person chats
+
+A person's suggestions use the newest eligible chat message across their direct conversations in
+the active profile. Changing the composer's send network keeps the same suggestions. A chip fills
+the draft; the composer uses the route the user selects when sending.
+
+The device considers at most 120 recent scoped chat messages. Once 30 eligible settled outgoing
+texts are available, repeated phrases in the newest 30 add weight to their groups in the reply
+bank. Personal and global candidates use the same language rules, confidence threshold and
+curation, with one suggestion per phrase group. Pending, failed, redacted, and non-text messages
+do not train this contact weighting. The contact sample is kept only for the request. The open
+composer keeps its suggestion list until the newest message, profile, or reply bank changes.
+
 ### The reply bank
 
 The reply bank holds the short replies the user has sent, grouped by similarity.
@@ -373,7 +386,7 @@ The page says at the top: "Everything here is learned and kept on this device. I
   `variants` (`text`, `uses`).
 - `replies.suggest` answers the suggestions (`text`, `group_id`, `intent`, `confidence`, `why`) and
   the detected `lang` for a conversation's latest incoming message (`conversation_id`), only those
-  that show; or, for a typed `text` (Try a message), every candidate considered, with `hidden` on
+  that show; for a merged person chat (`person_id` and `profile_id`); or, for a typed `text` (Try a message), every candidate considered, with `hidden` on
   those under the threshold. It answers none while learned suggestions are off.
 - `replies.examples` (`limit`, default 10) answers the live examples: each with
   `conversation_id`, `network`, `title`, the last incoming `text`, and every candidate considered,
