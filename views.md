@@ -827,7 +827,10 @@ Selecting and clearing a row keeps the search controls and results in place.
   room above the new group routes. **Open** checks the saved roster again and opens that room.
   A room needs an unambiguous provider roster in the current profile to be suggested. The
   picker keeps separate rooms separate even when their chats are linked. With no existing
-  match and one verified creation route, **Create group** goes directly from the picker.
+  match and one unambiguous creation route, **Create group** goes directly from the picker.
+  If a selected person has more than one eligible WhatsApp account, **Select network** shows
+  the recipient accounts separately from the sending account and requires a recipient choice.
+  A verified phone and linked ID for the same WhatsApp account appear as one option.
   **Group name** uses the short suggested name when blank. The suggestion includes the user’s
   own verified display name when available in the active profile.
   The field keeps its place across route changes and becomes unavailable when the network sets the name.
