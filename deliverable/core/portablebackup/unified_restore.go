@@ -65,6 +65,22 @@ func includes(list []string, value string) bool {
 	return false
 }
 
+func selectionNetworks(selection UnifiedSelection) (string, []any) {
+	if selection.Networks == nil {
+		return "1", nil
+	}
+	alternatives := []string{"network='local'"}
+	var args []any
+	for _, network := range selection.Networks {
+		if network == "local" {
+			continue
+		}
+		alternatives = append(alternatives, "network=?")
+		args = append(args, network)
+	}
+	return "(" + strings.Join(alternatives, " OR ") + ")", args
+}
+
 func selectUnified(ctx context.Context, source, dest string, selection UnifiedSelection, original manifest) (manifest, error) {
 	if err := validateSelection(*original.Unified, selection); err != nil {
 		return manifest{}, err
@@ -85,22 +101,20 @@ func selectUnified(ctx context.Context, source, dest string, selection UnifiedSe
 		return manifest{}, err
 	}
 	defer tx.Rollback()
+	networkFilter, args := selectionNetworks(selection)
 	for _, t := range unifiedSchemaTables(original.Schema) {
 		if !includes(selection.Categories, t.category) {
 			continue
 		}
-		query := "INSERT INTO " + t.name + " SELECT " + t.columnNames() + " FROM archive." + t.name
-		var args []any
-		if selection.Networks != nil {
-			query += " WHERE network='local'"
-			for _, network := range selection.Networks {
-				if network == "local" {
-					continue
-				}
-				query += " OR network=?"
-				args = append(args, network)
-			}
+		query := "INSERT INTO " + t.name + " SELECT " + t.columnNames() + " FROM archive." + t.name + " WHERE " + networkFilter
+		if _, err = tx.ExecContext(ctx, query, args...); err != nil {
+			return manifest{}, err
 		}
+	}
+	if original.Schema >= 3 && includes(selection.Categories, "contacts") {
+		query := "WITH referenced(archive_id,identity_id) AS " + carriedIdentityReferences() +
+			" INSERT INTO " + carriedIdentityRefs + " SELECT r.* FROM archive." + carriedIdentityRefs +
+			" r WHERE " + networkFilter + " AND (r.archive_id,r.identity_id) IN (SELECT archive_id,identity_id FROM referenced)"
 		if _, err = tx.ExecContext(ctx, query, args...); err != nil {
 			return manifest{}, err
 		}

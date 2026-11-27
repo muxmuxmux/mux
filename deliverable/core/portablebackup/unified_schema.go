@@ -5,7 +5,7 @@ import "strings"
 const (
 	unifiedScope      = "unified-storage"
 	unifiedDB         = "storage.sqlite"
-	unifiedVersion    = 2
+	unifiedVersion    = 3
 	unifiedPlainMagic = "MOST-PORTABLE-PLAIN/1\n"
 	maxUnifiedBytes   = 1 << 30
 	maxUnifiedStream  = maxUnifiedBytes + (192 << 20)
@@ -44,6 +44,13 @@ func unifiedSchemaTables(version int) []unifiedTable {
 	}
 	return tables
 }
+
+const carriedIdentityRefs = "carried_identity_refs"
+
+const carriedIdentityRefsDDL = "CREATE TABLE " + carriedIdentityRefs + " (" +
+	"archive_id TEXT NOT NULL CHECK (length(archive_id) = 64 AND archive_id NOT GLOB '*[^0-9a-f]*'), " +
+	"identity_id INTEGER NOT NULL, network TEXT NOT NULL, native_id TEXT NOT NULL, " +
+	"PRIMARY KEY (archive_id, identity_id)) STRICT, WITHOUT ROWID"
 
 // Each SELECT names the complete portable projection. In particular no bridge
 // payload, provider URL, device path, or cursor column is copied wholesale.

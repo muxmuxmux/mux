@@ -40,7 +40,7 @@ var ErrUnifiedCodeRequired = errors.New("Backup recovery code required")
 func (m UnifiedManifest) valid() bool {
 	created, err := time.Parse(time.RFC3339, m.CreatedAt)
 	return err == nil && created.UTC().Format(time.RFC3339) == m.CreatedAt &&
-		(m.Version == 1 || m.Version == unifiedVersion) && validCoverage(m.Coverage, m.Version)
+		(m.Version >= 1 && m.Version <= unifiedVersion) && validCoverage(m.Coverage, m.Version)
 }
 
 func validCoverage(rows []UnifiedCoverage, version int) bool {
@@ -104,7 +104,8 @@ func createUnified(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	_, err := db.ExecContext(ctx, carriedIdentityRefsDDL)
+	return err
 }
 
 func attachUnified(ctx context.Context, db *sql.DB, name, path string, immutable bool) error {
@@ -385,13 +386,15 @@ func validateUnified(ctx context.Context, dir string, m manifest) error {
 	}
 	defer db.Close()
 	objects, err := schemaObjects(ctx, db)
-	tables := unifiedSchemaTables(m.Schema)
-	if err != nil || len(objects) != len(tables) {
-		return errInvalid
-	}
 	expected := map[string]string{}
-	for _, t := range tables {
+	for _, t := range unifiedSchemaTables(m.Schema) {
 		expected[t.name] = t.ddl()
+	}
+	if m.Schema >= 3 {
+		expected[carriedIdentityRefs] = carriedIdentityRefsDDL
+	}
+	if err != nil || len(objects) != len(expected) {
+		return errInvalid
 	}
 	for _, object := range objects {
 		if object.kind != "table" || expected[object.name] != object.definition {
@@ -400,6 +403,11 @@ func validateUnified(ctx context.Context, dir string, m manifest) error {
 	}
 	if err = checkSQLite(ctx, db); err != nil {
 		return err
+	}
+	if m.Schema >= 3 {
+		if err = validateIdentityRefs(ctx, db); err != nil {
+			return err
+		}
 	}
 	files := map[string]bool{unifiedDB: true}
 	for _, field := range unifiedSchemaBlobColumns(m.Schema) {
