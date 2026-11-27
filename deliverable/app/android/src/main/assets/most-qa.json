@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127T002500Z-calendar-drag-chat-status",
+  "buildId": "android-20261127T003917Z-person-multi-send",
   "items": [
     {
-      "id": "calendar-drag-move-preview",
-      "description": "Preview a Calendar move by dragging an event.",
-      "destination": "calendar",
-      "instructions": "In Day or Week, long-press an editable event and drag it to another time. Check the original and proposed times, then tap Cancel."
+      "id": "person-multi-send-review",
+      "description": "Review sending to two networks from one contact chat.",
+      "destination": "inbox",
+      "instructions": "In an already-read merged contact chat, use Select multiple to choose two existing chats. Enter fixture text, inspect the exact routes in Review, then go back and clear the draft."
     },
     {
-      "id": "chat-status-below-bubble",
-      "description": "Check message source and status below the chat bubble.",
+      "id": "chat-incoming-source-alignment",
+      "description": "Check the source icon under an incoming chat bubble.",
       "destination": "inbox",
-      "instructions": "In an already-read chat, inspect a sent message and the network icon where shown. Check that the status sits outside the bubble."
+      "instructions": "In an already-read merged chat, check that an incoming network icon sits under the bubble’s right edge."
     }
   ]
 }
