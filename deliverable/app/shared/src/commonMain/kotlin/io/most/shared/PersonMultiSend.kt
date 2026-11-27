@@ -7,6 +7,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -332,7 +334,7 @@ internal fun PersonMultiSendReviewDialog(
     )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun PersonMultiSendBubble(
     dispatch: PersonMultiSend, reveal: TimeReveal, onOpenSource: (Long, String) -> Unit,
@@ -364,9 +366,9 @@ internal fun PersonMultiSendBubble(
                 }
             }
             Column(Modifier.fillMaxWidth(0.92f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.End) {
-                Row(
+                FlowRow(
                     Modifier.padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
                 ) {
                     for (route in dispatch.routes) {
                         MessageSourceIcon(route.network, route.accountLabel.ifBlank { accountLabel(accounts, route.accountId) }) {
@@ -375,7 +377,7 @@ internal fun PersonMultiSendBubble(
                     }
                     Text(personMultiSendSummary(dispatch.routes), style = MaterialTheme.typography.labelSmall,
                         color = if (dispatch.routes.any { personMultiRouteLabel(it) == DeliveryLabel.Failed }) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false))
+                        else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically))
                     Text(if (expanded) "Hide details" else "Details", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.clickable(role = Role.Button) { expanded = !expanded }.padding(vertical = 4.dp))

@@ -113,7 +113,7 @@ fun PersonScreen(
     var subject by draftParts::subject
     // While the target is "Email · <address>", the new email is also a standalone Gmail draft
     // (email.md, Drafts): continued on return, sent with its ID so Gmail drops it.
-    val newEmailTo = (reply as? ReplyTarget.Email)?.option?.takeIf { emailReply == null }
+    val newEmailTo = (reply as? ReplyTarget.Email)?.option?.takeIf { emailReply == null && multiRoutes.isEmpty() }
     var standaloneId by remember { mutableStateOf("") }
     var standaloneReady by remember { mutableStateOf(false) }
     LaunchedEffect(newEmailTo?.address) {
@@ -530,7 +530,8 @@ fun PersonScreen(
             } else if (p != null && target != null) {
                 val targetConv = (target as? ReplyTarget.Existing)?.channel?.id
                 ReplyComposer(p, target, sending, onPick = { reply = it }, draft = draft, onDraft = { draft = it },
-                    extraEntries = if (multiAvailable && !sending && emailReply == null && timeline.replyingTo == null &&
+                    extraEntries = if (target is ReplyTarget.Existing && target.network !in EmailNetworks &&
+                        multiAvailable && !sending && emailReply == null && timeline.replyingTo == null &&
                         timeline.editing == null && pendingSends.editing == null
                     ) listOf(ComposerEntry("Select multiple", Glyphs.Group) { chooseMultiRoutes = true }) else emptyList(),
                     contextBar = {
@@ -589,10 +590,12 @@ fun PersonScreen(
                     scope.launch {
                         try {
                             api.confirmPersonMultiSend(personId, profileId, review.reviewId)
-                            if (draft.trim() == review.text) draft = ""
-                            multiReview = null
-                            multiRoutes = emptyList()
-                            error = null
+                            if (profileNow == profileId) {
+                                if (draft.trim() == review.text) draft = ""
+                                multiReview = null
+                                multiRoutes = emptyList()
+                                error = null
+                            }
                             refresh.trySend(Unit)
                             toNewest()
                         } catch (e: Exception) {
