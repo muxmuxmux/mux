@@ -51,11 +51,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -70,6 +73,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -156,50 +160,68 @@ internal fun CalendarMonth(
     dates: LongRange, selected: Long, today: Long, events: List<CalendarOccurrence>,
     calendars: Map<String, WorkspaceCalendar>, zone: String,
     onChooseDay: (Long) -> Unit, onOpenEvent: (CalendarOccurrence) -> Unit,
-    bottomSpacing: Dp = CalendarBrowseBottomSpacing,
+    bottomSpacing: Dp = CalendarBrowseBottomSpacing, move: CalendarMoveState? = null,
 ) {
     val currentMonth = calendarDateParts(selected).month
+    val surface = remember(dates) { CalendarMoveSurface() }
+    val density = LocalDensity.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val rowHeight = 90.dp
+    val rowPixels = with(density) { rowHeight.roundToPx().toFloat() }
+    val bottomInset = with(density) { bottomSpacing.toPx() }
+    val target: (Offset) -> CalendarMoveTarget? = {
+        calendarMoveTarget(it, surface.content?.size?.width?.toFloat() ?: 0f, dates,
+            rowPixels, dates.count() / 7, 7, rtl = rtl)
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
         CalendarWeekLabels()
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-            for (weekStart in dates step 7) {
-                val week = weekStart until weekStart + 7
-                val bars = remember(events, week, zone) { calendarBars(events, week, zone) }
-                BoxWithConstraints(Modifier.fillMaxWidth().height(90.dp)) {
-                    val cell = maxWidth / 7
-                    Row(Modifier.fillMaxSize()) {
-                        for (day in week) {
-                            val part = calendarDateParts(day)
-                            val overflow = bars.count { bar -> bar.lane >= 3 && (day - weekStart).toInt() in bar.first until bar.first + bar.length }
-                            Column(
-                                Modifier.weight(1f).height(90.dp)
-                                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                                    .clickable { onChooseDay(day) }
-                                    .semantics { contentDescription = calendarDayHeading(day) },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Box(Modifier.padding(top = 2.dp)) {
-                                    if (part.month != currentMonth && day != today) Text(part.day.toString(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f),
-                                        modifier = Modifier.padding(top = 4.dp))
-                                    else CalendarDayLabel(day, today)
+        Box(Modifier.fillMaxWidth().weight(1f).onGloballyPositioned { surface.viewport = it }) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                Column(Modifier.fillMaxWidth().onGloballyPositioned { surface.content = it }) {
+                    for (weekStart in dates step 7) {
+                        val week = weekStart until weekStart + 7
+                        val bars = remember(events, week, zone) { calendarBars(events, week, zone) }
+                        BoxWithConstraints(Modifier.fillMaxWidth().height(rowHeight)) {
+                            val cell = maxWidth / 7
+                            Row(Modifier.fillMaxSize()) {
+                                for (day in week) {
+                                    val part = calendarDateParts(day)
+                                    val overflow = bars.count { bar -> bar.lane >= 3 && (day - weekStart).toInt() in bar.first until bar.first + bar.length }
+                                    Column(
+                                        Modifier.weight(1f).height(rowHeight)
+                                            .then(if (surface.preview?.day == day) Modifier.background(
+                                                MaterialTheme.colorScheme.primary.copy(alpha = .22f)
+                                            ) else Modifier)
+                                            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                                            .clickable { onChooseDay(day) }
+                                            .semantics { contentDescription = calendarDayHeading(day) },
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Box(Modifier.padding(top = 2.dp)) {
+                                            if (part.month != currentMonth && day != today) Text(part.day.toString(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f),
+                                                modifier = Modifier.padding(top = 4.dp))
+                                            else CalendarDayLabel(day, today)
+                                        }
+                                        Spacer(Modifier.weight(1f))
+                                        if (overflow > 0) Text("+$overflow", style = MaterialTheme.typography.labelSmall,
+                                            modifier = Modifier.padding(bottom = 1.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
-                                Spacer(Modifier.weight(1f))
-                                if (overflow > 0) Text("+$overflow", style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.padding(bottom = 1.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            for (bar in bars.filter { it.lane < 3 }) {
+                                CalendarStrip(bar.event, calendars[bar.event.calendarId],
+                                    Modifier.offset(x = cell * bar.first, y = 28.dp + 16.dp * bar.lane)
+                                        .width(cell * bar.length).padding(horizontal = 2.dp).height(15.dp)
+                                        .calendarMoveDrag(bar.event, calendars[bar.event.calendarId], move, surface, zone, bottomInset, target),
+                                    onClick = { onOpenEvent(bar.event) })
                             }
                         }
                     }
-                    for (bar in bars.filter { it.lane < 3 }) {
-                        CalendarStrip(bar.event, calendars[bar.event.calendarId],
-                            Modifier.offset(x = cell * bar.first, y = 28.dp + 16.dp * bar.lane)
-                                .width(cell * bar.length).padding(horizontal = 2.dp).height(15.dp),
-                            onClick = { onOpenEvent(bar.event) })
-                    }
                 }
+                Spacer(Modifier.height(bottomSpacing))
             }
-            Spacer(Modifier.height(bottomSpacing))
         }
     }
 }
@@ -323,12 +345,16 @@ private fun CalendarStrip(
 internal fun CalendarTimeGrid(
     days: LongRange, today: Long, now: Long, zone: String, events: List<CalendarOccurrence>,
     calendars: Map<String, WorkspaceCalendar>, onOpen: (CalendarOccurrence) -> Unit,
-    bottomSpacing: Dp = CalendarBrowseBottomSpacing,
+    bottomSpacing: Dp = CalendarBrowseBottomSpacing, move: CalendarMoveState? = null,
 ) {
     val baseHourHeight = 52.dp
     var scale by remember { mutableFloatStateOf(1f) }
     val hourHeight = baseHourHeight * scale
     val density = LocalDensity.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val allDayMoves = remember(days) { CalendarMoveSurface() }
+    val timedMoves = remember(days) { CalendarMoveSurface() }
+    val bottomInset = with(density) { bottomSpacing.toPx() }
     val timedLabelStyle = MaterialTheme.typography.labelSmall
     val measureText = rememberTextMeasurer()
     val titleLinePixels = measureText.measure(
@@ -409,12 +435,27 @@ internal fun CalendarTimeGrid(
                 Text("All day", modifier = Modifier.padding(top = 4.dp).width(labelWidth),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                BoxWithConstraints(Modifier.weight(1f).height(19.dp * lanes)) {
+                BoxWithConstraints(Modifier.weight(1f).height(19.dp * lanes).onGloballyPositioned {
+                    allDayMoves.viewport = it
+                    allDayMoves.content = it
+                }) {
                     val width = maxWidth / dayCount
+                    val target: (Offset) -> CalendarMoveTarget? = {
+                        val size = allDayMoves.content?.size
+                        calendarMoveTarget(it, size?.width?.toFloat() ?: 0f, days,
+                            size?.height?.toFloat() ?: 0f, 1, dayCount, rtl = rtl)
+                    }
+                    allDayMoves.preview?.let {
+                        Box(Modifier.offset(x = width * (it.day - days.first).toInt())
+                            .width(width).height(19.dp * lanes)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = .22f)))
+                    }
                     for (bar in bars) {
                         CalendarStrip(bar.event, calendars[bar.event.calendarId],
                             Modifier.offset(x = width * bar.first, y = 19.dp * bar.lane).width(width * bar.length)
-                                .padding(horizontal = 2.dp).height(17.dp), onClick = { onOpen(bar.event) })
+                                .padding(horizontal = 2.dp).height(17.dp)
+                                .calendarMoveDrag(bar.event, calendars[bar.event.calendarId], move, allDayMoves, zone, target = target),
+                            onClick = { onOpen(bar.event) })
                     }
                 }
             }
@@ -423,6 +464,7 @@ internal fun CalendarTimeGrid(
         Column(
             Modifier.fillMaxWidth().weight(1f)
                 .onSizeChanged { viewportHeight = it.height }
+                .onGloballyPositioned { timedMoves.viewport = it }
                 .semantics {
                     val centre = viewportHeight / 2f
                     customActions = buildList {
@@ -458,8 +500,13 @@ internal fun CalendarTimeGrid(
                             modifier = Modifier.align(Alignment.TopCenter).offset(y = hourHeight * hour))
                     }
                 }
-                BoxWithConstraints(Modifier.weight(1f).height(gridHeight)) {
+                BoxWithConstraints(Modifier.weight(1f).height(gridHeight).onGloballyPositioned { timedMoves.content = it }) {
                     val width = maxWidth / dayCount
+                    val hourPixels = with(density) { hourHeight.toPx() }
+                    val target: (Offset) -> CalendarMoveTarget? = {
+                        calendarMoveTarget(it, timedMoves.content?.size?.width?.toFloat() ?: 0f,
+                            days, hourPixels * 24, 1, dayCount, hourPixels, rtl)
+                    }
                     repeat(24) { hour ->
                         HorizontalDivider(Modifier.offset(y = hourHeight * hour), color = verticalLine, thickness = 1.dp)
                     }
@@ -475,11 +522,19 @@ internal fun CalendarTimeGrid(
                                     modifier = Modifier.offset(x = width * index + blockWidth * block.column,
                                         y = hourHeight * (block.start / 60f))
                                         .width(blockWidth).height(blockHeight)
-                                        .padding(horizontal = 1.dp),
+                                        .padding(horizontal = 1.dp)
+                                        .calendarMoveDrag(block.event, calendars[block.event.calendarId],
+                                            move, timedMoves, zone, bottomInset, target, timedGrab = true),
                                     onClick = { onOpen(block.event) },
                                 )
                             }
                         }
+                    }
+                    timedMoves.preview?.let {
+                        Box(Modifier.offset(x = width * (it.day - days.first).toInt(),
+                            y = hourHeight * ((it.minute ?: 0) / 60f))
+                            .width(width).height(hourHeight / 4)
+                            .border(2.dp, MaterialTheme.colorScheme.primary))
                     }
                     if (todayColumn != null) {
                         val y = hourHeight * ((nowParts.hour * 60 + nowParts.minute) / 60f)
