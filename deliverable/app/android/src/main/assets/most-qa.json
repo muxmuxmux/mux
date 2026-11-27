@@ -1,12 +1,30 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127T011555Z-portable-history",
+  "buildId": "android-20261127T022803Z-new-chat-smtp",
   "items": [
     {
-      "id": "portable-history-separate-viewer-entry",
-      "description": "Check the separate Portable history screen.",
-      "destination": "settings",
-      "instructions": "In Storage, open Portable history. Review what an encrypted archive includes and close the screen before selecting a file."
+      "id": "new-chat-picker-selection-direct",
+      "description": "Check New Chat selection and opening an existing conversation.",
+      "destination": "new-conversation",
+      "instructions": "Select one person you already chat with, check the selected row and Conversation mode, then open their existing chat and go back."
+    },
+    {
+      "id": "new-chat-google-chat-group-availability",
+      "description": "Check Google Chat group availability.",
+      "destination": "new-conversation",
+      "instructions": "Select two eligible Google Chat contacts and check the suggested Group route. Back out before creating the group."
+    },
+    {
+      "id": "new-chat-phone-blast-preview",
+      "description": "Check a phone-backed Blast preview.",
+      "destination": "new-conversation",
+      "instructions": "Choose Blast for a contact with a phone route, open the send review, then go back without sending."
+    },
+    {
+      "id": "generic-mail-optional-smtp-settings",
+      "description": "Check optional SMTP settings for IMAP or POP3.",
+      "destination": "accounts",
+      "instructions": "Open Outgoing mail for an IMAP or POP3 account. Review server, port and TLS fields, then close without entering credentials."
     }
   ]
 }
