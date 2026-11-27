@@ -47,3 +47,10 @@ Current candidates require different evidence:
 A synthetic test should cover unchanged, mismatched and ambiguous principals, account removal,
 duplicate immutable message keys, old-to-current archive migration, unavailable attachments,
 and confirmation interrupted before any relink. No fixture needs real accounts or credentials.
+
+## First encrypted history document
+
+The first history document is an offline export of projected summaries, retained-message
+content and verified local message attachments. It has its own manifest scope and index
+version, independent of the Photos database schema. Opening a history document validates and
+stages it privately for an offline viewer. It cannot replace or open the active store.
