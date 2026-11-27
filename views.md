@@ -2508,7 +2508,9 @@ for confirmation and may leave SQLite file lengths unchanged.
 **Export data** writes a portable archive to a location chosen in Android's document picker.
 The format includes a versioned manifest with row counts by category and network and tables
 with stable archive references. **Scheduled backup** writes the same format daily when Android
-can run the job. Both offer encrypted or unencrypted archives and default to encrypted. When
+can run the job. Turning on a new schedule also queues a first backup as soon as Android
+allows. The first backup and daily run share one write lease. Changing retention keeps the
+existing cadence. Both offer encrypted or unencrypted archives and default to encrypted. When
 unencrypted, anyone
 with access to the file can read its contents. An encrypted export displays its recovery code
 after verification. A scheduled code is saved separately by the user before enabling the job
@@ -2561,6 +2563,9 @@ gallery files remain with their providers.
 A folder must grant persistent read and write access and support creating and reopening documents.
 Drive works only when its Android document provider supplies these capabilities. Verification
 checks the provider's reopened bytes. It cannot establish when a provider finishes remote sync.
+If the provider explicitly reports that a folder listing is still loading, the job makes a
+bounded requery before writing. A loading timeout, permission denial, or unconfirmed listing
+stops the attempt. If a document was already created, review tracking before another write.
 Before opening a write descriptor, the app compares the returned document ID with its tracked
 files and the folder's complete prior listing. An unknown or reused target pauses the schedule.
 A record is considered missing only when both the folder listing and an exact document query

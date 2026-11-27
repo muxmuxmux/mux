@@ -23,3 +23,8 @@ internal suspend fun pruneVerifiedBackups(
     val removed = copies.dropLast(keep).filter { verify(it) && delete(it) }.toSet()
     return copies.filterNot { it in removed }
 }
+
+// Coalesce a periodic callback waiting behind the initial write or delivered shortly after it.
+internal fun acceptBackupTrigger(firstJob: Boolean, firstPending: Boolean, firstFinishedAt: Long, requestedAt: Long): Boolean =
+    if (firstJob) firstPending else firstPending || firstFinishedAt == 0L ||
+        requestedAt > firstFinishedAt + 60L * 60 * 1000
