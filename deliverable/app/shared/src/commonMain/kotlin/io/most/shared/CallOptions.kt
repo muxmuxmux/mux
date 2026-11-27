@@ -66,7 +66,7 @@ private fun chatCallLink(network: String, ii: IdentityInfo): String? {
 }
 
 /** The networks whose 1:1 channel view puts the phone's numbers first. */
-private val phoneNetworks = setOf("phone", "gmessages", "sms", PhoneNetwork)
+private val phoneNetworks = setOf("phone", "gmessages", "sms", PhoneNetwork, PhoneSmsNetwork)
 
 /**
  * Every way to call a person with these [identities] (views.md "Call"): each phone number once,

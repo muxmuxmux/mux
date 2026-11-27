@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"most/core/logos"
@@ -419,7 +420,10 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		return about, ok, err
 
 	case "person.get":
-		p, err := parse[mergeParams](params)
+		p, err := parse[struct {
+			mergeParams
+			ProfileID string `json:"profile_id"`
+		}](params)
 		if err != nil {
 			return nil, ok, err
 		}
@@ -441,7 +445,14 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		if err != nil {
 			return nil, ok, err
 		}
-		return &personView{PersonDetail: d, NewChats: c.newChatOptions(d), DefaultChannel: def, Photo: photo, LogoVerified: verified}, ok, nil
+		if p.ProfileID != "" && p.ProfileID != store.EverythingProfile {
+			convs, _, err := c.reads.ProfileScope(ctx, p.ProfileID)
+			if err != nil {
+				return nil, ok, err
+			}
+			d.Channels = slices.DeleteFunc(d.Channels, func(ch *people.Channel) bool { return !convs[ch.ID] })
+		}
+		return &personView{PersonDetail: d, NewChats: c.scopedNewChatOptions(ctx, d, p.ProfileID), DefaultChannel: def, Photo: photo, LogoVerified: verified}, ok, nil
 
 	case "person.set_photo":
 		p, err := parse[photoParams](params)
@@ -558,6 +569,22 @@ func (c *Core) handlePeople(method string, params json.RawMessage) (result any, 
 		}
 		opts, err := c.groupOptions(p)
 		return opts, ok, err
+
+	case "chat.direct_open":
+		p, err := parse[directChatRequest](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		target, err := c.openDirectChat(ctx, p)
+		return target, ok, err
+
+	case "chat.start_address":
+		p, err := parse[startAddressChatRequest](params)
+		if err != nil {
+			return nil, ok, err
+		}
+		conv, err := c.startPersonAddressChat(ctx, p)
+		return conv, ok, err
 
 	case "chat.start":
 		p, err := parse[struct {

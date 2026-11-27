@@ -109,7 +109,7 @@ func (c *Core) directPersonAddresses(ctx context.Context, person *people.PersonD
 func identityAddressInAccounts(identity *people.IdentityInfo, accounts map[string]bool) bool {
 	// Device contacts are local address-book entries. Other networks must be known to an
 	// account in this profile before providing addresses.
-	if identity.Network == "android" || identity.Network == "macos" {
+	if identity.Network == "androidcontacts" || identity.Network == "maccontacts" || identity.Network == "qrcontacts" {
 		return true
 	}
 	return slices.ContainsFunc(identity.Sources, func(source *store.IdentitySource) bool {
@@ -195,4 +195,87 @@ func (c *Core) openAddressRoute(ctx context.Context, route DirectAddressRoute) (
 		}
 	}
 	return nil, errors.New("the selected account can't start this chat")
+}
+
+// scopedNewChatOptions adds address-backed routes to identity-backed routes. Phone and mail
+// addresses continue to belong to the source identity even when another network delivers them.
+func (c *Core) scopedNewChatOptions(ctx context.Context, person *people.PersonDetail, profileID string) []*NewChatOption {
+	allowed, all, err := c.reads.ProfileAccounts(ctx, profileID)
+	if err != nil {
+		return nil
+	}
+	addresses, err := c.directPersonAddresses(ctx, person, profileID, allowed, all)
+	if err != nil {
+		return nil
+	}
+	routes, err := c.addressRoutesFor(profileID, allowed, all, addresses)
+	if err != nil {
+		return nil
+	}
+	byKind := map[string]int{}
+	for _, address := range addresses {
+		byKind[address.kind]++
+	}
+	out := []*NewChatOption{}
+	for _, option := range c.newChatOptions(person) {
+		if !all && (option.AccountID == "" || !allowed[option.AccountID]) {
+			continue
+		}
+		if option.Network == "gmessages" && slices.ContainsFunc(routes, func(r DirectAddressRoute) bool {
+			return r.Network == option.Network && r.AccountID == option.AccountID
+		}) {
+			continue
+		}
+		out = append(out, option)
+	}
+	for _, route := range routes {
+		if route.Action != directHandoff && !supportedDirectAddress(route.Network, route.Kind) {
+			continue // SMTP is offered in the email composer, which has a subject line.
+		}
+		if byKind[route.Kind] == 1 && slices.ContainsFunc(person.Channels, func(ch *people.Channel) bool {
+			return ch.AccountID == route.AccountID && ch.Kind == "dm" && !ch.Request
+		}) && route.Action != directHandoff {
+			continue
+		}
+		option := &NewChatOption{Network: route.Network, DisplayName: networkDisplayName(route.Network),
+			AccountID: route.AccountID, IdentityID: route.IdentityID, Handle: route.Address, Available: true,
+			Address: route.Address}
+		if route.Action == directHandoff {
+			option.OpenURL = "smsto:" + route.Address
+		} else if h, login, err := c.chatLogin(route.Network, route.AccountID); err == nil {
+			option.Media = c.dmMediaOf(h, login)
+		}
+		out = append(out, option)
+	}
+	return out
+}
+
+func (c *Core) scopedPersonEmailAddresses(ctx context.Context, person *people.PersonDetail, profileID string) ([]emailAddress, error) {
+	allowed, all, err := c.reads.ProfileAccounts(ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+	addresses, err := c.directPersonAddresses(ctx, person, profileID, allowed, all)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := c.emailComposeAccounts(profileID)
+	if err != nil {
+		return nil, err
+	}
+	out := []emailAddress{}
+	for _, address := range addresses {
+		if address.kind != directEmail || len(accounts) == 0 {
+			continue
+		}
+		a := emailAddress{Address: address.value, Accounts: accounts, DefaultAccountID: c.defaultEmailAccountFrom(address.value, accounts)}
+		for _, acc := range accounts {
+			if a.DefaultAccountID == acc.ID {
+				a.DefaultAccount = acc.Address
+				break
+			}
+		}
+		out = append(out, a)
+	}
+	return out, nil
 }
