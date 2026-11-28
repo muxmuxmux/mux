@@ -34,6 +34,8 @@ sealed interface Screen {
     @Serializable
     data object TelegramSetup : Screen
     @Serializable
+    data class TelegramAddSetup(val hasAccount: Boolean) : Screen
+    @Serializable
     data class Person(val personId: Long, val networks: List<String> = emptyList(), val accountIds: List<String> = emptyList(),
         val steamAccount: String = "", val steamIdentity: Long = 0, val preferredEmail: String = "") : Screen
     @Serializable
@@ -344,7 +346,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 Screen.Accounts -> AccountsScreen(api,
                     onBack = { pop() },
                     onLogin = { network, flow -> push(Screen.Login(network, flow.id, flow.name)) },
-                    onTelegramSetup = { push(Screen.TelegramSetup) },
+                    onTelegramSetup = { hasAccount -> push(Screen.TelegramAddSetup(hasAccount)) },
                     onAccount = { push(Screen.AccountSettings(it)) },
                     onGlobalSettings = { settingsNav.go(SettingsSection.AccountsGlobal.target) },
                     onMuxAccount = { push(Screen.MuxAccount) },
@@ -356,6 +358,8 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                 is Screen.Login -> LoginScreen(api, s.network, s.flowId, s.flowName, onDone = { pop() },
                     onSwitchFlow = { replace(Screen.Login(s.network, it.id, it.name)) })
                 Screen.TelegramSetup -> TelegramSetupScreen(api, onDone = { pop() })
+                is Screen.TelegramAddSetup -> TelegramSetupScreen(api, onDone = { pop() }, hasAccount = s.hasAccount,
+                    onSignIn = { flow -> replace(Screen.Login("telegram", flow.id, flow.name)) })
                 Screen.Logs -> LogsScreen(api, onBack = { pop() })
                 Screen.Labels -> LabelsScreen(api, onBack = { pop() })
                 Screen.Broadcasts -> BroadcastsScreen(api, onBack = { pop() }, onNew = { push(Screen.NewBroadcast) },
