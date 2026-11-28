@@ -1,7 +1,17 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-mux-provider-avatars",
+  "buildId": "android-20261128-mux-rail-and-merge-photos",
   "items": [
+    {
+      "id": "rail-scroll-reset-and-search-clear",
+      "description": "Switch rail accounts while scrolled down in Inbox or Search and check that the new list starts at the top. In Search, enter text and clear it with the X. Search should stay open and the X should disappear.",
+      "destination": "inbox"
+    },
+    {
+      "id": "automatic-photo-after-merge",
+      "description": "Open a merged contact with a usable photo from one linked source. Check that Automatic shows the photo, and a manually chosen photo takes priority.",
+      "destination": "inbox"
+    },
     {
       "id": "google-chat-linkedin-provider-avatars",
       "description": "Refresh a Google Chat contact whose picture is visible in Google Chat, or open a live LinkedIn search result whose picture LinkedIn returned. Check that the photo appears on the person card.",
