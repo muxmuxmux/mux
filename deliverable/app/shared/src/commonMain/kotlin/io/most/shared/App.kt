@@ -31,13 +31,15 @@ sealed interface Screen {
     data object TelegramSetup : Screen
     @Serializable
     data class Person(val personId: Long, val networks: List<String> = emptyList(), val accountIds: List<String> = emptyList(),
-        val steamAccount: String = "", val steamIdentity: Long = 0) : Screen
+        val steamAccount: String = "", val steamIdentity: Long = 0, val preferredEmail: String = "") : Screen
     @Serializable
     data class Profile(val personId: Long) : Screen
     @Serializable
     data class Activity(val personId: Long) : Screen
     @Serializable
     data object NewConversation : Screen
+    @Serializable
+    data class CalendarDate(val day: Long) : Screen
     @Serializable
     data class CalendarEventForm(
         val profileId: String?, val date: Long, val zone: String, val target: CalendarEventTarget? = null,
@@ -91,7 +93,7 @@ sealed interface Screen {
     /** The Map; with [photos] its Photos layer is on, filtered to [photoPerson] when set (google-photos.md). */
     data class GraphMap(val query: String? = null, val photos: Boolean = false, val photoPerson: Long = 0, val photoPersonName: String = "",
         /** Picking a place for this person's location (graph.md "Where people live"). */
-        val pickFor: Long = 0, val focusPerson: Long = 0) : Screen {
+        val pickFor: Long = 0, val focusPerson: Long = 0, val focusPlace: String = "") : Screen {
         @kotlinx.serialization.Transient
         internal var preview: PersonMapFocus? = null
         @kotlinx.serialization.Transient
@@ -212,6 +214,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
             val split = LocalPersistentHubRail.current
             fun openHubConversation(destination: Screen) = stack.openHubConversation(destination, split)
             when (val s = screen) {
+                is Screen.CalendarDate -> ProfileCalendarDate(api, profiles.scopeId, s.day, onBack = { pop() })
                 is Screen.CalendarEventForm -> CalendarEventPage(api, s, onBack = { pop() })
                 Screen.Hub -> HubScreen(api,
                     onOpenThread = { t, networks, accounts -> openHubConversation(threadScreen(t, networks, accounts)) },
@@ -270,7 +273,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onDone = { pop() })
                 is Screen.EditPerson -> EditPersonScreen(api, s.personId, onBack = { pop() },
                     onDone = { pop() })
-                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() }, preferredSteamAccount = s.steamAccount, preferredSteamIdentity = s.steamIdentity,
+                is Screen.Person -> PersonScreen(api, s.personId, onBack = { pop() }, preferredSteamAccount = s.steamAccount, preferredSteamIdentity = s.steamIdentity, preferredEmail = s.preferredEmail,
                     onOpenConversation = { id, title -> push(Screen.Channel(id, title)) },
                     onOpenProfile = { push(Screen.Profile(it)) })
                 is Screen.Profile -> ProfileScreen(api, s.personId, onBack = { pop() },
@@ -281,6 +284,14 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     onShare = { push(Screen.Connect(sharePersonId = it)) },
                     onOpenProfile = { push(Screen.Profile(it)) },
                     onOpenMap = { push(Screen.GraphMap(it)) },
+                    onOpenAddressMap = { focus, place ->
+                        push(Screen.GraphMap(focusPerson = focus.personId, focusPlace = place.id).also {
+                            it.preview = focus.onlyPlace(place.id)
+                            it.previewProfile = profiles.active
+                        })
+                    },
+                    onOpenEmail = { id, address -> push(Screen.Person(id, preferredEmail = address)) },
+                    onOpenDate = { push(Screen.CalendarDate(it)) },
                     onPickLocation = { push(Screen.GraphMap(pickFor = it)) },
                     onOpenPersonMap = { preview ->
                         push(Screen.GraphMap(focusPerson = preview.personId).also {
@@ -359,7 +370,7 @@ fun App(client: CoreClient, startScreen: Screen? = null, qaChecklist: QaChecklis
                     androidx.compose.runtime.SideEffect { s.preview = null }
                     WorldMapScreen(api, onBack = { pop() }, onOpenProfile = { push(Screen.Profile(it)) }, query = s.query,
                         photosOn = s.photos, photoPerson = s.photoPerson, photoPersonName = s.photoPersonName, pickFor = s.pickFor,
-                        focusPerson = s.focusPerson, preview = preview,
+                        focusPerson = s.focusPerson, focusPlace = s.focusPlace, preview = preview,
                         onOpenPhotos = { id, name -> push(Screen.GPhotosTimeline(id, name)) })
                 }
                 Screen.GraphSettings -> GraphSettingsScreen(api, onBack = { pop() },

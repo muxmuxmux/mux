@@ -151,23 +151,25 @@ fun SignatureSuggestions(api: Api, personId: Long, profileId: String) {
         api.client.events.collect { if (it.type() == "signatures.changed" || it.type() == "people.changed") reload++ }
     }
     if (list.isEmpty()) return
+    var explain by remember(personId, profileId) { mutableStateOf<SignatureSuggestion?>(null) }
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
         Text("From email signatures", style = MaterialTheme.typography.labelLarge)
-        for (s in list) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("${signatureLabel(s)}  ${s.value}", style = MaterialTheme.typography.bodyMedium)
-                    Text(signatureEvidence(s), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                for (a in signatureActions(s)) {
-                    TextButton(onClick = {
-                        scope.launch {
-                            try { api.decideSignature(s, a.decision); reload++ } catch (e: Exception) { e.rethrowCancellation() }
-                        }
-                    }) { Text(a.label) }
+        for ((label, values) in list.groupBy(::signatureLabel)) {
+            ProfileFieldGroup(label) {
+                for (s in values) ProfileFieldValue(s.value, listOf(ProfileSourceIcon.Inferred), onSources = { explain = s }) {
+                    Row {
+                        for (a in signatureActions(s)) TextButton(onClick = {
+                            scope.launch {
+                                try { api.decideSignature(s, a.decision); reload++ } catch (e: Exception) { e.rethrowCancellation() }
+                            }
+                        }) { Text(a.label) }
+                    }
                 }
             }
         }
+    }
+    explain?.let { s ->
+        ProfileEvidenceDialog(signatureLabel(s), s.value,
+            listOf(ProfileSourceExplanation(ProfileSourceIcon.Inferred, s.address, signatureEvidence(s)))) { explain = null }
     }
 }

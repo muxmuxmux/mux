@@ -3,6 +3,7 @@ package io.most.shared
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -31,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -118,6 +121,19 @@ private fun detailSourceLabel(source: DetailSource): String = listOf(
     }, source.label,
 ).filter { it.isNotBlank() }.distinct().joinToString(" · ")
 
+private fun DetailSource.explain(): ProfileSourceExplanation {
+    val icon = if (network == "most") ProfileSourceIcon.Local else ProfileSourceIcon.Network(network)
+    val method = when {
+        network == "most" && original.isNotBlank() -> "Corrected in mux"
+        network == "most" -> "Added in mux"
+        collection.contains(".archive.") -> "Read from the account export"
+        collection.endsWith(".profile") || collection == "profile" -> "Read from the network profile"
+        network == "androidcontacts" || network == "maccontacts" -> "Read from the linked contact card"
+        else -> "From the linked identity"
+    }
+    return ProfileSourceExplanation(icon, detailSourceLabel(this), method)
+}
+
 internal data class ContactDetailsView(
     val fields: List<ContactField>,
     val canEdit: Boolean,
@@ -128,31 +144,59 @@ internal data class ContactDetailsView(
     val onSource: (ContactField) -> Unit,
 )
 
+internal data class ProfileFieldActions(
+    val email: (String) -> Unit,
+    val calendar: (Long) -> Unit,
+    val city: ((String) -> Unit)?,
+    val map: PersonMapFocus?,
+    val address: (PersonMapFocus, PersonMapPlace) -> Unit,
+)
+
 @Composable
-internal fun ContactFieldRows(view: ContactDetailsView, section: ProfileSection, onMap: ((String) -> Unit)? = null) {
+internal fun ContactFieldRows(view: ContactDetailsView, section: ProfileSection, routes: ProfileFieldActions) {
     val rows = view.fields.filter { detailSection(it.kind) == section }
     if (rows.isEmpty()) return
     val maps = rememberMapsOpener()
+    val dial = rememberDialer()
+    val clipboard = LocalClipboardManager.current
+    val today = calendarDay(MinuteClock.now, localZoneId())
     var mapsNote by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        for ((index, row) in rows.withIndex()) {
+        for ((index, group) in rows.groupBy { it.kind to it.title }.values.withIndex()) {
             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).clickable(onClickLabel = "Show sources") { view.onSource(row) }) {
-                    Text(row.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(row.value, style = MaterialTheme.typography.bodyMedium)
-                    Text(row.sources.map(::detailSourceLabel).distinct().joinToString(" • "),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                when (row.kind) {
-                    "postal", "city" -> TextButton(onClick = {
-                        val target = factTarget(if (row.kind == "postal") "lives_at" else "lives_in", row.value, "")
-                        if (row.kind == "city" && onMap != null) onMap(row.value)
-                        else if (target != null) mapsNote = maps.directions(target)
-                    }) { Text(if (row.kind == "city" && onMap != null) "On the map" else "Directions") }
-                    "website", "profile_url" -> TextButton(onClick = {
-                        Links.tap(if ("://" in row.value) row.value else "https://" + row.value)
-                    }) { Text("Open") }
+            ProfileFieldGroup(group.first().title) {
+                for (row in group) {
+                    val number = row.value.takeIf { row.kind == "phone" }?.let(::profileDialNumber)
+                    val date = row.value.takeIf { row.kind in setOf("birthday", "anniversary", "contact_event", "event",
+                        "connection_since", "follows_since", "following_since") }?.let { profileCalendarDay(it, today) }
+                    val place = routes.map?.exactAddress(row.value).takeIf { row.kind == "postal" }
+                    val actionable = number != null && dial != null || row.kind in setOf("email", "postal", "city", "website", "profile_url") || date != null
+                    val actions: (@Composable ColumnScope.() -> Unit)? = if (actionable) { {
+                        Row(Modifier.align(Alignment.End)) {
+                            if (number != null && dial != null) ProfileValueAction(Glyphs.Phone, "Dial ${row.value}") { dial(number) }
+                            if (row.kind == "email") ProfileValueAction(Glyphs.Mail, "Compose to ${row.value}") { routes.email(row.value) }
+                            if (row.kind == "postal" || row.kind == "city") {
+                                if (place != null && routes.map != null) ProfileValueAction(Glyphs.Pin, "Show ${row.value} on mux Map") {
+                                    routes.address(routes.map, place)
+                                }
+                                if (row.kind == "city" && routes.city != null) ProfileValueAction(Glyphs.Pin, "Show ${row.value} on mux Map") {
+                                    routes.city.invoke(row.value)
+                                }
+                                ProfileValueAction(Glyphs.OpenExternal, "Open ${row.value} in the map app") {
+                                    mapsNote = maps.show(MapsTarget(address = row.value))
+                                }
+                            }
+                            if (row.kind == "website" || row.kind == "profile_url") {
+                                ProfileValueAction(MenuGlyphs.Copy, "Copy ${row.value}") { clipboard.setText(AnnotatedString(row.value)) }
+                                ProfileValueAction(Glyphs.OpenExternal, "Open ${row.value}") {
+                                    Links.tap(if ("://" in row.value) row.value else "https://" + row.value)
+                                }
+                            }
+                            if (date != null) ProfileValueAction(Glyphs.Event, "Open ${row.value} in Calendar") { routes.calendar(date) }
+                        }
+                    } } else null
+                    ProfileFieldValue(row.value, row.sources.map { it.explain().icon },
+                        onSources = { view.onSource(row) }, actions = actions)
                 }
             }
         }
@@ -224,12 +268,12 @@ internal fun ContactDetailsPresentation(
     }
     storage?.let { field ->
         AlertDialog(
-            onDismissRequest = { storage = null }, title = { Text(field.title) },
+            onDismissRequest = { storage = null }, title = { Text("${field.title} sources") },
             text = {
                 Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(field.value, style = MaterialTheme.typography.bodyLarge)
                     for (source in field.sources) {
-                        Text(detailSourceLabel(source))
+                        ProfileEvidenceItem(source.explain())
                         if (source.original.isNotBlank()) Text(
                             "Originally from ${detailNetworkName(source.originalNetwork)}: ${source.original}",
                             style = MaterialTheme.typography.bodySmall,

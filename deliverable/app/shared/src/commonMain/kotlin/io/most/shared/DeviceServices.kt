@@ -89,7 +89,7 @@ private fun civil(days: Long): Triple<Int, Int, Int> {
 }
 
 /** (year, month, day) to days since 1970-01-01 (UTC). */
-private fun daysFromCivil(year: Int, month: Int, day: Int): Long {
+internal fun daysFromCivil(year: Int, month: Int, day: Int): Long {
     val y = (if (month <= 2) year - 1 else year).toLong()
     val era = (if (y >= 0) y else y - 399) / 400
     val yoe = y - era * 400

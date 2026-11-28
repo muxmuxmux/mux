@@ -67,6 +67,13 @@ internal suspend fun Api.emailComposeOptions(address: String, profileId: String)
         put("profile_id", profileId)
     })
 
+internal suspend fun Api.contactFieldEmailOption(personId: Long, profileId: String, address: String): EmailAddressOption? =
+    client.request("person.detail_email", buildJsonObject {
+        put("person_id", personId)
+        put("profile_id", profileId)
+        put("value", address)
+    })
+
 /** Sends a new email; [accountId] empty picks the default account for the first recipient. */
 suspend fun Api.emailCompose(
     accountId: String, to: List<String>, cc: List<String>, subject: String, body: String, draftId: String = "",

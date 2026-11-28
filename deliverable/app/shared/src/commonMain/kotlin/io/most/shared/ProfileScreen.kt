@@ -122,6 +122,9 @@ internal fun ProfileScreen(
     onOpenProfile: (Long) -> Unit = {},
     /** Opens Graph's map at a city, from About's On the map (graph.md "Map"). */
     onOpenMap: (String) -> Unit = {},
+    onOpenAddressMap: (PersonMapFocus, PersonMapPlace) -> Unit = { _, _ -> },
+    onOpenEmail: (Long, String) -> Unit = { _, _ -> },
+    onOpenDate: (Long) -> Unit = {},
     onOpenPersonMap: (PersonMapFocus) -> Unit = {},
     onOpenPersonGraph: (Long) -> Unit = {},
     /** Custom → Pick on the map in the location picker (graph.md "Where people live"). */
@@ -324,6 +327,22 @@ internal fun ProfileScreen(
         storyAt?.let { key -> StoryViewer(api, p.displayName, stories,
             stories.indexOfFirst { it.key == key }.coerceAtLeast(0), onDismiss = { storyAt = null }) }
         ContactDetailsPresentation(api, p.id, profileId, onProfileChanged = { scope.launch { load() } }) { details ->
+            val fieldActions = ProfileFieldActions(
+                email = { address -> scope.launch {
+                    try {
+                        val eligible = api.contactFieldEmailOption(p.id, profileId, address)
+                        if (eligible?.canCompose == true) onOpenEmail(p.id, eligible.address)
+                        else snackbar.showSnackbar("This address has no available email route.")
+                    } catch (e: Exception) {
+                        e.rethrowCancellation()
+                        snackbar.showSnackbar(e.message ?: "This address has no available email route.")
+                    }
+                } },
+                calendar = onOpenDate,
+                city = onOpenMap.takeIf { graphOn },
+                map = mapPreview.takeIf { graphOn && details.combinedSourcesVisible },
+                address = onOpenAddressMap,
+            )
             val placePredicates = setOf("photo_place", "photo_home", "lives_at", "lives_in")
             val photoPredicates = setOf("photos", "known_since")
             val content = ProfileContent(
@@ -376,23 +395,10 @@ internal fun ProfileScreen(
                                 }) {
                                     details.error?.let { Text(it, modifier = Modifier.padding(horizontal = 16.dp),
                                         color = MaterialTheme.colorScheme.error) }
-                                    ContactFieldRows(details, section)
-                                    if (!p.isSelf) {
-                                        val description = chosenLanguage?.let { "${languageName(it)} · Chosen" }
-                                            ?: inferredLanguage?.let {
-                                                "${languageName(it.code)} · ${it.confidence} (${it.agreeing} of ${it.sampled} samples)"
-                                            } ?: if (identifyingLanguage) "Checking recent messages…" else "Unknown"
-                                        if (description != "Unknown" && details.fields.none { it.kind == "language" && it.value == description }) {
-                                            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                                                Text("Language", style = MaterialTheme.typography.labelMedium)
-                                                Text(description, style = MaterialTheme.typography.bodyMedium)
-                                                if (inferredLanguage != null && chosenLanguage == null) Text("Inferred from recent messages",
-                                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-                                        }
-                                    }
+                                    ContactFieldRows(details, section, fieldActions)
+                                    if (!p.isSelf) ProfileLanguage(chosenLanguage, inferredLanguage, identifyingLanguage)
                                     ProfileGraphFacts(api, p.id, facts.filter { it.predicate !in placePredicates &&
-                                        it.predicate !in photoPredicates && it.predicate != "works_at" && it.predicate != "connected_since" })
+                                        it.predicate !in photoPredicates && it.predicate != "works_at" && it.predicate != "connected_since" }, onOpenDate = onOpenDate)
                                     if (!p.isSelf) SignatureSuggestions(api, p.id, profileId)
                                     if (details.combinedSourcesVisible) GraphLifeEvents(api, p.id, onOpenConversation)
                                     keep?.let { current ->
@@ -404,9 +410,9 @@ internal fun ProfileScreen(
                                         }, onCadence = { days -> changeKeep { api.graphCadence(p.id, days) } })
                                     }
                                 }
-                                ProfileSection.Contact -> ProfileCard(section) { ContactFieldRows(details, section) }
+                                ProfileSection.Contact -> ProfileCard(section) { ContactFieldRows(details, section, fieldActions) }
                                 ProfileSection.Work -> ProfileCard(section) {
-                                    ContactFieldRows(details, section)
+                                    ContactFieldRows(details, section, fieldActions)
                                     GraphGitHub(api, p.id, profileId)
                                 }
                                 // Photos with <name> (google-photos.md "Photos with a person").
@@ -419,7 +425,7 @@ internal fun ProfileScreen(
                                     GPhotosNearStrip(api, p.id, p.displayName)
                                 }
                                 ProfileSection.Places -> ProfileCard(section) {
-                                    ContactFieldRows(details, section, onMap = onOpenMap)
+                                    ContactFieldRows(details, section, fieldActions)
                                     ProfileGraphFacts(api, p.id, facts.filter { it.predicate in placePredicates && (it.predicate != "lives_at" ||
                                         details.fields.none { field -> field.kind == "postal" && field.value == it.text }) },
                                         onMap = onOpenMap, location = graphOn && details.combinedSourcesVisible, onPickOnMap = onPickLocation,
