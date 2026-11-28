@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-steam-contacts-directory",
+  "buildId": "android-20261127-mux-graph-account-collapse",
   "items": [
+    {
+      "id": "graph-account-shortcuts-collapse",
+      "description": "Open Graph and check the account shortcuts start collapsed. Expand them, select an account and collapse them again. Check the bottom button shows the selected account and Graph stays filtered. Reopen the shortcuts and tap the selected account to clear it.",
+      "destination": "graph"
+    },
     {
       "id": "steam-first-message-full-timeline",
       "description": "Open a Steam friend you have never chatted with and tap Message. Check that the correct Steam account is selected and the inbox stays unchanged until a message is sent. In Steam-filtered search, open a merged person and check that their other conversations in this profile also appear.",
@@ -19,7 +24,7 @@
     },
     {
       "id": "graph-account-shortcuts",
-      "description": "Open Graph. The account with the most people starts at the bottom left. If you have two accounts on one service, select one and check that Graph shows its people. Tap it again to clear the filter.",
+      "description": "Open Graph and expand the account shortcuts at the bottom left. The account with the most people is just above the bottom button. If you have two accounts on one service, select one and check that Graph shows its people. Tap it again to clear the filter.",
       "destination": "graph"
     },
     {
