@@ -44,8 +44,9 @@ const Version = "0.1.0"
 
 // Config is the JSON passed to most_init.
 type Config struct {
-	DataDir  string `json:"data_dir"`
-	CacheDir string `json:"cache_dir,omitempty"`
+	SteamAndroid bool   `json:"steam_android,omitempty"`
+	DataDir      string `json:"data_dir"`
+	CacheDir     string `json:"cache_dir,omitempty"`
 	// Networks to run; empty means every linked network.
 	Networks         []string `json:"networks,omitempty"`
 	LogLevel         string   `json:"log_level,omitempty"`
@@ -103,6 +104,7 @@ type bridgeHandle struct {
 type Core struct {
 	historyMu      sync.Mutex
 	historyRunning bool
+	steamMu        sync.Mutex
 	// watch is when each account's state was first seen, for the attention rule (attention.go).
 	watch stateWatch
 	// live holds the user's running live location shares (location-sharing.md).

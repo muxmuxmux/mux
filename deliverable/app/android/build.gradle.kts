@@ -6,6 +6,20 @@ plugins {
     id("com.mikepenz.aboutlibraries.plugin")
 }
 
+// Keep the two opt-in metadata entry points in Kotlin source and remove their stock class files.
+val steamUpstream by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val steamLibrary by tasks.registering(Jar::class) {
+    archiveFileName.set("javasteam-1.8.0-most.jar")
+    from({ zipTree(steamUpstream.singleFile) }) {
+        exclude("META-INF/MANIFEST.MF")
+        exclude("in/dragonbra/javasteam/steam/authentication/AuthSessionDetails*.class")
+        exclude("in/dragonbra/javasteam/steam/handlers/steamuser/SteamUser*.class")
+    }
+}
+
 // libmost.so is built by ../../scripts/build-core-android.sh into deliverable/build/core-android.
 val fdroid = providers.gradleProperty("muxFdroid").map(String::toBooleanStrict).getOrElse(false)
 val play = providers.gradleProperty("muxPlay").map(String::toBooleanStrict).getOrElse(false)
@@ -81,6 +95,16 @@ android {
 
 dependencies {
     implementation(project(":shared"))
+    steamUpstream("in.dragonbra:javasteam:1.8.0")
+    implementation(files(steamLibrary))
+    implementation("com.google.protobuf:protobuf-java:4.31.1")
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.squareup.okhttp3:okhttp:5.3.2")
+    implementation("com.squareup.okhttp3:okhttp-coroutines:5.3.2")
+    implementation("io.ktor:ktor-client-core:3.3.3")
+    implementation("io.ktor:ktor-client-cio:3.3.3")
+    implementation("io.ktor:ktor-client-websockets:3.3.3")
+    implementation("org.apache.commons:commons-lang3:3.20.0")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")

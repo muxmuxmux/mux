@@ -10,6 +10,15 @@
   ],
   "components": [
     {
+      "group": "android",
+      "name": "JavaSteam",
+      "version": "1.8.0",
+      "license": "MIT",
+      "url": "https://github.com/Longi94/JavaSteam",
+      "note": "Steam Friends transport with local opt-in machine metadata and the upstream OkHttp WebSocket transport.",
+      "texts": ["app/android/src/main/kotlin/in/dragonbra/javasteam/LICENSE"]
+    },
+    {
       "group": "native",
       "name": "libsignal-ffi (libsignal)",
       "version": "0.106.1",

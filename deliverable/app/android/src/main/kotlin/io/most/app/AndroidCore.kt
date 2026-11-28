@@ -3,6 +3,7 @@ package io.most.app
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import io.most.app.steam.AndroidSteam
 import io.most.shared.CoreClient
 import io.most.shared.CoreError
 import io.most.shared.MostJson
@@ -26,6 +27,7 @@ object AndroidCore : CoreClient {
 
     @Volatile
     private var started = false
+    private var steam: AndroidSteam? = null
 
     private val _events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 512, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     override val events: SharedFlow<JsonObject> = _events
@@ -48,6 +50,8 @@ object AndroidCore : CoreClient {
                 }
             }
             val app = context.applicationContext
+            val secretsKey = SecretKey.dataKeyBase64(app.filesDir.resolve("most"))
+            val steamRuntime = secretsKey?.let { AndroidSteam(app) }
             val config = buildJsonObject {
                 put("data_dir", app.filesDir.resolve("most").absolutePath)
                 put("cache_dir", app.cacheDir.resolve("most").absolutePath)
@@ -57,22 +61,25 @@ object AndroidCore : CoreClient {
                 // Phone numbers without a country code are read in the device's region (people.md).
                 java.util.Locale.getDefault().country.takeIf { it.length == 2 }?.let { put("default_region", it) }
                 // The secret store's data key, unwrapped with the Keystore key; in memory only.
-                SecretKey.dataKeyBase64(app.filesDir.resolve("most"))?.let { put("secrets_key", it) }
+                secretsKey?.let { put("secrets_key", it) }
+                put("steam_android", steamRuntime != null)
             }
             val res = MostJson.parseToJsonElement(MostNative.nativeInit(config.toString().encodeToByteArray()).decodeToString()).jsonObject
             if (res["ok"] != JsonPrimitive(true)) {
                 Log.e(TAG, "Core failed to start: $res")
                 throw IllegalStateException("mux core failed to start: " + (res["error"] ?: "unknown error"))
             }
+            steam = steamRuntime
             started = true
             io.most.shared.startStorageCache(app)
+            steamRuntime?.start()
             val ms = android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()
             Log.i(TAG, "Core started: ${res["result"]}, ${ms} ms after process start")
         }
     }
 
     override suspend fun call(method: String, params: JsonObject): JsonElement = withContext(Dispatchers.IO) {
-        callBlocking(method, params)
+        steam?.intercept(method, params) ?: callBlocking(method, params)
     }
 
     fun callBlocking(method: String, params: JsonObject): JsonElement {

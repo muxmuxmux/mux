@@ -93,8 +93,20 @@ var IncomingMailCapabilities = Capabilities{
 	StartByEmail:        No("email addresses open Email Compose, using SMTP when configured"),
 }
 
+// SteamCapabilities describes the Android Steam Friends source.
+var SteamCapabilities = Capabilities{
+	Broadcasts:          No("Steam supports individual text replies only"),
+	Requests:            No("Steam Friends direct messages do not expose pending requests here"),
+	Wake:                No("the Android Steam session reconnects itself"),
+	Directory:           No("friends appear when they have a conversation"),
+	LiveLocationReceive: No("Steam Friends text has no live location"),
+	LiveLocationSend:    No("Steam Friends text has no live location"),
+	StartByEmail:        No("Steam Friends uses Steam account IDs"),
+}
+
 // Source capabilities are declared separately from bridge registration and connector hooks.
 var sourceCapabilities = map[string]Capabilities{
+	"steam": SteamCapabilities,
 	"androidsms": {
 		Broadcasts:          No("Phone SMS reads device history; send from the default SMS app"),
 		Requests:            No("the Android SMS provider holds sent and received messages"),
