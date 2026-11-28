@@ -59,6 +59,26 @@ Add `--window` to exercise the packaged shared UI in a logged-in graphical sessi
 Separate source setup, wake recovery and signed distribution are verified before widening
 the preview.
 
+### Local Mac updates
+
+The local updater follows the reviewed commit in `refs/mux/desktop-release`. Promotion is
+explicit. The updater does not fetch, build a working tree, or publish an artifact. A user
+LaunchAgent builds and verifies each promoted revision in a disposable detached checkout.
+It stages the verified bundle while mux is open and waits for both the app and its helper
+to exit before atomically swapping `/Applications/mux.app`. The previous verified bundle
+is kept in `/Applications/.mux-local-update/rollback.app`. App data and Keychain identifiers
+stay in place. Quit the app and pause the helper to apply a pending build.
+
+A revision that changes SQLite migrations or database dependencies requires the manual
+release procedure. The operator takes a protected cold snapshot, rehearses the upgrade
+on a copy and verifies the resulting schema before adopting the new baseline.
+
+The installer verifies that the installed bundle matches a signed source release before
+enabling updates. See [the operator commands](deliverable/scripts/update-macos.py). The
+updater logs in `~/Library/Application Support/mux-desktop-updater/update.log`.
+An unchanged release skips the build. A failed revision stays paused until it is promoted
+again or replaced by a reviewed successor.
+
 ## Network marks
 
 The app shows each network's mark to say which network a message or chat is on, the way unified
