@@ -18,8 +18,9 @@ const (
 	avatarSide           = 32
 	maxAvatarSide        = 768
 	minAvatarSide        = 48
-	avatarGradientLimit  = 9
-	avatarLuminanceLimit = 5
+	avatarGradientLimit  = 20
+	avatarLuminanceLimit = 16
+	avatarRGBRMSLimit    = 20
 )
 
 type avatarFingerprint struct {
@@ -138,10 +139,14 @@ func closeAvatar(a, b avatarFingerprint) bool {
 	if bits.OnesCount64(a.gradient^b.gradient) > avatarGradientLimit || bits.OnesCount64(a.luminance^b.luminance) > avatarLuminanceLimit {
 		return false
 	}
+	const squaredLimit = len(a.color) * avatarRGBRMSLimit * avatarRGBRMSLimit
 	var squared int
 	for i, v := range a.color {
 		d := int(v) - int(b.color[i])
 		squared += d * d
+		if squared > squaredLimit {
+			return false
+		}
 	}
-	return squared <= len(a.color)*9*9
+	return true
 }

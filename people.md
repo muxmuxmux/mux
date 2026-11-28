@@ -454,11 +454,11 @@ name or handle suggestion shows matching picture evidence as an additional reaso
 Picture-only matches rank lower, preserve earlier dismissals and splits, and never link identities
 on their own. This compares pictures without identifying faces. The local index fingerprints
 48–768 px JPEG, PNG and WebP pictures up to 1 MiB in background batches. Picture copies can
-match with up to nine differing gradient bits, five differing luminance bits and a root-mean-square
-colour difference of nine. The candidate index uses fifteen disjoint bands across the two hashes
-so even a qualifying pair at both bit limits shares an indexed band. The comparison resumes
-across batches and publishes matches after the current set finishes, so large sets still get
-complete comparison coverage. **Force recalculate** advances the same index.
+match with up to 20 differing gradient bits, 16 differing luminance bits and an RGB
+root-mean-square colour difference of 20. The index groups identical fingerprints and compares
+the remaining fingerprint pairs in resumable background batches. It publishes photo matches
+after the current set finishes, once it can account for everyone who shares a photo family.
+**Force recalculate** advances the same index.
 
 **Stricter** keeps eligible pairs with the same full name of at least two words after
 normalization, or an exact GitHub social-handle match. **Include possible group matches** is on
