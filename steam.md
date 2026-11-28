@@ -1,0 +1,9 @@
+# Steam Friends chat
+
+On Android, add a Steam account from Accounts by displaying a Steam Guard QR challenge and approving it in Steam Mobile. The QR approval is the only sign-in method. Most keeps the returned refresh token in its encrypted local secret store and uses a stable app-generated machine ID. The client never reads the device serial or changes Android's global crypto providers.
+
+Steam appears in Chats. The first version brings in existing one-to-one Friends conversations and available recent text history. Incoming text lands in the normal conversation and person timeline. A text reply is sent when the user taps Send. Steam message timestamps and ordinals identify copies of the same message across history, live events, and echoes. Failed or uncertain sends report an error to the composer. Most never resends them automatically.
+
+The Android transport uses JavaSteam 1.8.0 and its OkHttp CM WebSocket connection with normal TLS validation. Most checks both the disconnect callback and detached state before reconnecting. The client runs on the device and talks directly to Steam. macOS, group chat, attachments, reactions, calls, live location, profile links, directory browsing, broadcasts and Steam read receipts are outside this version. Steam can show account activity while the connection is open.
+
+For release verification, the offline Android fixture must cover QR request metadata, synthetic token logon, history, incoming text, sending to the mock, and reconnect. Real QR approval remains a separate account check.
