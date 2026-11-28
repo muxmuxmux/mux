@@ -156,9 +156,11 @@ func (c *Core) compareCandidates(ctx context.Context, p compareCandidateParams) 
 		summary          *people.PersonSummary
 		label            string
 		identities, safe []*people.IdentityInfo
+		match            people.NameMatch
 	}
 	var found []candidate
-	query := strings.Fields(people.Fold(p.Query))
+	query := people.Fold(p.Query)
+	terms := strings.Fields(query)
 	requested := make([]int64, 0, min(len(p.IncludeIDs), compareCandidateLimit))
 	for _, id := range p.IncludeIDs[:min(len(p.IncludeIDs), compareCandidateLimit)] {
 		if id > 0 && !slices.Contains(requested, id) {
@@ -215,22 +217,26 @@ func (c *Core) compareCandidates(ctx context.Context, p compareCandidateParams) 
 					}
 				}
 			}
-			match := len(query) == 0 || slices.Contains(requested, id) || slices.ContainsFunc(names, func(value string) bool {
-				return compareQueryMatch(value, query)
-			})
-			for _, identity := range safe {
-				if match {
-					break
-				}
-				for _, value := range slices.Concat([]string{identity.Username}, identity.Emails, identity.Phones) {
-					if compareQueryMatch(value, query) {
-						match = true
+			match := people.NameNoMatch
+			if query != "" && len(requested) == 0 {
+				for _, name := range names {
+					folded := people.Fold(name)
+					match = max(match, people.MatchFoldedName(folded, query), compareLiteralMatch(folded, query, terms))
+					if match == people.NameExact {
 						break
 					}
 				}
+				for _, identity := range safe {
+					if match == people.NameExact {
+						break
+					}
+					for _, value := range slices.Concat([]string{identity.Username}, identity.Emails, identity.Phones) {
+						match = max(match, compareLiteralMatch(people.Fold(value), query, terms))
+					}
+				}
 			}
-			if match {
-				found = append(found, candidate{summary, label, identities, safe})
+			if query == "" || len(requested) > 0 || match != people.NameNoMatch {
+				found = append(found, candidate{summary, label, identities, safe, match})
 			}
 		}
 	}
@@ -244,6 +250,9 @@ func (c *Core) compareCandidates(ctx context.Context, p compareCandidateParams) 
 		}
 		if ai != bi {
 			return ai - bi
+		}
+		if a.match != b.match {
+			return int(b.match) - int(a.match)
 		}
 		if cmp := strings.Compare(strings.ToLower(a.label), strings.ToLower(b.label)); cmp != 0 {
 			return cmp
@@ -263,7 +272,15 @@ func (c *Core) compareCandidates(ctx context.Context, p compareCandidateParams) 
 	return out, nil
 }
 
-func compareQueryMatch(value string, query []string) bool {
-	value = people.Fold(value)
-	return !slices.ContainsFunc(query, func(word string) bool { return !strings.Contains(value, word) })
+func compareLiteralMatch(value, query string, terms []string) people.NameMatch {
+	switch {
+	case value == query:
+		return people.NameExact
+	case strings.HasPrefix(value, query):
+		return people.NamePrefix
+	case !slices.ContainsFunc(terms, func(word string) bool { return !strings.Contains(value, word) }):
+		return people.NameSubstring
+	default:
+		return people.NameNoMatch
+	}
 }
