@@ -33,6 +33,32 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 - The app uses native menus through Compose Desktop's MenuBar and a native window title bar.
 - Notifications go through the Swift helper.
 
+### Desktop preview
+
+The Mac hosts the same Compose App, Hub, search, account setup, thread and composer used
+on Android. The desktop shell owns the resizable window, native menus and helper controls.
+The shared layout keeps the channel rail and Hub visible beside the selected destination when
+the window has room for both panes. This also applies to a wide Android window, including
+phone landscape. Narrow windows keep the existing single-screen navigation.
+Platform adapters provide operating-system services. Android-only controls are hidden
+where their capability is unavailable. The Mac and Android link and sync independently.
+
+The Swift host is the single Core owner for the Mac store. It loads the existing C ABI in
+its own process and forwards typed JSON calls and events over a private per-user Unix
+socket. The host checks the peer user, keeps the socket in a private directory and holds
+an exclusive store lock. The Keychain holds the secret-wrapping key. A fresh Mac preview
+store uses an independent data directory. The user may enable launch at login from the app.
+
+The preview starts with IMAP and SMTP plus Telegram phone login. The shared composer
+uses the exact route selected in the App. Native notifications use a generic message and
+open the inbox. Additional native adapters follow in the macOS phase.
+
+On Apple Silicon, run `deliverable/scripts/build-macos.sh` for a local app bundle and
+`deliverable/scripts/smoke-macos.py <path-to-mux.app>` for the offline synthetic smoke test.
+Add `--window` to exercise the packaged shared UI in a logged-in graphical session.
+Separate source setup, wake recovery and signed distribution are verified before widening
+the preview.
+
 ## Network marks
 
 The app shows each network's mark to say which network a message or chat is on, the way unified

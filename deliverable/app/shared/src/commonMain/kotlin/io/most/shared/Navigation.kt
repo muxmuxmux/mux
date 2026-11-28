@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -26,11 +27,14 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -194,6 +198,18 @@ fun <T> jsonSaver(serializer: KSerializer<T>): Saver<T, String> = Saver(
 
 /** True for the screen on top of the stack, the one Back acts on; false under it. */
 val LocalScreenActive = compositionLocalOf { true }
+
+internal val LocalPersistentHubRail = compositionLocalOf { false }
+
+private val HubPaneMinimum = 300.dp
+private val DetailPaneMinimum = 360.dp
+private val HubPaneMaximum = 520.dp
+
+/** The Hub including its existing rail still needs a readable list beside the destination. */
+internal fun hubPaneWidth(width: Dp): Dp? {
+    if (width < HubPaneMinimum + DetailPaneMinimum) return null
+    return (width * 0.42f).coerceIn(HubPaneMinimum, minOf(HubPaneMaximum, width - DetailPaneMinimum))
+}
 
 /** Each of [entries] in its own saved state, keyed by its id, so its state comes back with it. */
 @Composable
@@ -391,22 +407,34 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
     fun openNow(): Float = motion.openNow()
 
     val topId = stack.top.id
-    Box(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val splitWidth = hubPaneWidth(maxWidth)
         NavEntries(composedEntries(stack.entries, transition), holder) { e ->
             val background = MaterialTheme.colorScheme.background
+            val hub = e.screen == Screen.Hub
             Box(
                 Modifier.fillMaxSize()
                     // Measured always, placed (and so drawn and touchable) only while shown.
                     .layout { m, c ->
-                        val p = m.measure(c)
-                        layout(p.width, p.height) {
-                            val t = transition
-                            val shown = if (t != null) e.id == t.back.id || e.id == t.front.id else e.id == stack.top.id
-                            if (shown) p.place(0, 0)
+                        if (splitWidth == null) {
+                            val p = m.measure(c)
+                            layout(p.width, p.height) {
+                                val t = transition
+                                val shown = if (t != null) e.id == t.back.id || e.id == t.front.id else e.id == stack.top.id
+                                if (shown) p.place(0, 0)
+                            }
+                        } else {
+                            val hubWidth = splitWidth.roundToPx()
+                            val width = if (hub) hubWidth else c.maxWidth - hubWidth
+                            val pane = m.measure(c.copy(minWidth = width, maxWidth = width))
+                            layout(c.maxWidth, pane.height) {
+                                if (hub || e.id == stack.top.id) pane.placeRelative(if (hub) 0 else hubWidth, 0)
+                            }
                         }
                     }
+                    .then(if (splitWidth != null) Modifier.clipToBounds() else Modifier)
                     .graphicsLayer {
-                        val t = transition
+                        val t = if (splitWidth == null) transition else null
                         if (t == null) {
                             translationX = 0f; alpha = 1f
                         } else {
@@ -420,7 +448,7 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
                     }
                     .drawWithContent {
                         drawContent()
-                        val t = transition
+                        val t = if (splitWidth == null) transition else null
                         if (t != null && e.id == t.back.id) {
                             val dim = navLayers(openNow(), reducedMotion).backDim
                             if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
@@ -436,7 +464,11 @@ fun NavHost(stack: BackStack, modifier: Modifier = Modifier, content: @Composabl
                     if (!active && stack.entries.any { it.id == e.id }) focusManager.clearFocus(force = true)
                 }
                 val reading = remember(e.id, readOpenings) { ReadOpening(readOpenings, e.id) }
-                CompositionLocalProvider(LocalScreenActive provides active, LocalReadOpening provides reading) {
+                CompositionLocalProvider(
+                    LocalScreenActive provides active,
+                    LocalReadOpening provides reading,
+                    LocalPersistentHubRail provides (splitWidth != null),
+                ) {
                     NavScreen(e.screen, content)
                 }
             }

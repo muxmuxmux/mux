@@ -36,7 +36,9 @@ The core library exports these functions:
   summaries and save a referenced attachment to a user-selected descriptor. Closing the
   session removes the private stage.
 
-Android binds these functions through JNI. Compose Desktop on macOS binds them through JNA.
+Android binds these functions through JNI. The macOS Swift host calls the C ABI in its own
+process. Compose Desktop uses a private local JSON transport to the host for requests and
+events.
 
 ## Requests and events
 

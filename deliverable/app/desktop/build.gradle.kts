@@ -1,0 +1,26 @@
+plugins {
+    kotlin("jvm")
+    kotlin("plugin.compose")
+    id("org.jetbrains.compose")
+}
+
+kotlin { jvmToolchain(21) }
+
+dependencies {
+    implementation(project(":shared"))
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+}
+
+compose.desktop {
+    application {
+        mainClass = "io.most.desktop.MainKt"
+        nativeDistributions {
+            packageName = "mux"
+            packageVersion = "1.0.0"
+            macOS { bundleID = "io.most.desktop" }
+        }
+    }
+}

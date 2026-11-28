@@ -77,8 +77,12 @@ fun AccountsScreen(
     LaunchedEffect(api) {
         suspend fun load() {
             try {
-                accounts = api.accounts(); nets = api.networks(); error = null
-                trackingSupported = runCatching { api.trackingStatus() }.isSuccess
+                accounts = api.accounts()
+                nets = api.networks().filter { net ->
+                    platformCapabilities.linkableNetworks?.contains(net.id) != false
+                }
+                error = null
+                trackingSupported = platformCapabilities.deviceSources && runCatching { api.trackingStatus() }.isSuccess
             } catch (e: Exception) {
                 error = e.message
             }
@@ -133,6 +137,7 @@ fun AccountsScreen(
     val arrivalsAccess by ArrivalsHook.access.collectAsState()
     val calendarAccess by CalendarHook.access.collectAsState()
     val phoneSetup = buildSet {
+        if (!platformCapabilities.deviceSources) return@buildSet
         if (callHistoryPromptShown(callAccess)) add(PhoneNetwork)
         if (smsAccess == PhoneSmsAccess.Off || smsAccess == PhoneSmsAccess.NeedsAccess) add(PhoneSmsNetwork)
         if (arrivalsPromptShown(arrivalsAccess)) add(ArrivalsNetwork)
@@ -328,7 +333,10 @@ fun accountDisplayName(acc: Account): String =
 @Composable
 fun SignInSheet(net: NetworkInfo, hasAccount: Boolean, onDismiss: () -> Unit, onPick: (LoginFlow) -> Unit) {
     // Telegram's bot-token and manual-session flows are not personal-account logins.
-    val flows = net.flows.filterNot { net.id == "telegram" && it.id in setOf("bot", "manual") }
+    val flows = net.flows.filterNot {
+        net.id == "telegram" && (it.id in setOf("bot", "manual") ||
+            !platformCapabilities.deviceSources && it.id != "phone")
+    }
         .sortedByDescending { it.recommended }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {

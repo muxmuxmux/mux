@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -26,6 +27,16 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class NavigationTest {
+    @Test
+    fun wideNavigationFitsBothPanes() {
+        assertNull(hubPaneWidth(390.dp))
+        assertNull(hubPaneWidth(659.dp))
+        assertEquals(300.dp, hubPaneWidth(660.dp))
+        val landscape = hubPaneWidth(780.dp)!!
+        assertTrue(landscape >= 300.dp && 780.dp - landscape >= 360.dp)
+        assertEquals(520.dp, hubPaneWidth(1600.dp))
+    }
+
     @Test
     fun stackEntryIdsAreUnique() {
         val stack = BackStack(Screen.Hub, Screen.Person(7))

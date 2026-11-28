@@ -197,16 +197,16 @@ fun ComposerMediaButtons(
     class Action(val icon: androidx.compose.ui.graphics.vector.ImageVector, val label: String, val run: () -> Unit)
     val k = media.kinds
     val actions = if (!canAttach) emptyList() else buildList {
-        if (k.containsKey("image")) add(Action(Glyphs.Camera, "Camera") { pick(PickSource.Camera) })
+        if (platformCapabilities.deviceSources && k.containsKey("image")) add(Action(Glyphs.Camera, "Camera") { pick(PickSource.Camera) })
         if (k.containsKey("image") || k.containsKey("video")) add(Action(Glyphs.Gallery, "Gallery") { pick(PickSource.Gallery) })
         if (k.containsKey("file")) add(Action(Glyphs.Attach, "File") { pick(PickSource.File) })
         // One Location entry for a point and, where the network keeps it moving, a live location
         // (location-sharing.md "Sending"); none where the network takes neither.
-        if (locationOptions(media).isNotEmpty()) add(Action(Glyphs.Place, "Location") { pending = Pending.Location })
-        if (k.containsKey("file")) add(Action(Glyphs.Contact, "Contact") { pick(PickSource.Contact) })
-        if (k.containsKey("file")) add(Action(Glyphs.Event, "Event") { pending = Pending.Event })
+        if (platformCapabilities.deviceSources && locationOptions(media).isNotEmpty()) add(Action(Glyphs.Place, "Location") { pending = Pending.Location })
+        if (platformCapabilities.deviceSources && k.containsKey("file")) add(Action(Glyphs.Contact, "Contact") { pick(PickSource.Contact) })
+        if (platformCapabilities.deviceSources && k.containsKey("file")) add(Action(Glyphs.Event, "Event") { pending = Pending.Event })
     }
-    val voice = canAttach && k.containsKey("voice")
+    val voice = platformCapabilities.deviceSources && canAttach && k.containsKey("voice")
     // What didn't fit, for the "+" sheet; a plain holder, as writing state while composing would loop.
     val overflowHolder = remember { arrayOf<List<Any>>(emptyList()) }
     androidx.compose.foundation.layout.BoxWithConstraints {

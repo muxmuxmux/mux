@@ -1,0 +1,133 @@
+package io.most.desktop
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyShortcut
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.*
+import io.most.shared.App
+import io.most.shared.DesktopBackActions
+import io.most.shared.MostTheme
+import io.most.shared.Screen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.prefs.Preferences
+
+fun main(args: Array<String>) {
+    val synthetic = args.firstOrNull()?.takeIf { it.startsWith("/private/tmp/mux-test.") && it.endsWith("/core.sock") }
+    require(args.isEmpty() || (synthetic != null && args.size in 1..3))
+    val testWidth = args.getOrNull(1)?.toInt()
+    val testHeight = args.getOrNull(2)?.toInt()
+    val testScreen = if (testWidth != null) Screen.Channel(1L, "Alice") else null
+    val uid = ProcessBuilder("/usr/bin/id", "-u").start().inputReader().use { it.readText().trim() }
+    val client = HostClient(Path.of(synthetic ?: "/private/tmp/io.most.desktop-$uid/core.sock"), synthetic != null)
+    val prefs = if (synthetic == null) Preferences.userNodeForPackage(HostClient::class.java) else null
+    val launcher = System.getProperty("jpackage.app-path")?.let(Path::of)
+    val executable = System.getenv("MUX_HOST_EXECUTABLE")?.let(Path::of) ?: launcher?.resolveSibling("mux-host")
+
+    application {
+        val state = rememberWindowState(
+            width = (testWidth ?: prefs?.getInt("width", 1160) ?: 1160).coerceIn(350, 2400).dp,
+            height = (testHeight ?: prefs?.getInt("height", 760) ?: 760).coerceIn(320, 1800).dp,
+        )
+        Window(onCloseRequest = ::exitApplication, title = "mux", state = state) {
+            window.minimumSize = if (synthetic == null) java.awt.Dimension(660, 480) else java.awt.Dimension(350, 320)
+            LaunchedEffect(state.size) {
+                delay(250)
+                if (state.placement == WindowPlacement.Floating) {
+                    prefs?.putInt("width", state.size.width.value.toInt())
+                    prefs?.putInt("height", state.size.height.value.toInt())
+                }
+            }
+            CoreWindow(client, executable.takeIf { synthetic == null }, testScreen)
+        }
+    }
+}
+
+@Composable
+private fun FrameWindowScope.CoreWindow(client: HostClient, executable: Path?, startScreen: Screen?) {
+    val scope = rememberCoroutineScope()
+    var started by remember { mutableStateOf(false) }
+    var connected by remember { mutableStateOf(false) }
+    var paused by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    var message by remember { mutableStateOf("Connecting to the local Core…") }
+    var background by remember { mutableStateOf(false) }
+
+    fun action(method: String, onSuccess: suspend () -> Unit = {}) {
+        scope.launch {
+            try {
+                client.call(method)
+                onSuccess()
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                message = error.message.orEmpty()
+                javax.swing.JOptionPane.showMessageDialog(window, message, "mux", javax.swing.JOptionPane.ERROR_MESSAGE)
+            }
+        }
+    }
+
+    LaunchedEffect(retry, paused) {
+        if (paused) return@LaunchedEffect
+        var launched = false
+        while (true) {
+            try {
+                client.collectEvents {
+                    connected = true
+                    started = true
+                    scope.launch {
+                        background = runCatching { client.call("desktop.background.status").toString() == "true" }
+                            .getOrDefault(false)
+                    }
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                connected = false
+                if (!launched && executable != null && Files.isExecutable(executable)) {
+                    launched = true
+                    withContext(Dispatchers.IO) { runCatching { ProcessBuilder(executable.toString()).start() } }
+                }
+                message = "Waiting for the local Core. Check Login Items and unlock the login Keychain if needed."
+                delay(1_000)
+            }
+        }
+    }
+
+    MenuBar {
+        Menu("File") {
+            Item("Close Window", shortcut = KeyShortcut(Key.W, meta = true)) {
+                window.dispatchEvent(java.awt.event.WindowEvent(window, java.awt.event.WindowEvent.WINDOW_CLOSING))
+            }
+        }
+        Menu("View") {
+            Item("Back", shortcut = KeyShortcut(Key.DirectionLeft, meta = true)) { DesktopBackActions.back() }
+        }
+        Menu("Sync") {
+            Item("Allow Notifications", enabled = connected) { action("desktop.notifications") }
+            Item(if (background) "Disable Launch at Login" else "Enable Launch at Login", enabled = connected) {
+                action(if (background) "desktop.background.disable" else "desktop.background.enable") {
+                    background = client.call("desktop.background.status").toString() == "true"
+                }
+            }
+            Item(if (paused) "Resume Sync" else "Pause Sync", enabled = paused || connected) {
+                if (paused) paused = false else action("desktop.stop") { paused = true; connected = false }
+            }
+            Item("Retry Connection", enabled = !connected && !paused) { retry++ }
+        }
+    }
+
+    if (started) App(client, startScreen = startScreen)
+    else MostTheme {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(message) }
+    }
+}

@@ -11,6 +11,10 @@ val edition = if (fdroid) "androidFdroid" else "androidStandard"
 if (fdroid) layout.buildDirectory.set(layout.projectDirectory.dir("build/fdroid"))
 
 kotlin {
+    if (!fdroid) jvm("desktop") {
+        compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+    }
+
     androidTarget {
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
@@ -32,6 +36,12 @@ kotlin {
         }
         androidMain {
             kotlin.srcDir("src/$edition/kotlin")
+            kotlin.srcDir("src/jvmShared/kotlin")
+        }
+        if (!fdroid) named("desktopMain") {
+            kotlin.srcDir("src/jvmShared/kotlin")
+            resources.srcDir("src/androidStandard/resources")
+            dependencies { implementation("com.google.zxing:core:3.5.3") }
         }
         if (fdroid) androidUnitTest {
             kotlin.srcDir("src/androidFdroidTest/kotlin")
