@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-compare-photos-and-avatars",
+  "buildId": "android-20261128-shared-search-and-compare-map",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -310,6 +310,21 @@
     {
       "id": "compare-photos-and-avatars",
       "description": "Find a Google Photos-only person in Compare, then check saved avatars in Overview and Graph and tap a Graph node to inspect its connections.",
+      "destination": "graph"
+    },
+    {
+      "id": "shared-search-selection",
+      "description": "In a contact picker, select someone, change the search, and check that the selected row stays visible with the avatar checkmark.",
+      "destination": "qa"
+    },
+    {
+      "id": "compare-shared-photos-map",
+      "description": "Compare two people and check the shared-group rows, direct Graph links, and shared photo markers on Map.",
+      "destination": "graph"
+    },
+    {
+      "id": "graph-default-physics",
+      "description": "Reset Graph Advanced controls to auto and check 300 repulsion, 0.65 connection strength, 63 link distance, and 5× link multiplier.",
       "destination": "graph"
     }
   ]
