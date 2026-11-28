@@ -60,6 +60,7 @@ fun AccountsScreen(
     onAccount: (String) -> Unit = {},
     onGlobalSettings: () -> Unit = {},
     onMuxAccount: () -> Unit = {},
+    onMuxImport: () -> Unit = onMuxAccount,
 ) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var nets by remember { mutableStateOf<List<NetworkInfo>>(emptyList()) }
@@ -163,7 +164,7 @@ fun AccountsScreen(
         if (systemSetup != null) for (source in nativeNetworks) put(source) { systemSetup(source) }
         for (source in phoneSetup) put(source) { addingPhoneSource = source }
     }
-    val visibleAccounts = accountsInDisplayOrder(accounts)
+    val visibleAccounts = accountsInDisplayOrder(accountsWithNativeSetup(accounts, nativeStates))
     val choices = accountSetupChoices(accounts, netById.keys + sourceSetup.keys, sourceSetup.keys, phoneSetup)
         .filterNot { it.network == GPhotosNetwork || it.network in nativeStates }
     Scaffold(
@@ -176,18 +177,12 @@ fun AccountsScreen(
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
             item(key = "background") { BackgroundIssues() }
-            item(key = "mux-account") {
-                SettingsRow("Mux", "Archives and settings exchange", icon = Glyphs.Layers, onClick = onMuxAccount)
-            }
-            if (systemSetup != null) for ((network, state) in nativeStates) item(key = "system:$network") {
-                SettingsRow("${accountNetworkLabel(network)} · System source", systemSourceSummary(state),
-                    onClick = { systemSetup(network) }, enabled = state !in setOf("waiting", "syncing"))
-                if (state !in setOf("waiting", "syncing")) SettingsRow("Stop syncing ${accountNetworkLabel(network)}",
-                    onClick = { scope.launch { SystemSourcesHook.stop?.invoke(network) } })
-            }
             item(key = "global-settings") {
                 SettingsRow(SettingsSection.AccountsGlobal.title, SettingsSection.AccountsGlobal.summary,
                     icon = MenuGlyphs.Settings, onClick = onGlobalSettings)
+            }
+            item(key = "mux-account") {
+                SettingsRow("Mux", "Backup and settings outbox", icon = MuxLogo, onClick = onMuxAccount)
             }
             error?.let { e -> item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) } }
             if (nets.isEmpty()) item(key = "starting") { Text("Starting networks…", modifier = Modifier.padding(16.dp)) }
@@ -198,7 +193,12 @@ fun AccountsScreen(
                 val legacyImport = isLegacyFileImport(acc.network)
                 val importNetwork = fileImportNetwork(acc.network)
                 if (!legacyImport) item(key = "acct:${acc.id}") {
-                    AccountListRow(acc, fixFor(acc, netById[acc.network]), onClick = { open(acc) })
+                    val state = nativeStates[acc.network]
+                    val retry = if (state != null && !systemSourceBusy(state) && state !in setOf("ready", "catching_up")) {
+                        systemSetup?.let { setup -> AccountFix("Retry") { setup(acc.network) } }
+                    } else null
+                    AccountListRow(acc, if (state == null) fixFor(acc, netById[acc.network]) else retry,
+                        nativeState = state, onClick = { open(acc) })
                 }
                 if (importNetwork != null) item(key = "import:${acc.id}") {
                     Box(Modifier.padding(start = if (legacyImport) 0.dp else 24.dp)) {
@@ -209,6 +209,11 @@ fun AccountsScreen(
                         SettingsRow("Takeout import", onClick = { open(acc) })
                     }
                 }
+            }
+            item(key = "mux-import") {
+                AccountImportEntry("Import from Mux", "Restore an archive or check the settings inbox",
+                    icon = { Icon(MuxLogo, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    onOpen = onMuxImport)
             }
             if (visibleAccounts.isEmpty() && nets.isNotEmpty()) item(key = "empty") {
                 Text("No saved accounts",
@@ -283,13 +288,13 @@ private fun indicatorColor(level: HealthLevel): Color = Health(level, "").color
 
 /** One account in one 56 dp row: its network's logo, its name, its status in a few words (a dot only for red or amber), and a chevron or its fix. */
 @Composable
-private fun AccountListRow(acc: Account, fix: AccountFix?, onClick: () -> Unit) {
+private fun AccountListRow(acc: Account, fix: AccountFix?, nativeState: String?, onClick: () -> Unit) {
     val health = accountHealth(acc)
     // An address book shows what it last synced (contacts.md), not "Connected".
     val synced = acc.kind == "contacts" && health.level == HealthLevel.Good && acc.stateMessage.isNotBlank()
     val status = buildList {
         add(accountNetworkLabel(acc.network))
-        add(if (synced) acc.stateMessage else health.label)
+        add(nativeState?.let(::systemSourceSummary) ?: if (synced) acc.stateMessage else health.label)
         if (acc.prefs.muted) add("muted")
     }.joinToString(" · ")
     val name = when {
@@ -305,12 +310,18 @@ private fun AccountListRow(acc: Account, fix: AccountFix?, onClick: () -> Unit) 
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                health.level.takeIf { it == HealthLevel.Bad || it == HealthLevel.Busy }?.let {
+                val level = when {
+                    nativeState == null -> health.level
+                    systemSourceBusy(nativeState) -> HealthLevel.Busy
+                    nativeState in setOf("ready", "catching_up") -> HealthLevel.Good
+                    else -> HealthLevel.Bad
+                }
+                level.takeIf { it == HealthLevel.Bad || it == HealthLevel.Busy }?.let {
                     Spacer(Modifier.size(8.dp).clip(CircleShape).background(indicatorColor(it)))
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(status, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (health.level == HealthLevel.Bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = if (level == HealthLevel.Bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (fix != null) FixButton(fix)

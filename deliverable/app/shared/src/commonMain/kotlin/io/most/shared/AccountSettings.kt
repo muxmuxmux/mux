@@ -113,7 +113,11 @@ fun AccountSettingsScreen(
     var labelDraft by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val openNotificationChannel = rememberOpenNotificationChannel()
+    val setupNetwork = setupSourceFromAccountId(accountId)
     val acc = accounts.firstOrNull { it.id == accountId }
+    val nativeStates by SystemSourcesHook.states.collectAsState()
+    val nativeNetwork = setupNetwork ?: acc?.network
+    val nativeState = nativeNetwork?.let(nativeStates::get)
     val contactsAccess by PhoneContactsHook.access.collectAsState()
     val contactsSyncing by PhoneContactsHook.syncing.collectAsState()
 
@@ -141,12 +145,28 @@ fun AccountSettingsScreen(
     }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text(acc?.let { accountDisplayName(it) } ?: "Account") },
+        TopAppBar(title = { Text(acc?.let { accountDisplayName(it) } ?: setupNetwork?.let(::accountNetworkLabel) ?: "Account") },
             navigationIcon = { BackIconButton(onBack) })
     }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             info?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            if (nativeNetwork != null && nativeState != null) {
+                Section("System access")
+                Text(systemSourceSummary(nativeState))
+                val busy = systemSourceBusy(nativeState)
+                SystemSourcesHook.sync?.let { sync ->
+                    OutlinedButton(onClick = { sync(nativeNetwork) }, enabled = !busy) {
+                        Text(if (nativeState == "ready") "Sync now" else "Retry")
+                    }
+                }
+                SystemSourcesHook.stop?.let { stop ->
+                    TextButton(onClick = { act { stop(nativeNetwork); onBack() } }, enabled = !busy) {
+                        Text("Stop syncing")
+                    }
+                }
+                if (setupNetwork != null) return@Column
+            }
             if (acc == null) {
                 Text(if (accounts.isEmpty()) "Loading…" else "This account is no longer on this device.")
                 return@Column

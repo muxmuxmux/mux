@@ -79,6 +79,11 @@ carry the hardened-runtime privacy entitlements. Accounts distinguishes a declin
 a failed request, and a local Core connection problem. After granting access in System Settings,
 select the source in Accounts to retry. The login item uses the application’s bundle identity.
 
+Mac system sources appear with the other accounts in the usual account order. While a source
+is being added, its account row shows setup progress and opens the account detail with retry and
+stop controls. When the system account is available it replaces the setup row. The Mux archive
+and settings exchange row sits directly below Global settings.
+
 On Apple Silicon, run `deliverable/scripts/build-macos.sh` for a local app bundle and
 `deliverable/scripts/smoke-macos.py <path-to-mux.app>` for the offline synthetic smoke test.
 Add `--window` to exercise the packaged shared UI in a logged-in graphical session.
