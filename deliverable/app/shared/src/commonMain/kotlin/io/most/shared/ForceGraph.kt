@@ -890,7 +890,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
     circleNames: Map<Long, String> = emptyMap(), auto: ForceParams = ForceParams.auto(nodes.size),
     highlightCircle: Set<Long> = emptySet(), onCircleTap: ((Long) -> Unit)? = null,
     onBackground: () -> Unit = {}, onReady: () -> Unit = {}, layoutProfile: String? = null,
-    outlinedPeople: Set<Long> = emptySet(), onTap: (ForceNode) -> Unit) {
+    outlinedPeople: Set<Long> = emptySet(), outlinedPeopleWidth: Float = 2.5f, onTap: (ForceNode) -> Unit) {
     // The Advanced sliders apply their changes on top of the view's automatic sizes and forces.
     val onCurrentReady by androidx.compose.runtime.rememberUpdatedState(onReady)
     val active = LocalScreenActive.current
@@ -1137,7 +1137,7 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
             }
             if (big) drawCircle(ring, r + 4f, p, style = Stroke(width = 2.5f))
             val outlined = node.id in outlinedPeople
-            if (outlined) drawCircle(outlineColour, r + 6f, p, style = Stroke(width = 2.5f))
+            if (outlined) drawCircle(outlineColour, r + 6f, p, style = Stroke(width = outlinedPeopleWidth))
             val named = !hideNames && (big || (outlined && outlinedPeople.size <= 12) || (showProminentNames && node.id in prominent) ||
                 ((!selecting || circleSelected) && nameShown(node.weight, scale)))
             if (named) {

@@ -543,7 +543,7 @@ active. An unavailable person or a different profile makes the request fail. The
   `details`.
 - `direct_links` with `a`, `b` and `kinds` (`kind`, `count`, `evidence`).
 - `mutual_people` with `person`, `selected_ids` and supporting `links`.
-- `shared_groups` with `conversation_id`, `title`, `network`, `selected_ids`,
+- `shared_groups` with `conversation_id`, `title`, `network`, optional scoped `avatar`, `selected_ids`,
   `current_ids` and `observed_ids`.
 - `shared_details` with `kind`, `value`, `selected_ids` and `matches` containing
   each `person_id` and its typed `sources` (`source`, `network`, optional `label`).
