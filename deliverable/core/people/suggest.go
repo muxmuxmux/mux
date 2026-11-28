@@ -296,22 +296,18 @@ func (e *Engine) suggest(snap *snapshot, g *grouping, plans []*personPlan, exclu
 		byPerson := map[int64]int{}
 		if !strict {
 			for ci, c := range cands {
-				if !c.known || !c.hasChat || c.plan.self {
+				if c.plan.self || excluded[c.plan.id] || snap.onlyInMarketplace(c.plan.members) {
 					continue
 				}
 				for _, index := range c.plan.members {
 					ident := snap.idents[index]
-					if !ident.known || ident.dirOnly || !avatarIdentityNetwork(ident.Ref.Network) {
+					if ident.searchOnly || ident.Ref.Network == "gphotos" {
 						continue
 					}
 					if hash := avatarBlobHash(ident.Avatar); hash != "" {
-						owners = append(owners, avatarOwner{hash: hash, person: c.plan.id, network: ident.Ref.Network})
+						owners = append(owners, avatarOwner{hash: hash, person: c.plan.id})
 						byPerson[c.plan.id] = ci
 					}
-				}
-				if len(owners) > maxAvatarReferences {
-					owners = nil
-					break
 				}
 			}
 		}

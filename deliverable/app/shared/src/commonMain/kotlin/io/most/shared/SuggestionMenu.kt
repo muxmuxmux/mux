@@ -202,7 +202,7 @@ private fun SuggestionExplanation(onClose: () -> Unit) {
                 Text("People", style = MaterialTheme.typography.titleSmall)
                 Text("Standard compares whole name words, ignoring case, accents and punctuation. " +
                     "Stronger evidence, such as full names and contact cards, ranks higher.")
-                Text("Standard can also suggest a match from chat and email profile pictures saved on this device. " +
+                Text("Standard can also suggest a match from profile pictures saved on this device, including directory entries and pictures on the same network. " +
                     "It skips blank, generic-looking, and widely shared pictures. You choose whether to merge.")
                 Text("Stricter needs the same full name, with at least two words in the same order. " +
                     "A matching saved GitHub handle can qualify in either mode.")

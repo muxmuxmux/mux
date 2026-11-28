@@ -12,12 +12,6 @@ import (
 	"time"
 )
 
-const (
-	maxAvatarReferences = 4096
-	maxAvatarChecks     = 120000
-	avatarMatchWindow   = 180 * time.Millisecond
-)
-
 // AvatarIndex holds fingerprints of verified local avatar blobs. A lookup never opens a file.
 type AvatarIndex struct {
 	load   func(context.Context, string, int64) ([]byte, error)
@@ -30,14 +24,14 @@ type AvatarIndex struct {
 	owners     []avatarOwner
 	cache      map[string]avatarResult
 	pending    []string
+	match      *avatarMatch
 	pairs      [][2]int64
 	ready      bool
 }
 
 type avatarOwner struct {
-	hash    string
-	person  int64
-	network string
+	hash   string
+	person int64
 }
 
 type avatarResult struct {
@@ -85,6 +79,7 @@ func (i *AvatarIndex) clearPairs() {
 		i.revision++
 	}
 	i.pairs = nil
+	i.match = nil
 }
 
 func (i *AvatarIndex) wakeWorker() {
@@ -158,30 +153,27 @@ func (i *AvatarIndex) Work(ctx context.Context, maxFiles int, budget time.Durati
 		}
 		generation := i.generation
 		if len(i.pending) == 0 {
-			if time.Until(deadline) < avatarMatchWindow {
-				i.mu.Unlock()
-				return false, true
+			if i.match == nil {
+				i.match = newAvatarMatch(i.owners, maps.Clone(i.cache))
 			}
-			owners, results := i.owners, maps.Clone(i.cache)
+			match := i.match
 			i.mu.Unlock()
-			pairs, complete := avatarPairs(ctx, time.Now().Add(avatarMatchWindow), owners, results)
+			complete := match.advance(ctx, deadline, avatarMatchBatch)
 			i.mu.Lock()
 			defer i.mu.Unlock()
 			if ctx.Err() != nil {
 				return false, false
 			}
-			if generation != i.generation {
+			if generation != i.generation || !complete {
 				return false, true
 			}
-			if !complete {
-				// Matching itself is bounded. On a dense or slow cohort, fail closed.
-				pairs = nil
-			}
-			i.pairs, i.ready = pairs, true
-			if len(pairs) > 0 {
+			pairs := match.pairs
+			slices.SortFunc(pairs, compareAvatarPairs)
+			i.pairs, i.ready, i.match = slices.Compact(pairs), true, nil
+			if len(i.pairs) > 0 {
 				i.revision++
 			}
-			return len(pairs) > 0, false
+			return len(i.pairs) > 0, false
 		}
 		if maxFiles == 0 {
 			i.mu.Unlock()
@@ -204,142 +196,185 @@ func (i *AvatarIndex) Work(ctx context.Context, maxFiles int, budget time.Durati
 		i.mu.Lock()
 		if at, needed := slices.BinarySearch(i.pending, hash); needed {
 			i.cache[hash] = result
-			i.pending = slices.Delete(i.pending, at, at+1)
+			if at == 0 {
+				i.pending = i.pending[1:]
+			} else {
+				i.pending = slices.Delete(i.pending, at, at+1)
+			}
 		}
 		i.mu.Unlock()
 		maxFiles--
 	}
 }
 
-type avatarIdentitySource struct {
-	person           int64
-	network          string
-	multipleNetworks bool
-}
-
+// avatarSources remembers up to two distinct owners. More makes the entire family shared.
 type avatarSources struct {
-	owners [2]avatarIdentitySource
+	owners [2]int64
 	shared bool
 }
 
-func (s *avatarSources) add(person int64, network string) {
-	for i := range s.owners {
-		owner := &s.owners[i]
-		if owner.person == 0 {
-			*owner = avatarIdentitySource{person: person, network: network}
-			return
-		}
-		if owner.person == person {
-			owner.multipleNetworks = owner.multipleNetworks || owner.network != network
+func (s *avatarSources) add(person int64) {
+	if person == 0 {
+		return
+	}
+	for j, owner := range s.owners {
+		if owner == 0 || owner == person {
+			s.owners[j] = person
 			return
 		}
 	}
 	s.shared = true
 }
 
-func (s avatarSources) crossesNetwork(t avatarSources) bool {
-	if s.shared || t.shared {
-		return false
+func (s *avatarSources) merge(t avatarSources) {
+	s.shared = s.shared || t.shared
+	for _, person := range t.owners {
+		s.add(person)
 	}
-	for _, a := range s.owners {
-		for _, b := range t.owners {
-			if a.person != 0 && b.person != 0 && a.person != b.person &&
-				(a.network != b.network || a.multipleNetworks || b.multipleNetworks) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
-type avatarFamily struct {
-	people    avatarSources
-	supported bool
+// avatarMatch is the resumable search for one immutable roster. Equal fingerprints are
+// contracted up front. The connected components of close fingerprints are the photo families.
+type avatarMatch struct {
+	owners                []avatarOwner
+	cache                 map[string]avatarResult
+	ownerIndex            int
+	lastHash              string
+	lastFP                int
+	exact                 map[avatarFingerprint]int
+	fingerprints          []avatarFingerprint
+	sources               []avatarSources
+	parent                []int
+	size                  []int
+	seen                  []int
+	bands                 map[int][]int
+	current, band, offset int
+	finish                int
+	pairs                 [][2]int64
 }
 
-// avatarPairs joins near-hash families across all distinct current owners. An exact hash or
-// direct near-hash edge must supply cross-network evidence, and a family shared by three or
-// more people supplies no evidence.
-func avatarPairs(ctx context.Context, deadline time.Time, owners []avatarOwner, cache map[string]avatarResult) ([][2]int64, bool) {
-	var fingerprints []avatarFingerprint
-	var sources []avatarSources
-	lastHash := ""
-	for _, owner := range owners {
-		if result := cache[owner.hash]; result.valid {
-			if owner.hash != lastHash {
-				lastHash = owner.hash
-				fingerprints = append(fingerprints, result.fingerprint)
-				sources = append(sources, avatarSources{})
+func newAvatarMatch(owners []avatarOwner, cache map[string]avatarResult) *avatarMatch {
+	return &avatarMatch{owners: owners, cache: cache, exact: make(map[avatarFingerprint]int), bands: make(map[int][]int)}
+}
+
+func (m *avatarMatch) addOwner(owner avatarOwner) {
+	if owner.hash != m.lastHash {
+		m.lastHash, m.lastFP = owner.hash, -1
+		if result := m.cache[owner.hash]; result.valid {
+			fp := result.fingerprint
+			j, found := m.exact[fp]
+			if !found {
+				j = len(m.fingerprints)
+				m.exact[fp] = j
+				m.fingerprints = append(m.fingerprints, fp)
+				m.sources = append(m.sources, avatarSources{})
+				m.parent = append(m.parent, j)
+				m.size = append(m.size, 1)
+				m.seen = append(m.seen, 0)
 			}
-			sources[len(sources)-1].add(owner.person, owner.network)
+			m.lastFP = j
 		}
 	}
-	parent := make([]int, len(fingerprints))
-	supported := make([]bool, len(fingerprints))
-	for j := range parent {
-		parent[j] = j
-		supported[j] = sources[j].crossesNetwork(sources[j])
+	if m.lastFP >= 0 {
+		m.sources[m.lastFP].add(owner.person)
 	}
-	find := func(j int) int {
-		for parent[j] != j {
-			parent[j] = parent[parent[j]]
-			j = parent[j]
-		}
-		return j
+}
+
+func (m *avatarMatch) root(j int) int {
+	for m.parent[j] != j {
+		m.parent[j] = m.parent[m.parent[j]]
+		j = m.parent[j]
 	}
-	// With at most five unequal bits, at least one of these six ten-bit bands agrees.
-	var bands [6 * 1024][]int
-	seen := map[[2]int]bool{}
-	checks := 0
-	for j, fp := range fingerprints {
-		if ctx.Err() != nil || time.Now().After(deadline) {
-			return nil, false
+	return j
+}
+
+func (m *avatarMatch) consider(j, k int) {
+	// Deduplicate bucket hits for j without retaining a pair matrix.
+	if m.seen[k] == j+1 {
+		return
+	}
+	m.seen[k] = j + 1
+	a, b := m.root(j), m.root(k)
+	if a == b || !closeAvatar(m.fingerprints[j], m.fingerprints[k]) {
+		return
+	}
+	if m.size[a] < m.size[b] {
+		a, b = b, a
+	}
+	m.parent[b] = a
+	m.size[a] += m.size[b]
+	m.sources[a].merge(m.sources[b])
+}
+
+const (
+	avatarBands      = 11
+	avatarMatchBatch = 256 << 10
+)
+
+// Each band takes bits from both hashes. The 11 disjoint bands cover all 128 bits;
+// a qualifying pair differs in at most ten bits overall and must agree in one band.
+func avatarBandKey(fp avatarFingerprint, band int) int {
+	shift := min(band, 9)*6 + max(0, band-9)*5
+	width := 6
+	if band >= 9 {
+		width = 5
+	}
+	mask := uint64(1<<width - 1)
+	value := (fp.gradient>>shift)&mask | ((fp.luminance>>shift)&mask)<<width
+	return band<<12 | int(value)
+}
+
+// advance pauses at the deadline and resumes even inside a dense bucket.
+func (m *avatarMatch) advance(ctx context.Context, deadline time.Time, steps int) bool {
+	ticks := 0
+	paused := func() bool {
+		ticks++
+		return ticks > steps || ticks&255 == 1 && (ctx.Err() != nil || !time.Now().Before(deadline))
+	}
+	for m.ownerIndex < len(m.owners) {
+		if paused() {
+			return false
 		}
-		for n := range 6 {
-			key := n*1024 + int(fp.gradient>>uint(n*10)&1023)
-			for _, k := range bands[key] {
-				checks++
-				if checks > maxAvatarChecks {
-					return nil, false
-				}
-				pair := [2]int{k, j}
-				if seen[pair] {
-					continue
-				}
-				seen[pair] = true
-				if closeAvatar(fp, fingerprints[k]) {
-					parent[find(j)] = find(k)
-					supported[j] = supported[j] || sources[j].crossesNetwork(sources[k])
-				}
+		m.addOwner(m.owners[m.ownerIndex])
+		m.ownerIndex++
+	}
+	m.owners, m.cache, m.exact = nil, nil, nil
+	for m.current < len(m.fingerprints) {
+		if paused() {
+			return false
+		}
+		j := m.current
+		key := avatarBandKey(m.fingerprints[j], m.band)
+		bucket := m.bands[key]
+		for m.offset < len(bucket) {
+			if paused() {
+				return false
 			}
-			bands[key] = append(bands[key], j)
+			m.consider(j, bucket[m.offset])
+			m.offset++
+		}
+		m.bands[key] = append(bucket, j)
+		m.offset = 0
+		m.band++
+		if m.band == avatarBands {
+			m.band = 0
+			m.current++
 		}
 	}
-	families := map[int]*avatarFamily{}
-	for j, evidence := range sources {
-		root := find(j)
-		family := families[root]
-		if family == nil {
-			family = &avatarFamily{}
-			families[root] = family
+	for m.finish < len(m.fingerprints) {
+		if paused() {
+			return false
 		}
-		family.supported = family.supported || supported[j]
-		family.people.shared = family.people.shared || evidence.shared
-		for _, source := range evidence.owners {
-			if source.person != 0 {
-				family.people.add(source.person, source.network)
+		j := m.finish
+		m.finish++
+		if m.parent[j] == j && !m.sources[j].shared {
+			a, b := m.sources[j].owners[0], m.sources[j].owners[1]
+			if b != 0 {
+				m.pairs = append(m.pairs, [2]int64{min(a, b), max(a, b)})
 			}
 		}
 	}
-	var pairs [][2]int64
-	for _, family := range families {
-		a, b := family.people.owners[0].person, family.people.owners[1].person
-		if b != 0 && !family.people.shared && family.supported {
-			pairs = append(pairs, [2]int64{min(a, b), max(a, b)})
-		}
-	}
-	slices.SortFunc(pairs, compareAvatarPairs)
-	return slices.Compact(pairs), true
+	return true
 }
 
 func compareAvatarPairs(a, b [2]int64) int {
@@ -363,21 +398,7 @@ func sortedAvatarOwners(in []avatarOwner) []avatarOwner {
 		if c := cmp.Compare(a.hash, b.hash); c != 0 {
 			return c
 		}
-		if c := cmp.Compare(a.person, b.person); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.network, b.network)
+		return cmp.Compare(a.person, b.person)
 	})
 	return slices.Compact(in)
-}
-
-func avatarIdentityNetwork(network string) bool {
-	switch network {
-	case "whatsapp", "telegram", "signal", "messenger", "instagram", "gmessages", "googlechat",
-		"discord", "matrix", "slack", "linkedin", "x", "reddit", "line", "irc", "xmpp",
-		"gmail", "outlook", "imap", "pop3":
-		return true
-	default:
-		return false
-	}
 }
