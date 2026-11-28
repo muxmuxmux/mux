@@ -47,6 +47,13 @@ Android binds these functions through JNI. Compose Desktop on macOS binds them t
 
 ### Required queries
 
+- `data.source_coverage(profile_id, account_id?)` returns committed revision, schema, coverage and
+  record/identity/person counts for the provider streams visible in the requested profile. These are
+  Store counts, independent of display or Graph limits.
+- `data.source_records(profile_id, account_id, collection, scope?, after?, limit?)` pages the visible
+  stream's typed records and evidence with a stable cursor bound to its committed revision. Archive
+  history is referenced by its existing row and remains read-only.
+
 The API answers at least these queries:
 
 - the hub list (see [views.md](views.md)), filterable to the threads with a draft (`has_draft`), the

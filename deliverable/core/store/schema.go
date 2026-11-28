@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 45
+const schemaVersion = 46
 
 // ftsFive is the full-text table on builds with the sqlite_fts5 tag (all release builds). Plain
 // `go test` builds of mattn/go-sqlite3 lack FTS5, so the store falls back to FTS4 there.
@@ -1064,6 +1064,8 @@ WHERE scope LIKE 'person:` + LinkedInExportNetwork + `/owner/%';
 UPDATE most_identity SET network='linkedin'
 WHERE network='` + LinkedInExportNetwork + `' AND native_id LIKE 'owner/%';
 `,
+	// v46: account-scoped provider records and typed evidence, beside the canonical Store rows.
+	providerSourceSchema,
 }
 
 // curatedSchema holds user-curated state (views.md "Drafts", "Archive", "Reminders and snooze",

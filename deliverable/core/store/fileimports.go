@@ -138,8 +138,14 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 			FROM most_identity_source WHERE account_id = ? AND origin = 'directory'`, id).Scan(&gen); err != nil {
 			return FileImportStatus{}, false, err
 		}
-		if _, _, err = importIdentities(ctx, tx, id, OriginDirectory, gen, entries, !incremental); err != nil {
-			return FileImportStatus{}, false, err
+		ids, _, importErr := importIdentities(ctx, tx, id, OriginDirectory, gen, entries, !incremental)
+		if importErr != nil {
+			return FileImportStatus{}, false, importErr
+		}
+		if network == "linkedin" && !forget {
+			if err = recordLinkedInConnections(ctx, tx, owner, entries, ids); err != nil {
+				return FileImportStatus{}, false, err
+			}
 		}
 		if incremental {
 			err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity_source WHERE account_id = ? AND origin = 'directory'`, id).
@@ -153,6 +159,11 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 		}
 	}
 	if forget {
+		if network == "linkedin" {
+			if err = forgetLinkedInProviderStreams(ctx, tx, owner); err != nil {
+				return FileImportStatus{}, false, err
+			}
+		}
 		if _, err = tx.ExecContext(ctx, `DELETE FROM most_linkedin_archive WHERE account_id=?`, owner); err != nil {
 			return FileImportStatus{}, false, err
 		}
@@ -165,6 +176,9 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 		}
 	} else {
 		if err = replaceLinkedInHistory(ctx, tx, owner, history, matches); err != nil {
+			return FileImportStatus{}, false, err
+		}
+		if err = recordLinkedInHistory(ctx, tx, owner, history); err != nil {
 			return FileImportStatus{}, false, err
 		}
 		if m, ok := history[LinkedInArchiveMessage]; ok {

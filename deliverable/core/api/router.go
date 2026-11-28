@@ -147,6 +147,9 @@ func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	case "steam.accounts", "steam.credentials", "steam.register", "steam.roster", "steam.avatar", "steam.state", "steam.ingest", "steam.sent", "steam.target":
 		return c.handleSteam(method, params)
 
+	case "data.source_coverage", "data.source_records":
+		return c.handleProviderData(method, params)
+
 	case "networks.list":
 		out := []*NetworkInfo{}
 		if c.steamEnabled() {
