@@ -135,6 +135,7 @@ internal data class ComparedPeople(
     @SerialName("shared_groups") val sharedGroups: List<ComparedGroup> = emptyList(),
     @SerialName("shared_details") val sharedDetails: List<ComparedSharedDetail> = emptyList(),
     val places: List<ComparedPlaces> = emptyList(),
+    @SerialName("graph_projection_limited") val graphProjectionLimited: Boolean = false,
 ) {
     val allPeople get() = (people + mutualPeople.map { it.person }).distinctBy { it.id }
 }
@@ -463,7 +464,11 @@ private fun ComparisonGraph(api: Api, data: ComparedPeople, expanded: Boolean, o
                 contentDescription = "Graph with ${nodes.size} people and ${links.size} connections"
             }, outlinedPeople = selected) { onOpenProfile(it.id) }
         }
-        if (links.isEmpty()) ComparisonNote("No links recorded for this selection.")
+        if (data.graphProjectionLimited) {
+            ComparisonNote("Overview lists large shared groups. Graph omits the individual links implied by those groups.")
+        } else if (links.isEmpty()) {
+            ComparisonNote("No links recorded for this selection.")
+        }
     }
 }
 
