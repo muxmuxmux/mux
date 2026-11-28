@@ -28,8 +28,9 @@ Every identity records, per account, how `mux` knows it (`identity_source`, see
   `person_identity.source` (see [people.md](people.md#contact-profile)).
 - Knowledge accumulates: what chats, searches, lookups and partial directory passes learn stays in
   the store.
-- A directory pass that finishes removes that account's `directory` rows it did not see. An
-  unfinished pass removes nothing.
+- Only a completed, authoritative directory pass removes that account's `directory` rows it did
+  not see. A partial list, a safety cap, a failed fetch or a failed finalization keeps existing
+  contacts. Contacts observed in a partial or capped list may still be added.
 - A `search` row that has no other origin and was never used (tapped, merged, messaged) expires
   after 90 days.
 - An identity is deleted only when it has no provenance, no conversation and no item. Merge ops
@@ -120,8 +121,10 @@ by the network's minimum interval and daily budget:
 
 - a search that finds no person locally, for a query of the minimum length;
 - opening New conversation;
-- opening a contact profile, which refreshes the person's identities on their networks, at most once
-  per identity per 7 days;
+- opening a contact profile, which refreshes the person's chat identities through the specific
+  connected accounts that know them and belong to the active profile. An explicitly selected
+  account limits the refresh to that account. Each account and identity has its own seven-day
+  cooldown, including failed attempts. An out-of-scope or disconnected account is skipped;
 - a new login, once its chat sync has settled.
 
 ## Scheduler
@@ -131,8 +134,14 @@ by the network's minimum interval and daily budget:
   that came due while the phone slept runs when the core is next awake.
 - Each step runs one page, writes its identities in one transaction, saves the cursor, and computes
   the next due time from the pause and the budget. Person grouping is recomputed once per page.
+  A source marks a terminal page as complete, partial, or capped. Only a completed pass whose
+  finalization succeeds advances the last full sync. A failed finalization is retried locally
+  using the saved generation and consumes no provider requests.
 - Its state is kept per account in the source state (see [data-model.md](data-model.md)), so it
   survives restarts and is per device.
+- Cached contact lists without proof of completeness can supply new observations. This includes a
+  paired Google Messages phone that can no longer supply an updated address book. Slack's safety
+  cap does not imply the workspace's list is exhausted.
 
 ## People search
 

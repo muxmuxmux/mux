@@ -137,7 +137,7 @@ type Network struct {
 	AccountName func(remoteName string) string
 	// Directory, when set, reads one page of the account's directory where the connector lists no
 	// contacts (directory.md "Directory sources"): from cursor ("" first), up to size entries.
-	Directory func(ctx context.Context, login *bridgev2.UserLogin, cursor string, size int) ([]directory.Entry, string, bool, error)
+	Directory func(ctx context.Context, login *bridgev2.UserLogin, cursor string, size int) (directory.Page, error)
 	// AdjustBridge, when set, changes the shared bridge config for this network only.
 	AdjustBridge func(cfg *bridgeconfig.BridgeConfig)
 	// StartMuted, when set, reports from a new room's m.bridge info whether its conversation starts

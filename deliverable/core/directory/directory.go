@@ -23,6 +23,22 @@ type Entry struct {
 	UserID string
 }
 
+type PageCompletion uint8
+
+const (
+	PageContinues PageCompletion = iota
+	PageComplete
+	PagePartial
+	PageCapped
+)
+
+// Page carries the source's evidence about whether finishing the pass may remove old entries.
+type Page struct {
+	Entries    []Entry
+	Next       string
+	Completion PageCompletion
+}
+
 // Target is one logged-in account a directory or search can use.
 type Target interface {
 	Network() string
@@ -31,9 +47,8 @@ type Target interface {
 	CanList() bool
 	CanSearch() bool
 	CanResolve(identifier string) bool
-	// ListPage returns one page of the directory from cursor ("" for the first page), the next
-	// cursor, and whether the pass is complete. pageSize 0 means the whole list at once.
-	ListPage(ctx context.Context, cursor string, pageSize int) (entries []Entry, next string, done bool, err error)
+	// ListPage returns one page from cursor ("" for the first page). pageSize 0 asks for one list.
+	ListPage(ctx context.Context, cursor string, pageSize int) (Page, error)
 	// Search returns the people matching a typed query.
 	Search(ctx context.Context, query string) ([]Entry, error)
 	// Resolve looks up one complete identifier (a phone number, a username, an email address).

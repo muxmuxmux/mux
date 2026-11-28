@@ -26,6 +26,7 @@ type fakeTarget struct {
 	calls            int
 	searches         []string
 	fail             error
+	finalPage        PageCompletion
 }
 
 func (f *fakeTarget) Network() string           { return f.network }
@@ -38,12 +39,12 @@ func (f *fakeTarget) entry(i int, name string) Entry {
 		Network: f.network, NativeID: fmt.Sprint("u", i), Name: name, Relation: "contact"}}
 }
 
-func (f *fakeTarget) ListPage(_ context.Context, cursor string, size int) ([]Entry, string, bool, error) {
+func (f *fakeTarget) ListPage(_ context.Context, cursor string, size int) (Page, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
 	if f.fail != nil {
-		return nil, "", false, f.fail
+		return Page{}, f.fail
 	}
 	start := 0
 	fmt.Sscan(cursor, &start)
@@ -55,7 +56,14 @@ func (f *fakeTarget) ListPage(_ context.Context, cursor string, size int) ([]Ent
 	for i := start; i < end; i++ {
 		out = append(out, f.entry(i, f.people[i]))
 	}
-	return out, fmt.Sprint(end), end >= len(f.people), nil
+	if end < len(f.people) {
+		return Page{Entries: out, Next: fmt.Sprint(end)}, nil
+	}
+	completion := f.finalPage
+	if completion == PageContinues {
+		completion = PageComplete
+	}
+	return Page{Entries: out, Completion: completion}, nil
 }
 
 func (f *fakeTarget) Search(_ context.Context, q string) ([]Entry, error) {
@@ -104,8 +112,76 @@ func (c *clock) now() time.Time      { return c.t }
 func (c *clock) add(d time.Duration) { c.t = c.t.Add(d) }
 func newClock() *clock               { return &clock{t: time.Date(2026, 11, 23, 10, 0, 0, 0, time.Local)} }
 func countSources(t *testing.T, s *store.Store, account string) (n int) {
+	t.Helper()
 	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM most_identity_source WHERE account_id = ? AND origin = 'directory'`, account).Scan(&n)
 	return n
+}
+
+func TestIncompleteDirectoryPassKeepsPreviousContacts(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		completion PageCompletion
+	}{{"partial", PagePartial}, {"capped", PageCapped}, {"failed", PageContinues}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			st, clk := openStore(t), newClock()
+			ft := &fakeTarget{network: "slack", account: "slack:fixtures", people: []string{"Alice", "Bob"}, list: true}
+			s := &Sync{Store: st, Targets: func() []Target { return []Target{ft} }, Now: clk.now}
+			s.RunDue(ctx)
+			initial, _ := LoadState(ctx, st, ft.account, ft.network)
+			if initial.LastFull == 0 || countSources(t, st, ft.account) != 2 {
+				t.Fatalf("expected a complete initial pass, got %+v", initial)
+			}
+			clk.add(Weekly + Jitter)
+			ft.people, ft.finalPage = []string{"Alice"}, tc.completion
+			if tc.name == "failed" {
+				ft.fail = errors.New("fixture connector interrupted")
+			}
+			s.RunDue(ctx)
+			got, _ := LoadState(ctx, st, ft.account, ft.network)
+			if got.LastFull != initial.LastFull || got.LastError == "" || countSources(t, st, ft.account) != 2 {
+				t.Fatalf("incomplete attempt changed the last full roster: %+v", got)
+			}
+			if due := s.NextDue(ctx); due <= clk.now().UnixMilli() {
+				t.Fatalf("incomplete pass is immediately due again: %v", time.UnixMilli(due))
+			}
+		})
+	}
+}
+
+func TestDirectoryFinalizationFailureRetriesWithoutFetching(t *testing.T) {
+	ctx := context.Background()
+	st, clk := openStore(t), newClock()
+	ft := &fakeTarget{network: "telegram", account: "telegram:fixtures", people: []string{"Alice", "Bob"}, list: true}
+	newSync := func() *Sync { return &Sync{Store: st, Targets: func() []Target { return []Target{ft} }, Now: clk.now} }
+	s := newSync()
+	s.RunDue(ctx)
+	initial, _ := LoadState(ctx, st, ft.account, ft.network)
+	if initial.LastFull == 0 || countSources(t, st, ft.account) != 2 {
+		t.Fatalf("expected a complete initial pass, got %+v", initial)
+	}
+	if _, err := st.DB.Exec(`CREATE TRIGGER test_directory_abort BEFORE DELETE ON most_identity
+		BEGIN SELECT RAISE(ABORT, 'fixture orphan cleanup failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	clk.add(Weekly + Jitter)
+	ft.people = []string{"Alice"}
+	s.RunDue(ctx)
+	pending, _ := LoadState(ctx, st, ft.account, ft.network)
+	if !pending.FinishPending || pending.LastFull != initial.LastFull || countSources(t, st, ft.account) != 2 || ft.calls != 2 {
+		t.Fatalf("failed finalization did not preserve the last roster: %+v, %d requests", pending, ft.calls)
+	}
+	if _, err := st.DB.Exec(`DROP TRIGGER test_directory_abort`); err != nil {
+		t.Fatal(err)
+	}
+	clk.add(10 * time.Minute)
+	s = newSync()
+	s.RunDue(ctx)
+	complete, _ := LoadState(ctx, st, ft.account, ft.network)
+	if complete.FinishPending || complete.PassOpen || complete.LastFull <= initial.LastFull ||
+		countSources(t, st, ft.account) != 1 || ft.calls != 2 {
+		t.Fatalf("restarted local finalization did not finish: %+v, %d requests", complete, ft.calls)
+	}
 }
 
 // TestSlackPassPagesAndResumes: a paged directory runs one page per step with the network's pause,

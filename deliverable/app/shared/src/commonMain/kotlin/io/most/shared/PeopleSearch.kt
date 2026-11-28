@@ -538,8 +538,11 @@ fun provenanceText(sources: List<IdentitySource>, network: String): String? {
     }
 }
 
-suspend fun Api.refreshPerson(personId: Long) {
-    client.call("directory.refresh_person", buildJsonObject { put("person_id", personId) })
+suspend fun Api.refreshPerson(personId: Long, profileId: String) {
+    client.call("directory.refresh_person", buildJsonObject {
+        put("person_id", personId)
+        put("profile_id", profileId)
+    })
 }
 
 /**
@@ -553,7 +556,7 @@ fun ProfileReachableChannels(api: Api, p: PersonDetail, onOpenChannel: (Long, St
     var error by remember { mutableStateOf<String?>(null) }
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     val openUrl = rememberUrlOpener { error = it }
-    LaunchedEffect(p.id) { try { api.refreshPerson(p.id) } catch (e: Exception) { e.rethrowCancellation() } }
+    LaunchedEffect(p.id, profileId) { try { api.refreshPerson(p.id, profileId) } catch (e: Exception) { e.rethrowCancellation() } }
     val open = p.newChats.filter { it.available }
     if (open.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {

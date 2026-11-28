@@ -2,6 +2,7 @@ package directory
 
 import (
 	"context"
+	"encoding/json"
 	"hash/fnv"
 	"sync"
 	"time"
@@ -47,6 +48,9 @@ func (s *Sync) due(t Target, st *State, now time.Time) int64 {
 	if !t.CanList() || st.Mode == ModeOff {
 		return 0
 	}
+	if st.FinishPending {
+		return st.NextTS
+	}
 	p := PolicyOf(t.Network())
 	var next int64
 	switch {
@@ -58,6 +62,9 @@ func (s *Sync) due(t Target, st *State, now time.Time) int64 {
 		next = time.UnixMilli(st.LastFull).Add(Weekly + jitter(t.AccountID())).UnixMilli()
 	default:
 		return 0
+	}
+	if st.Mode == ModeWeekly {
+		next = max(next, st.NextTS)
 	}
 	if st.BackoffUntil > next {
 		next = st.BackoffUntil
@@ -130,7 +137,7 @@ func (s *Sync) Trigger(ctx context.Context, kind, accountID string) int {
 }
 
 // step runs one page for an account. A triggered step also needs the minimum interval since the
-// last step. It reports whether a request was made.
+// last step. It reports whether a page or pending local finalization was attempted.
 func (s *Sync) step(ctx context.Context, t Target, triggered bool) bool {
 	s.mu.Lock()
 	if s.running == nil {
@@ -151,7 +158,17 @@ func (s *Sync) step(ctx context.Context, t Target, triggered bool) bool {
 	now := s.now()
 	p := PolicyOf(t.Network())
 	st, err := LoadState(ctx, s.Store, t.AccountID(), t.Network())
-	if err != nil || st.Mode == ModeOff || st.BackingOff(now) {
+	if err != nil || st.Mode == ModeOff {
+		return false
+	}
+	if st.FinishPending {
+		if now.UnixMilli() < st.NextTS {
+			return false
+		}
+		s.finalize(ctx, t, st, now)
+		return true
+	}
+	if st.BackingOff(now) {
 		return false
 	}
 	if !p.Local && p.DirectoryDay > 0 && st.UsedToday(now, "directory") >= p.DirectoryDay {
@@ -185,9 +202,14 @@ func (s *Sync) step(ctx context.Context, t Target, triggered bool) bool {
 	}
 
 	callCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	entries, next, done, err := t.ListPage(callCtx, st.Cursor, p.PageSize)
+	page, err := t.ListPage(callCtx, st.Cursor, p.PageSize)
 	cancel()
 	now = s.now()
+	current, loadErr := LoadState(ctx, s.Store, t.AccountID(), t.Network())
+	if loadErr != nil || current.Mode == ModeOff || !current.PassOpen || current.Gen != st.Gen || current.Cursor != st.Cursor {
+		return true
+	}
+	st = current
 	if err != nil {
 		st.Fail(now, err)
 		if !st.BackingOff(now) {
@@ -196,9 +218,11 @@ func (s *Sync) step(ctx context.Context, t Target, triggered bool) bool {
 		_ = st.Save(ctx, s.Store, t.AccountID())
 		return true
 	}
-	st.Succeed()
-	des := make([]store.DirectoryEntry, len(entries))
-	for i, e := range entries {
+	if !st.BackingOff(now) {
+		st.Succeed()
+	}
+	des := make([]store.DirectoryEntry, len(page.Entries))
+	for i, e := range page.Entries {
 		des[i] = e.DirectoryEntry
 	}
 	if _, err = s.Store.ImportIdentities(ctx, t.AccountID(), store.OriginDirectory, st.Gen, des); err != nil {
@@ -206,23 +230,53 @@ func (s *Sync) step(ctx context.Context, t Target, triggered bool) bool {
 		_ = st.Save(ctx, s.Store, t.AccountID())
 		return true
 	}
-	st.PassSeen += len(entries)
-	st.Cursor = next
-	if done {
-		if _, err = s.Store.FinishDirectoryPass(ctx, t.AccountID(), st.Gen); err != nil {
-			st.LastError = err.Error()
+	st.PassSeen += len(page.Entries)
+	switch {
+	case page.Completion == PageComplete && page.Next == "":
+		st.FinishPending, st.NextTS = true, now.UnixMilli()
+		if err := st.Save(ctx, s.Store, t.AccountID()); err == nil {
+			s.finalize(ctx, t, st, now)
 		}
+		return true
+	case page.Completion == PageContinues && page.Next != "" && page.Next != st.Cursor:
+		st.Cursor, st.NextTS = page.Next, now.Add(p.PagePause).UnixMilli()
+	case page.Completion == PageCapped:
 		st.PassOpen, st.Cursor = false, ""
-		st.LastFull, st.Count = now.UnixMilli(), st.PassSeen
-		st.NextTS = 0
-	} else {
-		st.NextTS = now.Add(p.PagePause).UnixMilli()
+		st.LastError = "Contact list reached the safety limit"
+		st.NextTS = now.Add(Weekly + jitter(t.AccountID())).UnixMilli()
+	default:
+		st.PassOpen, st.Cursor = false, ""
+		st.LastError = "Contact list was incomplete"
+		st.NextTS = now.Add(Weekly + jitter(t.AccountID())).UnixMilli()
 	}
 	_ = st.Save(ctx, s.Store, t.AccountID())
-	if s.Imported != nil && (len(entries) > 0 || done) {
+	if s.Imported != nil && len(page.Entries) > 0 {
 		s.Imported()
 	}
 	return true
+}
+
+func (s *Sync) finalize(ctx context.Context, t Target, st *State, now time.Time) {
+	completed := *st
+	if completed.LastError == "Contact sync could not finish saving" {
+		completed.LastError = ""
+	}
+	completed.PassOpen, completed.FinishPending, completed.Cursor = false, false, ""
+	completed.LastFull, completed.Count, completed.NextTS = now.UnixMilli(), st.PassSeen, 0
+	before, _ := json.Marshal(st)
+	after, _ := json.Marshal(&completed)
+	if err := s.Store.CommitDirectoryPass(ctx, t.AccountID(), st.Gen, stateKey, string(before), string(after)); err != nil {
+		current, loadErr := LoadState(ctx, s.Store, t.AccountID(), t.Network())
+		if loadErr == nil && current.FinishPending && current.Gen == st.Gen {
+			current.LastError = "Contact sync could not finish saving"
+			current.NextTS = now.Add(10 * time.Minute).UnixMilli()
+			_ = current.Save(ctx, s.Store, t.AccountID())
+		}
+		return
+	}
+	if s.Imported != nil {
+		s.Imported()
+	}
 }
 
 // SetMode changes an account's sync mode. Turning it off closes an open pass without removing
@@ -240,7 +294,7 @@ func SetModeFor(ctx context.Context, st *store.Store, accountID, network, mode s
 	s.Mode = mode
 	s.Notice = ""
 	if mode == ModeOff {
-		s.PassOpen, s.Cursor, s.NextTS = false, "", 0
+		s.PassOpen, s.FinishPending, s.Cursor, s.NextTS = false, false, "", 0
 	}
 	return s, s.Save(ctx, st, accountID)
 }
