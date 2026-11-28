@@ -453,7 +453,10 @@ or recompressed copies. Several identities already linked to one person count on
 name or handle suggestion shows matching picture evidence as an additional reason and keeps its rank.
 Picture-only matches rank lower, preserve earlier dismissals and splits, and never link identities
 on their own. This compares pictures without identifying faces. The local index fingerprints
-48–768 px JPEG, PNG and WebP pictures up to 1 MiB in background batches. The comparison resumes
+48–768 px JPEG, PNG and WebP pictures up to 1 MiB in background batches. Picture copies can
+match with up to nine differing gradient bits, five differing luminance bits and a root-mean-square
+colour difference of nine. The candidate index uses fifteen disjoint bands across the two hashes
+so even a qualifying pair at both bit limits shares an indexed band. The comparison resumes
 across batches and publishes matches after the current set finishes, so large sets still get
 complete comparison coverage. **Force recalculate** advances the same index.
 
