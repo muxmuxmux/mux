@@ -335,6 +335,11 @@ no updates.
   [views.md](views.md#hub-list)) in bold on the theme's secondary container colour,
   as the in-app avatar draws it, in the phone's light or dark theme. In a one-to-one chat the chat's
   picture is the sender's. A one-time code's notification shows its sender's picture too.
+  For conversations with multiple member pictures in the app, the private notification and
+  conversation shortcut show the same arrangement of up to four members. A chosen conversation
+  photo takes precedence. Member photos come from local storage and a missing photo uses that
+  member's letter. Each message keeps its sender's own picture. The public lock-screen version
+  stays free of pictures.
 - The sender's picture and a group's picture carry
   the network's icon as a badge at the lower right, like the hub's avatars, following the network
   icon setting (see [views.md](views.md#network-branding)). With colour icons on, the badge is the

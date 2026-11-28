@@ -45,9 +45,10 @@ data class AvatarMember(val personId: Long, val name: String = "", val avatar: S
 
 internal fun PersonSummary.avatarMember() = AvatarMember(id, displayName, avatar)
 
-internal data class MemberCircle(val center: Offset, val radius: Float)
+data class MemberCircle(val center: Offset, val radius: Float)
 
-internal fun memberAvatarCircles(count: Int): List<MemberCircle> {
+/** Normalized circle positions shared by the app and Android conversation notifications. */
+fun memberAvatarCircles(count: Int): List<MemberCircle> {
     if (count < 1) return emptyList()
     if (count == 1) return listOf(MemberCircle(Offset(.5f, .5f), .5f))
 
@@ -66,12 +67,15 @@ internal fun memberAvatarCircles(count: Int): List<MemberCircle> {
     }
 }
 
+fun orderedAvatarMembers(members: List<AvatarMember>): List<AvatarMember> =
+    members.distinctBy { it.personId }.sortedBy { it.personId }
+
 private val memberAvatarDecodes = Semaphore(3)
 
 /** A single accessible avatar, with each neighbor taking its turn in front around the ring. */
 @Composable
 internal fun MemberAvatarCollage(title: String, members: List<AvatarMember>, api: Api, size: Int = 40) {
-    val people = remember(members) { members.distinctBy { it.personId }.sortedBy { it.personId } }
+    val people = remember(members) { orderedAvatarMembers(members) }
     val circles = remember(people.size) { memberAvatarCircles(people.size) }
     if (circles.isEmpty()) {
         Avatar(title, "", api = api, size = size)

@@ -633,17 +633,16 @@ the count, and the grouping under the profile's summary.
   [Rendering](#rendering)), whitespace runs within a line collapsed and blank-line runs kept to one,
   cut at a word boundary to at most 600 characters with an ellipsis. An email without stored text
   uses its summary.
-- **Picture:** the sender's, exactly as the app shows them: the contact's or network photo, else the
-  sender logo (BIMI or website icon, following the sender-logo settings, see
-  [sender-logos.md](sender-logos.md#picture-priority)), else the app's letter avatar, with the
-  network badge (see [apps.md](apps.md#android-notifications), Avatars). It is the conversation's
-  picture, so Android shows it in the notification's icon slot, never the app's icon.
-- **One new email:** a one-to-one conversation with the sender: the title is the sender, the message
-  the subject in bold, then the body.
+- **Picture:** each email shows its sender's contact or network photo, sender logo, or letter avatar,
+  with the network badge (see [sender-logos.md](sender-logos.md#picture-priority) and
+  [apps.md](apps.md#android-notifications)). When the in-app thread shows multiple participant
+  pictures, the private notification's conversation picture and shortcut show their collage.
+  Other email notifications use the newest sender's picture.
+- **One new email:** the title is the sender and the message shows the subject in bold, then the
+  body. A thread with a participant collage is a group conversation even with one unread sender.
 - **Several new emails in the thread:** each email is a message from its sender, the subject in bold;
   the newest also shows its body. With more than one sender, the conversation's title lists the
-  distinct senders, newest first, joined with commas, and its picture is the newest sender's.
-  Up to the last 7 emails show.
+  distinct senders, newest first, joined with commas. Up to the last 7 emails show.
 - A reply sent from the notification, or why it failed, shows as the user's own message.
 
 ## Generic IMAP and POP3
