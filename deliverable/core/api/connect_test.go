@@ -103,7 +103,7 @@ func TestConnectSelfIdentifiers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	photo := c.blobs.URI(photoHash).String()
+	photo := string(c.blobs.URI(photoHash))
 	if err = c.Store.SetIdentityAvatar(ctx, selfIdent, photo); err != nil {
 		t.Fatal(err)
 	}
