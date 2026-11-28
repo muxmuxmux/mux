@@ -163,6 +163,10 @@ func (s *sink) ConversationChanged(ctx context.Context, conversationID int64) {
 	c.publish(map[string]any{"type": "conversation.changed", "conversation": conv})
 }
 
+func (s *sink) GroupSeenChanged(_ context.Context, conversationID int64) {
+	s.core().publish(map[string]any{"type": "group.seen_changed", "conversation_id": conversationID})
+}
+
 // Typing passes a contact's typing notification to the UI; it is never stored.
 func (s *sink) Typing(ctx context.Context, t localmx.Typing) {
 	c := s.core()

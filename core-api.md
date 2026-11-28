@@ -375,6 +375,10 @@ It also offers the actions the hub, person view and merge screens need:
   content type and full-text queries. The time and item ID together identify an exact row when
   timestamps tie. Blast search limits its indexed candidates to replies attributed to that Blast
   and also matches text in its saved sends. Both paths exclude hidden Stories and deleted messages.
+- `group.seen` returns the latest provider-confirmed read position for each reader in the named
+  group. It takes `conversation_id` and optional `profile_id`, `account_ids`, `networks`, and
+  `exact` to select only the displayed conversations. Each result identifies the item and the
+  source reader. `group.seen_changed` carries the native conversation ID when a reader advances.
 - merged groups (see [views.md](views.md#merged-groups)): get a group with its member conversations
   and members, its interleaved timeline, merge groups, split a conversation off, and list, accept
   and dismiss group suggestions
