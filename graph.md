@@ -895,7 +895,7 @@ The **Graph** page draws people and their [connections](#connections) as one liv
     apart. A link's weight becomes a strength s from 0 to 1 by its rank among the links drawn (the
     weakest 0, the strongest 1, equal weights share their middle rank), so one huge chat does not
     squash every other link to the weak end. With the factor k (the **Connection strength** slider,
-    0 to 3, default 1.6 on the Graph page and 1 on profiles), the rest length is the base ×
+    0 to 3, default 0.2 on the Graph page and 1 on profiles), the rest length is the base ×
     (1 − k·0.25·(2s − 1)), kept between 0.45
     and 1.75 of it, and the spring's stiffness 0.25 × (1 + k·s), at most 0.9 (each divided by the
     smaller of the two people's link counts, so a hub is not yanked about). At k = 0 every link is
@@ -911,20 +911,24 @@ The **Graph** page draws people and their [connections](#connections) as one liv
     the length bounds make each step count for less. At 1 strong ties are visibly closer and
     circles a little clearer, while a circle's weak members stay near it;
   - **Gravity** pulls each person toward the middle. **Cluster pull** moves each circle toward
-    the middle as a whole. On the Graph page these default to 0.15 and 0.02. Profile graphs use
-    0.03 + 0.015·g for gravity and 0.006·g for cluster pull, up to 0.016;
+    the middle as a whole. On the Graph page gravity defaults to 0.15 and cluster pull to 0 (off).
+    Profile graphs use 0.03 + 0.015·g for gravity and 0.006·g for cluster pull, up to 0.016;
   - **no two faces overlap**: faces closer than their radii plus a padding of 6 are pushed apart on
     every step, and again until clear when the picture stops;
   - the view never fits closer than 0.8 dp per world unit, so a handful of people is not blown up
     to fill the page.
 - **Advanced** (in the filter panel, folded by default and marked experimental): a playground of
-  live sliders over these values: **avatar size**, **link distance**, **connection strength**
+  live sliders over these values: **spacing**, **avatar size**, **link distance**, **connection strength**
   (how much a link's strength sets its length and stiffness, 0 for all alike), **repulsion**
   ("magnetism"), **gravity** (centre pull), **cluster pull**, **collision padding**, **fluidity**
   (the share of speed kept per step) and **cooling speed**. Each slider shows its value, and changes
   apply live and wake the picture gently.
+  **Spacing** ranges from 0.5 to 2.5 and defaults to 2.5. It scales link length by that value
+  and repulsion by its square. Spacing changes spread or tighten the existing picture while
+  keeping the same people. Cached layouts distinguish spacing values.
   The app saves changes in `graph.physics` across restarts. **Reset to auto** clears saved changes
-  to these sliders and restores the Graph page defaults.
+  to these sliders and restores the Graph page defaults, including spacing 2.5, connection
+  strength 0.2, and cluster pull 0.
 - **Show me** (a switch in the Advanced group, **off by default**) adds the user to the picture as
   one node, **You**. Turned off, the page is exactly as without it. On:
   - there is a single You node with the user's own picture (the self person's, as on their own
@@ -1004,9 +1008,7 @@ The **Graph** page draws people and their [connections](#connections) as one liv
 - **Filters apply live.** Every chip and slider changes the picture at once. People who stay keep
   their places and the picture settles gently around the change (no new tangle), and the view
   follows so the filtered people stay in view in the free part of the page, until the user pans or
-  zooms. **Spacing** ranges from 0.5 to 2.5 and starts at 2.5. It scales link length by that
-  factor and repulsion by its square. The picture spreads or tightens in place while keeping
-  the same people.
+  zooms.
 - **Filters** (the panel), each narrowing who is drawn; links are kept only between people still
   drawn. Each group of choices (circles, networks, profiles, places) is **one row of chips that
   scrolls sideways** rather than wrapping; a row whose chips go past an edge fades out at that
@@ -1017,11 +1019,11 @@ The **Graph** page draws people and their [connections](#connections) as one liv
   - **Networks**: people reachable on that network (WhatsApp 182, Telegram 96, email, …);
   - **Profile**: people in a profile (Personal, Work, …), by the profile's membership;
   - **City or country**: one of the places people on the page live in, with its count;
-  - sliders: **Max people** (the most connected first, 5,000 by default), **Minimum link strength**
-    and **Spacing** (link length and push). The default strength step, **Show people with no links**,
-    keeps people without a qualifying link, subject to the other filters and the people cap.
-    **Any positive link** includes links weaker than 1. Higher whole steps hide weaker links
-    and people left with none by the filters.
+  - sliders: **Max people** (the most connected first, 5,000 by default) and **Minimum link
+    strength**. The default, **Any positive link**, includes links weaker than 1.
+    **Show people with no links** also keeps people without a qualifying link, subject to the other
+    filters and the people cap. Higher whole steps hide weaker links and people left with none
+    by the filters.
   - **Reset** returns every filter to its default.
 - The simulation is mux's own code (no library): no maintained Compose Multiplatform force-graph
   library exists.
