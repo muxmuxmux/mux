@@ -1,7 +1,17 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-mux-live-search-photos",
+  "buildId": "android-20261128-mux-contact-about",
   "items": [
+    {
+      "id": "contact-about-field-sources",
+      "description": "Open a contact with details from more than one source. Check the source shown for each detail. Use About’s Edit action to add a local correction and check that the provider value is still visible in the source editor.",
+      "destination": "inbox"
+    },
+    {
+      "id": "contact-profile-no-duplicate-cards",
+      "description": "Open a contact with connections, places or photos. Check that each populated section appears once and that About’s Edit action is easy to find.",
+      "destination": "inbox"
+    },
     {
       "id": "live-search-photo-previews",
       "description": "Type a name in live network search. Check that pictures a network supplies appear beside the right people. Change the query and check that those pictures leave with the old results.",

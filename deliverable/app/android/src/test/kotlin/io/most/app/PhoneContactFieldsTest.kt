@@ -8,6 +8,15 @@ import org.junit.Test
 
 class PhoneContactFieldsTest {
     @Test
+    fun `additional observed fields preserve labels and stay outside writable fields`() {
+        val im = phoneContactReadDetail("im", "  alex@example.com  ", "  XMPP · Work  ")
+        assertEquals(PhoneContactFieldValue("im", "XMPP · Work", "alex@example.com"), im)
+        assertFalse(PhoneContactField.entries.any { it.kind == im?.kind })
+        assertEquals(null, phoneContactReadDetail("department", "\u0000invalid"))
+        assertEquals(null, phoneContactReadDetail("given_name", " "))
+    }
+
+    @Test
     fun importedPhonePreservesWrittenValueAndSeparatesNormalization() {
         val phone = PhoneContactField.PhoneNumber
         val detail = phone.detail("(613) 555-0101", "Desk", "CA", "+16135550101")
