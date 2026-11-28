@@ -116,6 +116,24 @@ func (c *Core) networkInfo(networkID string) *NetworkInfo {
 func (c *Core) handle(method string, params json.RawMessage) (any, error) {
 	ctx := c.ctx
 	switch method {
+	case "settings.exchange.export":
+		return c.Store.ExportSettingsExchange(ctx)
+	case "settings.exchange.import":
+		file, err := parse[store.SettingsExchangeFile](params)
+		if err != nil {
+			return nil, err
+		}
+		result, err := c.Store.ImportSettingsExchange(ctx, file)
+		if err != nil {
+			return nil, err
+		}
+		for key, value := range result.Values {
+			c.publish(map[string]any{
+				"type": "prefs.changed", "conversation_id": 0, "key": key, "value": value, "origin": "settings_exchange",
+			})
+		}
+		return result, nil
+
 	case "core.info":
 		c.mu.Lock()
 		ready := c.ready

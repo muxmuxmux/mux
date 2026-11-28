@@ -26,6 +26,13 @@ fun JsonObject.type(): String = (this["type"] as? JsonPrimitive)?.content ?: ""
 
 fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.content?.toLongOrNull()
 
+internal fun JsonObject.exchangedPreference(key: String): String? {
+    if (type() != "prefs.changed" || long("conversation_id") != 0L ||
+        this["origin"] != JsonPrimitive("settings_exchange") || this["key"] != JsonPrimitive(key)
+    ) return null
+    return (this["value"] as? JsonPrimitive)?.content
+}
+
 /** Typed wrappers for the core API methods the UI uses. */
 class Api(val client: CoreClient) {
     suspend fun hub(limit: Int = 300): List<Conversation> =

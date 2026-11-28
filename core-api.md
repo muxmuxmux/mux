@@ -47,6 +47,19 @@ events.
 - The core pushes changes to the UI as an event stream through the registered callback, so the UI
   never polls.
 
+### Settings exchange
+
+`settings.exchange.export` returns `file_name` and `contents`, both empty when there are
+no local settings edits to publish. The host writes the UTF-8 contents to a complete file
+named `mux-settings-v1-<sha256>.json` in the selected Export folder, then reopens it to
+check the written bytes. It can reuse an existing file with the same name and bytes.
+
+`settings.exchange.import` takes `file_name` and `contents` from the selected Import
+folder. Core checks the filename digest, version, bounded size and permitted preferences
+before a transaction applies the changes. The result contains `status` (`applied`,
+`unchanged` or `own_device`) and the number of settings `changed`. Changed preferences
+emit `prefs.changed` with `origin: "settings_exchange"` after commit. The host manages folder permissions, reads and writes.
+
 ### Required queries
 
 - `data.source_coverage(profile_id, account_id?)` returns committed revision, schema, coverage and

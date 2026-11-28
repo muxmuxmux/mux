@@ -35,6 +35,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * The one switch between the colour network icons and the one-colour ones (views.md "Network
@@ -49,6 +52,15 @@ object NetworkLogos {
     /** Reads the stored choice ("colour" or "mono"); an unset pref keeps [DEFAULT]. */
     suspend fun load(api: Api) {
         try { colour = colourFromPref(api.prefs()[PREF]) } catch (e: Exception) { e.rethrowCancellation() }
+    }
+
+    suspend fun observe(api: Api) = coroutineScope {
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            api.client.events.collect { event ->
+                event.exchangedPreference(PREF)?.let { colour = colourFromPref(it) }
+            }
+        }
+        load(api)
     }
 
     suspend fun set(api: Api, on: Boolean) {

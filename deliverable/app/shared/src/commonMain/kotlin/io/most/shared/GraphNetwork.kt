@@ -277,6 +277,7 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
     }
     LaunchedEffect(api, networkScope) {
         api.client.events.collect { evt ->
+            evt.exchangedPreference(ShowMePrefKey)?.let { showMe = showMeOf(it) }
             when (evt.type()) {
                 "people.changed", "graph.changed", "discovery.changed", "profiles.changed", "person.avatars_changed",
                 "account.changed", "account.removed" -> {

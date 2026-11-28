@@ -9,6 +9,29 @@ their own rows.
 it opens review and restore for mux data archives. After adding Google Photos, Accounts also
 shows its Takeout import beneath the Google Photos account.
 
+## Mux settings between devices
+
+The Mux row in **Settings → Accounts** configures **Export folder** and **Import folder**
+for this device. Choose distinct folders through the device's folder picker. Set a source
+device's Export folder as the receiving device's Import folder. Google Drive can carry
+the files when its document provider or desktop sync makes those folders available. Folder
+selections, permissions and exchange status stay on each device. **Sync settings now** runs
+a check on demand. Android also checks the selected folders periodically, subject to
+system scheduling and network availability.
+
+The exchange transfers network icon colors, the default Calendar view, Hub rail labels and
+Graph's Show me preference. It excludes
+account identifiers, credentials, device setup, privacy and delivery settings, contacts,
+messages, and backups. Only grant access to folders you control or trust. Mux reads complete
+settings files and verifies a newly published file by reopening it. A settings file contains
+an opaque source identifier and revisions for preferences edited on that device. Mux applies
+a file's accepted changes together, ignores its own files and repeated or superseded revisions,
+and does not republish received settings. When devices edit different preferences, both
+choices can transfer. Competing edits to one preference use the revision and source
+identifier to select a consistent value. Unrelated files stay in their folders.
+
+**Settings → Import** remains the entry for reviewing and restoring a portable archive.
+
 ## File imports
 
 **LinkedIn Import** reads the provider's ZIP or an extracted `Connections.csv`. Connections belong

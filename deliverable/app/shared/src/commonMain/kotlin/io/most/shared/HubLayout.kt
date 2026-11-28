@@ -48,10 +48,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -220,6 +222,14 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
         }
     }
 
+    internal fun applyExchangedPreferences(event: JsonObject) {
+        event.exchangedPreference(CALENDAR_VIEW)?.let { calendarView = CalendarView.fromSetting(it) }
+        event.exchangedPreference(RAIL_LABELS)?.let {
+            val show = it == "1"
+            if (railLabels.open != show) railLabels.snapTo(show)
+        }
+    }
+
     fun pick(c: RailChannel?, rememberChannel: Boolean = true) {
         if ((channel?.key ?: pendingChannel) != c?.key) railScopeRevision++
         pendingChannel = null
@@ -232,7 +242,7 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
         calendarView = view
         scope.launch {
             calendarViewWrite.withLock {
-                try { api.setPref(key = CALENDAR_VIEW, value = calendarView.settingKey) }
+                try { api.setPref(key = CALENDAR_VIEW, value = view.settingKey) }
                 catch (e: Exception) { e.rethrowCancellation() }
             }
         }
@@ -298,7 +308,10 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
 fun rememberHubChrome(api: Api): HubChrome {
     val scope = rememberCoroutineScope()
     val chrome = remember(api) { HubChrome(api, scope) }
-    LaunchedEffect(chrome) { chrome.load() }
+    LaunchedEffect(chrome) {
+        launch(start = CoroutineStart.UNDISPATCHED) { api.client.events.collect(chrome::applyExchangedPreferences) }
+        chrome.load()
+    }
     return chrome
 }
 

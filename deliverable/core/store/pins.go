@@ -277,7 +277,11 @@ func (s *Store) Meta(ctx context.Context, key string) (string, error) {
 
 // SetMeta writes a most_meta value.
 func (s *Store) SetMeta(ctx context.Context, key, value string) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO most_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
+	return setMeta(ctx, s.DB, key, value)
+}
+
+func setMeta(ctx context.Context, db writeExecutor, key, value string) error {
+	_, err := db.ExecContext(ctx, `INSERT INTO most_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
 	return err
 }
 

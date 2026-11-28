@@ -113,6 +113,10 @@
         </activity>
 
         <service
+            android:name=".SettingsExchangeJob"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
             android:name=".ScheduledBackupJob"
             android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />

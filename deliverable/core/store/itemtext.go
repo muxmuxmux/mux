@@ -127,16 +127,24 @@ func (s *Store) Prefs(ctx context.Context, scope string) (map[string]string, err
 	return out, rows.Err()
 }
 
+type writeExecutor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
 // SetPref stores a setting; an empty value removes it.
 func (s *Store) SetPref(ctx context.Context, scope, key, value string) error {
+	return setPref(ctx, s.DB, scope, key, value)
+}
+
+func setPref(ctx context.Context, db writeExecutor, scope, key, value string) error {
 	if key == "" {
 		return errors.New("empty preference key")
 	}
 	if value == "" {
-		_, err := s.DB.ExecContext(ctx, `DELETE FROM most_pref WHERE scope = ? AND key = ?`, scope, key)
+		_, err := db.ExecContext(ctx, `DELETE FROM most_pref WHERE scope = ? AND key = ?`, scope, key)
 		return err
 	}
-	_, err := s.DB.ExecContext(ctx, `
+	_, err := db.ExecContext(ctx, `
 		INSERT INTO most_pref (scope, key, value, updated_ts) VALUES (?, ?, ?, ?)
 		ON CONFLICT (scope, key) DO UPDATE SET value = excluded.value, updated_ts = excluded.updated_ts`,
 		scope, key, value, now())

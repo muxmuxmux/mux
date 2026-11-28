@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var mainOpened = false
+    private val settingsExchange = SettingsExchangeActivity(this)
     private val backupFolder = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val intent = result.data
         BackupSchedulePanel.select(intent?.data, intent?.flags ?: 0)
@@ -175,6 +176,7 @@ class MainActivity : ComponentActivity() {
         MostService.start(this)
         firstRunPrompts()
         if (startError == null) {
+            settingsExchange.bind()
             io.most.shared.StorageBackupHook.export = { DataArchivePanel.open(DataArchivePanel.Screen.Export) }
             io.most.shared.StorageBackupHook.schedule = { BackupSchedulePanel.open(applicationContext) }
             BackupSchedulePanel.ensureRegistration(applicationContext)
