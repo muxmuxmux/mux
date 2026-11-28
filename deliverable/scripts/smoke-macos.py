@@ -135,7 +135,7 @@ def verify(root):
     assert [hit["item"]["conversation_id"] for hit in search["messages"]] == [1]
     assert call(path, "channel.items", conversation_id=1)[0]["summary"] == "Agenda for Alice"
 
-    second = subprocess.run([HOST, "--synthetic", root, mode], capture_output=True, timeout=5)
+    second = subprocess.run([HOST, "--synthetic", root, "offline"], capture_output=True, timeout=5)
     assert second.returncode != 0 and b"Core host lock" in second.stderr
     assert call(path, "desktop.ping") == 1
 
