@@ -20,7 +20,10 @@ compose.desktop {
         nativeDistributions {
             packageName = "mux"
             packageVersion = "1.0.0"
-            macOS { bundleID = "io.most.desktop" }
+            macOS {
+                bundleID = "io.most.desktop"
+                iconFile.set(rootProject.projectDir.resolve("../brand/mux-macos.icns"))
+            }
         }
     }
 }
