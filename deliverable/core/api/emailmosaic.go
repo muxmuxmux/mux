@@ -52,6 +52,10 @@ type mosaicState struct {
 	Avatar    string `json:"avatar"`
 }
 
+func emailMosaicKey(conversationID int64) string {
+	return fmt.Sprintf("%s%d", mosaicKeyPrefix, conversationID)
+}
+
 // kickEmailMosaics looks at the email thread mosaics soon, once for a burst of changes.
 func (c *Core) kickEmailMosaics() {
 	t := time.AfterFunc(mosaicDelay, c.runEmailMosaics)
@@ -104,7 +108,7 @@ func (c *Core) refreshEmailMosaics(ctx context.Context) int {
 			continue
 		}
 		seen[conv] = true
-		key := fmt.Sprintf("%s%d", mosaicKeyPrefix, conv)
+		key := emailMosaicKey(conv)
 		var prev mosaicState
 		if _, err := c.Store.SourceStateJSON(ctx, mosaicAccount, key, &prev); err != nil {
 			continue

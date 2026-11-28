@@ -324,14 +324,8 @@ func (c *Core) deliveryOf(ctx context.Context, conv *store.Conversation, at time
 	return m.Decide(conv, at, c.location(), q, call), m, nil
 }
 
-// deliveryFields are the item.added event's profile fields: delivery, the owning profile with its
+// deliveryFieldsOf formats the event's profile fields: delivery, the owning profile with its
 // name and colour (empty for Global), and every profile of the conversation.
-func (c *Core) deliveryFields(ctx context.Context, convID int64, call bool) (map[string]any, bool) {
-	d, m, err := c.delivery(ctx, convID, time.Now(), call)
-	return c.deliveryFieldsOf(d, m, err)
-}
-
-// deliveryFieldsOf formats a delivery decision as deliveryFields does.
 func (c *Core) deliveryFieldsOf(d store.Delivery, m *store.Membership, err error) (map[string]any, bool) {
 	if err != nil || m == nil {
 		c.log.Warn().Err(err).Msg("Profile delivery failed; notifying normally")

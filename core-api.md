@@ -47,6 +47,12 @@ events.
 - The core pushes changes to the UI as an event stream through the registered callback, so the UI
   never polls.
 
+An incoming `item.added` event that can post immediately may include up to four
+`conversation.avatar_members` when an in-profile group, email thread or GitHub thread has at
+least two participants. The entries carry `person_id`, `name` and optional `avatar`. The
+conversation's chosen or native photo takes precedence. Member selection uses the exact
+notified conversation in the owning profile. The message's own `sender_avatar` is independent.
+
 ### Settings exchange
 
 `settings.exchange.export` returns `file_name` and `contents`, both empty when there are
