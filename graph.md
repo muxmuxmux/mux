@@ -978,10 +978,10 @@ The **Graph** page draws people and their [connections](#connections) as one liv
   Returning from either destination preserves the circle selection. Tap another label or person
   to switch selection, or tap the background or close the card to clear it.
 - **Floating controls**, bottom right, round translucent buttons like the [Map](#map)'s:
-  - **Search**: a field that finds people on the page by name; it opens focused, with the
-    keyboard up. **As the user types**, the picture
-    highlights exactly the people whose name contains the text (case and accents ignored) and dims
-    everyone else, their links included; the matches' connections are not highlighted. Picking a
+  - **Search** opens focused and finds people already visible on the page. It ignores case
+    and accents, tolerates small typos in names, and ranks exact and prefix matches first.
+    **As the user types**, only matching people are highlighted. Other people and their links
+    are dimmed. Picking a
     result from the list selects that one person, moves the picture to them and zooms in, and
     closes the search. Clearing the text or closing the search restores the picture;
   - **Filters**: opens or closes the filter panel (below);
