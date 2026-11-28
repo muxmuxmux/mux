@@ -52,6 +52,9 @@ func (a *Account) ThreadAction(ctx context.Context, conv *store.Conversation, ac
 		if err != nil {
 			return err
 		}
+		if _, err = a.opts.Store.ReconcileGitHubDiscussions(ctx, a.opts.AccountID); err != nil {
+			return err
+		}
 		a.refreshContributorProfiles(ctx, conv.ID)
 		ts.Synced = ts.UpdatedAt
 	case "unsubscribe":

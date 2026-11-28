@@ -32,7 +32,7 @@ func TestGitHubCommitEmailLinks(t *testing.T) {
 func TestGitHubNamesOnlySuggest(t *testing.T) {
 	f := newFixture(t)
 	card := f.ident("androidcontacts", "device/d", "Dave Example", "phone:+16135550143")
-	dave := f.dirIdent("github:alice", store.OriginDirectory, "collaborator", "github", "dave", "Dave Example", [2]string{"github", "dave"})
+	dave := f.dirIdent("github:alice", store.OriginDirectory, store.GitHubDiscussionRelation, "github", "dave", "Dave Example", [2]string{"github", "dave"})
 	f.recompute()
 	if f.personOf(card) == f.personOf(dave) {
 		t.Fatal("a GitHub name linked to a card by itself")
@@ -54,7 +54,7 @@ func TestGitHubNamesOnlySuggest(t *testing.T) {
 // identity's handle is suggested with its reason, never linked.
 func TestGitHubSocialSuggests(t *testing.T) {
 	f := newFixture(t)
-	bob := f.dirIdent("github:alice", store.OriginDirectory, "collaborator", "github", "bob", "bob", [2]string{"github", "bob"})
+	bob := f.dirIdent("github:alice", store.OriginDirectory, store.GitHubDiscussionRelation, "github", "bob", "bob", [2]string{"github", "bob"})
 	if err := f.s.SetIdentityExtraField(f.ctx, bob, "github", map[string]any{"twitter": "Bob_Example",
 		"social": []map[string]string{{"provider": "LINKEDIN", "url": "https://www.linkedin.com/in/bob-example"}}}); err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestGitHubSocialSuggests(t *testing.T) {
 
 // TestGitHubThreadAuthorStaysEngaged: a thread author the people pass also imports keeps the tier
 // their items give them.
-func TestGitHubThreadAuthorStaysEngaged(t *testing.T) {
+func TestGitHubThreadAuthorWithoutSharedEvidenceIsDiscovered(t *testing.T) {
 	f := newFixture(t)
 	bob := f.dirIdent("github:alice", store.OriginDirectory, "collaborator", "github", "bob", "Bob Example")
 	conv, _, _ := f.s.EnsureConversation(f.ctx, "github:alice/example-org/api/issue/1", "github:alice", "thread")
@@ -101,7 +101,7 @@ func TestGitHubThreadAuthorStaysEngaged(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.recompute()
-	if got := f.tier(bob); got != TierEngaged {
+	if got := f.tier(bob); got != TierDirectory {
 		t.Fatalf("tier = %s", got)
 	}
 }

@@ -369,7 +369,7 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		if err != nil || !visible {
 			return []graph.GitHubSection{}, ok, err
 		}
-		secs, err := c.graph.GitHub(ctx, p.PersonID)
+		secs, err := c.graph.GitHubProfile(ctx, p.PersonID, p.ProfileID)
 		return secs, ok, err
 
 	case "graph.connections":
@@ -422,7 +422,7 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 		if err != nil {
 			return nil, ok, err
 		}
-		r, err := c.graph.NetworkWith(ctx, p.Limit, p.Unlinked)
+		r, err := c.graph.NetworkWithProfile(ctx, p.Limit, p.Unlinked, p.ProfileID)
 		if err != nil || r == nil || r.State != graph.StateOn {
 			return r, ok, err
 		}

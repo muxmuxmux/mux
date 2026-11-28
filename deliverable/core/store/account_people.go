@@ -131,7 +131,8 @@ func (s *Store) DirectoryPeople(ctx context.Context, query knowledge.DirectoryQu
 	}
 	rows, err := snapshot.queryer().QueryContext(ctx, accountPeopleEvidence+`
 		SELECT DISTINCT e.person_id,e.account_id FROM evidence e JOIN most_person p ON p.id=e.person_id
-		WHERE e.origin='directory' AND p.tier='directory' ORDER BY e.person_id,e.account_id`, string(rawOwners))
+		WHERE e.origin='directory' AND p.tier='directory' AND e.relation IN `+confirmedDirectoryRelation+`
+		ORDER BY e.person_id,e.account_id`, string(rawOwners))
 	if err != nil {
 		return nil, err
 	}

@@ -18,7 +18,7 @@ Every identity records, per account, how `mux` knows it (`identity_source`, see
 | Origin | Meaning | Shown as |
 |---|---|---|
 | `chat` | a participant of a conversation of that account | "Chatted on WhatsApp" |
-| `directory` | returned by the account's directory sync, with the network's relation | "In your LinkedIn connections", "Messenger friend", "In your Telegram contacts", "In your WhatsApp contacts", "Member of Acme (Slack)", "In your phone's contacts", "Named in your Google Photos", "Co-contributor on GitHub" |
+| `directory` | returned by the account's directory sync, with the network's relation | "In your LinkedIn connections", "Messenger friend", "In your Telegram contacts", "In your WhatsApp contacts", "Member of Acme (Slack)", "In your phone's contacts", "Named in your Google Photos", "Shared an issue or pull request on GitHub" |
 | `email` | an address the user has sent email to, from an email account | "You emailed them 14 times" |
 | `search` | returned by a live search | "Found by search" |
 | `lookup` | resolved by an explicit action: a typed phone number or username, a tapped search result, a refreshed profile | "Looked up by you" |
@@ -48,7 +48,7 @@ Every identity records, per account, how `mux` knows it (`identity_source`, see
 | Slack | Workspace members | Slack's `users.list` through the connector's Slack client, 200 per page | 1 request per page | `member` |
 | Messenger | Friends | Live search while typing, and the user's Facebook friends export (see [File imports](#file-imports)). Active paging of the friends list is not done (see [safety.md](safety.md)) | none | `friend` (export) |
 | LinkedIn | Connections | Live typeahead search while typing, and the user's `Connections.csv` export. The selected LinkedIn account owns the export's connections and archive history. See [File imports](#file-imports) and [safety.md](safety.md). | none | `connection` |
-| GitHub | Co-contributors, teammates and, optionally, organization members | The people pass (see [github.md](github.md#people-from-github)), weekly by default, paced at a tenth of GitHub's limits | REST and GraphQL, paced | `collaborator`, `team`, `org_member` |
+| GitHub | Participants in issues or pull requests the authenticated user also took part in | Saved Inbox activity for the exact account. Only qualifying people can use the existing paced profile refresh. | No new roster requests | `discussion` |
 | Email | Frequent correspondents | Local: the addresses the user has sent mail to, counted from stored items | none | `correspondent` |
 | Phone contacts (including the Google contacts the phone syncs) | Cards | The existing source ([contacts.md](contacts.md)) | existing | `card` |
 

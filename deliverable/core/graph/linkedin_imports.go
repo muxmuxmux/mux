@@ -3,10 +3,16 @@ package graph
 import (
 	"context"
 	"maps"
+
+	"most/core/store"
 )
 
 // withLinkedInImports adds account-owned Connections archive entries to the view of unlinked people.
-func (g *Graph) withLinkedInImports(ctx context.Context, n *network, hidden map[string]bool, excluded map[int64]bool) (*network, map[int64][]string, error) {
+func (g *Graph) withLinkedInImports(ctx context.Context, n *network, hidden map[string]bool, excluded map[int64]bool, profileID string) (*network, map[int64][]string, error) {
+	accounts, all, err := store.New(g.main).ProfileAccounts(ctx, profileID)
+	if err != nil {
+		return nil, nil, err
+	}
 	rows, err := g.main.QueryContext(ctx, `SELECT DISTINCT pi.person_id, a.id
 		FROM most_person_identity pi
 		JOIN most_person p ON p.id = pi.person_id AND p.is_self = 0
@@ -25,7 +31,7 @@ func (g *Graph) withLinkedInImports(ctx context.Context, n *network, hidden map[
 		if err := rows.Scan(&id, &account); err != nil {
 			return nil, nil, err
 		}
-		if excluded[id] {
+		if excluded[id] || !all && !accounts[account] {
 			continue
 		}
 		if n.persons[id] == nil && owners[id] == nil {

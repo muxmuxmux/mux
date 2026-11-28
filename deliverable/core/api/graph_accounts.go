@@ -45,8 +45,10 @@ func (c *Core) graphNetworkAccounts(ctx context.Context, result *graph.NetworkRe
 		SELECT DISTINCT pi.person_id, src.account_id
 		FROM json_each(?) ids
 		JOIN most_person_identity pi ON pi.person_id = ids.value
+	JOIN most_identity i ON i.id = pi.identity_id
 		JOIN most_identity_source src ON src.identity_id = pi.identity_id
 		WHERE src.origin IN ('chat', 'directory', 'card', 'email')
+	AND (src.origin <> 'directory' OR (i.network <> 'github' AND src.relation IN ('friend','connection','contact','address_book','photo')))
 	`, string(raw))
 	if err != nil {
 		return err
@@ -70,6 +72,21 @@ func (c *Core) graphNetworkAccounts(ctx context.Context, result *graph.NetworkRe
 	}
 	if err := rows.Err(); err != nil {
 		return err
+	}
+	if c.graph.SourceOn(ctx, graph.SourceGitHub) {
+		peers, err := c.reads.GitHubDiscussionParticipantsInProfile(ctx, profileID)
+		if err != nil {
+			return err
+		}
+		for _, peer := range peers {
+			if at, ok := index[peer.PersonID]; ok && ownerBySource[peer.AccountID] != "" {
+				node := &result.Nodes[at]
+				if !slices.Contains(node.AccountIDs, peer.AccountID) {
+					node.AccountIDs = append(node.AccountIDs, peer.AccountID)
+				}
+				used[peer.AccountID] = true
+			}
+		}
 	}
 	for i := range result.Nodes {
 		slices.Sort(result.Nodes[i].AccountIDs)

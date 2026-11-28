@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -390,7 +391,7 @@ func (ps *PeopleState) LinkCount() int {
 	for _, o := range ps.Orgs {
 		if !o.TooBig && len(o.Members) <= maxOrgMembers {
 			n := len(o.Members)
-			if containsStr(o.Members, ps.Login) {
+			if slices.Contains(o.Members, ps.Login) {
 				n--
 			}
 			orgPairs += n * (n - 1) / 2

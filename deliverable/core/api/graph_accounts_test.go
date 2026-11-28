@@ -59,7 +59,7 @@ func TestGraphNetworkUsesExactAccounts(t *testing.T) {
 			names[account.ID] = account.Name
 		}
 		wantAccounts := map[string]string{work: "Work Telegram"}
-		mesh := map[int64][]string{alice: nil, bob: {work}}
+		mesh := map[int64][]string{bob: {work}}
 		if scope != profile.ID {
 			wantAccounts[personal] = names[personal]
 			mesh[alice] = []string{personal}

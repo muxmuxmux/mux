@@ -336,6 +336,10 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 	for i := range snap.idents {
 		r := &snap.idents[i]
 		r.known = small[r.ID] || IsContactNetwork(r.Ref.Network)
+		if r.Ref.Network == store.GitHubNetwork {
+			// An observed author can label historical items without qualifying as a contact.
+			r.known, r.dirOnly = false, true
+		}
 	}
 
 	rows, err := db.QueryContext(ctx, `
@@ -343,6 +347,7 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 			SUM(src.origin IN ('chat', 'email', 'card')),
 			SUM(src.origin IN ('email', 'card')),
 			SUM(src.origin NOT IN ('search', 'lookup')),
+			SUM(src.origin='directory' AND src.relation='discussion'),
 			MAX(CASE WHEN src.origin IN ('search', 'lookup') THEN 0
 				WHEN src.relation IN ('friend', 'connection', 'contact', 'address_book', 'photo', 'collaborator', 'team') THEN 2
 				WHEN src.relation IN ('member', 'correspondent', 'org_member') THEN 1 ELSE 0 END),
@@ -355,9 +360,9 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 	defer rows.Close()
 	for rows.Next() {
 		var id int64
-		var strong, mailOrCard, nonLive, relation int
+		var strong, mailOrCard, nonLive, discussion, relation int
 		var inConv, inItem bool
-		if err = rows.Scan(&id, &strong, &mailOrCard, &nonLive, &relation, &inConv, &inItem); err != nil {
+		if err = rows.Scan(&id, &strong, &mailOrCard, &nonLive, &discussion, &relation, &inConv, &inItem); err != nil {
 			return err
 		}
 		i, ok := snap.byID[id]
@@ -365,6 +370,12 @@ func loadProvenance(ctx context.Context, db *sql.DB, snap *snapshot) error {
 			continue
 		}
 		r := &snap.idents[i]
+		if r.Ref.Network == store.GitHubNetwork {
+			r.known = mailOrCard > 0 || discussion > 0
+			r.dirOnly = !r.known
+			r.searchOnly = nonLive == 0
+			continue
+		}
 		r.relation = relation
 		// Every conversation member gets chat provenance, so a chat only counts through the 1:1 or
 		// small group above, or when it came from a network's own chat list (no conversation here).
@@ -416,7 +427,7 @@ func addNameKeys(idents []identRow) {
 		// (github.md "Matching").
 		ref := idents[i].Ref
 		if nameOnlyNetworks[ref.Network] || store.IsLinkedInArchiveIdentity(ref.Network, ref.NativeID) ||
-			ref.Network == "github" && idents[i].dirOnly {
+			ref.Network == store.GitHubNetwork {
 			continue
 		}
 		if others[n] == nil {
