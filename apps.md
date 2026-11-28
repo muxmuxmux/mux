@@ -88,7 +88,7 @@ Apple Photos is a Mac-only account. Add it from Accounts to opt in to PhotoKit a
 browse its indexed photos and videos from the account detail. Mux reads metadata and local
 thumbnails. A cloud-only item can appear without a preview. The source has its own index and
 leaves Google Photos and Android media alone. Limited access and interrupted scans preserve the
-existing index. Removing the account removes its Mux index.
+existing index. Browsing requires full Photos access. Removing the account removes its Mux index.
 
 On Apple Silicon, run `deliverable/scripts/build-macos.sh` for a local app bundle and
 `deliverable/scripts/smoke-macos.py <path-to-mux.app>` for the offline synthetic smoke test.
