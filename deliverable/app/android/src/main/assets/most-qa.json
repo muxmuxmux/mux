@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-group-title-search-and-import-feedback",
+  "buildId": "android-20261128-notification-avatars-and-mux-logo",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -391,6 +391,16 @@
       "id": "calibrated-photo-match-limits",
       "description": "Review any Similar profile pictures suggestions and confirm that the source pictures belong together before merging.",
       "destination": "inbox"
+    },
+    {
+      "id": "notification-chat-avatar-collage",
+      "description": "When a new group or multi-participant email notification arrives, check that its conversation image shows the member collage when the chat uses one.",
+      "destination": "inbox"
+    },
+    {
+      "id": "mux-accounts-logo-in-both-themes",
+      "description": "Open Accounts in dark mode and check for the white M on its teal tile on the Mux row and the indented Import from Mux row.",
+      "destination": "accounts"
     }
   ]
 }
