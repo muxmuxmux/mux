@@ -70,6 +70,10 @@ sign-in on this Mac.
 The shared composer uses the exact route selected in the App. Native notifications use a generic message and
 open the inbox. Additional native adapters follow in the macOS phase.
 
+Native notifications use the enclosing mux application's bundle identifier. Core stays available
+when the notification center cannot initialize. Contacts and Calendar usage descriptions belong in
+the application bundle's Info.plist.
+
 On Apple Silicon, run `deliverable/scripts/build-macos.sh` for a local app bundle and
 `deliverable/scripts/smoke-macos.py <path-to-mux.app>` for the offline synthetic smoke test.
 Add `--window` to exercise the packaged shared UI in a logged-in graphical session.
