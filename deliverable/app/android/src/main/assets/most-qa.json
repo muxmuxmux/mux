@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-chat-member-mentions",
+  "buildId": "android-20261128-compare-people-and-avatars",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -291,6 +291,16 @@
       "id": "account-export-attention",
       "description": "Import attention opens the owning account’s import setup so its export can resume there.",
       "destination": "qa"
+    },
+    {
+      "id": "compare-people-scope",
+      "description": "Compare two people from a profile or Graph and check shared groups, links, details, and map places in the active profile.",
+      "destination": "graph"
+    },
+    {
+      "id": "avatar-all-networks",
+      "description": "Check that matching saved avatars can suggest a merge for directory contacts or people on the same network.",
+      "destination": "inbox"
     }
   ]
 }
