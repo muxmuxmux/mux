@@ -75,6 +75,9 @@ fun SettingsScreen(
         if (!profileReady) return@LaunchedEffect
         suggestions = try { api.suggestionCardCount(profileId) } catch (e: Exception) { e.rethrowCancellation(); 0 }
     }
+    val availableGroups = if (platformCapabilities.deviceSources) SettingsGroups else SettingsGroups.filterNot {
+        it in setOf(SettingsSection.Import, SettingsSection.Storage, SettingsSection.Tracking, SettingsSection.Battery)
+    }
     var query by rememberSaveable { mutableStateOf("") }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
@@ -93,14 +96,20 @@ fun SettingsScreen(
         fun ListBody(highlight: SettingsSection?) {
             SettingsSearchField(query) { query = it }
             if (query.isBlank()) {
-                for (s in SettingsGroups) {
+                for (s in availableGroups) {
                     GroupRow(s, if (s == SettingsSection.Contacts && suggestions > 0) suggestionsLine(suggestions) else null,
                         selected = s == highlight, chevron = !wide) {
                         if (wide) selected = s else nav.go(s.target)
                     }
                 }
             } else {
-                val results = searchSettings(query)
+                val results = searchSettings(query).filter { result ->
+                    val target = result.destination()
+                    platformCapabilities.deviceSources ||
+                        result.page !in setOf(SettingsSection.Import, SettingsSection.Storage, SettingsSection.Tracking, SettingsSection.Battery) &&
+                        (target !is SettingsTarget.Page ||
+                            target.section !in setOf(SettingsSection.GooglePhotos, SettingsSection.Battery))
+                }
                 if (results.isEmpty()) {
                     Text("No setting matches “${query.trim()}”.", style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))

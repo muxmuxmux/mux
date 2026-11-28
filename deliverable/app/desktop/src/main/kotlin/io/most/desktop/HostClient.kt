@@ -1,6 +1,11 @@
 package io.most.desktop
 
+import io.most.shared.CoreClient
+import io.most.shared.CoreError
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
@@ -13,30 +18,45 @@ import java.nio.channels.Channels
 import java.nio.channels.SocketChannel
 import java.nio.file.Path
 
-internal class RejectedRequest(message: String) : IOException(message)
-
-internal fun JsonElement?.obj() = this as? JsonObject ?: JsonObject(emptyMap())
-internal fun JsonElement?.rows() = (this as? JsonArray)?.map { it.obj() }.orEmpty()
-internal fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
-internal fun JsonObject.number(key: String) = (this[key] as? JsonPrimitive)?.longOrNull ?: 0
-internal fun JsonObject.flag(key: String) = (this[key] as? JsonPrimitive)?.booleanOrNull == true
-
-internal class HostClient(path: Path) {
+internal class HostClient(path: Path, private val synthetic: Boolean) : CoreClient {
     private val address = UnixDomainSocketAddress.of(path)
+    private val coreEvents = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
+    override val events = coreEvents.asSharedFlow()
 
-    suspend fun call(method: String, params: JsonObject = buildJsonObject {}): JsonElement =
+    override suspend fun call(method: String, params: JsonObject): JsonElement =
         withTimeout(45_000) {
             runInterruptible(Dispatchers.IO) {
-                connect(method, params) { input -> result(readFrame(input)) }
+                connect(method, params) { input -> result(readFrame(input)) }.also {
+                    if (synthetic) println("Shared Core call: $method")
+                }
             }
         }
 
-    suspend fun events(onConnected: () -> Unit, onEvent: (JsonObject) -> Unit) {
-        runInterruptible(Dispatchers.IO) {
-            connect("desktop.subscribe", buildJsonObject {}) { input ->
-                result(readFrame(input))
-                onConnected()
-                while (true) onEvent(readFrame(input))
+    suspend fun collectEvents(onConnected: () -> Unit) {
+        kotlinx.coroutines.coroutineScope {
+            val eventQueue = kotlinx.coroutines.channels.Channel<JsonObject>(64)
+            val reader = launch(Dispatchers.IO) {
+                runInterruptible {
+                    connect("desktop.subscribe", buildJsonObject {}) { input ->
+                        result(readFrame(input))
+                        check(eventQueue.trySend(buildJsonObject { put("type", "desktop.connected") }).isSuccess)
+                        while (true) {
+                            val frame = readFrame(input)
+                            if (frame["type"]?.jsonPrimitive?.content != "desktop.heartbeat") {
+                                check(eventQueue.trySend(frame).isSuccess)
+                            }
+                        }
+                    }
+                }
+            }
+            try {
+                for (frame in eventQueue) {
+                    if (frame["type"]?.jsonPrimitive?.content == "desktop.connected") onConnected()
+                    else coreEvents.emit(frame)
+                }
+            } finally {
+                reader.cancel()
+                eventQueue.cancel()
             }
         }
     }
@@ -70,7 +90,9 @@ internal class HostClient(path: Path) {
     }
 
     private fun result(frame: JsonObject): JsonElement {
-        if (!frame.flag("ok")) throw RejectedRequest(frame.string("error").ifBlank { "Core rejected the request." })
+        if (frame["ok"]?.jsonPrimitive?.booleanOrNull != true) {
+            throw CoreError(frame["error"]?.jsonPrimitive?.contentOrNull ?: "Core rejected the request.")
+        }
         return frame["result"] ?: JsonNull
     }
 }

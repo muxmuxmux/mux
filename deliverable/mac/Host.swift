@@ -8,13 +8,11 @@ import UserNotifications
 private let service = "io.most.desktop"
 private let launchAgent = "io.most.desktop.host.plist"
 private let maxFrame = 8 * 1024 * 1024
-private let coreReads: Set<String> = [
-    "core.info", "accounts.list", "networks.list", "hub.threads", "search.query",
-    "conversation.get", "channel.items", "draft.get",
-]
-private let coreActions: Set<String> = [
-    "draft.set", "channel.send", "login.start", "login.submit", "login.wait",
-    "login.cancel", "telegram.configure", "email.compose",
+private let syntheticReads: Set<String> = [
+    "core.info", "accounts.list", "networks.list", "hub.threads", "search.query", "settings.get",
+    "conversation.get", "conversation.participants", "channel.items", "channel.timeline", "thread.get",
+    "draft.get", "profiles.list", "graph.status", "scheduled.list", "people.clusters", "groups.suggestions", "labels.list",
+    "email.attachments", "email.html", "person.timeline", "person.get",
 ]
 
 private enum HostError: Error {
@@ -255,12 +253,16 @@ private final class Host {
         default:
             let params = payload["params"] as? [String: Any] ?? [:]
             let network = params["network"] as? String
-            let permittedLogin = method != "login.start" || network == "imap" || network == "telegram"
-            let exactEmailRoute = method != "email.compose" ||
-                !(params["account_id"] as? String ?? "").isEmpty
-            let allowed = coreReads.contains(method) ||
-                (!synthetic && coreActions.contains(method) && permittedLogin && exactEmailRoute) ||
-                (synthetic && (method == "draft.set" || (method == "login.start" && network == "imap")))
+            // Rendering an opened fixture should not perform a provider read receipt.
+            if synthetic && method == "channel.mark_read" && params["auto"] as? Bool == true {
+                _ = writeFrame(Data(#"{"ok":true}"#.utf8), to: fd)
+                return false
+            }
+            let permittedLogin = method != "login.start" ||
+                network == "imap" || (network == "telegram" && params["flow_id"] as? String == "phone")
+            let allowed = synthetic
+                ? syntheticReads.contains(method) || method == "draft.set" || (method == "login.start" && network == "imap")
+                : permittedLogin
             guard allowed else {
                 _ = writeFrame(Data(#"{"ok":false,"error":"This request is unavailable in the Mac preview."}"#.utf8), to: fd)
                 return false

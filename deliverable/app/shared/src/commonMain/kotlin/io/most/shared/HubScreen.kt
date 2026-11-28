@@ -337,7 +337,7 @@ fun HubScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // A wide window shows the rail permanently (views.md "Channel rail").
-    val wide = maxWidth >= 600.dp
+    val wide = LocalPersistentHubRail.current || maxWidth >= 600.dp
     // Back leaves search first (the keyboard, then search mode), then closes the rail (views.md).
     val searchClosable = session.searching || (!photos && !calendar && !scheduled && search.open && !searchPinned)
     // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
