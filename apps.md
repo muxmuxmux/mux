@@ -35,11 +35,10 @@ The UI renders what the core returns over the C ABI and forwards user actions to
 
 ### Desktop preview
 
-The Mac initially opens a resizable window with an account sidebar, a scoped Hub list and
-the selected thread. The composer shows the exact conversation and account it will use.
-Command-F focuses Hub search, arrow keys browse rows, Return opens a row and Command-W
-closes the window. An enabled background helper continues running when the UI closes.
-Accounts link and sync independently on the Mac and Android.
+The Mac hosts the same Compose App, Hub, search, account setup, thread and composer used
+on Android. The desktop shell owns the resizable window, native menus and helper controls.
+Platform adapters provide operating-system services. Android-only controls are hidden
+where their capability is unavailable. The Mac and Android link and sync independently.
 
 The Swift host is the single Core owner for the Mac store. It loads the existing C ABI in
 its own process and forwards typed JSON calls and events over a private per-user Unix
@@ -47,10 +46,9 @@ socket. The host checks the peer user, keeps the socket in a private directory a
 an exclusive store lock. The Keychain holds the secret-wrapping key. A fresh Mac preview
 store uses an independent data directory. The user may enable launch at login from the app.
 
-The preview starts with IMAP and SMTP plus Telegram phone login. New email uses Command-N
-and a verified IMAP account's SMTP route. The preview renders plain text and has its own
-desktop layout around the shared Core API. Native notifications use a generic message and
-open the inbox. Full shared-screen parity follows in the macOS phase.
+The preview starts with IMAP and SMTP plus Telegram phone login. The shared composer
+uses the exact route selected in the App. Native notifications use a generic message and
+open the inbox. Additional native adapters follow in the macOS phase.
 
 On Apple Silicon, run `deliverable/scripts/build-macos.sh` for a local app bundle and
 `deliverable/scripts/smoke-macos.py <path-to-mux.app>` for the offline synthetic smoke test.
