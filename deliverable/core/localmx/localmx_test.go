@@ -125,6 +125,7 @@ func (r *recordingSink) ItemChanged(context.Context, int64, string) {
 	r.mu.Unlock()
 }
 func (r *recordingSink) ConversationChanged(context.Context, int64) {}
+func (r *recordingSink) GroupSeenChanged(context.Context, int64)    {}
 func (r *recordingSink) BridgeState(_ context.Context, _ string, st *status.BridgeState) {
 	r.mu.Lock()
 	r.states = append(r.states, st)

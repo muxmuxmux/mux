@@ -614,6 +614,12 @@ they can later sync between devices (see [sync.md](sync.md)).
   thread key, value `always` or `never`. The global receipt policy is not a row; it lives in the
   core's settings (see [chat-networks.md](chat-networks.md#incognito)).
 - `pending_receipt(conversation_id, up_to_item_id)` holds read receipts withheld while incognito.
+- `group_read_position(conversation_id, reader_identity_id, item_native_id, item_id, item_ts)`
+  keeps one provider-confirmed position per reader in each native group. A newer message by
+  timeline order replaces the position. A missing or removed message hides the position while
+  the saved order prevents an older receipt from moving it back. Removing the conversation or
+  identity clears its positions. The aggregate send status of older messages provides no
+  initial positions.
 
 [outbound.md](outbound.md) describes these features.
 

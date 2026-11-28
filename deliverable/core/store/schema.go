@@ -6,7 +6,7 @@ package store
 const profileAboutExpiryVersion = 38
 
 // schemaVersion is bumped whenever schema changes. Upgrades are applied in order.
-const schemaVersion = 47
+const schemaVersion = 48
 
 const providerFactRevisionVersion = 47
 
@@ -1070,6 +1070,18 @@ WHERE network='` + LinkedInExportNetwork + `' AND native_id LIKE 'owner/%';
 	providerSourceSchema,
 	// v47: field-level evidence revisions and Meta archive provenance backfill.
 	providerMetaArchiveSchema,
+	// v48: exact incoming read positions for group readers.
+	`
+CREATE TABLE most_group_read_position (
+	conversation_id    INTEGER NOT NULL REFERENCES most_conversation(id) ON DELETE CASCADE,
+	reader_identity_id INTEGER NOT NULL REFERENCES most_identity(id) ON DELETE CASCADE,
+	item_native_id     TEXT NOT NULL,
+	item_id            INTEGER NOT NULL,
+	item_ts            INTEGER NOT NULL,
+	PRIMARY KEY (conversation_id, reader_identity_id)
+);
+CREATE INDEX most_group_read_position_identity_idx ON most_group_read_position(reader_identity_id);
+`,
 }
 
 // curatedSchema holds user-curated state (views.md "Drafts", "Archive", "Reminders and snooze",

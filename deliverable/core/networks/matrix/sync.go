@@ -14,6 +14,8 @@ import (
 	"maunium.net/go/mautrix/bridgev2/simplevent"
 	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
+
+	"most/core/localmx"
 )
 
 // backfillBundle is a room's timeline from the sync that found it, handed to the first backfill.
@@ -341,10 +343,14 @@ func (c *MatrixClient) handleEphemeral(key networkid.PortalKey, evt *event.Event
 					continue
 				}
 				for userID, r := range byUser {
-					c.queue(&simplevent.Receipt{
-						EventMeta:  simplevent.EventMeta{Type: bridgev2.RemoteEventReadReceipt, PortalKey: key, Sender: c.sender(userID), Timestamp: r.Timestamp},
-						LastTarget: networkid.MessageID(eventID),
-					})
+					meta := simplevent.EventMeta{Type: bridgev2.RemoteEventReadReceipt, PortalKey: key, Sender: c.sender(userID), Timestamp: r.Timestamp}
+					target := networkid.MessageID(eventID)
+					if publicPeerRoomRead(meta.Sender, rtype, r) {
+						meta.PreHandleFunc = func(ctx context.Context, room *bridgev2.Portal) {
+							c.observePublicReadPosition(ctx, room, key, target, meta.Sender.Sender)
+						}
+					}
+					c.queue(&simplevent.Receipt{EventMeta: meta, LastTarget: target})
 				}
 			}
 		}
@@ -371,6 +377,23 @@ func (c *MatrixClient) handleEphemeral(key networkid.PortalKey, evt *event.Event
 			}
 		}
 		c.typing[roomID] = now
+	}
+}
+
+func publicPeerRoomRead(sender bridgev2.EventSender, kind event.ReceiptType, receipt event.ReadReceipt) bool {
+	return !sender.IsFromMe && sender.Sender != "" && kind == event.ReceiptTypeRead && !receipt.IsThread()
+}
+
+// Resolve the provider's exact event while the room processes events in order. The generic
+// bridge receipt callback may substitute a time-based target, which is insufficient here.
+func (c *MatrixClient) observePublicReadPosition(ctx context.Context, room *bridgev2.Portal, key networkid.PortalKey, target networkid.MessageID, reader networkid.UserID) {
+	mx, ok := c.mc.br.Matrix.(*localmx.Connector)
+	if !ok || room.PortalKey != key || key.Receiver != c.login.ID || target == "" {
+		return
+	}
+	msg, err := c.mc.br.DB.Message.GetLastPartByID(ctx, key.Receiver, target)
+	if err == nil && msg != nil && msg.Room == key && !msg.HasFakeMXID() {
+		mx.ObserveGroupReadPosition(ctx, room.MXID, msg.MXID, reader)
 	}
 }
 

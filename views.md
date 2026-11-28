@@ -2097,6 +2097,11 @@ group, "You will leave the group." After a delete the view closes.
   out; in Incognito it is marked read on this device only; in Manual it stays unread until **Mark as
   read**. The person view and merged groups follow each conversation's own mode.
 - The chat menu has **Read receipts here**: **Follow settings**, **Always send** or **Never send**.
+- In a group, small avatars sit under the exact message each person is known to have read up to.
+  Readers at different messages appear at different points. A newer receipt moves the reader's
+  avatar within that source conversation. A merged timeline keeps each conversation's positions
+  separate and follows the account and network filter. This uses receipts that name both the
+  reader and the message. If either is unavailable, no avatar is shown.
 - Typing in the composer sends "typing" at most every few seconds, and "stopped" after a few
   seconds without typing or when the message is sent, when the typing switch is on and the chat's
   mode is not Incognito.

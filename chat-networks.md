@@ -109,6 +109,10 @@ Inbound, `localmx` keeps what the connectors report:
 - **Read receipts from other people** arrive as `MarkRead` from a ghost. They mark the user's own
   messages up to that point as `read`; in a group, the first member's receipt does. Telegram
   reports them only in 1:1 chats, and Google Messages groups only approximately.
+- **Group reader avatars** come from WhatsApp's message-target receipts and public, unthreaded
+  Matrix receipts with a stored message target. The reader and the account must be joined to the
+  same group. Timestamp-based or aggregate read status still serves its usual purpose and does
+  not create a reader avatar.
 - **Typing** arrives as `MarkTyping` from a ghost. It is not stored; the core passes it to the UI
   as an event that expires after the connector's timeout.
 - **Edits from the network** arrive as `m.replace` events that name the edited message's part as

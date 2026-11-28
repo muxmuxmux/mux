@@ -259,6 +259,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
     val isGroup = conv?.kind == "group" && conv?.threadKind == "group"
     val groupMessages = conv?.kind == "group"
     val senderAvatars = rememberGroupSenderAvatars(api, items, enabled = groupMessages || conv?.isGitHubThread() == true)
+    val seenPositions = rememberGroupReadPositions(
+        api, conversationId, setOf(conversationId), exact = true, enabled = groupMessages,
+    )
     val calendarItem = if (conv?.kind == "event") items.lastOrNull { it.kind == "event" && !it.redacted } else null
     val calendarEvent = remember(calendarItem) { calendarItem?.eventPayload() }
     var showEventDetails by remember(conversationId, profileId) { mutableStateOf(false) }
@@ -482,6 +485,9 @@ fun ChannelScreen(api: Api, conversationId: Long, title: String, onBack: () -> U
                             actions = actions, album = albums.albumOf(item),
                             showGroupAvatar = groupMessages, senderAvatar = item.senderIdentityId?.let(senderAvatars::get),
                             canRevealDeleted = item.conversationId == conversationId)
+                        if (groupMessages && item.kind == "message" && !item.redacted && !albums.hides(item)) {
+                            SeenAvatarRow(api, seenPositions[item.id].orEmpty(), item.fromMe)
+                        }
                     } }
                     if (unread?.firstUnreadId == item.id) item(key = "unread") { UnreadDivider(unread?.count ?: 0) }
                 }

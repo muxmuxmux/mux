@@ -174,6 +174,10 @@ fun GroupScreen(
     val accountsNow by rememberUpdatedState(accounts)
     // Pending scheduled messages of the group's conversations (views.md "Pending scheduled messages").
     val senderAvatars = rememberGroupSenderAvatars(api, remember(entries) { entries.mapNotNull { it.item } })
+    val seenPositions = rememberGroupReadPositions(
+        api, conversationId, g?.conversations.orEmpty().map { it.id }.toSet(),
+        exact = false, enabled = g != null, networks = nets, accountIds = initialAccountIds,
+    )
     val pendingSends = rememberPendingSends(api, g?.conversations?.map { it.id }?.toSet().orEmpty())
     fun badgeChannel(item: Item): PersonChannel? {
         if (sending || pendingSends.editing != null || timeline.editing?.let { it.conversationId != item.conversationId } == true) return null
@@ -302,6 +306,7 @@ fun GroupScreen(
                             GroupBubble(api, item, sourceNetwork.takeIf { showSources }.orEmpty(), sourceAccount, selectSource, onSender)
                         }
                     }
+                    if (item.kind == "message" && !item.redacted) SeenAvatarRow(api, seenPositions[item.id].orEmpty(), item.fromMe)
                     }
                 }
             } }

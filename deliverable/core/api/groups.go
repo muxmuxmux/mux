@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"most/core/localmx"
 	"most/core/people"
 	"most/core/store"
 )
@@ -164,6 +165,7 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 		Conversation string `json:"conversation"`
 		Path         string `json:"path"`
 		Members      bool   `json:"members"`
+		Exact        bool   `json:"exact"`
 		store.TimelineQuery
 	}
 	p, err := parse[groupParams](params)
@@ -212,6 +214,9 @@ func (c *Core) handleGroups(method string, params json.RawMessage) (result any, 
 	case "group.timeline":
 		entries, err := c.Store.GroupTimeline(c.ctx, p.ConversationID, p.TimelineQuery)
 		return entries, ok, err
+	case "group.seen":
+		positions, err := c.reads.GroupSeen(c.ctx, p.ConversationID, p.Exact, p.ProfileID, p.TimelineQuery, localmx.OwnerMXID.String())
+		return positions, ok, err
 	case "groups.suggestions":
 		snapshot, err := c.groupSuggestionSnapshot(p.ProfileID, c.discoveryHidden(c.ctx))
 		if err != nil {

@@ -33,6 +33,7 @@ import (
 type Sink interface {
 	ItemAdded(ctx context.Context, it *store.Item, notify bool)
 	ItemChanged(ctx context.Context, conversationID int64, nativeID string)
+	GroupSeenChanged(ctx context.Context, conversationID int64)
 	ConversationChanged(ctx context.Context, conversationID int64)
 	BridgeState(ctx context.Context, bridgeID string, state *status.BridgeState)
 	// Typing reports someone typing in a conversation; it is never stored.
@@ -53,6 +54,7 @@ type NopSink struct{}
 
 func (NopSink) ItemAdded(context.Context, *store.Item, bool)             {}
 func (NopSink) ItemChanged(context.Context, int64, string)               {}
+func (NopSink) GroupSeenChanged(context.Context, int64)                  {}
 func (NopSink) ConversationChanged(context.Context, int64)               {}
 func (NopSink) BridgeState(context.Context, string, *status.BridgeState) {}
 func (NopSink) Typing(context.Context, Typing)                           {}
