@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-separate-mux-accounts-and-sidebar",
+  "buildId": "android-20261128-telegram-setup-and-search-header",
   "items": [
     {
       "id": "chat-member-mention-picker",
@@ -336,6 +336,16 @@
       "id": "sidebar-larger-icons",
       "description": "Open the sidebar and check the larger network and navigation icons fit without clipping.",
       "destination": "qa"
+    },
+    {
+      "id": "telegram-setup-continues",
+      "description": "After saving Telegram API credentials from Add account, check that Phone and QR sign-in are offered.",
+      "destination": "accounts"
+    },
+    {
+      "id": "snoozed-search-header",
+      "description": "Open Snoozed, scroll and change filters, and check that the search buttons are fully visible or fully hidden.",
+      "destination": "inbox"
     }
   ]
 }
