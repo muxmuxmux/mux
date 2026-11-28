@@ -96,10 +96,12 @@ data class ForceParams(
         /** The main Graph page's automatic values, shared by its drawing and Advanced sliders. */
         fun forNetwork(n: Int): ForceParams = auto(n).copy(
             radius = 48f,
-            charge = 4000f,
+            linkLength = 63f,
+            charge = 300f,
             gravity = 0.15f,
             clusterPull = 0f,
-            connection = 0.2f,
+            connection = 0.65f,
+            linkStrengthMultiplier = 5f,
         )
 
         /**

@@ -88,15 +88,16 @@ class ConnectionStrengthTest {
     fun multiplierPersistsAndResetsIndependently() {
         val auto = ForceParams.forNetwork(100)
         val legacy = ForceOverrides.decode("strength=0.8;spacing=1.5")
-        assertEquals(1f, legacy.applyTo(auto).linkStrengthMultiplier)
-        val changed = legacy.with(ForceKnob.LinkStrength, 2.5f)
-        assertEquals("2.5×", ForceKnob.LinkStrength.format(changed.applyTo(auto).linkStrengthMultiplier))
+        assertEquals(5f, legacy.applyTo(auto).linkStrengthMultiplier)
+        val changed = legacy.with(ForceKnob.LinkStrength, 6.5f)
+        assertEquals("6.5×", ForceKnob.LinkStrength.format(changed.applyTo(auto).linkStrengthMultiplier))
         assertEquals(changed, ForceOverrides.decode(changed.encode()))
         assertEquals(0.8f, changed.applyTo(auto).connection)
         assertEquals(1.5f, changed.effectiveSpacing)
-        assertEquals(3f, ForceOverrides.decode("link_multiplier=4.0").applyTo(auto).linkStrengthMultiplier)
+        assertEquals(3f, ForceOverrides.decode("link_multiplier=3.0").applyTo(auto).linkStrengthMultiplier)
+        assertEquals(10f, ForceOverrides.decode("link_multiplier=12.0").applyTo(auto).linkStrengthMultiplier)
         assertEquals(0f, ForceOverrides.decode("link_multiplier=-1.0").applyTo(auto).linkStrengthMultiplier)
-        assertEquals(1f, ForceOverrides.decode("link_multiplier=NaN").applyTo(auto).linkStrengthMultiplier)
+        assertEquals(5f, ForceOverrides.decode("link_multiplier=NaN").applyTo(auto).linkStrengthMultiplier)
         assertEquals(auto, ForceOverrides().applyTo(auto))
     }
 

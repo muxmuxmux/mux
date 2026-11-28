@@ -877,17 +877,17 @@ The **Graph** page draws people and their [connections](#connections) as one liv
   Dragging the background pans, and a pinch zooms around the fingers (on this page; the small
   graph on a profile neither pans nor zooms, see [On the profile](#on-the-profile)). With the system's
   reduced-motion setting on, the picture is laid out at once and only moves while dragged.
-- **Sizing.** The Graph page's default face radius is 48 world units, and its default repulsion
-  is 4000. Its link distance follows the number of people drawn (n, with g = log10 n). The base
-  link length is 2.8 times a reference radius of 34 − 3.5·g, kept between 22 and 32. Profile graphs use
-  that reference radius for faces and a repulsion of 0.2 link lengths squared.
+- **Sizing.** The Graph page starts with a face radius of 48 world units, repulsion of 300, and
+  base link distance of 63. Profile graphs use a reference radius of 34 − 3.5·g, with g = log10 n
+  for n people and the radius kept between 22 and 32. Their base link distance is 2.8 times the
+  reference radius and their repulsion is 0.2 link lengths squared.
   - **connection strength**: how strongly two people are linked moves them closer or further
     apart. A link's weight becomes a strength s from 0 to 1 by its rank among the links drawn (the
     weakest 0, the strongest 1, equal weights share their middle rank), so one huge chat does not
     squash every other link to the weak end. On the Graph page, **Link strength multiplier**
-    multiplies that rank by m (0× to 3×, automatically 1×). It changes the spring without
+    multiplies that rank by m (0× to 10×, automatically 5×). It changes the spring without
     changing the saved link weight or the **Minimum link strength** filter. With k from the
-    **Connection strength** slider (0 to 3, default 0.2 on the Graph page and 1 on profiles),
+    **Connection strength** slider (0 to 3, default 0.65 on the Graph page and 1 on profiles),
     the rest length is the base × (1 − k·0.25·(2ms − 1)), kept between 0.45 and 1.75 of it.
     Spring stiffness is 0.25 × (1 + k·ms), at most 0.9, divided by the smaller of the two
     people's link counts so a hub is not yanked about. At k = 0 every link uses the base spring.
@@ -923,8 +923,8 @@ The **Graph** page draws people and their [connections](#connections) as one liv
   and repulsion by its square. Spacing changes spread or tighten the existing picture while
   keeping the same people. Cached layouts distinguish spacing values.
   The app saves changes in `graph.physics` across restarts. **Reset to auto** clears saved changes
-  to these sliders and restores the Graph page defaults, including spacing 2.5, connection
-  strength 0.2, link strength multiplier 1×, and cluster pull 0.
+  to these sliders and restores the Graph page defaults, including spacing 2.5, repulsion 300,
+  base link distance 63, connection strength 0.65, link strength multiplier 5×, and cluster pull 0.
 - **Show me** (a switch in the Advanced group, **off by default**) adds the user to the picture as
   one node, **You**. Turned off, the page is exactly as without it. On:
   - there is a single You node with the user's own picture (the self person's, as on their own
