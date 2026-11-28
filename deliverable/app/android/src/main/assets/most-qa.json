@@ -360,7 +360,7 @@
     {
       "id": "perceptual-photo-gradient-matches",
       "description": "In Merge suggestions, check that a resized or recompressed copy of the same source avatar can appear as “Similar profile pictures.” Review before merging.",
-      "destination": "suggestions"
+      "destination": "inbox"
     }
   ]
 }
