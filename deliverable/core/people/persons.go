@@ -257,22 +257,35 @@ func (e *Engine) SearchFiltered(ctx context.Context, query string, limit int, fo
 	if q == "" && include != nil {
 		return e.browseFiltered(ctx, limit, forMerge, include)
 	}
-	ids, err := e.searchCandidates(ctx, query, limit)
-	if err != nil {
-		return nil, err
-	}
-	all, err := e.loadSummaries(ctx, ids)
+	nameQuery := newFoldedNameQuery(q)
+	ids, err := e.searchCandidates(ctx, query, nameQuery, limit)
 	if err != nil {
 		return nil, err
 	}
 	var out []*PersonSummary
-	for _, p := range all {
-		p = searchSummary(p, forMerge)
-		if p != nil && (q == "" || matches(p, q, qDigits)) {
+	ranks := make(map[int64]NameMatch)
+	for chunk := range slices.Chunk(ids, 256) {
+		all, err := e.loadSummaries(ctx, chunk)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range all {
+			p = searchSummary(p, forMerge)
+			if p == nil {
+				continue
+			}
+			rank := matchPersonSearch(p, nameQuery, qDigits)
+			if q != "" && rank == NameNoMatch {
+				continue
+			}
 			out = append(out, p)
+			ranks[p.ID] = rank
 		}
 	}
 	SortPeople(out, q)
+	if q != "" {
+		sort.SliceStable(out, func(i, j int) bool { return ranks[out[i].ID] > ranks[out[j].ID] })
+	}
 	if include != nil {
 		return eligibleSearchRows(out, limit, include)
 	}
@@ -383,10 +396,9 @@ func mergeSearchIdentity(identity *IdentityInfo) bool {
 	return false
 }
 
-// searchCandidates finds the persons a query may match through the full-text indexes and the key
-// and handle columns, so a search never loads every person (directory.md "Local search"). An empty
-// query lists persons the user talks to or has a card for, by recent activity.
-func (e *Engine) searchCandidates(ctx context.Context, query string, limit int) ([]int64, error) {
+// searchCandidates reads from the full-text indexes and literal keys. Typo candidates come from a
+// name-only scan, so keys, provenance and identities are only hydrated for matching persons.
+func (e *Engine) searchCandidates(ctx context.Context, query string, nameQuery foldedNameQuery, limit int) ([]int64, error) {
 	db := e.s.DB
 	var ids []int64
 	seen := map[int64]bool{}
@@ -464,6 +476,31 @@ func (e *Engine) searchCandidates(ctx context.Context, query string, limit int) 
 			args[i] = id
 		}
 		if err = collect(`SELECT DISTINCT person_id FROM most_person_identity WHERE identity_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")+`)`, args...); err != nil {
+			return nil, err
+		}
+	}
+	if nameQuery.allowTypo {
+		rows, err := db.QueryContext(ctx, `SELECT p.id, p.display_name FROM most_person p WHERE p.display_name <> ''
+			UNION ALL
+			SELECT p.id, i.display_name FROM most_person p
+			JOIN most_person_identity pi ON pi.person_id = p.id JOIN most_identity i ON i.id = pi.identity_id
+			WHERE i.display_name <> '' AND i.display_name <> p.display_name`)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			var name string
+			if err := rows.Scan(&id, &name); err != nil {
+				return nil, err
+			}
+			if !seen[id] && nameQuery.match(fold(name)) == NameTypo {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+		if err := rows.Err(); err != nil {
 			return nil, err
 		}
 	}
@@ -549,31 +586,40 @@ func SortPeople(out []*PersonSummary, foldedQuery string) {
 	})
 }
 
-func matches(p *PersonSummary, q, qDigits string) bool {
-	if strings.Contains(fold(p.DisplayName), q) {
-		return true
-	}
+func matchPersonSearch(p *PersonSummary, query foldedNameQuery, qDigits string) NameMatch {
+	q := query.text
+	rank := query.match(fold(p.DisplayName))
 	for _, ii := range p.Identities {
-		if strings.Contains(fold(ii.DisplayName), q) || strings.Contains(strings.ToLower(ii.NativeID), q) {
-			return true
-		}
-		if strings.Contains(fold(ii.Username), q) {
-			return true
-		}
+		rank = max(rank, query.match(fold(ii.DisplayName)), literalPersonMatch(strings.ToLower(ii.NativeID), q),
+			literalPersonMatch(fold(ii.Username), q))
 		for _, e := range ii.Emails {
-			if strings.Contains(e, q) {
-				return true
-			}
+			rank = max(rank, literalPersonMatch(e, q))
 		}
 		if len(qDigits) >= 3 {
 			for _, ph := range ii.Phones {
-				if strings.Contains(digitsOf(ph), qDigits) {
-					return true
-				}
+				rank = max(rank, literalPersonMatch(digitsOf(ph), qDigits))
 			}
 		}
+		if rank == NameExact {
+			return rank
+		}
 	}
-	return false
+	return rank
+}
+
+func literalPersonMatch(value, query string) NameMatch {
+	switch {
+	case query == "":
+		return NameNoMatch
+	case value == query:
+		return NameExact
+	case strings.HasPrefix(value, query):
+		return NamePrefix
+	case strings.Contains(value, query):
+		return NameSubstring
+	default:
+		return NameNoMatch
+	}
 }
 
 // Channel is one of a person's 1:1 conversations, for the person view's reply picker.

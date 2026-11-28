@@ -160,6 +160,9 @@ identities. Identities known only through a cached search or lookup do not quali
 - Persons and identities are searched instantly through the full-text index: person names, identity
   names and handles (usernames, email addresses, LinkedIn profile names), and phone digits when the
   query has at least 3 digits.
+- Local people pickers also match display names with a typing error. Exact names and name prefixes
+  rank ahead of typo matches. Typo matching applies to names. Email addresses, phone numbers and
+  provider account identifiers keep their existing literal lookup and exact routing.
 - People pickers apply the current profile and the picker's contact eligibility before limiting
   their local results. An empty query starts with eligible conversations and saved contacts.
 
