@@ -513,14 +513,16 @@ private fun ComparisonGraph(api: Api, data: ComparedPeople, expanded: Boolean, o
         if (focused == null && direct.size == 1) {
             val link = direct.single()
             val endpoints = listOfNotNull(people[link.a]?.label, people[link.b]?.label).joinToString(" · ")
-            ComparisonLinkEvidence(link, endpoints)
+            val kind = link.kinds.firstOrNull()
+            ComparisonNote(listOf(endpoints, kind?.let { comparisonDetailLabel(it.kind) }.orEmpty(),
+                kind?.evidence?.firstOrNull().orEmpty()).filter(String::isNotBlank).joinToString(" · "))
         }
         val canvas = Modifier.weight(1f)
         Box(Modifier.fillMaxWidth().then(canvas).clip(RoundedCornerShape(14.dp))) {
             ForceGraphView(api, nodes, links, Modifier.fillMaxSize().semantics {
                 contentDescription = "Graph with ${nodes.size} people and ${links.size} connections"
             }, highlightId = focused?.id, outlinedPeople = selected, outlinedPeopleWidth = 4.5f,
-                circleNames = circleNames, onBackground = { focus = null }) { focus = it.id }
+                circleNames = circleNames, auto = ForceParams.forNetwork(nodes.size), onBackground = { focus = null }) { focus = it.id }
         }
         if (focused != null) {
             ComparisonCard {
