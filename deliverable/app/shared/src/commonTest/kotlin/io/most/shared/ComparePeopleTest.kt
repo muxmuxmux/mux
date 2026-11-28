@@ -63,7 +63,7 @@ class ComparePeopleTest {
 
     @Test
     fun comparisonCirclesUseExistingGroupsOrPlacesWithoutAddingLinks() {
-        val place = PersonMapPlace(id = "Ottawa", city = "Ottawa", country = "Canada")
+        val place = PersonMapPlace(id = "Ottawa", label = "Ottawa", lat = 45.4, lon = -75.7, city = "Ottawa", country = "Canada")
         val four = (1L..4L).map { ComparedPerson(it) }
         val data = ComparedPeople(people = four, sharedGroups = listOf(ComparedGroup(55, title = "Workshop", selectedIds = listOf(1, 2, 999))),
             places = listOf(ComparedPlaces(2, listOf(place)), ComparedPlaces(3, listOf(place)), ComparedPlaces(4, listOf(place))))
