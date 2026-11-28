@@ -47,12 +47,13 @@ data class CalendarEventTarget(
 
 internal fun calendarEventForm(
     profileId: String?, settings: CalendarWorkspace, date: Long, zone: String, edit: CalendarEditOption? = null,
+    gridDraft: CalendarGridDraft? = null,
 ): Screen.CalendarEventForm {
     val target = edit?.let {
         CalendarEventTarget(it.calendar.id, it.calendar.accountId, it.source.eventId, it.source.uid,
             it.source.providerStart, it.source.providerEnd, it.scope, it.revision)
     }
-    return Screen.CalendarEventForm(profileId, if (edit == null) date else calendarDay(edit.source.start, zone), zone, target).also {
+    return Screen.CalendarEventForm(profileId, if (edit == null) date else calendarDay(edit.source.start, zone), zone, target, gridDraft).also {
         it.initialSettings = settings
         it.initialEdit = edit
     }
@@ -100,7 +101,7 @@ internal fun CalendarEventPage(api: Api, route: Screen.CalendarEventForm, onBack
     val staged = load.edit
     if (profileReady && profileActive && workspace != null && (route.target == null || staged != null)) {
         CalendarEditor(api, route.profileId, workspace, route.date, calendarDay(MinuteClock.now, route.zone), route.zone,
-            edit = staged, onDismiss = onBack, calendarError = load.error)
+            edit = staged, onDismiss = onBack, calendarError = load.error, gridDraft = route.gridDraft)
         return
     }
     CalendarEditorFrame(title, onBack = onBack) { padding ->

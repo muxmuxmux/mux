@@ -297,6 +297,7 @@ private fun CalendarAccountHeading(account: String, modifier: Modifier) {
 internal fun CalendarEditor(
     api: Api, profileId: String?, settings: CalendarWorkspace, date: Long, today: Long, zone: String,
     edit: CalendarEditOption? = null, onDismiss: () -> Unit, calendarError: String? = null,
+    gridDraft: CalendarGridDraft? = null,
 ) {
     val writable = settings.writable
     val scope = rememberCoroutineScope()
@@ -335,14 +336,15 @@ internal fun CalendarEditor(
     val defaultStart = rememberSaveable { if (date == today) minOf(22, zoneParts(nowMillis(), zone).hour + 1) * 60 else 9 * 60 }
     val startParts = edit?.let { zoneParts(it.start, it.startZone) }
     val endParts = edit?.let { zoneParts(it.end, it.endZone) }
-    val initialDayStart = startParts?.epochDay ?: date
+    val seed = gridDraft?.takeIf { edit == null && it.times(zone) != null }
+    val initialDayStart = startParts?.epochDay ?: seed?.day ?: date
     val initialDayEnd = when {
-        endParts == null -> date
+        endParts == null -> seed?.endDay ?: date
         edit?.allDay == true -> endParts.epochDay - 1
         else -> endParts.epochDay
     }
-    val initialStart = if (edit?.allDay == false && startParts != null) startParts.hour * 60 + startParts.minute else defaultStart
-    val initialEnd = if (edit?.allDay == false && endParts != null) endParts.hour * 60 + endParts.minute else defaultStart + 60
+    val initialStart = if (edit?.allDay == false && startParts != null) startParts.hour * 60 + startParts.minute else seed?.startMinute ?: defaultStart
+    val initialEnd = if (edit?.allDay == false && endParts != null) endParts.hour * 60 + endParts.minute else seed?.endClockMinute ?: defaultStart + 60
     val startZone = if (allDay) "UTC" else edit?.takeUnless { it.allDay }?.startZone ?: zone
     val endZone = if (allDay) "UTC" else edit?.takeUnless { it.allDay }?.endZone ?: zone
     var dayStart by rememberSaveable { mutableLongStateOf(initialDayStart) }
@@ -650,7 +652,7 @@ internal fun CalendarEditor(
 
 private enum class CalendarInput { StartDate, EndDate, StartTime, EndTime }
 
-private fun calendarDraftTime(day: Long, minutes: Int, zone: String, allDay: Boolean): Long? {
+internal fun calendarDraftTime(day: Long, minutes: Int, zone: String, allDay: Boolean): Long? {
     val instant = zoneMillis(day, minutes / 60, minutes % 60, zone)
     if (allDay) return instant
     val loc = zoneParts(instant, zone)

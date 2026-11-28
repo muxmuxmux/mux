@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.builtins.nullable
 
 @Composable
 fun CalendarScreen(
@@ -137,6 +138,21 @@ internal fun CalendarWorkspaceContent(
     val calendars = settings.calendars.associateBy { it.id }
     val sources = settings.calendarSourceIds()
     val dates = calendarViewDates(view, day)
+    val showNewEvent = settings.writable.isNotEmpty() && editor != null
+    val draftState = key(profileId, view, dates, zone, query, showNewEvent) {
+        rememberSaveable(stateSaver = jsonSaver(CalendarGridDraft.serializer().nullable)) {
+            mutableStateOf<CalendarGridDraft?>(null)
+        }
+    }
+    var gridDraft by draftState
+    fun expandGridDraft() {
+        val draft = gridDraft ?: return
+        val openEditor = editor?.takeIf { showNewEvent } ?: return
+        gridDraft = null
+        openEditor(calendarEventForm(profileId, settings, draft.day, zone, gridDraft = draft))
+    }
+    PlatformBackHandler(enabled = LocalScreenActive.current && gridDraft != null) { gridDraft = null }
+
     val move = key(api, profileId, view, dates, query, zone) {
         val scope = rememberCoroutineScope()
         remember {
@@ -182,7 +198,6 @@ internal fun CalendarWorkspaceContent(
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
-        val showNewEvent = settings.writable.isNotEmpty() && editor != null
         val liftNewEvent = showNewEvent && maxWidth < CalendarControlsSingleRowWidth
         val bottomSpacing = if (liftNewEvent) CalendarBrowseBottomSpacing + CalendarNewEventLift else CalendarBrowseBottomSpacing
         Column(Modifier.fillMaxSize()) {
@@ -218,10 +233,19 @@ internal fun CalendarWorkspaceContent(
                     bottomSpacing = bottomSpacing, move = move)
                 view == CalendarView.Schedule -> CalendarAgenda(read.events.orEmpty(), zone, dates.first, now,
                     onOpen = open, calendars = calendars, bottomSpacing = bottomSpacing)
-                else -> CalendarTimeGrid(dates, today, now, zone, read.events.orEmpty(), calendars, open, bottomSpacing, move)
+                else -> CalendarTimeGrid(
+                    dates, today, now, zone, read.events.orEmpty(), calendars, open, bottomSpacing, move,
+                    draft = gridDraft,
+                    onDraft = if (showNewEvent) ({ gridDraft = it }) else null,
+                    onExpandDraft = ::expandGridDraft,
+                )
             }
         }
-        if (query == null) {
+        val draft = gridDraft
+        if (draft != null && read.events != null) {
+            CalendarGridDraftPeek(draft, zone, onExpand = ::expandGridDraft, onClose = { gridDraft = null },
+                modifier = Modifier.align(Alignment.BottomCenter))
+        } else if (query == null) {
             CalendarBrowseControls(
                 view = view,
                 onToday = { day = today },

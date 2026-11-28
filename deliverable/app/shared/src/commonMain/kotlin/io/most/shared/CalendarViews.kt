@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -346,6 +347,8 @@ internal fun CalendarTimeGrid(
     days: LongRange, today: Long, now: Long, zone: String, events: List<CalendarOccurrence>,
     calendars: Map<String, WorkspaceCalendar>, onOpen: (CalendarOccurrence) -> Unit,
     bottomSpacing: Dp = CalendarBrowseBottomSpacing, move: CalendarMoveState? = null,
+    draft: CalendarGridDraft? = null, onDraft: ((CalendarGridDraft) -> Unit)? = null,
+    onExpandDraft: (() -> Unit)? = null,
 ) {
     val baseHourHeight = 52.dp
     var scale by remember { mutableFloatStateOf(1f) }
@@ -506,6 +509,47 @@ internal fun CalendarTimeGrid(
                     val target: (Offset) -> CalendarMoveTarget? = {
                         calendarMoveTarget(it, timedMoves.content?.size?.width?.toFloat() ?: 0f,
                             days, hourPixels * 24, 1, dayCount, hourPixels, rtl)
+                    }
+                    if (onDraft != null) {
+                        val selectDraft by rememberUpdatedState(onDraft)
+                        val dayWidthPixels = with(density) { width.toPx() }
+                        Box(Modifier.matchParentSize().pointerInput(days, hourPixels, rtl, zone) {
+                            detectTapGestures { point ->
+                                calendarGridDraftAt(point, size.width.toFloat(), hourPixels, days, rtl, zone)?.let(selectDraft)
+                            }
+                        })
+                        if (draft != null && draft.day in days) {
+                            CompositionLocalProvider(LocalViewConfiguration provides eventTargets) {
+                                val left = width * (draft.day - days.first).toInt()
+                                val top = hourHeight * (draft.startMinute / 60f)
+                                val height = hourHeight * ((draft.endMinute - draft.startMinute) / 60f)
+                                val accent = MaterialTheme.colorScheme.primary
+                                val shape = RoundedCornerShape(5.dp)
+                                Box(
+                                    Modifier.offset(x = left, y = top).width(width).height(height)
+                                        .padding(horizontal = 1.dp).clip(shape)
+                                        .background(accent.copy(alpha = .12f))
+                                        .border(2.dp, accent, shape)
+                                        .calendarGridDraftDrag(draft, days, dayWidthPixels, hourPixels, zone, rtl,
+                                            resize = false, onChange = onDraft)
+                                        .then(if (onExpandDraft != null)
+                                            Modifier.clickable(onClickLabel = "Open event editor", onClick = onExpandDraft)
+                                        else Modifier)
+                                        .semantics { contentDescription = "Proposed event time" },
+                                )
+                                val handleWidth = minOf(width / 2, 28.dp)
+                                val handleHeight = minOf(height, 18.dp)
+                                Box(
+                                    Modifier.offset(x = left + (width - handleWidth) / 2, y = top + height - handleHeight)
+                                        .width(handleWidth).height(handleHeight)
+                                        .calendarGridDraftDrag(draft, days, dayWidthPixels, hourPixels, zone, rtl,
+                                            resize = true, onChange = onDraft),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(Modifier.size(14.dp, 3.dp).background(accent, RoundedCornerShape(2.dp)))
+                                }
+                            }
+                        }
                     }
                     repeat(24) { hour ->
                         HorizontalDivider(Modifier.offset(y = hourHeight * hour), color = verticalLine, thickness = 1.dp)
