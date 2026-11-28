@@ -16,7 +16,7 @@ enum class SettingsSection(
     val parent: String? = null,
 ) {
     Accounts("accounts", "Accounts", "Networks, sign-ins, sync, history and calendars", Screen.Accounts),
-    Import("import", "Import", "Google Photos Takeout, account export files and mux archives"),
+    Import("import", "Import", "Google Photos Takeout and mux archives"),
     Notifications("notifications", "Notifications", "Android permission, live updates, quiet hours, profiles, accounts, requests, codes and Graph"),
     Messaging("messaging", "Messaging", "Scheduled, broadcasts, drafts, suggested replies, voice and translation, labels"),
     /** People and contacts: merging, Search everyone, and the contact sources (its key is "people"). */
@@ -32,6 +32,7 @@ enum class SettingsSection(
     About("about", "About", "Version, licence, source code and open-source licences"),
 
     // Sub-pages: reached from a row of their group.
+    AccountsGlobal("account-global-settings", "Global settings", "Inbox sync and default chat history", parent = "accounts"),
     Codes("codes", "One-time codes", "Copying codes, what is never a code, and recent detections", parent = "notifications"),
     Replies("replies", "Suggested replies", "Smart replies in chats and notifications, learned on this device", parent = "messaging"),
     GooglePhotos("google-photos", "Google Photos", "Takeout exports: names, places and dates for merges and Graph", parent = "import"),
@@ -164,6 +165,9 @@ private val onBattery = SettingsSection.Battery
 val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
     SettingsItem(s.key, s.title, null, s.target, groupKeywords[s].orEmpty())
 } + listOf(
+    // Accounts.
+    si("account-global-settings", "Global settings", SettingsSection.Accounts, SettingsSection.AccountsGlobal.target,
+        keywords = "older chat history, default history, github inbox sync, account sync, sync now, backfill"),
     // Notifications.
     si("notification-permission", "Android notification settings", onNotifications,
         keywords = "permission, allow notifications, blocked, system, full screen, calls, lock screen, sound, importance, channel"),
@@ -213,8 +217,9 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
         keywords = "contacts sync, linkedin, messenger"),
     si("gphotos", "Google Photos", SettingsSection.Import, SettingsTarget.Page(SettingsSection.GooglePhotos),
         keywords = "takeout, export, photos, faces, people, import, download"),
-    si("linkedin-import", "LinkedIn Import", SettingsSection.Import, keywords = "connections, csv, zip, archive"),
-    si("messenger-import", "Messenger Import", SettingsSection.Import, keywords = "facebook, friends, json, zip, archive"),
+    si("linkedin-import", "LinkedIn Import", SettingsSection.Accounts, keywords = "connections, csv, zip, archive"),
+    si("messenger-import", "Messenger Import", SettingsSection.Accounts, keywords = "facebook, friends, json, zip, archive"),
+    si("instagram-import", "Instagram Import", SettingsSection.Accounts, keywords = "followers, following, json, zip, archive"),
     si("mux-import", "Import mux archive", SettingsSection.Import, keywords = "data, restore, portable backup"),
     si("gphotos-wifi", "Wi-Fi only", SettingsSection.GooglePhotos, keywords = "metered, mobile data, takeout download"),
     si("gphotos-forget", "Forget Google Photos data", SettingsSection.GooglePhotos, keywords = "delete, takeout"),
@@ -259,7 +264,7 @@ val SettingsItems: List<SettingsItem> = SettingsGroups.map { s ->
 
 private val groupKeywords: Map<SettingsSection, List<String>>
     get() = mapOf(
-        SettingsSection.Accounts to listOf("networks", "sign in", "login", "add account", "reconnect", "calendar", "call history", "older chat history", "account sync", "sync now", "backfill", "bitchat", "localsend", "kde connect"),
+        SettingsSection.Accounts to listOf("networks", "sign in", "login", "add account", "reconnect", "calendar", "call history", "bitchat", "localsend", "kde connect"),
         SettingsSection.Notifications to listOf("alerts", "sound", "mute"),
         SettingsSection.Messaging to listOf("send", "compose"),
         SettingsSection.Contacts to listOf("contacts", "people"),

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-contact-suggestions-graph-resume",
+  "buildId": "android-20261127-mux-account-import-browser",
   "items": [
     {
       "id": "mux-brand",
@@ -115,6 +115,16 @@
     {
       "id": "graph-layout-resume-on-reopen",
       "description": "An unfinished Graph layout continues settling when you reopen it.",
+      "destination": "qa"
+    },
+    {
+      "id": "account-settings-and-imports",
+      "description": "Accounts shows imports beneath their owners. Global settings holds shared inbox sync and default chat history.",
+      "destination": "qa"
+    },
+    {
+      "id": "guided-account-export-browser",
+      "description": "Guided setup helps select LinkedIn, Messenger and Instagram export options. You confirm the account and submit on the provider page.",
       "destination": "qa"
     }
   ]

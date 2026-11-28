@@ -227,8 +227,8 @@ fun LoginScreen(api: Api, network: String, flowId: String, flowName: String, onD
                     if (fileImportNetwork(network) != null && resp.accountId.isNotBlank()) {
                         TextButton(onClick = {
                             onDone()
-                            AppNavigation.request(NavRequest.Settings(SettingsSection.Import.key))
-                        }) { Text("Open Import settings") }
+                            AppNavigation.request(NavRequest.Settings(SettingsSection.Accounts.key))
+                        }) { Text("Open Accounts for import") }
                     }
                 }
                 step == null -> {}

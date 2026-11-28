@@ -16,12 +16,17 @@ class SettingsRoutesTest {
     }
 
     @Test
-    fun importIsImmediatelyBelowAccountsAndOwnsImportRoutes() {
+    fun accountExportsAndGlobalSettingsRouteThroughAccounts() {
         assertEquals(SettingsSection.Accounts, SettingsGroups[0])
         assertEquals(SettingsSection.Import, SettingsGroups[1])
         assertEquals(SettingsSection.Import, SettingsSection.GooglePhotos.parentSection)
         assertEquals(Screen.SettingsPage(SettingsSection.GooglePhotos), settingsRouteScreen("gphotos"))
-        for (key in listOf("import", "linkedin-import", "messenger-import", "mux-import")) {
+        assertEquals(SettingsSection.Accounts, SettingsSection.AccountsGlobal.parentSection)
+        assertEquals(Screen.SettingsPage(SettingsSection.AccountsGlobal), settingsRouteScreen("account-global-settings"))
+        for (key in listOf("linkedin-import", "messenger-import", "instagram-import")) {
+            assertEquals(Screen.Accounts, settingsRouteScreen(key))
+        }
+        for (key in listOf("import", "mux-import")) {
             assertEquals(Screen.SettingsPage(SettingsSection.Import), settingsRouteScreen(key))
         }
     }

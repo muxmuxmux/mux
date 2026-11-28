@@ -2437,11 +2437,11 @@ action. It is a list of fourteen groups, each with an icon, under a search field
 
 The groups, in order, and what each page holds:
 
-- **Accounts:** the [Accounts page](login-and-health.md#accounts-page): one folding row per network
-  with its accounts under it (a network with a problem open, with the fix on the account's row), any
-  inline issues, **+ Add** inside the network's row, and direct access to account and network
-  settings.
-- **Import:** Google Photos Takeout, supported account export files and mux archives. See
+- **Accounts:** the [Accounts page](login-and-health.md#accounts-page) lists saved accounts with
+  their status and available recovery actions. **Global settings** opens the shared inbox sync
+  and default history controls. Supported export setup and import status appear in an indented
+  row under the owning account.
+- **Import:** Google Photos Takeout setup and mux archive restore. See
   [Data exports](data-exports.md).
 - **Notifications:** the [notification settings](#notification-settings) page: everything that
   decides what notifies, on one page.

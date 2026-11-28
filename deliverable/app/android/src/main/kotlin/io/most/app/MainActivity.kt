@@ -256,6 +256,9 @@ class MainActivity : ComponentActivity() {
                     .putStringArrayListExtra(TakeoutBrowserActivity.EXTRA_LINKS, arrayListOf(io.most.shared.TakeoutStartUrl))
                     .putExtra(TakeoutBrowserActivity.EXTRA_SETUP, true))
             }
+            io.most.shared.AccountExportBrowserHook.open = { guide, accountName ->
+                AccountExportBrowserActivity.open(this, guide, accountName)
+            }
             GooglePhotos.start(this)
             GooglePhotos.matchDaily(this)
             CalendarWorkspaceAndroid.connect(this)

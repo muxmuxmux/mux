@@ -186,6 +186,16 @@ object AccountExportFolders {
 }
 
 @Composable
+internal actual fun exportFolderConfigured(accountId: String): Boolean? {
+    val context = LocalContext.current.applicationContext
+    val changes by AccountExportFolders.changed.collectAsState()
+    val configured by androidx.compose.runtime.produceState<Boolean?>(null, accountId, changes) {
+        value = withContext(Dispatchers.IO) { AccountExportFolders.state(context, accountId).first }
+    }
+    return configured
+}
+
+@Composable
 internal actual fun ExportFolderControls(api: Api, accountId: String, network: String, enabled: Boolean): suspend () -> Unit {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()

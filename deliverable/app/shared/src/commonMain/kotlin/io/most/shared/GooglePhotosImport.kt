@@ -159,7 +159,7 @@ data class TakeoutPanel(
 )
 
 const val TakeoutRefusedText = "Google won't sign in inside mux's browser. Download the parts in your browser into a " +
-    "watched folder instead (Settings → People & contacts → Google Photos)."
+    "watched folder instead (Settings → Import → Google Photos)."
 
 /** The panel of [i]. */
 fun takeoutPanel(i: TakeoutPanelInput): TakeoutPanel {

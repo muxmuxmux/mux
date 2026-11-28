@@ -207,6 +207,12 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".AccountExportBrowserActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".IncomingCallActivity"
             android:exported="false"
             android:excludeFromRecents="true"

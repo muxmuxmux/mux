@@ -336,7 +336,7 @@ const val NamePeopleText = "Google Takeout exports only the people you have name
 const val GPhotosPrivacyText = "mux reads only the photos' details (when, the city, the names you gave). It never copies " +
     "or uploads a photo, and downloads are read as they arrive, never saved."
 
-/** Settings → People & contacts → Google Photos (google-photos.md "Settings"). */
+/** Settings → Import → Google Photos (google-photos.md "Settings"). */
 @Composable
 fun GooglePhotosPage(api: Api) {
     var status by remember { mutableStateOf<GPhotosStatus?>(null) }

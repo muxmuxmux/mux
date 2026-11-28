@@ -221,12 +221,19 @@ Telegram accounts.
 The Accounts page (reached from Settings → Accounts, the hub's "…" menu and the channel rail's **+**)
 shows a flat list of saved accounts, sorted by network name and then account name. Disconnected
 accounts stay in the list with their status and available recovery action. Networks with no saved
-accounts appear in the add picker. Managed and earlier standalone imports are in **Settings → Import**. Search appears above the list when more than eight accounts
-are saved and filters by name, label, or network.
+accounts appear in the add picker. **Global settings** opens the default chat history and
+GitHub inbox sync controls.
+
+Supported exports appear indented under their saved account. **Set up import** opens guided
+browser setup and file selection. A configured import displays its status, including a watched
+folder before the first successful import. Earlier standalone imports have their own rows.
+The Google Photos account has a Takeout import row. **Settings → Import** also opens initial
+Takeout setup and mux archive restore.
 
 - The floating **Add account** button opens a network picker sorted by name, with each network's
   count of configured accounts. Choosing a network opens its existing sign-in or source setup.
-  Sources with one account keep their existing setup and restore-access rules. After a supported sign-in, a shortcut goes to **Settings → Import**.
+  Sources with one account keep their existing setup and restore-access rules. After a supported
+  sign-in, the optional import shortcut opens Accounts.
 - Tapping an account opens its account settings, including a **Network settings** section for
   settings that apply to all accounts on the network. Google Photos opens its own settings page.
 - An account that needs attention keeps its existing recovery action. For Google Photos,

@@ -66,13 +66,35 @@ internal expect fun rememberExportPicker(onPick: suspend (Int) -> Unit, onError:
 @Composable
 internal expect fun ExportFolderControls(api: Api, accountId: String, network: String, enabled: Boolean): suspend () -> Unit
 
+/** Null until the saved folder setting has been checked. */
+@Composable
+internal expect fun exportFolderConfigured(accountId: String): Boolean?
+
 internal expect suspend fun importDirectoryFile(api: Api, accountId: String, fd: Int): FileImportStatus
 
 private suspend fun Api.fileImportStatus(id: String): FileImportStatus =
     client.request("directory.import_status", buildJsonObject { put("account_id", id) })
 
+internal fun accountImportLabels(
+    network: String, status: FileImportStatus?, watching: Boolean?, legacy: Boolean,
+): Pair<String, String?> {
+    val title = when {
+        legacy -> "Earlier $network Import"
+        watching == false && status?.at == 0L -> "Set up $network import"
+        else -> "$network Import"
+    }
+    val summary = when {
+        status != null && status.at > 0 -> status.label()
+        watching == true -> "Watching export folder"
+        else -> null
+    }
+    return title to summary
+}
+
 @Composable
 internal fun FileImportRow(api: Api, owner: Account, network: String, onOpen: () -> Unit) {
+    val legacy = isLegacyFileImport(owner.network)
+    val watching = if (legacy) false else exportFolderConfigured(owner.id)
     var status by remember(owner.id) { mutableStateOf<FileImportStatus?>(null) }
     LaunchedEffect(api, owner.id) {
         suspend fun load() {
@@ -81,14 +103,14 @@ internal fun FileImportRow(api: Api, owner: Account, network: String, onOpen: ()
         load()
         api.client.events.collect { if (it.type() == "directory.import_changed") load() }
     }
-    val title = if (isLegacyFileImport(owner.network)) "Earlier ${networkLabel(network)} Import" else "${networkLabel(network)} Import"
+    val (title, summary) = accountImportLabels(networkLabel(network), status, watching, legacy)
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         NetworkIcon(network, 20)
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(listOfNotNull(owner.remoteName.takeIf { !isLegacyFileImport(owner.network) && it.isNotBlank() }, status?.label()).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (summary != null) Text(summary, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Icon(SettingsGlyphs.Chevron, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -96,7 +118,7 @@ internal fun FileImportRow(api: Api, owner: Account, network: String, onOpen: ()
 
 @Composable
 internal fun FileImportPanel(api: Api, accountId: String, network: String, onDone: () -> Unit,
-    legacy: Boolean = false) {
+    legacy: Boolean = false, accountName: String = "") {
     var status by remember(accountId) { mutableStateOf(FileImportStatus()) }
     var error by remember(accountId) { mutableStateOf<String?>(null) }
     var busy by remember(accountId) { mutableStateOf(false) }
@@ -120,6 +142,19 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
         }
     }, onError = { error = it })
     val browser = LocalUriHandler.current
+    val guide = AccountExportGuide.forNetwork(network)
+    val watching = if (legacy) false else exportFolderConfigured(accountId)
+    val canSetUp = !legacy && guide != null
+    val setupFirst = canSetUp && status.at == 0L && watching != true
+    val startSetup: () -> Unit = {
+        if (guide != null) {
+            error = null
+            runCatching {
+                val open = AccountExportBrowserHook.open
+                if (open != null) open(guide, accountName) else browser.openUri(guide.url)
+            }.onFailure { error = "Couldn’t open the ${guide.provider} export page" }
+        }
+    }
     val title = "${networkLabel(network)} Import"
 
     if (viewArchive) {
@@ -129,33 +164,27 @@ internal fun FileImportPanel(api: Api, accountId: String, network: String, onDon
     var stopWatching: suspend () -> Unit = {}
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
-        if (!legacy) Button(onClick = pick, enabled = !busy) { Text(if (busy) "Reading…" else "Choose file") }
+        if (setupFirst) Button(onClick = startSetup, enabled = !busy) { Text("Start browser setup") }
+        if (!legacy) {
+            val label = if (busy) "Reading…" else "Choose file"
+            if (setupFirst) TextButton(onClick = pick, enabled = !busy) { Text(label) }
+            else Button(onClick = pick, enabled = !busy) { Text(label) }
+        }
+        if (canSetUp && !setupFirst) TextButton(onClick = startSetup, enabled = !busy) { Text("Start browser setup") }
         if (status.at > 0L) Text(status.label(), style = MaterialTheme.typography.bodySmall)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (legacy) {
             Text("This import was saved before imports belonged to individual accounts.")
         } else if (network == "linkedin") {
-            Text("Choose Download larger data archive, then Request archive. It includes Connections. If LinkedIn asks you to use a desktop, go to Settings › Data Privacy › Download your data there.")
+            guide?.let { Text(it.instructions) }
             Text("Mux imports connections, messages and invitations from the ZIP. New exports may omit connection emails, companies and job titles.")
             Text("When LinkedIn emails you, download the archive within 72 hours. Choose the ZIP or Connections.csv, or save it in your export folder.")
-            TextButton(onClick = {
-                runCatching { browser.openUri("https://www.linkedin.com/mypreferences/m/download-my-data/") }
-                    .onFailure { error = "Couldn't open the LinkedIn export page" }
-            }, enabled = !busy) { Text("Open LinkedIn export page") }
         } else if (network == "instagram") {
-            Text("In Accounts Center, open Your information and permissions › Export your information. Choose this Instagram profile and Export to device. Set the date range to All time, select JSON, and include Followers and following.")
+            guide?.let { Text(it.instructions) }
             Text("When Meta has prepared the export, choose the ZIP or save it in your export folder.")
-            TextButton(onClick = {
-                runCatching { browser.openUri("https://accountscenter.instagram.com/info_and_permissions/") }
-                    .onFailure { error = "Couldn't open Instagram Accounts Center" }
-            }, enabled = !busy) { Text("Open Instagram Accounts Center") }
         } else {
-            Text("In Accounts Center, open Your information and permissions › Export your information. Confirm the Facebook profile for this Messenger account. Choose a device export in JSON, with Friends and followers if offered.")
+            guide?.let { Text(it.instructions) }
             Text("When Facebook makes the archive available, choose the ZIP or friends JSON, or save it in your export folder.")
-            TextButton(onClick = {
-                runCatching { browser.openUri("https://accountscenter.facebook.com/info_and_permissions/") }
-                    .onFailure { error = "Couldn't open Facebook Accounts Center" }
-            }, enabled = !busy) { Text("Open Facebook Accounts Center") }
         }
         if (!legacy) stopWatching = ExportFolderControls(api, accountId, network, enabled = !busy)
         if (network == "linkedin" && (status.messages > 0 || status.invitations > 0)) {

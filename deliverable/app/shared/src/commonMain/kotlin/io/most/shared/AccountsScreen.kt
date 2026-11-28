@@ -6,6 +6,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,6 +58,7 @@ fun AccountsScreen(
     onLogin: (String, LoginFlow) -> Unit,
     onTelegramSetup: () -> Unit,
     onAccount: (String) -> Unit = {},
+    onGlobalSettings: () -> Unit = {},
 ) {
     var accounts by remember { mutableStateOf<List<Account>>(emptyList()) }
     var nets by remember { mutableStateOf<List<NetworkInfo>>(emptyList()) }
@@ -66,6 +68,7 @@ fun AccountsScreen(
     var addingLocalSend by remember { mutableStateOf(false) }
     var addingKdeConnect by remember { mutableStateOf(false) }
     var addingPhoneSource by remember { mutableStateOf<String?>(null) }
+    var importAccountId by remember { mutableStateOf<String?>(null) }
     // Whether the core has Tracking, which is added from here rather than signed in to (tracking.md).
     var trackingSupported by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -113,7 +116,6 @@ fun AccountsScreen(
     }
 
     var pickingNetwork by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
     val netById = nets.associateBy { it.id }
     // Google Photos opens its settings page; every other account its account settings.
     fun open(acc: Account) {
@@ -146,8 +148,7 @@ fun AccountsScreen(
         }
         for (source in phoneSetup) put(source) { addingPhoneSource = source }
     }
-    val visibleAccounts = accountsInDisplayOrder(accounts.filterNot { isLegacyFileImport(it.network) }, query)
-    val configured = configuredAccounts(accounts.filterNot { isLegacyFileImport(it.network) })
+    val visibleAccounts = accountsInDisplayOrder(accounts)
     val choices = accountSetupChoices(accounts, netById.keys + sourceSetup.keys, sourceSetup.keys, phoneSetup)
         .filterNot { it.network == GPhotosNetwork }
     Scaffold(
@@ -160,25 +161,33 @@ fun AccountsScreen(
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
             item(key = "background") { BackgroundIssues() }
-            item(key = "github-inbox-sync-default") { GitHubInboxSyncControls(api) }
-            item(key = "history-default") { AccountHistoryControls(api) }
+            item(key = "global-settings") {
+                SettingsRow(SettingsSection.AccountsGlobal.title, SettingsSection.AccountsGlobal.summary,
+                    icon = MenuGlyphs.Settings, onClick = onGlobalSettings)
+            }
             error?.let { e -> item(key = "error") { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) } }
             if (nets.isEmpty()) item(key = "starting") { Text("Starting networks…", modifier = Modifier.padding(16.dp)) }
-            if (configured.size > AccountsSearchAfter || query.isNotBlank()) item(key = "search") {
-                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search accounts") },
-                    leadingIcon = { Icon(Glyphs.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
-            }
             for (net in nets.filter { it.startError.isNotBlank() }) item(key = "start:${net.id}") {
                 IssueRow("${net.displayName.ifBlank { accountNetworkLabel(net.id) }} failed to start", null)
             }
             for (acc in visibleAccounts) {
-                item(key = "acct:${acc.id}") {
+                val legacyImport = isLegacyFileImport(acc.network)
+                val importNetwork = fileImportNetwork(acc.network)
+                if (!legacyImport) item(key = "acct:${acc.id}") {
                     AccountListRow(acc, fixFor(acc, netById[acc.network]), onClick = { open(acc) })
+                }
+                if (importNetwork != null) item(key = "import:${acc.id}") {
+                    Box(Modifier.padding(start = if (legacyImport) 0.dp else 24.dp)) {
+                        FileImportRow(api, acc, importNetwork) { importAccountId = acc.id }
+                    }
+                } else if (acc.network == GPhotosNetwork) item(key = "import:${acc.id}") {
+                    Box(Modifier.padding(start = 24.dp)) {
+                        SettingsRow("Takeout import", onClick = { open(acc) })
+                    }
                 }
             }
             if (visibleAccounts.isEmpty() && nets.isNotEmpty()) item(key = "empty") {
-                Text(if (query.isBlank()) "No saved accounts" else "No account matches",
+                Text("No saved accounts",
                     modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -229,6 +238,17 @@ fun AccountsScreen(
     if (addingBitchat) BitchatSetupSheet(api, onDismiss = { addingBitchat = false }, onAdded = { addingBitchat = false })
     if (addingLocalSend) LocalSendSetupSheet(api, onDismiss = { addingLocalSend = false }, onAdded = { addingLocalSend = false })
     if (addingKdeConnect) KdeConnectSetupSheet(api, onDismiss = { addingKdeConnect = false }, onAdded = { addingKdeConnect = false })
+    val importOwner = visibleAccounts.firstOrNull { it.id == importAccountId }
+    LaunchedEffect(importAccountId, importOwner) {
+        if (importOwner == null) importAccountId = null
+    }
+    if (importOwner != null) {
+        val network = fileImportNetwork(importOwner.network)
+        if (network != null) ModalBottomSheet(onDismissRequest = { importAccountId = null }) {
+            FileImportPanel(api, importOwner.id, network, legacy = isLegacyFileImport(importOwner.network),
+                accountName = importOwner.remoteName, onDone = { importAccountId = null })
+        }
+    }
 }
 
 /** The inline fix for an account's problem: a short label and what it does. */

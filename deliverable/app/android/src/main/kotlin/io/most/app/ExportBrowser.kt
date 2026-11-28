@@ -3,6 +3,7 @@ package io.most.app
 import java.net.URI
 import io.most.shared.PageControl
 import io.most.shared.PageSnapshot
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -52,7 +53,13 @@ return candidates.length===1?(candidates[0].getAttribute('aria-label')||''):'';}
 return JSON.stringify({url:location.href,account:account(${JsonPrimitive(policy.accountLabelPrefix)}),text:(document.body?document.body.innerText:'').slice(0,20000),controls:els.map(describe)});
 }catch(e){return '{}';}})()"""
 
-    fun clickScript(policy: ExportBrowserPolicy, page: PageSnapshot, expected: PageControl): String {
+    fun clickScript(
+        policy: ExportBrowserPolicy,
+        page: PageSnapshot,
+        expected: PageControl,
+        requiredLines: Set<String> = emptySet(),
+        allowSubmit: Boolean = true,
+    ): String {
         val check = buildJsonObject {
             put("url", page.url)
             put("account", page.account)
@@ -61,9 +68,15 @@ return JSON.stringify({url:location.href,account:account(${JsonPrimitive(policy.
             put("role", expected.role)
             put("label", expected.label)
             expected.checked?.let { put("checked", it) }
+            put("lines", JsonArray(requiredLines.map(::JsonPrimitive)))
+            put("allowSubmit", allowSubmit)
         }
         return """(function(){try{$controls
 var want=$check,e=els[want.i];if(!e||location.href!==want.url||account(want.prefix)!==want.account)return false;
+if(!want.allowSubmit&&e.form&&(e.type==='submit'||e.type==='image'))return false;
+if(want.lines.length){
+var lines=(document.body?document.body.innerText:'').split(/\r?\n/).map(function(s){return s.replace(/\s+/g,' ').trim();});
+if(!want.lines.every(function(line){return lines.includes(line);}))return false;}
 var actual=describe(e,want.i);
 if(actual.role!==want.role||actual.label!==want.label||actual.checked!==(want.checked??null)||actual.disabled)return false;
 if(els.filter(function(c,i){var d=describe(c,i);return !d.disabled&&d.role===actual.role&&d.label===actual.label;}).length!==1)return false;

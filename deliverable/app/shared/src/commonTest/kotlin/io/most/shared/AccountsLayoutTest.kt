@@ -2,7 +2,6 @@ package io.most.shared
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class AccountsLayoutTest {
     private fun account(id: String, network: String, state: String = "CONNECTED", name: String = id) =
@@ -22,13 +21,10 @@ class AccountsLayoutTest {
 
         assertEquals(listOf("line", "sms", "quick", "tg1", "tg2", "wa"),
             accountsInDisplayOrder(accounts).map { it.id })
-        assertEquals(listOf("tg1", "tg2"), accountsInDisplayOrder(accounts, "  TELEgram ").map { it.id })
-        assertEquals(listOf("line"), accountsInDisplayOrder(accounts, "Dave").map { it.id })
-        assertTrue(accountsInDisplayOrder(accounts, "nobody").isEmpty())
     }
 
     @Test
-    fun pickerCountsConfiguredAccountsIndependentlyOfSearchAndImports() {
+    fun earlierImportsKeepTheirPlaceInTheListAndDoNotCountAsConnectedAccounts() {
         val accounts = listOf(
             account("one", "messenger"),
             account("two", "messenger", "LOGGED_OUT"),
@@ -38,7 +34,7 @@ class AccountsLayoutTest {
             account("phone", ArrivalsNetwork),
         )
         assertEquals(listOf("earlier", "one", "two"),
-            accountsInDisplayOrder(accounts, "messenger").map { it.id })
+            accountsInDisplayOrder(accounts).filter { fileImportNetwork(it.network) == "messenger" }.map { it.id })
         val choices = accountSetupChoices(
             accounts,
             setOf("line", "messenger", GPhotosNetwork, ArrivalsNetwork),
@@ -47,5 +43,14 @@ class AccountsLayoutTest {
         )
         assertEquals(listOf(AccountSetupChoice("line", 0), AccountSetupChoice("messenger", 2),
             AccountSetupChoice(ArrivalsNetwork, 1)), choices)
+    }
+
+    @Test
+    fun aWatchedFolderCountsAsSetupBeforeTheFirstImport() {
+        val empty = FileImportStatus()
+        assertEquals("LinkedIn Import" to "Watching export folder", accountImportLabels("LinkedIn", empty, watching = true, legacy = false))
+        assertEquals("Set up LinkedIn import" to null, accountImportLabels("LinkedIn", empty, watching = false, legacy = false))
+        assertEquals("LinkedIn Import" to null, accountImportLabels("LinkedIn", empty, watching = null, legacy = false))
+        assertEquals("Earlier LinkedIn Import" to null, accountImportLabels("LinkedIn", empty, watching = false, legacy = true))
     }
 }

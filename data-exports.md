@@ -1,14 +1,13 @@
 # Account data exports
 
-**Settings → Import**, directly below **Accounts**, is the home for import setup, progress,
-errors, schedules and **Forget**. **Accounts** connects provider accounts. After a supported
-sign-in, the user can finish setup or open Import. The import remains optional. A sign-in
-problem in Import shows there without marking an otherwise working chat account as needing
-attention.
+**Settings → Accounts** shows supported exports beneath the exact LinkedIn, Messenger or
+Instagram account. The indented row opens optional browser setup, file import, progress, errors
+and **Forget**. An import sign-in problem stays in the import. Earlier standalone imports have
+their own rows.
 
-Import opens Google Photos Takeout setup and its archive picker. It lists each saved LinkedIn,
-Messenger or Instagram account's file import and any earlier standalone import. On Android it also opens
-review and restore for mux data archives.
+**Settings → Import** opens Google Photos Takeout setup and its archive picker, and on Android
+it opens review and restore for mux data archives. After adding Google Photos, Accounts also
+shows its Takeout import beneath the Google Photos account.
 
 ## File imports
 
@@ -58,19 +57,24 @@ the person.
 
 ## Guided exports
 
-During guided setup, the user signs in and confirms their account. For supported providers, mux
-fills the export form and submits it in the WebView after checking each selection. If it cannot
-verify a step, the WebView switches to manual guidance. For Meta, the import can reuse the chat
-account session if accepted by the provider. An import keeps its encrypted sign-in until its
-schedule ends, with **Sign out** available. The default schedule is every three months.
+Google Photos Takeout signs in through its in-app browser, confirms the account, and requests the
+export after it verifies each selection. Its export schedule and download flow are described in
+[Google Photos](google-photos.md#setup).
 
-Google Photos Takeout uses the shared guided flow first. On LinkedIn's Download your data page,
-choose **Download larger data archive** and **Request archive**. The larger archive includes
-Connections. If LinkedIn directs the user to a desktop browser, use the profile menu, Settings,
-Data Privacy, then Download your data. In Facebook Accounts Center, request a device export in
-JSON and select Friends if offered. For Instagram, confirm the Instagram profile in Accounts
-Center and request a JSON device export for All time with Followers and following. Import the ZIP
-once Meta makes it available. The provider controls account verification and delivers the archive.
+**Start browser setup** opens the selected account's LinkedIn or Meta export settings. On Android,
+the in-app browser shows steps for the provider. The user signs in on the provider page and verifies
+the profile before applying a suggested option. On a recognized LinkedIn page, mux can choose the
+larger archive. In Accounts Center, mux can select **Export to device**, **JSON**, or **All time**
+on the corresponding form step for the selected profile. The user reviews and saves selections,
+chooses categories, and submits the request on the provider page. If mux cannot verify the expected
+page and a unique control, the web form remains open for manual setup. The user can open the
+provider page in their regular browser, including on platforms without the in-app setup.
+
+LinkedIn's larger archive includes Connections. In Facebook Accounts Center choose the Facebook
+profile, a device export in JSON, and Friends if offered. For Instagram choose the Instagram profile
+and a JSON device export for All time with Followers and following. The user downloads the completed
+archive and chooses it in the import or puts it in the watched folder. Opening the browser or
+choosing a form option does not set up folder watching or an export schedule.
 
 On Android, each connected LinkedIn, Messenger or Instagram account can watch a dedicated folder chosen by
 the user. After downloading the export, save it in that folder or move the completed file there.
