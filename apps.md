@@ -63,8 +63,8 @@ A Mac sign-in creates its own session. Add Meta sessions individually.
 
 Steam needs a Mac transport, Google Messages still needs the separate pairing decision,
 and Slack external SSO, Slack email CAPTCHA and LinkedIn browser login need their
-provider-specific authentication adapters. Device-backed Android sources and Mac-native Contacts, Calendar and iMessage
-are separate integrations. A listed flow is not proof that a provider has accepted a live
+provider-specific authentication adapters. Mac Contacts, Calendar and iMessage are separate opt-in sources under Accounts.
+Mux refreshes active Mac sources while the app is open. Android device source permissions are separate. A listed flow is not proof that a provider has accepted a live
 sign-in on this Mac.
 
 The shared composer uses the exact route selected in the App. Native notifications use a generic message and

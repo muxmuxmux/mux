@@ -134,3 +134,6 @@ Found by the audit and not yet fixed:
   Reddit, IRC, XMPP and Bonjour have no calls (see [views.md](views.md#call)).
 - **A new group** is created through the first account that can create groups; only 1:1 chats let
   the user pick the account.
+
+The macOS iMessage source imports direct and group history. Its local source declares no broadcasts,
+requests, connector wake, separate directory, live location receive or send, or start-by-email.
