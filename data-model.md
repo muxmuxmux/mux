@@ -98,6 +98,49 @@ records how each account knows an identity (see [directory.md](directory.md#prov
   maps each phone key read in a hinted country to the hint (`address` or `identity`, see
   [contacts.md](contacts.md#phone-contacts-on-android-p1)).
 
+### Provider records and evidence
+
+The Store keeps a provider stream per account and collection. A stream identifies the provider's
+record schema version, what the last committed batch covered, the committed cursor when the
+provider supplies one, and a monotonic revision. Provider records use source-native keys within
+the stream and refer to existing identities or archive rows. Typed facts hold values from that
+record, using the same predicate and value types across providers. A provider record supplies
+evidence for a fact. Sharing an email value, belonging to the same person and having permission to
+send are separate. Existing identity keys, merge decisions and send routes keep their meaning.
+
+A batch commits its records, facts, revision and any cursor in one Store transaction. A complete
+collection replaces the previous snapshot. Partial or incremental input updates only the records
+and fields it covers. A previously captured field retains the revision that observed it if a
+partial update leaves it out. A missing collection leaves its previous revision and evidence in
+place. An identical
+LinkedIn archive receipt does not advance a revision. Forgetting an import removes its streams and
+facts while leaving independent conversations intact.
+
+LinkedIn archive connections, messages and invitations are the first streams. Connection evidence
+uses names, profile URLs, connection dates and the email, company and title when present. Archive
+history retains its existing bodies and participant records. Its evidence points back to those rows
+by position within the committed section, since the export supplies no stable per-message or
+per-invitation ID. Invitations remain historical evidence. Existing imports are backfilled from
+their saved rows with legacy coverage, because their fetch and parser version are unknown. A
+diagnostic read can compare captured records and distinct
+grouped people within the selected account and profile. Graph and inbox views still read their
+existing projections while this path is verified. Provider records belong to the Store and remain
+available when optional Graph enrichment is paused or deleted.
+
+The shared account-people read derives membership from persisted chat, directory, card and
+email provenance. It maps file-import evidence to the exact archive owner. It excludes the
+user's own identities and search-only or lookup-only entries. It applies the profile and
+account or network filter before counting or paging. A person linked to several identities
+counts once per account and once across all selected accounts. The diagnostic result includes
+the exact source rows for each returned person so Graph and Search membership can be compared
+without changing their presentation rules.
+
+The Go `knowledge` boundary defines provider batches, revision and coverage states, scoped read
+requests and returned records. Callers use the typed reader and the existing provider capture
+methods. The Store owns the SQLite tables, transactions and migrations. An adapter reports source
+records and coverage through that boundary, and never opens the Graph or Store database. Identity
+decisions continue to use People operations, so changes to identity tables stay inside the core.
+
 ## Person
 
 A person is a user-facing contact. Identities belong to persons through

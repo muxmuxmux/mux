@@ -43,6 +43,13 @@ entry to an Instagram identity only when its username uniquely matches a locally
 handle. The import adds directory entries and relationship dates to profiles and makes no network
 requests.
 
+Provider evidence records the selected account's Facebook friends and Instagram relationships.
+A monthly import updates the evidence it contains, including the direction and date supplied by
+Instagram. Omitted people, the other direction of an Instagram relationship and fields absent from
+a monthly entry keep their previous evidence. A complete imported snapshot replaces its older
+evidence. Forget removes the import's evidence alongside the imported directory, leaving live
+messages and contacts from other sources in place.
+
 The import belongs to the selected provider account. The file picker opens the archive through a
 document descriptor and reads only the entries used for the import. It never extracts an archive
 onto the device. An import is applied only after parsing succeeds. A newer file replaces that
