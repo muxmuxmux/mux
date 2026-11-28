@@ -1,5 +1,6 @@
 package io.most.app.steam
 
+import `in`.dragonbra.javasteam.enums.EClientPersonaStateFlag
 import `in`.dragonbra.javasteam.enums.EFriendRelationship
 import `in`.dragonbra.javasteam.enums.EResult
 import `in`.dragonbra.javasteam.networking.steam3.OkHttpCmConnection
@@ -52,9 +53,9 @@ internal data class SteamFriendMessage(
     val peerName: String? = null,
 )
 
-internal data class SteamRosterFriend(val id: Long, val name: String?)
+internal data class SteamRosterFriend(val id: Long, val name: String?, val avatarHash: String? = null)
 internal data class SteamRosterSnapshot(val friends: List<SteamRosterFriend>, val incoming: List<SteamRosterFriend>)
-private data class SteamRosterEntry(val relationship: EFriendRelationship, val name: String?)
+private data class SteamRosterEntry(val relationship: EFriendRelationship, val name: String?, val avatarHash: String?)
 
 internal class SteamRequestException(operation: String, val result: EResult) :
     IOException("Steam $operation failed (${result.name})")
@@ -229,7 +230,7 @@ internal class SteamFriendsTransport(
         val incoming = mutableListOf<SteamRosterFriend>()
         for ((id, entry) in current) {
             if (id == ownId) continue
-            val person = SteamRosterFriend(id, entry.name)
+            val person = SteamRosterFriend(id, entry.name, entry.avatarHash)
             when (entry.relationship) {
                 EFriendRelationship.Friend -> friends.add(person)
                 EFriendRelationship.RequestRecipient -> incoming.add(person)
@@ -248,7 +249,7 @@ internal class SteamFriendsTransport(
             if (id ushr 32 != 0x01100001L || id.toInt() == 0) continue
             if (friend.relationship == EFriendRelationship.Friend || friend.relationship == EFriendRelationship.RequestRecipient) {
                 val name = peerName(id)?.takeIf(String::isNotBlank) ?: previous?.get(id)?.name
-                next[id] = SteamRosterEntry(friend.relationship, name)
+                next[id] = SteamRosterEntry(friend.relationship, name, previous?.get(id)?.avatarHash)
             } else {
                 next.remove(id)
             }
@@ -261,11 +262,18 @@ internal class SteamFriendsTransport(
 
     private fun acceptPersona(event: PersonaStateCallback) = synchronized(rosterLock) {
         val id = event.friendId.convertToUInt64()
-        val name = event.playerName.takeIf(String::isNotBlank) ?: return@synchronized
         val current = roster ?: return@synchronized
         val entry = current[id] ?: return@synchronized
-        if (entry.name != name) {
-            current[id] = entry.copy(name = name)
+        val name = if (EClientPersonaStateFlag.PlayerName in event.statusFlags) {
+            event.playerName.takeIf(String::isNotBlank) ?: entry.name
+        } else entry.name
+        val bytes = event.avatarHash
+        val avatar = if (entry.relationship == EFriendRelationship.Friend &&
+            EClientPersonaStateFlag.Presence in event.statusFlags && bytes.size == 20
+        ) bytes.toHexString() else entry.avatarHash
+        val updated = entry.copy(name = name, avatarHash = avatar)
+        if (updated != entry) {
+            current[id] = updated
             rosterRevision.value++
         }
     }

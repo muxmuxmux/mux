@@ -19,6 +19,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -184,12 +186,15 @@ internal class AndroidSteam(context: Context) {
                     sessions[id] = transport
                     state(id, "CONNECTED")
                     coroutineScope {
-                        val rosterSync = launch { synchronizeRoster(id, ownId, transport) }
+                        val avatarQueue = MutableStateFlow(emptyList<SteamRosterFriend>())
+                        val rosterSync = launch { synchronizeRoster(id, ownId, transport, avatarQueue) }
+                        val avatarSync = launch { synchronizeAvatars(id, transport, avatarQueue) }
                         try {
                             synchronizeHistory(id, ownId, transport)
                             transport.disconnected.await()
                         } finally {
                             rosterSync.cancelAndJoin()
+                            avatarSync.cancelAndJoin()
                         }
                     }
                 } catch (e: CancellationException) {
@@ -222,7 +227,10 @@ internal class AndroidSteam(context: Context) {
             }
         })
 
-    private suspend fun synchronizeRoster(id: String, ownId: Long, transport: SteamFriendsTransport) {
+    private suspend fun synchronizeRoster(
+        id: String, ownId: Long, transport: SteamFriendsTransport,
+        avatarQueue: MutableStateFlow<List<SteamRosterFriend>>,
+    ) {
         var saved: SteamRosterSnapshot? = null
         transport.rosterChanges.collect {
             // Coalesce the burst of persona names that often follows a full roster.
@@ -236,6 +244,7 @@ internal class AndroidSteam(context: Context) {
                     put("incoming", steamRosterPeople(roster.incoming))
                 })
                 saved = roster
+                avatarQueue.value = roster.friends.filter { it.avatarHash != null }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -249,7 +258,30 @@ internal class AndroidSteam(context: Context) {
             add(buildJsonObject {
                 put("id", person.id.toString())
                 person.name?.let { put("name", it) }
+                person.avatarHash?.let { put("avatar_hash", it) }
             })
+        }
+    }
+
+    private suspend fun synchronizeAvatars(
+        id: String, transport: SteamFriendsTransport, queue: MutableStateFlow<List<SteamRosterFriend>>,
+    ) {
+        queue.collectLatest { friends ->
+            for (friend in friends) {
+                if (sessions[id] !== transport || transport.disconnected.isCompleted) return@collectLatest
+                try {
+                    AndroidCore.callBlocking("steam.avatar", buildJsonObject {
+                        put("id", id)
+                        put("peer", friend.id.toString())
+                        put("avatar_hash", requireNotNull(friend.avatarHash))
+                    })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Keep the cached photo and retry eligible avatars on the next roster or session.
+                }
+                kotlinx.coroutines.yield()
+            }
         }
     }
 

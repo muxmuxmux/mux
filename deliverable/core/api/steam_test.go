@@ -1,10 +1,15 @@
 package api
 
 import (
+	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/jpeg"
 	"os"
+	"strings"
 
 	"slices"
 	"testing"
@@ -126,10 +131,50 @@ func TestSteamRosterUpdatesGraphWithoutCreatingChats(t *testing.T) {
 			time.Sleep(50 * time.Millisecond)
 		}
 	}
-	roster(steamRosterFriend{first, "Alice"}, steamRosterFriend{second, "Bob"}, steamRosterFriend{"76561197960265770", "Self"})
+	roster(steamRosterFriend{ID: first, Name: "Alice"}, steamRosterFriend{ID: second, Name: "Bob"}, steamRosterFriend{ID: "76561197960265770", Name: "Self"})
 	waitFor(func(nodes map[string]graph.NetworkNode) bool {
 		return len(nodes) == 2 && nodes["Alice"].Tier == "directory" && nodes["Bob"].Tier == "directory"
 	})
+	// Cache the graph before applying an avatar as the background Android worker would.
+	avatarHash := strings.Repeat("a", 40)
+	roster(steamRosterFriend{ID: first, Name: "Alice", AvatarHash: avatarHash}, steamRosterFriend{ID: second, Name: "Bob"})
+	var photo bytes.Buffer
+	if err := jpeg.Encode(&photo, image.NewGray(image.Rect(0, 0, 4, 4)), nil); err != nil {
+		t.Fatal(err)
+	}
+	downloads := 0
+	fetch := func(_ context.Context, hash string) ([]byte, error) {
+		downloads++
+		if hash != avatarHash {
+			t.Fatalf("unexpected avatar download: %s", hash)
+		}
+		return photo.Bytes(), nil
+	}
+	refresh := func(hash string) {
+		t.Helper()
+		if err := c.refreshSteamAvatar(account, first, hash, fetch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refresh(avatarHash)
+	waitFor(func(nodes map[string]graph.NetworkNode) bool {
+		return strings.HasPrefix(nodes["Alice"].Person.Avatar, "mxc://most.local/")
+	})
+	refresh(avatarHash)
+	roster(steamRosterFriend{ID: first, Name: "Alice", AvatarHash: "bad"}, steamRosterFriend{ID: second, Name: "Bob"})
+	waitFor(func(nodes map[string]graph.NetworkNode) bool {
+		return strings.HasPrefix(nodes["Alice"].Person.Avatar, "mxc://most.local/")
+	})
+	roster(steamRosterFriend{ID: first, Name: "Alice", AvatarHash: steamDefaultAvatar}, steamRosterFriend{ID: second, Name: "Bob"})
+	refresh(avatarHash) // An older queued download cannot replace the new hash.
+	refresh(steamDefaultAvatar)
+	waitFor(func(nodes map[string]graph.NetworkNode) bool {
+		return len(nodes) == 2 && nodes["Alice"].Person.Avatar == ""
+	})
+	if downloads != 1 {
+		t.Fatalf("downloaded %d times", downloads)
+	}
+
 	var chats int
 	if err := c.Store.DB.QueryRowContext(c.ctx, "SELECT COUNT(*) FROM most_conversation WHERE account_id = ?", account).Scan(&chats); err != nil || chats != 0 {
 		t.Fatalf("directory made %d chats: %v", chats, err)
@@ -143,7 +188,7 @@ func TestSteamRosterUpdatesGraphWithoutCreatingChats(t *testing.T) {
 	call(t, c, "steam.ingest", map[string]any{"id": account, "messages": []steamMessage{{
 		Peer: first, Timestamp: 1700000000, Ordinal: 1, Text: "Existing chat",
 	}}})
-	roster(steamRosterFriend{second, "Bob Updated"})
+	roster(steamRosterFriend{ID: second, Name: "Bob Updated"})
 	waitFor(func(nodes map[string]graph.NetworkNode) bool {
 		return len(nodes) == 1 && nodes["Bob Updated"].SteamFriend
 	})
@@ -174,7 +219,7 @@ func TestSteamIncomingFriendRequests(t *testing.T) {
 		}
 		return response.Requests
 	}
-	payload["incoming"] = []steamRosterFriend{{requester, "Alice"}, {"76561197960265770", "Self"}}
+	payload["incoming"] = []steamRosterFriend{{ID: requester, Name: "Alice"}, {ID: "76561197960265770", Name: "Self"}}
 	call(t, c, "steam.roster", payload)
 	rows := list()
 	if len(rows) != 1 || rows[0].Name != "Alice" || rows[0].Kind != store.RequestFriend ||
@@ -187,7 +232,7 @@ func TestSteamIncomingFriendRequests(t *testing.T) {
 	if len(list()) != 1 {
 		t.Fatal("an omitted request snapshot cleared the stored request")
 	}
-	payload["incoming"] = []steamRosterFriend{{requester, "Alice Updated"}}
+	payload["incoming"] = []steamRosterFriend{{ID: requester, Name: "Alice Updated"}}
 	call(t, c, "steam.roster", payload)
 	if rows := list(); len(rows) != 1 || rows[0].ID != id || rows[0].Name != "Alice Updated" {
 		t.Fatalf("persona update failed: %+v", rows)

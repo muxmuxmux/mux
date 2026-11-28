@@ -22,8 +22,9 @@ type steamCredentials struct {
 }
 
 type steamRosterFriend struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	AvatarHash string `json:"avatar_hash"`
 }
 
 type steamMessage struct {
@@ -80,12 +81,14 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 	}
 
 	p, err := parse[struct {
-		ID       string               `json:"id"`
-		Account  steamCredentials     `json:"account"`
-		State    string               `json:"state"`
-		Friends  *[]steamRosterFriend `json:"friends"`
-		Incoming *[]steamRosterFriend `json:"incoming"`
-		Messages []steamMessage       `json:"messages"`
+		ID         string               `json:"id"`
+		Account    steamCredentials     `json:"account"`
+		State      string               `json:"state"`
+		Friends    *[]steamRosterFriend `json:"friends"`
+		Incoming   *[]steamRosterFriend `json:"incoming"`
+		AvatarHash string               `json:"avatar_hash"`
+		Peer       string               `json:"peer"`
+		Messages   []steamMessage       `json:"messages"`
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -115,6 +118,8 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 			}
 		}
 		return nil, c.replaceSteamRoster(account, *p.Friends)
+	case "steam.avatar":
+		return nil, c.refreshSteamAvatar(account.ID, p.Peer, p.AvatarHash, fetchSteamAvatar)
 	case "steam.credentials":
 		raw, err := c.secrets.Get(steamSecretKey(p.ID))
 		if err != nil {
@@ -211,9 +216,13 @@ func (c *Core) replaceSteamRoster(account *store.Account, friends []steamRosterF
 			continue
 		}
 		seen[friend.ID] = true
-		entries = append(entries, store.DirectoryEntry{
+		entry := store.DirectoryEntry{
 			Network: steamNetwork, NativeID: friend.ID, Name: strings.TrimSpace(friend.Name), Relation: "friend",
-		})
+		}
+		if validSteamAvatarHash(friend.AvatarHash) {
+			entry.Extra = map[string]string{"steam_avatar_expected": friend.AvatarHash}
+		}
+		entries = append(entries, entry)
 	}
 	changed, err := c.Store.ReplaceDirectorySnapshot(c.ctx, account.ID, entries)
 	if changed {
