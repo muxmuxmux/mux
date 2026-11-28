@@ -6,6 +6,8 @@ final class MacSystemSources {
     private lazy var calendar = MacCalendarSource()
     private lazy var photos = MacPhotosSource()
     private var photoCursor: String?
+    private var photoScanID: UUID?
+    private var photoOffset = 0
     private var lastPhotoScan: Date?
     private var photoBrowsing = false
     private let messages = MacMessagesSource(database: FileManager.default.homeDirectoryForCurrentUser
@@ -72,7 +74,7 @@ final class MacSystemSources {
                     return syncPhotos(access: access, refresh: request)
                 }
                 photoBrowsing = false
-                photoCursor = nil
+                resetPhotoScan()
                 lastPhotoScan = nil
                 if pendingPermission[source] != nil { return "waiting" }
                 return permissionErrors.contains(source) && access == "needs_access" ? "permission_error" : access
@@ -103,31 +105,46 @@ final class MacSystemSources {
 
     private func syncPhotos(access: String, refresh: Bool) -> String {
         if refresh {
-            photoCursor = nil
+            resetPhotoScan()
             lastPhotoScan = nil
         }
         if photoCursor == nil, let lastPhotoScan, Date().timeIntervalSince(lastPhotoScan) < 300 {
             return access
         }
         do {
+            if photoScanID == nil { photoScanID = UUID() }
             let page = try photos.page(after: photoCursor, limit: 500)
-            guard let assets = page["assets"] as? [[String: Any]] else { throw MacSourceError.provider }
-            _ = try core("macphotos.ingest", ["assets": assets])
+            guard let assets = page["assets"] as? [[String: Any]],
+                  let scan = photoScanID, let coverage = page["coverage"] as? String else {
+                throw MacSourceError.provider
+            }
+            _ = try core("macphotos.ingest", [
+                "assets": assets, "scan_id": scan.uuidString.lowercased(),
+                "offset": photoOffset, "coverage": coverage,
+            ])
             photoBrowsing = true
             photoCursor = page["next_cursor"] as? String
+            photoOffset += assets.count
             if photoCursor != nil { return "catching_up" }
+            resetPhotoScan()
             lastPhotoScan = Date()
             return access
         } catch {
-            photoCursor = nil
+            resetPhotoScan()
             return "error"
         }
+    }
+
+    private func resetPhotoScan() {
+        photoCursor = nil
+        photoScanID = nil
+        photoOffset = 0
     }
 
     func stopPhotoBrowsing() {
         queue.sync {
             photoBrowsing = false
-            photoCursor = nil
+            resetPhotoScan()
             lastPhotoScan = nil
         }
     }
