@@ -1706,8 +1706,9 @@ of a group using the same layout.
   group's member conversations. Each is checked; unchecking one splits it off.
 - Below, a search field lists other local people (with their identities) or other group threads.
   Checking an item merges it in.
-- A contact's **Save** shows a summary such as "Link 2, unlink 1". A group's **Merge** or **Unlink**
-  shows the requested changes and applies them after confirmation. Group membership on each
+- To apply contact changes, tap **Save** in the toolbar or the summary button at the bottom, such
+  as **Link 2, unlink 1**. A group's **Merge** or **Unlink** shows the requested changes and applies
+  them after confirmation. Group membership on each
   network stays intact. The change is written to the merge-op log (see
   [people.md](people.md#the-merge-op-log)). Unlinked contact identities stay together as a person of
   their own, and each unlinked group conversation goes back to being a group of its own.

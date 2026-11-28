@@ -69,6 +69,7 @@ private fun EditLayout(
     others: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     var confirm by remember { mutableStateOf(false) }
+    val requestSave = { if (forGroups) confirm = true else onSave() }
     val changed = link + unlink > 0
     val action = when {
         forGroups && link > 0 -> "Merge"
@@ -81,7 +82,7 @@ private fun EditLayout(
             title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Glyphs.Back, contentDescription = "Back", modifier = Modifier.size(22.dp)) } },
             actions = {
-                TextButton(enabled = changed && canSave && !busy, onClick = { confirm = true }) {
+                TextButton(enabled = changed && canSave && !busy, onClick = requestSave) {
                     Text(if (busy) "Saving…" else action)
                 }
             },
@@ -104,7 +105,7 @@ private fun EditLayout(
                 others()
             }
             if (changed) {
-                Button(enabled = canSave && !busy, onClick = { confirm = true }, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                Button(enabled = canSave && !busy, onClick = requestSave, modifier = Modifier.fillMaxWidth().padding(12.dp)) {
                     Text(summary)
                 }
             }
@@ -113,16 +114,8 @@ private fun EditLayout(
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = {
-                Text(when {
-                    !forGroups -> "Save changes?"
-                    link > 0 -> "Merge groups?"
-                    else -> "Unlink conversations?"
-                })
-            },
-            text = {
-                Text(if (forGroups) "$summary. This changes how the conversations appear in mux." else "$summary.")
-            },
+            title = { Text(if (link > 0) "Merge groups?" else "Unlink conversations?") },
+            text = { Text("$summary. This changes how the conversations appear in mux.") },
             confirmButton = { TextButton(onClick = { confirm = false; onSave() }) { Text(action) } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )
@@ -170,7 +163,8 @@ fun EditPersonScreen(api: Api, personId: Long, onBack: () -> Unit, onDone: (Long
         link = added.size, unlink = unlinked.size,
         canSave = rows.isEmpty() || unlinked.size < rows.size || added.isNotEmpty(),
         busy = busy, error = error, onBack = onBack,
-        onSave = {
+        onSave = save@{
+            if (busy) return@save
             busy = true
             scope.launch {
                 try {

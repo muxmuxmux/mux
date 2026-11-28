@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-account-setup-steam-mark",
+  "buildId": "android-20261127-mux-contact-save-direct",
   "items": [
+    {
+      "id": "direct-contact-link-save",
+      "description": "When editing a contact link you want to change, toolbar Save and the bottom summary button apply it in one tap.",
+      "destination": "inbox"
+    },
     {
       "id": "add-account-unconfigured-first",
       "description": "Open Add account. Networks you have yet to set up appear before networks with saved accounts.",
