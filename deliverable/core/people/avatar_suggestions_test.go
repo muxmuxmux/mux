@@ -77,6 +77,59 @@ func TestAvatarFingerprintRealResizeAndJPEGReencode(t *testing.T) {
 	}
 }
 
+func TestAvatarDistanceLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		gradient  uint64
+		luminance uint64
+		color     uint8
+		match     bool
+	}{
+		{"at all limits", 1<<9 - 1, 1<<5 - 1, 9, true},
+		{"gradient exceeds limit", 1<<10 - 1, 1<<5 - 1, 9, false},
+		{"luminance exceeds limit", 1<<9 - 1, 1<<6 - 1, 9, false},
+		{"color exceeds limit", 1<<9 - 1, 1<<5 - 1, 10, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := avatarFingerprint{}
+			b := avatarFingerprint{gradient: tc.gradient, luminance: tc.luminance}
+			for i := range b.color {
+				b.color[i] = tc.color
+			}
+			if got := closeAvatar(a, b); got != tc.match {
+				t.Fatalf("closeAvatar = %t, want %t", got, tc.match)
+			}
+		})
+	}
+}
+
+func TestAvatarBandsPartitionBothHashes(t *testing.T) {
+	var widths [avatarBands]int
+	for bit := range 128 {
+		fp := avatarFingerprint{}
+		if bit < 64 {
+			fp.gradient = 1 << bit
+		} else {
+			fp.luminance = 1 << (bit - 64)
+		}
+		var covered int
+		for band := range avatarBands {
+			if avatarBandKey(fp, band) != avatarBandKey(avatarFingerprint{}, band) {
+				widths[band]++
+				covered++
+			}
+		}
+		if covered != 1 {
+			t.Errorf("bit %d belongs to %d bands, want one", bit, covered)
+		}
+	}
+	for band, width := range widths {
+		if width != 8 && width != 9 {
+			t.Errorf("band %d spans %d bits, want 8 or 9", band, width)
+		}
+	}
+}
+
 func TestAvatarFingerprintRejectsLowInformationAndUnboundedInputs(t *testing.T) {
 	solid := image.NewNRGBA(image.Rect(0, 0, 128, 128))
 	draw.Draw(solid, solid.Bounds(), &image.Uniform{C: color.NRGBA{R: 241, G: 212, B: 83, A: 255}}, image.Point{}, draw.Src)
@@ -395,8 +448,11 @@ func TestAvatarEvidenceAllowsSameNetworkWhenOtherIdentitiesOverlap(t *testing.T)
 func TestAvatarFamilyUsesSameNetworkAndSuppressesTransitiveReuse(t *testing.T) {
 	fingerprints := map[string]avatarResult{
 		"a": {fingerprint: avatarFingerprint{gradient: 0}, valid: true},
-		"b": {fingerprint: avatarFingerprint{gradient: 0b00001111}, valid: true},
-		"c": {fingerprint: avatarFingerprint{gradient: 0b11110000}, valid: true},
+		"b": {fingerprint: avatarFingerprint{gradient: 0b0000011111}, valid: true},
+		"c": {fingerprint: avatarFingerprint{gradient: 0b1111100000}, valid: true},
+	}
+	if closeAvatar(fingerprints["b"].fingerprint, fingerprints["c"].fingerprint) {
+		t.Fatal("the endpoints of the transitive family matched directly")
 	}
 	owners := []avatarOwner{{"a", 1}, {"b", 2}, {"c", 1}}
 	match := newAvatarMatch(owners, fingerprints)
@@ -423,13 +479,21 @@ func TestAvatarIndexCompletesOverTwentyThousandIdentities(t *testing.T) {
 			gradient: rng.Uint64(), luminance: rng.Uint64(),
 		}}
 	}
-	// One difference in each of ten separate bands. The last band is the only witness.
+	// Nine gradient and five luminance differences in separate bands leave one witness.
 	a := owners[count-2]
 	b := owners[count-1]
-	fp := cache[a.hash].fingerprint
-	for n := range 5 {
-		fp.gradient ^= uint64(1) << (6 * n)
-		fp.luminance ^= uint64(1) << (6 * (n + 5))
+	original := cache[a.hash].fingerprint
+	fp := original
+	for _, bit := range []int{0, 5, 10, 15, 20, 24, 28, 32, 36} {
+		fp.gradient ^= uint64(1) << bit
+	}
+	for _, bit := range []int{36, 40, 44, 49, 54} {
+		fp.luminance ^= uint64(1) << bit
+	}
+	for band := range avatarBands {
+		if agree := avatarBandKey(original, band) == avatarBandKey(fp, band); agree != (band == avatarBands-1) {
+			t.Fatalf("band %d agreement = %t, want agreement only in the last band", band, agree)
+		}
 	}
 	cache[b.hash] = avatarResult{valid: true, fingerprint: fp}
 	idx := NewAvatarIndex(func(context.Context, string, int64) ([]byte, error) {

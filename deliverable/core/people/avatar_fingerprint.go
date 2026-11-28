@@ -15,10 +15,11 @@ import (
 const MaxSuggestionAvatarBytes = 1 << 20
 
 const (
-	avatarSide      = 32
-	maxAvatarSide   = 768
-	minAvatarSide   = 48
-	avatarHashLimit = 5
+	avatarSide           = 32
+	maxAvatarSide        = 768
+	minAvatarSide        = 48
+	avatarGradientLimit  = 9
+	avatarLuminanceLimit = 5
 )
 
 type avatarFingerprint struct {
@@ -134,7 +135,7 @@ func absAvatar(n int) int {
 }
 
 func closeAvatar(a, b avatarFingerprint) bool {
-	if bits.OnesCount64(a.gradient^b.gradient) > avatarHashLimit || bits.OnesCount64(a.luminance^b.luminance) > 5 {
+	if bits.OnesCount64(a.gradient^b.gradient) > avatarGradientLimit || bits.OnesCount64(a.luminance^b.luminance) > avatarLuminanceLimit {
 		return false
 	}
 	var squared int
