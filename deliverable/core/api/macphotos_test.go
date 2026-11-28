@@ -176,3 +176,91 @@ func TestMacPhotosAtomicPagesAndPartialUpdates(t *testing.T) {
 	rejectedMacPhotoCall(t, c, "macphotos.list", map[string]any{"after": "bad!"})
 	rejectedMacPhotoCall(t, c, "macphotos.list", map[string]any{"limit": macPhotoBatchLimit + 1})
 }
+
+func TestMacPhotosRetiresOnlyCompletedFullScan(t *testing.T) {
+	c, _ := newBareCore(t)
+	c.cfg.MacHost = true
+	ctx := c.ctx
+	const (
+		firstScan   = "b4571e5e-b265-446d-b2be-64230d437d53"
+		revisedScan = "823e2bd9-8b96-465f-9f29-5d101ae885fd"
+		failedScan  = "5168afbe-6f7d-462c-bdf1-9838c630e819"
+		finalScan   = "8aefbf5e-7bc3-4f2b-a6f7-851aef217b98"
+	)
+	revision := int64(1200)
+	newer := photoFixture("newer", nil)
+	newer.ModificationMS = &revision
+	older := newer
+	earlier := int64(800)
+	older.ModificationMS = &earlier
+	kept, obsolete := photoFixture("kept", nil), photoFixture("obsolete", nil)
+	unrelated := photoFixture("elsewhere", nil)
+	extra := photoFixture("extra", nil)
+	if err := c.Store.SetSourceState(ctx, "androidphotos:fixture", macPhotoAssetPrefix+unrelated.ID, "unchanged"); err != nil {
+		t.Fatal(err)
+	}
+	unsequenced := func(assets ...macPhotoAsset) {
+		call(t, c, "macphotos.ingest", macPhotoIngestRequest{Assets: assets})
+	}
+	page := func(id string, offset int, coverage string, assets ...macPhotoAsset) macPhotoIngestRequest {
+		return macPhotoIngestRequest{ScanID: id, Offset: &offset, Coverage: coverage, Assets: append([]macPhotoAsset{}, assets...)}
+	}
+	apply := func(req macPhotoIngestRequest) { call(t, c, "macphotos.ingest", req) }
+	reject := func(req macPhotoIngestRequest) { rejectedMacPhotoCall(t, c, "macphotos.ingest", req) }
+	requireAssets := func(assets ...macPhotoAsset) {
+		t.Helper()
+		got := photoRows(t, c, macPhotoPageRequest{}).Assets
+		if len(got) != len(assets) {
+			t.Fatalf("listed %d assets, expected %d", len(got), len(assets))
+		}
+		for _, asset := range assets {
+			if !slices.ContainsFunc(got, func(v macPhotoAsset) bool { return v.ID == asset.ID }) {
+				t.Fatal("expected asset missing")
+			}
+		}
+	}
+
+	unsequenced(newer, kept, obsolete)
+	apply(page(firstScan, 0, "limited", older))
+	reject(page(firstScan, 2, "full", kept))
+	reject(page(firstScan, 1, "full", extra, older))
+	requireAssets(newer, kept, obsolete)
+
+	// A full-access generation interrupted by an additive page loses its pruning authority.
+	unsequenced(extra)
+	reject(page(firstScan, 1, "full", kept))
+	reject(page(firstScan, 0, "full", kept))
+	requireAssets(newer, kept, obsolete, extra)
+
+	// Starting a newer scan supersedes another incomplete generation.
+	apply(page(failedScan, 0, "limited", extra))
+	apply(page(revisedScan, 0, "limited", older))
+	reject(page(failedScan, 1, "full", kept))
+	reject(page(failedScan, 0, "limited", extra))
+	requireAssets(newer, kept, obsolete, extra)
+
+	// A database failure after validating the exact terminal offset preserves its progress.
+	if _, err := c.Store.DB.ExecContext(ctx, `CREATE TRIGGER deny_photo_retirement BEFORE DELETE ON most_source_state
+		WHEN OLD.key LIKE 'asset/%' BEGIN SELECT RAISE(ABORT, 'test interruption'); END`); err != nil {
+		t.Fatal(err)
+	}
+	reject(page(revisedScan, 1, "full", kept))
+	requireAssets(newer, kept, obsolete, extra)
+	if _, err := c.Store.DB.ExecContext(ctx, "DROP TRIGGER deny_photo_retirement"); err != nil {
+		t.Fatal(err)
+	}
+
+	apply(page(revisedScan, 1, "full", kept))
+	requireAssets(newer, kept)
+	for _, got := range photoRows(t, c, macPhotoPageRequest{}).Assets {
+		if got.ID == newer.ID && (got.ModificationMS == nil || *got.ModificationMS != revision) {
+			t.Fatal("marking an older observed revision replaced the saved metadata")
+		}
+	}
+	reject(page(revisedScan, 1, "full", kept))
+	apply(page(finalScan, 0, "full"))
+	requireAssets()
+	if other, err := c.Store.SourceState(ctx, "androidphotos:fixture", macPhotoAssetPrefix+unrelated.ID); err != nil || other != "unchanged" {
+		t.Fatalf("authoritative retirement modified another source: %q, %v", other, err)
+	}
+}
