@@ -1,5 +1,6 @@
 package io.most.shared
 
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -80,6 +81,39 @@ class SendLaterTimeTest {
         assertEquals("Pick a time in the future.", sendTimeError(now - 60_000, now))
         assertEquals("Pick a time in the future.", sendTimeError(now, now))
         assertNull(sendTimeError(now + 60_000, now))
+    }
+
+    @Test
+    fun exactSchedulingIsTheDefaultAndCanBeRestored() {
+        val chosen = at(2026, 11, 24, 10, 0)
+        val exact = SendLaterTiming(chosen)
+        assertFalse(exact.randomize)
+        assertEquals(chosen, exact.confirm(Random(1)).dueTs)
+        assertEquals(chosen, exact.randomize(true).confirm(Random(2)).randomize(false).confirm(Random(3)).dueTs)
+    }
+
+    @Test
+    fun randomConfirmationChoosesOneUniformNonnegativeOffsetAndKeepsItOnRetry() {
+        val chosen = at(2026, 11, 24, 10, 0)
+        val plan = SendLaterTiming(chosen, randomize = true)
+        assertEquals(chosen, plan.dueTs)
+        repeat(128) { seed ->
+            val confirmed = plan.confirm(Random(seed))
+            val expected = chosen + Random(seed).nextLong(300_001)
+            assertTrue(confirmed.dueTs in chosen..chosen + 300_000L)
+            assertEquals(expected, confirmed.dueTs)
+            assertEquals(confirmed, confirmed.confirm(Random(seed + 1)))
+            assertEquals(confirmed, confirmed.select(chosen).randomize(true))
+        }
+    }
+
+    @Test
+    fun selectingANewTimeCreatesANewWindow() {
+        val chosen = at(2026, 11, 24, 10, 0)
+        val moved = at(2026, 11, 24, 11, 0)
+        val plan = SendLaterTiming(chosen, randomize = true).confirm(Random(1)).select(moved)
+        assertEquals(moved, plan.dueTs)
+        assertEquals(moved + Random(2).nextLong(300_001), plan.confirm(Random(2)).dueTs)
     }
 
     @Test

@@ -1496,8 +1496,10 @@ The same composer serves the channel view, the person view and the merged group 
   Snooze sheet's, set both at once: **In 1 hour**, **This evening** (18:00, before 17:00 only),
   **Tomorrow 9:00**, **Monday 9:00** (the next Monday) and **Custom…** (a date, then a time). A
   time in the past, from a chip or Custom…, is refused with "Pick a time in the future." and the
-  previous time stays. Its × leaves the mode. While it is on, pressing Send schedules the message
-  instead of sending it.
+  previous time stays. **Randomize up to 5 minutes after this time** is off for every new
+  schedule. When checked, pressing Send chooses one time in that window and saves it. Editing an
+  already scheduled message uses its exact time unless the user changes it. Its × leaves the mode.
+  While it is on, pressing Send schedules the message.
 - **Translate mode.** Translate… shows a bar above the field with the language pair as two chips,
   "English ▾ → Slovak ▾" (the conversation's stored pair by default). The left chip picks the source,
   or **Detect**; the right chip picks the target. An explicit source is never overridden by

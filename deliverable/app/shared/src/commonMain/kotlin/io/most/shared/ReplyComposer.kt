@@ -326,11 +326,10 @@ internal fun ReplyComposer(
     val scope = rememberCoroutineScope()
     var modeError by remember { mutableStateOf<String?>(null) }
     var modeBusy by remember { mutableStateOf(false) }
-    // Send later mode (views.md "Composer"): the chosen time; it combines with translate mode.
-    var laterAt by remember { mutableStateOf<Long?>(null) }
-    if (onSchedule == null && laterAt != null) laterAt = null
-    // Edit on a pending bubble: send-later mode at its time (views.md "Pending scheduled messages").
-    LaunchedEffect(pending?.editRequest) { pending?.editing?.let { laterAt = it.dueTs } }
+    // Send later combines with translate mode. An already queued message keeps its stored due time.
+    var later by remember { mutableStateOf<SendLaterTiming?>(null) }
+    if (onSchedule == null && later != null) later = null
+    LaunchedEffect(pending?.editRequest) { pending?.editing?.let { later = SendLaterTiming(it.dueTs) } }
     // Translate mode: the target language and a live preview of the draft's translation, from G's
     // engine. Only a Ready preview may be sent (views.md "Composer").
     val tr = LanguageTools.translation
@@ -355,26 +354,34 @@ internal fun ReplyComposer(
     val profileId = LocalProfiles.current?.scopeId ?: EverythingProfileId
     val mentionScope = (selected as? ReplyTarget.Existing)?.channel?.takeIf {
         it.kind in listOf("dm", "group") && emailReply == null && onMentionDraft != null && allowMentions &&
-            laterAt == null && translateTo == null && multi?.active != true
+            later == null && translateTo == null && multi?.active != true
     }?.let { ChatMentionScope(it.id, profileId) }
     val mentionsBlocked = draftMentions != null && mentionScope?.contains(draftMentions) != true
     val bypassAutoTranslation = draftMentions != null && translate?.alwaysLang != null && tr.available
 
     // Send, in whichever modes are on.
     fun sendNow() {
-        if (mentionsBlocked) return
-        val due = laterAt
+        if (mentionsBlocked || modeBusy) return
+        val timing = later
         val to = translateTo
         when {
-            due != null && onSchedule != null -> {
+            timing != null && onSchedule != null -> {
                 // With translate mode on too, the translation is scheduled, never the original.
                 val translating = to != null && translate != null
                 val text = textToSchedule(draft, translating, preview) ?: return
                 val original = if (translating) draft.trim() else ""
-                sendTimeError(due, nowMillis())?.let { modeError = it; return }
+                sendTimeError(timing.dueTs, nowMillis())?.let { modeError = it; return }
+                val confirmed = timing.confirm()
+                later = confirmed
                 modeBusy = true
                 scope.launch {
-                    try { onSchedule(text, due, original); onDraft(""); laterAt = null; preview = null; modeError = null }
+                    try {
+                        onSchedule(text, confirmed.dueTs, original)
+                        onDraft("")
+                        later = null
+                        preview = null
+                        modeError = null
+                    }
                     catch (e: Exception) { e.rethrowCancellation(); modeError = e.message ?: "Could not schedule it" }
                     finally { modeBusy = false }
                 }
@@ -401,7 +408,7 @@ internal fun ReplyComposer(
     val modeEntries = buildList {
         // Each mode leaves the other as it is, so a translation can be scheduled.
         if (onSchedule != null) add(ComposerEntry("Send later…", Glyphs.Clock, enabled = draftMentions == null) {
-            if (laterAt == null) laterAt = defaultSendLaterTime(nowMillis(), localZoneId())
+            if (later == null) later = SendLaterTiming(defaultSendLaterTime(nowMillis(), localZoneId()))
         })
         if (translate != null && api != null && tr.available) {
             add(ComposerEntry("Translate…", Glyphs.Translate, enabled = draftMentions == null) {
@@ -426,9 +433,20 @@ internal fun ReplyComposer(
             emailReply?.let { r ->
                 ComposeContextBar("Replying to: ${r.subject.ifBlank { "(no subject)" }}", r.label, onCancelEmailReply)
             }
-            laterAt?.let { due ->
-                // Closing the bar also abandons an edit of a pending message.
-                SendLaterBar(due, onChange = { laterAt = it }, onClose = { laterAt = null; pending?.editing = null })
+            later?.let { timing ->
+                SendLaterBar(
+                    timing.selectedTs,
+                    onChange = { later = timing.select(it) },
+                    onClose = {
+                        if (!modeBusy) {
+                            later = null
+                            pending?.editing = null
+                        }
+                    },
+                    randomize = timing.randomize,
+                    onRandomize = if (pending?.editing == null) ({ later = timing.randomize(it) }) else null,
+                    enabled = !modeBusy,
+                )
             }
             translateTo?.let { to ->
                 var askDownload by remember { mutableStateOf<List<String>?>(null) }
@@ -500,8 +518,8 @@ internal fun ReplyComposer(
                 }
                 SendButton(p, emails, selected, sending || modeBusy, canSend, emailReply != null,
                     ::sendNow, onPick,
-                    modeEntries, otherEntries, state = SendIconState(translate = translateTo != null, later = laterAt != null),
-                    multi = multi?.takeIf { it.active || (draftMentions == null && translateTo == null && laterAt == null) })
+                    modeEntries, otherEntries, state = SendIconState(translate = translateTo != null, later = later != null),
+                    multi = multi?.takeIf { it.active || (draftMentions == null && translateTo == null && later == null) })
             }
         }
     }
