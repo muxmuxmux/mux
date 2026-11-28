@@ -39,7 +39,7 @@ struct MacCalendarSourceTests {
     static func permissionStates() throws {
         try check(MacCalendarSource.access(for: .notDetermined) == "needs_access", "unknown access")
         try check(MacCalendarSource.access(for: .denied) == "denied", "denied access")
-        try check(MacCalendarSource.access(for: .restricted) == "denied", "restricted access")
+        try check(MacCalendarSource.access(for: .restricted) == "restricted", "restricted access")
         if #available(macOS 14.0, *) {
             try check(MacCalendarSource.access(for: .fullAccess) == "ready", "full access")
             try check(MacCalendarSource.access(for: .writeOnly) == "needs_access", "write-only requires an upgrade to read")

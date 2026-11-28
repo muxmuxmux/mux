@@ -15,13 +15,15 @@ final class MacCalendarSource {
             switch status {
             case .notDetermined, .writeOnly: return "needs_access"
             case .fullAccess: return "ready"
-            default: return "denied"
+            case .denied: return "denied"
+            default: return "restricted"
             }
         }
         switch status {
         case .notDetermined: return "needs_access"
         case .authorized: return "ready"
-        default: return "denied"
+        case .denied: return "denied"
+        default: return "restricted"
         }
     }
 
@@ -31,8 +33,8 @@ final class MacCalendarSource {
             completion(status)
             return
         }
-        let finish: EKEventStoreRequestAccessCompletionHandler = { _, _ in
-            completion(self.access())
+        let finish: EKEventStoreRequestAccessCompletionHandler = { _, error in
+            completion(macPermissionOutcome(status: self.access(), error: error))
         }
         if #available(macOS 14.0, *) {
             store.requestFullAccessToEvents(completion: finish)

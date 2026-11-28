@@ -8,6 +8,17 @@ class AccountsLayoutTest {
         Account(id = id, kind = "chat", network = network, state = state, remoteName = name)
 
     @Test
+    fun nativeSourceSetupUsesOneRowUntilItsAccountArrives() {
+        val states = mapOf("maccontacts" to "waiting", "maccalendar" to "denied")
+        val preview = accountsInDisplayOrder(accountsWithNativeSetup(emptyList(), states))
+        assertEquals(listOf("maccalendar", "maccontacts"), preview.map { it.network })
+        assertEquals("maccontacts", setupSourceFromAccountId(preview.last().id))
+        val live = Account("maccontacts:device", network = "maccontacts", kind = "contacts", state = "CONNECTED")
+        val ready = accountsInDisplayOrder(accountsWithNativeSetup(listOf(live), states))
+        assertEquals(listOf("mac-source:maccalendar", live.id), ready.map { it.id })
+    }
+
+    @Test
     fun flatListSortsByNetworkAndKeepsSavedDisconnectedAccounts() {
         val accounts = listOf(
             account("wa", "whatsapp", name = "Alice"),

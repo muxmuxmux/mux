@@ -8,7 +8,8 @@ final class MacSystemSources {
         .appendingPathComponent("Library/Messages/chat.db"))
     private let queue = DispatchQueue(label: "io.most.desktop.system-sources", qos: .utility)
     private let core: (String, [String: Any]) throws -> Any
-    private var pendingPermission: Set<String> = []
+    private var pendingPermission: [String: UUID] = [:]
+    private var permissionErrors: Set<String> = []
     private var cachedCalendar: [String: Any]?
 
     init(core: @escaping (String, [String: Any]) throws -> Any) {
@@ -38,10 +39,22 @@ final class MacSystemSources {
             let isContacts = source == "maccontacts"
             let method = isContacts ? "contacts" : "calendar"
             let access = isContacts ? contacts.access() : calendar.access()
-            if access == "needs_access" && request && pendingPermission.insert(source).inserted {
+            if access == "needs_access" && request && pendingPermission[source] == nil {
+                let attempt = UUID()
+                pendingPermission[source] = attempt
+                permissionErrors.remove(source)
+                queue.asyncAfter(deadline: .now() + 120) { [self] in
+                    guard pendingPermission[source] == attempt else { return }
+                    pendingPermission.removeValue(forKey: source)
+                    permissionErrors.insert(source)
+                }
                 DispatchQueue.main.async { [self] in
-                    let completed: (String) -> Void = { [self] _ in
-                        queue.async { [self] in _ = pendingPermission.remove(source) }
+                    let completed: (String) -> Void = { [self] result in
+                        queue.async { [self] in
+                            guard pendingPermission[source] == attempt else { return }
+                            pendingPermission.removeValue(forKey: source)
+                            if result == "permission_error" { permissionErrors.insert(source) }
+                        }
                     }
                     if isContacts { contacts.requestAccess(completion: completed) }
                     else { calendar.requestAccess(completion: completed) }
@@ -52,8 +65,11 @@ final class MacSystemSources {
                 if access == "denied" {
                     _ = try? core(method + ".device_state", ["network": source, "state": "off"])
                 }
-                return pendingPermission.contains(source) ? "waiting" : access
+                if pendingPermission[source] != nil { return "waiting" }
+                if access == "needs_access" && permissionErrors.contains(source) { return "permission_error" }
+                return access
             }
+            permissionErrors.remove(source)
             do {
                 let snapshot = try isContacts ? contacts.snapshot() : calendar.snapshot(now: Date())
                 _ = try core(method + ".device_sync", snapshot)

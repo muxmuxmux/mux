@@ -16,13 +16,17 @@ final class MacContactsSource {
         switch status {
         case .authorized: return "ready"
         case .notDetermined: return "needs_access"
-        default: return "denied"
+        case .denied: return "denied"
+        case .restricted: return "restricted"
+        default: return "restricted"
         }
     }
 
     func requestAccess(completion: @escaping (String) -> Void) {
         guard access() == "needs_access" else { completion(access()); return }
-        store.requestAccess(for: .contacts) { [self] _, _ in completion(access()) }
+        store.requestAccess(for: .contacts) { [self] _, error in
+            completion(macPermissionOutcome(status: access(), error: error))
+        }
     }
 
     func snapshot(isCancelled: () -> Bool = { false }) throws -> [String: Any] {
@@ -138,4 +142,9 @@ struct MacContactsSnapshot {
         guard !cancelled else { throw MacSourceError.incomplete }
         return ["network": "maccontacts", "region": Locale.current.region?.identifier ?? "", "contacts": rows]
     }
+}
+
+func macPermissionOutcome(status: String, error: Error?) -> String {
+    if status == "ready" || status == "denied" || status == "restricted" { return status }
+    return error == nil ? "needs_access" : "permission_error"
 }

@@ -53,6 +53,7 @@ internal class MacSystemSources(
         if (source !in macSources) return
         preferences.putBoolean("system-source-$source", true)
         enabled.add(source)
+        SystemSourcesHook.states.value += source to "syncing"
         scope.launch { sync(source, true) }
     }
 
@@ -85,7 +86,7 @@ internal class MacSystemSources(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            "error"
+            "core_unavailable"
         }
         if (source in enabled) {
             SystemSourcesHook.states.value += source to state
@@ -93,7 +94,7 @@ internal class MacSystemSources(
                 if (state == "ready") {
                     CalendarHook.access.value = CalendarAccess.On
                     CalendarHook.changed.value++
-                } else if (state != "error") {
+                } else if (state !in setOf("error", "core_unavailable")) {
                     CalendarHook.access.value = CalendarAccess.Unavailable
                 }
             }
