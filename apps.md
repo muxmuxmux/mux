@@ -49,8 +49,22 @@ socket. The host checks the peer user, keeps the socket in a private directory a
 an exclusive store lock. The Keychain holds the secret-wrapping key. A fresh Mac preview
 store uses an independent data directory. The user may enable launch at login from the app.
 
-The preview starts with IMAP and SMTP plus Telegram phone login. The shared composer
-uses the exact route selected in the App. Native notifications use a generic message and
+The Mac offers the Core sign-in flows its host can complete. The shared Accounts screen
+and the Core's login gate use the same per-flow policy. Telegram, WhatsApp, Signal,
+Discord, LINE, Matrix, XMPP and IRC use their supported QR, phone or interactive fields.
+Gmail uses an app password, generic IMAP and POP3 support optional verified SMTP, and
+Outlook and Matrix SSO accept the exact return URL from the system browser. GitHub uses
+its token or device flow. Google Chat offers the existing explicit paste flow.
+Messenger, Instagram and X can use an isolated web sign-in window for their cookie
+flows. A Mac sign-in creates its own session. Add Meta sessions individually.
+
+Steam needs a Mac transport, Google Messages still needs the separate pairing decision,
+and Slack, LinkedIn and Reddit browser flows need their provider-specific authentication
+adapters. Device-backed Android sources and Mac-native Contacts, Calendar and iMessage
+are separate integrations. A listed flow is not proof that a provider has accepted a live
+sign-in on this Mac.
+
+The shared composer uses the exact route selected in the App. Native notifications use a generic message and
 open the inbox. Additional native adapters follow in the macOS phase.
 
 On Apple Silicon, run `deliverable/scripts/build-macos.sh` for a local app bundle and
