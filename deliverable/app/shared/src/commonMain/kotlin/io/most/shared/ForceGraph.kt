@@ -96,8 +96,8 @@ data class ForceParams(
             radius = 48f,
             charge = 4000f,
             gravity = 0.15f,
-            clusterPull = 0.02f,
-            connection = 1.6f,
+            clusterPull = 0f,
+            connection = 0.2f,
         )
 
         /**

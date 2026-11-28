@@ -62,7 +62,8 @@ class GraphPageTest {
         assertTrue(filters.narrowing)
         assertEquals(listOf(second, fourth), shown.nodes)
         assertEquals(listOf(GraphNetworkLink(2, 4, 1.0)), shown.links)
-        assertEquals(listOf(fourth), applyNetworkFilters(net, filters.copy(place = "city:Ottawa")).nodes)
+        assertTrue(applyNetworkFilters(net, filters.copy(place = "city:Ottawa")).nodes.isEmpty())
+        assertEquals(listOf(fourth), applyNetworkFilters(net, filters.copy(place = "city:Ottawa", minStrength = 0)).nodes)
         assertEquals(net.nodes, applyNetworkFilters(net, filters.copy(account = exclusiveChoice("b", "b"))).nodes)
         assertEquals("b", Json.decodeFromString<NetworkFilters>(Json.encodeToString(filters)).account)
         assertEquals(net.nodes, applyNetworkFilters(net, NetworkFilters()).nodes)
@@ -218,10 +219,8 @@ class GraphPageTest {
         assertEquals(setOf(1L, 2L), ids(applyNetworkFilters(net, NetworkFilters(minStrength = 2))))
         // Links only between people still shown.
         assertTrue(applyNetworkFilters(net, NetworkFilters(profile = "work", minStrength = 0)).links.isEmpty())
-        assertTrue(!NetworkFilters(spacing = 2f).narrowing)
-        // Spacing never changes who is drawn, so moving it keeps the same people and simulation.
-        assertEquals(NetworkFilters(), NetworkFilters(spacing = 2f).people)
-        assertEquals(NetworkFilters(network = "email"), NetworkFilters(network = "email", spacing = 0.5f).people)
+        assertTrue(!NetworkFilters().narrowing)
+        assertTrue(NetworkFilters(minStrength = 0).narrowing)
         assertTrue(NetworkFilters(network = "email").narrowing)
         // Chips carry their counts, the largest first.
         val choices = filterChoices(net)
@@ -249,7 +248,7 @@ class GraphPageTest {
     @Test
     fun sliderCaps() {
         assertEquals(5000, NetworkFilters().maxPeople)
-        assertEquals(0, NetworkFilters().minStrength)
+        assertEquals(null, NetworkFilters().minStrength)
         assertEquals(0, strengthStep(0))
         assertEquals(1, strengthStep(null))
         assertEquals(2, strengthStep(1))
@@ -267,17 +266,19 @@ class GraphPageTest {
         assertEquals(4, applyNetworkFilters(net, NetworkFilters(maxPeople = 1000)).nodes.size)
     }
 
-    /** The default includes people without links. */
+    /** Only the explicit lowest slider step shows people without links. */
     @Test
     fun zeroLinkPeople() {
         val withLone = net.copy(nodes = net.nodes + GraphNetworkNode(GraphPerson(9, "Erin"), circle = -1, strength = 0.0),
             circles = net.circles + GraphNetworkCircle(-1, "No links", 1))
-        assertTrue(NetworkFilters().wantsUnlinked)
-        val zero = applyNetworkFilters(withLone, NetworkFilters())
+        assertTrue(!NetworkFilters().wantsUnlinked)
+        val unlinked = NetworkFilters(minStrength = 0)
+        assertTrue(unlinked.wantsUnlinked)
+        val zero = applyNetworkFilters(withLone, unlinked)
         assertEquals(setOf(1L, 2L, 3L, 4L, 9L), ids(zero))
         assertTrue(zero.links.none { it.a == 9L || it.b == 9L })
         assertEquals(3, zero.links.size, "every link, the weak one too")
-        assertTrue(9L !in ids(applyNetworkFilters(withLone, NetworkFilters(minStrength = null))))
+        assertTrue(9L !in ids(applyNetworkFilters(withLone, NetworkFilters())))
         assertTrue(9L !in ids(applyNetworkFilters(withLone, NetworkFilters(minStrength = 1))))
         // In the picture, the unlinked person settles clear of everyone (no overlap).
         val (nodes, links) = forceDataOf(zero)
@@ -322,13 +323,14 @@ class GraphPageTest {
 
     @Test
     fun savedExplicitFiltersKeepTheirMeaning() {
-        val json = kotlinx.serialization.json.Json
-        val saved = json.decodeFromString(NetworkFilters.serializer(), """{"maxPeople":875,"minStrength":0}""")
+        val json = Json { ignoreUnknownKeys = true }
+        val saved = json.decodeFromString<NetworkFilters>("""{"maxPeople":875,"minStrength":0,"spacing":1.5,"account":"work"}""")
         assertEquals(875, saved.maxPeople)
         assertTrue(saved.wantsUnlinked)
+        assertEquals("work", saved.account)
         val default = json.decodeFromString(NetworkFilters.serializer(), "{}")
         assertEquals(NetworkFilters(), default)
-        assertTrue(default.wantsUnlinked)
+        assertTrue(!default.wantsUnlinked)
         val linkedOnly = NetworkFilters(maxPeople = 875, minStrength = null)
         assertEquals(linkedOnly, json.decodeFromString(
             NetworkFilters.serializer(), json.encodeToString(NetworkFilters.serializer(), linkedOnly),
@@ -494,14 +496,6 @@ class GraphPageTest {
         }
     }
 
-    @Test
-    fun spacingDefaultsToMaximumAndKeepsSavedChoices() {
-        assertEquals(2.5f, NetworkFilters.MaxSpacing)
-        assertEquals(NetworkFilters.MaxSpacing, NetworkFilters().spacing)
-        assertEquals(NetworkFilters.MaxSpacing, Json.decodeFromString<NetworkFilters>("{}").spacing)
-        assertEquals(1.5f, Json.decodeFromString<NetworkFilters>("""{"spacing":1.5}""").spacing)
-    }
-
     /** The Spacing value reaches the simulation: it is read by every step, wakes it, and spreads the picture. */
     @Test
     fun spacingReachesTheSimulation() {
@@ -513,14 +507,14 @@ class GraphPageTest {
         s.settle()
         assertTrue(!s.active)
         val tight = extent(s)
-        val maxSpacing = NetworkFilters().spacing
+        val maxSpacing = ForceOverrides().effectiveSpacing
         assertTrue(s.applySpacing(maxSpacing), "a new value applies")
         assertEquals(maxSpacing, s.spacing)
         assertTrue(s.active, "the picture wakes")
         assertTrue(!s.applySpacing(maxSpacing), "the same value changes nothing")
         s.settle()
         assertTrue(extent(s) > 1.3f * tight, "spread: ${extent(s)} vs $tight")
-        s.applySpacing(NetworkFilters.MinSpacing); s.settle()
+        s.applySpacing(ForceOverrides.MinSpacing); s.settle()
         assertTrue(extent(s) < tight, "tightened: ${extent(s)} vs $tight")
     }
 

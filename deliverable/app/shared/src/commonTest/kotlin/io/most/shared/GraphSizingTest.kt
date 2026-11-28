@@ -85,7 +85,7 @@ class GraphSizingTest {
             val network = ForceParams.forNetwork(count)
             assertEquals(
                 ForceParams.auto(count).copy(radius = 48f, charge = 4000f, gravity = 0.15f,
-                    clusterPull = 0.02f, connection = 1.6f),
+                    clusterPull = 0f, connection = 0.2f),
                 network,
             )
             assertEquals(network, ForceOverrides.decode(null).applyTo(network))
@@ -93,7 +93,7 @@ class GraphSizingTest {
         }
         val network = ForceParams.forNetwork(300)
         val labels = mapOf(ForceKnob.Radius to "48", ForceKnob.Charge to "4000",
-            ForceKnob.Gravity to "0.15", ForceKnob.Cluster to "0.02", ForceKnob.Connection to "1.6")
+            ForceKnob.Gravity to "0.15", ForceKnob.Cluster to "0.0", ForceKnob.Connection to "0.2")
         for ((knob, label) in labels) {
             val value = knob.get(network)
             assertTrue(value in knob.min..knob.max)
@@ -109,6 +109,28 @@ class GraphSizingTest {
             saved.applyTo(network))
         assertEquals(network.copy(radius = 20f), ForceOverrides.decode("radius=20.0").applyTo(network))
         assertEquals(network.copy(clusterPull = 0.1f), ForceOverrides.decode("cluster=0.1").applyTo(network))
+    }
+
+    @Test
+    fun spacingSharesAdvancedPreferencesWithoutChangingForceOverrides() {
+        val old = ForceOverrides.decode("cluster=0.1;strength=1.6")
+        assertEquals(2.5f, old.effectiveSpacing)
+        assertEquals("strength=1.6;cluster=0.1", old.encode())
+
+        val spacingOnly = ForceOverrides().withSpacing(1.5f)
+        assertTrue(!spacingOnly.isAuto)
+        val changed = old.withSpacing(1.5f).with(ForceKnob.Radius, 30f)
+        assertEquals(changed, ForceOverrides.decode(changed.encode()))
+        assertEquals(changed, ForceOverrides.decode("spacing=1.5;cluster=0.1;strength=1.6;radius=30"))
+        assertEquals(0.5f, ForceOverrides.decode("spacing=0").effectiveSpacing)
+        assertEquals(2.5f, ForceOverrides.decode("spacing=5").effectiveSpacing)
+        assertTrue(ForceOverrides.decode("spacing=NaN;spacing=Infinity;spacing=bogus").isAuto)
+        assertEquals(old, ForceOverrides.decode("spacing=bogus;strength=1.6;cluster=0.1"))
+
+        val reset = ForceOverrides()
+        assertTrue(reset.isAuto)
+        assertEquals("", reset.encode())
+        assertEquals(2.5f, reset.effectiveSpacing)
     }
 
     /** The Advanced sliders' changes go on top of the automatic values, are kept in prefs and reset. */

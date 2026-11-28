@@ -332,14 +332,11 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                 n.state != "on" -> Text("Graph is off.", modifier = Modifier.padding(16.dp))
                 !overridesLoaded -> Text("Loading…", modifier = Modifier.padding(16.dp))
                 else -> {
-                    // Who is drawn depends on every filter but spacing, which only spreads the picture
-                    // (so moving Spacing keeps the same people and simulation).
-                    val people = filters.people
                     val minimum = filters.minStrength ?: 0
                     val originalPick = initialPerson.takeIf { it == pickedId && filters.account == null }
                     val all = if (wantFocusFallback) withUnlinked ?: n else n
-                    val shown = remember(n, all, people, originalPick) {
-                        withFocusedGraphPerson(applyNetworkFilters(n, people), all, originalPick, minimum, filters.maxPeople)
+                    val shown = remember(n, all, filters, originalPick) {
+                        withFocusedGraphPerson(applyNetworkFilters(n, filters), all, originalPick, minimum, filters.maxPeople)
                     }
                     val (nodes, links) = remember(shown, showMe, minimum) { forceDataOf(shown, showMe, minimum) }
                     val auto = remember(nodes.size) { ForceParams.forNetwork(nodes.size) }
@@ -355,12 +352,12 @@ fun GraphNetworkScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Un
                     if (circleId != null && !circleSelected) LaunchedEffect(circleId) {
                         if (pickedCircleId == circleId) pickedCircleId = null
                     }
-                    var warningDismissed by remember(people, shown.total, shown.nodes.size) { mutableStateOf(false) }
+                    var warningDismissed by remember(filters, shown.total, shown.nodes.size) { mutableStateOf(false) }
                     // As the user types, only the people whose name matches stay prominent.
                     val matches = remember(shown, searchOpen, searchText) { if (searchOpen) searchHighlight(shown.nodes, searchText) else null }
                     ShareFrame(shareState, shareLayer, Modifier.fillMaxSize()) {
                         ForceGraphView(api, nodes, links, Modifier.fillMaxSize(), highlightId = picked?.id, controller = controller,
-                            spacing = filters.spacing, hideNames = shareState.namesHidden, matchIds = matches, overrides = overrides,
+                            spacing = overrides.effectiveSpacing, hideNames = shareState.namesHidden, matchIds = matches, overrides = overrides,
                             circleNames = circleNames, auto = auto, highlightCircle = circleMembers, layoutProfile = networkScope,
                             onCircleTap = if (shareState.framing) null else { id ->
                                 pickedId = null
@@ -701,9 +698,6 @@ fun androidx.compose.foundation.layout.BoxScope.NetworkFilterPanel(net: GraphNet
             Text("Minimum link strength: $label", style = MaterialTheme.typography.labelLarge)
             androidx.compose.material3.Slider(value = step.toFloat(), valueRange = 0f..lastStep.toFloat(),
                 steps = lastStep - 1, onValueChange = { onChange(f.copy(minStrength = minStrengthAt(kotlin.math.round(it).toInt()))) })
-            Text("Spacing", style = MaterialTheme.typography.labelLarge)
-            androidx.compose.material3.Slider(value = f.spacing, valueRange = NetworkFilters.MinSpacing..NetworkFilters.MaxSpacing,
-                onValueChange = { onChange(f.copy(spacing = it)) })
             // The experimental playground over the automatic sizes and forces, folded by default.
             Row(Modifier.fillMaxWidth().clickable { advancedOpen = !advancedOpen }.padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {

@@ -27,7 +27,7 @@ class ForceGraphTest {
         assertEquals(first.y.reversed(), reopened.py.toList())
         assertNotEquals(key, key.copy(profile = "profile-b"))
         assertNotEquals(key, key.copy(links = listOf(ForceLink(1, 2, 2f))))
-        assertNotEquals(key, key.copy(spacing = 1.5f))
+        assertNotEquals(key.fingerprint, key.copy(spacing = 1.5f).fingerprint)
     }
 
     @Test
