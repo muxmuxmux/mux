@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-steam-friends-graph",
+  "buildId": "android-20261127-mux-steam-friend-requests",
   "items": [
+    {
+      "id": "steam-incoming-friend-requests",
+      "description": "If your connected Steam account has an incoming friend request, find it in Requests and verify that Open in app opens the Steam pending requests page.",
+      "destination": "inbox"
+    },
     {
       "id": "steam-friends-graph",
       "description": "With Steam connected, open Graph and select Steam. Confirm that a Steam friend you have never chatted with appears and opens as a person.",

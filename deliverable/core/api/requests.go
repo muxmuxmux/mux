@@ -139,7 +139,9 @@ func storedRequestView(r *store.StoredRequest) *RequestView {
 		Name: r.Name, Handle: r.Handle, Avatar: r.Avatar, Context: r.Context, TS: r.TS, OpenURL: r.URL}
 	switch r.Kind {
 	case store.RequestFriend:
-		v.Accept, v.Decline = "Accept", "Ignore"
+		if r.Network != steamNetwork {
+			v.Accept, v.Decline = "Accept", "Ignore"
+		}
 	case store.RequestRepoInvite:
 		v.Accept, v.Decline = "Accept", "Decline"
 	case store.RequestOrgInvite:

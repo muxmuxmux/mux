@@ -53,6 +53,8 @@ internal data class SteamFriendMessage(
 )
 
 internal data class SteamRosterFriend(val id: Long, val name: String?)
+internal data class SteamRosterSnapshot(val friends: List<SteamRosterFriend>, val incoming: List<SteamRosterFriend>)
+private data class SteamRosterEntry(val relationship: EFriendRelationship, val name: String?)
 
 internal class SteamRequestException(operation: String, val result: EResult) :
     IOException("Steam $operation failed (${result.name})")
@@ -82,7 +84,7 @@ internal class SteamFriendsTransport(
         .createService(FriendMessages::class.java)
 
     private val rosterLock = Any()
-    private var roster: MutableMap<Long, String?>? = null
+    private var roster: MutableMap<Long, SteamRosterEntry>? = null
     private val rosterRevision = MutableStateFlow(0L)
     val rosterChanges = rosterRevision.asStateFlow()
 
@@ -221,8 +223,20 @@ internal class SteamFriendsTransport(
         if (result != EResult.OK) throw SteamRequestException(operation, result)
     }
 
-    fun rosterSnapshot(ownId: Long): List<SteamRosterFriend>? = synchronized(rosterLock) {
-        roster?.mapNotNull { (id, name) -> if (id == ownId) null else SteamRosterFriend(id, name) }
+    fun rosterSnapshot(ownId: Long): SteamRosterSnapshot? = synchronized(rosterLock) {
+        val current = roster ?: return@synchronized null
+        val friends = mutableListOf<SteamRosterFriend>()
+        val incoming = mutableListOf<SteamRosterFriend>()
+        for ((id, entry) in current) {
+            if (id == ownId) continue
+            val person = SteamRosterFriend(id, entry.name)
+            when (entry.relationship) {
+                EFriendRelationship.Friend -> friends.add(person)
+                EFriendRelationship.RequestRecipient -> incoming.add(person)
+                else -> Unit
+            }
+        }
+        SteamRosterSnapshot(friends, incoming)
     }
 
     private fun acceptRoster(event: FriendsListCallback) = synchronized(rosterLock) {
@@ -232,8 +246,9 @@ internal class SteamFriendsTransport(
         for (friend in event.friendList) {
             val id = friend.steamID.convertToUInt64()
             if (id ushr 32 != 0x01100001L || id.toInt() == 0) continue
-            if (friend.relationship == EFriendRelationship.Friend) {
-                next[id] = peerName(id)?.takeIf(String::isNotBlank) ?: previous?.get(id)
+            if (friend.relationship == EFriendRelationship.Friend || friend.relationship == EFriendRelationship.RequestRecipient) {
+                val name = peerName(id)?.takeIf(String::isNotBlank) ?: previous?.get(id)?.name
+                next[id] = SteamRosterEntry(friend.relationship, name)
             } else {
                 next.remove(id)
             }
@@ -248,8 +263,9 @@ internal class SteamFriendsTransport(
         val id = event.friendId.convertToUInt64()
         val name = event.playerName.takeIf(String::isNotBlank) ?: return@synchronized
         val current = roster ?: return@synchronized
-        if (id in current && current[id] != name) {
-            current[id] = name
+        val entry = current[id] ?: return@synchronized
+        if (entry.name != name) {
+            current[id] = entry.copy(name = name)
             rosterRevision.value++
         }
     }

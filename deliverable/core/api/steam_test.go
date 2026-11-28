@@ -153,3 +153,48 @@ func TestSteamRosterUpdatesGraphWithoutCreatingChats(t *testing.T) {
 		t.Fatalf("chat went away with the friend relation: %v", err)
 	}
 }
+
+func TestSteamIncomingFriendRequests(t *testing.T) {
+	t.Setenv("TMPDIR", os.Getenv("TMPDIR"))
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	c, err := New(Config{DataDir: t.TempDir(), Networks: []string{"none"}, SteamAndroid: true, SecretsKey: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Shutdown)
+	const account = "steam/76561197960265770"
+	const requester = "76561197960265771"
+	call(t, c, "steam.register", map[string]any{"id": account, "account": steamCredentials{"fixture", "fixture-only"}})
+	payload := map[string]any{"id": account, "friends": []steamRosterFriend{}}
+	list := func() []RequestView {
+		t.Helper()
+		var response struct{ Requests []RequestView }
+		if err := json.Unmarshal(call(t, c, "requests.list", nil), &response); err != nil {
+			t.Fatal(err)
+		}
+		return response.Requests
+	}
+	payload["incoming"] = []steamRosterFriend{{requester, "Alice"}, {"76561197960265770", "Self"}}
+	call(t, c, "steam.roster", payload)
+	rows := list()
+	if len(rows) != 1 || rows[0].Name != "Alice" || rows[0].Kind != store.RequestFriend ||
+		rows[0].Network != steamNetwork || rows[0].OpenURL == "" || rows[0].Accept != "" || rows[0].Decline != "" {
+		t.Fatalf("unexpected request rows: %+v", rows)
+	}
+	id := rows[0].ID
+	delete(payload, "incoming")
+	call(t, c, "steam.roster", payload)
+	if len(list()) != 1 {
+		t.Fatal("an omitted request snapshot cleared the stored request")
+	}
+	payload["incoming"] = []steamRosterFriend{{requester, "Alice Updated"}}
+	call(t, c, "steam.roster", payload)
+	if rows := list(); len(rows) != 1 || rows[0].ID != id || rows[0].Name != "Alice Updated" {
+		t.Fatalf("persona update failed: %+v", rows)
+	}
+	payload["incoming"] = []steamRosterFriend{}
+	call(t, c, "steam.roster", payload)
+	if len(list()) != 0 {
+		t.Fatal("request survived an empty complete snapshot")
+	}
+}

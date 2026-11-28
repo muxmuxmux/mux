@@ -84,6 +84,7 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 		Account  steamCredentials     `json:"account"`
 		State    string               `json:"state"`
 		Friends  *[]steamRosterFriend `json:"friends"`
+		Incoming *[]steamRosterFriend `json:"incoming"`
 		Messages []steamMessage       `json:"messages"`
 	}](raw)
 	if err != nil {
@@ -107,6 +108,11 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 	case "steam.roster":
 		if p.Friends == nil {
 			return nil, errors.New("Steam roster must be complete")
+		}
+		if p.Incoming != nil {
+			if err := c.replaceSteamRequests(account, *p.Incoming); err != nil {
+				return nil, err
+			}
 		}
 		return nil, c.replaceSteamRoster(account, *p.Friends)
 	case "steam.credentials":
@@ -152,6 +158,42 @@ func (c *Core) handleSteam(method string, raw json.RawMessage) (any, error) {
 	default:
 		return nil, errors.New("Unknown Steam operation")
 	}
+}
+
+func (c *Core) replaceSteamRequests(account *store.Account, incoming []steamRosterFriend) error {
+	requests := make([]*store.StoredRequest, 0, len(incoming))
+	for _, person := range incoming {
+		if !steamID(person.ID) {
+			return errors.New("Invalid Steam requester ID")
+		}
+		if account.ID == steamNetwork+"/"+person.ID {
+			continue
+		}
+		requests = append(requests, &store.StoredRequest{
+			Network: steamNetwork, Kind: store.RequestFriend, NativeID: person.ID,
+			Name: strings.TrimSpace(person.Name), Context: "Friend request",
+			URL: "https://steamcommunity.com/profiles/" + strings.TrimPrefix(account.ID, steamNetwork+"/") + "/friends/pending",
+		})
+	}
+	seeded, err := c.Store.SourceState(c.ctx, account.ID, requestsSeededKey)
+	if err != nil {
+		return err
+	}
+	fresh, changed, err := c.Store.ReplaceRequests(c.ctx, account.ID, []string{store.RequestFriend}, requests, seeded == "")
+	if err != nil {
+		return err
+	}
+	if seeded == "" {
+		_ = c.Store.SetSourceState(c.ctx, account.ID, requestsSeededKey, "1")
+	}
+	for _, request := range fresh {
+		_ = c.Store.MarkRequestNotified(c.ctx, request.ID)
+		c.announceRequest(storedRequestView(request), request.ScopeConversation())
+	}
+	if changed {
+		c.publishRequestsChanged()
+	}
+	return nil
 }
 
 func (c *Core) replaceSteamRoster(account *store.Account, friends []steamRosterFriend) error {

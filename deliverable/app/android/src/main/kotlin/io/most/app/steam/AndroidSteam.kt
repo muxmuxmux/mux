@@ -223,7 +223,7 @@ internal class AndroidSteam(context: Context) {
         })
 
     private suspend fun synchronizeRoster(id: String, ownId: Long, transport: SteamFriendsTransport) {
-        var saved: List<SteamRosterFriend>? = null
+        var saved: SteamRosterSnapshot? = null
         transport.rosterChanges.collect {
             // Coalesce the burst of persona names that often follows a full roster.
             delay(250)
@@ -232,14 +232,8 @@ internal class AndroidSteam(context: Context) {
             try {
                 AndroidCore.callBlocking("steam.roster", buildJsonObject {
                     put("id", id)
-                    put("friends", buildJsonArray {
-                        roster.forEach { friend ->
-                            add(buildJsonObject {
-                                put("id", friend.id.toString())
-                                friend.name?.let { put("name", it) }
-                            })
-                        }
-                    })
+                    put("friends", steamRosterPeople(roster.friends))
+                    put("incoming", steamRosterPeople(roster.incoming))
                 })
                 saved = roster
             } catch (e: CancellationException) {
@@ -247,6 +241,15 @@ internal class AndroidSteam(context: Context) {
             } catch (_: Exception) {
                 // A failed write cannot replace the previous roster.
             }
+        }
+    }
+
+    private fun steamRosterPeople(people: List<SteamRosterFriend>) = buildJsonArray {
+        for (person in people) {
+            add(buildJsonObject {
+                put("id", person.id.toString())
+                person.name?.let { put("name", it) }
+            })
         }
     }
 

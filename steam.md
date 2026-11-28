@@ -13,3 +13,5 @@ Steam syncs the confirmed friends roster Steam sends after login, including frie
 A complete roster replaces this account’s directory membership, including when Steam confirms an empty roster. An incomplete sync, connection failure, or reconnect keeps the previous roster. A removed friend loses Steam friend provenance, while existing messages, conversations, and provenance from other accounts remain.
 
 For release verification, the offline Android fixture must cover QR request metadata, synthetic token logon, history, incoming text, sending to the mock, and reconnect. Real QR approval remains a separate account check.
+
+Incoming Steam friend requests appear in [Requests](requests.md) and open in Steam for a response. Requests sync independently of the Friends directory setting.
