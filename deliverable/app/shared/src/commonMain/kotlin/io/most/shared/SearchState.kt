@@ -69,10 +69,8 @@ class SearchSession {
         active = false
     }
 
-    /** The ✕: clears the text, or exits when it is already empty. */
-    fun clearOrExit() {
-        if (query.isNotEmpty()) query = "" else exit()
-    }
+    /** The ✕ clears the text while keeping the search mode and selected type. */
+    fun clear() { query = "" }
 
     /**
      * System Back: dismisses search in one step, focused or not, keyboard shown or not. None

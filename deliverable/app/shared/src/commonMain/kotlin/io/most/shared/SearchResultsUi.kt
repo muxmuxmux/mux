@@ -22,8 +22,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +42,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -66,7 +69,7 @@ import kotlinx.coroutines.launch
 // Hub search's look (views.md "Search and filters", "Hub search"): the search bar, the type chips,
 // and the results as their own kind of content: thumbnails, players, maps, files and link cards.
 
-/** The rounded, filled search bar: a search glyph (or a back arrow in search mode) and an ✕. */
+/** The rounded, filled search bar with an exit arrow in search mode and a clear action for text. */
 @Composable
 fun HubSearchBar(
     session: SearchSession, focus: FocusRequester, onExit: () -> Unit, modifier: Modifier = Modifier,
@@ -82,9 +85,9 @@ fun HubSearchBar(
                 Icon(Glyphs.Back, contentDescription = "Exit search", modifier = Modifier.size(22.dp))
             } else Icon(Glyphs.Search, contentDescription = null, modifier = Modifier.size(20.dp))
         },
-        trailingIcon = if (!session.searching) null else { {
-            IconButton(onClick = { if (session.query.isEmpty()) onExit() else session.clearOrExit() }) {
-                Icon(Glyphs.Close, contentDescription = if (session.query.isEmpty()) "Exit search" else "Clear search", modifier = Modifier.size(20.dp))
+        trailingIcon = if (session.query.isEmpty()) null else { {
+            IconButton(onClick = session::clear) {
+                Icon(Glyphs.Close, contentDescription = "Clear search", modifier = Modifier.size(20.dp))
             }
         } },
         shape = RoundedCornerShape(28.dp),
@@ -156,6 +159,7 @@ internal fun UnifiedSearchResults(
     type: String? = null,
     /** The channel rail's filter, which search follows. */
     rail: HubFilter? = null,
+    railScopeRevision: Int,
     destinations: List<HubSearchDestination>,
     onOpenDestination: (SettingsTarget) -> Unit,
     onOpenThread: (Thread) -> Unit,
@@ -192,7 +196,8 @@ internal fun UnifiedSearchResults(
     }
     if (isVisualSearchType(type)) {
         val media = res?.results.orEmpty().mapNotNull { it.message?.item }
-        LazyVerticalGrid(GridCells.Adaptive(108.dp), modifier.fillMaxSize(), contentPadding = PaddingValues(8.dp),
+        val gridState = key(railScopeRevision) { rememberLazyGridState() }
+        LazyVerticalGrid(GridCells.Adaptive(108.dp), modifier.fillMaxSize(), state = gridState, contentPadding = PaddingValues(8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(media, key = { _, it -> it.id }) { i, item ->
                 SearchThumb(api, item, Modifier.fillMaxWidth().aspectRatio(1f)) { openMediaList(media, i) }
@@ -201,7 +206,8 @@ internal fun UnifiedSearchResults(
         return
     }
     val sections = if (type == null) searchSections(rows) else mapOf(SearchSection.Local to rows)
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+    val listState = key(railScopeRevision) { rememberLazyListState() }
+    LazyColumn(modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 88.dp)) {
         items(destinations, key = { "destination-${it.key}" }) { destination ->
             HubSearchDestinationRow(destination) { onOpenDestination(destination.target) }
         }

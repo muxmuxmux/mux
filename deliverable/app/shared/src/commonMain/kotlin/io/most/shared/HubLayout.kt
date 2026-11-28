@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -160,6 +161,9 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     val searchSession = SearchSession()
     var channel by mutableStateOf<RailChannel?>(null)
         private set
+    /** A selection change resets scrolling. Loading or updating the selected entry leaves it alone. */
+    internal var railScopeRevision by mutableIntStateOf(0)
+        private set
     /** The remembered channel's key until the accounts and labels it names are loaded. */
     var pendingChannel: String? = null
         private set
@@ -217,6 +221,7 @@ class HubChrome(private val api: Api, private val scope: CoroutineScope) {
     }
 
     fun pick(c: RailChannel?, rememberChannel: Boolean = true) {
+        if ((channel?.key ?: pendingChannel) != c?.key) railScopeRevision++
         pendingChannel = null
         channel = c
         if (rememberChannel) save(CHANNEL, c?.key ?: "")

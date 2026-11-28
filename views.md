@@ -504,6 +504,8 @@ list) is narrowed to the space beside it.
   the channel's glyph and name in place of the wordmark. Search follows the selection: under a
   group it covers the whole group, under a member that member (see
   [Search and filters](#search-and-filters)).
+- Changing the rail selection starts the Hub list and any open search results at the top. A data
+  refresh or another tap on the current selection preserves the scroll position.
 - Tapping **Inbox** clears the channel filter. Swiping left closes the rail without changing the
   filter.
 - **System Back** on the hub goes, in order: leave the rail's edit mode (below), leave search (one
@@ -629,14 +631,13 @@ scrolling page.
   to **All**.
 - **Search mode.** Focusing the field, typing, or choosing a type chip enters search mode. In
   search mode:
-  - The field is a rounded, filled bar in the theme's surface colours, with a **back arrow** at its
-    start and an **✕** at its end; outside search mode the start shows a search glyph and there is
-    no ✕.
+  - The field is a rounded, filled bar in the theme's surface colours. A **back arrow** starts the
+    field in search mode. Outside search mode the field starts with a search glyph.
   - The back arrow exits search: it clears the query and the type, hides the keyboard and shows
     the hub list again, as it was.
-  - The ✕ clears the text; when the text is already empty, it exits search.
+  - The **✕** appears when the field has text. It clears the text and leaves search open.
   - The search bar and the type chips stay pinned at the top while the results scroll, so the
-    back arrow and ✕ are always reachable. Scrolling the results hides the keyboard.
+    back arrow and any displayed ✕ stay reachable. Scrolling the results hides the keyboard.
   - Before anything is typed, search on a network or account shows its saved local contacts in the
     active profile, including people with no chat. More contacts load as you scroll. An empty
     query makes no live network request. Otherwise the results area says what search finds
