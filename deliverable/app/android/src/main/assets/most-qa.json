@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-verified-export-setup",
+  "buildId": "android-20261127-mux-verified-exports-steam",
   "items": [
+    {
+      "id": "steam-friends-accounts",
+      "description": "Open Accounts and check that Steam offers Steam Guard QR sign-in.",
+      "destination": "accounts"
+    },
     {
       "id": "mux-brand",
       "description": "The app is now mux, with a new launcher icon and wordmark.",
