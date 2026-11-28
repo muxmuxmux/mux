@@ -29,6 +29,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import io.most.shared.Account
+import io.most.shared.AvatarMember
 import io.most.shared.Conversation
 import io.most.shared.Item
 import io.most.shared.MostJson
@@ -94,6 +95,7 @@ object Notifications {
     private const val EXTRA_STACK_TITLE = "io.most.app.STACK_TITLE"
     private const val EXTRA_STACK_PROFILE_LABEL = "io.most.app.STACK_PROFILE_LABEL"
     private const val EXTRA_STACK_POST = "io.most.app.STACK_POST"
+    private const val EXTRA_STACK_COLLAGE = "io.most.app.STACK_COLLAGE"
     private const val EXTRA_HELD_SUMMARY = "io.most.app.HELD_SUMMARY"
     private const val AVATAR_PX = 128
     /** Every network's channel exists from the start, so its notification settings open before its first message. */
@@ -842,7 +844,8 @@ object Notifications {
         val emailIcon = latestEmail?.takeIf { appearance.newestEmailSenderIcon }?.let { l ->
             avatarIcon(context, l.avatar, conv.network, l.email?.sender.orEmpty())
         }
-        val conversationIcon = emailIcon ?: conversationAvatar(context, conv, appearance)
+        val collage = appearance.members.takeIf { it.isNotEmpty() }?.let { conversationMemberAvatar(context, conv.network, it) }
+        val conversationIcon = collage ?: emailIcon ?: avatarIcon(context, conv.avatar, conv.network, conv.title)
 
         // A long-lived shortcut puts the notification in Android's Conversations section.
         val shortcut = ShortcutInfoCompat.Builder(context, shortcutId(conv.id))
@@ -908,6 +911,7 @@ object Notifications {
                 putString(EXTRA_STACK_TITLE, blast?.name ?: emailText?.title ?: conv.title)
                 putString(EXTRA_STACK_PROFILE_LABEL, profile.headerBadge)
                 putString(EXTRA_STACK_POST, stackPost)
+                if (collage != null) putBoolean(EXTRA_STACK_COLLAGE, true)
             })
             .setSmallIcon(NotificationIcons.smallIcon(conv.network))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -1060,7 +1064,8 @@ object Notifications {
                         ?.messages?.lastOrNull()?.text?.toString()
                         ?: extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
                 } else null
-                StackConversation(title, preview, n.channelId, n.contentIntent.takeIf { canMirror })
+                StackConversation(title, preview, n.channelId, n.contentIntent.takeIf { canMirror },
+                    hasPrivateCollage = canMirror && extras?.getBoolean(EXTRA_STACK_COLLAGE) == true)
             })
             val open = content.destination ?: PendingIntent.getActivity(context, SUMMARY_ID + 3,
                 hubIntent(context, profileId.ifEmpty { io.most.shared.GlobalProfileId }),
@@ -1075,6 +1080,7 @@ object Notifications {
                 .setContentText(content.preview)
                 .setSubText(profileLabel?.takeIf { it.isNotBlank() })
                 .apply {
+                    if (content.mirrorChildCollage) firstChild?.largeIcon?.let { setLargeIcon(it) }
                     if (content.preview != null) {
                         setStyle(NotificationCompat.BigTextStyle().bigText(content.preview))
                     } else if (content.lines.isNotEmpty()) {
@@ -1122,16 +1128,13 @@ object Notifications {
         return (badged ?: picture)?.let { IconCompat.createWithBitmap(it) }
     }
 
-    private fun conversationAvatar(context: Context, conv: Conversation, appearance: NotificationConversationAppearance): IconCompat? {
-        if (appearance.members.isNotEmpty()) {
-            val night = notificationNight(context)
-            val mode = io.most.shared.notificationBadgeMode(io.most.shared.NetworkLogos.colour, night)
-            return runCatching {
-                val picture = drawNotificationMemberAvatar(appearance.members, AVATAR_PX, night) { cachedAvatar(context, it) }
-                IconCompat.createWithBitmap(NotificationIcons.badged(context, picture, conv.network, mode))
-            }.getOrNull() ?: avatarIcon(context, conv.avatar, conv.network, conv.title)
-        }
-        return avatarIcon(context, conv.avatar, conv.network, conv.title)
+    private fun conversationMemberAvatar(context: Context, network: String, members: List<AvatarMember>): IconCompat? {
+        val night = notificationNight(context)
+        val mode = io.most.shared.notificationBadgeMode(io.most.shared.NetworkLogos.colour, night)
+        return runCatching {
+            val picture = drawNotificationMemberAvatar(members, AVATAR_PX, night) { cachedAvatar(context, it) }
+            IconCompat.createWithBitmap(NotificationIcons.badged(context, picture, network, mode))
+        }.getOrNull()
     }
 
     private fun notificationNight(context: Context): Boolean =
