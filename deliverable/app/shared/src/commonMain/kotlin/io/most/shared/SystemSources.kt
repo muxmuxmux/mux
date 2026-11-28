@@ -22,3 +22,16 @@ internal fun systemSourceSummary(state: String): String = when (state) {
     "syncing" -> "Checking access and reading this Mac…"
     else -> "Could not read this source. Retry"
 }
+
+private const val SetupAccountPrefix = "mac-source:"
+
+internal fun setupSourceFromAccountId(id: String): String? =
+    id.takeIf { it.startsWith(SetupAccountPrefix) }?.removePrefix(SetupAccountPrefix)
+
+internal fun accountsWithNativeSetup(accounts: List<Account>, states: Map<String, String>): List<Account> =
+    accounts + states.keys.filter { network -> accounts.none { it.network == network && it.state != "UNCONFIGURED" } }
+        .map { network ->
+            Account(id = SetupAccountPrefix + network, network = network, remoteName = accountNetworkLabel(network))
+        }
+
+internal fun systemSourceBusy(state: String): Boolean = state == "waiting" || state == "syncing"

@@ -128,9 +128,17 @@ internal fun FileImportRow(api: Api, owner: Account, network: String, onOpen: ()
     }
     val (title, summary) = accountImportLabels(networkLabel(network), status, watching, legacy)
     val needsAttention = status?.needsAttention == true || owner.attention?.fix == "account_export"
+    AccountImportEntry(title, summary, needsAttention, icon = { NetworkIcon(network, 20) }, onOpen = onOpen)
+}
+
+@Composable
+internal fun AccountImportEntry(
+    title: String, summary: String?, needsAttention: Boolean = false,
+    icon: @Composable () -> Unit, onOpen: () -> Unit,
+) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        NetworkIcon(network, 20)
+        icon()
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (summary != null) Text(summary, style = MaterialTheme.typography.bodySmall,
