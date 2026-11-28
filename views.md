@@ -593,7 +593,8 @@ scrolling page.
 - The search area is hidden by default, so the list starts right under the top bar.
 - Pulling the list down from its top reveals the area continuously, following the finger. On release
   it snaps fully shown or fully hidden: past half its height or with a quick downward flick it opens,
-  otherwise it springs back. A pull that opens search focuses the field and shows the keyboard.
+  otherwise it springs back. Scroll input without a release settles when it stops. A pull that
+  opens search focuses the field and shows the keyboard.
 - While shown, pushing the list (or the area itself) up hides it again with the same following and
   snapping, before the list starts scrolling.
 - **Search** in the overflow menu reveals the area with the field focused and the keyboard shown.
@@ -628,8 +629,9 @@ scrolling page.
   choosing a type clears Unread or Moments, and tapping the selected chip clears it. Unread and
   Moments narrow the hub list only; search results ignore them. There are no network, account,
   label or Muted chips.
-- The rail stays usable while searching. Tapping a channel or filter keeps search open and
-  re-scopes the results to it. Selecting Photos or Send later, tapping a destination (Map, **+**), or opening
+- The rail stays usable while searching. Tapping a channel or filter keeps active search open and
+  re-scopes the results to it. If search and its list filters are inactive, switching the rail
+  leaves the search area fully hidden. Selecting Photos or Send later, tapping a destination (Map, **+**), or opening
   Settings leaves search and goes there.
 - Search follows the **channel rail**: while the rail is filtered to a network (Phone included), an
   account, a label, a GitHub organization or repository, a Discord guild, Drafts, Snoozed, Archived
