@@ -442,18 +442,17 @@ always manual: a card only proposes.
 group membership. It preserves manual decisions and makes no provider request. The device-wide
 settings govern suggestions only. **Standard** compares folded name words, including shorter
 names, ranks stronger name and contact evidence first, and can match a saved GitHub social
-handle. Standard can also suggest **Similar profile pictures** for two known people when
-their matching pictures come from different chat or email networks. Other linked identities on
-a shared network do not rule out a match. This compares only saved identity avatars in the
-app's local media store. Blank, transparent, tiny, and low-detail pictures are skipped. A matching
-picture family shared by three or more people is skipped, including resized or recompressed
-copies. Several identities already linked to one person count once. An existing name or handle
-suggestion shows matching picture evidence as an additional reason and keeps its rank. Picture-only
-matches rank lower, preserve earlier dismissals and splits, and never link identities on their own.
-This is picture comparison, without face identification. The bounded image index
-builds in the background and **Force recalculate** can advance it. The index accepts 48–768 px
-JPEG, PNG, and WebP pictures up to 1 MiB, and checks at most 4,096 eligible picture references.
-A cohort that exceeds the comparison budget contributes no picture suggestion.
+handle. Standard can also suggest **Similar profile pictures** from locally saved source identity
+avatars, including directory identities and identities on the same network. Contact-card photos
+saved with an identity are eligible. Search-only results, generated photo crops, chosen person
+photos and temporary display images are excluded. Blank, transparent, tiny, low-detail and mostly monochrome pictures are skipped. A matching picture family shared by three or more people is skipped, including resized
+or recompressed copies. Several identities already linked to one person count once. An existing
+name or handle suggestion shows matching picture evidence as an additional reason and keeps its rank.
+Picture-only matches rank lower, preserve earlier dismissals and splits, and never link identities
+on their own. This compares pictures without identifying faces. The local index fingerprints
+48–768 px JPEG, PNG and WebP pictures up to 1 MiB in background batches. The comparison resumes
+across batches and publishes matches after the current set finishes, so large sets still get
+complete comparison coverage. **Force recalculate** advances the same index.
 
 **Stricter** keeps eligible pairs with the same full name of at least two words after
 normalization, or an exact GitHub social-handle match. **Include possible group matches** is on

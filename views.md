@@ -2808,16 +2808,16 @@ Settings → People & contacts → **Merge suggestions** opens the **Merge sugge
   and includes **Possible** group matches. The user can choose **Stricter** people suggestions
   and hide **Possible** matches while keeping verified group matches. Saving refreshes the lists.
   **How it works** explains the evidence for people, verified groups, and possible group matches.
-  In Standard mode a person card can show **Similar profile pictures** after comparing chat and
-  email profile pictures saved on the device. Blank, generic-looking, and widely shared pictures
+  In Standard mode a person card can show **Similar profile pictures** after comparing
+  source identity photos saved on the device, including directory entries and the same network. Blank, generic-looking, and widely shared pictures
   are excluded. The user reviews the card and chooses whether to merge. Stricter mode uses exact
   full names of at least two words in the same order or matching saved GitHub handles.
   Recalculating and changing settings preserve prior merge, split, and dismiss decisions.
 - The page shows the open merge suggestions as cards (see [people.md](people.md#suggestions-1)),
   one card per cluster of persons or groups that look alike, under a header that says how many
   ("3 suggested merges").
-- Cards only hold people the user knows (see [people.md](people.md#suggestions)). Searching in
-  Search everyone, or opening a search result, never makes a suggestion.
+- Name and handle suggestions use the usual known-person rules (see [people.md](people.md#suggestions)).
+  Searching in Search everyone, or opening a search result, never makes a suggestion.
 - Group suggestions use the active profile and show the title, network, and account of each
   conversation where needed to tell them apart. A **Same verified members** card includes distinct
   chats on the same network. Other group suggestions are marked as possible matches and show
