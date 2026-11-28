@@ -42,10 +42,8 @@ internal fun selectAddedPhone(picks: List<ChatPick>, raw: ChatPick, person: Chat
         (picks + person).distinctBy { it.threadId }
     }
 
-internal fun visibleChatPicks(picks: List<ChatPick>, matches: List<ChatPick>): List<ChatPick> {
-    val matchedIds = matches.mapTo(HashSet()) { it.threadId }
-    return (picks.filterNot { it.threadId in matchedIds } + matches).distinctBy { it.threadId }
-}
+internal fun visibleChatPicks(picks: List<ChatPick>, matches: List<ChatPick>): List<ChatPick> =
+    retainedSearchRows(matches, picks.map(ChatPick::threadId), picks, ChatPick::threadId)
 
 internal fun chatPickerQueryKey(query: String): String = query.trim()
 

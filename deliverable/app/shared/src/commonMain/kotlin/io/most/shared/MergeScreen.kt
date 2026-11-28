@@ -1,22 +1,18 @@
 package io.most.shared
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,7 +60,7 @@ fun MergeScreen(
     }
     LaunchedEffect(query) {
         delay(if (query.isBlank()) 0 else 250)
-        results = try { api.searchPeople(query, limit = 80, forMerge = true) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
+        results = try { api.searchPeopleCandidates(query, null, PeopleCandidateMode.Merge, limit = 80) } catch (e: Exception) { e.rethrowCancellation(); error = e.message; emptyList() }
     }
 
     fun toggle(p: PersonSummary) {
@@ -78,45 +74,35 @@ fun MergeScreen(
             navigationIcon = { BackIconButton(onBack) },
         )
     }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            if (selected.isNotEmpty()) {
-                SectionLabel("Selected (${selected.size})")
-                for (p in selected.toList()) {
-                    PersonRow(p, api, onClick = { toggle(p) }, trailing = {
-                        TextButton(onClick = { toggle(p) }) { Text("Remove") }
-                    })
-                }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
-                    Button(enabled = !busy && selected.size >= 2, onClick = {
-                        busy = true
-                        scope.launch {
-                            try {
-                                onDone(api.merge(selected.map { it.id }).personId)
-                            } catch (e: Exception) { e.rethrowCancellation();
-                                error = e.message
-                            }
-                            busy = false
-                        }
-                    }) { Text("Merge ${selected.size}") }
-                }
-                HorizontalDivider()
-            }
-            OutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                placeholder = { Text("Search by name, phone, email or handle") },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            )
+        val selectedIds = selected.map(PersonSummary::id)
+        val shown = retainedSearchRows(results, selectedIds, selected, PersonSummary::id)
+        Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            SharedSearchField(query, { query = it }, "Search by name, phone, email or handle",
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), enabled = !busy)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp)) }
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(results, key = { it.id }) { p ->
-                    val isSel = selected.any { it.id == p.id }
-                    PersonRow(p, api, onClick = { toggle(p) }, trailing = {
-                        Checkbox(checked = isSel, onCheckedChange = { toggle(p) })
-                    })
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                if (selectedIds.isNotEmpty()) item { SectionLabel("Selected (${selectedIds.size})") }
+                items(shown, key = PersonSummary::id) { p ->
+                    CandidatePersonRow(p, api, selected = p.id in selectedIds, showIdentities = true, enabled = !busy,
+                        onClick = { toggle(p) })
                     HorizontalDivider(thickness = 0.5.dp)
                 }
+            }
+            if (selectedIds.isNotEmpty()) {
+                Button(enabled = !busy && selectedIds.size >= 2, modifier = Modifier.fillMaxWidth().padding(12.dp), onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            onDone(api.merge(selectedIds).personId)
+                        } catch (e: Exception) {
+                            e.rethrowCancellation()
+                            error = e.message
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text("Merge ${selectedIds.size}") }
             }
         }
     }
 }
-

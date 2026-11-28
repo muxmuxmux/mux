@@ -59,11 +59,11 @@ class NewChatPickerTest {
         val selections = listOf(alice, group, email)
         val matchedEmail = email.copy(email = email.email.lowercase())
         assertEquals(
-            listOf(alice, bob, group, matchedEmail),
+            listOf(alice, group, matchedEmail, bob),
             visibleChatPicks(selections, listOf(bob, group, matchedEmail, bob)),
         )
         assertEquals(selections, visibleChatPicks(selections, emptyList()))
-        assertEquals(listOf(bob, group, matchedEmail), visibleChatPicks(selections - alice, listOf(bob, group, matchedEmail)))
+        assertEquals(listOf(group, matchedEmail, bob), visibleChatPicks(selections - alice, listOf(bob, group, matchedEmail)))
         assertEquals(listOf(email, alice), visibleChatPicks(listOf(email), listOf(alice)))
     }
 

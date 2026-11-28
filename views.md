@@ -818,10 +818,17 @@ The user acts on many hub rows at once.
 ### New conversation
 
 The hub’s floating plus button opens **New chat**, one searchable picker for people and existing
-group chats. Tap a row or its checkmark to select or remove it. Matching rows keep their search
-order. Selected recipients outside the current search appear above the matches until deselected.
-Selecting and clearing a row keeps the search controls and results in place. A new search starts
-at the top when its results arrive. Returning from **Select network** keeps the list position.
+group chats. Tap a row or its avatar to select or remove it. Selection replaces the avatar with
+a checkmark. Selected recipients stay at the top while searching. Other matching rows keep their
+search order. Selecting and clearing a row keeps the search controls and results in place. A new
+search starts at the top when its results arrive. Returning from **Select network** keeps the
+list position.
+
+Calendar audience, contact and group linking, Merge contacts, Search everyone, Blast audience,
+Graph connection, Connect, and profile rules use the same search field and person rows.
+Selected people stay visible while filtering a multi-select list. Each picker keeps its current
+search scope, eligibility checks and confirmation action. A selection alone does not send or
+invite anyone.
 
 - **Conversation**, **Group**, and **Blast** share a row with an info button. A Blast sends separate
   messages to the selected chats across networks. A Group is one shared conversation where members
@@ -2866,8 +2873,9 @@ from New conversation's **Browse all people**. It shows no suggestion cards.
   how they are known. A person with open suggestions shows a small badge.
 - The list is sorted by tier (see [people.md](people.md#tiers-and-directory-identities)), then by
   recent activity, then by name.
-- Tapping a row opens the contact profile. Long-pressing a row, or tapping its checkbox, switches
-  into selection: **Merge** merges the selected persons (one merge op).
+- Tapping a row opens its contact or channel options. Long-pressing a row or tapping its avatar
+  selects the person. Their avatar becomes a checkmark, and selected people stay above other
+  results while searching or filtering. **Merge** merges the selected persons in one operation.
 - At the top, one line per account with a directory says its state, for example "LinkedIn · 1,240
   people · updated 3 days ago"; tapping it opens the account's contact settings.
 
