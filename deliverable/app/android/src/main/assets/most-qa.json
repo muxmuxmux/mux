@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-account-export-folders",
+  "buildId": "android-20261127-mux-contact-suggestions-graph-resume",
   "items": [
     {
       "id": "mux-brand",
@@ -95,6 +95,26 @@
     {
       "id": "account-export-folders",
       "description": "LinkedIn and Messenger can automatically import completed exports from a folder you choose.",
+      "destination": "qa"
+    },
+    {
+      "id": "instagram-archive-folder-feedback",
+      "description": "Instagram exports bring in followers and following. Folder checks report new imports, no new exports and read errors.",
+      "destination": "qa"
+    },
+    {
+      "id": "contact-name-picker",
+      "description": "Choose a contact’s name from their networks, enter a custom name, or use Automatic.",
+      "destination": "qa"
+    },
+    {
+      "id": "dismissed-suggestions-card-selection",
+      "description": "Dismissed suggestions can be reopened for review. Merge cards use checkboxes when there are more than two candidates.",
+      "destination": "qa"
+    },
+    {
+      "id": "graph-layout-resume-on-reopen",
+      "description": "An unfinished Graph layout continues settling when you reopen it.",
       "destination": "qa"
     }
   ]
