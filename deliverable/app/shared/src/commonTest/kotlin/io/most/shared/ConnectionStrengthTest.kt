@@ -1,6 +1,9 @@
 package io.most.shared
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sqrt
@@ -95,6 +98,29 @@ class ConnectionStrengthTest {
         assertEquals(0f, ForceOverrides.decode("link_multiplier=-1.0").applyTo(auto).linkStrengthMultiplier)
         assertEquals(1f, ForceOverrides.decode("link_multiplier=NaN").applyTo(auto).linkStrengthMultiplier)
         assertEquals(auto, ForceOverrides().applyTo(auto))
+    }
+
+    @Test
+    fun weakLinksKeepContrastInLightAndDarkThemes() {
+        fun contrast(line: Color, surface: Color): Float {
+            val rendered = line.compositeOver(surface).luminance()
+            val background = surface.luminance()
+            return (maxOf(rendered, background) + 0.05f) / (minOf(rendered, background) + 0.05f)
+        }
+
+        for (dark in listOf(false, true)) {
+            val theme = mostColorScheme(dark)
+            val weak = graphLinkColour(theme.onSurface, userLink = false, sameCircle = false, emphasis = 0f)
+            val strong = graphLinkColour(theme.onSurface, userLink = false, sameCircle = false, emphasis = 1f)
+            assertTrue(contrast(weak, theme.surface) > 1.2f)
+            assertTrue(contrast(strong, theme.surface) > contrast(weak, theme.surface))
+            val you = graphLinkColour(theme.onSurface, userLink = true, sameCircle = false, emphasis = 0f)
+            assertTrue(contrast(you, theme.surface) > 1.1f)
+            for (group in 0L..9L) {
+                val weakCircle = graphLinkColour(forceGroupColour(group), userLink = false, sameCircle = true, emphasis = 0f)
+                assertTrue(contrast(weakCircle, theme.surface) > 1.2f, "circle $group dark $dark")
+            }
+        }
     }
 
     @Test

@@ -639,6 +639,15 @@ private val GroupColours = listOf(
 
 fun forceGroupColour(group: Long): Color = GroupColours[(((group % GroupColours.size) + GroupColours.size) % GroupColours.size).toInt()]
 
+internal fun graphLinkColour(colour: Color, userLink: Boolean, sameCircle: Boolean, emphasis: Float): Color {
+    val minimumAlpha = when {
+        userLink -> 0.1f
+        sameCircle -> 0.45f
+        else -> 0.18f
+    }
+    return colour.copy(alpha = minimumAlpha * (1f + 0.35f * emphasis))
+}
+
 /**
  * The force graph's camera and its requests, hoisted so the page's controls can fit everything,
  * focus a person, or change spacing.
@@ -1080,12 +1089,11 @@ fun ForceGraphView(api: Api, nodes: List<ForceNode>, links: List<ForceLink>, mod
             val mine = selecting && !searching && (na.id == highlightId || nb.id == highlightId)
             val circleEdge = circleSelected && circleLinkHighlighted(highlightCircle, na.id, nb.id)
             val same = na.group == nb.group
-            // The user's links (Show me) are fainter than any other: they reach almost everyone.
-            var c = if (sim.linkMine[k]) lineColour.copy(alpha = 0.1f)
-                else if (same) forceGroupColour(na.group).copy(alpha = 0.45f) else lineColour.copy(alpha = 0.18f)
             val emphasis = (sim.linkS[k] + sim.linkW[k]) * 0.5f
-            c = c.copy(alpha = c.alpha * (0.65f + 0.35f * emphasis))
-            var width = (1f + 3.5f * emphasis) * scale.coerceIn(0.5f, 1.5f)
+            // The user's links (Show me) are fainter than any other: they reach almost everyone.
+            val baseColour = if (same && !sim.linkMine[k]) forceGroupColour(na.group) else lineColour
+            var c = graphLinkColour(baseColour, sim.linkMine[k], same, emphasis)
+            var width = (1.2f + 3.3f * emphasis) * scale.coerceIn(0.5f, 1.5f)
             if (mine) { c = ringColour(sim.nodes[sim.indexOf(highlightId!!)], lineColour).copy(alpha = 0.95f); width *= 2.2f }
             else if (circleEdge) { c = forceGroupColour(na.group).copy(alpha = 0.95f); width *= 2.2f }
             else if (selecting) c = c.copy(alpha = c.alpha * 0.2f)
