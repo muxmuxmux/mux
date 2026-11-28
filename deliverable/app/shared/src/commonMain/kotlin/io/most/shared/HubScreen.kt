@@ -355,8 +355,9 @@ fun HubScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // A wide window shows the rail permanently (views.md "Channel rail").
     val wide = LocalPersistentHubRail.current || maxWidth >= 600.dp
-    val desktopRail = if (wide && platformCapabilities.resizableRail) rememberDesktopRail(maxWidth) else null
-    val resizingRail = desktopRail?.takeUnless { chrome.railEdit.editing }
+    val desktopRail = if (wide && platformCapabilities.resizableRail) rememberDesktopRail() else null
+    val desktopExpanded = desktopRail?.let { desktopRailExpanded(it.value) } == true
+    val desktopWidth = desktopRail?.let { desktopRailWidth(desktopExpanded || chrome.railEdit.editing) }
     // Back leaves search first (the keyboard, then search mode), then closes the rail (views.md).
     val searchClosable = session.searching || (!photos && !calendar && !scheduled && search.open && !searchPinned)
     // The Drafts entry shows while drafts exist; when the last one goes, a hub on Drafts returns to
@@ -398,7 +399,7 @@ fun HubScreen(
     // closes the rail (views.md "Channel rail").
     val hubBackAction = hubBack(session.searching, searchClosable, channel,
         parent = railParent(channel, railShown.groups), editing = chrome.railEdit.editing,
-        drawer = resizingRail == null && chrome.railLabels.open && (wide || rail.open))
+        drawer = desktopRail == null && chrome.railLabels.open && (wide || rail.open))
     PlatformBackHandler(enabled = hubBackAction != HubBack.Exit) {
         when (hubBackAction) {
             HubBack.ExitEdit -> chrome.railEdit = RailEdit()
@@ -416,7 +417,7 @@ fun HubScreen(
     }
     // Back ends selection first (views.md "Multi-select").
     PlatformBackHandler(enabled = selection.active) { selection = HubSelection.None }
-    HubRailLayout(rail, permanent = wide, railWidth = resizingRail?.width ?: RailWidth, rail = {
+    HubRailLayout(rail, permanent = wide, railWidth = desktopWidth ?: RailWidth, rail = {
         ChannelRail(
             channels = railMembers,
             selected = channel,
@@ -445,12 +446,19 @@ fun HubScreen(
             expanded = chrome.railExpanded,
             onExpanded = { chrome.saveRailExpanded(it) },
             onNewLabel = { leaveSearchFor(onLabels) },
-            labelFraction = resizingRail?.labels ?: chrome.railLabels.fraction,
+            labelFraction = if (desktopRail != null) {
+                if (desktopExpanded || chrome.railEdit.editing) 1f else 0f
+            } else chrome.railLabels.fraction,
+            headerContent = {
+                if (desktopRail != null && !chrome.railEdit.editing) {
+                    DesktopRailToggle(desktopExpanded) { desktopRail.value = desktopRailWidth(!desktopExpanded).value }
+                }
+            },
         )
-    }, profileSwipe = profileSwipe, labels = chrome.railLabels.takeIf { resizingRail == null },
-        resizeHandle = resizingRail?.let { state -> { DesktopRailHandle(state) } },
+    }, profileSwipe = profileSwipe, labels = chrome.railLabels.takeIf { desktopRail == null },
+        railGestures = desktopRail == null,
         labelsWidth = if (chrome.railEdit.editing) 264.dp else railLabelsWidth(maxWidth),
-        onDismissRailEditor = if (chrome.railEdit.editing) ({ chrome.railEdit = RailEdit() }) else null,
+        onDismissRailEditor = if (desktopRail == null && chrome.railEdit.editing) ({ chrome.railEdit = RailEdit() }) else null,
     ) {
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
         if (selection.active) SelectionBar(selectedRows, allSelected = selectedRows.size == shownRows.size,

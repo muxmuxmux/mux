@@ -325,7 +325,7 @@ fun railTag(a: Account): String {
 val RailGap = 8.dp
 
 /** A rail tile's size. */
-private val RailTile = 40.dp
+private val RailTile = 48.dp
 
 /** The channel rail's width: a tile with [RailGap] on each side (views.md "Channel rail"). */
 val RailWidth = RailTile + RailGap * 2
@@ -385,6 +385,7 @@ fun ChannelRail(
     onExpanded: (Set<String>) -> Unit = {},
     /** How far the rail is into its labels stage: 0 icons only … 1 names beside every icon. */
     labelFraction: Float = 0f,
+    headerContent: @Composable ColumnScope.() -> Unit = {},
 ) = CompositionLocalProvider(LocalRailLabels provides labelFraction) {
     val editing = edit.editing
     val sections = railSections(railViews(views), channels, labels, layout, editing)
@@ -417,6 +418,7 @@ fun ChannelRail(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(RailGap),
     ) {
+        headerContent()
         // The entries and the Edit button scroll; the profile switcher stays in place.
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -510,7 +512,7 @@ fun ChannelRail(
             // Edit, or Done while editing: a plain icon on the rail's background, without a tile.
             Box(Modifier.fillMaxWidth().height(RailTile).clickable { onEdit(edit.toggle()) }, contentAlignment = Alignment.Center) {
                 Icon(if (editing) Glyphs.Check else MenuGlyphs.Edit, contentDescription = if (editing) "Done" else "Edit rail",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(35.dp))
             }
         }
         RailDivider()
@@ -522,7 +524,7 @@ fun ChannelRail(
 private val RailGroupSpace = 4.dp
 
 /** A member's tile inside an expanded group: smaller than a header's (views.md "Channel rail"). */
-private val RailMemberTile = 32.dp
+private val RailMemberTile = 40.dp
 
 /** The width a member's tile is centred in: the group's container less the guide line's indent. */
 private val RailMemberSlot = RailTile + RailGap - 6.dp
@@ -567,7 +569,7 @@ private fun RailGroupMembers(content: @Composable () -> Unit) {
 private fun RailAdd(onAddAccount: () -> Unit, onNewLabel: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().height(RailTile).clickable { menu = true }, contentAlignment = Alignment.Center) {
-        Icon(Glyphs.Add, contentDescription = "Add", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        Icon(Glyphs.Add, contentDescription = "Add", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(38.dp))
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(leadingIcon = menuIcon(Glyphs.PersonAdd), text = { Text("Add account") }, onClick = { menu = false; onAddAccount() })
             DropdownMenuItem(leadingIcon = menuIcon(Glyphs.Tag), text = { Text("New label") }, onClick = { menu = false; onNewLabel() })
@@ -747,7 +749,7 @@ private fun RailEntry(label: String, network: String?, selected: Boolean, unread
     header: Boolean? = null, small: Boolean = false, slot: Dp = RailWidth, live: Boolean = false,
     editing: Boolean = false, drag: RailDrag? = null, grouping: RailGroupControl? = null, onClick: () -> Unit) {
     val tile = if (small) RailMemberTile else RailTile
-    val glyph = if (small) 18 else 22
+    val glyph = if (small) 29 else 35
     val corner = RoundedCornerShape(if (small) 10.dp else 12.dp)
     // At the labels stage the name fades in beside the tile (views.md "Channel rail").
     val names = if (editing) 1f else railNamesAlpha(LocalRailLabels.current)
@@ -770,7 +772,7 @@ private fun RailEntry(label: String, network: String?, selected: Boolean, unread
                 Box {
                     if (icon == null && color == null && network != null && NetworkLogos.colour) {
                         // The colour icons: the tile itself takes the brand colour, a ring marks the selected one.
-                        NetworkTile(network, tile, corner, markFraction = 0.55f, selected = selected, contentDescription = null)
+                        NetworkTile(network, tile, corner, markFraction = glyph.dp / tile, selected = selected, contentDescription = null)
                     } else Box(
                         Modifier.size(tile).clip(corner)
                             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant),

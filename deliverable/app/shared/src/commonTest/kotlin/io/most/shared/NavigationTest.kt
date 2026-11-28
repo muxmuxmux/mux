@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -49,12 +50,22 @@ class NavigationTest {
     }
 
     @Test
-    fun desktopRailClampsToProtectTheInboxAndCanCollapse() {
-        assertEquals(80.dp, desktopRailWidth(200.dp, 300.dp))
-        assertEquals(200.dp, desktopRailWidth(200.dp, 480.dp))
-        assertEquals(220.dp, desktopRailWidth(500.dp, 650.dp))
-        assertEquals(0.dp, settledDesktopRailWidth(20.dp, 380.dp))
-        assertEquals(RailWidth, settledDesktopRailWidth(35.dp, 380.dp))
+    fun desktopRailConvertsOldWidthsIntoTwoVisibleModes() {
+        assertFalse(desktopRailExpanded(0f))
+        assertFalse(desktopRailExpanded(56f))
+        assertFalse(desktopRailExpanded(80f))
+        assertTrue(desktopRailExpanded(120f))
+        assertTrue(desktopRailExpanded(220f))
+        assertEquals(64.dp, desktopRailWidth(expanded = false))
+        assertEquals(176.dp, desktopRailWidth(expanded = true))
+        assertTrue(desktopRailExpanded(DesktopExpandedRailWidth.value))
+    }
+
+    @Test
+    fun desktopSplitFitsTheFullRailBeforeOpeningAConversationPane() {
+        assertNull(hubPaneWidth(735.dp, desktop = true))
+        assertEquals(376.dp, hubPaneWidth(736.dp, desktop = true))
+        assertEquals(520.dp, hubPaneWidth(1600.dp, desktop = true))
     }
 
     @Test
