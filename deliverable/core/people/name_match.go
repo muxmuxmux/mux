@@ -149,12 +149,14 @@ func typoNamePrefix(term, word string) bool {
 // as soon as it must exceed max.
 func editDistance(a, b string, max int) int {
 	ar, br := []rune(a), []rune(b)
+	if len(ar) > maxTypoWord || len(br) > maxTypoWord {
+		return max + 1
+	}
 	if d := len(ar) - len(br); d > max || -d > max {
 		return max + 1
 	}
-	prev2 := make([]int, len(br)+1)
-	prev := make([]int, len(br)+1)
-	cur := make([]int, len(br)+1)
+	var rows [3][maxTypoWord + 1]int
+	prev2, prev, cur := rows[0][:len(br)+1], rows[1][:len(br)+1], rows[2][:len(br)+1]
 	for j := range prev {
 		prev[j] = j
 	}

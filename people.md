@@ -442,7 +442,10 @@ always manual: a card only proposes.
 group membership. It preserves manual decisions and makes no provider request. The device-wide
 settings govern suggestions only. **Standard** compares folded name words, including shorter
 names, ranks stronger name and contact evidence first, and can match a saved GitHub social
-handle. Standard can also suggest **Similar profile pictures** from locally saved source identity
+handle. It can suggest a spelling variant when two eligible people share an unchanged name
+word and every other word agrees except one name word with a single edit. These proposals rank
+below exact name or handle evidence and require the same manual review. Standard can also
+suggest **Similar profile pictures** from locally saved source identity
 avatars, including directory identities and identities on the same network. Contact-card photos
 saved with an identity are eligible. Search-only results, generated photo crops, chosen person
 photos and temporary display images are excluded. Blank, transparent, tiny, low-detail and mostly monochrome pictures are skipped. A matching picture family shared by three or more people is skipped, including resized
