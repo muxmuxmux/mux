@@ -1080,7 +1080,7 @@ object Notifications {
                 .setContentText(content.preview)
                 .setSubText(profileLabel?.takeIf { it.isNotBlank() })
                 .apply {
-                    if (content.mirrorChildCollage) firstChild?.largeIcon?.let { setLargeIcon(it) }
+                    if (content.mirrorChildCollage) firstChild?.getLargeIcon()?.let { setLargeIcon(it) }
                     if (content.preview != null) {
                         setStyle(NotificationCompat.BigTextStyle().bigText(content.preview))
                     } else if (content.lines.isNotEmpty()) {
