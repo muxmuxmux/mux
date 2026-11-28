@@ -5,8 +5,11 @@ Instagram account. The indented row opens optional browser setup, file import, p
 and **Forget**. An import sign-in problem stays in the import. Earlier standalone imports have
 their own rows.
 
-**Accounts → Mux** opens one-time review and restore for mux archives and the device's
-settings exchange folders. A Mac can review an archive while its current library is open.
+**Accounts → Mux**, directly below **Global settings**, opens export. From there the user
+can save a portable mux archive or manage the device’s settings **Export folder**.
+**Accounts → Import from Mux**, alongside the provider imports, opens archive review and
+restore and the settings **Import folder**. Scheduled backup is available on the export
+page where the device supports it. A Mac can review an archive while its current library is open.
 Restore creates a separate fresh Mac library, which the user can open from the File menu.
 Android restores during fresh setup. The user selects categories and networks after verification,
 and unlocks an encrypted archive with its recovery code. Existing libraries and accounts keep
@@ -20,7 +23,7 @@ Choose distinct **Import folder** and **Export folder** directories for each dev
 Set a source device's Export folder as the receiving device's Import folder. Google Drive
 can carry the files when desktop sync or Android's document provider makes those folders
 available. Folder selections, permissions and exchange status stay on each device.
-**Sync settings now** checks both directions. Android also checks periodically when its
+**Sync settings now** checks both configured directions from either page. Android also checks periodically when its
 job scheduler and a network connection are available.
 
 The exchange transfers network icon colors, the default Calendar view, Hub rail labels and

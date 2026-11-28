@@ -2475,8 +2475,10 @@ The groups, in order, and what each page holds:
 
 - **Accounts:** the [Accounts page](login-and-health.md#accounts-page) lists saved accounts with
   their status and available recovery actions. **Global settings** opens the shared inbox sync
-  and default history controls. Supported export setup and import status appear in an indented
-  row under the owning account.
+  and default history controls. The **Mux** row directly below it opens archive export, backup
+  and the settings Export folder where supported. **Import from Mux** opens archive restore
+  and the settings Import folder alongside provider imports. Supported provider export setup
+  and import status appear in an indented row under the owning account.
 - **Import:** Google Photos Takeout setup and mux archive restore. See
   [Data exports](data-exports.md).
 - **Notifications:** the [notification settings](#notification-settings) page: everything that
