@@ -4,6 +4,12 @@ import Foundation
 final class MacSystemSources {
     private lazy var contacts = MacContactsSource()
     private lazy var calendar = MacCalendarSource()
+    private lazy var photos = MacPhotosSource()
+    private var photoCursor: String?
+    private var photoScanID: UUID?
+    private var photoOffset = 0
+    private var lastPhotoScan: Date?
+    private var photoBrowsing = false
     private let messages = MacMessagesSource(database: FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Messages/chat.db"))
     private let queue = DispatchQueue(label: "io.most.desktop.system-sources", qos: .utility)
@@ -35,10 +41,11 @@ final class MacSystemSources {
                     return "error"
                 }
             }
-            guard source == "maccontacts" || source == "maccalendar" else { return "error" }
+            guard ["maccontacts", "maccalendar", "macphotos"].contains(source) else { return "error" }
             let isContacts = source == "maccontacts"
+            let isPhotos = source == "macphotos"
             let method = isContacts ? "contacts" : "calendar"
-            let access = isContacts ? contacts.access() : calendar.access()
+            let access = isContacts ? contacts.access() : (isPhotos ? photos.access() : calendar.access())
             if access == "needs_access" && request && pendingPermission[source] == nil {
                 let attempt = UUID()
                 pendingPermission[source] = attempt
@@ -57,8 +64,20 @@ final class MacSystemSources {
                         }
                     }
                     if isContacts { contacts.requestAccess(completion: completed) }
+                    else if isPhotos { photos.requestAccess(completion: completed) }
                     else { calendar.requestAccess(completion: completed) }
                 }
+            }
+            if isPhotos {
+                if access == "ready" || access == "limited" {
+                    permissionErrors.remove(source)
+                    return syncPhotos(access: access, refresh: request)
+                }
+                photoBrowsing = false
+                resetPhotoScan()
+                lastPhotoScan = nil
+                if pendingPermission[source] != nil { return "waiting" }
+                return permissionErrors.contains(source) && access == "needs_access" ? "permission_error" : access
             }
             if access != "ready" {
                 if !isContacts { cachedCalendar = nil }
@@ -82,6 +101,68 @@ final class MacSystemSources {
                 return "error"
             }
         }
+    }
+
+    private func syncPhotos(access: String, refresh: Bool) -> String {
+        if refresh {
+            resetPhotoScan()
+            lastPhotoScan = nil
+        }
+        if photoCursor == nil, let lastPhotoScan, Date().timeIntervalSince(lastPhotoScan) < 300 {
+            return access
+        }
+        do {
+            if photoScanID == nil { photoScanID = UUID() }
+            let page = try photos.page(after: photoCursor, limit: 500)
+            guard let assets = page["assets"] as? [[String: Any]],
+                  let scan = photoScanID, let coverage = page["coverage"] as? String else {
+                throw MacSourceError.provider
+            }
+            _ = try core("macphotos.ingest", [
+                "assets": assets, "scan_id": scan.uuidString.lowercased(),
+                "offset": photoOffset, "coverage": coverage,
+            ])
+            photoBrowsing = access == "ready"
+            photoCursor = page["next_cursor"] as? String
+            photoOffset += assets.count
+            if photoCursor != nil { return access == "limited" ? "limited_catching_up" : "catching_up" }
+            resetPhotoScan()
+            lastPhotoScan = Date()
+            return access
+        } catch {
+            resetPhotoScan()
+            return "error"
+        }
+    }
+
+    private func resetPhotoScan() {
+        photoCursor = nil
+        photoScanID = nil
+        photoOffset = 0
+    }
+
+    func stopPhotoBrowsing() {
+        queue.sync {
+            photoBrowsing = false
+            resetPhotoScan()
+            lastPhotoScan = nil
+        }
+    }
+
+    func canBrowsePhotos() -> Bool {
+        queue.sync { photoBrowsing && photos.access() == "ready" }
+    }
+
+    func photoThumbnail(id: String, size: Int) -> String? {
+        guard canBrowsePhotos() else { return nil }
+        let finished = DispatchSemaphore(value: 0)
+        let result = PhotoThumbnailResult()
+        photos.thumbnail(id: id, maxSize: size) { data in
+            result.set(data)
+            finished.signal()
+        }
+        guard finished.wait(timeout: .now() + 9) == .success, canBrowsePhotos() else { return nil }
+        return result.base64()
     }
 
     func calendarOccurrences(ids: Set<String>, start: Int64, end: Int64) throws -> [[String: Any]] {
@@ -117,4 +198,12 @@ final class MacSystemSources {
         guard let value = result as? NSNumber else { throw MacSourceError.provider }
         return value.int64Value
     }
+}
+
+private final class PhotoThumbnailResult: @unchecked Sendable {
+    private let lock = NSLock()
+    private var bytes: Data?
+
+    func set(_ bytes: Data?) { lock.withLock { self.bytes = bytes } }
+    func base64() -> String? { lock.withLock { bytes?.base64EncodedString() } }
 }

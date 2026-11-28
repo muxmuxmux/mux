@@ -808,7 +808,7 @@ fun networkGlyph(network: String): ImageVector = when (network) {
     "androidcalllog" -> Glyphs.Phone
     "androidsms", "imessage" -> Glyphs.Chat
     "quickshare" -> Glyphs.Arrival
-    "gphotos" -> Glyphs.Gallery
+    "gphotos", "macphotos" -> Glyphs.Gallery
     TrackingNetwork -> Glyphs.Parcel
     "androidcalendar", "maccalendar", "gcal" -> Glyphs.Event
     "marketplace" -> Glyphs.Tag

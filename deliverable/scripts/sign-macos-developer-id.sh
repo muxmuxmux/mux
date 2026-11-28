@@ -62,7 +62,7 @@ entitlement_readback=$(mktemp -t mux-entitlements)
 trap 'rm -f "$entitlement_readback"' EXIT
 for member in "$app" "$host"; do
     /usr/bin/codesign --display --xml --entitlements - "$member" >"$entitlement_readback"
-    for key in addressbook calendars; do
+    for key in addressbook calendars photos-library; do
         value=$(/usr/libexec/PlistBuddy -c "Print :com.apple.security.personal-information.$key" "$entitlement_readback")
         [[ "$value" == true ]]
     done

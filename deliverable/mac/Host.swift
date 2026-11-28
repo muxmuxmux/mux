@@ -246,7 +246,8 @@ private final class Host {
                 if firstSubscriber { setAppVisible(true) }
                 return true
             }
-        case "desktop.sources.run", "desktop.calendar.occurrences", "desktop.calendar.details":
+        case "desktop.sources.run", "desktop.calendar.occurrences", "desktop.calendar.details",
+             "desktop.photos.thumbnail", "desktop.photos.stop":
             let params = payload["params"] as? [String: Any] ?? [:]
             do {
                 guard !synthetic && library == nil else { throw MacSourceError.denied }
@@ -254,6 +255,13 @@ private final class Host {
                 if method == "desktop.sources.run" {
                     guard let source = params["source"] as? String else { throw MacSourceError.provider }
                     result = systemSources.run(source, request: params["request"] as? Bool == true)
+                } else if method == "desktop.photos.thumbnail" {
+                    guard let id = params["id"] as? String, let size = params["size"] as? Int,
+                          (1...1024).contains(size) else { throw MacSourceError.provider }
+                    result = systemSources.photoThumbnail(id: id, size: size) as Any? ?? NSNull()
+                } else if method == "desktop.photos.stop" {
+                    systemSources.stopPhotoBrowsing()
+                    result = NSNull()
                 } else if method == "desktop.calendar.details" {
                     guard let id = params["event_id"] as? String else { throw MacSourceError.provider }
                     result = try systemSources.calendarDetails(id: id)
@@ -299,6 +307,11 @@ private final class Host {
         case "desktop.ping":
             _ = writeFrame(Data(#"{"ok":true,"result":1}"#.utf8), to: fd)
         default:
+            if method == "macphotos.ingest" ||
+                (method == "macphotos.list" && (synthetic || library != nil || !systemSources.canBrowsePhotos())) {
+                _ = writeFrame(Data(#"{"ok":false,"error":"Apple Photos is unavailable."}"#.utf8), to: fd)
+                return false
+            }
             let params = payload["params"] as? [String: Any] ?? [:]
             let network = params["network"] as? String
             // Rendering an opened fixture should not perform a provider read receipt.
@@ -322,6 +335,10 @@ private final class Host {
                 return false
             }
             guard let response = callABI(request, most_call) else { return false }
+            if method == "macphotos.list", !systemSources.canBrowsePhotos() {
+                _ = writeFrame(Data(#"{"ok":false,"error":"Apple Photos is unavailable."}"#.utf8), to: fd)
+                return false
+            }
             _ = writeFrame(response, to: fd)
         }
         return false

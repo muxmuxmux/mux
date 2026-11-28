@@ -88,6 +88,12 @@ is being added, its account row shows setup progress and opens the account detai
 stop controls. When the system account is available it replaces the setup row. The Mux archive
 and settings exchange row sits directly below Global settings.
 
+Apple Photos is a Mac-only account. Add it from Accounts to opt in to PhotoKit access, then
+browse its indexed photos and videos from the account detail. Mux reads metadata and local
+thumbnails. A cloud-only item can appear without a preview. The source has its own index and
+leaves Google Photos and Android media alone. Limited access and interrupted scans preserve the
+existing index. Browsing requires full Photos access. Removing the account removes its Mux index.
+
 On Apple Silicon, run `deliverable/scripts/build-macos.sh` for a local app bundle and
 `deliverable/scripts/smoke-macos.py <path-to-mux.app>` for the offline synthetic smoke test.
 Add `--window` to exercise the packaged shared UI in a logged-in graphical session.

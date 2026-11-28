@@ -351,6 +351,14 @@ It also offers the actions the hub, person view and merge screens need:
   `gphotos.avatars` (a person's solo photos on the phone), and `gphotos.forget`; the event
   `gphotos.changed` when progress or the index changes, with `matched: true` after matching
   MediaStore photos so open previews can refresh
+- Apple Photos is available through the macOS host. `macphotos.ingest` accepts up to 500
+  `assets` with an opaque `id` beginning with `macphotos:`, `media_type` (image or video),
+  `width`, `height`, and optional `creation_ms` and `modification_ms`. It stores metadata
+  for `macphotos:device` as one batch and returns `count`. Pages add or refresh the assets
+  they contain. `macphotos.list` returns `assets` in newest capture order and a `next_cursor`
+  when more are available. It accepts optional `limit`, `after`, and `profile_id`. The
+  current profile must include the Apple Photos account. `macphotos.changed` announces changes
+  to the saved index. Removing the account clears its index from mux.
 - new conversations (see [views.md](views.md#new-conversation)): the start-chat and group-creation
   capabilities of each network, merged across its logged-in accounts and listed per account,
   starting a 1:1 with an identity through a chosen account, and creating a group from

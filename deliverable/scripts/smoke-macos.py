@@ -82,6 +82,10 @@ def verify(root):
         ("desktop.sources.run", {"source": "maccontacts", "request": True}),
         ("desktop.sources.run", {"source": "maccalendar", "request": True}),
         ("desktop.sources.run", {"source": "imessage", "request": True}),
+        ("desktop.sources.run", {"source": "macphotos", "request": True}),
+        ("desktop.photos.thumbnail", {"id": "macphotos:Zml4dHVyZQ", "size": 240}),
+        ("macphotos.list", {}),
+        ("macphotos.ingest", {"assets": []}),
     ]:
         with connect(path, method, **params) as conn, conn.makefile("rb") as incoming:
             assert not json.loads(incoming.readline())["ok"], method
