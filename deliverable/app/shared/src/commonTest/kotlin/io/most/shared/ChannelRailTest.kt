@@ -231,6 +231,18 @@ class ChannelRailTest {
     }
 
     @Test
+    fun providerArtworkFitsTheSameSizeAsNavigationGlyphs() {
+        val regular = railGlyphSize().dp
+        val compact = railGlyphSize(small = true).dp
+        assertEquals(27.dp, regular)
+        assertEquals(22.dp, compact)
+        assertEquals(regular, networkTileMarkSize(48.dp, 1f, regular))
+        assertEquals(compact, networkTileMarkSize(40.dp, 0.75f, compact))
+        assertEquals(16.dp, networkTileMarkSize(40.dp, 0.4f, compact))
+        assertEquals(36.dp, networkTileMarkSize(48.dp, 0.75f, null))
+    }
+
+    @Test
     fun backGoesKeyboardSearchInboxThenExit() {
         val whatsappChannel = railChannels(listOf(whatsapp)).single()
         // Searching on WhatsApp with the keyboard up: each Back peels one layer.

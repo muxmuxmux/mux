@@ -209,14 +209,21 @@ private fun DrawScope.ellipticalGradient(centre: Offset, degrees: Float, rx: Flo
 fun brandBackgroundOn(brand: Color, darkTheme: Boolean): Color =
     if (darkTheme && brand.luminance() < 0.03f) lerp(brand, Color.White, 0.2f) else brand
 
+internal fun networkTileMarkSize(size: Dp, fraction: Float, limit: Dp?): Dp {
+    val artwork = size * fraction
+    return if (limit == null) artwork else minOf(artwork, limit)
+}
+
 /**
  * A network's icon as a filled [shape] of [size]: the brand's own logo (see [networkColours]). The
- * generic glyph has no brand and sits in the neutral surface colour.
+ * generic glyph has no brand and sits in the neutral surface colour. [maxMarkSize] limits the
+ * artwork without shrinking its tile.
  */
 @Composable
 fun NetworkTile(network: String, size: Dp, shape: Shape = CircleShape, markFraction: Float = 0.6f,
-    selected: Boolean = false, contentDescription: String? = networkLabel(network)) {
+    selected: Boolean = false, contentDescription: String? = networkLabel(network), maxMarkSize: Dp? = null) {
     val colours = networkColours(network)
+    fun markSize(fraction: Float) = networkTileMarkSize(size, fraction, maxMarkSize)
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var mod = Modifier.size(size).clip(shape)
     mod = if (colours == null) mod.background(MaterialTheme.colorScheme.surfaceVariant) else when (colours.backdrop) {
@@ -232,25 +239,25 @@ fun NetworkTile(network: String, size: Dp, shape: Shape = CircleShape, markFract
     Box(mod, contentAlignment = Alignment.Center) {
         when {
             colours == null -> Icon(networkGlyph(network), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(size * markFraction))
+                modifier = Modifier.size(markSize(markFraction)))
             // A multi-colour mark on white sits a little larger than a white mark on a filled shape.
             colours.bitmapMark != null -> {
                 val bitmap = remember(colours.bitmapMark) { bundledMark(colours.bitmapMark) }
                 if (bitmap != null) {
                     Image(bitmap, contentDescription = null, contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(size * (colours.markScale ?: (markFraction + 0.1f))))
+                        modifier = Modifier.size(markSize(colours.markScale ?: (markFraction + 0.1f))))
                 } else {
                     Icon(networkGlyph(network), contentDescription = null, tint = colours.background,
-                        modifier = Modifier.size(size * markFraction))
+                        modifier = Modifier.size(markSize(markFraction)))
                 }
             }
             colours.official != null -> Icon(colours.official, contentDescription = null, tint = Color.Unspecified,
-                modifier = Modifier.size(size * (colours.markScale ?: (markFraction + 0.1f))))
+                modifier = Modifier.size(markSize(colours.markScale ?: (markFraction + 0.1f))))
             // The whole disc in the brand colour, a hair larger than the clip so no white edge shows.
             colours.encircled && shape == CircleShape -> Icon(networkGlyph(network), contentDescription = null,
-                tint = colours.mark, modifier = Modifier.requiredSize(size * 1.06f))
+                tint = colours.mark, modifier = Modifier.requiredSize(markSize(1.06f)))
             else -> Icon(networkGlyph(network), contentDescription = null, tint = colours.mark,
-                modifier = Modifier.size(size * (colours.markScale ?: markFraction)))
+                modifier = Modifier.size(markSize(colours.markScale ?: markFraction)))
         }
     }
 }
