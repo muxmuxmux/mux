@@ -215,6 +215,9 @@ Telegram accounts.
   WhatsApp numbers can ring differently. A network with one account keeps its single channel.
 - Telegram's app keys (`api_id`, `api_hash`) are per device, not per account; every Telegram
   account on the device uses them.
+  When adding Telegram for the first time, saving the app keys opens the Phone and QR sign-in
+  choices supported on this device. The account appears after sign-in. Saving app keys from an
+  existing account's settings returns to those settings.
 
 ## Accounts page
 
