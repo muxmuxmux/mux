@@ -558,8 +558,11 @@ list) is narrowed to the space beside it.
   channel (a group, a member, a label or a top entry) is remembered the same way; if it no longer
   exists (account removed, label deleted), the hub opens on Inbox. Both are global preferences (see
   [data-model.md](data-model.md#preferences)).
-- On a wide window (600 dp or wider, such as a tablet or the Mac app) the rail is always shown at
-  least at icons: the swipe moves it only between icons and labels and never closes it.
+- On wide Android windows the rail is always shown at least at icons. The swipe moves it between
+  icons and labels. On the Mac, the wide sidebar opens with labels and has a button to switch between
+  the full and icon-only widths. A saved compact or hidden desktop width restores as icon-only.
+  A saved width closer to the old labels stage restores as full. The sidebar does not disappear
+  when collapsed. Navigation glyphs have larger targets on both platforms.
 - The channel filter combines with the other filters (see [Search and filters](#search-and-filters)).
 
 ### Calendar
