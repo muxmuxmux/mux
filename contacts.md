@@ -8,10 +8,12 @@ and where those fields are used.
 ## Contact details
 
 A profile’s **About** combines contact fields from its visible identities, linked address books,
-provider profiles and archives, and values added in mux. A field shows its type, its value and
-each source. Equivalent values share a row with their sources intact. Different values of the
-same type remain visible. Provider rows identify the account and collection that supplied them.
-Inferred details explain the evidence and retain their own review actions.
+provider profiles and archives, and values added in mux. The type is on the left. Its values
+stack on the right, each with a group of source icons at the far edge. Equivalent values share a
+row. Tap the icons to see every source, its account and collection when recorded, how the value
+was observed or inferred, and the original supplied value when it was corrected. Network badges
+use network icons. A pen identifies local edits, and a magnifying glass identifies inference.
+Inferred details keep their review actions.
 
 **Edit** opens the contact fields for editing. **Add field** can store a name, phone, email, address,
 organisation, job title, department, birthday, anniversary, relationship, site, handle, pronouns,
@@ -22,8 +24,12 @@ original available in its source information. Mux edits and custom fields can be
 they follow their anchor identity through merges and splits. A correction leaves the provider
 record, identity keys and message routes intact.
 
-Addresses offer a map action and directions. The same source view offers **Copy to…** and, for a
-website, **Use website icon as photo**. The latter uses the site’s public HTTPS host and keeps its
+A phone icon fills the device dialer. Email opens a draft to that exact visible address in the
+person's conversation, using the active profile's email routes. An address can open in the device
+map app, and a verified saved coordinate can also open in the mux Map. Link icons copy or open the
+exact URL. A full date opens that day in the mux Calendar. A date without a year opens the next
+occurrence, including today. A date action creates no event. The same source view offers
+**Copy to…** and, for a website, **Use website icon as photo**. The latter uses the site’s public HTTPS host and keeps its
 result on the device.
 
 The field types are informed by the [Google People contact model](https://developers.google.com/people/api/rest/v1/people).

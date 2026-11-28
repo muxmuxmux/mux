@@ -496,7 +496,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTiles(needed: L
 @Composable
 internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) -> Unit, query: String? = null,
     photosOn: Boolean = false, photoPerson: Long = 0, photoPersonName: String = "", pickFor: Long = 0,
-    focusPerson: Long = 0, preview: PersonMapFocus? = null, onOpenPhotos: (Long, String) -> Unit = { _, _ -> },
+    focusPerson: Long = 0, focusPlace: String = "", preview: PersonMapFocus? = null, onOpenPhotos: (Long, String) -> Unit = { _, _ -> },
 ) {
     // Coming back from a profile opened here restores what the map showed: the back stack keeps this
     // screen's saved state, and forgets it when Back closes the map (views.md "Opening screens").
@@ -741,9 +741,10 @@ internal fun WorldMapScreen(api: Api, onBack: () -> Unit, onOpenProfile: (Long) 
         try {
             val value = retryMapRequest { api.personMapFocus(id) }
             if (selectedPerson == id && value != null) {
-                focusData = value
+                val selected = if (id == focusPerson && focusPlace.isNotEmpty()) value.onlyPlace(focusPlace) else value
+                focusData = selected
                 val current = selection as? MapCardSelection.Place
-                if (current != null && value.markerPlaces.none { it.id == current.id }) dismissDetail()
+                if (current != null && selected.markerPlaces.none { it.id == current.id }) dismissDetail()
             }
         } finally {
             focusLoading = false

@@ -63,6 +63,7 @@ internal data class PersonMapPlace(
     val redundantMarker: Boolean = false,
     val supportingEvidence: List<GraphEvidence> = emptyList(),
     val hasPhotoEvidence: Boolean = false,
+    val address: String = "",
 )
 
 @Serializable
@@ -80,6 +81,17 @@ internal data class PersonMapFocus(
     val markerPlaces = places.filterNot { it.redundantMarker }
     val points: List<MapPoint> get() =
         markerPlaces.map { MapPoint(it.lat, it.lon) } + (photoBounds?.corners ?: photos.map { MapPoint(it.lat, it.lon) })
+}
+
+internal fun PersonMapFocus.onlyPlace(id: String): PersonMapFocus =
+    copy(places = places.filter { it.id == id }.map { it.copy(redundantMarker = false) },
+        photos = emptyList(), photoTotal = 0, photoBounds = null)
+
+internal fun PersonMapFocus.exactAddress(value: String): PersonMapPlace? {
+    fun key(s: String): String = s.replace(Regex("""[\s,]+"""), " ").trim().lowercase()
+    val address = key(value)
+    if (address.isEmpty()) return null
+    return places.singleOrNull { !it.approximate && it.address.isNotBlank() && key(it.address) == address }
 }
 
 @Serializable

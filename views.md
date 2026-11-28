@@ -1573,7 +1573,8 @@ while the app runs. A section with nothing to show is not there at all.
    centers a single point and fits multiple points. **Open Map** opens the interactive Map focused
    on this person. Opening the profile reads only cached map tiles and the local location data.
 3. **About**: names, dates, bio, status, language, notes and custom fields. A fact shows its
-   type, value and sources. The section explains inferences, keeps their review actions, and
+   type on the left, with its values stacked on the right and source icons at the end of each value.
+   Tapping the icons explains the sources. The section keeps review actions and
    shows **Life events** and **Keep in touch** when available. **Edit** opens the contact fields
    from all sections and supports adding a custom type.
 4. **Contact info**: phones, email addresses and websites from the visible sources.

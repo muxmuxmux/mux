@@ -68,6 +68,15 @@ func TestContactDetailsUnionAndLocalEdits(t *testing.T) {
 	if len(removed.Rows) != 4 || len(removed.Rows[phoneIndex].Sources) != 1 {
 		t.Fatalf("removing the Most value removed a phone detail: %+v", removed)
 	}
+	params.Value = email
+	var target emailComposeOption
+	if err := json.Unmarshal(call(t, c, "person.detail_email", params), &target); err != nil || target.Address != email {
+		t.Fatalf("exact visible email did not reach compose: %#v, %v", target, err)
+	}
+	params.Value = "other@example.com"
+	if failure := callErr(c, "person.detail_email", params); failure == "" {
+		t.Fatal("a different address was allowed through contact compose")
+	}
 	params.ProfileID = "unknown"
 	if failure := callErr(c, "person.details", params); failure == "" {
 		t.Fatal("an unknown profile could read contact details")

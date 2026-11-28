@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261128-mux-settings-exchange",
+  "buildId": "android-20261128-mux-settings-contact-actions",
   "items": [
+    {
+      "id": "contact-typed-field-actions",
+      "description": "Open a contact with two different emails, phone numbers or addresses. Check that equivalent values share one row and their sources are listed. Open the exact action menu and confirm Copy or the draft uses the selected value.",
+      "destination": "inbox"
+    },
     {
       "id": "mux-settings-exchange-folders",
       "description": "Open Accounts → Mux. Choose separate test import and export folders, then tap Sync settings now and check each result. Review a test archive through Import mux archive.",

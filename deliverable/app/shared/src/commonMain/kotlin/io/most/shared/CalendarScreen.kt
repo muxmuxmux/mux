@@ -58,6 +58,7 @@ import kotlinx.coroutines.sync.withLock
 @Composable
 fun CalendarScreen(
     api: Api, profileId: String?, query: String?, view: CalendarView, onView: (CalendarView) -> Unit,
+    initialDay: Long? = null,
 ) {
     val access by CalendarHook.access.collectAsState()
     var workspace by remember(api, profileId) { mutableStateOf<CalendarWorkspace?>(null) }
@@ -92,7 +93,7 @@ fun CalendarScreen(
     }
     calendarState.SaveableStateProvider("calendar-browse") {
         val permitted = remember(settings, access) { settings.forCalendarAccess(access == CalendarAccess.On) }
-        CalendarWorkspaceContent(api, profileId, permitted, query, view, onView,
+        CalendarWorkspaceContent(api, profileId, permitted, query, view, onView, initialDay,
             requestPhoneAccess = access == CalendarAccess.NotGranted, subscriptionVersion = subscriptionVersion,
             onCalendarChange = { id, shown ->
                 configLock.withLock {
@@ -117,6 +118,7 @@ internal fun CalendarWorkspaceContent(
     query: String?,
     view: CalendarView,
     onView: (CalendarView) -> Unit,
+    initialDay: Long? = null,
     requestPhoneAccess: Boolean,
     subscriptionVersion: Int,
     onCalendarChange: suspend (String, Boolean?) -> CalendarWorkspace,
@@ -125,7 +127,7 @@ internal fun CalendarWorkspaceContent(
     val zone = localZoneId()
     val now = MinuteClock.now
     val today = calendarDay(now, zone)
-    var day by rememberSaveable { mutableLongStateOf(today) }
+    var day by rememberSaveable { mutableLongStateOf(initialDay ?: today) }
     var pickerMonth by remember { mutableStateOf<Long?>(null) }
     var showCalendars by remember { mutableStateOf(false) }
     val editor = LocalCalendarEventEditor.current
@@ -393,5 +395,18 @@ internal fun CalendarDayLabel(day: Long, today: Long, selected: Boolean = false,
         Text(calendarDateParts(day).day.toString(), style = MaterialTheme.typography.labelMedium,
             color = if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
             fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium)
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun ProfileCalendarDate(api: Api, profileId: String?, day: Long, onBack: () -> Unit) {
+    var view by rememberSaveable { mutableStateOf(CalendarView.Day) }
+    androidx.compose.material3.Scaffold(topBar = {
+        androidx.compose.material3.TopAppBar(title = { Text("Calendar") }, navigationIcon = { BackIconButton(onBack) })
+    }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            CalendarScreen(api, profileId, query = null, view = view, onView = { view = it }, initialDay = day)
+        }
     }
 }

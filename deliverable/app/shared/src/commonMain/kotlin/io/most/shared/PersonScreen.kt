@@ -83,6 +83,7 @@ fun PersonScreen(
     initialAccountIds: List<String> = emptyList(),
     preferredSteamAccount: String = "",
     preferredSteamIdentity: Long = 0,
+    preferredEmail: String = "",
 ) {
     // The networks shown: a filtered hub passes the networks of the row it opened (views.md).
     val nets = initialNetworks
@@ -98,10 +99,11 @@ fun PersonScreen(
     var entries by remember { mutableStateOf<List<TimelineEntry>>(emptyList()) }
     var hasOlder by remember { mutableStateOf(true) }
     var loadingOlder by remember { mutableStateOf(false) }
-    var reply by remember { mutableStateOf<ReplyTarget?>(null) }
+    var reply by remember(personId, profileId, preferredEmail) { mutableStateOf<ReplyTarget?>(null) }
     var honorSteamSelection by remember(personId, preferredSteamAccount, preferredSteamIdentity) {
         mutableStateOf(preferredSteamAccount.isNotBlank())
     }
+    var honorEmailSelection by remember(personId, preferredEmail) { mutableStateOf(preferredEmail.isNotBlank()) }
     var sending by remember { mutableStateOf(false) }
     var multiOffered by remember(personId, profileId, nets, initialAccountIds) { mutableStateOf(emptyList<PersonMultiSendOption>()) }
     var multiMode by rememberSaveable(personId, profileId) { mutableStateOf(false) }
@@ -207,9 +209,19 @@ fun PersonScreen(
         val p = try { api.person(personId, profileId) } catch (e: CoreError) { gone = true; return }
         person = p
         emails = if (p.isSelf) emptyList() else try { api.emailAddresses(personId, profileId) } catch (e: CoreError) { emptyList() }
+        if (honorEmailSelection) {
+            val exact = try { api.contactFieldEmailOption(personId, profileId, preferredEmail) }
+                catch (e: Exception) { e.rethrowCancellation(); null }
+            if (profileId != profileNow) return
+            val option = exact?.takeIf { it.address == preferredEmail && it.canCompose }
+            if (option != null) emails = emails.filterNot { it.address == option.address } + option
+            reply = option?.let { ReplyTarget.Email(it) }
+            if (option == null) error = "This address has no available email route."
+        }
         // Opening: a network filter wins, then the contact's default, then the last used (views.md).
         val composerPerson = p.forPersonComposer(accountsNow)
         reply = when {
+            honorEmailSelection -> reply
             honorSteamSelection -> steamReplyTarget(composerPerson, preferredSteamAccount, preferredSteamIdentity)
             reply == null -> network?.let { filterTarget(composerPerson, emails, it) } ?: resolveReply(composerPerson, null, emails)
             else -> resolveReply(composerPerson, reply, emails)
@@ -299,6 +311,7 @@ fun PersonScreen(
     // Choosing a network makes its 1:1 the default reply channel.
     val messagesAccounts = accounts.filter { it.network == "gmessages" }.map { it.id }.toSet()
     LaunchedEffect(network, person, emails, messagesAccounts) {
+        if (honorEmailSelection) return@LaunchedEffect
         val p = person?.forPersonComposer(accountsNow) ?: return@LaunchedEffect
         val preferred = network?.takeIf { it != reply?.network }?.let { filterTarget(p, emails, it) }
         reply = if (honorSteamSelection) steamReplyTarget(p, preferredSteamAccount, preferredSteamIdentity)
@@ -323,6 +336,7 @@ fun PersonScreen(
     val pendingSends = rememberPendingSends(api, shownChannels.map { it.id }.toSet())
     fun pickReply(next: ReplyTarget) {
         honorSteamSelection = false
+        honorEmailSelection = false
         val nextEmail = (next as? ReplyTarget.Email)?.option
         if (newEmailTo?.address != nextEmail?.address || newEmailTo?.defaultAccountId != nextEmail?.defaultAccountId) {
             standaloneReady = false
@@ -428,7 +442,7 @@ fun PersonScreen(
                     PendingSendBubbles(pendingSends, shownChannels.associate { it.id to it.network }) { m ->
                         // Edit: back in the composer, on its conversation, in send-later mode at its time.
                         multiMode = false
-                        shownChannels.firstOrNull { it.id == m.conversationId }?.let { reply = ReplyTarget.Existing(it) }
+                        shownChannels.firstOrNull { it.id == m.conversationId }?.let { pickReply(ReplyTarget.Existing(it)) }
                         draft = m.text
                         pendingSends.startEdit(m)
                     }
@@ -473,7 +487,7 @@ fun PersonScreen(
                         } else if (item.kind == "message") {
                             MessageRow(api, item, older = reversed.getOrNull(i + 1)?.item, isGroup = false, reveal = reveal, album = albums.albumOf(item),
                                 actions = timeline.actionsFor(item,
-                                    onReply = { multiMode = false; if (channel != null) reply = ReplyTarget.Existing(channel) },
+                                    onReply = { multiMode = false; if (channel != null) pickReply(ReplyTarget.Existing(channel)) },
                                     onEdit = { multiMode = false; draft = it.editableText().orEmpty() },
                                     onMarkedUnread = { it, n -> opener.moveTo(it.id, n) },
                                     onSender = {}),

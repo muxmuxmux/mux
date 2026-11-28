@@ -304,6 +304,23 @@ func (c *Core) handleContactDetails(method string, params json.RawMessage) (any,
 	if method == "person.details" {
 		return c.contactDetails(c.ctx, p.PersonID, p.ProfileID, identities)
 	}
+	if method == "person.detail_email" {
+		details, err := c.contactDetails(c.ctx, p.PersonID, p.ProfileID, identities)
+		if err != nil {
+			return nil, err
+		}
+		address := composeAddress(p.Value)
+		if address == "" || !slices.ContainsFunc(details.Rows, func(field contactDetailRow) bool {
+			return field.Kind == "email" && composeAddress(field.Value) == address
+		}) {
+			return nil, errors.New("this email address is no longer visible on the contact")
+		}
+		options, err := c.emailComposeOptions(address, p.ProfileID)
+		if options != nil {
+			options.ContactName, options.ContactAvatar = "", ""
+		}
+		return options, err
+	}
 	fresh := p.DetailID == "" && method == "person.detail_save"
 	p.Replaces, p.SourceAccount = "", ""
 	if fresh {

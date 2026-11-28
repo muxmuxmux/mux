@@ -302,7 +302,7 @@ func (g *Graph) photoFactsAndArea(ctx context.Context, p *Person) ([]Fact, *phot
 				}
 				qualified = true
 				out = append(out, Fact{Predicate: "photo_home", Label: "Probably lives in", Text: c.name,
-					Sources: []Evidence{{Source: SourceGPhotos, Label: fmt.Sprintf("Inferred: in %s on %d days across %d months, from your Google Photos",
+					Sources: []Evidence{{Source: SourceGPhotos, Method: MethodInferred, Label: fmt.Sprintf("Inferred: in %s on %d days across %d months, from your Google Photos",
 						n, len(c.days), len(c.months))}}})
 				break
 			}
