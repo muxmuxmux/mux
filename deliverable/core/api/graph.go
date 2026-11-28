@@ -427,6 +427,13 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 				return nil, ok, err
 			}
 		}
+		var directoryOwners map[string][]int64
+		if p.Unlinked {
+			r, directoryOwners, err = c.graphUnlinkedDirectory(ctx, c.reads, r, p.ProfileID)
+			if err != nil {
+				return nil, ok, err
+			}
+		}
 		if len(r.Nodes) == 0 {
 			return r, ok, nil
 		}
@@ -444,6 +451,9 @@ func (c *Core) handleGraph(method string, params json.RawMessage) (result any, o
 				for _, owner := range node.LinkedInImportOwners {
 					imported[owner] = append(imported[owner], node.Person.ID)
 				}
+			}
+			for account, ids := range directoryOwners {
+				imported[account] = append(imported[account], ids...)
 			}
 			for _, pr := range profiles {
 				if _, persons, err := c.Store.ProfileScope(ctx, pr.ID); err == nil {

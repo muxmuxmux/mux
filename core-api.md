@@ -49,6 +49,16 @@ events.
 
 ### Required queries
 
+- `data.source_coverage(profile_id, account_id?)` returns committed revision, schema, coverage and
+  record/identity/person counts for the provider streams visible in the requested profile. These are
+  Store counts, independent of display or Graph limits.
+- `data.source_records(profile_id, account_id, collection, scope?, after?, limit?)` pages the visible
+  stream's typed records and evidence with a stable cursor bound to its committed revision. Archive
+  history is referenced by its existing row and remains read-only.
+- `data.account_people(profile_id, account_ids?, networks?, after_person_id?, limit?)` reads the
+  shared, evidence-backed account population. It returns distinct person counts before paging,
+  per-account counts and exact provenance for each returned person in person ID order.
+
 The API answers at least these queries:
 
 - the hub list (see [views.md](views.md)), filterable to the threads with a draft (`has_draft`), the

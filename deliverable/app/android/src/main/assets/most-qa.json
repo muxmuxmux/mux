@@ -1,7 +1,12 @@
 {
   "schemaVersion": 1,
-  "buildId": "android-20261127-mux-adaptive-layout-graph-collapse",
+  "buildId": "android-20261127-mux-graph-source-coverage",
   "items": [
+    {
+      "id": "graph-directory-only-contacts",
+      "description": "With No links enabled in Graph, open the account shortcuts and select an account with a saved contact you have never chatted with. Confirm that the contact appears.",
+      "destination": "graph"
+    },
     {
       "id": "landscape-conversation-pane",
       "description": "With enough room in landscape, open a person and check that the sidebar and inbox stay visible next to the conversation. Rotate back to portrait and check that the conversation fills the screen.",

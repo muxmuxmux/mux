@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 )
 
 const (
@@ -99,6 +100,7 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 			return FileImportStatus{}, false, err
 		}
 	}
+	incoming := entries
 	if incremental {
 		if (network != "messenger" && network != "instagram") || status.ExportState == "" {
 			return FileImportStatus{}, false, errors.New("Accept export setup for this Facebook or Instagram account first")
@@ -138,8 +140,20 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 			FROM most_identity_source WHERE account_id = ? AND origin = 'directory'`, id).Scan(&gen); err != nil {
 			return FileImportStatus{}, false, err
 		}
-		if _, _, err = importIdentities(ctx, tx, id, OriginDirectory, gen, entries, !incremental); err != nil {
-			return FileImportStatus{}, false, err
+		ids, _, importErr := importIdentities(ctx, tx, id, OriginDirectory, gen, entries, !incremental)
+		if importErr != nil {
+			return FileImportStatus{}, false, importErr
+		}
+		if !forget {
+			switch network {
+			case "linkedin":
+				err = recordLinkedInConnections(ctx, tx, owner, entries, ids)
+			case "messenger", "instagram":
+				err = recordMetaArchive(ctx, tx, owner, network, incoming, ids, incremental)
+			}
+			if err != nil {
+				return FileImportStatus{}, false, err
+			}
 		}
 		if incremental {
 			err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM most_identity_source WHERE account_id = ? AND origin = 'directory'`, id).
@@ -153,6 +167,15 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 		}
 	}
 	if forget {
+		switch network {
+		case "linkedin":
+			err = forgetLinkedInProviderStreams(ctx, tx, owner)
+		case "messenger", "instagram":
+			err = forgetMetaProviderStreams(ctx, tx, owner)
+		}
+		if err != nil {
+			return FileImportStatus{}, false, err
+		}
 		if _, err = tx.ExecContext(ctx, `DELETE FROM most_linkedin_archive WHERE account_id=?`, owner); err != nil {
 			return FileImportStatus{}, false, err
 		}
@@ -165,6 +188,9 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 		}
 	} else {
 		if err = replaceLinkedInHistory(ctx, tx, owner, history, matches); err != nil {
+			return FileImportStatus{}, false, err
+		}
+		if err = recordLinkedInHistory(ctx, tx, owner, history); err != nil {
 			return FileImportStatus{}, false, err
 		}
 		if m, ok := history[LinkedInArchiveMessage]; ok {
@@ -193,7 +219,7 @@ func (s *Store) applyFileImport(ctx context.Context, owner string, entries []Dir
 }
 
 func mergeInstagramFileRelations(ctx context.Context, tx *sql.Tx, owner string, entries []DirectoryEntry) ([]DirectoryEntry, error) {
-	merged := append([]DirectoryEntry(nil), entries...)
+	merged := slices.Clone(entries)
 	for i := range merged {
 		e := &merged[i]
 		if e.Relation == "mutual_follow" {

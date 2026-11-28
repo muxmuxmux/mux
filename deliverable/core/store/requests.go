@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -225,6 +226,11 @@ func (s *Store) ReplaceRequests(ctx context.Context, accountID string, kinds []s
 				return nil, false, err
 			}
 			changed = true
+		}
+	}
+	if isSteamAccount(accountID) && slices.Contains(kinds, RequestFriend) {
+		if err = recordSteamRequests(ctx, tx, accountID, reqs, changed); err != nil {
+			return nil, false, err
 		}
 	}
 	if err = tx.Commit(); err != nil {

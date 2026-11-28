@@ -1037,6 +1037,10 @@ The **Graph** page draws people and their [connections](#connections) as one liv
   and cadence, city and country, and the profiles they are in; and each circle with its name. It
   also carries **the user**, for Show me: the self person to draw (the lowest-numbered self person,
   with the first picture any self person has) and the user's links to the people in the result.
+- In the unlinked view, Graph also includes stored directory-only people known to the selected
+  profile's accounts. It uses the same account and directory evidence as account search. A contact
+  can show here before any chat exists. Merely finding someone through a lookup or a search does
+  not add them. Hidden people remain hidden and this view adds no conversation or inferred link.
 
 ## Sharing a picture
 
