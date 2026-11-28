@@ -1572,13 +1572,18 @@ while the app runs. A section with nothing to show is not there at all.
 2. **Map**: a still preview of the person's known locations and linked geotagged photos. It
    centers a single point and fits multiple points. **Open Map** opens the interactive Map focused
    on this person. Opening the profile reads only cached map tiles and the local location data.
-3. **About**: the [contact language](#per-conversation-translation-settings), Graph's facts including
-   inferred ones with **Accept** and **Not right**, then **Life events** and **Keep in touch**
-   (see [graph.md](graph.md#on-the-profile)).
-4. **Details** shows the contact's typed values and storage badges. **Add detail** creates a field in
-   Phone contacts or mux. Opening its badges shows source-specific labels, edits, and the
-   supported places to copy that value. See [Contact details](contacts.md#contact-details).
-5. **Channels and identities**:
+3. **About**: names, dates, bio, status, language, notes and custom fields. A fact shows its
+   type, value and sources. The section explains inferences, keeps their review actions, and
+   shows **Life events** and **Keep in touch** when available. **Edit** opens the contact fields
+   from all sections and supports adding a custom type.
+4. **Contact info**: phones, email addresses and websites from the visible sources.
+5. **Work & profiles**: work, professional profiles and handles with the accounts that supply
+   them. Existing profile-link actions and the GitHub section stay here.
+6. **Places**: reported addresses and cities and places together, with source or inference,
+   dates and photo counts where available, and actions for the map and Directions.
+7. **In your photos**: the number of photos and most recent photo, thumbnail strip,
+   eligible **May be in this photo** suggestions and **See all**.
+8. **Channels and identities**:
    - one compact row per identity: the network glyph, the display name, and the handle (a phone
      number, an email address, or the network's user name or ID) with why it belongs to the person
      and how it is known in small type. Identities on one network that share a phone number are one
@@ -1596,21 +1601,7 @@ while the app runs. A section with nothing to show is not there at all.
      account identities and their verified aliases are protected;
    - the networks where the person is known but has no conversation yet, each with **Message** (see
      [directory.md](directory.md));
-   - **From email signatures**: the person's signature suggestions (see
-     [people.md](people.md#email-signatures)), each with its label (Mobile, Work phone, Title,
-     Company, Website, LinkedIn, Address …), its value and "From their email signature, seen in 7
-     emails · 92 % sure" (or "· linked"); a phone or email has **Link** and **Not right** (only
-     **Not right** once linked), other fields **Correct** and **Not right**, and a confirmed one
-     **Undo**. Not on the user's own profile.
-6. **Photos**: the strip of photos with the person (see
-   [google-photos.md](google-photos.md#photos-with-a-person)).
-7. **Places**: the places together, each with **On the map** and **Directions** (see
-   [graph.md](graph.md#from-google-photos) and [graph.md](graph.md#directions)). The address row
-   in About has **Directions** too; the Lives in row's says "Approximate" unless it is a card
-   address (see [graph.md](graph.md#where-people-live)).
-8. **Recent**: the person's three newest items across their channels, each with its network glyph,
-   "You: " for the user's own, one line of text and its time. Tapping one opens the person view.
-   **All activity** opens [All activity](#all-activity).
+   **All activity** is available in the contact menu.
 
 ### Layout
 

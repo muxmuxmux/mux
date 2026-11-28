@@ -13,6 +13,9 @@ type ContactDetailValue struct {
 	Label      string `json:"label,omitempty"`
 	Value      string `json:"value"`
 	Normalized string `json:"normalized,omitempty"`
+	// Replaces names the exact assertion corrected by a local edit.
+	Replaces      string `json:"replaces,omitempty"`
+	SourceAccount string `json:"source_account,omitempty"`
 }
 
 const DeviceContactDetailsField = "contact_details"

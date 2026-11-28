@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -194,6 +195,11 @@ type FactValue struct {
 // PersonFacts is a person's resolved facts, for the contact profile. It is empty while Graph is
 // off or paused, or the person is hidden from Graph.
 func (g *Graph) PersonFacts(ctx context.Context, personID int64) ([]Fact, error) {
+	return g.PersonFactsInScope(ctx, personID, nil, nil)
+}
+
+// PersonFactsInScope resolves the facts attached to authorized identity anchors and archive owners.
+func (g *Graph) PersonFactsInScope(ctx context.Context, personID int64, anchors, accounts map[string]bool) ([]Fact, error) {
 	if _, err := g.conn(true); err != nil {
 		return []Fact{}, nil
 	}
@@ -209,6 +215,11 @@ func (g *Graph) PersonFacts(ctx context.Context, personID int64) ([]Fact, error)
 	if p == nil || p.hidden(hidden) {
 		return []Fact{}, nil
 	}
+	if anchors != nil {
+		person := *p
+		person.anchors = slices.DeleteFunc(slices.Clone(p.anchors), func(anchor string) bool { return !anchors[anchor] })
+		p = &person
+	}
 	photos, err := g.photoFacts(ctx, p)
 	if err != nil {
 		return nil, err
@@ -217,7 +228,7 @@ func (g *Graph) PersonFacts(ctx context.Context, personID int64) ([]Fact, error)
 	if err != nil {
 		return nil, err
 	}
-	exports, err := g.fileExportFacts(ctx, personID)
+	exports, err := g.fileExportFacts(ctx, personID, accounts)
 	if err != nil {
 		return nil, err
 	}

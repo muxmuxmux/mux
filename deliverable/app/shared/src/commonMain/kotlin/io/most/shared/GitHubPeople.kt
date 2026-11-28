@@ -226,8 +226,8 @@ data class GitHubSection(
     val together: List<GitHubTogether> = emptyList(), val reviews: String = "", val groups: List<String> = emptyList(),
 )
 
-suspend fun Api.graphGitHub(personId: Long): List<GitHubSection> =
-    client.request("graph.github", buildJsonObject { put("person_id", personId) })
+suspend fun Api.graphGitHub(personId: Long, profileId: String): List<GitHubSection> =
+    client.request("graph.github", buildJsonObject { put("person_id", personId); put("profile_id", profileId) })
 
 /** The profile rows a GitHub profile gives, each sourced "GitHub profile". */
 fun githubProfileRows(p: GitHubProfile?): List<String> {
@@ -243,12 +243,12 @@ fun githubProfileRows(p: GitHubProfile?): List<String> {
 
 /** The profile's GitHub block (graph.md "GitHub"), in About; absent while Graph or its source is off. */
 @Composable
-fun GraphGitHub(api: Api, personId: Long) {
+fun GraphGitHub(api: Api, personId: Long, profileId: String) {
     val on = LocalGraph.current?.state == "on"
-    var sections by remember(personId) { mutableStateOf<List<GitHubSection>>(emptyList()) }
+    var sections by remember(personId, profileId) { mutableStateOf<List<GitHubSection>>(emptyList()) }
     var all by remember { mutableStateOf(false) }
-    LaunchedEffect(personId, on) {
-        sections = if (on) runCatching { api.graphGitHub(personId) }.getOrDefault(emptyList()) else emptyList()
+    LaunchedEffect(personId, profileId, on) {
+        sections = if (on) runCatching { api.graphGitHub(personId, profileId) }.getOrDefault(emptyList()) else emptyList()
     }
     for (s in sections) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {

@@ -387,8 +387,9 @@ identity is tagged in. It is computed from the main store when the profile is dr
 copied into `graph.db`:
 
 - **Known since**: the month of the first photo: "Mar 2015 (photos)".
-- **In your photos**: the number and the newest: "34 photos · last together Aug 2026".
-- **Places together**: one row per city, most photos first, at most 5: "Vienna · 14 photos · Aug
+- **In your photos**: the number and the newest, followed by the photo strip, **See all** and any
+  eligible photo suggestions. For example, "34 photos · last together Aug 2026".
+- **Places** shows places together: one row per city, most photos first, at most 5: "Vienna · 14 photos · Aug
   2026"; the first place together is marked "first".
 
 Each row's source is "Your Google Photos export". Under them, **Photos with <name>** shows the

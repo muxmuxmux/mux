@@ -141,7 +141,7 @@ fun photosTitle(firstName: String, total: Int, together: Boolean): String = when
 
 /** "Photos with <name>" on the profile, or the photos two people share with [other]. Nothing when there are none. */
 @Composable
-fun GPhotosPersonStrip(api: Api, personId: Long, name: String, other: Long = 0) {
+fun GPhotosPersonStrip(api: Api, personId: Long, name: String, other: Long = 0, showSummary: Boolean = false) {
     var showAll by remember(personId, other) { mutableStateOf(false) }
     val data by produceState<GPhotosPersonPhotos?>(null, personId, other, showAll) {
         value = runCatching { api.gphotosPersonPhotos(personId, other, if (showAll) 1000 else 60) }.getOrNull()
@@ -152,6 +152,12 @@ fun GPhotosPersonStrip(api: Api, personId: Long, name: String, other: Long = 0) 
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (other != 0L || LocalShowSectionTitle.current) {
             Text(photosTitle(name.substringBefore(' '), d.total, other != 0L), style = MaterialTheme.typography.titleSmall)
+        } else if (showSummary) {
+            val newest = d.photos.maxByOrNull { it.taken }?.let { photoCaptureDate(it.taken) }
+            Text(listOfNotNull("${d.total} photos", newest?.let { "Last together $it" }).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium)
+            Text("Your Google Photos export", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!media && GPhotosHook.matchPhotos != null && d.photos.none { it.uri.isNotBlank() }) {
             Row(verticalAlignment = Alignment.CenterVertically) {

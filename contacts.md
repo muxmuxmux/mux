@@ -7,24 +7,27 @@ and where those fields are used.
 
 ## Contact details
 
-A profile's **Details** section combines the supported fields from its visible identities, the
-phone address book, and values added in mux. Equal values of the same type appear once with a
-storage badge for each source. The badges describe where the value is stored or observed, and
-opening them shows the exact sources and available destinations. For example, a number from
-WhatsApp can be copied to a linked writable phone card with confirmation and then shows both badges.
-Copying a field preserves its original source. A directory or account can be edited only when its
-connector supports the exact field and write operation. Imported and inferred facts remain read-only
-in their source and can be copied to a writable destination.
+A profile’s **About** combines contact fields from its visible identities, linked address books,
+provider profiles and archives, and values added in mux. A field shows its type, its value and
+each source. Equivalent values share a row with their sources intact. Different values of the
+same type remain visible. Provider rows identify the account and collection that supplied them.
+Inferred details explain the evidence and retain their own review actions.
 
-**Add detail** offers phone and email, postal address, organization, job title, birthday,
-nickname, website, note, and a custom label. It starts with Phone contacts for a supported field
-when there is one writable linked card. The user can choose among verified phone cards when there
-are several. **mux** stores a value locally when the field is custom, there is no writable card,
-or the user chooses it. The same storage is available on a photo-only profile. A mux detail can be
-edited or removed and follows the identity it was
-saved with during merges and splits. Manually recorded details do not change identity merge keys
-or send destinations. A stored website can supply an avatar through **Use website icon as photo** in the
-field’s storage menu. The request uses the site's public HTTPS host and keeps its result on the device.
+**Edit** opens the contact fields for editing. **Add field** can store a name, phone, email, address,
+organisation, job title, department, birthday, anniversary, relationship, site, handle, pronouns,
+language, time zone, note or a custom field. The field vocabulary can grow as sources add new types.
+A supported Phone contacts field can be edited or copied to an exact writable card with confirmation.
+Editing a provider value in mux records a correction on the identity that supplied it, with the
+original available in its source information. Mux edits and custom fields can be removed, and
+they follow their anchor identity through merges and splits. A correction leaves the provider
+record, identity keys and message routes intact.
+
+Addresses offer a map action and directions. The same source view offers **Copy to…** and, for a
+website, **Use website icon as photo**. The latter uses the site’s public HTTPS host and keeps its
+result on the device.
+
+The field types are informed by the [Google People contact model](https://developers.google.com/people/api/rest/v1/people).
+Each connector contributes only fields it actually reads with its existing account access.
 
 ## Google contacts
 
@@ -46,7 +49,7 @@ for the Google account in the phone's settings.
 - **Graph fields.** The same read also takes each contact's dated events (birthday, anniversary,
   other), postal addresses, and company and job title. The core hands them to Graph (see
   [graph.md](graph.md#card-facts)) while Graph is on. The card retains the typed values for
-  **Details** even while Graph is off. A postal address's country can also hint the country of a
+  **About** even while Graph is off. A postal address's country can also hint the country of a
   number (below).
 - **Cards.** It hands them to the core in one `contacts.device_sync` request, which writes each
   contact as a contact card (see [data-model.md](data-model.md#contact-cards)):

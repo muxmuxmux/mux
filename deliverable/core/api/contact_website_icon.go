@@ -36,7 +36,7 @@ func (c *Core) setContactWebsiteIcon(ctx context.Context, p contactDetailParams)
 		if err != nil {
 			return err
 		}
-		details, err := c.contactDetails(ctx, p.PersonID, ids)
+		details, err := c.contactDetails(ctx, p.PersonID, p.ProfileID, ids)
 		if err != nil {
 			return err
 		}
